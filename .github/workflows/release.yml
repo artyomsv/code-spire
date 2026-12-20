@@ -198,8 +198,8 @@ jobs:
   # 50614076664: 1093 s to resolve the orchestrator's dependencies on arm64, 618 s to compile it).
   #
   # The two jobs share one matrix and one list of steps through YAML anchors, so an image is added in
-  # one place. A leg pushes its image by digest only, with no tag, and hands the digest to `publish` as
-  # an artifact. Nothing gets a version tag until the gate has passed and both legs of every image have
+  # one place. A leg pushes its image by digest only, with no tag, and hands the digest to
+  # `github-release` as an artifact. Nothing gets a version tag until the gate has passed and both legs of every image have
   # built: a failed leg tags nothing (until 2026-12-20 a failed image left the other nine published).
   build-amd64:
     name: ${{ matrix.name }} (amd64)
@@ -355,7 +355,7 @@ jobs:
             echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
           fi
 
-      # Pushed by digest, untagged: a digest nobody names is not a release. `publish` names it.
+      # Pushed by digest, untagged: a digest nobody names is not a release. `github-release` names it.
       - name: Build and push
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -395,7 +395,7 @@ jobs:
           name: digest-${{ matrix.name }}-${{ env.ARCH }}
           path: ${{ runner.temp }}/digest/
           if-no-files-found: error
-          # As long as GitHub lets a run's failed jobs be re-run, so a re-run of `publish` finds them.
+          # As long as GitHub lets a run's failed jobs be re-run, so a re-run of `github-release` finds them.
           retention-days: 30
           overwrite: true
 
@@ -405,29 +405,37 @@ jobs:
     strategy: *images
     steps: *build-steps
 
-  # One job for all ten images, after the gate and every leg: tools/release/promote.sh checks that every
-  # image has both digests, joins each pair into one index tagged :<version>, checks the index holds both
-  # architectures, signs every index, and only then points :latest at them. A failed leg stops the job
-  # before any tag. A failure inside promote.sh can leave some :<version> tags, which nobody uses until
-  # the GitHub release exists, and never an unsigned :latest. Re-run the job: every write repeats.
+  # One job, after the gate and every leg, so one lock covers the whole promotion, in this order:
+  #   1. a tag whose GitHub release is already published is refused: re-running all jobs of an old tag
+  #      would rebuild its images under a version people pin;
+  #   2. tools/release/promote.sh checks that every image has both digests, joins each pair into one
+  #      index tagged :<version>, checks the index holds both architectures and signs every index;
+  #   3. the chart is packaged and the GitHub release is published;
+  #   4. :latest moves to the signed indexes only when this version is now the highest published release,
+  #      so re-running an older release never moves it back, and a tag that never produced a release does
+  #      not hold it.
+  # A failed leg stops the job before any tag. A failure before step 3 can leave some :<version> tags,
+  # which nobody uses until the GitHub release exists. Re-run the job: every write repeats, and a run
+  # that failed after step 3 is refused by step 1 and moves :latest with `promote.sh latest` by hand
+  # (docs/CICD-AND-PACKAGING.md §13).
   #
-  # A version whose GitHub release is published is never promoted again: re-running all jobs of an old
-  # tag would rebuild its images and move a tag people already pin. :latest moves only when this version
-  # is higher than every published release, so re-running an older release never moves it back, and a
-  # tag that never produced a release does not hold it. The concurrency group keeps two promotions
-  # apart; a dry run gets a group of its own, so it can never replace a real release's pending job.
+  # The concurrency group is the tag, so two runs of one tag never promote at once and different
+  # versions never cancel each other's pending job. Two different versions promoting in the same
+  # minutes can still race on :latest: step 4 reads the releases again right before it moves anything.
+  # A dry run has a group of its own.
   #
   # Keyless signing, so there is no signing key to hold or rotate: the signature is bound to this
   # workflow's OIDC identity.
   #
-  # A dry run pushed nothing, so it has nothing to join or sign. It still downloads the digests, checks
-  # that they pair up, runs promote.sh's self-test and installs cosign.
-  publish:
-    name: tag and sign
+  # A dry run pushed nothing, so it has nothing to join, sign or move. It still downloads the digests,
+  # checks that they pair up, runs promote.sh's self-test, installs cosign, packages the chart and calls
+  # the release action for a draft it then deletes.
+  github-release:
+    name: tag, sign and release
     needs: [gate, build-amd64, build-arm64]
     runs-on: ubuntu-latest
     concurrency:
-      group: ${{ github.event_name == 'workflow_dispatch' && format('release-dry-run-{0}', github.run_id) || 'release-publish' }}
+      group: ${{ github.event_name == 'workflow_dispatch' && format('release-dry-run-{0}', github.run_id) || format('release-{0}', github.ref_name) }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -454,35 +462,22 @@ jobs:
       - name: Every image has both architectures
         run: bash tools/release/promote.sh check "$RUNNER_TEMP/digests"
 
-      - name: Tag and sign
+      - name: The version is not published yet
         if: env.DRY_RUN != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          published="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-                        --jq '.[] | select(.draft == false) | .tag_name')"
-          if grep -qxF "v${version}" <<<"$published"; then
-            echo "v${version} is already published: its images are not replaced. Release a new version."
+          if gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+               --jq '.[] | select(.draft == false) | .tag_name' | grep -qxF "${GITHUB_REF_NAME}"; then
+            echo "${GITHUB_REF_NAME} is already published: its images are not replaced. Release a new version."
             exit 1
           fi
-          newest="$( { printf '%s\n' "$published" | sed -n 's/^v\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p'; echo "$version"; } \
-                    | sort -V | tail -1)"
-          latest=""
-          if [ "$version" = "$newest" ]; then
-            latest="--latest"
-          else
-            echo "v${newest} is published and newer than v${version}: :latest stays where it is"
-          fi
-          bash tools/release/promote.sh promote "$RUNNER_TEMP/digests" "$version" $latest
 
-  github-release:
-    name: github release
-    needs: publish
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tag the version and sign
+        if: env.DRY_RUN != 'true'
+        run: bash tools/release/promote.sh promote "$RUNNER_TEMP/digests" "${GITHUB_REF_NAME#v}"
+
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           # Same Helm 3 pin as manifests.yml, so the chart is packaged by the version the invariants
@@ -523,6 +518,24 @@ jobs:
           body_path: dist/notes.md
           generate_release_notes: true
           files: dist/*.tgz
+
+      # After the release exists, so the highest published release is the version :latest names.
+      - name: Move latest
+        if: env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          published="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+                        --jq '.[] | select(.draft == false) | .tag_name')"
+          newest="$( { printf '%s\n' "$published" | sed -n 's/^v\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p'; echo "$version"; } \
+                    | sort -V | tail -1)"
+          if [ "$version" != "$newest" ]; then
+            echo "v${newest} is published and newer than v${version}: :latest stays where it is"
+            exit 0
+          fi
+          bash tools/release/promote.sh latest "$RUNNER_TEMP/digests" "$version"
 
       # always(), because the draft this must not leave behind is likeliest to survive a run that
       # failed after creating it. No tag exists to unwind — see above.

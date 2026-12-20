@@ -387,19 +387,27 @@ arm64 dependency step took 1093 s and its arm64 compile 618 s; docker.yml builds
   `&build-steps`), so the matrix the guards read is still one `include:` list. No QEMU anywhere. Each leg runs the
   agent's catalogue script on its own architecture. The Dockerfiles are unchanged.
 - **No tag before every leg.** A leg pushes its image by digest, untagged, and uploads the digest and the matrix
-  size as an artifact (kept 30 days). `publish` ("tag and sign") needs the gate and every leg and runs
-  `tools/release/promote.sh`: it checks that every image has both digests, joins each pair into one index tagged
-  `:<version>` (`docker buildx imagetools create`), checks the index holds amd64 and arm64, signs every index with
-  cosign, and only then points `:latest` at them. A failed leg tags nothing. A failure inside the promotion can
-  leave some `:<version>` tags, unused until the GitHub release exists, and never an unsigned `:latest`. Each
-  registry write is tried three times. Moving `:latest` is one write per image and cannot be atomic: a failure
-  there leaves some images at the new `:latest` until the job is re-run. Re-run the job: every write repeats.
+  size as an artifact (kept 30 days). One job, `github-release` ("tag, sign and release"), needs the gate and
+  every leg and does the whole promotion under one lock, in this order:
+  1. it refuses a tag whose GitHub release is already published: re-running all jobs of an old tag would rebuild
+     its images under a version people pin. Release a new version instead;
+  2. `tools/release/promote.sh promote` checks that every image has both digests, joins each pair into one index
+     tagged `:<version>` (`docker buildx imagetools create`), checks the index holds amd64 and arm64, and signs
+     every index with cosign;
+  3. it packages the chart and publishes the GitHub release;
+  4. `promote.sh latest` points `:latest` at each `:<version>` index, only when the version is now the highest
+     published release. Re-running an older release never moves it back, and a tag that never produced a
+     release does not hold it.
+
+  A failed leg tags nothing. A failure before step 3 can leave some `:<version>` tags, unused until the GitHub
+  release exists: re-run the job. Each registry write is tried three times. Moving `:latest` is one write per
+  image and cannot be atomic. If step 4 fails, a re-run is refused by step 1, so move it by hand from a checkout
+  with the run's digest artifacts: `bash tools/release/promote.sh latest <digests-dir> <version>`.
   `promote.sh --self-test` runs in every release and dry run, against stubs.
-- **A published version is never replaced.** When the tag's GitHub release is published, `publish` refuses:
-  re-running all jobs of an old tag would rebuild its images under a version people pin. Release a new version.
-- **`:latest` never moves back.** It moves only when the version is higher than every published GitHub release,
-  so re-running an older release leaves it alone, and a tag that never produced a release does not hold it. The
-  concurrency group `release-publish` keeps two promotions apart; a dry run gets a group of its own.
+- **One lock per tag.** The job's concurrency group is `release-<tag>`: two runs of one tag never promote at
+  once, and different versions never cancel each other's pending job. Two different versions promoting in the
+  same minutes can still race on `:latest`; step 4 reads the releases again just before it moves anything. A
+  dry run has a group of its own.
 - **The gate runs beside the builds.** It waits up to five minutes by the clock for docker.yml's push run of the
   full tagged SHA, pulls its four `:sha-<short>` images, and reuses them only when each one's label
   `org.opencontainers.image.revision` (written by docker.yml) is the full SHA. Otherwise it builds them as
