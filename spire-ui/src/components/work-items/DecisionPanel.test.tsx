@@ -9,6 +9,7 @@ import * as preparation from './workPreparationApi';
 import * as draft from './workDraftApi';
 import DecisionPanel from './DecisionPanel';
 import PastDecisions from './PastDecisions';
+import { decisionConflicts } from '../../test/decisionConflicts';
 import { workKeys } from './workQueries';
 import { createQueryClient } from '../../queryClient';
 import { queryWrapper } from '../../test/queryWrapper';
@@ -396,4 +397,21 @@ it('offers no answer until the item names the same gate as the decision', async 
   await act(async () => answer({ ...item, phase: 'land', gate: landGate }));
   expect(await screen.findByRole('button', { name: 'Approve' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Retry build' })).toBeNull();
+});
+
+it.each(decisionConflicts)('shows %s without promising a replacement when no gate is open', async (reason, words) => {
+  vi.mocked(api.answer).mockRestore();
+  vi.spyOn(auth, 'apiFetch').mockImplementation(async () => {
+    vi.mocked(api.approvals).mockResolvedValue([]);
+    vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, gate: null, reason,
+      workflowStatus: reason.startsWith('artifacts_') ? 'awaiting_input' : 'stopped' });
+    return Response.json({ reason }, { status: 409 });
+  });
+  show();
+  fireEvent.click(await approvable());
+  expect(await screen.findByRole('link', { name: /View the item/ })).toHaveAttribute('href', '/work-items/TEST-item');
+  expect(screen.getByRole('alert')).toHaveTextContent(words);
+  expect(screen.queryByRole('button', { name: /Review the new|Approve/ })).toBeNull();
+  expect(screen.queryByText(/re-admit/i)).toBeNull();
+  expect(decided).not.toHaveBeenCalled();
 });

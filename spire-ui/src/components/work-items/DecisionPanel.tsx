@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getWorkItem, type WorkItemDetail } from '../../api';
 import VerifyResult, { AcceptUnverifiedNote, isAcceptableUnverified, isVerifyResultGate, noChecksOutcome, retryCannotChangeResult } from './VerifyResult';
@@ -84,6 +85,8 @@ function headingFor(resultGate: boolean, phase: string | undefined): string {
 export default function DecisionPanel({ itemId, title, onClose, onDecided }: Props) {
   const { me } = useMe();
   const admin = canAdminister(me);
+  const [reviewing, setReviewing] = useState<string | null>(null);
+  const [closedGate, setClosedGate] = useState<string | null>(null);
   const [answerError, setAnswerError] = useState('');
   const [note, setNote] = useState(''), [answering, setAnswering] = useState<boolean | 'revise' | 'accept' | null>(null);
   // Reuse an answer identity after a transport failure, but never attach it to a different gate, answer or note.
@@ -103,7 +106,8 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
   // pair that names one gate is loaded; a pair that does not is read again, once, and offers no answer meanwhile.
   const bothRead = approval.data !== undefined && itemRead.data !== undefined;
   const itemGate = itemRead.data?.gate ?? null;
-  const sameGate = !approval.data || !!itemGate && itemGate.id === approval.data.gate.id && itemGate.version === approval.data.gate.version;
+  const sameGate = !approval.data || itemRead.data?.workflowStatus === 'waiting_approval'
+    && itemGate?.state === 'OPEN' && approval.data.gate.state === 'OPEN' && itemGate.id === approval.data.gate.id && itemGate.version === approval.data.gate.version;
   // Loaded once both answered: "no open decision" answers null, and a failed re-read keeps the last answer.
   const loaded: Loaded | null = bothRead && sameGate ? { approval: approval.data ?? null, item: itemRead.data! } : null;
   const apart = bothRead && !sameGate
@@ -122,6 +126,30 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
   // The ticket texts are an admin read, loaded beside the decision rather than before it: the session
   // answers after the panel opens, and waiting for it must not blank a decision already on screen.
   const gateKey = loaded?.approval ? `${loaded.approval.gate.id}:${loaded.approval.gate.version}` : null;
+  // A change notice can arrive before the POST returns. Keep the refusal beside the old decision
+  // until the operator explicitly opens the replacement, with an empty form and a new answer key.
+  if (gateKey && !reviewing) setReviewing(gateKey);
+  const replacement = gateKey && reviewing !== gateKey ? loaded?.approval?.gate : null;
+  function reviewReplacement() {
+    attempt.current = null;
+    setNote('');
+    setAnswerError('');
+    setReviewing(gateKey);
+  }
+
+  async function refused(failure: unknown) {
+    if (live.current) setAnswerError(failure instanceof Error ? failure.message : String(failure));
+    if (!(failure instanceof approvalsApi.DecisionConflict)) return;
+    if (live.current && failure.superseded) setClosedGate(gateKey);
+    void client.invalidateQueries({ queryKey: workKeys.lists() });
+    void client.invalidateQueries({ queryKey: workKeys.steps(itemId) });
+    void client.invalidateQueries({ queryKey: workKeys.drafts(itemId) });
+    await Promise.all([
+      client.invalidateQueries({ queryKey: workKeys.allApprovals() }),
+      client.invalidateQueries({ queryKey: workKeys.item(itemId), exact: true }),
+    ]);
+  }
+
   const preparation = loaded?.item.preparation ?? null;
   const prepared = preparation ? `${preparation.specification.sha256}:${preparation.plan.sha256}` : null;
   const evidenceWanted = admin && !!gateKey && !!prepared;
@@ -149,7 +177,7 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
     try {
       await approvalsApi.answer(gate, decision.key, approve, note);
       if (live.current) onDecided(words.done(approve, gate.phase));
-    } catch (failure) { if (live.current) setAnswerError(String(failure)); }
+    } catch (failure) { await refused(failure); }
     finally { if (live.current) setAnswering(null); }
   }
 
@@ -163,7 +191,7 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
     try {
       await approvalsApi.revise(gate, decision.key, note);
       if (live.current) onDecided(`Asked for a new ${DRAFT_NAMES[gate.phase] ?? gate.phase}. The factory writes it with your note.`);
-    } catch (failure) { if (live.current) setAnswerError(String(failure)); }
+    } catch (failure) { await refused(failure); }
     finally { if (live.current) setAnswering(null); }
   }
 
@@ -178,9 +206,27 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
     try {
       await approvalsApi.acceptUnverified(gate, decision.key, note.trim());
       if (live.current) onDecided('Accepted the build unverified. The item continues.');
-    } catch (failure) { if (live.current) setAnswerError(String(failure)); }
+    } catch (failure) { await refused(failure); }
     finally { if (live.current) setAnswering(null); }
   }
+
+  if (gateKey && gateKey === closedGate) return <SidePanel title="Decision closed" busy={answering !== null} onClose={onClose}
+    actions={<button className="btn-ghost" type="button" disabled={answering !== null} onClick={onClose}>Close</button>}>
+    <p className="prov-error" role="alert">{answerError}</p>
+    <p className="prov-note">{reading || answering !== null ? 'Checking for a new decision…'
+      : 'Could not confirm the current decision. Close the panel and open it again.'}</p>
+  </SidePanel>;
+
+  if (replacement) return <SidePanel title="Decision replaced" subtitle={title} busy={answering !== null} onClose={onClose}
+    actions={<>
+      {!readFailure && <button className="btn" type="button" disabled={answering !== null || reading} onClick={reviewReplacement}>
+        Review the new {replacement.phase} decision</button>}
+      <button className="btn-ghost" type="button" disabled={answering !== null} onClick={onClose}>Close</button>
+    </>}>
+    {answerError && <p className="prov-error" role="alert">{answerError}</p>}
+    <p className="prov-note">{readFailure ? 'Could not confirm the current decision. Close the panel and open it again.'
+      : 'A new decision is available. Review it separately. Your previous answer does not carry over.'}</p>
+  </SidePanel>;
 
   const gate = loaded?.approval?.gate;
   // A verify result gate asks what to do about a result, so its answers are named for what they do (M4).
@@ -223,7 +269,7 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
     {!loaded && !error && !apart && <p className="prov-note" role="status" aria-busy="true">Loading the decision…</p>}
     {apart && <p className="prov-note" role="status" aria-busy={reading}>The decision and the item were read at different moments and name
       different gates, so no answer is offered. {reading ? 'Reading both again…' : 'Close the panel and open it again.'}</p>}
-    {loaded && !gate && <p className="prov-note">This item has no open decision. It may have been answered, expired or replaced.</p>}
+    {loaded && !gate && <p className="prov-note">This item has no open decision. <Link to={`/work-items/${encodeURIComponent(itemId)}`}>View the item and its available actions</Link>.</p>}
     {loaded && gate && <>
       {resultGate && verification && <section className="decision-sec" aria-label="What the checks found">
         <h4>What the checks found</h4><VerifyResult verification={verification} /></section>}
@@ -235,7 +281,7 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
       {draftChanged && <p className="prov-error" role="alert">The {draftName} changed after this decision was opened, so it is not what this decision binds. Approve is not offered; answering only closes this decision.</p>}
       <DecisionEvidence item={loaded.item} approval={loaded.approval!} evidence={mismatched || unreported ? null : evidence.value} evidenceError={evidence.error} />
       {gate.phase === 'land' && <LandPreview item={loaded.item} />}
-      {mismatched && <p className="prov-error" role="alert">The prepared task changed after this decision was opened, so these tickets are not what it binds. Approve is not offered; answering only closes this decision. Register the current versions to get a new one.</p>}
+      {mismatched && <p className="prov-error" role="alert">The prepared task changed after this decision was opened, so these tickets are not what it binds. Approve is not offered; answering only closes this decision.</p>}
       {orphaned && <p className="prov-error" role="alert">This decision binds a prepared task the item no longer has. Approve is not offered; answering only closes this decision.</p>}
       {unreported && <p className="prov-error" role="alert">The server does not say which prepared version these tickets belong to, so Approve is not offered. Update the orchestrator to the version this dashboard expects.</p>}
       {admin && needsTexts && !evidence.value && !evidence.error && <p className="prov-note" role="status">Reading the tickets. Approve is offered once they are on screen.</p>}

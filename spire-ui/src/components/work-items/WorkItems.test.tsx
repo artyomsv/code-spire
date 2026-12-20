@@ -472,7 +472,7 @@ it('keeps the tracker read limit across page turns', async () => {
 it('starts a fresh decision when the address names another item', async () => {
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
   vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item(0), item(1)], total: 2, offset: 0, limit: 50 });
-  vi.spyOn(api, 'getWorkItem').mockImplementation(async id => ({ ...detail(), id, issueKey: id, gate: open(id).gate }));
+  vi.spyOn(api, 'getWorkItem').mockImplementation(async id => ({ ...detail(), id, issueKey: id, phase: 'plan', workflowStatus: 'waiting_approval', gate: open(id).gate }));
   const open = (id: string) => ({ workItemId: id, issueKey: id, gate: { id: `${id}-gate`, version: 1, state: 'OPEN' as const, phase: 'plan', generation: 1,
     itemRevision: 1, policyRevision: 1, artifact: null, openedAt: '2026-09-13T12:00:00Z', expiresAt: '2999-01-01T00:00:00Z', resolver: null, channel: null, note: null } });
   vi.spyOn(approvalsApi, 'approvals').mockResolvedValue([open('TEST-item-0'), open('TEST-item-1')]);
@@ -1017,9 +1017,8 @@ it('shows the item after a failed first load once the feed opens', async () => {
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
-// A re-read under a decision the operator is reading would move what they approve; what changed meanwhile is read
-// when the panel closes, because the socket that reopens reads again.
-it('reads nothing while a panel is open, and reads again when it closes', async () => {
+// The preparation form keeps its snapshot while the operator edits.
+it('reads nothing while a preparation panel is open, and reads again when it closes', async () => {
   vi.spyOn(auth, 'fetchMe').mockResolvedValue(SIGNED_IN);
   vi.spyOn(api, 'getWorkItem').mockResolvedValue({ ...detail(), reason: 'specification_required' });
   trackerAnswers();
@@ -1154,4 +1153,28 @@ it('opens on the page the URL names, so Back and a shared link land on the same 
   render(<MemoryRouter initialEntries={['/?page=2']}><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
   expect(await screen.findByText('51–51 of 100')).toBeInTheDocument();
   expect(api.getWorkItems).toHaveBeenLastCalledWith(50, 50, []);
+});
+
+it('requires a new review if a live notice replaces the gate while an answer is in flight', async () => {
+  let approval = openGate();
+  vi.spyOn(api, 'getWorkItem').mockImplementation(async () => ({ ...waitingItem(), gate: approval.gate }));
+  let refuse!: (error: Error) => void;
+  vi.spyOn(approvalsApi, 'answer').mockReturnValue(new Promise<void>((_, reject) => { refuse = reject; }));
+  await showListWith('/work-items?decide=TEST-item-0', () => [approval]);
+  const approve = await screen.findByRole('button', { name: 'Approve' });
+  await openFeed();
+  await waitFor(() => expect(approve).toBeEnabled());
+  const note = () => screen.getByLabelText('Decision note', { selector: 'textarea' });
+  fireEvent.change(note(), { target: { value: 'TEST-first' } });
+  fireEvent.click(approve);
+  approval = { ...approval, gate: { ...approval.gate, id: 'TEST-fresh' } };
+  FakeSocket.push({ changed: ['TEST-item-0'] });
+  const review = await screen.findByRole('button', { name: 'Review the new plan decision' });
+  expect(review).toBeDisabled();
+  await act(async () => refuse(new approvalsApi.DecisionConflict('TEST-refused', 'gate_changed')));
+  await waitFor(() => expect(review).toBeEnabled());
+  expect(screen.getByText('TEST-refused')).toBeInTheDocument();
+  fireEvent.click(review);
+  expect(note()).toHaveValue('');
+  expect(screen.queryByText('TEST-refused')).toBeNull();
 });

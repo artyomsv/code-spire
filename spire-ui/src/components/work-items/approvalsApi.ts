@@ -12,19 +12,43 @@ export async function approvals(history = false): Promise<Approval[]> {
   if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
   return response.json();
 }
+export class DecisionConflict extends Error {
+  constructor(message: string, readonly reason: string) {
+    super(message);
+  }
+
+  get superseded() {
+    return this.reason.endsWith('_requires_new_decision') || ['gate_changed', 'gate_expired', 'item_not_active'].includes(this.reason);
+  }
+}
+
+/** The item can already show a replacement gate. Only the answer response explains why. */
+async function checkAnswer(response: Response): Promise<void> {
+  if (response.ok) return;
+  const body = await response.text();
+  let reason = '', detail: string | null = null;
+  try {
+    const refusal = JSON.parse(body);
+    if (typeof refusal?.reason === 'string') reason = refusal.reason;
+    if (typeof refusal?.detail === 'string') detail = refusal.detail;
+  } catch { /* A proxy may return plain text or HTML. */ }
+  const message = workRefusal(reason, detail);
+  const known = message !== reason;
+  if (response.status === 409) {
+    if (!known) throw new DecisionConflict('The decision changed or expired. Refresh approvals before deciding again.', reason);
+    throw new DecisionConflict(detail ? 'The decision changed. ' + message : message, reason);
+  }
+  if (response.status === 503) {
+    throw new Error(known ? message + ' No answer was recorded.'
+      : 'Current evidence could not be confirmed. No approval was recorded; retry when the source is available.');
+  }
+  throw new Error(known ? message : 'The server refused the answer (HTTP ' + response.status + ').');
+}
+
 export async function answer(gate: Gate, idempotencyKey: string, approve: boolean, note: string): Promise<void> {
   const response = await apiFetch(`/api/approvals/${encodeURIComponent(gate.id)}/answer`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ expectedVersion: gate.version, idempotencyKey, approve, note }) });
-  if (!response.ok) {
-    const detail = await response.text();
-    // A superseded plan decision names the ticket that moved, which is what the approver re-reads.
-    let refusal: { reason?: string; detail?: string } = {};
-    try { refusal = JSON.parse(detail) as typeof refusal; } catch { /* not a refusal this API shaped */ }
-    if (response.status === 409 && refusal.detail) throw new Error(`The decision changed. ${workRefusal(refusal.reason ?? '', refusal.detail)}`);
-    if (response.status === 409) throw new Error(`The decision changed or expired. Refresh approvals before deciding again. ${detail}`);
-    if (response.status === 503) throw new Error(`Current policy could not be confirmed. No approval was recorded; retry when the source is available. ${detail}`);
-    throw new Error(`${response.status}: ${detail}`);
-  }
+  return checkAnswer(response);
 }
 
 /**
@@ -34,11 +58,7 @@ export async function answer(gate: Gate, idempotencyKey: string, approve: boolea
 export async function acceptUnverified(gate: Gate, idempotencyKey: string, note: string): Promise<void> {
   const response = await apiFetch(`/api/approvals/${encodeURIComponent(gate.id)}/accept-unverified`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ expectedVersion: gate.version, idempotencyKey, note }) });
-  if (response.ok) return;
-  const detail = await response.text();
-  let refusal: { reason?: string } = {};
-  try { refusal = JSON.parse(detail) as typeof refusal; } catch { /* not a refusal this API shaped */ }
-  throw new Error(refusal.reason ? workRefusal(refusal.reason, null) : `${response.status}: ${detail}`);
+  return checkAnswer(response);
 }
 
 /**
