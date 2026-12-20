@@ -357,6 +357,106 @@ class WorkStepsIT extends WorkSpecRunFixture {
                 List.of(new RunResult.BlockedChange(path, "MODIFIED")), Map.of("INPUT", 1L), false, List.of());
     }
 
+    private void retryRefusal(WorkGate gate, int status, String reason) {
+        var answer = new WorkGateResource.RefusalAnswer(gate.version(), gate.generation(), gate.refusal().attemptId(), "TEST-retry", null);
+        given().contentType("application/json").body(answer).post("/api/approvals/" + gate.id() + "/retry-refusal")
+                .then().statusCode(status).body("reason", equalTo(reason));
+    }
+
+    @Test
+    void retryFromBaseBindsARepeatedRefusalToTheNewAttempt() throws Exception {
+        String id = building("autonomous", 223, 2);
+        var first = last();
+        var result = refused();
+        saga.on(result);
+        var gate = store.load(id).gate();
+        retryRefusal(gate, 200, "phase_started");
+        retryRefusal(gate, 200, "answer_already_applied");
+        dispatcher.drain();
+        assertEquals(2, heldCommands.size());
+        assertNull(last().execution().startFromRunId());
+        assertFalse(last().checkpointRequired());
+        assertEquals(first.execution().baseCommit(), last().execution().baseCommit());
+        assertNotEquals(first.runId(), last().runId());
+        execute("UPDATE work_run_effect SET result_processed=false WHERE run_id=?", result.runId());
+        bridge.recover();
+        assertEquals(last().work().buildAttemptId(), store.load(id).progress().attemptId());
+        assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", last().runId()));
+
+        saga.on(refused());
+        var again = store.load(id);
+        assertState(again, "build", "waiting_approval", "push_gate_refused");
+        assertNotEquals(gate.id(), again.gate().id());
+        assertEquals(last().work().buildAttemptId(), again.gate().refusal().attemptId());
+        assertEquals(0, again.steps().index());
+        assertEquals(2, again.progress().runs());
+        retryRefusal(gate, 409, "gate_binding_mismatch");
+        dispatcher.drain();
+        assertEquals(2, heldCommands.size());
+        assertEquals(again, store.load(id));
+    }
+
+    @Test
+    void retryFromAcceptedChainVerifiesContinuesAndReportsOmissions() throws Exception {
+        String id = building("autonomous", 224, 3);
+        var first = last();
+        passStep(id, "1".repeat(40), "TEST-first");
+        var result = refused();
+        saga.on(result);
+        var waiting = store.load(id);
+        retryRefusal(waiting.gate(), 200, "phase_started");
+        dispatcher.drain();
+        var retry = last();
+        assertEquals(3, heldCommands.size());
+        assertEquals(waiting.steps(), store.load(id).steps());
+        assertEquals(first.runId(), retry.execution().startFromRunId());
+        assertEquals("1".repeat(40), retry.execution().startFromHead());
+        assertTrue(retry.checkpointRequired());
+        String prompt = retry.execution().prompt();
+        for (String text : List.of("TEST-instruction-2", "TEST-first", "Exclude every blocked path", ".github/workflows/ci.yml",
+                "Mandatory restrictions", "StepSummary.deviations")) assertTrue(prompt.contains(text), prompt);
+        saga.on(result);
+        assertEquals(0, count("SELECT count(*) FROM work_verify_effect WHERE run_id=?", result.runId()));
+        saga.on(ready(retry, "2".repeat(40), "TEST-second").withStepSummary(
+                new StepSummary(List.of("TEST-second"), List.of(), List.of("Skipped workflow edit"))));
+        assertEquals("verify", store.load(id).phase());
+        verifier.drain();
+        verifyResults.apply(passed(verifies.getLast()));
+        dispatcher.drain();
+        assertEquals(retry.runId(), last().execution().startFromRunId());
+        assertTrue(last().execution().prompt().contains("TEST-instruction-3"));
+        assertFalse(last().execution().prompt().contains("Exclude every blocked path"));
+        passStep(id, "3".repeat(40), "TEST-third");
+        var delivered = store.load(id);
+        assertEquals("deliver", delivered.phase());
+        assertEquals(4, delivered.progress().runs());
+        assertEquals(3, delivered.progress().steps());
+        String section = WorkPullRequestSteps.section(delivered, transitions.observe(delivered).artifacts(),
+                summaries.list(id, delivered.generation()));
+        assertTrue(section.contains("Skipped workflow edit"), section);
+    }
+
+    @Test
+    void lostChainBlocksTheApiAndIsCheckedAgainAtDispatch() throws Exception {
+        String id = building("autonomous", 225, 2);
+        var first = last();
+        passStep(id, "1".repeat(40), "TEST-first");
+        saga.on(refused());
+        var waiting = store.load(id);
+        execute("UPDATE factory_run SET checkpoint_head=NULL WHERE run_id=?", first.runId());
+        given().get("/api/work-items/" + id).then().statusCode(200)
+                .body("refusalDecision.actions", equalTo(List.of("stop")))
+                .body("refusalDecision.retryUnavailableReason", equalTo("step_checkpoint_lost"));
+        retryRefusal(waiting.gate(), 409, "step_checkpoint_lost");
+        assertEquals(waiting, store.load(id));
+        executeWith("UPDATE factory_run SET checkpoint_head=? WHERE run_id=?", "1".repeat(40), first.runId());
+        retryRefusal(waiting.gate(), 200, "phase_started");
+        execute("UPDATE factory_run SET checkpoint_head=NULL WHERE run_id=?", first.runId());
+        dispatcher.drain();
+        assertEquals(2, heldCommands.size());
+        assertEquals("step_checkpoint_lost", store.load(id).reason());
+    }
+
     @Test
     void finalBuildRefusalSurvivesInboxRecoveryAndOnlyStopReleasesTheChain() throws Exception {
         String id = building("autonomous", 221, 5);
@@ -381,8 +481,12 @@ class WorkStepsIT extends WorkSpecRunFixture {
         WorkGate gate = waiting.gate();
         assertNull(gate.expiresAt());
         assertEquals(new WorkGate.Refusal(before.progress().attemptId(), result.runId(), 5, result.blocked()), gate.refusal());
-        assertEquals(new WorkItemResource.RefusalDecision(5, List.of(1, 2, 3, 4), 0, List.of("stop")),
-                WorkItemResource.RefusalDecision.of(waiting));
+        given().get("/api/work-items/" + id).then().statusCode(200)
+                .body("refusalDecision.acceptedSteps", equalTo(List.of(1, 2, 3, 4)))
+                .body("refusalDecision.remainingBuildRuns", equalTo(0))
+                .body("refusalDecision.actions", equalTo(List.of("stop")))
+                .body("refusalDecision.retryUnavailableReason", equalTo("policy_cap_reached"));
+        retryRefusal(gate, 409, "policy_cap_reached");
 
         // Crash after committing the gate and before acknowledging the terminal inbox row.
         int revision = store.history(id).size();
@@ -434,9 +538,7 @@ class WorkStepsIT extends WorkSpecRunFixture {
                 .body("gate.refusal.blocked[0].path", equalTo(".github/workflows/ci.yml"))
                 .body("gate.refusal.blocked[0].kind", equalTo("MODIFIED"))
                 .body("refusalDecision.remainingBuildRuns", equalTo(4))
-                .body("refusalDecision.actions", equalTo(List.of("stop")));
-        assertEquals(new WorkItemResource.RefusalDecision(2, List.of(), 4, List.of("stop")),
-                WorkItemResource.RefusalDecision.of(waiting));
+                .body("refusalDecision.actions", equalTo(List.of("retry", "stop")));
         assertEquals(0, count("SELECT count(*) FROM work_verify_effect WHERE work_item_id=?", id));
         assertEquals(0, count("SELECT count(*) FROM work_delivery_effect WHERE work_item_id=?", id));
 

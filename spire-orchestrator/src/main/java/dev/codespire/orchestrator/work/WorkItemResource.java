@@ -21,6 +21,7 @@ import javax.sql.DataSource;
 public class WorkItemResource {
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
+    @Inject WorkStepTransitions steps;
     @Inject WorkSourceRegistry sources;
     @Inject WorkItemTransitions transitions;
     @Inject WorkItemControl control;
@@ -113,11 +114,18 @@ public class WorkItemResource {
                        boolean generated, RefusalDecision refusalDecision) {}
 
     /** Paths and attempt identity are on the gate. Derive the current choices and budget from the same item revision. */
-    public record RefusalDecision(int totalSteps, List<Integer> acceptedSteps, long remainingBuildRuns, List<String> actions) {
-        static RefusalDecision of(WorkItemEvent item) {
-            if (!WorkStepLifecycle.pendingRefusal(item)) return null;
+    public record RefusalDecision(int totalSteps, List<Integer> acceptedSteps, long remainingBuildRuns,
+                                   List<String> actions, String retryUnavailableReason) {}
+
+    private RefusalDecision refusalDecision(WorkItemEvent item) {
+        if (!WorkStepLifecycle.pendingRefusal(item)) return null;
+        try (Connection c = dataSource.getConnection()) {
+            String reason = steps.retryRestriction(c, item);
             return new RefusalDecision(item.steps().total(), item.steps().completed().stream().map(step -> step.index() + 1).toList(),
-                    Math.max(0, item.policy().limits().maxRunsPerItem() - item.progress().runs()), List.of("stop"));
+                    Math.max(0, item.policy().limits().maxRunsPerItem() - item.progress().runs()),
+                    reason == null ? List.of("retry", "stop") : List.of("stop"), reason);
+        } catch (SQLException failure) {
+            throw WorkSourceRegistry.database(failure);
         }
     }
 
@@ -211,7 +219,7 @@ public class WorkItemResource {
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),builds(id),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 sweep.health(id,item.generation()).orElse(null),land(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,RefusalDecision.of(item));
+                item.draft()!=null,refusalDecision(item));
     }
 
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;

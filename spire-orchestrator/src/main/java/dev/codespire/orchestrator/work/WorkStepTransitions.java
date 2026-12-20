@@ -31,6 +31,7 @@ public class WorkStepTransitions {
     @Inject WorkItemStore store;
     @Inject WorkItemTransitions transitions;
     @Inject WorkClock clock;
+    @Inject WorkStepAssembly assembly;
 
     /** What a failed run of the current step bought, and the run it failed for. */
     record Failure(String runId, String cause, WorkItemTransitions.PhaseResult usage, List<RunResult.BlockedChange> blocked) {
@@ -143,11 +144,34 @@ public class WorkStepTransitions {
     public record Resolution(UUID gateId, long expectedVersion, long generation, UUID attemptId,
                              String key, String resolver, String note) {}
 
-    /** Stop spends nothing and needs no remote evidence. Check the exact decision again under the item lock. */
+    String retryRestriction(Connection c, WorkItemEvent item) throws SQLException {
+        if (item.progress().usageUnknown()) return "run_usage_unknown";
+        if (!item.progress().within(item.policy().limits(), "build")) return "policy_cap_reached";
+        if (item.policy().selected() == null || "off".equals(item.policy().effective().getOrDefault(WorkPolicy.Phase.BUILD, "off")))
+            return "build_off";
+        var start = assembly.refusalStart(c, item);
+        if (start.isEmpty()) return WorkStepAssembly.CHECKPOINT_LOST;
+        if (start.orElseThrow().failure().length() > WorkVerifyHistory.MAX_PROMPT_SECTION_CHARS)
+            return "retry_exclusions_too_long";
+        return null;
+    }
+
     public WorkItemTransitions.Outcome stop(Resolution answer) {
+        return resolve(answer, false);
+    }
+
+    public WorkItemTransitions.Outcome retry(Resolution answer) {
+        return resolve(answer, true);
+    }
+
+    /** Stop needs no remote evidence. Retry rechecks authority before locking the item, like a build approval. */
+    private WorkItemTransitions.Outcome resolve(Resolution answer, boolean retry) {
         String id = transitions.gateItem(answer.gateId());
+        var observed = retry ? transitions.observe(store.load(id)) : null;
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
+                if (retry && !transitions.current(c, observed))
+                    return new WorkItemTransitions.Outcome(503, "authority_changed_during_read", store.load(id));
                 WorkItemTransitions.lockItem(c, id);
                 List<EventEnvelope> history = store.history(id);
                 WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
@@ -155,13 +179,35 @@ public class WorkStepTransitions {
                 if (gate == null || !answer.gateId().equals(gate.id()) || gate.refusal() == null
                         || answer.generation() != item.generation() || !answer.attemptId().equals(gate.refusal().attemptId()))
                     return new WorkItemTransitions.Outcome(409, "gate_binding_mismatch", item);
-                if ("REJECTED".equals(gate.state()) && gate.version() == answer.expectedVersion() + 1
+                if ((retry ? "APPROVED" : "REJECTED").equals(gate.state()) && gate.version() == answer.expectedVersion() + 1
                         && answer.key().equals(gate.answerKey()) && answer.resolver().equals(gate.resolver())
                         && Objects.equals(answer.note(), gate.note()))
                     return new WorkItemTransitions.Outcome(200, "answer_already_applied", item);
                 if (gate.version() != answer.expectedVersion() || !WorkStepLifecycle.pendingRefusal(item))
                     return new WorkItemTransitions.Outcome(409, "gate_changed", item);
-                WorkItemEvent next = WorkStepLifecycle.stopRefused(item, answer.resolver(), answer.key(), answer.note());
+                WorkItemEvent next;
+                if (retry) {
+                    String restriction = retryRestriction(c, item);
+                    if (restriction != null) return new WorkItemTransitions.Outcome(409, restriction, item);
+                    if (observed.evidence().failure() != null)
+                        return new WorkItemTransitions.Outcome(503, observed.evidence().failure(), item);
+                    if (observed.artifacts().failure() != null)
+                        return new WorkItemTransitions.Outcome(409, observed.artifacts().failure(), item);
+                    if (gate.itemRevision() != history.size() || !Objects.equals(gate.artifact(), WorkGate.artifactOf(item))
+                            || !Objects.equals(observed.preparation(), item.preparation())
+                            || gate.policyRevision() != observed.policy().revision()
+                            || !gate.authority().equals(WorkItemTransitions.authority(observed.source()))
+                            || !transitions.select(observed, item).equals(item.policy()))
+                        return new WorkItemTransitions.Outcome(409, "gate_binding_mismatch", item);
+                    var approved = WorkItemLifecycle.state(item, "waiting_approval", item.reason(), "GATE_RESOLVED",
+                            gate.resolve("APPROVED", answer.resolver(), answer.key(), answer.note()), item.progress().reserve(false));
+                    next = transitions.enterPrepared(c, history, approved, true, clock.now(), WorkItemTransitions.entryMode(history));
+                    if (!"active".equals(next.workflowStatus())) return new WorkItemTransitions.Outcome(409, next.reason(), item);
+                    store.appendDecision(c, history, approved, "gate-answer:" + gate.id() + ":" + answer.key());
+                    history = store.history(id);
+                } else {
+                    next = WorkStepLifecycle.stopRefused(item, answer.resolver(), answer.key(), answer.note());
+                }
                 next = transitions.decide(c, new WorkItemTransitions.Decision(history, next, "gate:" + gate.id() + ":" + answer.key()));
                 return new WorkItemTransitions.Outcome(200, next.reason(), next);
             } catch (SQLException failed) {

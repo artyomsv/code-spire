@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.work.StepSummary;
+import dev.codespire.contract.work.WorkGate;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -58,6 +59,13 @@ final class StepPrompts {
      * @param verifySection a retry's failure section, or empty
      */
     record Input(String specification, List<WorkArtifacts.Step> steps, int index, List<WorkStepSummaries.Step> summaries, String verifySection) {}
+
+    static String exclusions(WorkGate.Refusal refusal) {
+        String paths = refusal.blocked().stream().map(change -> change.path()).distinct()
+                .collect(java.util.stream.Collectors.joining("\n"));
+        return "Retry only this step. Exclude every blocked path below. Record the paths and omitted work in deviations.\n"
+                + UntrustedText.fenced("Blocked paths from the refused attempt", paths);
+    }
 
     static String prompt(Input input, PromptPaths paths) {
         StringBuilder prompt = new StringBuilder(paths.build()).append(fixedPart(input.specification(), input.steps(), input.index()));
