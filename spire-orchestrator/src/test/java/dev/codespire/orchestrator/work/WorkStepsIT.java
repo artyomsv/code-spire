@@ -32,6 +32,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -428,10 +430,30 @@ class WorkStepsIT extends WorkSpecRunFixture {
         assertEquals(calls + 1, waiting.progress().calls());
         assertEquals(1, waiting.gate().refusal().step());
         assertTrue(waiting.steps().chainRun().isEmpty());
+        given().get("/api/work-items/" + id).then().statusCode(200)
+                .body("gate.refusal.blocked[0].path", equalTo(".github/workflows/ci.yml"))
+                .body("gate.refusal.blocked[0].kind", equalTo("MODIFIED"))
+                .body("refusalDecision.remainingBuildRuns", equalTo(4))
+                .body("refusalDecision.actions", equalTo(List.of("stop")));
         assertEquals(new WorkItemResource.RefusalDecision(2, List.of(), 4, List.of("stop")),
                 WorkItemResource.RefusalDecision.of(waiting));
         assertEquals(0, count("SELECT count(*) FROM work_verify_effect WHERE work_item_id=?", id));
         assertEquals(0, count("SELECT count(*) FROM work_delivery_effect WHERE work_item_id=?", id));
+
+        WorkGate gate = waiting.gate();
+        var stop = new WorkGateResource.RefusalAnswer(gate.version(), gate.generation(), gate.refusal().attemptId(), "TEST-stop", null);
+        String endpoint = "/api/approvals/" + gate.id() + "/stop-refusal";
+        given().contentType("application/json").body(stop).post(endpoint).then().statusCode(200);
+        assertEquals(200, transitions.resume(id, store.history(id).size(), true).status());
+        dispatcher.drain();
+        WorkItemEvent newer = store.load(id);
+        assertState(newer, "build", "active", "phase_started");
+        assertNotEquals(result.runId(), last().runId());
+        given().contentType("application/json").body(stop).post(endpoint).then().statusCode(409);
+        execute("UPDATE work_run_effect SET result_processed=false WHERE run_id=?", result.runId());
+        bridge.recover();
+        assertEquals(newer, store.load(id));
+        assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", last().runId()));
     }
 
     @Test
