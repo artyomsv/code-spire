@@ -109,15 +109,32 @@ class WorkGateEvidenceIT extends WorkPolicyFixture {
         return item;
     }
 
+    private static ResolveGate review(WorkGate gate) {
+        return new ResolveGate(gate.id(), gate.version(), "TEST-review", true, null, "TEST-reviewer",
+                ResolveGate.Channel.PR_REVIEW, gate.generation(), gate.artifact());
+    }
+
     @Test
     void aChannelAnswerMeasuredBeforeASaveIsRetried() throws Exception {
         WorkGate gate = open().gate();
-        var measured = sources.get(source).orElseThrow();
+        var measured = new WorkItemTransitions.Measured(sources.get(source).orElseThrow(), 0);
         administration.edit(source, new WorkSourceAdministration.Edit("TEST-source-" + UUID.randomUUID(), account, true,
                 gate.authority().sourceRevision()));
-        var review = new ResolveGate(gate.id(), gate.version(), "TEST-review", true, null, "TEST-reviewer",
-                ResolveGate.Channel.PR_REVIEW, gate.generation(), gate.artifact());
-        var result = transitions.answer(review, measured);
+        var result = transitions.answer(review(gate), measured);
+        assertEquals(503, result.status());
+        assertEquals("authority_changed_during_read", result.reason());
+        assertEquals(gate, store.load(itemId).gate());
+    }
+
+    @Test
+    void aDenySavedAfterTheReviewersCheckIsRetried() throws Exception {
+        WorkGate gate = open().gate();
+        var live = sources.get(source).orElseThrow();
+        var measured = new WorkItemTransitions.Measured(live, 0);
+        executeWith("INSERT INTO repository_fix_actor(repository_id,actor_id,effect) VALUES (?,?,'DENY')",
+                live.repositoryId(), "TEST-reviewer");
+        // The fixture's repository delete removes the row.
+        var result = transitions.answer(review(gate), measured);
         assertEquals(503, result.status());
         assertEquals("authority_changed_during_read", result.reason());
         assertEquals(gate, store.load(itemId).gate());

@@ -262,8 +262,9 @@ Saving review harness settings or renaming the source or account leaves the gate
 intact, even if a scan records the new revision. For gates opened before tracker permissions were
 recorded, the source revision must still match to establish that the allowlist is unchanged.
 A save during a live read requires another read before approval. A pull request review is
-measured against the repository's reviewer binding when the webhook arrives; a save after that
-measurement makes the answer wait for the webhook's redelivery, which measures it again.
+measured against the repository's reviewer binding and the reviewer's ALLOW/DENY override when
+the webhook arrives; a save of either after that measurement makes the answer wait for the
+webhook's redelivery, which measures it again.
 
 A different question, step, build, commit head, verification attempt or result invalidates the
 decision. The same applies if the opening event is missing or inconsistent. An expired gate or an

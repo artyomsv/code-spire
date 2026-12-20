@@ -25,6 +25,7 @@ public class WorkItemTransitions {
     @Inject WorkArtifacts artifacts;
     @Inject dev.codespire.orchestrator.factory.WorkRunAssembly runAssembly;
     @Inject WorkGateAnswers answers;
+    @Inject dev.codespire.orchestrator.factory.FixPermissionService permissions;
     @Inject WorkVerifyNotPassed notPassed;
     public record Observation(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence, WorkArtifacts.Evidence artifacts,WorkPreparation preparation) {
         public Observation(WorkSourceRegistry.Source source,WorkPolicyRegistry.Policy policy,WorkEvidence evidence) {
@@ -399,17 +400,23 @@ public class WorkItemTransitions {
     }
 
     /**
-     * @param measured the source a channel read before it measured its own authority (a pull request review checks the
-     *     repository's reviewer binding). Any change after that read is retried, so the channel measures it again.
+     * What a channel measured before it answered: the source it read, then the person's override revision, both read
+     * before it checked the reviewer binding and the person's access.
      */
-    public Outcome answer(ResolveGate command, WorkSourceRegistry.Source measured) {
+    public record Measured(WorkSourceRegistry.Source source, long overrideRevision) {}
+
+    /** @param measured any change to it after the channel's read is retried, so the channel measures again. */
+    public Outcome answer(ResolveGate command, Measured measured) {
         String id = gateItem(command.gateId());
         Observation observed = observe(require(id));
-        if (measured != null && !authority(measured).equals(authority(observed.source())))
+        if (measured != null && !authority(measured.source()).equals(authority(observed.source())))
             return new Outcome(503, "authority_changed_during_read", require(id));
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
                 if (!current(c, observed)) return new Outcome(503, "authority_changed_during_read", require(id));
+                // An override saved after the channel's read (a DENY) holds the repository row until it commits.
+                if (measured != null && permissions.overrideRevision(c, observed.source().repositoryId(), command.resolver())
+                        != measured.overrideRevision()) return new Outcome(503, "authority_changed_during_read", require(id));
                 lockItem(c, id);
                 return answers.apply(c, new WorkGateAnswers.Locked(store.history(id), command, observed));
             } catch(SQLException failure){throw WorkSourceRegistry.database(failure);}

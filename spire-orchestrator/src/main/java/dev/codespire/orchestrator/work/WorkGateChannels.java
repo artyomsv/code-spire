@@ -120,10 +120,11 @@ public class WorkGateChannels {
         if(!pr.repo().equals(source.repository()) || pr.prId()!=activity.prId()
                 || !Objects.equals(review.head(),pr.headCommit()) || !Objects.equals(gate.artifact(),pr.headCommit())
                 || item.control()==null || !item.control().branch().equals(pr.sourceBranch()))return;
+        long override=permissions.overrideRevision(item.repositoryId(),review.actorId());
         if(!permissions.authorizeApproval(item.repositoryId(),review.actorId()).allowed())return;
-        // The reviewer binding measured above belongs to this source read; the answer refuses one changed since.
+        // The reviewer binding and the person's override measured above belong to these reads; the answer refuses a change.
         var result=transitions.answer(new ResolveGate(gate.id(),gate.version(),delivery,true,null,review.actorId(),
-                ResolveGate.Channel.PR_REVIEW,gate.generation(),pr.headCommit()),source);
+                ResolveGate.Channel.PR_REVIEW,gate.generation(),pr.headCommit()),new WorkItemTransitions.Measured(source,override));
         if(result.status()>=500)throw new jakarta.ws.rs.ServiceUnavailableException(result.reason());
         receipt(item.workItemId(),"scm",delivery,"gate_answer:"+result.reason());
     }
