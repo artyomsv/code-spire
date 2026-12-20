@@ -151,6 +151,40 @@ class WorkPlanRunIT extends WorkSpecRunFixture {
     }
 
     @Test
+    void autoWaitsForProtectedWorkAndRechecksTheRevision() throws Exception {
+        String id = planRunning("autonomous", 151);
+        var command = dispatched();
+        String path = ".github/workflows/ci.yml";
+        saga.on(artifact(command, plan(2).replace("TEST-instruction-2", "Edit `" + path + "`.")));
+
+        assertState(store.load(id), "plan", "waiting_approval", "plan_written");
+        assertNull(store.load(id).preparation());
+        assertEquals(List.of(new PlanReview.Finding(2, path)), draftResource.read(id).plan().review().findings());
+        assertTrue(effects.dispatch(WorkSourceEffects.draftId(command.draft().attemptId())));
+        assertTrue(planComment(151).contains("Step 2 — " + path));
+
+        assertEquals(200, revise(id, "Move the workflow change to operator actions").getStatus());
+        draftSweep.sweep();
+        ObjectNode revised = (ObjectNode) mapper.readTree(plan(4));
+        revised.putArray("operatorActions").add("Edit " + path);
+        saga.on(artifact(dispatched(), revised.toString()));
+        assertState(store.load(id), "build", "active", "phase_started");
+        assertEquals(1, milestones(id, "DRAFT_REGISTERED"));
+    }
+
+    @Test
+    void theLastFiveRunsAreVisibleAtThePlanDecision() throws Exception {
+        String id = planRunning("plan-approve", 152);
+        var command = dispatched();
+        saga.on(artifact(command, plan(5)));
+        assertEquals(new PlanReview(5, 5, true, List.of()), draftResource.read(id).plan().review());
+        assertTrue(effects.dispatch(WorkSourceEffects.draftId(command.draft().attemptId())));
+        String comment = planComment(152);
+        assertTrue(comment.contains("Executable steps: 5 · Remaining build runs: 5"), comment);
+        assertTrue(comment.contains("No retry will be available"), comment);
+    }
+
+    @Test
     void anInvalidPlanRetriesOnceThenWaits() throws Exception {
         String id = planRunning("plan-approve", 123);
         String foreign = plan("e".repeat(64), List.of("TEST-step-1"));

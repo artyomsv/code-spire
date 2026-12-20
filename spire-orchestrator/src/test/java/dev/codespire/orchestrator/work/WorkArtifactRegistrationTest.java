@@ -14,6 +14,18 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkArtifactRegistrationTest extends WorkPreparedFixture {
     @jakarta.inject.Inject WorkPreparationResource resource;
     String waiting() throws Exception {String id=admit("assisted",57);register(id);assertEquals("OPEN",store.load(id).gate().state());return id;}
+    @Test void protectedSuppliedInstructionRequiresExplicitApprovalEvenOnAuto() throws Exception {
+        String id=admit("autonomous",57);
+        stubArtifact(72,57002,plan.replace("TEST-implement this one existing task","Edit Jenkinsfile."));
+        register(id);
+        var gate=store.load(id).gate();
+        assertEquals("plan",gate.phase());
+        assertEquals(List.of(new PlanReview.Finding(1,"Jenkinsfile")),resource.evidence(id).review().findings());
+        assertEquals(0,runCount(id));
+        assertEquals(200,transitions.answer(gate.id(),gate.version(),"TEST-review",true,null,"TEST-human").status());
+        assertEquals("build",store.load(id).phase());
+    }
+
     @Test void changedSpecificationRequiresANewPlanDecision() throws Exception {
         String id=waiting();var gate=store.load(id).gate();stubArtifact(71,57001,"TEST-revised specification");
         assertTrue(sources.get(source).orElseThrow().enabled());assertTrue(sources.get(source).orElseThrow().allowedActors().contains("900123"));

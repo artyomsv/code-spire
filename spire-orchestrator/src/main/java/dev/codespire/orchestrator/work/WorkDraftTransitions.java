@@ -167,10 +167,13 @@ public class WorkDraftTransitions {
         WorkItemEvent next = WorkDraftLifecycle.written(item, written, result.usage());
         store.appendDecision(locked.c(), locked.history(), next, "draft-written:" + result.attempt());
         String opened = WorkDraftComments.internet(internet.get(locked.c(), item.repositoryId()).setting());
+        PlanReview review = specification ? null : PlanReview.inspect(next, validated.plan().steps());
         comments.enqueue(locked.c(), next, markup -> specification ? WorkDraftComments.specification(text, sha256, markup)
-                : WorkDraftComments.plan(validated.plan(), sha256, markup) + opened);
+                : WorkDraftComments.plan(validated.plan(), sha256, markup, review) + opened);
         List<EventEnvelope> history = store.history(item.workItemId());
-        WorkItemEvent after = WorkDraftLifecycle.afterWritten(next, new WorkItemLifecycle.GateOpening(history.size(), clock.now(), UUID.randomUUID()));
+        WorkItemEvent after = WorkDraftLifecycle.afterWritten(next,
+                new WorkItemLifecycle.GateOpening(history.size(), clock.now(), UUID.randomUUID()),
+                review != null && !review.findings().isEmpty());
         if ("DRAFT_APPROVED".equals(after.milestone())) {
             store.appendDecision(locked.c(), history, after, "draft-approved:" + result.attempt());
             after = registration.afterApproval(locked.c(), store.history(item.workItemId()), after);

@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.workspace.ProtectedPaths;
+import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -10,10 +11,14 @@ public final class PromptPaths {
     private final String restrictions;
 
     PromptPaths(Set<String> configured) {
+        restrictions = "Mandatory restrictions: never change files matching these protected path patterns (case-insensitive).\n"
+                + UntrustedText.fenced("Protected path patterns", String.join("\n", effective(configured))) + "\n";
+    }
+
+    static List<String> effective(Set<String> configured) {
         Set<String> paths = new TreeSet<>(ProtectedPaths.CI_FLOOR);
         paths.addAll(configured);
-        restrictions = "Mandatory restrictions: never change files matching these protected path patterns (case-insensitive).\n"
-                + UntrustedText.fenced("Protected path patterns", String.join("\n", paths)) + "\n";
+        return List.copyOf(paths);
     }
 
     public static PromptPaths forItem(WorkItemEvent item) {

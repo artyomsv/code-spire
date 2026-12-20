@@ -87,7 +87,7 @@ public class WorkItemTransitions {
                     // A generated item writes its draft again with it: an approved draft without its preparation has no way on.
                     next=WorkDraftLifecycle.unprepared(next).withMilestone("OPERATOR_RESUMED");
                 store.appendDecision(c,history,next,"operator-resume:"+UUID.randomUUID());history=store.history(id);
-                next=enterPrepared(c,history,next,false,clock.now(),WorkItemLifecycle.EntryMode.ORDINARY);history=store.history(id);
+                next=enterPrepared(c,history,next,false,clock.now(),WorkItemLifecycle.EntryMode.ORDINARY,observed.artifacts());history=store.history(id);
                 store.appendDecision(c,history,next,"resume-transition:"+UUID.randomUUID());
                 return new Outcome(200,next.reason(),next);
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
@@ -224,7 +224,7 @@ public class WorkItemTransitions {
                 if(observed.evidence().failure()!=null)next=state(next,"awaiting_input",observed.evidence().failure(),"AUTHORITY_UNAVAILABLE",next.gate(),next.progress().reserve(false));
                 else if(observed.artifacts().failure()!=null)next=state(next,"awaiting_input",observed.artifacts().failure(),"ARTIFACTS_REQUIRED",next.gate(),next.progress().reserve(false));
                 else {
-                    next=enterPrepared(c,history,next,false,clock.now(),mode);
+                    next=enterPrepared(c,history,next,false,clock.now(),mode,observed.artifacts());
                     history=store.history(id);
                 }
                 next=decide(c,new Decision(history,next,"transition:"+UUID.randomUUID()));
@@ -380,8 +380,21 @@ public class WorkItemTransitions {
      */
     WorkItemEvent enterPrepared(Connection c,List<dev.codespire.contract.event.EventEnvelope> history,
                                 WorkItemEvent item,boolean approved,Instant now,WorkItemLifecycle.EntryMode mode) throws SQLException,java.io.IOException {
+        return enterPrepared(c,history,item,approved,now,mode,WorkArtifacts.Evidence.absent());
+    }
+
+    private WorkItemEvent enterPrepared(Connection c,List<dev.codespire.contract.event.EventEnvelope> history,
+                                        WorkItemEvent item,boolean approved,Instant now,WorkItemLifecycle.EntryMode mode,
+                                        WorkArtifacts.Evidence evidence) throws SQLException,java.io.IOException {
+        boolean planApproved=approved && "plan".equals(item.phase());
         WorkItemEvent next=enter(item,history.size(),approved,now,mode);
         while("ARTIFACT_ACCEPTED".equals(next.milestone())) {
+            // Intake or specification approval never answers the plan gate. Inspect the digest-checked
+            // evidence already read outside the lock, including on resume and readmission.
+            if ("plan".equals(next.phase()) && !planApproved && (evidence.steps().isEmpty()
+                    || !PlanReview.inspect(next,evidence.steps()).findings().isEmpty()))
+                return WorkItemLifecycle.approvalGate(next,store.load(next.workItemId()),
+                        new WorkItemLifecycle.GateOpening(history.size(),now,UUID.randomUUID()));
             store.appendDecision(c,history,next,"artifact:"+next.preparation().binding()+":"+next.phase());
             history=store.history(next.workItemId());
             next=next.decision(next.policyRevision(),next.authority(),next.policy(),nextPhase(next.phase()),next.workflowStatus(),next.reason(),next.milestone(),next.gate(),next.progress());
@@ -456,7 +469,7 @@ public class WorkItemTransitions {
                         history=store.history(id);
                         if(draftResult){next=WorkDraftLifecycle.approved(next);store.appendDecision(c,history,next,"draft-approved:"+gateId+":"+key);history=store.history(id);}
                         // An approved plan is registered before anything builds (M4 slice 3, A4).
-                        next=draftResult?registration.afterApproval(c,history,next):enterPrepared(c,history,next,true,now,mode);
+                        next=draftResult?registration.afterApproval(c,history,next):enterPrepared(c,history,next,true,now,mode,observed.artifacts());
                         history=store.history(id);
                     }
                     else next=state(next,"stopped",verifyResult?"verify_stopped_by_operator":"gate_rejected","GATE_RESOLVED",next.gate(),next.progress());
@@ -568,7 +581,7 @@ public class WorkItemTransitions {
                 }
                 WorkItemEvent next=current.decision(observed.policy().revision(),authority(observed.source()),select(observed,current),"intake","awaiting_input","artifacts_registered","ARTIFACTS_REGISTERED",null,current.progress().reserve(false)).prepared(preparation);
                 store.appendDecision(c,history,next,"preparation:"+UUID.randomUUID());history=store.history(id);
-                next=enterPrepared(c,history,next,false,clock.now(),WorkItemLifecycle.EntryMode.ORDINARY);history=store.history(id);
+                next=enterPrepared(c,history,next,false,clock.now(),WorkItemLifecycle.EntryMode.ORDINARY,prepared);history=store.history(id);
                 store.appendDecision(c,history,next,"prepared-transition:"+UUID.randomUUID());
                 // In THIS transaction, so a registration that rolls back does not leave the screen
                 // claiming the item is healthy. Every registration clears it, not only the sweep's:
