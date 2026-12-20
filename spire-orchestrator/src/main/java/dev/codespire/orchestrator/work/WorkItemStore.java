@@ -43,7 +43,8 @@ public class WorkItemStore {
         String id = WorkItemIds.of(observed.scm(), observed.forgeOrigin(), observed.repository(), evidence.issue().ref());
         try (Connection c = dataSource.getConnection()) {
             WorkSourceRegistry.Source current = sources.get(c, observed.id(), true).orElse(null);
-            if (current == null || !current.enabled() || !current.version().equals(observed.version())) {
+            if (current == null || !current.enabled() || !current.version().equals(observed.version())
+                    || !current.accountId().equals(observed.accountId()) || !current.allowedActors().equals(observed.allowedActors())) {
                 sources.health(observed.id(), "source_changed_during_read"); return null;
             }
             if (!current.origin().equals(evidence.issue().ref().origin()) || current.type() != evidence.issue().ref().type()
@@ -61,8 +62,7 @@ public class WorkItemStore {
             List<EventEnvelope> history = history(id);
             WorkItemEvent previous = WorkItemLifecycle.fold(history.stream().map(event -> (WorkItemEvent) event.payload()).toList());
             WorkPolicy.Selection selection = transitions.select(current, policy, evidence, previous);
-            WorkItemEvent.Authority authority = new WorkItemEvent.Authority(current.accountId(), current.version().source(),
-                    current.version().account(), current.version().repository());
+            WorkItemEvent.Authority authority = WorkItemTransitions.authority(current);
             WorkItemEvent next = WorkItemLifecycle.reconcile(id, current.id(), current.repositoryId(), evidence.issue(), policy.revision(), authority, selection, previous);
             if(previous==null)try(var ps=c.prepareStatement("SELECT bot_account_id FROM scm_provider WHERE id=?")) {
                 ps.setObject(1,current.accountId());try(var rs=ps.executeQuery()) {

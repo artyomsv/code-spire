@@ -81,6 +81,65 @@ class WorkGateEvidenceIT extends WorkPolicyFixture {
     }
 
     @Test
+    void renamedSourceAndAccountKeepThePlanGateBeforeScan() throws Exception {
+        approveAfterRenames(false);
+    }
+
+    @Test
+    void renamedSourceAndAccountKeepThePlanGateAfterScan() throws Exception {
+        approveAfterRenames(true);
+    }
+
+    private void approveAfterRenames(boolean reconcile) throws Exception {
+        WorkItemEvent item = open();
+        var before = transitions.observe(item);
+        var version = before.source().version();
+        administration.edit(source, new WorkSourceAdministration.Edit("TEST-source-" + UUID.randomUUID(), account, true, version.source()));
+        providers.update(account, new ProviderInput("TEST-account-" + UUID.randomUUID(), "github", forge.baseUrl(),
+                "bearer", null, null, "TEST-bot", true, List.of(), "TEST-bot", null, "FACTORY")).orElseThrow();
+        var after = sources.get(source).orElseThrow().version();
+        assertTrue(after.source() > version.source());
+        assertTrue(after.account() > version.account());
+        try (Connection c = dataSource.getConnection()) {
+            assertFalse(transitions.current(c, before), "Even harmless saves require a new remote read");
+        }
+        if (reconcile) scan(item.gate());
+        assertEquals(item.gate(), store.load(itemId).gate());
+        approve(item.gate());
+    }
+
+    @Test
+    void expandedTrackerPermissionsRequireFreshAuthorizationEvenWithTheSameAppliedLabels() throws Exception {
+        WorkItemEvent item = open();
+        allowAnotherActor();
+        scan(item.gate());
+        assertEquals(item.policy(), store.load(itemId).policy());
+        refused(item.gate(), "authority_changed_requires_new_decision");
+    }
+
+    @Test
+    void revokedTrackerCannotAnswerAndDashboardCannotReuseOldPermissions() throws Exception {
+        WorkGate gate = open().gate();
+        administration.removeActor(source, "900123", gate.authority().sourceRevision());
+        var answer = new ResolveGate(gate.id(), gate.version(), "TEST-tracker", true, null, "900123",
+                ResolveGate.Channel.TRACKER, gate.generation(), gate.artifact());
+        assertEquals(403, transitions.answer(answer).status());
+        assertEquals(gate, store.load(itemId).gate());
+        refused(gate, "authority_changed_requires_new_decision");
+    }
+
+    @Test
+    void unavailableTrackerLeavesTheOriginalGateOpenAfterASave() throws Exception {
+        WorkGate gate = open().gate();
+        administration.edit(source, new WorkSourceAdministration.Edit("TEST-source-" + UUID.randomUUID(), account, true,
+                gate.authority().sourceRevision()));
+        forge.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(404)));
+        given().contentType("application/json").body(new WorkGateResource.Answer(gate.version(), "TEST-answer", true, null))
+                .post("/api/approvals/" + gate.id() + "/answer").then().statusCode(503);
+        assertEquals(gate, store.load(itemId).gate());
+    }
+
+    @Test
     void lateAccountingKeepsTheDecisionAndItsDeadline() throws Exception {
         WorkItemEvent item = open();
         append(WorkItemLifecycle.state(item, item.workflowStatus(), item.reason(), "LATE_BUILD_RESULT",
@@ -147,13 +206,17 @@ class WorkGateEvidenceIT extends WorkPolicyFixture {
         refused(item.gate(), "labels_changed_requires_new_decision");
     }
 
-    @Test
-    void anotherAllowedApplierStillConflictsAfterScan() throws Exception {
+    private void allowAnotherActor() {
         String person = "{\"id\":900456,\"login\":\"TEST-other\"}";
         forge.stubFor(get(urlEqualTo("/users/TEST-other")).willReturn(okJson(person)));
         forge.stubFor(get(urlEqualTo("/user/900456")).willReturn(okJson(person)));
         administration.saveActor(source, new WorkSourceAdministration.ActorInput("TEST-other", "900456",
                 sources.get(source).orElseThrow().version().source()));
+    }
+
+    @Test
+    void anotherAllowedApplierStillConflictsAfterScan() throws Exception {
+        allowAnotherActor();
         WorkItemEvent item = open();
         audit("900456");
         scan(item.gate());

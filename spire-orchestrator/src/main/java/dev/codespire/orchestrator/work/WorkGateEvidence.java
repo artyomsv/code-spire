@@ -25,8 +25,8 @@ record WorkGateEvidence(List<EventEnvelope> history, WorkItemTransitions.Observa
                 || !Objects.equals(observed.preparation(), current.preparation())) return ARTIFACTS;
         if (gate.policyRevision() != observed.policy().revision() || gate.policyRevision() != current.policyRevision())
             return "policy_changed_requires_new_decision";
-        if (!gate.authority().equals(WorkItemTransitions.authority(observed.source()))
-                || !gate.authority().equals(current.authority())) return "authority_changed_requires_new_decision";
+        if (!gate.authority().sameDecisionAuthority(WorkItemTransitions.authority(observed.source()))
+                || !gate.authority().sameDecisionAuthority(current.authority())) return "authority_changed_requires_new_decision";
         if (current.policy() == null) return ITEM;
         if (!opened.policy().applied().equals(current.policy().applied()) || !opened.policy().applied().equals(live.applied()))
             return "labels_changed_requires_new_decision";

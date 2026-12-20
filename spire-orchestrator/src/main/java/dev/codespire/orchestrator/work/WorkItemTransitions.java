@@ -443,7 +443,11 @@ public class WorkItemTransitions {
         WorkItemEvent item=store.load(id);if(item==null)throw new NotFoundException();return item;
     }
     static WorkItemEvent.Authority authority(WorkSourceRegistry.Source source) {
-        return new WorkItemEvent.Authority(source.accountId(),source.version().source(),source.version().account(),source.version().repository());
+        // Bind stable tracker IDs only. Length prefixes keep arbitrary provider IDs unambiguous.
+        StringBuilder actors = new StringBuilder();
+        source.allowedActors().stream().sorted().forEach(id -> actors.append(id.length()).append(':').append(id));
+        return new WorkItemEvent.Authority(source.accountId(), source.version().source(), source.version().account(),
+                source.version().repository(), WorkPreparation.digest(actors.toString()));
     }
     private static WorkItemEvent state(WorkItemEvent item,String status,String reason,String milestone,WorkGate gate,WorkProgress progress) {
         return item.decision(item.policyRevision(),item.authority(),item.policy(),item.phase(),status,reason,milestone,gate,progress);
@@ -541,6 +545,7 @@ public class WorkItemTransitions {
         WorkSourceRegistry.Source current=sources.get(c,observed.source().id(),true).orElse(null);
         return current!=null && current.version().equals(observed.source().version())
                 && current.accountId().equals(observed.source().accountId())
+                && current.allowedActors().equals(observed.source().allowedActors())
                 && current.enabled()==observed.source().enabled()
                 && policies.get(c,current.repositoryId(),true).revision()==observed.policy().revision();
     }
