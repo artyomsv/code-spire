@@ -4,7 +4,10 @@
 #
 #   promote.sh check   <digests-dir>            the digests pair up; changes nothing
 #   promote.sh promote <digests-dir> <version>  check, then join into :<version> and sign; never :latest
-#   promote.sh latest  <digests-dir> <version>  point :latest at each image's :<version> index
+#   promote.sh latest  <digests-dir> <version> <published-file>
+#                                               point :latest at each image's :<version> index, only when
+#                                               <version> is the highest vX.Y.Z tag in <published-file>
+#                                               (the published GitHub releases, one tag per line)
 #   promote.sh --self-test                      the checks and the order, against stubs
 #
 # <digests-dir> holds one directory per build leg, named digest-<image>-<amd64|arm64>, each with two
@@ -20,7 +23,8 @@
 #      :<version> index, after checking it still holds both architectures.
 # Every step can be repeated: re-running the job after a failure does the same writes again. Each
 # registry write is tried three times. Moving :latest is one write per image, so it cannot be atomic:
-# a failure there leaves some images at the new :latest until the job is re-run.
+# when one image cannot be moved, `latest` points the images it already moved back at their previous
+# :latest index and fails, so a failure leaves the previous release on :latest wherever it can.
 set -euo pipefail
 
 REGISTRY="${PROMOTE_REGISTRY:-ghcr.io/artyomsv}"
@@ -28,14 +32,19 @@ ARCHES=(amd64 arm64)
 
 fail() { echo "promote: $*" >&2; exit 1; }
 
-# A registry write, tried three times.
-retry() {
+# A registry write, tried three times; returns its status.
+attempt3() {
   local attempt
   for attempt in 1 2 3; do
     if "$@"; then return 0; fi
     if [ "$attempt" -lt 3 ]; then sleep $(( attempt * ${PROMOTE_RETRY_SLEEP:-5} )); fi
   done
-  fail "failed three times: $*"
+  return 1
+}
+
+# A registry write, tried three times; the script fails when all three do.
+retry() {
+  attempt3 "$@" || fail "failed three times: $*"
 }
 
 # Prints the image names, one per line, after checking that every image has a valid digest for each
@@ -103,14 +112,33 @@ promote() {
 }
 
 latest() {
-  local dir="$1" version="$2" names name
+  local dir="$1" version="$2" published="$3" names name newest moved=() m
+  [ -f "$published" ] || fail "no list of published releases: $published"
+  newest="$( { sed -n 's/^v\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' "$published"; echo "$version"; } | sort -V | tail -1)"
+  if [ "$newest" != "$version" ]; then
+    echo "v${newest} is published and newer than v${version}: :latest stays where it is"
+    return 0
+  fi
   names="$(check_pairs "$dir")"
-  declare -A indexes=()
+  declare -A indexes=() previous=()
   for name in $names; do
     indexes[$name]="$(index_of "$REGISTRY/$name:$version")"
+    previous[$name]="$(docker buildx imagetools inspect "$REGISTRY/$name:latest" --format '{{json .Manifest}}' 2>/dev/null \
+                       | jq -r '.digest // empty')" || previous[$name]=""
   done
   for name in $names; do
-    retry docker buildx imagetools create -t "$REGISTRY/$name:latest" "$REGISTRY/$name@${indexes[$name]}"
+    if attempt3 docker buildx imagetools create -t "$REGISTRY/$name:latest" "$REGISTRY/$name@${indexes[$name]}"; then
+      moved+=("$name")
+      continue
+    fi
+    echo "promote: :latest could not move for $name; restoring the images already moved" >&2
+    for m in "${moved[@]}"; do
+      if [ -n "${previous[$m]}" ]; then
+        attempt3 docker buildx imagetools create -t "$REGISTRY/$m:latest" "$REGISTRY/$m@${previous[$m]}" \
+          || echo "promote: could not restore $REGISTRY/$m:latest to ${previous[$m]}" >&2
+      fi
+    done
+    fail ":latest did not move to v${version}; re-run the latest step"
   done
 }
 
@@ -123,9 +151,12 @@ self_test() {
   cat > "$work/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 echo "docker $*" >> "$PROMOTE_LOG"
+if [ -n "${PROMOTE_STUB_FAIL_MATCH:-}" ] && [[ "$*" == *"$PROMOTE_STUB_FAIL_MATCH"* ]]; then exit 1; fi
 if [ "$2" = "imagetools" ] && [ "$3" = "inspect" ]; then
   arches="${PROMOTE_STUB_ARCHES:-amd64 arm64}"
-  printf '{"digest":"sha256:%064d","manifests":[' 1
+  # :latest names the previous release (digest 2), a version tag the new one (digest 1).
+  if [[ "$4" == *:latest ]]; then n=2; else n=1; fi
+  printf '{"digest":"sha256:%064d","manifests":[' "$n"
   sep=""
   for a in $arches; do printf '%s{"platform":{"os":"linux","architecture":"%s"}}' "$sep" "$a"; sep=","; done
   printf ',{"platform":{"os":"unknown","architecture":"unknown"}}]}\n'
@@ -174,14 +205,25 @@ STUB
     || fail "self-test whole: an index was signed before every image was joined"
 
   # latest points :latest at each image's :<version> index, and writes nothing else.
-  run latest ok latest "$whole" 1.2.3
+  printf 'v1.2.2\nv1.2.3\ndry-run-x\n' > "$work/published-older"
+  run latest ok latest "$whole" 1.2.3 "$work/published-older"
   [ "$(grep -c '^docker buildx imagetools create -t reg.test/spire-[ab]:latest reg.test/spire-[ab]@sha256:' "$work/latest.log")" -eq 2 ] \
     || fail "self-test latest: :latest did not move for both images"
   [ "$(grep -c '^cosign\|:1.2.3 reg.test' "$work/latest.log")" -eq 0 ] || fail "self-test latest: latest wrote more than :latest"
 
   # latest refuses a version whose index lost an architecture, before any write.
-  PROMOTE_STUB_ARCHES=amd64 run latestone fail latest "$whole" 1.2.3
+  PROMOTE_STUB_ARCHES=amd64 run latestone fail latest "$whole" 1.2.3 "$work/published-older"
   [ "$(grep -c 'imagetools create' "$work/latestone.log")" -eq 0 ] || fail "self-test latestone: moved :latest to an amd64-only index"
+
+  # A newer published release keeps :latest where it is, so a re-run of an older release never rolls back.
+  printf 'v1.2.3\nv1.3.0\n' > "$work/published-newer"
+  run older ok latest "$whole" 1.2.3 "$work/published-newer"
+  [ "$(calls older)" -eq 0 ] || fail "self-test older: touched the registry although v1.3.0 is published"
+
+  # One image's :latest cannot move: the ones already moved go back to their previous index.
+  PROMOTE_STUB_FAIL_MATCH="spire-b:latest reg.test" run rollback fail latest "$whole" 1.2.3 "$work/published-older"
+  grep -qxF "docker buildx imagetools create -t reg.test/spire-a:latest reg.test/spire-a@sha256:$(printf '%064d' 2)" "$work/rollback.log" \
+    || fail "self-test rollback: spire-a:latest was not restored to its previous index"
 
   # A missing arm64 leg: refused before any registry write.
   local half="$work/half"
@@ -214,13 +256,13 @@ STUB
   run checkonly ok check "$whole"
   [ "$(calls checkonly)" -eq 0 ] || fail "self-test checkonly: check wrote to the registry"
 
-  echo "promote.sh self-test: 9 cases passed"
+  echo "promote.sh self-test: 11 cases passed"
 }
 
 case "${1:-}" in
   check) [ $# -eq 2 ] || fail "usage: promote.sh check <digests-dir>"; check_pairs "$2" > /dev/null; echo "the digests pair up" ;;
   promote) [ $# -eq 3 ] || fail "usage: promote.sh promote <digests-dir> <version>"; promote "$2" "$3" ;;
-  latest) [ $# -eq 3 ] || fail "usage: promote.sh latest <digests-dir> <version>"; latest "$2" "$3" ;;
+  latest) [ $# -eq 4 ] || fail "usage: promote.sh latest <digests-dir> <version> <published-file>"; latest "$2" "$3" "$4" ;;
   --self-test) self_test ;;
   *) fail "usage: promote.sh check|promote|latest|--self-test" ;;
 esac

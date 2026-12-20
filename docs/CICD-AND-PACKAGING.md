@@ -401,8 +401,12 @@ arm64 dependency step took 1093 s and its arm64 compile 618 s; docker.yml builds
 
   A failed leg tags nothing. A failure before step 3 can leave some `:<version>` tags, unused until the GitHub
   release exists: re-run the job. Each registry write is tried three times. Moving `:latest` is one write per
-  image and cannot be atomic. If step 4 fails, a re-run is refused by step 1, so move it by hand from a checkout
-  with the run's digest artifacts: `bash tools/release/promote.sh latest <digests-dir> <version>`.
+  image and cannot be atomic: when one image cannot move, `promote.sh latest` points the images it already
+  moved back at their previous index and fails. If step 4 fails, a re-run is refused by step 1, so move it by
+  hand from a checkout with the run's digest artifacts and the published releases:
+  `gh api --paginate repos/artyomsv/code-spire/releases --jq '.[] | select(.draft == false) | .tag_name' > published`,
+  then `bash tools/release/promote.sh latest <digests-dir> <version> published`. It moves nothing when a newer
+  release is published.
   `promote.sh --self-test` runs in every release and dry run, against stubs.
 - **One lock per tag.** The job's concurrency group is `release-<tag>`: two runs of one tag never promote at
   once, and different versions never cancel each other's pending job. Two different versions promoting in the
