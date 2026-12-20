@@ -1178,3 +1178,18 @@ it('requires a new review if a live notice replaces the gate while an answer is 
   expect(note()).toHaveValue('');
   expect(screen.queryByText('TEST-refused')).toBeNull();
 });
+
+it('shows the superseded reason in history alongside the current verify decision', async () => {
+  vi.spyOn(auth, 'fetchMe').mockResolvedValue(SIGNED_IN);
+  const gate = { ...openGate().gate, id: 'TEST-replacement', phase: 'verify' };
+  vi.spyOn(api, 'getWorkItem').mockResolvedValue({ ...detail(), phase: 'verify', workflowStatus: 'waiting_approval',
+    reason: 'verify_unverified', gate, events: [
+      { sequence: 1, type: 'GATE_SUPERSEDED', reason: 'labels_changed_requires_new_decision', occurredAt: item().updatedAt },
+      { sequence: 2, type: 'GATE_OPENED', reason: 'verify_unverified', occurredAt: item().updatedAt },
+    ] });
+  showDetail();
+  expect(await screen.findByRole('button', { name: 'Review the verify decision' })).toBeEnabled();
+  fireEvent.click(screen.getByText('Full history'));
+  expect(screen.getByText(/GATE_SUPERSEDED/)).toHaveTextContent('labels or the people who applied them');
+  expect(screen.queryByText(/Re-admit under current policy/)).toBeNull();
+});
