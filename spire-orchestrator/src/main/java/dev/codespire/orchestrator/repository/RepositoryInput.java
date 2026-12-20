@@ -29,13 +29,27 @@ import java.util.UUID;
  *                            {@link BlockersFromRound#DEFAULT}; null on update keeps the stored value
  * @param documentsMayBlock   "Documents can block approval" (V146). Null on create means off; null on update keeps the
  *                            stored value
+ * @param checksScope         "Wait for" under "After checks finish" (V150): {@code REQUIRED} or {@code ALL}, as sent.
+ *                            Null on create means {@code REQUIRED}; null on update keeps the stored value
  */
 public record RepositoryInput(String scmType, String forgeOrigin, String workspace, String slug,
                               Boolean enabled, UUID reviewerAccountId, UUID factoryAccountId,
                               Boolean reviewerMayApprove, UUID reviewLlmProviderId, String reviewLlmModel,
                               ReviewHarness reviewHarness, String blockApprovalAt, Boolean verdictLabels,
                               String startReview, String reviewDepth, String agentFailure, Integer majorBlocksFromRound,
-                              Integer blockersFromRound, Boolean documentsMayBlock) {
+                              Integer blockersFromRound, Boolean documentsMayBlock, String checksScope) {
+
+    /** Call sites from before "Wait for" existed (V150); null means required checks on create and unchanged on update. */
+    public RepositoryInput(String scmType, String forgeOrigin, String workspace, String slug,
+                           Boolean enabled, UUID reviewerAccountId, UUID factoryAccountId,
+                           Boolean reviewerMayApprove, UUID reviewLlmProviderId, String reviewLlmModel,
+                           ReviewHarness reviewHarness, String blockApprovalAt, Boolean verdictLabels,
+                           String startReview, String reviewDepth, String agentFailure, Integer majorBlocksFromRound,
+                           Integer blockersFromRound, Boolean documentsMayBlock) {
+        this(scmType, forgeOrigin, workspace, slug, enabled, reviewerAccountId, factoryAccountId, reviewerMayApprove,
+                reviewLlmProviderId, reviewLlmModel, reviewHarness, blockApprovalAt, verdictLabels, startReview,
+                reviewDepth, agentFailure, majorBlocksFromRound, blockersFromRound, documentsMayBlock, null);
+    }
 
     /** Call sites from before the severity ladder existed (V146); null means the defaults or unchanged. */
     public RepositoryInput(String scmType, String forgeOrigin, String workspace, String slug,
@@ -103,7 +117,7 @@ public record RepositoryInput(String scmType, String forgeOrigin, String workspa
     public RepositoryInput withReviewLlm(UUID providerId, String model) {
         return new RepositoryInput(scmType, forgeOrigin, workspace, slug, enabled, reviewerAccountId, factoryAccountId,
                 reviewerMayApprove, providerId, model, reviewHarness, blockApprovalAt, verdictLabels, startReview,
-                reviewDepth, agentFailure, majorBlocksFromRound, blockersFromRound, documentsMayBlock);
+                reviewDepth, agentFailure, majorBlocksFromRound, blockersFromRound, documentsMayBlock, checksScope);
     }
 
     /** Call sites from before "Block approval at" existed; null means {@code BLOCKER}. */

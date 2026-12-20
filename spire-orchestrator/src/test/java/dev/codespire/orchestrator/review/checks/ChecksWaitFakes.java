@@ -22,6 +22,8 @@ abstract class ChecksWaitFakes {
     final List<RecordCommand> recorded = new ArrayList<>();
     final List<String> statuses = new ArrayList<>();
     final List<String> history = new ArrayList<>();
+    /** Each history line's detail, in the order of {@link #history}. */
+    final List<String> historyDetails = new ArrayList<>();
     final List<String> reads = new ArrayList<>();
     final List<String> notes = new ArrayList<>();
     /** Each read's failure as recorded on the wait, null for a read that answered. */
@@ -131,7 +133,9 @@ abstract class ChecksWaitFakes {
     }
 
     private static String said(CheckCounts counts) {
-        return counts == null ? "unknown" : counts.done() + "/" + counts.failed() + "/" + counts.total();
+        if (counts == null) return "unknown";
+        String said = counts.done() + "/" + counts.failed() + "/" + counts.total();
+        return counts.scope() == null ? said : said + " " + counts.scope();
     }
 
     AutomaticRestartSettings restartSettings() {
@@ -158,6 +162,7 @@ abstract class ChecksWaitFakes {
             @Override
             public void appendEvent(String reviewId, String lane, String type, String detail) {
                 history.add(type);
+                historyDetails.add(detail);
             }
 
             @Override

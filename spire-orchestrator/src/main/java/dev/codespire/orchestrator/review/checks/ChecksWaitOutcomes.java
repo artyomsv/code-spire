@@ -70,9 +70,12 @@ public class ChecksWaitOutcomes {
         claimThenDispatch(wait.at(Stage.STARTING));
     }
 
-    /** Checks still pending after the timeout: the review starts, and the kept row keeps it from approving. */
-    public void startUnfinished(ChecksWait wait) {
-        claimThenDispatch(wait.at(Stage.STARTING_UNFINISHED));
+    /**
+     * Checks still pending after the timeout: the review starts, and the kept row keeps it from approving. {@code missing}
+     * names the required checks that never reported, kept with the claim for the start's notice.
+     */
+    public void startUnfinished(ChecksWait wait, List<String> missing) {
+        claimThenDispatch(wait.unfinished(missing));
     }
 
     /**
@@ -188,14 +191,27 @@ public class ChecksWaitOutcomes {
         if (waits.claim(claimed)) dispatch(claimed);
     }
 
-    /** The history line of a start: why the review started. */
+    /**
+     * The history line of a start: why the review started. A start on the timeout names the required checks that never
+     * reported, and never says the checks finished (artyomsv/code-spire#627).
+     */
     private record StartNote(String type, String detail) {
         static StartNote of(ChecksWait claimed) {
             if (claimed.stage() == Stage.STARTING_UNFINISHED) {
                 return new StartNote("ChecksTimedOut", "checks on " + claimed.head() + " still pending after "
-                        + ChecksWaitDecision.TIMEOUT.toMinutes() + " minutes; the review starts and will not approve");
+                        + ChecksWaitDecision.TIMEOUT.toMinutes() + " minutes" + neverReported(claimed.failedChecks())
+                        + "; the review starts and will not approve");
             }
             return new StartNote("ChecksPassed", "checks finished on " + claimed.head() + "; the review starts");
+        }
+
+        /** The claim's names, one per line ({@link ChecksWait#unfinished}), each quoted: a name may hold a comma. */
+        private static String neverReported(String names) {
+            if (names == null || names.isBlank()) return "";
+            List<String> each = names.lines().filter(name -> !name.isBlank()).toList();
+            return "; " + each.size() + (each.size() == 1 ? " required check never reported: "
+                    : " required checks never reported: ")
+                    + String.join(", ", each.stream().map(name -> "\"" + name + "\"").toList());
         }
     }
 }

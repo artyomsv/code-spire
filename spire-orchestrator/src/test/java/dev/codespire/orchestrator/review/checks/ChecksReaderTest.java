@@ -1,10 +1,12 @@
 package dev.codespire.orchestrator.review.checks;
 
 import dev.codespire.contract.port.PullRequestLander;
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.CheckSummary;
 import dev.codespire.contract.port.PullRequestLander.Checks;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.PullRequestLander.LandState;
+import dev.codespire.contract.port.PullRequestLander.ReviewChecks;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.orchestrator.provider.ProviderClients;
@@ -12,12 +14,14 @@ import dev.codespire.orchestrator.provider.ProviderRole;
 import dev.codespire.orchestrator.provider.ReadOnlyLander;
 import dev.codespire.orchestrator.provider.ReviewProviderResolver;
 import dev.codespire.orchestrator.provider.ScmProvider;
+import dev.codespire.orchestrator.readmodel.CheckCounts;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static dev.codespire.orchestrator.review.checks.ChecksWaitDecisionTest.HEAD;
 import static dev.codespire.orchestrator.review.checks.ChecksWaitDecisionTest.pullRequest;
@@ -37,6 +41,10 @@ class ChecksReaderTest {
             List.of(new FailedCheck("TEST-lint", "failure", "", "", List.of())));
 
     private static ChecksVerdict read(PullRequestLander forge) {
+        return read(forge, CheckScope.REQUIRED);
+    }
+
+    private static ChecksVerdict read(PullRequestLander forge, CheckScope chosen) {
         ScmProvider provider = new ScmProvider(UUID.randomUUID(), "reviewer", "github", "https://example.invalid",
                 "bearer", null, "TEST-secret", "TEST-bot", true, List.of(), null, null, ProviderRole.REVIEWER);
         ChecksReader reader = new ChecksReader();
@@ -45,6 +53,12 @@ class ChecksReaderTest {
         };
         reader.clients = new ProviderClients() {
             @Override public PullRequestLander pullRequestReader(ScmProvider ignored) { return new ReadOnlyLander(forge); }
+        };
+        reader.setting = new StartReviewSetting() {
+            @Override public CheckScope checkScope(UUID repositoryId) {
+                assertEquals(WAIT.repositoryId(), repositoryId);
+                return chosen;
+            }
         };
         return reader.read(WAIT);
     }
@@ -55,7 +69,42 @@ class ChecksReaderTest {
 
         @Override public LandState read(RepoRef repo, long number) { return pullRequest(HEAD, OPTIONAL_RED); }
 
-        @Override public LandState readForReview(RepoRef repo, long number, String head) { return pullRequest(head, forReview); }
+        @Override public ReviewChecks readForReview(RepoRef repo, long number, String head, CheckScope scope) {
+            return new ReviewChecks(pullRequest(head, forReview), scope, List.of());
+        }
+    }
+
+    /** The repository's choice is what the forge is asked, every read; the set it counted is what the list says. */
+    @Test
+    void theRepositorysChoiceIsAskedAndTheCountedSetKept() {
+        AtomicReference<CheckScope> asked = new AtomicReference<>();
+        ChecksVerdict verdict = read(new PullRequestLander() {
+            @Override public boolean available() { return true; }
+
+            @Override public ReviewChecks readForReview(RepoRef repo, long number, String head, CheckScope scope) {
+                asked.set(scope);
+                return new ReviewChecks(pullRequest(head, new CheckSummary(Checks.PENDING, 1, 2, List.of())),
+                        CheckScope.ALL, List.of("TEST-kubernetes arm, cilium"));
+            }
+        }, CheckScope.ALL);
+        assertEquals(CheckScope.ALL, asked.get());
+        assertEquals(ChecksVerdict.Kind.PENDING, verdict.kind());
+        assertEquals(new CheckCounts(1, 0, 2, CheckScope.ALL), verdict.counts());
+        assertEquals(List.of("TEST-kubernetes arm, cilium"), verdict.missing());
+    }
+
+    /** A read of another head says nothing about this one's missing checks. */
+    @Test
+    void anotherHeadsMissingChecksAreNotThisOnes() {
+        ChecksVerdict verdict = read(new PullRequestLander() {
+            @Override public boolean available() { return true; }
+
+            @Override public ReviewChecks readForReview(RepoRef repo, long number, String head, CheckScope scope) {
+                return new ReviewChecks(pullRequest("c".repeat(40), GREEN), scope, List.of("TEST-build"));
+            }
+        });
+        assertEquals(ChecksVerdict.Kind.PENDING, verdict.kind());
+        assertEquals(List.of(), verdict.missing());
     }
 
     @Test
@@ -90,7 +139,9 @@ class ChecksReaderTest {
         ChecksVerdict verdict = read(new PullRequestLander() {
             @Override public boolean available() { return true; }
 
-            @Override public LandState readForReview(RepoRef repo, long number, String head) { throw new ForgeFault(); }
+            @Override public ReviewChecks readForReview(RepoRef repo, long number, String head, CheckScope scope) {
+                throw new ForgeFault();
+            }
         });
         assertEquals(ChecksVerdict.Kind.UNREADABLE, verdict.kind());
         assertEquals("TEST-FAULT", verdict.reason());

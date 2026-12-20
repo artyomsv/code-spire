@@ -14,7 +14,8 @@ import java.util.Optional;
 /**
  * Reads a waiting head's checks through the review's REVIEWER account, with the land path's read-only pull request
  * reader ({@link ProviderClients#pullRequestReader}): the pull request's head plus its commit statuses and check runs,
- * reduced by {@code GitHubCheckReduction}. The reviewer's token is never asked to merge. A forge without that reader
+ * reduced by {@code GitHubCheckReduction}, in the repository's checks setting (V150). The reviewer's token is never
+ * asked to merge. A forge without that reader
  * (GitLab, Bitbucket) has no check read, so its reviews start at once.
  */
 @ApplicationScoped
@@ -30,6 +31,10 @@ public class ChecksReader {
     @Inject
     ProviderClients clients;
 
+    /** Which checks the repository waits for, read on every read. */
+    @Inject
+    StartReviewSetting setting;
+
     /** Whether this review's forge can report its checks; false starts the review at once. */
     public boolean available(String reviewId) {
         return reader(reviewId).map(PullRequestLander::available).orElse(false);
@@ -41,8 +46,8 @@ public class ChecksReader {
         if (reader.isEmpty()) return ChecksVerdict.unreadable(NO_READER);
         ReviewIds.Parsed review = ReviewIds.parse(wait.reviewId());
         try {
-            return ChecksVerdict.of(reader.orElseThrow().readForReview(review.repo(), review.prId(), wait.head()),
-                    wait.head());
+            return ChecksVerdict.of(reader.orElseThrow().readForReview(review.repo(), review.prId(), wait.head(),
+                    setting.checkScope(wait.repositoryId())), wait.head());
         } catch (RuntimeException unreadable) {
             // The reason only, never the exception: a forge error carries up to 500 characters of its authenticated
             // response, which may name the account (an access proxy's error page), and this read repeats every sweep.

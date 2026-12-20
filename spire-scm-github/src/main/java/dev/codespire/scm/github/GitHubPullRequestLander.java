@@ -72,22 +72,22 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     }
 
     /**
-     * {@link GitHubRollupChecks}: the required checks, or every check when none is (the review waits for required checks,
-     * docs/superpowers/plans/2026-12-13-review-waits-for-required-checks.md). A query GitHub refuses for good counts
-     * every check by the REST read, as before; any other failure fails the read.
+     * {@link GitHubRollupChecks}: the checks of {@code scope}, with every required check that has not reported counted
+     * pending (artyomsv/code-spire#627). A rollup query GitHub refuses for good counts every check by the REST read, as
+     * before, with no requirement read; any other failure fails the read, a requirement lookup's included.
      */
     @Override
-    public LandState readForReview(RepoRef repo, long pullRequest, String head) {
+    public ReviewChecks readForReview(RepoRef repo, long pullRequest, String head, CheckScope scope) {
         requirePullRequest(pullRequest);
         requireSha(head);
         try {
-            return GitHubRollupChecks.read(client, new GitHubRollupChecks.Target(repo, pullRequest, head));
+            return GitHubRollupChecks.read(client, new GitHubRollupChecks.Target(repo, pullRequest, head), scope);
         } catch (GitHubGraphQlException answered) {
             if (!answered.isRefusal()) throw answered;
         } catch (GitHubApiException failure) {
             if (!GitHubHeadChecks.lastingRefusal(failure)) throw failure;
         }
-        return read(repo, pullRequest);
+        return new ReviewChecks(read(repo, pullRequest), CheckScope.ALL, List.of());
     }
 
     @Override

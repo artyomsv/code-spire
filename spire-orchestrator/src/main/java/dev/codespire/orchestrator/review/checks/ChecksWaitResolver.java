@@ -99,7 +99,7 @@ public class ChecksWaitResolver {
         switch (ChecksWaitDecision.decide(wait, verdict, Instant.now())) {
             case KEEP_WAITING -> keepWaiting(wait, verdict);
             case START -> outcomes.start(wait);
-            case START_UNFINISHED -> outcomes.startUnfinished(wait);
+            case START_UNFINISHED -> outcomes.startUnfinished(wait, verdict.missing());
             case SKIP -> {
                 if (outcomes.skip(wait, verdict.failed())) progress.skipped(wait.run(), verdict.counts());
             }

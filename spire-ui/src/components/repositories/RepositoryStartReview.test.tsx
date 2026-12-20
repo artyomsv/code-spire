@@ -4,7 +4,7 @@ import * as accounts from '../../api';
 import * as api from './repositoriesApi';
 import RepositorySwitches from './RepositorySwitches';
 import RepositorySettings from './RepositorySettings';
-import { START_REVIEW_HINT } from './RepositoryStartReview';
+import { CHECKS_SCOPE_HINT, START_REVIEW_HINT } from './RepositoryStartReview';
 import { queryWrapper } from '../../test/queryWrapper';
 
 const fields = (scmType: string): api.RepositoryInput => ({
@@ -58,5 +58,49 @@ describe('Start review', () => {
 
     await waitFor(() => expect(api.saveRepository).toHaveBeenCalledWith(
       expect.objectContaining({ startReview: 'AFTER_CHECKS' }), github));
+  });
+});
+
+/** V150 "Wait for" under "After checks finish": required checks by default, all checks on request. */
+describe('Wait for', () => {
+  beforeEach(() => {
+    vi.spyOn(accounts, 'fetchLlmProviders').mockResolvedValue([]);
+    vi.spyOn(accounts, 'fetchLlmModels').mockResolvedValue([]);
+    vi.spyOn(accounts, 'fetchLlmDefaultModel').mockResolvedValue({ provider: null, model: null });
+    vi.spyOn(api, 'saveRepository').mockResolvedValue({ ...github, startReview: 'AFTER_CHECKS', checksScope: 'ALL', revision: 4 });
+  });
+
+  it('is offered only under After checks finish, required by default, and a choice changes it', () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<RepositorySwitches fields={fields('github')} onChange={onChange} />);
+    expect(screen.queryByRole('combobox', { name: 'Wait for' })).not.toBeInTheDocument();
+
+    rerender(<RepositorySwitches fields={{ ...fields('github'), startReview: 'AFTER_CHECKS' }} onChange={onChange} />);
+    const setting = screen.getByRole('combobox', { name: 'Wait for' });
+    expect(setting).toHaveValue('REQUIRED');
+    expect(screen.getByRole('option', { name: 'Wait for required checks' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Wait for all checks' })).toBeInTheDocument();
+    fireEvent.focus(screen.getByRole('button', { name: 'About wait for — repository' }));
+    expect(screen.getByRole('tooltip')).toHaveTextContent(CHECKS_SCOPE_HINT);
+    fireEvent.change(setting, { target: { value: 'ALL' } });
+    expect(onChange).toHaveBeenCalledWith({ checksScope: 'ALL' });
+  });
+
+  it('is saved from the Settings tab, and a stored choice is shown after a reload', async () => {
+    render(<RepositorySettings repository={{ ...github, startReview: 'AFTER_CHECKS' }} providers={[]} hidden={false}
+      onSaved={vi.fn()} onState={vi.fn()} />, { wrapper: queryWrapper() });
+
+    expect(screen.getByRole('combobox', { name: 'Wait for' })).toHaveValue('REQUIRED'); // an older server sends none
+    fireEvent.change(screen.getByRole('combobox', { name: 'Wait for' }), { target: { value: 'ALL' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.saveRepository).toHaveBeenCalledWith(
+      expect.objectContaining({ startReview: 'AFTER_CHECKS', checksScope: 'ALL' }), expect.anything()));
+  });
+
+  it('shows the stored choice of a repository that waits for all checks', () => {
+    render(<RepositorySettings repository={{ ...github, startReview: 'AFTER_CHECKS', checksScope: 'ALL' }} providers={[]}
+      hidden={false} onSaved={vi.fn()} onState={vi.fn()} />, { wrapper: queryWrapper() });
+
+    expect(screen.getByRole('combobox', { name: 'Wait for' })).toHaveValue('ALL');
   });
 });

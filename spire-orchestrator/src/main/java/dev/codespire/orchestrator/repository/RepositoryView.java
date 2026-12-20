@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.repository;
 
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.review.ReviewDepth;
 
 import java.util.UUID;
@@ -20,14 +21,29 @@ import java.util.UUID;
  * @param majorBlocksFromRound the round from which only Major and above is posted and blocks (V134)
  * @param blockersFromRound   the round from which a new finding is posted only when it is a Blocker (V146)
  * @param documentsMayBlock   whether a finding in a document may hold the pull request (V146)
+ * @param checksScope         which checks "After checks finish" waits for: the required ones or all of them (V150)
  */
 public record RepositoryView(UUID id, String scmType, String forgeOrigin, String workspace,
                              String slug, boolean enabled, long revision, Account reviewer, Account factory,
                              boolean reviewerMayApprove, UUID reviewLlmProviderId, String reviewLlmModel,
                              ReviewHarness reviewHarness, BlockApprovalAt blockApprovalAt, boolean verdictLabels,
                              StartReview startReview, ReviewDepth reviewDepth, AgentFailurePolicy agentFailure,
-                             int majorBlocksFromRound, int blockersFromRound, boolean documentsMayBlock) {
+                             int majorBlocksFromRound, int blockersFromRound, boolean documentsMayBlock,
+                             CheckScope checksScope) {
     public record Account(UUID id, String name, String role, String handle, String state) { }
+
+    /** Call sites from before "Wait for" existed (V150): the required checks. */
+    public RepositoryView(UUID id, String scmType, String forgeOrigin, String workspace,
+                          String slug, boolean enabled, long revision, Account reviewer, Account factory,
+                          boolean reviewerMayApprove, UUID reviewLlmProviderId, String reviewLlmModel,
+                          ReviewHarness reviewHarness, BlockApprovalAt blockApprovalAt, boolean verdictLabels,
+                          StartReview startReview, ReviewDepth reviewDepth, AgentFailurePolicy agentFailure,
+                          int majorBlocksFromRound, int blockersFromRound, boolean documentsMayBlock) {
+        this(id, scmType, forgeOrigin, workspace, slug, enabled, revision, reviewer, factory, reviewerMayApprove,
+                reviewLlmProviderId, reviewLlmModel, reviewHarness, blockApprovalAt, verdictLabels, startReview,
+                reviewDepth, agentFailure, majorBlocksFromRound, blockersFromRound, documentsMayBlock,
+                ChecksScopeChoice.DEFAULT);
+    }
 
     /** Call sites from before the severity ladder existed (V134, V146): its defaults. */
     public RepositoryView(UUID id, String scmType, String forgeOrigin, String workspace,
@@ -85,7 +101,7 @@ public record RepositoryView(UUID id, String scmType, String forgeOrigin, String
     public RepositoryView withReviewLlm(UUID providerId, String model) {
         return new RepositoryView(id, scmType, forgeOrigin, workspace, slug, enabled, revision, reviewer, factory,
                 reviewerMayApprove, providerId, model, reviewHarness, blockApprovalAt, verdictLabels, startReview,
-                reviewDepth, agentFailure, majorBlocksFromRound, blockersFromRound, documentsMayBlock);
+                reviewDepth, agentFailure, majorBlocksFromRound, blockersFromRound, documentsMayBlock, checksScope);
     }
 
     /** Call sites from before "Block approval at" existed; they block at {@code BLOCKER}. */

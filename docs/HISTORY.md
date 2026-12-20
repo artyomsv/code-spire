@@ -4158,3 +4158,21 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   kept). The endpoint path must match exactly; the API root before it may spell an unreserved
   character percent-encoded or not (`/%61pi/v3` and `/api/v3` are the same root), and a non-ASCII
   letter literally or as its UTF-8 escapes (`/café` and `/caf%C3%A9`). An empty Link element is skipped.
+
+- **A required check that has not reported holds the review (2026-12-20, artyomsv/code-spire#627, V150, ADR-047
+  amended).** With "After checks finish", the review of artyomsv/code-spire#622 at `ddf1c86` started while seven jobs
+  still ran, and its history said "checks finished". Two causes: the `master` ruleset required
+  `service tests + packaging` and none of the shards or Kubernetes arm jobs, and a required check that has reported
+  nothing is not in GitHub's status rollup, so the wait never saw it. The review wait now reads the target branch's
+  rules and classic protection apart from the rollup (`GitHubRequiredContexts`) and counts each requirement no
+  reported check meets as pending; at the timeout the `ChecksTimedOut` line names them. "Wait for" (Settings →
+  Repositories → Settings, under "After checks finish") offers required checks (default) or all checks; the Reviews
+  list names the set its numbers count. The trap: an aggregate job (`service tests + packaging`) is reported only after
+  its parts finish, so its absence from a head's rollup proves nothing; requiring the parts directly is what makes a
+  wait see them at once.
+  Upgrading: V150 adds `repository.checks_scope` (default `REQUIRED`) and `review_checks_wait.checks_scope`; roll the
+  orchestrator. Every read of a waiting head now also reads
+  `/rules/branches/{branch}` and `/branches/{branch}` with the reviewer account's token. **If that token may not read
+  them, every waiting review shows `REVIEW_CHECKS_UNREADABLE` on the bell and starts at the timeout without
+  approving**: check the bell after the first waiting review. The operator step that goes with it: the `master`
+  ruleset of artyomsv/code-spire requires the eight jobs the issue names in place of `service tests + packaging`.

@@ -1,9 +1,11 @@
 package dev.codespire.orchestrator.review.checks;
 
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.CheckSummary;
 import dev.codespire.contract.port.PullRequestLander.Checks;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.PullRequestLander.LandState;
+import dev.codespire.contract.port.PullRequestLander.ReviewChecks;
 import dev.codespire.orchestrator.readmodel.CheckCounts;
 
 import java.util.List;
@@ -11,8 +13,9 @@ import java.util.List;
 /**
  * What one read of a waiting head's checks says (review waits for CI). The read is the land path's
  * ({@code GitHubCheckReduction}): commit statuses plus check runs, every run counted except a cancelled run that a
- * newer run of the same check replaced (for Actions, the same workflow and job name). When the forge marks checks
- * required for the pull request, the read holds only those ({@code PullRequestLander.readForReview}).
+ * newer run of the same check replaced (for Actions, the same workflow and job name). The read holds the checks of the
+ * repository's setting (V150): the required ones, or all of them; in both, a required check that has not reported is
+ * pending, and named in {@code missing} ({@code PullRequestLander.readForReview}, artyomsv/code-spire#627).
  *
  * <ul>
  *   <li>{@link Kind#PENDING}: a check has not finished, or the pull request's head is no longer the waited one (the new
@@ -29,10 +32,11 @@ import java.util.List;
  * read of an open pull request, so a close whose webhook was lost never starts a review.
  *
  * <p>{@code counts} says how far the checks are, for the Reviews list; null when this read cannot tell (no checks, a
- * list cut short, another head, or no answer).
+ * list cut short, another head, or no answer). {@code missing} names the required checks that never reported, for the
+ * timeout's notice; empty when every one did or the read cannot tell.
  */
 public record ChecksVerdict(Kind kind, List<String> failed, String reason, boolean pullRequestOpen,
-                            CheckCounts counts) {
+                            CheckCounts counts, List<String> missing) {
 
     public enum Kind { PENDING, NO_CHECKS, GREEN, RED, UNREADABLE }
 
@@ -44,24 +48,30 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
 
     public ChecksVerdict {
         failed = List.copyOf(failed);
+        missing = List.copyOf(missing);
     }
 
     public ChecksVerdict(Kind kind, List<String> failed) {
-        this(kind, failed, null, true, null);
+        this(kind, failed, null, true, null, List.of());
     }
 
     public ChecksVerdict(Kind kind, List<String> failed, String reason) {
-        this(kind, failed, reason, true, null);
+        this(kind, failed, reason, true, null, List.of());
     }
 
     /** The same verdict read from a pull request that is closed or merged. */
     public ChecksVerdict closed() {
-        return new ChecksVerdict(kind, failed, reason, false, counts);
+        return new ChecksVerdict(kind, failed, reason, false, counts, missing);
     }
 
     /** The same verdict with how far the checks are. */
     public ChecksVerdict withCounts(CheckCounts known) {
-        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, known);
+        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, known, missing);
+    }
+
+    /** The same verdict naming the required checks that have not reported. */
+    public ChecksVerdict withMissing(List<String> names) {
+        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, counts, names);
     }
 
     /** A read that failed, and why (an HTTP status when the forge gave one). */
@@ -69,19 +79,30 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
         return new ChecksVerdict(Kind.UNREADABLE, List.of(), reason);
     }
 
-    /** The verdict on {@code head} from a read of its pull request. */
+    /** The verdict on {@code head} from a read of its pull request whose counted set is not known. */
     public static ChecksVerdict of(LandState pullRequest, String head) {
-        ChecksVerdict verdict = ofChecks(pullRequest, head);
+        return of(pullRequest, head, null);
+    }
+
+    /** The verdict on {@code head} from the review's read of its checks, which says the set it counted. */
+    public static ChecksVerdict of(ReviewChecks read, String head) {
+        ChecksVerdict verdict = of(read.pullRequest(), head, read.counted());
+        // Another head's read says nothing about this one's missing checks.
+        return head.equals(read.pullRequest().headSha()) ? verdict.withMissing(read.missing()) : verdict;
+    }
+
+    private static ChecksVerdict of(LandState pullRequest, String head, CheckScope counted) {
+        ChecksVerdict verdict = ofChecks(pullRequest, head, counted);
         return OPEN.equalsIgnoreCase(pullRequest.state()) && !pullRequest.merged() ? verdict : verdict.closed();
     }
 
-    private static ChecksVerdict ofChecks(LandState pullRequest, String head) {
+    private static ChecksVerdict ofChecks(LandState pullRequest, String head, CheckScope counted) {
         CheckSummary checks = pullRequest.checks();
         if (!head.equals(pullRequest.headSha()) || checks == null) return PENDING;
         // Before the zero count: a list cut short that held nothing to count yet is not a head without checks.
         if (incomplete(checks)) return PENDING;
         if (checks.total() == 0) return new ChecksVerdict(Kind.NO_CHECKS, List.of());
-        CheckCounts counts = new CheckCounts(checks.done(), checks.failed().size(), checks.total());
+        CheckCounts counts = new CheckCounts(checks.done(), checks.failed().size(), checks.total(), counted);
         if (checks.done() < checks.total()) return PENDING.withCounts(counts);
         if (checks.state() == Checks.PASSED) return new ChecksVerdict(Kind.GREEN, List.of());
         return new ChecksVerdict(Kind.RED, checks.failed().stream().map(FailedCheck::name).toList()).withCounts(counts);

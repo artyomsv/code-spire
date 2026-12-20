@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.CheckSummary;
 import dev.codespire.contract.port.PullRequestLander.Checks;
 import dev.codespire.contract.port.PullRequestLander.LandState;
@@ -14,10 +15,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
-import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
@@ -44,6 +43,7 @@ class GitHubRollupChecksTest {
         api.start();
         lander = new GitHubPullRequestLander(new GitHubClient(
                 new GitHubConfig(api.baseUrl(), "TEST-token", "TEST-secret"), new ObjectMapper()));
+        RequirementsJson.none(api);
     }
 
     @AfterEach
@@ -56,7 +56,7 @@ class GitHubRollupChecksTest {
     }
 
     private CheckSummary counted() {
-        return lander.readForReview(repo, 42, RollupJson.HEAD).checks();
+        return lander.readForReview(repo, 42, RollupJson.HEAD, CheckScope.REQUIRED).pullRequest().checks();
     }
 
     @Test
@@ -66,14 +66,14 @@ class GitHubRollupChecksTest {
         api.verify(1, postRequestedFor(urlEqualTo("/graphql"))
                 .withRequestBody(matchingJsonPath("$.variables.number", equalTo("42")))
                 .withRequestBody(matchingJsonPath("$.variables.oid", equalTo(RollupJson.HEAD))));
-        api.verify(0, getRequestedFor(anyUrl())); // no annotation, workflow or pull request read can fail the wait
+        RequirementsJson.onlyRequirementsRead(api); // no annotation, workflow or pull request read can fail the wait
     }
 
     /** One answer carries the state, the target branch and the checks, so they always belong together. */
     @Test
     void thePullRequestStateComesWithItsRequiredChecks() {
         rollup(RollupJson.run("build", "SUCCESS").json());
-        LandState state = lander.readForReview(repo, 42, RollupJson.HEAD);
+        LandState state = lander.readForReview(repo, 42, RollupJson.HEAD, CheckScope.REQUIRED).pullRequest();
         assertEquals("open", state.state());
         assertEquals(RollupJson.HEAD, state.headSha());
         assertEquals("main", state.baseBranch());
@@ -101,7 +101,7 @@ class GitHubRollupChecksTest {
         CheckSummary counted = counted();
         assertEquals(Checks.FAILED, counted.state());
         assertEquals(2, counted.total());
-        api.verify(0, getRequestedFor(anyUrl()));
+        RequirementsJson.onlyRequirementsRead(api);
     }
 
     @Test

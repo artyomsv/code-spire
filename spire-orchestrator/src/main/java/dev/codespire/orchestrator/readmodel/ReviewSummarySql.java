@@ -46,7 +46,7 @@ final class ReviewSummarySql {
             + " COALESCE((SELECT SUM(c.cost_millicents) " + LIVE_CHARGES + "), 0) AS total_cost_millicents,"
             + " COALESCE((SELECT COUNT(DISTINCT c.call_ref) " + LIVE_CHARGES
             + " AND c.pricing_mode = 'UNKNOWN'), 0) AS unpriced_calls,"
-            + " cw.checks_done, cw.checks_failed, cw.checks_total,"
+            + " cw.checks_done, cw.checks_failed, cw.checks_total, cw.checks_scope,"
             + " seat.*"
             + " FROM review_status rs"
             + SHOWN_WAIT
