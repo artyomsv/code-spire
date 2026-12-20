@@ -2624,3 +2624,16 @@ the prompt for the actual exclusions, replay the decision, and check that only o
 run starts. Confirm a second refusal waits again. On success, check verification, the
 next step's starting head and the omitted edits in the real pull request. Repeat with a
 bundle removed after dispatch and confirm the worker never builds from the base.
+
+## Live delivery of accepted steps after a protected-path refusal
+
+On a disposable five-run plan, have the fifth build touch `.github/workflows/ci.yml`.
+Restart the orchestrator, confirm Retry is disabled and choose Deliver accepted steps.
+Replay the answer and terminal result. Confirm the real worker publishes the fourth
+head once, the forge opens one pull request and no sixth build runs. Inspect the diff
+and rendered body for completed steps, the omitted workflow edit and manual actions.
+
+Repeat with an earlier refusal after an accepted unverified change and an empty step.
+Check the latest bundle publishes the earlier head, the acceptance remains visible and
+the pull request identifies every unbuilt step. Remove a held bundle before publication
+in a separate run and confirm the worker fails closed without pushing or rebuilding.

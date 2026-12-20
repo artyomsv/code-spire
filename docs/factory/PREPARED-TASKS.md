@@ -122,12 +122,29 @@ fit in the retry section. The factory checks the checkpoint again before dispatc
 worker discovers the bundle is unreadable, the normal missing-checkpoint handling applies
 and the worker cannot fall back to the base.
 
+**Deliver accepted steps** sends the accepted changes through the usual delivery and
+publication checks. It spends no build run, so it remains an option at zero remaining
+builds. In the example, the fourth run publishes steps one through four at the fourth
+step's head. Step five and its blocked workflow edit appear as omissions in the pull request.
+
+Delivery requires at least one accepted change and an available bundle. If the accepted
+steps ended with empty steps, the latest held bundle carries the changes. The last step
+that changed the head supplies the verification result and any recorded acceptance.
+The dashboard explains when delivery is unavailable. A missing checkpoint cannot trigger
+a rebuild or publication of the refused attempt.
+
+The pull request lists completed steps, empty steps and reported deviations. For partial
+delivery it also shows the refused step, blocked changes and any later unbuilt steps,
+even when the refused build wrote no summary. Outstanding operator actions remain manual.
+Long sections can be shortened. Consult the work item for the full evidence.
+
 **Stop** ends the item without publication and releases held work. Ordinary approvals and
 tracker commands cannot answer this decision.
 
 The work item API returns the run, attempt, step and blocked changes under `gate.refusal`
-and the accepted steps, budget, actions and `retryUnavailableReason` under `refusalDecision`.
-An administrator posts to `/api/approvals/{id}/retry-refusal` or
+and the accepted steps, budget, actions, `retryUnavailableReason` and `deliveryUnavailableReason`
+under `refusalDecision`. An administrator posts to
+`/api/approvals/{id}/retry-refusal`, `/api/approvals/{id}/deliver-refusal` or
 `/api/approvals/{id}/stop-refusal` with the gate's `expectedVersion`, `generation`,
 refused `attemptId`, an `idempotencyKey` and an optional `note`. A stale decision cannot
-start another retry or stop a newer build.
+start another retry, stop a newer build or publish twice.

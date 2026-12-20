@@ -4191,3 +4191,12 @@ dashboard and API use the same budget and checkpoint checks. Resolution rechecks
 and dispatch matches the refused run's required start to the accepted chain. The prompt
 excludes the actual blocked paths. Successful retries use the existing verification,
 summary and pull request flow. A second refusal opens a separate decision.
+
+## Deliver accepted plan steps after a protected-path refusal
+
+An administrator can now deliver the accepted prefix even after the last allowed build.
+The decision keeps the approved plan and cursor intact and starts ordinary delivery on
+the held chain. Trailing empty steps retain the last change's verification and acceptance.
+The pull request separates completed steps and reported deviations from refused and
+unbuilt work, blocked paths and outstanding operator actions. Regression coverage includes
+the fifth-run workflow refusal, conflicting answers and checkpoint loss before publication.
