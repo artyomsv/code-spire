@@ -6,6 +6,7 @@ import * as auth from '../../auth';
 import * as api from './approvalsApi';
 import * as preparation from './workPreparationApi';
 import DecisionPanel from './DecisionPanel';
+import { noChecksOutcome } from './VerifyResult';
 import { queryWrapper } from '../../test/queryWrapper';
 
 // Accept unverified (artyomsv/code-spire#615): a build whose checks did not run could only be retried or stopped.
@@ -85,4 +86,11 @@ it('a plan decision says what happens to builds when no checks are set', async (
   show({ ...planItem, preparation: { ...planItem.preparation, verifyCommands: ['TEST-check'] } } as typeof base);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
   expect(screen.queryByText(/No check commands are set/)).toBeNull();
+});
+
+it('names what each verify mode does with a build that has no check commands', () => {
+  expect(noChecksOutcome({ VERIFY: 'auto' })).toMatch(/goes on without verification/);
+  expect(noChecksOutcome({ VERIFY: 'approve' })).toMatch(/waits for a person/);
+  expect(noChecksOutcome({ VERIFY: 'off' })).toMatch(/ends as not eligible/);
+  expect(noChecksOutcome(null)).toMatch(/ends as not eligible/);
 });

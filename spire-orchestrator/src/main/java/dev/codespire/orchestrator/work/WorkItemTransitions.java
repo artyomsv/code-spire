@@ -103,8 +103,9 @@ public class WorkItemTransitions {
 
     /**
      * Called only by the verify result consumer (M4). PASSED completes verify; any other outcome opens the
-     * result gate. The evidence is this execution verified by that result, so a result for another run or head
-     * is refused as phase_evidence_mismatch.
+     * result gate, except an item with no check commands under verify {@code auto}, which goes on unverified with
+     * nobody asked ({@link WorkVerifyNotPassed}). The evidence is this execution verified by that result, so a result
+     * for another run or head is refused as phase_evidence_mismatch.
      */
     public Outcome verified(String id,dev.codespire.contract.event.RunVerification.RunWorkVerified result) {
         WorkItemEvent item=require(id);WorkVerification verification=result.verification();

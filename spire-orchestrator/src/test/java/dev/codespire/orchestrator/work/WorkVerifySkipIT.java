@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.work.WorkGate;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPolicy;
 import dev.codespire.contract.work.WorkPolicyLimits;
@@ -92,7 +93,7 @@ class WorkVerifySkipIT extends WorkPreparedFixture {
     void withNoChecksAndVerifyApproveAPersonIsAsked() throws Exception {
         verifyApproveProfile();
         String id = built("verify-approve", 95);
-        var permission = store.load(id).gate();
+        WorkGate permission = store.load(id).gate();
         assertEquals("approval_required", store.load(id).reason());
         assertEquals(200, transitions.answer(permission.id(), permission.version(), "TEST-permit", true, null, "TEST-skip-admin").status());
 
@@ -104,6 +105,22 @@ class WorkVerifySkipIT extends WorkPreparedFixture {
         assertEquals("verify_unverified", item.reason());
         assertEquals("OPEN", item.gate().state());
         assertNull(item.progress().execution().acceptance());
+        assertEquals(0, count("SELECT count(*) FROM work_delivery_effect WHERE work_item_id=?", id));
+    }
+
+    /** A skip never goes past a bound text that changed: the item waits, as after a pass, and nothing is delivered. */
+    @Test
+    void aSkipWithChangedTextsWaitsForThemInsteadOfDelivering() throws Exception {
+        String id = built("autonomous", 97);
+        stubArtifact(71, 57001, "TEST-replaced specification");
+
+        verifier.drain();
+
+        WorkItemEvent item = store.load(id);
+        assertEquals("awaiting_input", item.workflowStatus());
+        assertEquals("artifacts_changed", item.reason());
+        assertEquals("ARTIFACTS_REQUIRED", item.milestone());
+        assertTrue(item.progress().execution().acceptance().byPolicy());
         assertEquals(0, count("SELECT count(*) FROM work_delivery_effect WHERE work_item_id=?", id));
     }
 
