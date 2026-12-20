@@ -17,7 +17,7 @@ export function PlanWarnings({ review }: { review: PlanReview }) {
 }
 
 interface Props {
-  plan: WrittenPlan;
+  plan: Pick<WrittenPlan, 'sha256' | 'steps' | 'operatorActions' | 'review'>;
   /** What approving it lets the agent open; left out once the plan is registered, which binds its own. */
   internet?: string;
   /** Set when the build setup has no check command: what then happens to each build of this plan. */

@@ -2601,3 +2601,7 @@ clean revision proceeds. Check a supplied tracker plan also waits for explicit a
 
 With five runs left, compare a five-step plan with four steps plus a manual action. Confirm
 only the first shows the no-retry warning on the dashboard and tracker.
+
+Readmit a generated item after adding a protected pattern that matches its approved plan.
+Confirm the decision shows all steps and the reduced run allowance, and explicit approval
+uses the existing plan without another drafting run.

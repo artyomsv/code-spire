@@ -63,6 +63,20 @@ it('shows what the gate binds before offering an answer', async () => {
   expect(screen.getByRole('region', { name: 'If you approve' })).toHaveTextContent('One build starts. It stops at $20.000 or after 2 hours, and this item may use up to 5 runs.');
   expect(screen.getByText('TEST-ticket title · TEST-42 · TEST-owner/TEST-repo')).toBeInTheDocument();
 });
+it('shows the flagged step in a reused generated plan bound to its digest', async () => {
+  const digest = item.preparation.plan.sha256;
+  vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate: { ...row.gate, artifact: digest } }]);
+  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, gate: { ...row.gate, artifact: digest },
+    preparation: { ...item.preparation, bindingVersion: preparation.STEPS_BINDING } });
+  vi.mocked(preparation.preparationEvidence).mockResolvedValue({ ...evidence, binding: digest,
+    steps: ['one', 'two'].map(id => ({ id, title: 'TEST-' + id, instruction: id, doneWhen: id })),
+    review: { executableSteps: 2, remainingBuildRuns: 4, noRetry: false, findings: [{ step: 2, path: 'Jenkinsfile' }] } });
+  show();
+  expect(await screen.findByLabelText('Protected paths')).toHaveTextContent('Step 2 — Jenkinsfile');
+  expect(screen.getByLabelText('Plan steps')).toHaveTextContent('TEST-two');
+  expect(await approvable()).toBeEnabled();
+});
+
 it('names the agent by its harness label, not its config key', async () => {
   vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, preparation: { ...item.preparation, harness: 'codex' } });
   show();

@@ -95,7 +95,9 @@ export const resolveArtifact = (id: string, key: string) => read<ArtifactReferen
 export interface PreparationEvidence {
   review?: import('./workDraftApi').PlanReview | null;
   reason: string | null; detail: string | null; specification: string | null; instruction: string | null;
-  /** The preparation binding these texts were read against; a plan decision stores the same value as its artifact. */
+  steps?: import('./workDraftApi').PlanStep[];
+  operatorActions?: string[];
+  /** The preparation binding or, for a reused generated plan decision, the plan digest. */
   binding?: string;
 }
 export const preparationEvidence = (id: string) => read<PreparationEvidence>(`/api/work-items/${encodeURIComponent(id)}/preparation/evidence`);
