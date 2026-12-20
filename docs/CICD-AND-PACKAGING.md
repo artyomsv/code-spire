@@ -337,12 +337,13 @@ names; before, a version pinned the four reviewer images and left the factory on
 builds all ten images for both architectures without pushing, installs cosign, and creates and deletes a draft
 release. It proves the gate's `.env` and the factory profile interpolate, every image builds on arm64 under
 QEMU, and both catalogue reads produce a value. It does not prove signing or a push: a dry run signs and pushes
-nothing. Actions run 43657172281 on 2026-11-15 (a dry run on the PR branch, 45 minutes) succeeded.
+nothing. Actions run 43657172281 on 2026-11-15 (a dry run on the PR branch, 45 minutes) succeeded. Since §13 the
+dry run builds arm64 on an arm64 runner, not under QEMU.
 
-**A failed image on a real tag.** The matrix runs with `fail-fast: false`, and each job pushes `:<version>` and
-`:latest` as soon as its image is built. If one of the ten fails, the other nine are already published and their
-`:latest` has moved, while `github-release` does not run. Recover by re-running the failed jobs of the same tag run:
-the pushes are idempotent and the version is the tag. A version is usable only once its GitHub release exists.
+**A failed image on a real tag.** Until §13 each job pushed `:<version>` and `:latest` as soon as its image was
+built, so one failed image left the other nine published. Since §13 no image is tagged until every image has built
+on both architectures (see there). Recover by re-running the failed jobs of the same tag run within 30 days, while
+the digest artifacts last; after that, re-run all jobs. A version is usable only once its GitHub release exists.
 
 ## 12. Cutting a release (2026-12-16)
 
@@ -371,6 +372,52 @@ line naming the secret. `ReleasePrUsesItsOwnTokenTest` holds the workflow to it.
 **Without the workflow.** The same command on a local branch from master, a commit of
 `changelog.d CHANGELOG.md spire-ui/src/changelog/releases.json` (`git add -A --` those three), and a pull
 request opened by hand. Then steps 2 and 3.
+
+---
+
+## 13. arm64 on arm64 runners (2026-12-20)
+
+A release took about 40 minutes. The four Java images took 24 to 29 minutes each, because their Dockerfile runs
+Gradle and arm64 ran under QEMU, about ten times slower (v0.3.1, Actions run 50614076664: the orchestrator's
+arm64 dependency step took 1093 s and its arm64 compile 618 s; docker.yml builds the same image on amd64 in about
+2.5 minutes). The other six images took up to 4 minutes, the gate 7.
+
+- **Two legs per image.** `build-amd64` runs on `ubuntu-latest`, `build-arm64` on `ubuntu-24.04-arm` (free for
+  public repositories). They share one matrix and one list of steps through YAML anchors (`&images`,
+  `&build-steps`), so the matrix the guards read is still one `include:` list. No QEMU anywhere. Each leg runs the
+  agent's catalogue script on its own architecture. The Dockerfiles are unchanged.
+- **No tag before every leg.** A leg pushes its image by digest, untagged, and uploads the digest and the matrix
+  size as an artifact (kept 30 days). One job, `github-release` ("tag, sign and release"), needs the gate and
+  every leg and does the whole promotion under one lock, in this order:
+  1. it refuses a tag whose GitHub release is already published: re-running all jobs of an old tag would rebuild
+     its images under a version people pin. Release a new version instead;
+  2. `tools/release/promote.sh promote` checks that every image has both digests, joins each pair into one index
+     tagged `:<version>` (`docker buildx imagetools create`), checks the index holds amd64 and arm64, and signs
+     every index with cosign;
+  3. it packages the chart and publishes the GitHub release;
+  4. `promote.sh latest` points `:latest` at each `:<version>` index, only when the version is now the highest
+     published release. Re-running an older release never moves it back, and a tag that never produced a
+     release does not hold it.
+
+  A failed leg tags nothing. A failure before step 3 can leave some `:<version>` tags, unused until the GitHub
+  release exists: re-run the job. Each registry write is tried three times. Moving `:latest` is one write per
+  image and cannot be atomic: when one image cannot move, `promote.sh latest` points the images it already
+  moved back at their previous index and fails. If step 4 fails, a re-run is refused by step 1, so move it by
+  hand from a checkout with the run's digest artifacts and the published releases:
+  `gh api --paginate repos/artyomsv/code-spire/releases --jq '.[] | select(.draft == false) | .tag_name' > published`,
+  then `bash tools/release/promote.sh latest <digests-dir> <version> published`. It moves nothing when a newer
+  release is published.
+  `promote.sh --self-test` runs in every release and dry run, against stubs.
+- **One lock per tag.** The job's concurrency group is `release-<tag>`: two runs of one tag never promote at
+  once, and different versions never cancel each other's pending job. Two different versions promoting in the
+  same minutes can still race on `:latest`; step 4 reads the releases again just before it moves anything. A
+  dry run has a group of its own.
+- **The gate runs beside the builds.** It waits up to five minutes by the clock for docker.yml's push run of the
+  full tagged SHA, pulls its four `:sha-<short>` images, and reuses them only when each one's label
+  `org.opencontainers.image.revision` (written by docker.yml) is the full SHA. Otherwise it builds them as
+  before. A dry run probes once.
+
+Expected: about 10 minutes from tag to release. The first real tag measures it.
 
 ---
 

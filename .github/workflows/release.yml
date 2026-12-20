@@ -4,8 +4,9 @@
 # depends on cannot be verified anywhere but against a running stack. Publishing one that has never
 # been exercised would make the release the first place a topology regression is discovered.
 #
-# arm64 goes through QEMU and costs tens of minutes on a JVM image, which is exactly why this is
-# tag-triggered rather than on any per-merge path.
+# Each architecture builds on a runner of its own architecture, with no emulation, and the gate runs beside
+# the builds: a release takes about ten minutes. Until 2026-12-20 arm64 went through QEMU and a release took
+# about forty.
 #
 # It publishes every image docker.yml publishes as :edge, the run worker and the run unit's images
 # included, so SPIRE_VERSION=<version> pins every image compose.ghcr.yml names. Until 2026-11-15 it
@@ -19,7 +20,7 @@
 # of this file.
 #
 # A dry run does everything the real one does except the parts that cannot be taken back. It still
-# builds both architectures through QEMU, still installs cosign, still packages the chart and still
+# builds both architectures on native runners, still installs cosign, still packages the chart and still
 # calls the release action — because those are the steps whose bumps break — but it pushes no image,
 # signs nothing, and leaves no published release behind.
 #
@@ -38,6 +39,7 @@ permissions:
   contents: write      # the GitHub Release
   packages: write      # GHCR
   id-token: write      # cosign keyless
+  actions: read        # the gate finds docker.yml's run for the tagged commit
 
 env:
   # One definition, read by every job. Manual run ⇒ dry run, with nothing else able to set it.
@@ -70,8 +72,57 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       # amd64 only, loaded locally. The point is to exercise this commit's topology, not to publish.
-      - name: Build the images under test
+      #
+      # docker.yml has usually built these four already: a push to master builds this very commit and
+      # pushes it as :sha-<short>, from the same Dockerfiles. The gate waits for docker.yml's push run
+      # for this exact commit (the full SHA) to succeed, pulls the four, and reuses them only when each
+      # carries the label org.opencontainers.image.revision equal to the full SHA: a short tag can be
+      # overwritten by a later commit with the same prefix. It waits up to five minutes by the clock,
+      # each probe capped at the time left, then builds the four itself, as it always did. Reuse saves the
+      # five minutes the builds take, and the gate runs beside the image builds, so it is the release's
+      # longest job. A dry run probes once: a branch commit has no push run.
+      - name: The images under test
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          short="${GITHUB_SHA::7}"
+          services="gateway orchestrator review-worker ui"
+          wait_seconds=300
+          if [ "$DRY_RUN" = "true" ]; then wait_seconds=0; fi
+          deadline=$((SECONDS + wait_seconds))
+          built() {
+            local left=$(( deadline - SECONDS ))
+            if [ "$left" -lt 5 ]; then left=5; fi
+            if [ "$left" -gt 20 ]; then left=20; fi
+            count="$(timeout "$left" gh api \
+              "repos/${GITHUB_REPOSITORY}/actions/workflows/docker.yml/runs?head_sha=${GITHUB_SHA}&event=push&status=success" \
+              --jq '.total_count' 2>/dev/null)" || return 1
+            [ "${count:-0}" -gt 0 ]
+          }
+          reuse() {
+            local revision
+            for svc in $services; do
+              docker pull --quiet "ghcr.io/artyomsv/spire-$svc:sha-$short" || return 1
+              revision="$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' \
+                           "ghcr.io/artyomsv/spire-$svc:sha-$short")" || return 1
+              if [ "$revision" != "$GITHUB_SHA" ]; then
+                echo "spire-$svc:sha-$short was built from '${revision}', not ${GITHUB_SHA}"; return 1
+              fi
+              docker tag "ghcr.io/artyomsv/spire-$svc:sha-$short" "ghcr.io/artyomsv/spire-$svc:edge" || return 1
+            done
+          }
+          found=false
+          while true; do
+            if built; then found=true; break; fi
+            left=$(( deadline - SECONDS ))
+            if [ "$left" -le 0 ]; then break; fi
+            sleep $(( left < 10 ? left : 10 ))
+          done
+          if [ "$found" = true ] && reuse; then
+            echo "testing docker.yml's images of ${GITHUB_SHA}"
+            exit 0
+          fi
+          echo "no usable docker.yml images of ${GITHUB_SHA}: building them"
           for svc in gateway orchestrator review-worker; do
             docker build --build-arg "SERVICE=$svc" -t "ghcr.io/artyomsv/spire-$svc:edge" .
           done
@@ -140,11 +191,20 @@ jobs:
         if: always()
         run: docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env down -v
 
-  publish:
-    name: ${{ matrix.name }}
-    needs: gate
+  # Each image is built twice, once per architecture, each on a runner of that architecture: amd64 on
+  # ubuntu-latest, arm64 on ubuntu-24.04-arm (free for public repositories). Until 2026-12-20 both were
+  # built on one amd64 runner, arm64 through QEMU, and the four Java images took 24 to 29 minutes each:
+  # the Gradle build inside the Dockerfile ran about ten times slower under emulation (v0.3.1, run
+  # 50614076664: 1093 s to resolve the orchestrator's dependencies on arm64, 618 s to compile it).
+  #
+  # The two jobs share one matrix and one list of steps through YAML anchors, so an image is added in
+  # one place. A leg pushes its image by digest only, with no tag, and hands the digest to
+  # `github-release` as an artifact. Nothing gets a version tag until the gate has passed and both legs of every image have
+  # built: a failed leg tags nothing (until 2026-12-20 a failed image left the other nine published).
+  build-amd64:
+    name: ${{ matrix.name }} (amd64)
     runs-on: ubuntu-latest
-    strategy:
+    strategy: &images
       fail-fast: false
       matrix:
         # Every image docker.yml publishes as :edge, published here at the version: the four services,
@@ -231,16 +291,24 @@ jobs:
             gradleDist: ''
             # No model label: Claude Code's offer comes from the model catalog (ai-catalog/README.md).
             catalogueScript: ''
-    steps:
+    steps: &build-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The runner's own architecture, which is the one this leg builds: no emulation anywhere.
+      - name: Architecture
+        run: |
+          case "$RUNNER_ARCH" in
+            X64) echo "ARCH=amd64" >> "$GITHUB_ENV" ;;
+            ARM64) echo "ARCH=arm64" >> "$GITHUB_ENV" ;;
+            *) echo "no image is built on a $RUNNER_ARCH runner"; exit 1 ;;
+          esac
+
       # The agent images carry their model catalogue as a label, and a label cannot come from a RUN's
-      # output (build-codex.sh says why). In docker.yml the script builds, reads and rebuilds; a
-      # multi-arch push cannot run what it builds, so here the script builds the amd64 image on the
-      # runner, the label is read back from it, and the value goes to the multi-arch build below as
-      # AGENT_MODELS. Calling the script keeps one recipe: the trim of `codex debug models` is not
-      # restated here, and a vendor change to that command fails the release as it fails docker.yml.
-      # The arm64 image installs the same pinned CLI release, so one catalogue describes both.
+      # output (build-codex.sh says why). In docker.yml the script builds, reads and rebuilds. Here the
+      # script builds this leg's image on the runner, the label is read back from it, and the value goes
+      # to the build below as AGENT_MODELS. Each leg reads its own architecture's catalogue, from the
+      # same pinned CLI release. Calling the script keeps one recipe: the trim of `codex debug models` is
+      # not restated here, and a vendor change to that command fails the release as it fails docker.yml.
       #
       # Before setup-buildx, on purpose: that action makes its docker-container builder the default,
       # which would not load the script's image into the local store, and the read would find none.
@@ -250,16 +318,15 @@ jobs:
         id: catalogue
         if: matrix.catalogueScript != ''
         run: |
-          bash "${{ matrix.catalogueScript }}" "release-catalogue/${{ matrix.name }}:amd64"
+          bash "${{ matrix.catalogueScript }}" "release-catalogue/${{ matrix.name }}:${ARCH}"
           models="$(docker inspect --format '{{ index .Config.Labels "dev.codespire.agent.models" }}' \
-                    "release-catalogue/${{ matrix.name }}:amd64")"
+                    "release-catalogue/${{ matrix.name }}:${ARCH}")"
           if [ -z "$models" ] || [ "$models" = "<no value>" ]; then
             echo "the build script produced an image with no model catalogue"; exit 1
           fi
           echo "models=$models" >> "$GITHUB_OUTPUT"
 
-      # Same JDK and Gradle setup as docker.yml, for the two images that copy a distribution. The
-      # distribution is JVM bytecode, so one installDist serves both architectures.
+      # Same JDK and Gradle setup as docker.yml, for the two images that copy a distribution.
       - if: matrix.gradleDist != ''
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -271,17 +338,15 @@ jobs:
         if: matrix.gradleDist != ''
         run: ./gradlew --no-daemon --console=plain ":${{ matrix.gradleDist }}:installDist"
 
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       # A dry run has no tag to read, so it invents a semver-shaped one. It must stay valid semver:
-      # the chart is packaged with it further down and `helm package` rejects anything else.
+      # the chart is packaged with it in github-release and `helm package` rejects anything else.
       - name: Version
         run: |
           if [ "$DRY_RUN" = "true" ]; then
@@ -290,11 +355,7 @@ jobs:
             echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
           fi
 
-      # Proves the installer actually produced a working binary. Without it a dry run would report
-      # success for cosign-installer while only ever having downloaded something.
-      - name: cosign is usable
-        run: cosign version
-
+      # Pushed by digest, untagged: a digest nobody names is not a release. `github-release` names it.
       - name: Build and push
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -311,32 +372,114 @@ jobs:
             ${{ matrix.service && format('SPIRE_VERSION={0}', env.VERSION) || '' }}
             ${{ matrix.apkUpgrade && format('APK_UPGRADE_BUST={0}', github.run_id) || '' }}
             ${{ steps.catalogue.outputs.models && format('AGENT_MODELS={0}', steps.catalogue.outputs.models) || '' }}
-          # Both architectures even on a dry run: arm64 is what exercises QEMU, so dropping it would
-          # make the dry run silent about the one action it is most needed to check.
-          platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'workflow_dispatch' }}
+          platforms: linux/${{ env.ARCH }}
+          outputs: type=image,name=ghcr.io/artyomsv/${{ matrix.name }},push-by-digest=true,name-canonical=true,push=${{ env.DRY_RUN != 'true' }}
           provenance: true
           sbom: true
-          tags: |
-            ghcr.io/artyomsv/${{ matrix.name }}:${{ env.VERSION }}
-            ghcr.io/artyomsv/${{ matrix.name }}:latest
-          cache-from: type=gha,scope=${{ matrix.name }}
+          # docker.yml fills an amd64 cache only; the arm64 leg builds without one.
+          cache-from: ${{ env.ARCH == 'amd64' && format('type=gha,scope={0}', matrix.name) || '' }}
 
-      # Keyless, so there is no signing key to hold or rotate: the signature is bound to this
-      # workflow's OIDC identity.
-      #
-      # Skipped on a dry run, and not for tidiness: cosign signs a digest in a registry, and a dry
-      # run pushed nothing there to sign. `cosign version` above is what covers the installer bump.
-      - name: Sign
-        if: env.DRY_RUN != 'true'
-        run: cosign sign --yes "ghcr.io/artyomsv/${{ matrix.name }}@${{ steps.push.outputs.digest }}"
+      - name: Digest
+        run: |
+          digest="${{ steps.push.outputs.digest }}"
+          case "$digest" in
+            sha256:*) ;;
+            *) echo "the build reported no digest: '${digest}'"; exit 1 ;;
+          esac
+          mkdir -p "$RUNNER_TEMP/digest"
+          echo "$digest" > "$RUNNER_TEMP/digest/digest"
+          # The matrix size, so promote.sh can tell a missing image from a matrix that shrank.
+          echo "${{ strategy.job-total }}" > "$RUNNER_TEMP/digest/total"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.name }}-${{ env.ARCH }}
+          path: ${{ runner.temp }}/digest/
+          if-no-files-found: error
+          # As long as GitHub lets a run's failed jobs be re-run, so a re-run of `github-release` finds them.
+          retention-days: 30
+          overwrite: true
 
+  build-arm64:
+    name: ${{ matrix.name }} (arm64)
+    runs-on: ubuntu-24.04-arm
+    strategy: *images
+    steps: *build-steps
+
+  # One job, after the gate and every leg, so one lock covers the whole promotion, in this order:
+  #   1. a tag whose GitHub release is already published is refused: re-running all jobs of an old tag
+  #      would rebuild its images under a version people pin;
+  #   2. tools/release/promote.sh checks that every image has both digests, joins each pair into one
+  #      index tagged :<version>, checks the index holds both architectures and signs every index;
+  #   3. the chart is packaged and the GitHub release is published;
+  #   4. :latest moves to the signed indexes only when this version is now the highest published release,
+  #      so re-running an older release never moves it back, and a tag that never produced a release does
+  #      not hold it.
+  # A failed leg stops the job before any tag. A failure before step 3 can leave some :<version> tags,
+  # which nobody uses until the GitHub release exists. Re-run the job: every write repeats, and a run
+  # that failed after step 3 is refused by step 1 and moves :latest with `promote.sh latest` by hand
+  # (docs/CICD-AND-PACKAGING.md §13).
+  #
+  # The concurrency group is the tag, so two runs of one tag never promote at once and different
+  # versions never cancel each other's pending job. Two different versions promoting in the same
+  # minutes can still race on :latest: step 4 reads the releases again right before it moves anything.
+  # A dry run has a group of its own.
+  #
+  # Keyless signing, so there is no signing key to hold or rotate: the signature is bound to this
+  # workflow's OIDC identity.
+  #
+  # A dry run pushed nothing, so it has nothing to join, sign or move. It still downloads the digests,
+  # checks that they pair up, runs promote.sh's self-test, installs cosign, packages the chart and calls
+  # the release action for a draft it then deletes.
   github-release:
-    name: github release
-    needs: publish
+    name: tag, sign and release
+    needs: [gate, build-amd64, build-arm64]
     runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.event_name == 'workflow_dispatch' && format('release-dry-run-{0}', github.run_id) || format('release-{0}', github.ref_name) }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          path: ${{ runner.temp }}/digests
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # Proves the installer actually produced a working binary. Without it a dry run would report
+      # success for cosign-installer while only ever having downloaded something.
+      - name: cosign is usable
+        run: cosign version
+
+      - name: promote.sh refuses what it must refuse
+        run: bash tools/release/promote.sh --self-test
+
+      - name: Every image has both architectures
+        run: bash tools/release/promote.sh check "$RUNNER_TEMP/digests"
+
+      - name: The version is not published yet
+        if: env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Read first, so a failed read fails the step rather than reading as "not published".
+          published="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+                        --jq '.[] | select(.draft == false) | .tag_name')"
+          if grep -qxF "${GITHUB_REF_NAME}" <<<"$published"; then
+            echo "${GITHUB_REF_NAME} is already published: its images are not replaced. Release a new version."
+            exit 1
+          fi
+
+      - name: Tag the version and sign
+        if: env.DRY_RUN != 'true'
+        run: bash tools/release/promote.sh promote "$RUNNER_TEMP/digests" "${GITHUB_REF_NAME#v}"
+
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           # Same Helm 3 pin as manifests.yml, so the chart is packaged by the version the invariants
@@ -377,6 +520,17 @@ jobs:
           body_path: dist/notes.md
           generate_release_notes: true
           files: dist/*.tgz
+
+      # After the release exists, so the highest published release is the version :latest names.
+      - name: Move latest
+        if: env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '.[] | select(.draft == false) | .tag_name' > "$RUNNER_TEMP/published"
+          bash tools/release/promote.sh latest "$RUNNER_TEMP/digests" "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/published"
 
       # always(), because the draft this must not leave behind is likeliest to survive a run that
       # failed after creating it. No tag exists to unwind — see above.
