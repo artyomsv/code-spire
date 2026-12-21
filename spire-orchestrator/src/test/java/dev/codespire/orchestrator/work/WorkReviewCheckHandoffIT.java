@@ -125,6 +125,7 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
         assertEquals(before.execution(), store.load(id).progress().execution());
         assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
         assertEquals("review_fix_already_made", decide(id, READY).reason());
+        handedAtReview(id, "review_fix_already_made", HEAD);
         dispatcher.drain();
         assertEquals(commands, heldCommands.size());
         assertEquals(pushes, publications.size());

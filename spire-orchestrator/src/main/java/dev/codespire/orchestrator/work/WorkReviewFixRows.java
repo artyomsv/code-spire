@@ -231,18 +231,6 @@ public class WorkReviewFixRows {
         }
     }
 
-    /** The batch is done: the review of {@code head} was observed and still holds {@code stillOpen} of its targets. */
-    static void done(Connection c, UUID fixId, String head, int stillOpen) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE work_review_fix SET state='done',fixed_head=?,still_open=?,updated_at=now() WHERE fix_id=? AND state='fixing' AND reviewed_head<>?")) {
-            ps.setString(1, head);
-            ps.setInt(2, stillOpen);
-            ps.setObject(3, fixId);
-            ps.setString(4, head);
-            ps.executeUpdate();
-        }
-    }
-
     /** Whether a batch of this item and generation is fixing: the review pass takes the item lock only then. */
     boolean anyFixing(String itemId, long generation) {
         try (Connection c = dataSource.getConnection();

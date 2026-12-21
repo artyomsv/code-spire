@@ -1,7 +1,13 @@
 package dev.codespire.orchestrator.work;
 
-import dev.codespire.contract.work.WorkItemLifecycle;
-import dev.codespire.contract.work.WorkReviewFixLifecycle;
+import dev.codespire.contract.event.DomainEvent;
+import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.event.ReviewIds;
+import dev.codespire.contract.port.EventStore;
+import dev.codespire.orchestrator.readmodel.ReviewProjection;
+import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -12,12 +18,35 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user = "TEST-review-fix-admin", roles = "spire-admin")
 class WorkReviewChecksIT extends WorkReviewFixFixture {
-    @Inject WorkReviewChecks checks;
-    @Inject WorkClock clock;
+    @Inject EventStore events;
 
-    @Test void encryptedCheckBatchReachesTheActualBuildCommand() throws Exception {
-        String id = delivered(61);
-        String commit = "/repos/" + scope + "/commits/" + HEAD;
+    @AfterEach void removeReviewStream() throws Exception {
+        if (review != null) execute("DELETE FROM event_log WHERE stream_id=?", review);
+    }
+
+    // No verdict, label, or findings are posted. Retain any previous findings on the projection.
+    private void skipped(String id, String reason) throws Exception {
+        var execution = store.load(id).progress().execution();
+        var repo = sources.get(source).orElseThrow().repository();
+        var run = runs.find(execution.runId()).orElseThrow();
+        review = ReviewIds.reviewId(repo, execution.pullRequest().number());
+        reviews.claimRepository(review, repository, repo, 901);
+        reviews.registerRunHeader(new ReviewProjection.RunHeader(review, 1, repo, 901, "TEST work", "TEST author",
+                "900123", run.branch(), run.baseBranch(), execution.head(), execution.pullRequest().url(), "github"));
+        reviews.setPrState(review, "OPEN");
+        reviews.updateStatus(review, ChecksWaitStatus.SKIPPED);
+        events.append(review, 0, List.of(
+                EventEnvelope.domain(review, 0, review, null, new DomainEvent.ReviewRequested(execution.head(), "TEST")),
+                EventEnvelope.domain(review, 1, review, null, new DomainEvent.ReviewCancelled(reason))));
+        execute("""
+                INSERT INTO review_checks_wait(review_id,repository_id,head_commit,round,untrusted,state,waiting_since,next_read_at)
+                SELECT review_id,repository_id,commit_sha,run_round,false,'skipped',now(),now()+interval '1 hour'
+                FROM review_status WHERE review_id=?
+                """, review);
+    }
+
+    private void red(String head) {
+        String commit = "/repos/" + scope + "/commits/" + head;
         forge.stubFor(get(urlPathEqualTo(commit + "/check-runs"))
                 .withHeader("Authorization", equalTo("Bearer TEST-reviewer-secret")).willReturn(okJson("""
                 {"check_runs":[
@@ -35,20 +64,16 @@ class WorkReviewChecksIT extends WorkReviewFixFixture {
         String jobs = "/repos/" + scope + "/actions/jobs/";
         forge.stubFor(get(urlEqualTo(jobs + "11/logs")).willReturn(ok("src/Main.ts:7 error TS9999: wrong type TEST-reviewer-secret")));
         forge.stubFor(get(urlEqualTo(jobs + "12/logs")).willReturn(ok("PriceTest > roundsUp FAILED")));
-        var evidence = checks.read(store.load(id));
-        assertEquals(WorkReviewChecks.Outcome.READY, evidence.outcome());
-        // Seed a request directly. This exercises the production reader, storage and dispatcher without a skip trigger.
-        transitions.underLock(id, (c, history, item) -> {
-            var fix = item.progress().attemptId();
-            reviewFixes.insert(c, new WorkReviewFixRows.Row(fix, item, "TEST-review", HEAD, "fixing",
-                    null, null, evidence.targets(), false, "checks"));
-            var requested = WorkReviewFixLifecycle.requested(item);
-            store.appendDecision(c, history, requested, "review-fix:" + fix);
-            var next = transitions.enterPrepared(c, store.history(id), requested, false, clock.now(),
-                    WorkItemLifecycle.EntryMode.REVIEW_FIX, WorkArtifacts.Evidence.absent());
-            transitions.decide(c, new WorkItemTransitions.Decision(store.history(id), next, "review-fix-transition:" + fix));
-            return null;
-        });
+    }
+
+    @Test void encryptedCheckBatchReachesTheActualBuildCommand() throws Exception {
+        String id = delivered(61);
+        skipped(id, ChecksWaitStatus.CHECKS_FAILED);
+        red(HEAD);
+        observer.advance(id);
+        observer.advance(id);
+        assertEquals("checks", batchColumn(id, 1, "target_kind"));
+        assertEquals(1, fixResource.get(id).rounds().size());
         assertFalse(batchColumn(id, 1, "encode(targets,'escape')").contains("TS9999"));
         assertNull(batchColumn(id, 1, "note"));
         assertFalse(store.history(id).toString().contains("TS9999"));
@@ -64,5 +89,73 @@ class WorkReviewChecksIT extends WorkReviewFixFixture {
         assertFalse(prompt.contains("TEST-retried"));
         assertFalse(prompt.contains("TEST-reviewer-secret"));
         assertFalse(prompt.contains(WorkReviewFixPrompt.TARGETS_LABEL));
+    }
+
+    @Test void failedPushUsesChecksInsteadOfOldFindingsAndRequestsReviewAfterVerify() throws Exception {
+        String id = delivered(61);
+        var first = firstBatch(id);
+        pushed(id, first, built(id, first, FIXED));
+        skipped(id, ChecksWaitStatus.CHECKS_FAILED);
+        red(FIXED);
+        observer.advance(id);
+        assertEquals("ci_failed", batchColumn(id, 1, "state"));
+        assertEquals(FIXED, batchColumn(id, 1, "fixed_head"));
+        assertNull(batchColumn(id, 1, "still_open"));
+        assertEquals("checks", batchColumn(id, 2, "target_kind"));
+        var repair = dispatchedFix();
+        assertEquals(first.execution().branch(), repair.execution().branch());
+        assertEquals(FIXED, repair.execution().baseCommit());
+        assertFalse(repair.execution().prompt().contains("TEST unresolved blocker"));
+        assertTrue(repair.execution().prompt().contains("TS9999"));
+        var permit = pushed(id, repair, built(id, repair, SECOND));
+        assertEquals(FIXED, permit.permit().expectedRemoteHead());
+        assertEquals(SECOND, permit.permit().head());
+        assertEquals("review", store.load(id).phase());
+        observer.advance(id);
+        observer.advance(id);
+        forge.verify(1, postRequestedFor(urlEqualTo(pulls() + "/requested_reviewers")));
+        assertEquals(3, store.load(id).progress().runs());
+    }
+
+    @Test void exhaustedLimitClosesThePushWithoutStartingAnotherRun() throws Exception {
+        String id = delivered(61, "autonomous-two-runs");
+        var first = firstBatch(id);
+        pushed(id, first, built(id, first, FIXED));
+        skipped(id, ChecksWaitStatus.CHECKS_FAILED);
+        red(FIXED);
+        observer.advance(id);
+        handedAtReview(id, "review_fix_item_limit_reached", FIXED);
+        assertEquals("ci_failed", batchColumn(id, 1, "state"));
+        assertEquals("maxRunsPerItem", batchColumn(id, 2, "note"));
+        dispatcher.drain();
+        assertEquals(2, heldCommands.size());
+    }
+
+    @Test void approveKeepsItsWait() throws Exception {
+        String id = delivered(61, "autonomous-land-review-approve");
+        skipped(id, ChecksWaitStatus.CHECKS_FAILED);
+        observer.advance(id);
+        assertEquals("review_skipped", store.load(id).reason());
+        assertEquals("active", store.load(id).workflowStatus());
+        assertTrue(fixResource.get(id).rounds().isEmpty());
+    }
+
+    @Test void aSkippedProjectionCannotTurnAnOperatorCancellationIntoACheckFix() throws Exception {
+        String id = delivered(61);
+        skipped(id, "TEST-operator-stop");
+        observer.advance(id);
+        assertEquals("review_skipped", store.load(id).reason());
+        assertTrue(fixResource.get(id).rounds().isEmpty());
+    }
+
+    @Test void aClaimedRevivalWinsEvenWhileTheProjectionStillSaysSkipped() throws Exception {
+        String id = delivered(61);
+        skipped(id, ChecksWaitStatus.CHECKS_FAILED);
+        red(HEAD);
+        execute("UPDATE review_checks_wait SET state='reviving' WHERE review_id=?", review);
+        observer.advance(id);
+        assertEquals("review", store.load(id).phase());
+        assertEquals("active", store.load(id).workflowStatus());
+        assertTrue(fixResource.get(id).rounds().isEmpty());
     }
 }

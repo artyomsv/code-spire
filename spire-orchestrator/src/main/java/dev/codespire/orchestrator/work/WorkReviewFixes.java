@@ -2,7 +2,6 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.RunResult;
-import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
@@ -65,10 +64,7 @@ public class WorkReviewFixes {
         String head = seen.progress().execution().head();
         boolean sameModel = models.sameModel(seen);
         return transitions.underLock(seen.workItemId(), (c, history, item) -> {
-            UUID fixId = item.progress().attemptId();
-            if (!"review".equals(item.phase()) || !"active".equals(item.workflowStatus()) || fixId == null
-                    || !Objects.equals(fixId, seen.progress().attemptId()) || item.progress().execution() == null
-                    || !head.equals(item.progress().execution().head()))
+            if (!WorkReview.sameAttempt(seen, item))
                 return new WorkItemTransitions.Outcome(409, "work_item_changed", item);
             if (!WorkReview.reviewAuto(item)) return new WorkItemTransitions.Outcome(409, "review_fix_not_auto", item);
             WorkReviewFixRows.forgetLimitHandOff(c, item, head);
@@ -94,11 +90,11 @@ public class WorkReviewFixes {
             throw new IllegalArgumentException("Only a current failed check can request a repair");
         String head = item.progress().execution().head();
         WorkReviewFixRows.forgetLimitHandOff(c, item, head);
-        if (WorkReviewFixRows.made(c, item, head)) return new WorkItemTransitions.Outcome(200, "review_fix_already_made", item);
         WorkReviewFixPush.ciFailed(c, facts, reviewId);
-        if (evidence.outcome() == WorkReviewChecks.Outcome.INSUFFICIENT || evidence.targets().isEmpty()) {
-            // No batch was attempted. A recheck can obtain fresh evidence on the same head.
-            WorkItemEvent next = WorkReviewFixLifecycle.handed(item, "review_fix_checks_insufficient", item.progress().execution());
+        boolean made = WorkReviewFixRows.made(c, item, head);
+        if (made || evidence.outcome() == WorkReviewChecks.Outcome.INSUFFICIENT || evidence.targets().isEmpty()) {
+            String reason = made ? "review_fix_already_made" : "review_fix_checks_insufficient";
+            WorkItemEvent next = WorkReviewFixLifecycle.handed(item, reason, item.progress().execution());
             store.appendDecision(c, history, next, "review-fix-evidence:" + item.progress().attemptId());
             return new WorkItemTransitions.Outcome(200, next.reason(), next);
         }
@@ -202,23 +198,15 @@ public class WorkReviewFixes {
      * the review tracks each finding by. Under the item lock, for that batch only: a batch of an earlier head or another
      * generation is never closed by this review. Idempotent.
      */
-    void reviewed(WorkItemEvent seen, ReviewFixFindings.Snapshot open) {
-        if (!rows.anyFixing(seen.workItemId(), seen.generation())) return;
-        String head = seen.progress().execution().head();
-        transitions.underLock(seen.workItemId(), (c, history, item) -> {
-            List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
-            WorkExecution execution = item.progress().execution();
-            if (!"review".equals(item.phase()) || execution == null || !head.equals(execution.head())
-                    || !WorkReviewFixLifecycle.inProgress(facts)) return null;
-            UUID fixId = WorkReviewFixLifecycle.request(facts).progress().attemptId();
-            WorkReviewFixRows.Stored stored = rows.stored(c, fixId, true);
-            if (stored == null) return null;
-            Set<String> still = new HashSet<>();
-            for (ReviewFixFindings.Open finding : open.open()) still.add(finding.key());
-            int stillOpen = (int) stored.targets().stream().filter(t -> still.contains(t.key())).count();
-            WorkReviewFixRows.done(c, fixId, head, stillOpen);
-            return null;
-        });
+    void reviewed(Connection c, List<WorkItemEvent> facts, String reviewId, ReviewFixFindings.Snapshot open) throws SQLException {
+        if (!WorkReviewFixLifecycle.inProgress(facts)) return;
+        UUID fixId = WorkReviewFixLifecycle.request(facts).progress().attemptId();
+        WorkReviewFixRows.Stored stored = rows.stored(c, fixId, true);
+        if (stored == null) return;
+        Set<String> still = new HashSet<>();
+        for (ReviewFixFindings.Open finding : open.open()) still.add(finding.key());
+        int stillOpen = (int) stored.targets().stream().filter(t -> still.contains(t.key())).count();
+        WorkReviewFixPush.finish(c, facts, reviewId, stillOpen);
     }
 
     /**

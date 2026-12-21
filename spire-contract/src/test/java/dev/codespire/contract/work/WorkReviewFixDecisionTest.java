@@ -188,7 +188,7 @@ class WorkReviewFixDecisionTest {
 
     @Test void checkHandOffsKeepTheDeliveredExecutionAndAllowStop() {
         WorkItemEvent item = atReview("auto");
-        for (String reason : List.of("review_fix_checks_insufficient", "review_fix_checks_left")) {
+        for (String reason : List.of("review_fix_checks_insufficient", "review_fix_checks_left", "review_fix_already_made")) {
             var hand = WorkReviewFixLifecycle.handed(item, reason, item.progress().execution());
             assertTrue(WorkReviewFixLifecycle.handedOver(hand));
             assertEquals(item.progress().execution(), hand.progress().execution());

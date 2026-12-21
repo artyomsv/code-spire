@@ -2,6 +2,10 @@ package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.work.*;
+import dev.codespire.contract.lifecycle.ReviewState;
+import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
+import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
+import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import io.quarkus.narayana.jta.QuarkusTransaction;
@@ -38,6 +42,10 @@ public class WorkReview {
     @Inject WorkReviewFixes reviewFixes;
     @Inject dev.codespire.orchestrator.readmodel.ReviewFixFindings fixFindings;
     @Inject WorkReviewFixRows fixRows;
+    @Inject ReviewRoundLock rounds;
+    @Inject ReviewLifecycleService lifecycle;
+    @Inject WorkReviewChecks checks;
+    @Inject WorkReviewFixModel models;
     private static final org.jboss.logging.Logger LOG=org.jboss.logging.Logger.getLogger(WorkReview.class);
     /** The receipt channel of the reviewer request; the delivery is {@code reviewer-request:<attemptId>:<pr>}. */
     static final String REQUEST_CHANNEL="factory";
@@ -51,7 +59,7 @@ public class WorkReview {
     private final java.util.Map<String,java.time.Instant> refusedAt=new java.util.concurrent.ConcurrentHashMap<>();
     static final java.time.Duration REFUSAL_RETRY=java.time.Duration.ofMinutes(10);
     /** @param runToken the run whose result the row held: what the findings read after must still belong to */
-    record Observation(String review,String workspace,String slug,String reason,String runToken) {}
+    record Observation(String review,String workspace,String slug,String reason,String runToken,int round,boolean open) {}
 
     @Scheduled(every="${spire.work-delivery-interval:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
     public void drain() {
@@ -67,10 +75,15 @@ public class WorkReview {
         if(execution==null || execution.pullRequest()==null){waiting(item,"delivered_pr_required");return;}
         if(Boolean.TRUE.equals(execution.pullRequest().draft()) && !ensureMarkedReady(item,execution))return;
         ensureReviewerRequested(item,execution);
-        Observation observed=observe(item,execution);
+        Observation observed=observe(item);
         // A person's /fix the loop waited for has pushed: hand over, since nothing re-reviews the head the item holds.
         if("review_head_not_observed".equals(observed.reason()) && WorkReviewFixes.waitedForManualFix(WorkItemTransitions.facts(store.history(id)),item)
                 && !fixRows.manualFixLiveNow(observed.review())){reviewFixes.manualFixPushed(item,observed.review());return;}
+        if ("review_skipped".equals(observed.reason()) && reviewAuto(item) && observed.open()
+                && observed.runToken() != null && observed.round() > 0 && failedChecks(observed, execution)) {
+            repairChecks(item, observed);
+            return;
+        }
         if(observed.reason()!=null){waiting(item,observed.reason());return;}
         var detail=reviews.loadDetail(observed.workspace(),observed.slug(),execution.pullRequest().number()).orElse(null);
         if(detail==null || !detail.id().equals(observed.review()) || !detail.sha().equals(execution.head())
@@ -79,7 +92,16 @@ public class WorkReview {
         // One read of the review: what blocks and what is open come from the same result, the posted run observed above.
         var open=fixFindings.read(detail.id(),rule);
         if(!open.postedAt(execution.head(),observed.runToken())){waiting(item,"review_result_pending");return;}
-        reviewFixes.reviewed(item,open);
+        if (fixRows.anyFixing(id, item.generation())) {
+            var result = rounds.holding(observed.review(), () -> transitions.underLock(id, (c, history, current) -> {
+                if (!sameAttempt(item, current) || !observed.equals(observe(c, current, true))) return null;
+                var posted = fixFindings.read(c, observed.review(), rule);
+                if (!posted.postedAt(execution.head(), observed.runToken())) return null;
+                reviewFixes.reviewed(c, WorkItemTransitions.facts(history), observed.review(), posted);
+                return new WorkItemTransitions.Outcome(200, "review_observed", current);
+            }));
+            if (result == null) return;
+        }
         if(!open.blocking().isEmpty()) {
             // Review mode auto fixes the findings itself, after a land fix too (artyomsv/code-spire#623): what blocks starts a
             // batch, and the batch fixes every open finding, the blocking ones first. The loop ends when nothing blocks; the
@@ -99,6 +121,58 @@ public class WorkReview {
         // Review spend already belongs to the existing reviewer ledger. Merely observing it is not another call.
         transitions.complete(id,new WorkItemTransitions.PhaseResult(item.progress().attemptId(),true,0,0,0,true,execution.reviewed(observed.review())));
     }
+    static boolean sameAttempt(WorkItemEvent seen, WorkItemEvent item) {
+        return "review".equals(item.phase()) && "active".equals(item.workflowStatus())
+                && item.generation() == seen.generation() && item.sourceId().equals(seen.sourceId())
+                && item.repositoryId().equals(seen.repositoryId()) && item.policyRevision() == seen.policyRevision()
+                && item.policy().equals(seen.policy()) && item.progress().attemptId() != null
+                && item.progress().attemptId().equals(seen.progress().attemptId())
+                && seen.progress().execution().equals(item.progress().execution());
+    }
+
+    private boolean failedChecks(Observation observed, WorkExecution execution) {
+        ReviewState state = lifecycle.currentState(observed.review());
+        return state.status() == ReviewState.Status.CANCELLED && ChecksWaitStatus.CHECKS_FAILED.equals(state.cancelReason())
+                && observed.round() == state.round() && execution.head().equals(state.currentCommit());
+    }
+
+    private void repairChecks(WorkItemEvent seen, Observation observed) {
+        var evidence = checks.read(seen);
+        if (evidence.outcome() == WorkReviewChecks.Outcome.PENDING || evidence.outcome() == WorkReviewChecks.Outcome.SUPERSEDED)
+            return; // The check resolver owns a green rerun and its new review.
+        boolean sameModel = models.sameModel(seen);
+        String review = observed.review();
+        // The round lock owns a separate connection and outlives the item transaction's commit.
+        rounds.holding(review, () -> transitions.underLock(seen.workItemId(), (c, history, item) -> {
+            if (!sameAttempt(seen, item) || !reviewAuto(item)) return null;
+            WorkReviewFixRows.lock(c, review);
+            if (!observed.equals(observe(c, item, true)) || !stillSkipped(c, item, observed)
+                    || !failedChecks(observed, item.progress().execution())) return null;
+            WorkReviewFixRows.withdrawStale(c, review);
+            if (WorkReviewFixRows.manualFixLive(c, review)) {
+                if (!WorkReviewFixes.MANUAL_FIX_RUNNING.equals(item.reason()))
+                    store.appendDecision(c, history, WorkItemLifecycle.state(item, "active", WorkReviewFixes.MANUAL_FIX_RUNNING,
+                            "REVIEW_WAITING", item.gate(), item.progress()), "review-wait:" + UUID.randomUUID());
+                return null;
+            }
+            return reviewFixes.checks(c, history, review, evidence, sameModel);
+        }));
+    }
+
+    // Revival claims the row before taking the round lock. Freeze the claim through the item commit.
+    private static boolean stillSkipped(Connection c, WorkItemEvent item, Observation observed) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                SELECT 1 FROM review_checks_wait WHERE review_id=? AND repository_id=? AND head_commit=?
+                  AND round=? AND state='skipped' FOR SHARE
+                """)) {
+            ps.setString(1, observed.review());
+            ps.setObject(2, item.repositoryId());
+            ps.setString(3, item.progress().execution().head());
+            ps.setInt(4, observed.round());
+            try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
+        }
+    }
+
     /**
      * The rule the open findings that hold the item's pull request are counted with: the one the last posted verdict was
      * decided with (V115, severity ladder); an unknown repository counts at BLOCKER, the rule before the setting.
@@ -184,11 +258,17 @@ public class WorkReview {
             return sources.get(c,item.sourceId(),false).orElseThrow(()->new IllegalStateException("Work source "+item.sourceId()+" is missing")).repository();
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
     }
-    private Observation observe(WorkItemEvent item,WorkExecution execution) {
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT * FROM review_status WHERE repository_id=? AND pr_id=?")) {
+    private Observation observe(WorkItemEvent item) {
+        try (Connection c = dataSource.getConnection()) {
+            return observe(c, item, false);
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    }
+    private Observation observe(Connection c, WorkItemEvent item, boolean lock) throws SQLException {
+        WorkExecution execution = item.progress().execution();
+        try(PreparedStatement ps=c.prepareStatement("SELECT * FROM review_status WHERE repository_id=? AND pr_id=?" + (lock ? " FOR SHARE" : ""))) {
             ps.setObject(1,item.repositoryId());ps.setLong(2,execution.pullRequest().number());
             try(ResultSet rs=ps.executeQuery()) {
-                if(!rs.next())return new Observation(null,null,null,"review_result_pending",null);
+                if(!rs.next())return new Observation(null,null,null,"review_result_pending",null,0,false);
                 String review=rs.getString("review_id"),reason=null;
                 // A review of this head that is still running, or that failed, says so: "the review and its posted
                 // result do not both cover this build" is true then, and told the operator nothing (item #41).
@@ -204,9 +284,10 @@ public class WorkReview {
                 else if(!"OPEN".equals(rs.getString("pr_state")) || rs.getTimestamp("archived_at")!=null)reason="review_pr_not_open";
                 else if(!readable(rs.getString("findings_json"),review,false) || !readable(rs.getString("open_findings_json"),review,false)
                         || !readable(rs.getString("reconciliation_json"),review,true))reason="review_evidence_unreadable";
-                return new Observation(review,rs.getString("workspace"),rs.getString("slug"),reason,rs.getString("run_token"));
+                return new Observation(review,rs.getString("workspace"),rs.getString("slug"),reason,rs.getString("run_token"),
+                        rs.getInt("run_round"), "OPEN".equals(rs.getString("pr_state")) && rs.getTimestamp("archived_at")==null);
             }
-        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
+        }
     }
     private boolean readable(String stored,String id,boolean optional) {
         if(stored==null)return optional;
