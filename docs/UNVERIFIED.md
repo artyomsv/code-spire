@@ -2654,8 +2654,9 @@ in a separate run and confirm the worker fails closed without pushing or rebuild
 
 ## Factory activity polling and request volume (2026-12-21)
 
-Run the [baseline harness](factory/REQUEST-BASELINE.md) twice at its pinned revision
-and repeat on the changed revision. Check the polling control separately from GitHub
+Run the [request comparison](factory/REQUEST-BASELINE.md) twice at its pinned revision
+and twice on the finished implementation. Require matching repeats and publish the
+per-item deltas. Check the polling control separately from GitHub
 HTTP calls. Confirm on a polling tracker that an active gate receives its answer on the
 first sweep behind 20 idle items and the idle timestamps stay unchanged.
 
@@ -2671,3 +2672,9 @@ account, sum `forge_api_usage.calls` across instances and status classes for GET
 `/repos/{}/{}/issues/{}` and GET `/repos/{}/{}/issues/{}/timeline` separately.
 Both totals and caller attribution remain pending. GitHub already bypasses activity
 client creation, so this batch change alone establishes no reduction in those reads.
+
+Run the admission suite and verify both routes live on disposable items. Deliver an
+authorized label to one idle item and withhold delivery for another until the list
+scan finds it. Replay each route and check for a single gate under an approval
+policy. Confirm a denied actor cannot admit either fresh control item. Record both
+account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-comparison).

@@ -331,6 +331,8 @@ still be open even when policy disables the next phase. The poller checks again 
 building a client and when recording the poll time. Idle items keep their timestamps.
 Source and client support still determine whether comments are read. Label delivery
 and candidate scans run independently of this batch.
+See the [factory request comparison](REQUEST-BASELINE.md) for the caller trace,
+regression checks and live account measurement procedure.
 
 **Relationship to `spire-context-*`.** The context modules already hold credentials for Jira,
 Confluence, GitHub Issues and GitLab Issues and already speak those APIs through the SSRF-guarded
