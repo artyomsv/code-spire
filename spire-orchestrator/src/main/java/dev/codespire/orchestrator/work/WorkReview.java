@@ -34,6 +34,10 @@ public class WorkReview {
     @Inject dev.codespire.orchestrator.repository.RepositoryRegistry repositories;
     /** The posted reviews of a pull request: which step of the severity ladder the round is on (V134, V146). */
     @Inject dev.codespire.orchestrator.llm.ReviewRuns runs;
+    /** The factory's own fix of a blocking review when Review mode is auto (artyomsv/code-spire#623). */
+    @Inject WorkReviewFixes reviewFixes;
+    @Inject dev.codespire.orchestrator.readmodel.ReviewFixFindings fixFindings;
+    @Inject WorkReviewFixRows fixRows;
     private static final org.jboss.logging.Logger LOG=org.jboss.logging.Logger.getLogger(WorkReview.class);
     /** The receipt channel of the reviewer request; the delivery is {@code reviewer-request:<attemptId>:<pr>}. */
     static final String REQUEST_CHANNEL="factory";
@@ -46,7 +50,8 @@ public class WorkReview {
      */
     private final java.util.Map<String,java.time.Instant> refusedAt=new java.util.concurrent.ConcurrentHashMap<>();
     static final java.time.Duration REFUSAL_RETRY=java.time.Duration.ofMinutes(10);
-    record Observation(String review,String workspace,String slug,String reason) {}
+    /** @param runToken the run whose result the row held: what the findings read after must still belong to */
+    record Observation(String review,String workspace,String slug,String reason,String runToken) {}
 
     @Scheduled(every="${spire.work-delivery-interval:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
     public void drain() {
@@ -63,11 +68,29 @@ public class WorkReview {
         if(Boolean.TRUE.equals(execution.pullRequest().draft()) && !ensureMarkedReady(item,execution))return;
         ensureReviewerRequested(item,execution);
         Observation observed=observe(item,execution);
+        // A person's /fix the loop waited for has pushed: hand over, since nothing re-reviews the head the item holds.
+        if("review_head_not_observed".equals(observed.reason()) && WorkReviewFixes.waitedForManualFix(WorkItemTransitions.facts(store.history(id)),item)
+                && !fixRows.manualFixLiveNow(observed.review())){reviewFixes.manualFixPushed(item,observed.review());return;}
         if(observed.reason()!=null){waiting(item,observed.reason());return;}
         var detail=reviews.loadDetail(observed.workspace(),observed.slug(),execution.pullRequest().number()).orElse(null);
         if(detail==null || !detail.id().equals(observed.review()) || !detail.sha().equals(execution.head())
                 || !"completed".equals(detail.status()) || detail.degraded()) {waiting(item,"review_result_pending");return;}
-        if(openBlocking(item,detail.id())>0) {
+        dev.codespire.orchestrator.repository.BlockingRule rule=ruleOf(item,detail.id());
+        // One read of the review: what blocks and what is open come from the same result, the posted run observed above.
+        var open=fixFindings.read(detail.id(),rule);
+        if(!open.postedAt(execution.head(),observed.runToken())){waiting(item,"review_result_pending");return;}
+        reviewFixes.reviewed(item,open);
+        if(!open.blocking().isEmpty()) {
+            // Review mode auto fixes the findings itself, after a land fix too (artyomsv/code-spire#623): what blocks starts a
+            // batch, and the batch fixes every open finding, the blocking ones first. The loop ends when nothing blocks; the
+            // repository's severity ladder lowers what blocks as rounds go on. A head fixed once already waits for a person.
+            if(reviewAuto(item)) {
+                WorkItemTransitions.Outcome fixed=reviewFixes.request(new WorkReviewFixes.Request(item,detail.id(),rule,observed.runToken()));
+                if(WorkReviewFixes.MANUAL_FIX_RUNNING.equals(fixed.reason())){waiting(item,WorkReviewFixes.MANUAL_FIX_RUNNING);return;}
+                if(!Set.of("review_fix_already_made","review_fix_not_auto").contains(fixed.reason()))return;
+                waiting(item,"review_blockers_open");
+                return;
+            }
             // A land fix the reviewer holds goes to the operator with the review; no agent fixes findings in this loop (§6).
             if(WorkItemLifecycle.landFixInProgress(WorkItemTransitions.facts(store.history(id))))landTransitions.landFixReviewBlocked(id,item.progress().attemptId());
             else waiting(item,"review_blockers_open");
@@ -77,15 +100,19 @@ public class WorkReview {
         transitions.complete(id,new WorkItemTransitions.PhaseResult(item.progress().attemptId(),true,0,0,0,true,execution.reviewed(observed.review())));
     }
     /**
-     * The open findings that hold the item's pull request, counted with the rule the last posted verdict was decided
-     * with (V115, severity ladder); an unknown repository counts at BLOCKER, the rule before the setting.
+     * The rule the open findings that hold the item's pull request are counted with: the one the last posted verdict was
+     * decided with (V115, severity ladder); an unknown repository counts at BLOCKER, the rule before the setting.
      */
-    private int openBlocking(WorkItemEvent item,String reviewId) {
+    private dev.codespire.orchestrator.repository.BlockingRule ruleOf(WorkItemEvent item,String reviewId) {
         dev.codespire.orchestrator.repository.BlockApprovalAt level=repositories.blockApprovalAt(item.repositoryId())
                 .orElse(dev.codespire.orchestrator.repository.BlockApprovalAt.DEFAULT);
         // At every level, not only Minor: a finding in a document does not hold a repository at Major either.
-        return reviews.openBlocking(reviewId,dev.codespire.orchestrator.repository.BlockingRule.of(level,
-                new dev.codespire.orchestrator.pipeline.ReviewRounds(runs,reviews,repositories).lastPosted(reviewId).orElse(null)));
+        return dev.codespire.orchestrator.repository.BlockingRule.of(level,
+                new dev.codespire.orchestrator.pipeline.ReviewRounds(runs,reviews,repositories).lastPosted(reviewId).orElse(null));
+    }
+    /** Whether the item's admitted profile reviews in {@code auto}: the only mode in which the factory fixes its findings. */
+    static boolean reviewAuto(WorkItemEvent item) {
+        return "auto".equals(item.policy().effective().get(WorkPolicy.Phase.REVIEW));
     }
     /**
      * Delivery is the end of the factory's work on a pull request, so a draft is marked ready for review
@@ -161,7 +188,7 @@ public class WorkReview {
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT * FROM review_status WHERE repository_id=? AND pr_id=?")) {
             ps.setObject(1,item.repositoryId());ps.setLong(2,execution.pullRequest().number());
             try(ResultSet rs=ps.executeQuery()) {
-                if(!rs.next())return new Observation(null,null,null,"review_result_pending");
+                if(!rs.next())return new Observation(null,null,null,"review_result_pending",null);
                 String review=rs.getString("review_id"),reason=null;
                 // A review of this head that is still running, or that failed, says so: "the review and its posted
                 // result do not both cover this build" is true then, and told the operator nothing (item #41).
@@ -177,7 +204,7 @@ public class WorkReview {
                 else if(!"OPEN".equals(rs.getString("pr_state")) || rs.getTimestamp("archived_at")!=null)reason="review_pr_not_open";
                 else if(!readable(rs.getString("findings_json"),review,false) || !readable(rs.getString("open_findings_json"),review,false)
                         || !readable(rs.getString("reconciliation_json"),review,true))reason="review_evidence_unreadable";
-                return new Observation(review,rs.getString("workspace"),rs.getString("slug"),reason);
+                return new Observation(review,rs.getString("workspace"),rs.getString("slug"),reason,rs.getString("run_token"));
             }
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
     }

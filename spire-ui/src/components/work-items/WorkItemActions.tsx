@@ -1,9 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { resumeWorkItem, retryLand, stopLand, type WorkItemDetail } from '../../api';
 import { canAdminister } from '../../auth';
 import { useMe } from '../../hooks/useMe';
 import SettingField from '../SettingField';
-import { composePreparation } from './workPreparationApi';
+import { composePreparation, workReviewFixes } from './workPreparationApi';
+import { workKeys } from './workQueries';
+import { REVIEW_FIX_EVENTS } from './ReviewFixRounds';
 import { workReason, workRefusal } from './workReasons';
 
 interface Props {
@@ -25,6 +28,9 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   const [busy, setBusy] = useState<'resume' | 'readmit' | 'compose' | 'retry' | 'stop' | null>(null), [error, setError] = useState('');
   const [note, setNote] = useState(''), [landNote, setLandNote] = useState(''), [regenerate, setRegenerate] = useState(false);
   const landHintId = useId(), resumeHintId = useId();
+  // Whether a review fix holds the pull request is the server's to say (artyomsv/code-spire#623); asked only after one began.
+  const fixedReview = item.events.some(event => REVIEW_FIX_EVENTS.includes(event.type) && event.generation === item.generation);
+  const reviewFix = useQuery({ queryKey: workKeys.reviewFixes(item.id), queryFn: () => workReviewFixes(item.id), enabled: fixedReview });
   async function resume(readmit: boolean) {
     const number = started(); setBusy(readmit ? 'readmit' : 'resume'); setError('');
     try {
@@ -73,12 +79,16 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   const handedAtLand = item.land?.handedOver === true;
   const waitingAtLand = item.phase === 'land' && ['awaiting_input', 'capability_unavailable', 'not_eligible'].includes(item.workflowStatus);
   const stoppableAtLand = item.land?.stoppable === true;
+  // A review fix handed over, or taken over while it ran, keeps its pull request open: Stop ends it, readmit and resume cannot.
+  const stoppableReviewFix = reviewFix.data?.stoppable === true;
+  const reviewFixOpen = reviewFix.data?.inProgress === true || reviewFix.data?.handedOver === true;
+  const stoppable = stoppableAtLand || stoppableReviewFix;
   // A plan whose every step was empty has nothing left to build (M4 slice 3, §6.7): the server refuses a recheck there.
-  const canResume = !handedAtLand && item.reason !== 'plan_produced_no_change'
+  const canResume = !handedAtLand && item.reason !== 'plan_produced_no_change' && !(item.workflowStatus === 'suspended' && reviewFixOpen)
     && ['awaiting_input', 'capability_unavailable', 'suspended'].includes(item.workflowStatus);
   // A land fix keeps its pull request open; readmit would build a second one beside it. Only the server sees the history.
   const fixing = item.land?.fixInProgress === true;
-  const canReadmit = !landed && !waitingAtLand && !fixing
+  const canReadmit = !landed && !waitingAtLand && !fixing && !reviewFixOpen
     && ['not_eligible', 'stopped', 'failed', 'completed', 'awaiting_input', 'capability_unavailable'].includes(item.workflowStatus);
   if (item.workflowStatus === 'suspended' && !coordinates)
     return <p className="factory-note">This item has no branch to re-observe, so it cannot resume. Its prepared task or pull request is missing.</p>;
@@ -95,26 +105,28 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   // A generated item's specification and plan are written by the factory; the server refuses to copy its ticket.
   const canCompose = !attempted && item.generated !== true
     && ['awaiting_input', 'capability_unavailable', 'not_eligible', 'stopped', 'waiting_approval'].includes(item.workflowStatus);
-  if (!canResume && !canReadmit && !canCompose && !stoppableAtLand) return null;
+  if (!canResume && !canReadmit && !canCompose && !stoppable) return null;
   // A disabled button gives no reason by itself (live land acceptance: Stop land seemed to do nothing), so the
   // note it waits for is named beside it and tied to it.
-  const landHint = stoppableAtLand && !landNote.trim()
-    ? `Write a land note to unlock ${handedAtLand ? 'Retry land and Stop land' : 'Stop land'}.` : null;
+  const landHint = stoppable && !landNote.trim() ? (stoppableAtLand
+    ? `Write a land note to unlock ${handedAtLand ? 'Retry land and Stop land' : 'Stop land'}.` : 'Write a stop note to unlock Stop.') : null;
   const resumeHint = canResume && item.workflowStatus === 'suspended' && !note.trim() ? 'Write a resume note to unlock Recheck and resume.' : null;
   return <div className="work-actions">
-    {item.workflowStatus === 'suspended' && <SettingField label="Resume note" scope="work item" hint="Required. Why work may continue after a person took over; recorded with the resume.">
+    {item.workflowStatus === 'suspended' && canResume && <SettingField label="Resume note" scope="work item" hint="Required. Why work may continue after a person took over; recorded with the resume.">
       <textarea aria-label="Resume note" disabled={busy !== null} value={note} onChange={event => setNote(event.target.value)} /></SettingField>}
     {resumeHint && <p id={resumeHintId} className="prov-sub">{resumeHint}</p>}
     {stoppableAtLand && <SettingField label="Land note" scope="work item" hint="Required. Why land may be tried again, or why it stops here; recorded with the item. Stop leaves the pull request open, and re-admitting afterwards builds the work again.">
       <textarea aria-label="Land note" disabled={busy !== null} value={landNote} onChange={event => setLandNote(event.target.value)} /></SettingField>}
+    {stoppableReviewFix && !stoppableAtLand && <SettingField label="Stop note" scope="work item" hint="Required. Why the item stops here; recorded with the item. Stop leaves the pull request open as it is.">
+      <textarea aria-label="Stop note" disabled={busy !== null} value={landNote} onChange={event => setLandNote(event.target.value)} /></SettingField>}
     {landHint && <p id={landHintId} className="prov-sub">{landHint}</p>}
     <div className="prov-actions">
       {handedAtLand && <button className="btn sm" type="button" disabled={busy !== null || !landNote.trim()}
         aria-describedby={landHint ? landHintId : undefined} onClick={() => void land('retry')}>
         {busy === 'retry' ? 'Retrying land…' : 'Retry land'}</button>}
-      {stoppableAtLand && <button className="btn-ghost danger sm" type="button" disabled={busy !== null || !landNote.trim()}
+      {stoppable && <button className="btn-ghost danger sm" type="button" disabled={busy !== null || !landNote.trim()}
         aria-describedby={landHint ? landHintId : undefined} onClick={() => void land('stop')}>
-        {busy === 'stop' ? 'Stopping…' : 'Stop land'}</button>}
+        {busy === 'stop' ? 'Stopping…' : stoppableAtLand ? 'Stop land' : 'Stop'}</button>}
       {canResume && <button className="btn sm" type="button" disabled={busy !== null || item.workflowStatus === 'suspended' && !note.trim()}
         aria-describedby={resumeHint ? resumeHintId : undefined} onClick={() => void resume(false)}>
         {busy === 'resume' ? 'Rechecking…' : 'Recheck and resume'}</button>}

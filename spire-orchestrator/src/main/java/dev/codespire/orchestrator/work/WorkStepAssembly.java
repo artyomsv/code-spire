@@ -131,7 +131,7 @@ public class WorkStepAssembly {
      */
     String retryRefusal(Connection c, List<EventEnvelope> history) throws SQLException {
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
-        if (WorkItemLifecycle.landFixInProgress(WorkItemTransitions.facts(history)) || !buildsStep(item)) return null;
+        if (WorkItemTransitions.entryMode(history).fixesPullRequest() || !buildsStep(item)) return null;
         return start(c, item).isPresent() ? null : CHECKPOINT_LOST;
     }
 }

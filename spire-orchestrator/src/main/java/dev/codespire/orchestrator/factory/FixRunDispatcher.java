@@ -224,16 +224,16 @@ public class FixRunDispatcher {
                 // runs list shows what each run was asked to do, and a blank there for half the rows
                 // would read as "nothing was asked" rather than "this one pushes onto an open one".
                 FactoryPullRequestBody.summaryOf(command.prompt()), repositoryId.orElseThrow())) {
-            return new Refused("a fix run is already recorded at " + planned.runId()
-                    + ", so nothing new was dispatched");
+            return new Refused("a fix run is already recorded at " + planned.runId() + ", so nothing new was dispatched");
         }
+        // The factory's review fix may have claimed the pull request since the plan (artyomsv/code-spire#623).
+        if (plans.ownedByFactory(reviewId)) return new Refused(plans.withdrawn(runs, planned.runId()));
         LOG.infof("/fix on %s dispatched run %s onto %s", reviewId, planned.runId(), planned.branch());
         return switch (launch.launch(command)) {
             case RunLaunch.Dispatched ignored -> new Dispatched(planned.runId());
             // The row already records which of these two it was, in an operator's words. The author
             // gets the half that differs: whether saying /fix again is safe.
-            case RunLaunch.DefiniteMiss ignored -> new Refused("the broker did not accept the run, so "
-                    + "nothing was started — ask again once it is reachable");
+            case RunLaunch.DefiniteMiss ignored -> new Refused("the broker did not accept the run, so nothing was started — ask again once it is reachable");
             case RunLaunch.Uncertain ignored -> new Refused("the run was sent and never acknowledged, "
                     + "so whether it started is unknown — an operator must resolve it, and asking "
                     + "again could start a second one");

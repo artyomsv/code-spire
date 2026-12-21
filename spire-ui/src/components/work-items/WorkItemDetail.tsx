@@ -52,6 +52,7 @@ export default function WorkItemDetail() {
     void client.invalidateQueries({ queryKey: workKeys.tracker(id), exact: true });
     void client.invalidateQueries({ queryKey: workKeys.drafts(id) });
     void client.invalidateQueries({ queryKey: workKeys.steps(id), exact: true });
+    void client.invalidateQueries({ queryKey: workKeys.reviewFixes(id), exact: true });
     void client.invalidateQueries({ queryKey: workKeys.allApprovals() });
   }
   function reread(message = '') { setNotice(message); invalidate(); }

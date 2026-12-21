@@ -225,15 +225,15 @@ class WorkLandFixIT extends WorkLandFixture {
         dispatchedFix();
     }
     @Test void aBlockedReviewOfAFixIsHanded() throws Exception {
-        String id=approved();openAt(HEAD,"unstable","failure");land.drain();
-        RunCommand.ExecuteWorkRun fix=dispatchedFix();pushed(id,fix,built(id,fix,FIXED));
+        String id=approved("autonomous-land-review-approve");openAt(HEAD,"unstable","failure");land.drain();
+        RunCommand.ExecuteWorkRun fix=dispatchedFix();pushed(id,fix,built(id,fix,FIXED));reviewGateAnswered(id);
         reviewedAt(id,FIXED,true);observer.advance(id);
         handedAtLand(id,"land_fix_review_blocked");
         assertEquals(1,fixes(id),"no attempt is spent on review findings");
         assertNull(store.load(id).gate());
     }
     @Test void aBlockedReviewOutsideAFixStillWaits() throws Exception {
-        String id=delivered(61);
+        String id=delivered(61,"autonomous-land-review-approve");
         reviewedAt(id,HEAD,true);observer.advance(id);
         assertEquals("review",store.load(id).phase());assertEquals("active",store.load(id).workflowStatus());
         assertEquals("review_blockers_open",store.load(id).reason());
@@ -415,8 +415,8 @@ class WorkLandFixIT extends WorkLandFixture {
         noAttemptLeftStarted(id);
     }
     @Test void aSecondFixAfterABlockedReviewReachesReview() throws Exception {
-        String id=approved();openAt(HEAD,"unstable","failure");land.drain();
-        RunCommand.ExecuteWorkRun fix=dispatchedFix();pushed(id,fix,built(id,fix,FIXED));
+        String id=approved("autonomous-land-review-approve");openAt(HEAD,"unstable","failure");land.drain();
+        RunCommand.ExecuteWorkRun fix=dispatchedFix();pushed(id,fix,built(id,fix,FIXED));reviewGateAnswered(id);
         reviewedAt(id,FIXED,true);observer.advance(id);
         handedAtLand(id,"land_fix_review_blocked");noAttemptLeftStarted(id);
         openAt(FIXED,"unstable","failure");
@@ -424,7 +424,7 @@ class WorkLandFixIT extends WorkLandFixture {
         String second="9".repeat(40);
         openAt(FIXED,"unstable","failure");land.drain();
         assertEquals(2,fixes(id));
-        RunCommand.ExecuteWorkRun again=dispatchedFix();pushed(id,again,built(id,again,second));
+        RunCommand.ExecuteWorkRun again=dispatchedFix();pushed(id,again,built(id,again,second));reviewGateAnswered(id);
         WorkItemEvent reviewing=store.load(id);
         assertEquals("review",reviewing.phase());assertEquals("active",reviewing.workflowStatus(),reviewing.reason());
         assertEquals(second,reviewing.progress().execution().head());

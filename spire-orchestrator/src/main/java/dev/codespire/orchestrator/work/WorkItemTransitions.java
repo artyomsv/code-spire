@@ -71,9 +71,8 @@ public class WorkItemTransitions {
                 lockItem(c,id);var history=store.history(id);var item=(WorkItemEvent)history.getLast().payload();
                 if(history.size()!=expected)return new Outcome(409,"work_item_changed",item);
                 if(!"suspended".equals(item.workflowStatus()))return new Outcome(409,"resume_requires_suspended_item",item);
-                // Resume starts a new generation too, so a merged pull request refuses it as readmission does (spec §7.9).
-                if(landed(history,item))return new Outcome(409,"readmission_landed",item);
-                if(mergeUnconfirmed(c,item))return new Outcome(409,"readmission_merge_unconfirmed",item);
+                Outcome refused=WorkReadmission.resumeRefusal(c,history,item);
+                if(refused!=null)return refused;
                 if(!Objects.equals(item.preparation(),observed.preparation()))return new Outcome(503,"artifacts_changed_during_read",item);
                 var p=item.progress();
                 var fresh=new WorkProgress(null,null,null,false,null,p.runs(),p.steps(),p.wallSeconds(),p.costMillicents(),p.calls(),p.usageUnknown(),null);
@@ -181,7 +180,7 @@ public class WorkItemTransitions {
                     if(!"active".equals(item.workflowStatus()))return new Outcome(409,"item_not_active",item);
                     if(!validExecution(item,result,mode))return new Outcome(409,"phase_evidence_mismatch",item);
                 } else {
-                    Outcome refused=readmit?readmitRefusal(c,history,item):recheckRefusal(item);
+                    Outcome refused=readmit?WorkReadmission.readmitRefusal(c,history,item):recheckRefusal(item);
                     if(refused!=null)return refused;
                 }
                 WorkPolicy.Selection selection=select(observed,readmit?null:item);
@@ -207,6 +206,16 @@ public class WorkItemTransitions {
                         // A failed fix run fails the fix, not the item: its pull request is still open (Review Focus 16).
                         next=WorkItemLifecycle.landHanded(state(next,next.workflowStatus(),next.reason(),next.milestone(),next.gate(),progress),"land_fix_run_failed");
                         store.appendDecision(c,history,next,"phase-result:"+result.attemptId());
+                        return new Outcome(200,next.reason(),next);
+                    }
+                    if(!result.successful() && entered==WorkItemLifecycle.EntryMode.REVIEW_FIX && "build".equals(item.phase())) {
+                        // A review fix whose run failed, or committed nothing, is handed over on the reviewed execution, so
+                        // the loop never retries the same head by itself (artyomsv/code-spire#623).
+                        WorkItemEvent requested=WorkReviewFixLifecycle.request(facts(history));
+                        next=WorkReviewFixLifecycle.handed(state(next,next.workflowStatus(),next.reason(),next.milestone(),next.gate(),progress),
+                                "review_fix_run_failed",requested.progress().execution());
+                        store.appendDecision(c,history,next,"phase-result:"+result.attemptId());
+                        WorkReviewFixRows.handed(c,requested.progress().attemptId(),"review_fix_run_failed",null);
                         return new Outcome(200,next.reason(),next);
                     }
                     next=state(next,result.successful()?"awaiting_input":"failed",result.successful()?"phase_completed":"phase_failed",
@@ -250,6 +259,13 @@ public class WorkItemTransitions {
         String cause=decision.cause();
         store.appendDecision(c,history,next,cause);
         List<WorkItemEvent> before=facts(history);
+        WorkItemEvent reviewHanded=WorkReviewFixLifecycle.stopped(before,next,execution->WorkReviewFixRows.pushed(c,execution));
+        if(reviewHanded!=null) {
+            // A review fix stopped before the review of its pushed head: handed over at review, as a land fix is at land.
+            store.appendDecision(c,store.history(next.workItemId()),reviewHanded,cause+":review-fix-stopped");
+            WorkReviewFixRows.handed(c,WorkReviewFixLifecycle.request(before).progress().attemptId(),"review_fix_stopped",next.reason());
+            return reviewHanded;
+        }
         WorkItemEvent handed=WorkItemLifecycle.landFixStopped(before,next);
         if(handed==null)return next;
         store.appendDecision(c,store.history(next.workItemId()),handed,cause+":land-fix-stopped");
@@ -283,24 +299,6 @@ public class WorkItemTransitions {
         if(WorkStepLifecycle.NO_CHANGE.equals(item.reason()))return new Outcome(409,"explicit_readmission_required",item);
         return null;
     }
-    /**
-     * Why a readmission may not start a new generation of this item, under the item lock; null when it may. The order
-     * names the strongest reason first: a merged pull request cannot be built again beside itself (spec §7.9), then
-     * anything that still holds the delivered pull request open, then a merge whose outcome is not recorded yet.
-     */
-    static Outcome readmitRefusal(Connection c,List<dev.codespire.contract.event.EventEnvelope> history,WorkItemEvent item) throws SQLException {
-        WorkItemLifecycle.EntryMode mode=entryMode(history);
-        if(Set.of("active","waiting_approval","retired","suspended").contains(item.workflowStatus()))return new Outcome(409,"readmission_unavailable",item);
-        if(landed(history,item))return new Outcome(409,"readmission_landed",item);
-        // Waiting at land for any reason, a hand-off, a land that cannot merge here or one switched off, leaves the
-        // delivered pull request open: a close stops the item, so only a stopped or failed land may build again (A8).
-        if("land".equals(item.phase()) && Set.of("awaiting_input","capability_unavailable","not_eligible").contains(item.workflowStatus()))
-            return new Outcome(409,"readmission_land_pending",item);
-        // A land fix waiting for a person still has its pull request open; readmit would build a second one beside it.
-        if(mode==WorkItemLifecycle.EntryMode.LAND_FIX)return new Outcome(409,"readmission_land_pending",item);
-        if(mergeUnconfirmed(c,item))return new Outcome(409,"readmission_merge_unconfirmed",item);
-        return null;
-    }
     interface Locked {
         Outcome apply(Connection c,List<dev.codespire.contract.event.EventEnvelope> history,WorkItemEvent item) throws SQLException,java.io.IOException;
     }
@@ -316,25 +314,6 @@ public class WorkItemTransitions {
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
             catch(java.io.IOException failure){throw new IllegalStateException("Cannot record the land outcome",failure);}
         });
-    }
-
-    private static boolean landed(List<dev.codespire.contract.event.EventEnvelope> history,WorkItemEvent item) {
-        WorkExecution execution=item.progress().execution();
-        return execution!=null && execution.pullRequest()!=null && WorkItemLifecycle.landedIn(
-                history.stream().map(dev.codespire.contract.event.EventEnvelope::payload).filter(WorkItemEvent.class::isInstance).map(WorkItemEvent.class::cast).toList(),item.generation(),execution.pullRequest().number());
-    }
-
-    /**
-     * Whether this generation sent a merge whose outcome is not recorded yet (M4 land, review of slice 4). The land
-     * effect records it only within this generation, so a resume or readmit now would leave a merge GitHub finished
-     * unrecorded and build the merged work again beside it (spec §7.9). It clears once the effect records the merge
-     * (then readmission_landed refuses) or proves none happened.
-     */
-    private static boolean mergeUnconfirmed(Connection c,WorkItemEvent item) throws SQLException {
-        try(PreparedStatement ps=c.prepareStatement("SELECT 1 FROM work_land_effect WHERE work_item_id=? AND generation=? AND state IN ('merging','uncertain','merged','cleaning')")) {
-            ps.setString(1,item.workItemId());ps.setLong(2,item.generation());
-            try(ResultSet rs=ps.executeQuery()){return rs.next();}
-        }
     }
 
     private WorkItemEvent enter(WorkItemEvent item,long historySize,boolean approved,Instant now,WorkItemLifecycle.EntryMode mode) {
@@ -361,7 +340,7 @@ public class WorkItemTransitions {
                     && proof.build().buildAttemptId().equals(result.attemptId()) && item.preparation()!=null
                     && proof.build().preparationBinding().equals(item.preparation().binding())
                     && proof.verificationAttempt()==null && proof.reviewId()==null
-                    && (mode==WorkItemLifecycle.EntryMode.LAND_FIX?builtOnFixedPullRequest(proof,previous):builtFresh(proof));
+                    && (mode.fixesPullRequest()?builtOnFixedPullRequest(proof,previous):builtFresh(proof));
             // The M4 result, never a bare attempt id: a success flag without an outcome verified nothing.
             case "verify" -> previous!=null && proof.verification()!=null && proof.verificationAttempt().equals(result.attemptId())
                     && proof.verification().passed()==result.successful() && proof.equals(previous.verified(proof.verification()));

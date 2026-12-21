@@ -25,7 +25,7 @@ public final class WorkStepLifecycle {
      * @param mode how the phase that completed was entered, {@link #entryMode} under the item lock
      */
     public static boolean asks(WorkItemEvent item, WorkItemLifecycle.EntryMode mode) {
-        return mode != WorkItemLifecycle.EntryMode.LAND_FIX && stepping(item);
+        return !mode.fixesPullRequest() && stepping(item);
     }
 
     private static boolean stepping(WorkItemEvent item) {
@@ -43,6 +43,8 @@ public final class WorkStepLifecycle {
     public static WorkItemLifecycle.EntryMode entryMode(List<WorkItemEvent> history) {
         if (history.isEmpty()) return WorkItemLifecycle.EntryMode.ORDINARY;
         if (WorkItemLifecycle.landFixInProgress(history)) return WorkItemLifecycle.EntryMode.LAND_FIX;
+        // A review fix ends any land fix it follows, so at most one of the two is in progress (artyomsv/code-spire#623).
+        if (WorkReviewFixLifecycle.inProgress(history)) return WorkItemLifecycle.EntryMode.REVIEW_FIX;
         WorkSteps steps = history.getLast().steps();
         return steps != null && steps.index() > 0 && steps.index() < steps.total()
                 ? WorkItemLifecycle.EntryMode.STEP : WorkItemLifecycle.EntryMode.ORDINARY;
@@ -124,9 +126,9 @@ public final class WorkStepLifecycle {
         return new WorkExecution(chain.runId(), chain.build(), last.head(), last.verificationAttempt(), last.verification(), null, null, null, last.acceptance());
     }
 
-    /** An item without a cursor completes its one step when verify passes, and a land fix completes none (decision 12). */
+    /** An item without a cursor completes its one step when verify passes, and a land or review fix completes none (decision 12). */
     public static WorkProgress composedStepCompleted(WorkItemEvent item, WorkProgress progress, WorkItemLifecycle.EntryMode mode) {
-        return item.steps() == null && mode != WorkItemLifecycle.EntryMode.LAND_FIX && "verify".equals(item.phase()) ? progress.completeStep() : progress;
+        return item.steps() == null && !mode.fixesPullRequest() && "verify".equals(item.phase()) ? progress.completeStep() : progress;
     }
 
     /**
@@ -135,7 +137,7 @@ public final class WorkStepLifecycle {
      * today's.
      */
     public static boolean routesRunFailure(WorkItemEvent item, WorkItemLifecycle.EntryMode mode) {
-        return mode != WorkItemLifecycle.EntryMode.LAND_FIX && laterStepRunning(item);
+        return !mode.fixesPullRequest() && laterStepRunning(item);
     }
 
     /** Charge the attempt without accepting a head or advancing the cursor. Only a person can close this gate. */

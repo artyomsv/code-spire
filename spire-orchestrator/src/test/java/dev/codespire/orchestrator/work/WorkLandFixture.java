@@ -64,12 +64,18 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
     }
 
     // --- an item at an approved land gate, the way the review step reaches land ---
-    String delivered(int number) throws Exception {
-        String id=admit("autonomous-land",number);register(id);dispatcher.drain();var command=heldCommands.getLast();
+    String delivered(int number) throws Exception {return delivered(number,"autonomous-land");}
+    String delivered(int number,String profile) throws Exception {
+        String id=admit(profile,number);register(id);dispatcher.drain();var command=heldCommands.getLast();
         saga.on(new RunResult.RunWorkReady(command.runId(),command.work(),HEAD,List.of("TEST-file"),Map.of("INPUT",7L),9));
         UUID attempt=verifyPassed(id);delivery.advance(attempt);
         saga.on(new RunResult.RunFinished(command.runId(),"refs/heads/"+command.execution().branch(),List.of("TEST-file"),List.of(),Map.of("INPUT",7L),false, List.of()));
-        delivery.advance(attempt);assertEquals("review",store.load(id).phase());return id;
+        delivery.advance(attempt);assertEquals("review",store.load(id).phase());reviewGateAnswered(id);return id;
+    }
+    /** A profile that reviews in approve opens a review gate first; the operator approves it, so the review is observed. */
+    void reviewGateAnswered(String id) {
+        WorkGate gate=store.load(id).gate();
+        if(gate!=null && "OPEN".equals(gate.state()) && "review".equals(gate.phase()))approve(id);
     }
     void reviewResult(String id) {
         var execution=store.load(id).progress().execution();var repo=sources.get(source).orElseThrow().repository();
@@ -84,8 +90,9 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
         reviews.recordPosted(review,HEAD,"TEST-summary", null);
         domain.on(EventEnvelope.domain(review,0,"TEST-review-completed",null,new DomainEvent.ReviewCompleted(HEAD,"TEST-summary")));
     }
-    String atLandGate() throws Exception {
-        String id=delivered(61);reviewResult(id);observer.advance(id);
+    String atLandGate() throws Exception {return atLandGate("autonomous-land");}
+    String atLandGate(String profile) throws Exception {
+        String id=delivered(61,profile);reviewResult(id);observer.advance(id);
         WorkItemEvent item=store.load(id);
         assertEquals("land",item.phase());assertEquals("waiting_approval",item.workflowStatus(),item.reason());
         return id;
@@ -97,6 +104,7 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
         assertEquals("active",store.load(id).workflowStatus(),store.load(id).reason());
     }
     String approved() throws Exception {String id=atLandGate();approve(id);return id;}
+    String approved(String profile) throws Exception {String id=atLandGate(profile);approve(id);return id;}
 
     // --- GitHub ---
     String pulls() {return "/repos/"+scope+"/pulls/901";}

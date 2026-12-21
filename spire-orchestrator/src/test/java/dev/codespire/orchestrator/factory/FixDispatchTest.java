@@ -4,7 +4,6 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.RepoRef;
 import org.junit.jupiter.api.Test;
-
 import java.util.List;
 import java.util.Optional;
 
@@ -52,6 +51,7 @@ class FixDispatchTest {
 
     private FixDispatch dispatch() {
         FixDispatch dispatch = new FixDispatch();
+        dispatch.reviewFixes = new dev.codespire.orchestrator.work.WorkReviewFixRows() { @Override public boolean fixing(String reviewId) { return false; } }; // FixDispatchReviewFixTest: when it does
         dispatch.targets = new FixTargets() {
             @Override
             public Optional<PushTarget> forReview(String reviewId) {

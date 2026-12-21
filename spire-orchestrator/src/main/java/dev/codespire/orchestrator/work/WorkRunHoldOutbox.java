@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -19,16 +20,19 @@ import java.util.Set;
  */
 final class WorkRunHoldOutbox {
     private static final Set<String> OVER = Set.of("stopped", "failed", "not_eligible");
+    /** A review fix handed over on the reviewed head leaves its fix's build unpublished (artyomsv/code-spire#623). */
+    private static final Set<String> UNPUBLISHED_HAND_OFFS = Set.of("review_fix_findings_left", "review_fix_run_failed", "review_fix_stopped");
 
     private WorkRunHoldOutbox() {}
 
     /**
      * A land fix that stopped is handed to the operator on the head it started from, so the fix's unpushed build is
-     * dropped whatever status stopped it; two of those statuses are not in {@link #OVER}.
+     * dropped whatever status stopped it; two of those statuses are not in {@link #OVER}. A review fix handed over is too.
      */
     static boolean dropsItsBuilds(WorkItemEvent item) {
         return OVER.contains(item.workflowStatus())
-                || "LAND_HANDED".equals(item.milestone()) && "land_fix_stopped".equals(item.reason());
+                || "LAND_HANDED".equals(item.milestone()) && "land_fix_stopped".equals(item.reason())
+                || WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(item.milestone()) && UNPUBLISHED_HAND_OFFS.contains(item.reason());
     }
 
     private static final String HOLD_EACH_RUN = """

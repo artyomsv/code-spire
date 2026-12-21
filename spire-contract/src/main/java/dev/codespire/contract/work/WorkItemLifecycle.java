@@ -88,13 +88,16 @@ public final class WorkItemLifecycle {
          * still apply.
          */
         DRAFT,
-        /** A later plan step (M4 slice 3, decision 13): build and verify skip their permission gates; off, usage and caps apply. */ STEP
+        /** A later plan step (M4 slice 3, decision 13): build and verify skip their permission gates; off, usage and caps apply. */ STEP,
+        /** A review fix ({@link WorkReviewFixLifecycle}): entered as a land fix is, on the same pull request. */ REVIEW_FIX;
+        /** Whether this entry fixes a delivered pull request in place: a land fix or a review fix. */
+        public boolean fixesPullRequest() {return this==LAND_FIX || this==REVIEW_FIX;}
     }
     public static WorkItemEvent enter(WorkItemEvent item,WorkItemEvent previous,long historySize,boolean approved,java.time.Instant now,boolean available,UUID decisionId) {
         return enter(item,previous,historySize,approved,now,available,decisionId,EntryMode.ORDINARY);
     }
     public static WorkItemEvent enter(WorkItemEvent item,WorkItemEvent previous,long historySize,boolean approved,java.time.Instant now,boolean available,UUID decisionId,EntryMode entry) {
-        boolean landFix=entry==EntryMode.LAND_FIX;
+        boolean landFix=entry.fixesPullRequest();
         if(item.policy().selected()==null)return state(item,"not_eligible",item.policy().reason(),"WORK_ITEM_REFUSED",item.gate(),item.progress().reserve(false));
         if("complete".equals(item.phase()))return state(item,"completed","all_phases_completed","WORK_ITEM_COMPLETED",item.gate(),item.progress().reserve(false));
         String mode=item.policy().effective().getOrDefault(WorkPolicy.Phase.valueOf(item.phase().toUpperCase(Locale.ROOT)),"off");
@@ -120,8 +123,8 @@ public final class WorkItemLifecycle {
     public static final java.util.Set<String> LAND_FIX_REASONS=java.util.Set.of("land_checks_failed","land_conflict","land_branch_behind");
     /** The fixes that spend an attempt; a branch behind its base is merged up for free (§7.5). */
     public static final java.util.Set<String> LAND_FIX_COUNTED=java.util.Set.of("land_checks_failed","land_conflict");
-    /** What ends a land fix, beside the next land gate: the merge, a hand-off, a close, or a new generation. */
-    private static final java.util.Set<String> LAND_FIX_ENDS=java.util.Set.of("WORK_ITEM_LANDED","LAND_HANDED","PULL_REQUEST_CLOSED","READMITTED");
+    /** What ends a land fix, beside the next land gate: the merge, a hand-off, a close, a new generation, or a review fix. */
+    private static final java.util.Set<String> LAND_FIX_ENDS=java.util.Set.of("WORK_ITEM_LANDED","LAND_HANDED","PULL_REQUEST_CLOSED","READMITTED",WorkReviewFixLifecycle.REVIEW_FIX_REQUESTED);
 
     /**
      * Land was refused for a reason code can fix (spec §7.5): the item rewinds to build on the same pull request. The
@@ -201,7 +204,7 @@ public final class WorkItemLifecycle {
         return item.decision(item.policyRevision(),item.authority(),item.policy(),"land","awaiting_input",reason,"LAND_HANDED",null,progress);
     }
     /** Where a stopped land fix would otherwise wait; with its pull request open, readmit and recheck both refuse each. */
-    private static final java.util.Set<String> FIX_STOP_STATUSES=java.util.Set.of("stopped","not_eligible","failed","capability_unavailable");
+    static final java.util.Set<String> FIX_STOP_STATUSES=java.util.Set.of("stopped","not_eligible","failed","capability_unavailable");
     /**
      * A land fix that stopped before its next land gate is handed to the operator, because its pull request is still
      * open: readmit would build a second one beside it. Unless the fix's own head was reviewed, the item goes back to

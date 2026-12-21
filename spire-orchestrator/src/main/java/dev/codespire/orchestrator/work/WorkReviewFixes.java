@@ -1,0 +1,212 @@
+package dev.codespire.orchestrator.work;
+
+import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.work.WorkExecution;
+import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkItemLifecycle;
+import dev.codespire.contract.work.WorkReviewFixLifecycle;
+import dev.codespire.orchestrator.readmodel.ReviewFixFindings;
+import dev.codespire.orchestrator.repository.BlockingRule;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Review fixes (artyomsv/code-spire#623): with the profile's Review mode {@code auto}, a review that holds a factory pull
+ * request is answered by one fix run for every open finding, the blocking ones first, on the item's bound harness, model
+ * and payment. The run builds on the pull request's own branch at the reviewed head, is verified as any build is, pushes
+ * to that branch with the reviewed head as the expected remote head, and the item waits for the review of the pushed
+ * head. The loop ends when the repository's {@code BlockingRule} finds nothing blocking, when an item limit is reached,
+ * or when the fixer leaves a blocking finding.
+ *
+ * <p>A batch reuses the land fix's path through build and delivery: {@link #current} gives the run dispatcher, the run
+ * assembly and delivery the same {@link WorkLandFixes.Fix} a land fix does. One batch is made per item, generation and
+ * reviewed head (V152's unique key), so a recheck, a redelivered event or a restart never fixes one head twice.
+ */
+@ApplicationScoped
+public class WorkReviewFixes {
+    /** The reason a review fix's {@link WorkLandFixes.Fix} carries; the land reasons are never this one. */
+    public static final String REASON = "review_blockers_open";
+    /** A person's {@code /fix} run on this review has not finished, so the loop waits rather than push beside it. */
+    public static final String MANUAL_FIX_RUNNING = "review_fix_waits_for_manual_fix";
+    private static final org.jboss.logging.Logger LOG = org.jboss.logging.Logger.getLogger(WorkReviewFixes.class);
+
+    @Inject WorkItemTransitions transitions;
+    @Inject WorkItemStore store;
+    @Inject WorkClock clock;
+    @Inject WorkReviewFixRows rows;
+    @Inject ReviewFixFindings findings;
+    @Inject WorkReviewFixModel models;
+
+    /**
+     * A review that held {@code seen}'s pull request at its delivered head, and the rule it is read under.
+     *
+     * @param rule the repository's {@code BlockingRule} for the round the review was posted in
+     * @param runToken the run whose posted review was observed: the batch is made from that review only
+     */
+    record Request(WorkItemEvent seen, String reviewId, BlockingRule rule, String runToken) {}
+
+    /**
+     * Start a batch for the review, or hand the item over when an item limit would be crossed. Under the item lock the
+     * item must still be at review on the same attempt and head with Review mode {@code auto}, and the review is read
+     * again, so what blocks and the targets come from the review as it is then. A batch already made for this head is not
+     * made again: the caller waits for a person, as before this loop.
+     */
+    WorkItemTransitions.Outcome request(Request request) {
+        WorkItemEvent seen = request.seen();
+        String head = seen.progress().execution().head();
+        boolean sameModel = models.sameModel(seen);
+        return transitions.underLock(seen.workItemId(), (c, history, item) -> {
+            UUID fixId = item.progress().attemptId();
+            if (!"review".equals(item.phase()) || !"active".equals(item.workflowStatus()) || fixId == null
+                    || !Objects.equals(fixId, seen.progress().attemptId()) || item.progress().execution() == null
+                    || !head.equals(item.progress().execution().head()))
+                return new WorkItemTransitions.Outcome(409, "work_item_changed", item);
+            if (!WorkReview.reviewAuto(item)) return new WorkItemTransitions.Outcome(409, "review_fix_not_auto", item);
+            WorkReviewFixRows.forgetLimitHandOff(c, item, head);
+            if (WorkReviewFixRows.made(c, item, head)) return new WorkItemTransitions.Outcome(200, "review_fix_already_made", item);
+            // Taken before the person's /fix is looked for and held until the batch's row commits (FixRunDispatcher).
+            WorkReviewFixRows.lock(c, request.reviewId());
+            WorkReviewFixRows.withdrawStale(c, request.reviewId());
+            if (WorkReviewFixRows.manualFixLive(c, request.reviewId())) return new WorkItemTransitions.Outcome(200, MANUAL_FIX_RUNNING, item);
+            ReviewFixFindings.Snapshot open = findings.read(c, request.reviewId(), request.rule());
+            if (!open.postedAt(head, request.runToken())) return new WorkItemTransitions.Outcome(409, "review_changed", item);
+            if (open.blocking().isEmpty()) return new WorkItemTransitions.Outcome(409, "review_unblocked", item);
+            List<WorkReviewFixPrompt.Target> targets = WorkReviewFixPrompt.targetsOf(open);
+            // Checked before the fix is requested, so the operator hears which limit, not policy_cap_reached deeper in build.
+            String limit = item.progress().limitReachedKeepingExecution(item.policy().limits());
+            rows.insert(c, new WorkReviewFixRows.Row(fixId, item, request.reviewId(), head, limit == null ? "fixing" : "handed",
+                    limit == null ? null : "review_fix_item_limit_reached", limit, targets, sameModel));
+            if (limit != null) {
+                WorkItemEvent next = WorkReviewFixLifecycle.handed(item, "review_fix_item_limit_reached", item.progress().execution());
+                store.appendDecision(c, history, next, "review-fix-limit:" + fixId);
+                return new WorkItemTransitions.Outcome(200, next.reason(), limit, next);
+            }
+            if (sameModel)
+                LOG.warnf("work item %s: the review fix builds on the repository's review model; the review is not independent of the fix",
+                        item.workItemId());
+            WorkItemEvent requested = WorkReviewFixLifecycle.requested(item);
+            store.appendDecision(c, history, requested, "review-fix:" + fixId);
+            WorkItemEvent next = transitions.enterPrepared(c, store.history(item.workItemId()), requested, false, clock.now(),
+                    WorkItemLifecycle.EntryMode.REVIEW_FIX, WorkArtifacts.Evidence.absent());
+            next = transitions.decide(c, new WorkItemTransitions.Decision(store.history(item.workItemId()), next, "review-fix-transition:" + fixId));
+            return new WorkItemTransitions.Outcome(200, next.reason(), next);
+        });
+    }
+
+    /**
+     * The fix in progress, in the shape the run dispatcher, the run assembly and delivery read a land fix in: it clones the
+     * item branch at the reviewed head, pushes to that branch expecting the reviewed head, and opens no pull request.
+     * Caller holds the item lock.
+     */
+    Optional<WorkLandFixes.Fix> current(Connection c, List<EventEnvelope> history) throws SQLException {
+        List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
+        if (!WorkReviewFixLifecycle.inProgress(facts)) return Optional.empty();
+        WorkItemEvent requested = WorkReviewFixLifecycle.request(facts);
+        UUID fixId = requested.progress().attemptId();
+        Set<String> runs = new HashSet<>();
+        boolean after = false;
+        for (WorkItemEvent event : facts) {
+            if (event == requested) after = true;
+            else if (after && "BUILD_DISPATCH_CLAIMED".equals(event.milestone()) && event.control() != null && event.control().runId() != null)
+                runs.add(event.control().runId());
+        }
+        WorkReviewFixRows.Stored stored = rows.stored(c, fixId, false);
+        if (stored == null) throw new IllegalStateException("The review fix " + fixId + " has no row");
+        return Optional.of(new WorkLandFixes.Fix(fixId, REASON, stored.reviewedHead(), requested.progress().execution().pullRequest(),
+                requested.control().branch(), facts.getLast().preparation().baseBranch(), null,
+                WorkReviewFixPrompt.prompt(stored.reviewedHead(), stored.targets()), Set.copyOf(runs)));
+    }
+
+    /**
+     * The fix's build is ready and its fixer left a BLOCKING target, or left targets in a summary too full to tell (option
+     * A of the design): the build is charged, the item is handed to the operator at review on the reviewed execution, and
+     * nothing is published; the held run keeps the work for inspection until the held retention releases it. Lesser
+     * targets left alone are recorded on the batch and the build goes on: the next review sees them again, and no person
+     * is asked. Null when this ready is no review fix's or left nothing that blocks, so the build completes as any does.
+     */
+    WorkItemTransitions.Outcome leftFindings(String itemId, WorkItemTransitions.PhaseResult usage, RunResult.RunWorkReady ready) {
+        if (ready.stepSummary() == null) return null;
+        return transitions.underLock(itemId, (c, history, item) -> {
+            List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
+            if (!"build".equals(item.phase()) || !"active".equals(item.workflowStatus()) || !Objects.equals(usage.attemptId(), item.progress().attemptId())
+                    || !WorkReviewFixLifecycle.inProgress(facts)) return null;
+            WorkItemEvent requested = WorkReviewFixLifecycle.request(facts);
+            UUID fixId = requested.progress().attemptId();
+            WorkReviewFixRows.Stored stored = rows.stored(c, fixId, true);
+            if (stored == null) return null;
+            List<WorkReviewFixPrompt.Left> left = WorkReviewFixPrompt.leftOf(ready.stepSummary(), stored.targets().size());
+            if (left.isEmpty()) return null;
+            boolean handOver = WorkReviewFixPrompt.leavesABlocker(left, stored.targets(), ready.stepSummary());
+            rows.recordLeft(c, fixId, left, handOver);
+            if (!handOver) return null;
+            var progress = item.progress().finish(usage.wallSeconds(), usage.costMillicents(), usage.calls());
+            if (!usage.usageKnown()) progress = progress.unknownUsage();
+            WorkItemEvent charged = WorkItemLifecycle.state(item, item.workflowStatus(), item.reason(), item.milestone(), item.gate(), progress);
+            WorkItemEvent next = WorkReviewFixLifecycle.handed(charged, "review_fix_findings_left", requested.progress().execution());
+            store.appendDecision(c, history, next, "review-fix-left:" + usage.attemptId());
+            return new WorkItemTransitions.Outcome(200, next.reason(), next);
+        });
+    }
+
+    /**
+     * The review of the item's current head was observed, complete and posted. If that head is the one the item's latest
+     * batch pushed, the batch is done and records how many of its targets the review still holds open, matched by the key
+     * the review tracks each finding by. Under the item lock, for that batch only: a batch of an earlier head or another
+     * generation is never closed by this review. Idempotent.
+     */
+    void reviewed(WorkItemEvent seen, ReviewFixFindings.Snapshot open) {
+        if (!rows.anyFixing(seen.workItemId(), seen.generation())) return;
+        String head = seen.progress().execution().head();
+        transitions.underLock(seen.workItemId(), (c, history, item) -> {
+            List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
+            WorkExecution execution = item.progress().execution();
+            if (!"review".equals(item.phase()) || execution == null || !head.equals(execution.head())
+                    || !WorkReviewFixLifecycle.inProgress(facts)) return null;
+            UUID fixId = WorkReviewFixLifecycle.request(facts).progress().attemptId();
+            WorkReviewFixRows.Stored stored = rows.stored(c, fixId, true);
+            if (stored == null) return null;
+            Set<String> still = new HashSet<>();
+            for (ReviewFixFindings.Open finding : open.open()) still.add(finding.key());
+            int stillOpen = (int) stored.targets().stream().filter(t -> still.contains(t.key())).count();
+            WorkReviewFixRows.done(c, fixId, head, stillOpen);
+            return null;
+        });
+    }
+
+    /**
+     * Whether the item waited for a person's {@code /fix} on its current review attempt. Read from its history, so a later
+     * wait reason (a re-review in progress) cannot erase it.
+     */
+    static boolean waitedForManualFix(List<WorkItemEvent> facts, WorkItemEvent item) {
+        for (WorkItemEvent event : facts)
+            if (event.generation() == item.generation() && MANUAL_FIX_RUNNING.equals(event.reason())
+                    && Objects.equals(event.progress().attemptId(), item.progress().attemptId())) return true;
+        return false;
+    }
+
+    /**
+     * A person's {@code /fix} the item waited for ({@link #waitedForManualFix}) ended and the pull request moved: it no
+     * longer holds the head the item delivered, and the loop cannot take over a head nobody verified. The item goes to the
+     * operator, who may Stop it; the factory pushes nothing.
+     */
+    void manualFixPushed(WorkItemEvent seen, String reviewId) {
+        transitions.underLock(seen.workItemId(), (c, history, item) -> {
+            WorkReviewFixRows.lock(c, reviewId);
+            if (!"review".equals(item.phase()) || !"active".equals(item.workflowStatus())
+                    || !waitedForManualFix(WorkItemTransitions.facts(history), item) || WorkReviewFixRows.manualFixLive(c, reviewId)
+                    || !Objects.equals(item.progress().attemptId(), seen.progress().attemptId())) return null;
+            WorkItemEvent next = WorkReviewFixLifecycle.handed(item, "review_fix_manual_fix_pushed", item.progress().execution());
+            store.appendDecision(c, history, next, "review-fix-manual:" + item.progress().attemptId());
+            return new WorkItemTransitions.Outcome(200, next.reason(), next);
+        });
+    }
+}

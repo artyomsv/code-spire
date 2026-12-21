@@ -27,19 +27,29 @@ import java.util.regex.Pattern;
  */
 record OpenFindingCounts(int open, int openBlockers, int carriedOver, List<OpenFinding> openFindings) {
 
-    /** One open finding as it is counted: its place as stored ({@code path:line}, or a path alone) and severity slug. */
-    record Located(String loc, String slug) {
+    /**
+     * One open finding as it is counted: its place as stored ({@code path:line}, or a path alone), severity slug, and,
+     * for a review fix (artyomsv/code-spire#623), its message and thread.
+     */
+    record Located(String loc, String slug, String msg, String threadRef) {
+
+        Located(String loc, String slug) {
+            this(loc, slug, null, null);
+        }
     }
 
-    /** An open finding's file and severity, what a {@link BlockingRule} asks. */
-    record OpenFinding(String path, Severity severity) {
+    /**
+     * An open finding's file and severity, what a {@link BlockingRule} asks, the finding it was read from, and the key the
+     * review tracks it by (thread or anchor), which a review fix matches later reviews with.
+     */
+    record OpenFinding(String path, Severity severity, Located source, String key) {
 
         private static final Pattern LINE = Pattern.compile(":\\d+$");
 
         /** A missing slug is INFO, which never blocks. */
-        static OpenFinding of(Located located) {
+        static OpenFinding of(String key, Located located) {
             return new OpenFinding(located.loc() == null ? null : LINE.matcher(located.loc()).replaceFirst(""),
-                    located.slug() == null ? Severity.INFO : ReviewProjection.severityFromSlug(located.slug()));
+                    located.slug() == null ? Severity.INFO : ReviewProjection.severityFromSlug(located.slug()), located, key);
         }
     }
 
@@ -50,7 +60,7 @@ record OpenFindingCounts(int open, int openBlockers, int carriedOver, List<OpenF
      */
     static OpenFindingCounts of(Map<String, Located> openByKey, int newlyRaised) {
         // The stored slug back to a severity with the one reverse map; "critical" is BLOCKER and nothing else is.
-        List<OpenFinding> findings = openByKey.values().stream().map(OpenFinding::of).toList();
+        List<OpenFinding> findings = openByKey.entrySet().stream().map(e -> OpenFinding.of(e.getKey(), e.getValue())).toList();
         int blockers = (int) findings.stream().filter(f -> f.severity() == Severity.BLOCKER).count();
         return new OpenFindingCounts(openByKey.size(), blockers, openByKey.size() - newlyRaised, findings);
     }
@@ -62,7 +72,12 @@ record OpenFindingCounts(int open, int openBlockers, int carriedOver, List<OpenF
 
     /** The open findings that hold the pull request under {@code rule}. */
     int blocking(BlockingRule rule) {
-        return (int) openFindings.stream().filter(f -> rule.blocks(f.path(), f.severity())).count();
+        return blockingFindings(rule).size();
+    }
+
+    /** The open findings that hold the pull request under {@code rule}, each once, in the order they were counted. */
+    List<OpenFinding> blockingFindings(BlockingRule rule) {
+        return openFindings.stream().filter(f -> rule.blocks(f.path(), f.severity())).toList();
     }
 
     /**

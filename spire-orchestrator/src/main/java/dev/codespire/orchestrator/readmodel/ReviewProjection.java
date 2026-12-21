@@ -2209,7 +2209,7 @@ public class ReviewProjection {
         }
     }
 
-    private record ReviewRow(String id, String workspace, String slug, long pr, String title, String author,
+    record ReviewRow(String id, String workspace, String slug, long pr, String title, String author,
                              String authorId, String branch, String base, String sha, String htmlUrl,
                              String providerType, String status, boolean answering, int stage, int findings,
                              String findingsJson, String openFindingsJson, String reconciliationJson,
@@ -2244,7 +2244,7 @@ public class ReviewProjection {
         return row.postedReviewRef() == null ? null : row.postedReviewUrl();
     }
 
-    private ReviewRow loadRow(Connection c, String reviewId) throws SQLException {
+    ReviewRow loadRow(Connection c, String reviewId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT * FROM review_status WHERE review_id = ?")) {
             ps.setString(1, reviewId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -2287,11 +2287,11 @@ public class ReviewProjection {
      * came from that call — attributing it to the run would credit the model with a person's work,
      * the same mislabelling {@code origin} exists to prevent.
      */
-    private OpenFindingCounts openCounts(ReviewRow row) {
+    OpenFindingCounts openCounts(ReviewRow row) {
         Map<String, OpenFindingCounts.Located> openByKey = new java.util.LinkedHashMap<>();
         List<ReviewDetail.FindingView> findings = parseFindings(row.findingsJson(), row.id());
         for (ReviewDetail.FindingView f : findings) {
-            openByKey.putIfAbsent(keyOf(f.threadRef(), f.loc()), new OpenFindingCounts.Located(f.loc(), f.sev()));
+            openByKey.putIfAbsent(keyOf(f.threadRef(), f.loc()), new OpenFindingCounts.Located(f.loc(), f.sev(), f.msg(), f.threadRef()));
         }
         // Everything keyed so far is this run's own work; anything the loops below add beyond it was
         // already open before this run started. `putIfAbsent` is what makes the subtraction exact —
@@ -2302,7 +2302,7 @@ public class ReviewProjection {
                 parseReconciliation(row.reconciliationJson(), row.id(), Set.of());
         for (ReviewDetail.ReconciliationView r : reconciliation) {
             if (isOpenVerdict(r.status())) {
-                openByKey.putIfAbsent(keyOf(r.threadRef(), r.loc()), new OpenFindingCounts.Located(r.loc(), r.sev()));
+                openByKey.putIfAbsent(keyOf(r.threadRef(), r.loc()), new OpenFindingCounts.Located(r.loc(), r.sev(), r.msg(), r.threadRef()));
             }
         }
         for (ReviewDetail.FindingView f
@@ -2310,7 +2310,7 @@ public class ReviewProjection {
             // Keyed by ANCHOR, deliberately not by thread: several findings filed from one discussion
             // share that thread's ref, and keyOf prefers the thread when it has one — which would
             // collapse two separate concerns into one and undercount the card it must agree with.
-            openByKey.putIfAbsent(keyOf(null, f.loc()), new OpenFindingCounts.Located(f.loc(), f.sev()));
+            openByKey.putIfAbsent(keyOf(null, f.loc()), new OpenFindingCounts.Located(f.loc(), f.sev(), f.msg(), f.threadRef()));
         }
         return OpenFindingCounts.of(openByKey, newlyRaised);
     }

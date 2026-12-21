@@ -517,6 +517,15 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `VERIFY_SKIPPED` and the acceptance names no person (`WorkAcceptance.byPolicy`) (`WorkVerifyAcceptance`, applied by `WorkVerifyAcceptances`). The gate is stored `APPROVED` and the fact is `VERIFY_ACCEPTED`, so no
   migration (docs/UNVERIFIED.md, "Accept unverified").
 
+- **The review fix loop** (artyomsv/code-spire#623, V152; built, not live-proven). With Review `auto` a blocking
+  review of a factory pull request starts one batch (`WorkReviewFixes`, `REVIEW_FIX_REQUESTED`, `EntryMode.REVIEW_FIX`):
+  what `BlockingRule` blocks on starts it, and it fixes every open finding (blocking first), on the same branch from the reviewed head, verified and pushed with that
+  head as the lease, then the reviewer looks again; it reuses the land fix path (`WorkLandFixes.current`). One batch
+  per generation and reviewed head (`work_review_fix`). It ends at land, or hands over (`REVIEW_FIX_HANDED`) on an item
+  limit, a failed run, a stop, a `/fix` that pushed while the batch waited, or a `LEFT T<n>:` line on a blocking target in the
+  step summary (nothing pushed); Stop (`REVIEW_FIX_STOPPED`) ends a handed-over item. A `/fix` and a batch never run at once: both
+  take `WorkReviewFixRows.lock`. The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
+
 **Limits that remain:**
 
 - **The model catalog and the provider/model split are on branch `feat/ai-catalog` (PR #442), not on master.**

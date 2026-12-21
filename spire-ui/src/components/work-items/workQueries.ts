@@ -14,6 +14,8 @@ export const workKeys = {
   drafts: (id: string) => ['work-items', 'draft', id] as const,
   draft: (id: string, version: string) => ['work-items', 'draft', id, version] as const,
   steps: (id: string) => ['work-items', 'steps', id] as const,
+  /** The review fix rounds of the item's current attempt (artyomsv/code-spire#623). */
+  reviewFixes: (id: string) => ['work-items', 'review-fixes', id] as const,
   /** The open (`false`) or the answered (`true`) decisions. */
   approvals: (answered: boolean) => ['work-items', 'approvals', answered] as const,
   allApprovals: () => ['work-items', 'approvals'] as const,

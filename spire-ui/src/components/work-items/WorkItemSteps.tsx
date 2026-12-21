@@ -9,6 +9,7 @@ import { workReason } from './workReasons';
 import VerifyResult from './VerifyResult';
 import DraftArtifact from './DraftArtifact';
 import StepRows from './StepRows';
+import ReviewFixRounds from './ReviewFixRounds';
 import { STEPS_BINDING, workSteps } from './workPreparationApi';
 import { workKeys } from './workQueries';
 
@@ -187,6 +188,7 @@ function Evidence({ item, phase }: { item: Item; phase: JourneyPhase }) {
     case 'build': return <Build item={item} />;
     case 'land': return <><Land item={item} /><LandCommands item={item} /><Decisions item={item} phase="land" /></>;
     case 'verify': return <><Delivery item={item} phase="verify" /><AcceptedUnverified item={item} /></>;
+    case 'review': return <><Delivery item={item} phase="review" /><ReviewFixRounds item={item} /></>;
     default: return <Delivery item={item} phase={phase} />;
   }
 }

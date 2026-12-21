@@ -1,0 +1,83 @@
+package dev.codespire.orchestrator.work;
+
+import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkReviewFixLifecycle;
+import jakarta.annotation.security.RolesAllowed;
+import jakarta.inject.Inject;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.NotFoundException;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.MediaType;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
+/** The review fix rounds of a work item (artyomsv/code-spire#623), as the item's journey shows them. */
+@Path("/api/work-items/{id}/review-fixes")
+@RolesAllowed({"spire-viewer", "spire-admin"})
+@Produces(MediaType.APPLICATION_JSON)
+public class WorkReviewFixResource {
+    @Inject WorkItemStore store;
+    @Inject WorkReviewFixRows rows;
+
+    /**
+     * One batch: the round, the head the review held, what the batch was asked to fix, the last run that fixed it and the
+     * last verify outcome inside the batch, the head the next review saw and how many targets it still holds, what the
+     * fixer left, and why the item was handed over.
+     */
+    public record Round(String id, int round, long pullRequest, String reviewedHead, String fixedHead, String state, String reason,
+                        String note, List<WorkReviewFixPrompt.Target> targets, List<WorkReviewFixPrompt.Left> left, Integer stillOpen,
+                        boolean sameModel, Instant createdAt, String runId, String verification) {}
+
+    /**
+     * The item's review fix state and its rounds.
+     *
+     * @param inProgress a review fix runs or waits for its review; readmit and resume are refused
+     * @param handedOver a review fix handed the item to the operator: Recheck observes the review again
+     * @param stoppable Stop may end the item now, through {@code POST /api/work-items/{id}/stop-land}
+     */
+    public record View(boolean inProgress, boolean handedOver, boolean stoppable, List<Round> rounds) {}
+
+    /** What a batch's span holds: its last run and its last verify outcome. */
+    private record Span(String runId, String verification) {}
+
+    @GET
+    public View get(@PathParam("id") String id) {
+        List<EventEnvelope> events;
+        try { events = store.history(id); } catch (IllegalArgumentException invalid) { throw new NotFoundException(); }
+        if (events.isEmpty()) throw new NotFoundException();
+        List<WorkItemEvent> facts = WorkItemTransitions.facts(events);
+        WorkItemEvent item = facts.getLast();
+        List<Round> rounds = new ArrayList<>();
+        for (WorkReviewFixRows.Batch batch : rows.list(id, item.generation())) {
+            Span span = spanOf(facts, item.generation(), batch);
+            rounds.add(new Round(batch.id().toString(), batch.round(), batch.pullRequest(), batch.reviewedHead(), batch.fixedHead(),
+                    batch.state(), batch.reason(), batch.note(), batch.targets(), batch.left(), batch.stillOpen(), batch.sameModel(),
+                    batch.createdAt(), span.runId(), span.verification()));
+        }
+        boolean inProgress = WorkReviewFixLifecycle.inProgress(facts);
+        return new View(inProgress, !inProgress && WorkReviewFixLifecycle.holdsPullRequest(facts),
+                WorkReviewFixLifecycle.stoppable(item, facts), rounds);
+    }
+
+    /** From the batch's request to the event that ends it: a later batch's run or verify never shows on this one. */
+    private static Span spanOf(List<WorkItemEvent> facts, long generation, WorkReviewFixRows.Batch batch) {
+        String runId = null, verification = null;
+        boolean inside = false;
+        for (WorkItemEvent event : facts) {
+            if (event.generation() != generation) continue;
+            if (WorkReviewFixLifecycle.REVIEW_FIX_REQUESTED.equals(event.milestone())) {
+                if (inside) break;
+                inside = batch.id().equals(event.progress().attemptId());
+            } else if (inside && WorkReviewFixLifecycle.ends(event)) break;
+            else if (inside && "BUILD_DISPATCH_CLAIMED".equals(event.milestone()) && event.control() != null) runId = event.control().runId();
+            else if (inside && "verify".equals(event.phase()) && event.progress().execution() != null
+                    && event.progress().execution().verification() != null)
+                verification = event.progress().execution().verification().outcome().name();
+        }
+        return new Span(runId, verification);
+    }
+}
