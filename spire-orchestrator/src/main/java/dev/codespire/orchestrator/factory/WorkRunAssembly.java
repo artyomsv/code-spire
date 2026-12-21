@@ -3,7 +3,9 @@ package dev.codespire.orchestrator.factory;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunIds;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.orchestrator.work.PromptPaths;
 import dev.codespire.orchestrator.work.WorkArtifacts;
+import dev.codespire.orchestrator.work.WorkStepAssembly;
 import dev.codespire.orchestrator.work.WorkSourceRegistry;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -20,14 +22,35 @@ public class WorkRunAssembly {
     @Inject dev.codespire.orchestrator.work.WorkStepAssembly steps;
     public record Prepared(RunCommand.ExecuteWorkRun command,FactoryRunProjection.QueuedRun row) {}
 
-    public void validate(WorkSourceRegistry.Source source,dev.codespire.contract.work.WorkPreparation preparation,WorkArtifacts.Evidence evidence) {
-        parse(source,preparation,composedPrompt(evidence),"work-validation");
+    /**
+     * Refuses a preparation whose build prompt a dispatch would refuse. Pass {@link #composedTask}: the restrictions every
+     * build is given come first, so the tickets alone fitting proves nothing.
+     */
+    public void validate(WorkSourceRegistry.Source source,dev.codespire.contract.work.WorkPreparation preparation,String prompt) {
+        parse(source,preparation,prompt,"work-validation");
+    }
+
+    /** A composed or supplied single-step build's whole prompt: the item's restrictions, then the task. */
+    public static String composedTask(WorkItemEvent item, WorkArtifacts.Evidence evidence) {
+        return composedTask(item.policy(), evidence);
+    }
+
+    /** The same prompt under {@code policy}: a registration checks it with the policy it is about to store. */
+    public static String composedTask(dev.codespire.contract.work.WorkPolicy.Selection policy, WorkArtifacts.Evidence evidence) {
+        return PromptPaths.forPolicy(policy).build() + composedPrompt(evidence);
     }
     private static String composedPrompt(WorkArtifacts.Evidence evidence) {
         if(evidence.failure()!=null || evidence.specification()==null || evidence.instruction()==null)
             throw new IllegalArgumentException("Validated tracker artifacts are required");
         return "Implement this one prepared task.\n\nSpecification:\n"+evidence.specification()+"\n\nSingle plan step:\n"+evidence.instruction();
     }
+
+    private static String otherBuild(WorkItemEvent item, WorkArtifacts.Evidence evidence,
+                                     dev.codespire.orchestrator.work.WorkLandFixes.Fix fix) {
+        if (fix == null || item.steps() == null) return composedTask(item, evidence);
+        return PromptPaths.forItem(item).build() + WorkStepAssembly.landFixPrompt(evidence, item.steps());
+    }
+
     private DispatchRequestParser.Parsed parse(WorkSourceRegistry.Source source,dev.codespire.contract.work.WorkPreparation preparation,
                                                String prompt,String subject) {
         return DispatchRequestParser.parse(new RunResource.DispatchRequest(source.repository().workspace(),source.repository().slug(),source.scm().providerType(),
@@ -47,11 +70,10 @@ public class WorkRunAssembly {
         HarnessRefusals.refuseReviewOnlyBuild(item.preparation().harness());
         String subject="work-"+item.progress().attemptId();
         // A plan step (M4 slice 3) builds its own prompt and start; a land fix after the plan is no step (decision 12),
-        // and is told the whole plan is already built, never given step 1 as a single-step task.
-        var step=fix==null && dev.codespire.orchestrator.work.WorkStepAssembly.buildsStep(item)?steps.step(c,item,evidence):null;
-        String task=step!=null?step.prompt():fix!=null && item.steps()!=null
-                ?dev.codespire.orchestrator.work.WorkStepAssembly.landFixPrompt(evidence):composedPrompt(evidence);
-        var in=parse(source,item.preparation(),task,subject);
+        // and is told which steps were delivered, never given step 1 as a single-step task.
+        WorkStepAssembly.Step step = fix == null && WorkStepAssembly.buildsStep(item) ? steps.step(c, item, evidence) : null;
+        String task = step == null ? otherBuild(item, evidence, fix) : step.prompt();
+        DispatchRequestParser.Parsed in = parse(source, item.preparation(), task, subject);
         // How the APPROVED preparation pays — not the build setup now, which may have changed since.
         boolean subscription=dev.codespire.contract.work.PayWith.SUBSCRIPTION.equals(item.preparation().payWith());
         var account=funding.account(c,source.repositoryId());

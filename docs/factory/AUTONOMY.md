@@ -41,6 +41,9 @@ verify `approve`, which asks before the first step only: that is the author's ca
 remains the human check. A `composed` repository, the default, copies the ticket as one step as M3.5 did.
 Readmit reuses an approved specification and plan; Regenerate writes them again.
 
+Even under `plan: auto`, an executable step that names a protected path requires human review.
+See [plan review warnings](PREPARED-TASKS.md#plan-review-warnings) for the path and retry checks.
+
 Land's "merged, or handed to a human" is literal on GitHub since M4 slice 2 (ADR-048). An approved land
 merges at exactly the head the gate approved, with the repository's merge method. A refusal caused by code (a
 failed check, a conflict, a branch behind its base) goes back through build, verify, deliver and review to a
@@ -305,7 +308,17 @@ A human should never have to learn a new tool to unblock work:
 
 All three write the same `GateResolved` event; the channel is recorded as an attribute.
 
-### Gates expire
+### Approval deadlines and protected-path refusals
+
+A protected-path refusal during a plan build opens a dashboard decision. The refusal itself
+never expires: the decision has no deadline, and a settings save that makes it stale opens the
+same decision again (`refusal_rebound_requires_new_decision`). The run keeps its
+`push_gate_refused` evidence. Earlier completed steps and their held checkpoint stay while
+the decision is open, even when the build allowance is exhausted. Three things release that
+work through terminal cleanup: **Stop** on the decision, a takeover of the item, and the
+item's retirement, for example when its ticket is deleted. Retry is offered only while one build
+run and one step of the step limit are left for each step that remains (`retry_runs_short`,
+`retry_steps_short`). See [Prepared tasks](PREPARED-TASKS.md).
 
 A plan awaiting approval for thirty days is dead work holding a budget reservation. Expiry is a
 normal terminal state — `WorkItemRefused(gate_expired)` — with its own status, not a failure and not

@@ -45,6 +45,7 @@ export interface WorkItemDetail extends WorkItemSummary {
   effectiveLimits?: import('./components/work-items/workPolicyApi').Limits;
   admittedLimits?: import('./components/work-items/workPolicyApi').Limits;
   gate?: import('./components/work-items/approvalsApi').Gate | null;
+  refusalDecision?: import('./components/work-items/refusalApi').RefusalDecision | null;
   effectiveModes: Record<string, string>;
   admittedModes: Record<string, string>;
   policyReason: string;

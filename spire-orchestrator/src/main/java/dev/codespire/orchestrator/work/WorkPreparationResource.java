@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.llm.HarnessPolicy;
+import dev.codespire.contract.work.WorkGate;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.orchestrator.security.OidcSubjects;
@@ -9,6 +10,7 @@ import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.*;
+import java.util.List;
 import java.util.Map;
 
 @Path("/api/work-items/{id}/preparation")
@@ -38,14 +40,11 @@ public class WorkPreparationResource {
                           java.util.List<String> subscriptionHarnesses, java.util.List<String> buildHarnesses) {}
     public record Head(String branch,String commit) {}
     /**
-     * What an approver is asked to approve, read from the tracker now: the specification text and the
-     * one plan step, or the rule that makes them unusable. Bodies are returned and never stored.
+     * The checked texts for this decision. A readmitted generated plan binds its own digest and
+     * can have several steps. Supplied plans bind the preparation and carry a single instruction.
      */
-    /**
-     * @param binding the preparation binding these texts were read against: the same value a plan
-     *     decision stores as its artifact, so a screen can tell whether the texts are what it approves
-     */
-    public record Evidence(String reason,String detail,String specification,String instruction,String binding) {}
+    public record Evidence(String reason,String detail,String specification,String instruction,String binding,
+                           PlanReview review,List<WorkArtifacts.Step> steps,List<String> operatorActions) {}
 
     @GET @Path("/evidence")
     public Evidence evidence(@PathParam("id") String id) {
@@ -53,7 +52,12 @@ public class WorkPreparationResource {
         if(item.preparation()==null)throw refused(409,"preparation_missing");
         var source=sources.get(item.sourceId()).orElseThrow(NotFoundException::new);
         var observed=artifacts.observe(source,id,item.preparation());
-        return new Evidence(observed.failure(),observed.detail(),observed.specification(),observed.instruction(),item.preparation().binding());
+        boolean plan="plan".equals(item.phase());
+        boolean reused=plan && item.draft()!=null && observed.failure()==null;
+        return new Evidence(observed.failure(),observed.detail(),observed.specification(),observed.instruction(),
+                plan ? WorkGate.artifactOf(item) : item.preparation().binding(),
+                plan && observed.failure()==null ? PlanReview.inspect(item,observed.steps()) : null,
+                reused ? observed.steps() : List.of(), reused ? observed.operatorActions() : List.of());
     }
 
     @GET @Path("/options")

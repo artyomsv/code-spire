@@ -93,8 +93,11 @@ export interface BranchHead { branch: string; commit: string }
 export const resolveArtifact = (id: string, key: string) => read<ArtifactReference>(`/api/work-items/${encodeURIComponent(id)}/preparation/reference?key=${encodeURIComponent(key)}`);
 /** What an approver is asked to approve, read from the tracker now, or the rule that makes it unusable. */
 export interface PreparationEvidence {
+  review?: import('./workDraftApi').PlanReview | null;
   reason: string | null; detail: string | null; specification: string | null; instruction: string | null;
-  /** The preparation binding these texts were read against; a plan decision stores the same value as its artifact. */
+  steps?: import('./workDraftApi').PlanStep[];
+  operatorActions?: string[];
+  /** The preparation binding or, for a reused generated plan decision, the plan digest. */
   binding?: string;
 }
 export const preparationEvidence = (id: string) => read<PreparationEvidence>(`/api/work-items/${encodeURIComponent(id)}/preparation/evidence`);
@@ -113,7 +116,7 @@ export interface StepSummary { decisions: string[]; alternativesRejected: string
 export interface StepRow {
   index: number;
   title: string;
-  state: 'waiting' | 'building' | 'verifying' | 'passed' | 'empty' | 'failed';
+  state: 'waiting' | 'building' | 'verifying' | 'passed' | 'empty' | 'failed' | 'refused' | 'omitted';
   /** The commit the step left; null while it has none. */
   head: string | null;
   /** recorded or summary_missing; null before the step's run was ready. */

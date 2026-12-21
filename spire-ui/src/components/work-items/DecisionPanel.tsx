@@ -9,6 +9,8 @@ import SidePanel from '../SidePanel';
 import { DecisionClosed, DecisionReplaced } from './DecisionReplaced';
 import { useDecisionAnswers } from './useDecisionAnswers';
 import SettingField from '../SettingField';
+import RefusalEvidence from './RefusalEvidence';
+import RefusalActions from './RefusalActions';
 import DecisionEvidence from './DecisionEvidence';
 import * as approvalsApi from './approvalsApi';
 import { preparationEvidence, type PreparationEvidence } from './workPreparationApi';
@@ -125,7 +127,7 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
 
   const preparation = loaded?.item.preparation ?? null;
   const prepared = preparation ? `${preparation.specification.sha256}:${preparation.plan.sha256}` : null;
-  const evidenceWanted = admin && !!gateKey && !!prepared;
+  const evidenceWanted = admin && !!gateKey && !!prepared && !itemGate?.refusal;
   const evidenceRead = useQuery({ queryKey: workKeys.evidence(itemId, `${gateKey}:${prepared}`), queryFn: () => preparationEvidence(itemId),
     enabled: evidenceWanted });
   const evidence: { value: PreparationEvidence | null; error: string } = evidenceWanted
@@ -169,21 +171,23 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
     reading={reading} busy={answering !== null} onReview={answers.reviewReplacement} onClose={onClose} />;
 
   const gate = loaded?.approval?.gate;
+  // A protected-path refusal has its own answers. The decision is read by its item, so it is found however many are open.
+  const refusalGate = gate?.refusal ? gate : null;
   // A verify result gate asks what to do about a result, so its answers are named for what they do (M4).
   const resultGate = !!loaded && isVerifyResultGate(loaded.item);
-  const words = resultGate ? RESULT_WORDS : PERMISSION_WORDS;
+  const words = resultGate || refusalGate ? RESULT_WORDS : PERMISSION_WORDS;
   const answeringNow = answering !== null;
   // Approving a plan is a promise to build what the panel shows, so Approve waits until the texts on
   // screen were read against the very binding the decision stores. A land decision binds a commit,
   // not these texts, so it does not wait for them. Rejecting needs no evidence and stays available.
-  const needsTexts = !!preparation && !!gate && gate.phase !== 'land';
+  const needsTexts = !refusalGate && !!preparation && !!gate && gate.phase !== 'land';
   // The decision and the item are read separately. A decision that binds a preparation the item no
   // longer has cannot be matched to any texts, so it is not approvable either.
   const written = !draftPhase ? null : gatePhase === 'plan' ? draft.value?.plan ?? null : draft.value?.specification ?? null;
   const draftName = DRAFT_NAMES[gatePhase ?? ''] ?? 'specification';
   const draftBound = !!written && written.sha256 === gate?.artifact;
   const draftChanged = !!written && !draftBound;
-  const orphaned = !preparation && !!gate && gate.phase !== 'land' && gate.artifact !== null && (!draftPhase || draft.loaded && !written);
+  const orphaned = !refusalGate && !preparation && !!gate && gate.phase !== 'land' && gate.artifact !== null && (!draftPhase || draft.loaded && !written);
   const readable = !!evidence.value && !evidence.value.reason;
   const reported = evidence.value?.binding;
   const unreported = needsTexts && readable && reported === undefined;
@@ -191,19 +195,20 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
   const bound = !orphaned && (!draftPhase || draftBound) && (!needsTexts || readable && reported !== undefined && reported === gate?.artifact);
   const revisionsUsed = gatePhase === 'plan' ? draft.value?.revisions.plan ?? 0 : draft.value?.revisions.specification ?? 0;
   const revisable = admin && draftBound && revisionsUsed < MAX_REVISIONS;
-  const heading = headingFor(resultGate, gate?.phase);
+  const heading = refusalGate ? 'Push refused' : headingFor(resultGate, gate?.phase);
   const verification = loaded?.item.progress?.execution?.verification;
   const acceptable = admin && !!loaded && isAcceptableUnverified(loaded.item);
   // With no check commands a new build is unverified again, so Retry build would only spend a run.
-  const retryOffered = !(resultGate && retryCannotChangeResult(verification));
+  const retryOffered = !refusalGate && !(resultGate && retryCannotChangeResult(verification));
   const subtitle = !loaded ? undefined : title ? `${title} · ${loaded.item.issueKey} · ${loaded.item.repository}` : `${loaded.item.issueKey} · ${loaded.item.repository}`;
   return <SidePanel title={heading} subtitle={subtitle} busy={answering !== null} onClose={onClose} wide
     actions={<>
       {/* The footer sits outside the panel's fieldset, so the lock is repeated here. */}
+      {admin && refusalGate && loaded && <RefusalActions gate={refusalGate} item={loaded.item} note={note} answering={answering} send={answers.send} />}
       {admin && gate && retryOffered && <button className="btn" type="button" disabled={answeringNow || !bound} onClick={() => decide(true)}>{answering === true ? words.yesBusy : words.yes}</button>}
       {acceptable && gate && <button className={retryOffered ? 'btn-ghost' : 'btn'} type="button" disabled={answeringNow || !note.trim()} onClick={acceptUnverified}>{answering === 'accept' ? 'Accepting…' : 'Accept unverified'}</button>}
       {revisable && <button className="btn-ghost" type="button" disabled={answeringNow || !note.trim()} onClick={reviseDraft}>{answering === 'revise' ? 'Revising…' : 'Revise with a note'}</button>}
-      {admin && gate && <button className="btn-ghost danger" type="button" disabled={answeringNow} onClick={() => decide(false)}>{answering === false ? words.noBusy : words.no}</button>}
+      {admin && gate && !refusalGate && <button className="btn-ghost danger" type="button" disabled={answeringNow} onClick={() => decide(false)}>{answering === false ? words.noBusy : words.no}</button>}
       <button className="btn-ghost" type="button" disabled={answeringNow} onClick={onClose}>{gate ? 'Cancel' : 'Close'}</button>
     </>}>
     {!loaded && !error && !apart && <p className="prov-note" role="status" aria-busy="true">Loading the decision…</p>}
@@ -219,7 +224,7 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
           : <SpecificationView specification={written} ticketLink={draft.value?.ticketLink ?? loaded.item.trackerUrl} />}
         {admin && <ReviseLine used={revisionsUsed} />}</section>}
       {draftChanged && <p className="prov-error" role="alert">The {draftName} changed after this decision was opened, so it is not what this decision binds. Approve is not offered; answering only closes this decision.</p>}
-      <DecisionEvidence item={loaded.item} approval={loaded.approval!} evidence={mismatched || unreported ? null : evidence.value} evidenceError={evidence.error} />
+      {refusalGate ? <RefusalEvidence item={loaded.item} /> : <DecisionEvidence item={loaded.item} approval={loaded.approval!} evidence={mismatched || unreported ? null : evidence.value} evidenceError={evidence.error} />}
       {gate.phase === 'land' && <LandPreview item={loaded.item} />}
       {mismatched && <p className="prov-error" role="alert">The prepared task changed after this decision was opened, so these tickets are not what it binds. Approve is not offered; answering only closes this decision.</p>}
       {orphaned && <p className="prov-error" role="alert">This decision binds a prepared task the item no longer has. Approve is not offered; answering only closes this decision.</p>}
@@ -227,7 +232,7 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
       {admin && needsTexts && !evidence.value && !evidence.error && <p className="prov-note" role="status">Reading the tickets. Approve is offered once they are on screen.</p>}
       {acceptable && <AcceptUnverifiedNote />}
       {admin ? <SettingField label="Decision note" scope="approval" hint={acceptable ? 'Required to accept unverified, optional otherwise. Recorded with the decision and shown in the item\'s history.' : "Optional. Recorded with the decision and shown in the item's history."}>
-        <textarea aria-label="Decision note" value={note} onChange={event => setNote(event.target.value)} placeholder="Why you approve or reject" /></SettingField>
+        <textarea aria-label="Decision note" value={note} onChange={event => setNote(event.target.value)} placeholder={refusalGate ? 'Why you chose this action' : 'Why you approve or reject'} /></SettingField>
         : <p className="prov-note">Only an administrator can answer this decision.</p>}
       {answering !== null && <p className="prov-note" role="status">Recording your decision. The panel unlocks when the server answers.</p>}
     </>}

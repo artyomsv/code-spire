@@ -187,8 +187,8 @@ public class WorkDelivery {
             }
             // A land fix opens no pull request: its run's base is the item branch itself, which no forge takes as a base.
             PullRequestSink.NewPullRequest request=fix!=null?null:new PullRequestSink.NewPullRequest(run.branch(),run.baseBranch(),"Prepared work: "+item.issue().issueKey(),
-                    "Prepared work item: "+item.issue().link()+"\n\nBuilt commit: `"+item.progress().execution().head()+"`"+(item.steps()==null?"":"\n\n"+WorkPullRequestSteps.section(WorkPullRequestSteps.lines(
-                            item.steps(),observed.artifacts().steps(),summaries.list(c,item.workItemId(),item.generation()))))
+                    "Prepared work item: "+item.issue().link()+"\n\nBuilt commit: `"+item.progress().execution().head()+"`"
+                            +WorkPullRequestSteps.section(item, observed.artifacts(), summaries.list(c, item.workItemId(), item.generation()))
                             +WorkPullRequestUnverified.section(item.steps(),item.progress().execution(),operators::named),
                     "draft_pr".equals(item.policy().effective().get(WorkPolicy.Phase.DELIVER)));
             if(request!=null && request.draft() && !sink.supportsDrafts()){stopLocked(c,history,item,effect,"draft_pr_unsupported");return null;}

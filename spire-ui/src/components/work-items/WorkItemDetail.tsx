@@ -4,6 +4,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { getWorkItem, getWorkItemTracker, type WorkItemDetail as Detail } from '../../api';
 import { formatEventTime } from '../../format';
 import SidePanel from '../SidePanel';
+import RefusalEvidence from './RefusalEvidence';
 import DecisionPanel from './DecisionPanel';
 import JourneyStrip from './JourneyStrip';
 import WorkItemActions from './WorkItemActions';
@@ -110,6 +111,7 @@ export default function WorkItemDetail() {
         <span className="prov-sub">{item.profile ? `${item.profile.name} v${item.profile.version}` : 'No profile'} · updated {formatEventTime(item.updatedAt)}</span>
       </div>
       {notice && <p className="prov-note work-notice" role="status">{notice}</p>}
+      <RefusalEvidence item={item} />
       <WorkItemSteps item={item} current={<>
         {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/llm">Model prices</Link>}
         {next?.label === 'Prepare the task' && <button className="btn sm" type="button" onClick={() => open('prepare')}>Prepare the task</button>}

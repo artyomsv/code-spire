@@ -2584,3 +2584,59 @@ cost of the alternative has now been measured three times.
 
 **When evidence lands**, delete the entry in the same commit — and if it disproves the claim, say so
 in the commit rather than quietly narrowing what was promised.
+
+## Factory protected path prompts
+
+On a live generated item, request a workflow edit alongside a permitted change. Check the
+specification, revised plan and retry prompts for both CI and repository patterns. Confirm the
+agent skips the edit and names the omitted path in the step summary.
+
+Include a ruleset action and a fresh pull request check in the plan. Confirm the tracker and
+dashboard show them separately, only executable steps run, and the live forge renders the
+outstanding actions and reported omissions safely in the pull request.
+
+## Factory plan review warnings
+
+On a live repository with automatic plan approval, name a workflow in Markdown and a configured
+protected path in another step. Confirm the dashboard and tracker comment identify both and
+that no build starts. Revise the plan to move both edits into manual actions and confirm the
+clean revision proceeds. Check a supplied tracker plan also waits for explicit approval.
+
+With five runs left, compare a five-step plan with four steps plus a manual action. Confirm
+only the first shows the no-retry warning on the dashboard and tracker.
+
+Readmit a generated item after adding a protected pattern that matches its approved plan.
+Confirm the decision shows all steps and the reduced run allowance, and explicit approval
+uses the existing plan without another drafting run.
+
+## Live protected-path refusal and Stop
+
+On a disposable repository, observe a real worker refuse a workflow change on step five
+of five with no builds left. Confirm the dashboard updates without refresh, lists the
+modified path and four accepted steps, and still shows the same decision after restarting
+the orchestrator and waiting past the normal approval deadline. Check the fourth bundle
+remains readable, usage appears once and no verification or push starts for step five.
+Choose Stop, replay the answer and confirm the worker releases the held workspace without
+a pull request. Repeat a refusal on step one with no earlier checkpoint.
+
+## Live retry after a protected-path refusal
+
+On a disposable plan with spare runs, retry a refused first step and a refused later step.
+Confirm the worker uses the original base and the accepted bundle respectively. Inspect
+the prompt for the actual exclusions, replay the decision, and check that only one new
+run starts. Confirm a second refusal waits again. On success, check verification, the
+next step's starting head and the omitted edits in the real pull request. Repeat with a
+bundle removed after dispatch and confirm the worker never builds from the base.
+
+## Live delivery of accepted steps after a protected-path refusal
+
+On a disposable five-run plan, have the fifth build touch `.github/workflows/ci.yml`.
+Restart the orchestrator, confirm Retry is disabled and choose Deliver accepted steps.
+Replay the answer and terminal result. Confirm the real worker publishes the fourth
+head once, the forge opens one pull request and no sixth build runs. Inspect the diff
+and rendered body for completed steps, the omitted workflow edit and manual actions.
+
+Repeat with an earlier refusal after an accepted unverified change and an empty step.
+Check the latest bundle publishes the earlier head, the acceptance remains visible and
+the pull request identifies every unbuilt step. Remove a held bundle before publication
+in a separate run and confirm the worker fails closed without pushing or rebuilding.

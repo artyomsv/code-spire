@@ -156,7 +156,7 @@ public class WorkLandTransitions {
             store.appendDecision(c,history,requested,"land-fix:"+fix.effect());
             landEffect(c,fix.effect(),new EffectMove("fixing",fix.reason(),null,fix.payload()));
             List<EventEnvelope> after=store.history(id);
-            WorkItemEvent next=transitions.enterPrepared(c,after,requested,false,clock.now(),WorkItemLifecycle.EntryMode.LAND_FIX);
+            WorkItemEvent next=transitions.enterPrepared(c,after,requested,false,clock.now(),WorkItemLifecycle.EntryMode.LAND_FIX,WorkArtifacts.Evidence.absent());
             next=transitions.decide(c,new WorkItemTransitions.Decision(store.history(id),next,"land-fix-transition:"+fix.effect()));
             return new WorkItemTransitions.Outcome(200,next.reason(),next);
         });

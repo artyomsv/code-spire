@@ -21,6 +21,7 @@ public class WorkGateResource {
     @Inject WorkGateChannels channels;
     @Inject WorkItemStore store;
     @Inject WorkDraftTransitions drafts;
+    @Inject WorkRefusalAnswers refusals;
     @Inject WorkVerifyAcceptances acceptances;
     public record View(String workItemId,String issueKey,WorkGate gate,boolean prReviewAvailable,String prReviewDetail,String trackerCommand) {}
     public record Answer(long expectedVersion,String idempotencyKey,boolean approve,String note) {}
@@ -43,13 +44,42 @@ public class WorkGateResource {
             }
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
     }
+    public record RefusalAnswer(long expectedVersion, long generation, UUID attemptId, String idempotencyKey, String note) {}
+
+    @POST @Path("/{id}/stop-refusal") @RolesAllowed("spire-admin")
+    public Response stopRefusal(@PathParam("id") UUID id, RefusalAnswer input) {
+        return resolveRefusal(id, input, WorkRefusalAnswers.Action.STOP);
+    }
+
+    @POST @Path("/{id}/retry-refusal") @RolesAllowed("spire-admin")
+    public Response retryRefusal(@PathParam("id") UUID id, RefusalAnswer input) {
+        return resolveRefusal(id, input, WorkRefusalAnswers.Action.RETRY);
+    }
+
+    @POST @Path("/{id}/deliver-refusal") @RolesAllowed("spire-admin")
+    public Response deliverRefusal(@PathParam("id") UUID id, RefusalAnswer input) {
+        return resolveRefusal(id, input, WorkRefusalAnswers.Action.DELIVER);
+    }
+
+    private Response resolveRefusal(UUID id, RefusalAnswer input, WorkRefusalAnswers.Action action) {
+        if (input == null || input.expectedVersion() < 1 || input.generation() < 1 || input.attemptId() == null
+                || input.idempotencyKey() == null || input.idempotencyKey().isBlank())
+            throw new BadRequestException("A gate version, generation, attempt and answer identity are required");
+        String subject = OidcSubjects.of(identity);
+        if (subject.isBlank()) throw new ForbiddenException("A verified operator identity is required");
+        var answer = new WorkRefusalAnswers.Resolution(id, input.expectedVersion(), input.generation(),
+                input.attemptId(), input.idempotencyKey(), subject, input.note());
+        var result = refusals.resolve(answer, action);
+        return Response.status(result.status()).entity(result.body()).build();
+    }
+
 
     private View view(String itemId,String issueKey,UUID gateId) {
         var item=store.load(itemId);var gate=transitions.gateFromHistory(itemId,gateId);
         boolean available="land".equals(gate.phase()) && channels.approvalAvailable(item.repositoryId());
         return new View(itemId,issueKey,gate,available,
                 available?"A current human approval of the linked PR head may answer this land gate.":"PR review answers are unavailable for this forge or phase; use dashboard or tracker.",
-                "/approve "+gate.id()+" "+gate.generation()+" "+(gate.artifact()==null?"-":gate.artifact()));
+                gate.refusal()!=null?null:"/approve "+gate.id()+" "+gate.generation()+" "+(gate.artifact()==null?"-":gate.artifact()));
     }
     @POST @Path("/{id}/answer") @RolesAllowed("spire-admin")
     public Response answer(@PathParam("id") UUID id,Answer input) {

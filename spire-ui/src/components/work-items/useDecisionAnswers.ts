@@ -3,8 +3,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import * as approvalsApi from './approvalsApi';
 import { workKeys } from './workQueries';
 
-/** Which answer is on its way: Approve (true), Reject (false), Revise or Accept unverified. */
-export type Answering = boolean | 'revise' | 'accept' | null;
+/** Which answer is on its way: Approve or Retry (true), Reject or Stop (false), Revise, Accept unverified or Deliver. */
+export type Answering = boolean | 'revise' | 'accept' | 'deliver' | null;
 
 /** One answer to send: what it is, the gate it binds, and the request that carries its key. */
 export interface Send {

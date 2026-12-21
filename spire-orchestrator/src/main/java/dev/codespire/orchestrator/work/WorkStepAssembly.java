@@ -49,18 +49,65 @@ public class WorkStepAssembly {
         return item.steps() != null && !item.steps().done();
     }
 
-    /** The task of a land fix after a delivered plan, from the stored artifacts: the whole plan is already built. */
-    public static String landFixPrompt(WorkArtifacts.Evidence evidence) {
-        return StepPrompts.landFix(evidence.specification(), evidence.steps());
+    /** A land fix may only treat steps in the delivered prefix as already built. */
+    public static String landFixPrompt(WorkArtifacts.Evidence evidence, WorkSteps steps) {
+        return StepPrompts.landFix(evidence.specification(), evidence.steps().subList(0, steps.index()));
     }
 
     /** The step this item builds next, with its prompt from the stored artifacts. */
     public Step step(Connection c, WorkItemEvent item, WorkArtifacts.Evidence evidence) throws SQLException {
         WorkSteps steps = item.steps();
-        Start start = start(c, item).orElseThrow(() -> new IllegalStateException(CHECKPOINT_LOST));
+        var gate = item.gate();
+        boolean retry = gate != null && gate.refusal() != null && "APPROVED".equals(gate.state())
+                && gate.generation() == item.generation() && gate.refusal().step() == steps.index() + 1;
+        Start start = (retry ? refusalStart(c, item) : start(c, item)).orElseThrow(() -> new IllegalStateException(CHECKPOINT_LOST));
         String prompt = StepPrompts.prompt(new StepPrompts.Input(evidence.specification(), evidence.steps(), steps.index(),
-                summaries.list(c, item.workItemId(), item.generation()), start.failure()));
+                summaries.list(c, item.workItemId(), item.generation()), start.failure()), PromptPaths.forItem(item));
         return new Step(steps.index(), prompt, start);
+    }
+
+    /** Check the refused dispatch against the accepted chain at review, resolution and dispatch.
+     * Only the worker can finally prove the bundle readable. */
+    Optional<Start> refusalStart(Connection c, WorkItemEvent item) throws SQLException {
+        return refusalCheckpoint(c, item).map(start -> new Start(start.fromRunId(), start.fromHead(), start.required(),
+                StepPrompts.exclusions(item.gate().refusal())));
+    }
+
+    /** Delivery needs the held chain even when retry feedback would exceed the prompt limit. */
+    Optional<Start> refusalCheckpoint(Connection c, WorkItemEvent item) throws SQLException {
+        var refusal = item.gate().refusal();
+        WorkSteps steps = item.steps();
+        var chain = steps.chainRun().map(WorkSteps.StepResult::execution);
+        String run = chain.map(execution -> execution.runId()).orElse(null);
+        String head = steps.startHead(item.preparation().baseCommit());
+        if (run != null && (steps.lost().contains(run) || !head.equals(chain.orElseThrow().head())
+                || verifyHistory.readyAtCurrentStep(c, item))) return Optional.empty();
+        try (var ps = c.prepareStatement("""
+                SELECT e.required_start_run_id, e.required_start_head, r.status, r.checkpoint_head
+                FROM work_run_effect e LEFT JOIN factory_run r ON r.run_id=e.required_start_run_id
+                    AND r.work_item_id=e.work_item_id
+                    AND EXISTS (SELECT 1 FROM work_run_effect prior WHERE prior.run_id=r.run_id
+                        AND prior.work_item_id=e.work_item_id AND prior.generation=e.generation
+                        AND prior.preparation_binding=e.preparation_binding AND prior.ready_processed AND prior.ready_payload IS NOT NULL
+                        AND prior.result_payload IS NULL)
+                    AND NOT EXISTS (SELECT 1 FROM work_run_hold_outbox h WHERE h.run_id=r.run_id)
+                WHERE e.run_id=? AND e.attempt_id=? AND e.work_item_id=? AND e.generation=? AND e.preparation_binding=?
+                """)) {
+            ps.setString(1, refusal.runId());
+            ps.setObject(2, refusal.attemptId());
+            ps.setString(3, item.workItemId());
+            ps.setLong(4, item.generation());
+            ps.setString(5, item.preparation().binding());
+            try (var rs = ps.executeQuery()) {
+                if (!rs.next()) return Optional.empty();
+                if (run == null) {
+                    if (rs.getString(1) != null || rs.getString(2) != null) return Optional.empty();
+                } else if (!run.equals(rs.getString(1)) || !head.equals(rs.getString(2))
+                        || !"awaiting_delivery".equals(rs.getString(3)) || !head.equals(rs.getString(4)))
+                    return Optional.empty();
+            }
+        }
+        return Optional.of(new Start(run, run == null ? null : head, run != null, ""));
     }
 
     /** Where the current step starts, or empty when none is left (decision 11). */

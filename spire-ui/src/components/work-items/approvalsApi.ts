@@ -4,9 +4,10 @@ import { workRefusal } from './workReasons';
 export interface Gate {
   id: string; version: number; state: 'OPEN' | 'APPROVED' | 'REJECTED' | 'EXPIRED' | 'SUPERSEDED';
   phase: string; generation: number; itemRevision: number; policyRevision: number; artifact: string | null;
-  openedAt: string; expiresAt: string; resolver: string | null; channel: string | null; note: string | null;
+  refusal?: { attemptId: string; runId: string; step: number; blocked: { path: string; kind: string }[] } | null;
+  openedAt: string; expiresAt: string | null; resolver: string | null; channel: string | null; note: string | null;
 }
-export interface Approval { workItemId: string; issueKey: string; gate: Gate; prReviewAvailable?: boolean; prReviewDetail?: string; trackerCommand?: string }
+export interface Approval { workItemId: string; issueKey: string; gate: Gate; prReviewAvailable?: boolean; prReviewDetail?: string; trackerCommand?: string | null }
 /** The open or the answered decisions; with `item`, only that work item's. */
 export async function approvals(history = false, item?: string): Promise<Approval[]> {
   const response = await apiFetch(`/api/approvals?history=${history}${item ? `&item=${encodeURIComponent(item)}` : ''}`);
@@ -24,7 +25,7 @@ export class DecisionConflict extends Error {
 }
 
 /** The item can already show a replacement gate. Only the answer response explains why. */
-async function checkAnswer(response: Response): Promise<void> {
+export async function checkAnswer(response: Response): Promise<void> {
   if (response.ok) return;
   const body = await response.text();
   let reason = '', detail: string | null = null;

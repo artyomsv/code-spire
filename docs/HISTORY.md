@@ -4159,6 +4159,48 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   character percent-encoded or not (`/%61pi/v3` and `/api/v3` are the same root), and a non-ASCII
   letter literally or as its UTF-8 escapes (`/café` and `/caf%C3%A9`). An empty Link element is skipped.
 
+## Factory protected paths in prompts
+
+Drafts and builds now receive the CI floor and the item's configured restrictions. Step prompt
+budgeting includes the complete list alongside earlier decisions and retry feedback.
+
+Generated v2 plans can now carry manual operator actions through review, approval and delivery
+without spending a build or verification run. PR descriptions reserve space for escaped step
+titles, outstanding actions and reported deviations before other summary details. Large path
+lists reduce the space available to quoted draft data.
+
+## Factory plan review warnings
+
+Executable steps that name protected paths now require manual review even under automatic
+approval. Generated plan comments and dashboard decisions show the affected steps and paths,
+the executable step count and remaining build runs. They warn when first attempts leave no
+retry. Revised drafts receive a fresh check. Manual actions stay outside both checks.
+
+## Protected-path decisions during plan builds
+
+A refused plan build now waits for an operator even on the first step or last allowed run.
+The durable result inbox settles usage once. The decision retains the blocked paths and
+change kinds alongside the accepted work. Migration V150 allows this gate to have no expiry.
+The dashboard shows remaining builds and accepted steps. Stop uses the normal held-run
+cleanup without publishing. Regression cases cover recovery, replay and stale Stop requests.
+
+## Retry a plan step after a protected-path refusal
+
+An administrator can retry the refused step within the remaining policy allowance. The
+dashboard and API use the same budget and checkpoint checks. Resolution rechecks authority
+and dispatch matches the refused run's required start to the accepted chain. The prompt
+excludes the actual blocked paths. Successful retries use the existing verification,
+summary and pull request flow. A second refusal opens a separate decision.
+
+## Deliver accepted plan steps after a protected-path refusal
+
+An administrator can now deliver the accepted prefix even after the last allowed build.
+The decision keeps the approved plan and cursor intact and starts ordinary delivery on
+the held chain. Trailing empty steps retain the last change's verification and acceptance.
+The pull request separates completed steps and reported deviations from refused and
+unbuilt work, blocked paths and outstanding operator actions. Regression coverage includes
+the fifth-run workflow refusal, conflicting answers and checkpoint loss before publication.
+
 - **Factory gate answers after scans (2026-12-20).** The orchestrator looks up the opening
   decision in locked item history. Repeated scans and late accounting can leave the original
   approval usable through its original deadline. A scan that records a different label or

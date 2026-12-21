@@ -16,6 +16,8 @@ import dev.codespire.orchestrator.factory.BuildDefaults;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.orchestrator.factory.RunCharges;
 import dev.codespire.orchestrator.factory.RunResultSaga;
+import dev.codespire.orchestrator.factory.RunLaunch;
+import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -32,6 +34,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -42,126 +47,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @QuarkusTest
 @TestSecurity(user = "TEST-spec-admin", roles = "spire-admin")
-class WorkStepsIT extends WorkSpecRunFixture {
-    static final String SPEC = WorkSpecRunIT.SPEC;
-
-    @Inject RunResultSaga saga;
-    @Inject WorkItemRunBridge bridge;
-    @Inject FactoryRunProjection runs;
-    @Inject RunCharges charges;
-    @Inject WorkStepSummaries summaries;
-    @Inject dev.codespire.orchestrator.factory.WorkRunAssembly assembly;
-
-    @BeforeEach
-    void stepsSetup() {
-        // Verify must be able to pass, so the setup declares the fixture's check.
-        defaults.save(repository, new BuildDefaults.Input(defaults.get(repository).revision(), "main", "codex", model, null, null,
-                CHECKS, null, BuildDefaults.GENERATED), "TEST-spec-admin");
-        twoRunsProfile();
-    }
-
-    /**
-     * The fixture's profiles, plus TEST-two-runs (autonomous, but at most two build runs per item) and
-     * TEST-build-approve (autonomous, but a build waits for a person).
-     */
-    private void twoRunsProfile() {
-        Map<String, WorkPolicyRegistry.Pin> mapping = new HashMap<>();
-        profiles.forEach((name, profile) -> mapping.put("TEST-" + name, new WorkPolicyRegistry.Pin(profile.id(), 1)));
-        mapping.put("TEST-two-runs", new WorkPolicyRegistry.Pin(stepsProfile("two-runs", "auto", 2).id(), 1));
-        mapping.put("TEST-build-approve", new WorkPolicyRegistry.Pin(stepsProfile("build-approve", "approve", 5).id(), 1));
-        policies.save(repository, new WorkPolicyRegistry.Input(policies.get(repository).revision(),
-                new WorkPolicyRegistry.Pin(profiles.get("autonomous").id(), 1), mapping));
-    }
-
-    private WorkPolicy.Profile stepsProfile(String name, String build, int maxRuns) {
-        Map<WorkPolicy.Phase, String> modes = new EnumMap<>(WorkPolicy.Phase.class);
-        for (WorkPolicy.Phase phase : WorkPolicy.Phase.values()) modes.put(phase, switch (phase) {
-            case DELIVER -> "pr"; case LAND -> "auto_if_green"; case BUILD -> build; default -> "auto";
-        });
-        UUID id = UUID.randomUUID();
-        extraProfiles.add(id);
-        return policies.createVersion(new WorkPolicy.Profile(id, "TEST-" + name + "-" + id, 1,
-                1_700_000_000 + Math.abs(id.hashCode() % 100_000_000), modes,
-                new WorkPolicyLimits(3600, maxRuns, 20, 7200, 2_000_000, 40, Set.of("TEST-sensitive/**"))));
-    }
-
-    private String plan(int steps) {
-        ObjectNode root = mapper.createObjectNode().put("schemaVersion", 2).put("specificationSha256", WorkPreparation.digest(SPEC));
-        ArrayNode list = root.putArray("steps");
-        for (int n = 1; n <= steps; n++)
-            list.addObject().put("id", "TEST-s" + n).put("title", "TEST-step-" + n).put("instruction", "TEST-instruction-" + n).put("doneWhen", "TEST-done-" + n);
-        return root.toString();
-    }
-
-    private static RunWorkArtifact artifact(RunCommand.ExecuteWorkDraftRun command, String text) {
-        return new RunWorkArtifact(command.runId(), command.draft(), text, false, Map.of("INPUT", 10L), 3, List.of());
-    }
-
-    /** A generated item of {@code steps} steps, written, approved, registered, and its first step dispatched. */
-    private String building(String profile, int number, int steps) throws Exception {
-        String id = started(profile, number);
-        saga.on(artifact(dispatched(), SPEC));
-        draftSweep.sweep();
-        saga.on(artifact(dispatched(), plan(steps)));
-        assertState(store.load(id), "build", "active", "phase_started");
-        dispatcher.drain();
-        return id;
-    }
-
-    private RunCommand.ExecuteWorkRun last() {
-        return heldCommands.getLast();
-    }
-
-    /** What the run worker reports when the step's build reached {@code head}, with the step's decision. */
-    private RunResult.RunWorkReady ready(RunCommand.ExecuteWorkRun command, String head, String decision) {
-        return new RunResult.RunWorkReady(command.runId(), command.work(), head, List.of("TEST-task.txt"), Map.of("INPUT", 1L), 9)
-                .withStepSummary(new StepSummary(List.of(decision), List.of(), List.of()))
-                .withStartFromHead(command.execution().startFromHead());
-    }
-
-    /** The current step's build reaches {@code head}, its verify passes, and the next step (if any) is dispatched. */
-    private void passStep(String id, String head, String decision) {
-        saga.on(ready(last(), head, decision));
-        assertEquals("verify", store.load(id).phase());
-        verifier.drain();
-        verifyResults.apply(passed(verifies.getLast()));
-        dispatcher.drain();
-    }
-
-    private void failVerify(String id, String head, String decision) {
-        saga.on(ready(last(), head, decision));
-        verifier.drain();
-        verifyResults.apply(failed(verifies.getLast()));
-        assertState(store.load(id), "verify", "waiting_approval", "verify_failed");
-    }
-
-    private WorkItemTransitions.Outcome retry(String id) {
-        return answer(id, true);
-    }
-
-    private WorkItemTransitions.Outcome answer(String id, boolean approve) {
-        WorkGate gate = store.load(id).gate();
-        return transitions.answer(gate.id(), gate.version(), "TEST-answer-" + UUID.randomUUID(), approve, "TEST answer", "TEST-spec-admin");
-    }
-
-    private static RunResult.RunFailed runFailed(RunCommand.ExecuteWorkRun command, String cause) {
-        return new RunResult.RunFailed(command.runId(), cause, "TEST " + cause, false, null, List.of());
-    }
-
-    private long milestones(String id, String milestone) {
-        return store.history(id).stream().map(EventEnvelope::payload).map(WorkItemEvent.class::cast)
-                .filter(event -> milestone.equals(event.milestone())).count();
-    }
-
-    private List<Integer> integers(String sql, String id) throws Exception {
-        List<Integer> values = new ArrayList<>();
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setString(1, id);
-            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) values.add(rs.getInt(1)); }
-        }
-        return values;
-    }
-
+class WorkStepsIT extends WorkStepsFixture {
     @Test
     void threeStepsBuildOnOneChain() throws Exception {
         String id = building("autonomous", 201, 3);

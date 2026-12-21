@@ -14,6 +14,36 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkArtifactRegistrationTest extends WorkPreparedFixture {
     @jakarta.inject.Inject WorkPreparationResource resource;
     String waiting() throws Exception {String id=admit("assisted",57);register(id);assertEquals("OPEN",store.load(id).gate().state());return id;}
+    @Test void protectedSuppliedInstructionRequiresExplicitApprovalEvenOnAuto() throws Exception {
+        String id=admit("autonomous",57);
+        stubArtifact(72,57002,plan.replace("TEST-implement this one existing task","Edit Jenkinsfile."));
+        register(id);
+        var gate=store.load(id).gate();
+        assertEquals("plan",gate.phase());
+        assertEquals(List.of(new PlanReview.Finding(1,"Jenkinsfile")),resource.evidence(id).review().findings());
+        assertEquals(0,runCount(id));
+        assertEquals(200,transitions.answer(gate.id(),gate.version(),"TEST-review",true,null,"TEST-human").status());
+        assertEquals("build",store.load(id).phase());
+    }
+
+    // Mole review of PR artyomsv/code-spire#633: the prompt is checked with the restrictions of the policy the registration
+    // stores, not the item's older one, so a build that dispatch would refuse is never prepared.
+    @Test void registrationChecksThePromptWithThePolicyItStores() throws Exception {
+        String id=admit("autonomous",59);
+        Set<String> paths=new HashSet<>();for(int n=0;n<70;n++)paths.add("TEST-protected-"+n+"/"+"x".repeat(1000)+"/**");
+        var old=profiles.get("autonomous");UUID profile=UUID.randomUUID();extraProfiles.add(profile);
+        var wide=policies.createVersion(new WorkPolicy.Profile(profile,"TEST-wide-"+profile,1,1_000_000_499,old.modes(),new WorkPolicyLimits(3600,5,20,7200,2_000_000,40,paths)));
+        var policy=policies.get(repository);Map<String,WorkPolicyRegistry.Pin> mapping=new HashMap<>();
+        policy.mappings().forEach((label,p)->mapping.put(label,new WorkPolicyRegistry.Pin(p.id(),p.version())));
+        mapping.put("TEST-autonomous",new WorkPolicyRegistry.Pin(wide.id(),1));
+        policies.save(repository,new WorkPolicyRegistry.Input(policy.revision(),new WorkPolicyRegistry.Pin(old.id(),1),mapping));
+        long revision=store.history(id).size();
+        RuntimeException refused=assertThrows(RuntimeException.class,()->transitions.prepare(id,revision,preparation("TEST-prepared-admin")));
+        assertTrue(java.util.stream.Stream.iterate((Throwable)refused,t->t!=null,Throwable::getCause).anyMatch(jakarta.ws.rs.BadRequestException.class::isInstance),refused.toString());
+        assertEquals(revision,store.history(id).size(),"nothing is written");
+        assertNull(store.load(id).preparation());
+    }
+
     @Test void changedSpecificationRequiresANewPlanDecision() throws Exception {
         String id=waiting();var gate=store.load(id).gate();stubArtifact(71,57001,"TEST-revised specification");
         assertTrue(sources.get(source).orElseThrow().enabled());assertTrue(sources.get(source).orElseThrow().allowedActors().contains("900123"));

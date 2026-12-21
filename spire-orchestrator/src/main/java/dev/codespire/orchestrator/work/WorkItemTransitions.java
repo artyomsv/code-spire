@@ -87,7 +87,7 @@ public class WorkItemTransitions {
                     // A generated item writes its draft again with it: an approved draft without its preparation has no way on.
                     next=WorkDraftLifecycle.unprepared(next).withMilestone("OPERATOR_RESUMED");
                 store.appendDecision(c,history,next,"operator-resume:"+UUID.randomUUID());history=store.history(id);
-                next=enterPrepared(c,history,next,false,clock.now(),WorkItemLifecycle.EntryMode.ORDINARY);history=store.history(id);
+                next=enterPrepared(c,history,next,false,clock.now(),WorkItemLifecycle.EntryMode.ORDINARY,observed.artifacts());history=store.history(id);
                 store.appendDecision(c,history,next,"resume-transition:"+UUID.randomUUID());
                 return new Outcome(200,next.reason(),next);
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
@@ -224,7 +224,7 @@ public class WorkItemTransitions {
                 if(observed.evidence().failure()!=null)next=state(next,"awaiting_input",observed.evidence().failure(),"AUTHORITY_UNAVAILABLE",next.gate(),next.progress().reserve(false));
                 else if(observed.artifacts().failure()!=null)next=state(next,"awaiting_input",observed.artifacts().failure(),"ARTIFACTS_REQUIRED",next.gate(),next.progress().reserve(false));
                 else {
-                    next=enterPrepared(c,history,next,false,clock.now(),mode);
+                    next=enterPrepared(c,history,next,false,clock.now(),mode,observed.artifacts());
                     history=store.history(id);
                 }
                 next=decide(c,new Decision(history,next,"transition:"+UUID.randomUUID()));
@@ -379,9 +379,14 @@ public class WorkItemTransitions {
      * @param mode {@link WorkItemLifecycle.EntryMode#LAND_FIX} while a land fix is in progress, which skips build and deliver gates (A9)
      */
     WorkItemEvent enterPrepared(Connection c,List<dev.codespire.contract.event.EventEnvelope> history,
-                                WorkItemEvent item,boolean approved,Instant now,WorkItemLifecycle.EntryMode mode) throws SQLException,java.io.IOException {
+                                        WorkItemEvent item,boolean approved,Instant now,WorkItemLifecycle.EntryMode mode,
+                                        WorkArtifacts.Evidence evidence) throws SQLException,java.io.IOException {
+        boolean planApproved=approved && "plan".equals(item.phase());
         WorkItemEvent next=enter(item,history.size(),approved,now,mode);
         while("ARTIFACT_ACCEPTED".equals(next.milestone())) {
+            if (PreparedPlanReview.needsPerson(next,planApproved,evidence))
+                return dev.codespire.contract.work.WorkGateOpenings.approvalGate(next,store.load(next.workItemId()),
+                        new WorkItemLifecycle.GateOpening(history.size(),now,UUID.randomUUID()));
             store.appendDecision(c,history,next,"artifact:"+next.preparation().binding()+":"+next.phase());
             history=store.history(next.workItemId());
             next=next.decision(next.policyRevision(),next.authority(),next.policy(),nextPhase(next.phase()),next.workflowStatus(),next.reason(),next.milestone(),next.gate(),next.progress());
@@ -434,7 +439,7 @@ public class WorkItemTransitions {
                 policies.get(c,source.repositoryId(),true);
                 lockItem(c,id);var history=store.history(id);WorkItemEvent item=(WorkItemEvent)history.getLast().payload();
                 WorkGate gate=item.gate();
-                if(gate==null || !gate.id().equals(gateId) || !"OPEN".equals(gate.state()) || clock.now().isBefore(gate.expiresAt()))return;
+                if(gate==null || !gate.id().equals(gateId) || !"OPEN".equals(gate.state()) || gate.expiresAt()==null || clock.now().isBefore(gate.expiresAt()))return;
                 decide(c,new Decision(history,expire(item,gate),"gate-expiry:"+gateId));
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
             catch(java.io.IOException failure){throw new IllegalStateException("Cannot encode gate expiry",failure);}
@@ -509,7 +514,6 @@ public class WorkItemTransitions {
         WorkArtifacts.Evidence prepared=artifacts.observe(observed.source(),id,preparation);
         if(observed.evidence().failure()!=null)return new Outcome(503,observed.evidence().failure(),item);
         if(prepared.failure()!=null)return new Outcome("artifacts_unavailable".equals(prepared.failure())?503:409,prepared.failure(),prepared.detail(),item);
-        runAssembly.validate(observed.source(),preparation,prepared);
         return QuarkusTransaction.requiringNew().call(()-> {
             try(Connection c=dataSource.getConnection()) {
                 if(!current(c,observed))return new Outcome(503,"authority_changed_during_read",require(id));
@@ -525,13 +529,15 @@ public class WorkItemTransitions {
                 }
                 String refused=precondition.refuse(c);
                 if(refused!=null)return new Outcome(409,refused,current);
+                WorkPolicy.Selection selection=select(observed,current);
+                runAssembly.validate(observed.source(),preparation,dev.codespire.orchestrator.factory.WorkRunAssembly.composedTask(selection,prepared));
                 if(current.gate()!=null && "OPEN".equals(current.gate().state())) {
                     current=state(current,"awaiting_input","artifacts_replaced","GATE_SUPERSEDED",current.gate().resolve("SUPERSEDED",preparation.registeredBy(),null,null),current.progress().reserve(false));
                     store.appendDecision(c,history,current,"preparation-replaced:"+UUID.randomUUID());history=store.history(id);
                 }
-                WorkItemEvent next=current.decision(observed.policy().revision(),authority(observed.source()),select(observed,current),"intake","awaiting_input","artifacts_registered","ARTIFACTS_REGISTERED",null,current.progress().reserve(false)).prepared(preparation);
+                WorkItemEvent next=current.decision(observed.policy().revision(),authority(observed.source()),selection,"intake","awaiting_input","artifacts_registered","ARTIFACTS_REGISTERED",null,current.progress().reserve(false)).prepared(preparation);
                 store.appendDecision(c,history,next,"preparation:"+UUID.randomUUID());history=store.history(id);
-                next=enterPrepared(c,history,next,false,clock.now(),WorkItemLifecycle.EntryMode.ORDINARY);history=store.history(id);
+                next=enterPrepared(c,history,next,false,clock.now(),WorkItemLifecycle.EntryMode.ORDINARY,prepared);history=store.history(id);
                 store.appendDecision(c,history,next,"prepared-transition:"+UUID.randomUUID());
                 // In THIS transaction, so a registration that rolls back does not leave the screen
                 // claiming the item is healthy. Every registration clears it, not only the sweep's:

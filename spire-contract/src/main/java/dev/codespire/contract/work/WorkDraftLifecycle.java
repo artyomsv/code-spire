@@ -45,14 +45,18 @@ public final class WorkDraftLifecycle {
     /**
      * Under {@code approve} a result gate opens on the artifact's digest, modelled on the verify result gate: the run
      * was admitted by the setting, so the person approves what it wrote (A6). Under {@code auto} the artifact is
-     * approved at once. A phase switched {@code off} while the run worked stops there.
+     * approved at once unless the plan needs manual review. A phase switched {@code off} while the run worked stops there.
      */
     public static WorkItemEvent afterWritten(WorkItemEvent written, WorkItemLifecycle.GateOpening opening) {
+        return afterWritten(written, opening, false);
+    }
+
+    public static WorkItemEvent afterWritten(WorkItemEvent written, WorkItemLifecycle.GateOpening opening, boolean requiresReview) {
         String phase = written.phase();
         String mode = written.policy().effective().getOrDefault(WorkPolicy.Phase.valueOf(phase.toUpperCase(Locale.ROOT)), "off");
         if ("off".equals(mode))
             return WorkItemLifecycle.state(written, "not_eligible", phase + "_off", "WORK_ITEM_REFUSED", written.gate(), written.progress().reserve(false));
-        if (!"approve".equals(mode)) return approved(written);
+        if (!requiresReview && !"approve".equals(mode)) return approved(written);
         Instant now = opening.now();
         WorkGate gate = new WorkGate(opening.decisionId(), 1, "OPEN", phase, written.generation(), opening.historySize() + 1,
                 written.policyRevision(), written.authority(), WorkGate.artifactOf(written), now,

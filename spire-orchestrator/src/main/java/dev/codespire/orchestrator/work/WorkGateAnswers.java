@@ -55,17 +55,19 @@ public class WorkGateAnswers {
                 selection, current.phase(), current.workflowStatus(), current.reason(), current.milestone(), gate, current.progress());
         if (conflict != null) {
             if (evidence.canReauthorizeVerify(conflict) && verifyHistory.stillHeld(c, checked))
-                return reopen(c, answer, new Reopen(new Checked(checked, now), conflict));
+                return reopen(c, answer, new Reopen(new Checked(checked, now, observed.artifacts()), conflict));
             return supersede(c, answer, conflict);
         }
         if (answer.command().acceptUnverified())
             return acceptances.apply(c, answer.history(), new WorkVerifyAcceptances.Answered(checked, answer.command(), now));
-        return resolve(c, answer, new Checked(checked, now));
+        return resolve(c, answer, new Checked(checked, now, observed.artifacts()));
     }
 
     private static Outcome checkCommand(Locked answer, WorkGate gate) {
         ResolveGate command = answer.command();
         WorkItemEvent current = answer.current();
+        // A protected-path refusal has its own answers (Retry, Deliver, Stop); this one cannot apply to it.
+        if (gate.refusal() != null) return new Outcome(409, "refusal_decision_required", current);
         if (command.key().equals(gate.answerKey()) && command.resolver().equals(gate.resolver())
                 && command.channelName().equals(gate.channel()) && Objects.equals(command.note(), gate.note())
                 && (command.approve() ? "APPROVED" : "REJECTED").equals(gate.state()))
@@ -121,7 +123,8 @@ public class WorkGateAnswers {
         return new Outcome(409, next.reason(), applied);
     }
 
-    private record Checked(WorkItemEvent waiting, Instant now) {}
+    /** The item checked against the gate, when, and the tickets read for it (an approved plan is reviewed against them). */
+    private record Checked(WorkItemEvent waiting, Instant now, WorkArtifacts.Evidence artifacts) {}
 
     private Outcome resolve(Connection c, Locked answer, Checked checked) throws SQLException, IOException {
         WorkItemEvent item = checked.waiting();
@@ -160,6 +163,6 @@ public class WorkGateAnswers {
             return registration.afterApproval(c, store.history(item.workItemId()), approved);
         }
         return transitions.enterPrepared(c, history, decision.next(), true, checked.now(),
-                WorkItemTransitions.entryMode(decision.history()));
+                WorkItemTransitions.entryMode(decision.history()), checked.artifacts());
     }
 }
