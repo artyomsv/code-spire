@@ -1,7 +1,9 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.worksource.*;
-import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.scm.PullRequestRef;
+import dev.codespire.contract.work.*;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.*;
@@ -19,14 +21,16 @@ class WorkActivityPollerIT extends WorkPolicyFixture {
     String next;
     int reads;
     int clientsBuilt;
+    int issueReads, timelineReads;
     boolean typeMayPoll=true;
+    Runnable onTypeCheck=()->{};
     @BeforeEach void comments() throws Exception {
         configureClamp();var running=startSpecification();transitions.complete(itemId,completed(running));
         var target=io.quarkus.arc.ClientProxy.unwrap(poller);original=target.sources;
         target.sources=new WorkSourceRegistry() {
             @Override public Optional<Source> get(UUID id){return original.get(id);}
             // The fixture's source is a forge issue tracker; these tests stand for a tracker that polls.
-            @Override public boolean mayPollActivities(Source source){return typeMayPoll;}
+            @Override public boolean mayPollActivities(Source source){onTypeCheck.run();return typeMayPoll;}
             @Override public WorkSource client(Source source){clientsBuilt++;return new WorkSource() {
                 @Override public boolean pollsActivities(){return supported;}
                 @Override public WorkPage<WorkSourceActivity> activities(WorkIssueLocation issue,String cursor){
@@ -34,8 +38,8 @@ class WorkActivityPollerIT extends WorkPolicyFixture {
                 }
                 @Override public Set<Capability> capabilities(){return Set.of();}
                 @Override public WorkPage<WorkIssueLocation> candidates(String cursor){throw new AssertionError("Not candidate intake");}
-                @Override public Fetch fetch(WorkIssueLocation issue){throw new AssertionError("Not a ticket reader");}
-                @Override public WorkPage<LabelEvent> labelEvents(WorkIssueLocation issue,String cursor){throw new AssertionError("Not label intake");}
+                @Override public Fetch fetch(WorkIssueLocation issue){issueReads++;throw new AssertionError("Not a ticket reader");}
+                @Override public WorkPage<LabelEvent> labelEvents(WorkIssueLocation issue,String cursor){timelineReads++;throw new AssertionError("Not label intake");}
                 @Override public String comment(WorkIssueLocation issue,String text,String key){throw new AssertionError("No tracker write");}
                 @Override public void transition(WorkIssueLocation issue,String status,String key){throw new AssertionError("No tracker write");}
             };}
@@ -46,6 +50,95 @@ class WorkActivityPollerIT extends WorkPolicyFixture {
         var gate=store.load(itemId).gate();return WorkSourceActivity.comment("TEST-polled-comment","900123",
                 "/approve "+gate.id()+" "+gate.generation()+" -").at(occurred);
     }
+    @Test void idleItemsCannotFillTheBatchOrBePolledDirectly() throws Exception {
+        var registered=original.get(source).orElseThrow();
+        long revision=policies.get(repository).revision();
+        for(int number=100;number<120;number++) {
+            var ref=new WorkIssueRef(registered.type(),registered.origin(),registered.projectId(),String.valueOf(50000+number));
+            var location=new WorkIssueLocation(ref,String.valueOf(number),issue.link().resolve(String.valueOf(number)));
+            String id=store.reconcile(registered,revision,new WorkEvidence(location,List.of(),null),"TEST-idle-"+number);
+            assertNotNull(id);
+            extraItems.add(id);
+            assertEquals("not_eligible",store.load(id).workflowStatus());
+        }
+        // All twenty NULL timestamps precede this control regardless of the generated item ids.
+        execute("UPDATE work_item SET activity_polled_at=now() WHERE id=?",itemId);
+        activities.add(answer(Instant.now()));
+        poller.drain();
+        assertEquals(1,store.history(itemId).stream().map(e->(WorkItemEvent)e.payload())
+                .filter(e->"GATE_RESOLVED".equals(e.milestone())).count());
+        assertEquals(1,clientsBuilt);
+        assertEquals(1,reads);
+        poller.drain();
+        poller.poll(extraItems.getFirst());
+        assertEquals(2,clientsBuilt);
+        assertEquals(2,reads); // The port also checks that every read is for the control.
+        assertEquals(0,issueReads);
+        assertEquals(0,timelineReads);
+        assertEquals(20,count("SELECT count(*) FROM work_item WHERE source_id=? AND activity_polled_at IS NULL",source));
+    }
+
+    private void refuse(String phase,WorkGate gate,WorkProgress progress) {
+        QuarkusTransaction.requiringNew().run(()->{
+            try(var c=dataSource.getConnection()){
+                WorkItemTransitions.lockItem(c,itemId);
+                var item=store.load(itemId);
+                var next=item.decision(item.policyRevision(),item.authority(),item.policy(),phase,"not_eligible",
+                        phase+"_off","WORK_ITEM_REFUSED",gate,progress);
+                store.appendDecision(c,store.history(itemId),next,"TEST-refusal-"+UUID.randomUUID());
+            }catch(Exception failure){throw new IllegalStateException(failure);}
+        });
+    }
+
+    @Test void anOpenGateKeepsARefusedItemPollableUntilSuperseded() {
+        var item=store.load(itemId);
+        var progress=item.progress().reserve(false);
+        refuse(item.phase(),item.gate(),progress);
+        poller.drain();
+        assertEquals(1,reads);
+        refuse(item.phase(),item.gate().resolve("SUPERSEDED",null,"TEST-ended",null),progress);
+        poller.poll(itemId);
+        poller.drain();
+        assertEquals(1,clientsBuilt);
+    }
+
+    @Test void anItemThatGoesIdleAfterSelectionSkipsTheClientAndTimestamp() throws Exception {
+        var item=store.load(itemId);
+        onTypeCheck=()->refuse(item.phase(),item.gate().resolve("SUPERSEDED",null,"TEST-ended",null),
+                item.progress().reserve(false));
+        poller.drain();
+        assertEquals("not_eligible",store.load(itemId).workflowStatus());
+        assertEquals(0,clientsBuilt);
+        assertEquals(1,count("SELECT count(*) FROM work_item WHERE id=? AND activity_polled_at IS NULL",itemId));
+    }
+
+    @Test void aReservedSlotOrStartedAttemptKeepsARefusedItemPollable() {
+        var item=store.load(itemId);
+        var ended=item.gate().resolve("SUPERSEDED",null,"TEST-ended",null);
+        refuse("plan",ended,item.progress().reserve(true));
+        poller.drain();
+        assertEquals(1,reads);
+        var started=item.progress().start(UUID.randomUUID(),"plan",Instant.now()).reserve(false);
+        refuse("plan",ended,started);
+        poller.drain();
+        assertEquals(2,reads);
+        refuse("plan",ended,started.finish(0,0,0));
+        poller.drain();
+        assertEquals(2,clientsBuilt);
+    }
+
+    @Test void landOffStillHasAnOpenPullRequest() {
+        var item=store.load(itemId);
+        var binding=new WorkRunBinding(itemId,item.generation(),UUID.randomUUID(),"a".repeat(64));
+        var pr=new PullRequestRef(901,forge.baseUrl()+"/"+scope+"/pull/901",false);
+        var execution=new WorkExecution("TEST-run",binding,"b".repeat(40),null,null,pr,"TEST-review");
+        refuse("land",item.gate().resolve("SUPERSEDED",null,"TEST-ended",null),
+                item.progress().reserve(false).withExecution(execution));
+        poller.drain();
+        poller.poll(itemId);
+        assertEquals(2,reads);
+    }
+
     @Test void authenticatedPolledAnswerResolvesOnceAcrossRepeatedScans() {
         activities.add(answer(Instant.now()));poller.poll(itemId);poller.poll(itemId);
         assertEquals(1,store.history(itemId).stream().map(e->(WorkItemEvent)e.payload()).filter(e->"GATE_RESOLVED".equals(e.milestone())).count());

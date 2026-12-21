@@ -309,6 +309,16 @@ effects claim `uncertain` before HTTP and re-read current policy before a pendin
 can confirm an outcome or retain uncertainty; absent evidence never authorizes another send.
 Work-source settings select accounts, repositories and confirmed people and report capabilities.
 
+**Tracker activity.** `WorkActivityPoller` skips retired and completed items and removes idle
+`not_eligible` items before selecting the 20 least recently polled items (never polled first,
+then by ID for ties). A refused item stays in rotation if it holds a slot or its current
+generation has an open gate, a started attempt, a live run, or a pending or successful
+delivery. Review and land also stay in rotation because the delivered pull request can
+still be open even when policy disables the next phase. The poller checks again before
+building a client and when recording the poll time. Idle items keep their timestamps.
+Source and client support still determine whether comments are read. Label delivery
+and candidate scans run independently of this batch.
+
 **Relationship to `spire-context-*`.** The context modules already hold credentials for Jira,
 Confluence, GitHub Issues and GitLab Issues and already speak those APIs through the SSRF-guarded
 `spire-http` client. The work-source arms reuse those clients. The difference is **rights, not

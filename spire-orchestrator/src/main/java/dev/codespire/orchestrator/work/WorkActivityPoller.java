@@ -12,6 +12,22 @@ import java.util.*;
 /** Poll authenticated tracker comments where signed delivery is unavailable, without retaining prose. */
 @ApplicationScoped
 public class WorkActivityPoller {
+    // Review and land follow delivery. A fix can carry the delivered PR back into build.
+    // Only this generation's gates, attempts and deliveries keep a refused item in rotation.
+    private static final String POLLABLE = """
+            w.workflow_status NOT IN ('retired','completed')
+            AND (w.workflow_status <> 'not_eligible' OR w.slot_reserved OR w.phase IN ('review','land')
+                 OR EXISTS (SELECT 1 FROM work_item_gate g
+                            WHERE g.work_item_id=w.id AND g.generation=w.generation AND g.state='OPEN')
+                 OR EXISTS (SELECT 1 FROM work_phase_attempt a
+                            WHERE a.work_item_id=w.id AND a.generation=w.generation AND a.state='started')
+                 OR (w.id,w.generation) IN (SELECT work_item_id,generation FROM work_delivery_effect WHERE state <> 'refused')
+                 OR (w.id,w.generation) IN (
+                     SELECT a.work_item_id,a.generation FROM factory_run r
+                     JOIN work_phase_attempt a ON a.id=r.work_phase_attempt_id
+                     WHERE r.status IN ('queued','running','dispatch_uncertain','awaiting_delivery')))
+            """;
+
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
     @Inject WorkSourceRegistry sources;
@@ -19,13 +35,15 @@ public class WorkActivityPoller {
     @Scheduled(every="${spire.work-activity-interval:30s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
     public void drain() {
         List<String> ids=new ArrayList<>();
-        try(var c=dataSource.getConnection();var ps=c.prepareStatement("SELECT id FROM work_item WHERE workflow_status NOT IN ('retired','completed') ORDER BY activity_polled_at NULLS FIRST,id LIMIT 20");var rs=ps.executeQuery()) {
+        try(var c=dataSource.getConnection();var ps=c.prepareStatement("SELECT w.id FROM work_item w WHERE " + POLLABLE
+                + " ORDER BY w.activity_polled_at NULLS FIRST,w.id LIMIT 20");var rs=ps.executeQuery()) {
             while(rs.next())ids.add(rs.getString(1));
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         for(String id:ids)try {poll(id);}catch(RuntimeException unavailable){
             var item=store.load(id);if(item!=null)sources.health(item.sourceId(),"activity_poll_unavailable");
         }
-        finally {try(var c=dataSource.getConnection();var ps=c.prepareStatement("UPDATE work_item SET activity_polled_at=now() WHERE id=?")) {
+        finally {try(var c=dataSource.getConnection();var ps=c.prepareStatement(
+                "UPDATE work_item w SET activity_polled_at=now() WHERE w.id=? AND " + POLLABLE)) {
             ps.setString(1,id);ps.executeUpdate();
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}}
     }
@@ -34,6 +52,11 @@ public class WorkActivityPoller {
         var item=store.load(id);var source=sources.get(item.sourceId()).orElseThrow();if(!source.enabled())return;
         // Before the client: building one costs a forge request, and most source types never poll.
         if(!sources.mayPollActivities(source))return;
+        // Direct calls bypass selection, and a selected item may have gone idle since the drain began.
+        try(var c=dataSource.getConnection();var ps=c.prepareStatement("SELECT 1 FROM work_item w WHERE w.id=? AND " + POLLABLE)) {
+            ps.setString(1,id);
+            try(var rs=ps.executeQuery()){if(!rs.next())return;}
+        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         var client=sources.client(source);if(!client.pollsActivities())return;
         String cursor=null;Set<String> seen=new HashSet<>();
         for(int page=0;page<20;page++) {
