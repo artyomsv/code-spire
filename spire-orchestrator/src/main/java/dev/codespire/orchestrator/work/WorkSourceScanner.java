@@ -1,6 +1,12 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.event.WorkItemIds;
+import dev.codespire.contract.work.WorkControl;
+import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkItemLifecycle;
+import dev.codespire.contract.work.WorkPolicy;
 import dev.codespire.worksource.*;
+import dev.codespire.worksource.WorkSource.ListedIssue;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -50,9 +56,9 @@ public class WorkSourceScanner {
     }
 
     private boolean scanPage(WorkSourceRegistry.Source source, long policyRevision) {
-        FutureTask<WorkPage<WorkIssueLocation>> task = new FutureTask<>(() -> sources.client(source).candidates(source.cursor()));
+        FutureTask<WorkPage<ListedIssue>> task = new FutureTask<>(() -> sources.client(source).listedIssues(source.cursor()));
         Thread.ofVirtual().start(task);
-        WorkPage<WorkIssueLocation> page;
+        WorkPage<ListedIssue> page;
         try {
             page = awaitCandidates(task);
         } catch (Exception failure) {
@@ -73,11 +79,14 @@ public class WorkSourceScanner {
         if (page.items().size() > 100) return unavailable(source.id(), "Candidate page exceeds 100 items");
         if (page.nextCursor() != null && page.nextCursor().equals(source.cursor()))
             return unavailable(source.id(), "Candidate page repeated the current cursor");
-        if (!stage(source, policyRevision, page)) return false;
-        return page.items().isEmpty() || reconcilePending(source, policyRevision);
+        return switch (stage(source, policyRevision, page)) {
+            case STALE -> false;
+            case ADVANCED -> true;
+            case PENDING -> reconcilePending(source, policyRevision);
+        };
     }
 
-    WorkPage<WorkIssueLocation> awaitCandidates(Future<WorkPage<WorkIssueLocation>> task)
+    WorkPage<ListedIssue> awaitCandidates(Future<WorkPage<ListedIssue>> task)
             throws InterruptedException, ExecutionException, TimeoutException {
         return task.get(20, TimeUnit.SECONDS);
     }
@@ -122,40 +131,117 @@ public class WorkSourceScanner {
         return true;
     }
 
-    private boolean stage(WorkSourceRegistry.Source source, long policyRevision, WorkPage<WorkIssueLocation> page) {
+    private record Scope(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy) {
+        String id(WorkIssueLocation issue) {
+            return WorkItemIds.of(source.scm(), source.forgeOrigin(), source.repository(), issue.ref());
+        }
+    }
+
+    private enum Stage { STALE, ADVANCED, PENDING }
+
+    private Stage stage(WorkSourceRegistry.Source source, long policyRevision, WorkPage<ListedIssue> page) {
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
-                if (!current(c, source, policyRevision)) return false;
+                var policy = currentPolicy(c, source, policyRevision);
+                if (policy == null) return Stage.STALE;
                 try (PreparedStatement ps = c.prepareStatement("SELECT scan_batch FROM work_source WHERE id=?")) {
                     ps.setObject(1, source.id()); try (ResultSet rs = ps.executeQuery()) {
-                        rs.next(); if (rs.getObject(1) != null) return false;
+                        rs.next(); if (rs.getObject(1) != null) return Stage.STALE;
                     }
                 }
-                if (page.items().isEmpty()) {
-                    advance(c, source.id(), page.nextCursor()); return true;
+                var pending = toVerify(c, new Scope(source, policy), page);
+                if (pending.isEmpty()) {
+                    advance(c, source.id(), page.nextCursor());
+                    return Stage.ADVANCED;
                 }
-                UUID batch = UUID.randomUUID();
-                try (PreparedStatement ps = c.prepareStatement("UPDATE work_source SET scan_batch=?,scan_next_cursor=?,scan_requested=true WHERE id=?")) {
-                    ps.setObject(1,batch); ps.setString(2,page.nextCursor()); ps.setObject(3,source.id()); ps.executeUpdate();
-                }
-                int position = 0;
-                for (WorkIssueLocation issue : page.items()) {
-                    if (issue.ref().type() != source.type() || !issue.ref().origin().equals(source.origin())
-                            || !issue.ref().projectId().equals(source.projectId())) throw new WorkSourceException("Candidate is outside the source.");
-                    try (PreparedStatement ps = c.prepareStatement("INSERT INTO work_scan_candidate(source_id,batch_id,position,issue_id,issue_key,tracker_url) VALUES (?,?,?,?,?,?)")) {
-                        ps.setObject(1,source.id()); ps.setObject(2,batch); ps.setInt(3,position++); ps.setString(4,issue.ref().issueId());
-                        ps.setString(5,issue.issueKey()); ps.setString(6,issue.link().toString()); ps.executeUpdate();
-                    }
-                }
-                return true;
+                writeBatch(c, new Batch(source.id(), page.nextCursor()), pending);
+                return Stage.PENDING;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
+    }
+
+    private List<WorkIssueLocation> toVerify(Connection c, Scope scope, WorkPage<ListedIssue> page) throws SQLException {
+        var source = scope.source();
+        List<WorkIssueLocation> pending = new ArrayList<>();
+        for (ListedIssue candidate : page.items()) {
+            var issue = candidate.issue();
+            var ref = issue.ref();
+            if (ref.type() != source.type() || !ref.origin().equals(source.origin())
+                    || !ref.projectId().equals(source.projectId())) throw new WorkSourceException("Candidate is outside the source.");
+            if (!unchangedIdle(c, scope, candidate)) pending.add(issue);
+        }
+        return pending;
+    }
+
+    private record Batch(UUID sourceId, String nextCursor) {}
+
+    private static void writeBatch(Connection c, Batch page, List<WorkIssueLocation> pending) throws SQLException {
+        UUID sourceId = page.sourceId();
+        String nextCursor = page.nextCursor();
+        UUID batch = UUID.randomUUID();
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_source SET scan_batch=?,scan_next_cursor=?,scan_requested=true WHERE id=?")) {
+            ps.setObject(1,batch); ps.setString(2,nextCursor); ps.setObject(3,sourceId); ps.executeUpdate();
+        }
+        int position = 0;
+        for (WorkIssueLocation issue : pending) {
+            try (PreparedStatement ps = c.prepareStatement("INSERT INTO work_scan_candidate(source_id,batch_id,position,issue_id,issue_key,tracker_url) VALUES (?,?,?,?,?,?)")) {
+                ps.setObject(1,sourceId); ps.setObject(2,batch); ps.setInt(3,position++); ps.setString(4,issue.ref().issueId());
+                ps.setString(5,issue.issueKey()); ps.setString(6,issue.link().toString()); ps.executeUpdate();
+            }
+        }
+    }
+
+    private static boolean matchesIdleProjection(Connection c, Scope scope, WorkIssueLocation issue) throws SQLException {
+        var source = scope.source();
+        try (var ps = c.prepareStatement("""
+                SELECT 1 FROM work_item w WHERE w.id=? AND w.source_id=? AND w.repository_id=?
+                    AND w.issue_id=? AND w.issue_key=? AND w.tracker_url=? AND w.profile_id IS NULL
+                    AND w.policy_revision=? AND w.workflow_status='not_eligible' AND NOT
+                """ + WorkActivityPoller.NEEDS_ACTIVITY)) {
+            ps.setString(1, scope.id(issue));
+            ps.setObject(2, source.id());
+            ps.setObject(3, source.repositoryId());
+            ps.setString(4, issue.ref().issueId());
+            ps.setString(5, issue.issueKey());
+            ps.setString(6, issue.link().toString());
+            ps.setLong(7, scope.policy().revision());
+            try (var rows = ps.executeQuery()) { return rows.next(); }
+        }
+    }
+
+    // Only a negative list result is useful. A mapped name can have a new applier on every scan.
+    private boolean unchangedIdle(Connection c, Scope scope, ListedIssue candidate) throws SQLException {
+        var policy = scope.policy();
+        if (!candidate.completeLabels().map(labels -> Collections.disjoint(labels, policy.mappings().keySet()))
+                .orElse(false)) return false;
+        var issue = candidate.issue();
+        if (!matchesIdleProjection(c, scope, issue)) return false;
+        var source = scope.source();
+        String id = scope.id(issue);
+        WorkItemEvent item;
+        try {
+            item = store.latest(id);
+        } catch (RuntimeException unreadable) {
+            // Reconciliation reads the stream again after earlier candidates have committed.
+            return false;
+        }
+        if (item == null) return false;
+        // Require the entire decision to match a never-admitted item under today's authority.
+        // This also rules out ignored labels, earlier admissions, gates and execution progress.
+        var empty = WorkPolicy.select(List.of(), source.allowedActors(), policy.mappings(), policy.ceiling(), null);
+        var idle = WorkItemLifecycle.reconcile(id, source.id(), source.repositoryId(), issue, policy.revision(),
+                WorkItemTransitions.authority(source), empty, null);
+        if (item.control() != null) {
+            // Registration pins the tracker bot even on an idle item.
+            idle = idle.controlled(new WorkControl(null, null, null, null, null, null, null, null, item.control().trackerActor()));
+        }
+        return idle.equals(item);
     }
 
     private boolean commit(WorkSourceRegistry.Source source, long policyRevision, Candidate candidate, WorkEvidence evidence) {
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
-                if (!current(c, source, policyRevision)) return false;
+                if (currentPolicy(c, source, policyRevision) == null) return false;
                 Candidate current = pending(c, source);
                 if (!candidate.equals(current)) return false;
                 String delivery = "scan-" + candidate.batch() + "-" + candidate.position();
@@ -173,10 +259,12 @@ public class WorkSourceScanner {
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
     }
-    private boolean current(Connection c, WorkSourceRegistry.Source source, long revision) throws SQLException {
+    private WorkPolicyRegistry.Policy currentPolicy(Connection c, WorkSourceRegistry.Source source, long revision) throws SQLException {
         WorkSourceRegistry.Source current = sources.get(c, source.id(), true).orElseThrow();
-        return current.enabled() && source.version().equals(current.version()) && Objects.equals(source.cursor(), current.cursor())
-                && policies.get(c, source.repositoryId(), true).revision() == revision;
+        if (!current.enabled() || !source.version().equals(current.version()) || !Objects.equals(source.cursor(), current.cursor())
+                || !source.accountId().equals(current.accountId()) || !source.allowedActors().equals(current.allowedActors())) return null;
+        var policy = policies.get(c, source.repositoryId(), true);
+        return policy.revision() == revision ? policy : null;
     }
     private Candidate pending(WorkSourceRegistry.Source source) {
         try (Connection c = dataSource.getConnection()) { return pending(c,source); }

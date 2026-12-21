@@ -26,8 +26,20 @@ public class WorkItemStore {
     @Inject dev.codespire.orchestrator.factory.BuildDefaults buildDefaults;
     @Inject WorkDraftProjection drafts;
 
-    public List<EventEnvelope> history(String id) {
+    private static void validateId(String id) {
         if (!id.matches("work-v1-[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid work item id");
+    }
+
+    WorkItemEvent latest(String id) {
+        validateId(id);
+        return events.latest(id).map(event -> {
+            if (event.payload() instanceof WorkItemEvent item) return item;
+            throw new IllegalStateException("Non-work event in a work stream");
+        }).orElse(null);
+    }
+
+    public List<EventEnvelope> history(String id) {
+        validateId(id);
         List<EventEnvelope> history = events.load(id);
         if (history.stream().anyMatch(event -> !(event.payload() instanceof WorkItemEvent)))
             throw new IllegalStateException("Non-work event in a work stream");

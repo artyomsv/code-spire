@@ -26,13 +26,17 @@ public class WorkGateChannels {
     @Inject DataSource dataSource;
 
     public String tracker(WorkSourceRegistry.Source source,WorkSourceDelivery delivery) {
+        return tracker(source,delivery,null);
+    }
+
+    String tracker(WorkSourceRegistry.Source source,WorkSourceDelivery delivery,WorkActivityPoller.Interval interval) {
         var signal=delivery.signal();var activity=signal.activity();
         String id=WorkItemIds.of(source.scm(),source.forgeOrigin(),source.repository(),signal.issue().ref());
         WorkItemEvent item=store.load(id);
         if(item==null || !item.sourceId().equals(source.id()) || !item.issue().ref().equals(signal.issue().ref()))return null;
         String key=activity.id();
         if(received(id,"tracker",key))return id;
-        if(activity.retired()){control.retire(id,key,"Confirmed issue deletion or transfer");return id;}
+        if(activity.retired()){control.trackerActivity(id,activity,interval);return id;}
         var answer=activity.answer();
         if(answer!=null && source.allowedActors().contains(activity.actorId())) {
             WorkGate gate;
@@ -40,12 +44,13 @@ public class WorkGateChannels {
             catch(jakarta.ws.rs.NotFoundException absent){gate=null;}
             if(gate!=null && gate.generation()==answer.generation() && Objects.equals(gate.artifact(),answer.artifact())) {
                 var result=transitions.answer(new ResolveGate(gate.id(),gate.version(),key,answer.approve(),null,
-                        activity.actorId(),ResolveGate.Channel.TRACKER,answer.generation(),answer.artifact()));
+                        activity.actorId(),ResolveGate.Channel.TRACKER,answer.generation(),answer.artifact()),null,interval);
                 if(result.status()>=500)throw new jakarta.ws.rs.ServiceUnavailableException(result.reason());
+                if("activity_interval_ended".equals(result.reason()))return id;
                 receipt(id,"tracker",key,"gate_answer:"+result.reason());return id;
             }
         }
-        control.suspend(id,"tracker",key,activity.actorId(),null);return id;
+        control.trackerActivity(id,activity,interval);return id;
     }
 
     public boolean approvalAvailable(UUID repository) {

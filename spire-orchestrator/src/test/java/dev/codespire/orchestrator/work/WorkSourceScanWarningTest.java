@@ -39,7 +39,7 @@ class WorkSourceScanWarningTest extends WorkFixture {
 
     @Test void anInterruptedWaitRestoresTheScannerThreadsFlag() throws Exception {
         WorkSourceScanner interrupted = new WorkSourceScanner() {
-            @Override WorkPage<WorkIssueLocation> awaitCandidates(Future<WorkPage<WorkIssueLocation>> task)
+            @Override WorkPage<WorkSource.ListedIssue> awaitCandidates(Future<WorkPage<WorkSource.ListedIssue>> task)
                     throws InterruptedException {
                 throw new InterruptedException(PRIVATE);
             }
@@ -60,7 +60,7 @@ class WorkSourceScanWarningTest extends WorkFixture {
 
     @Test void interruptedWorkerHasASpecificReason() throws Exception {
         WorkSourceScanner interrupted = new WorkSourceScanner() {
-            @Override WorkPage<WorkIssueLocation> awaitCandidates(Future<WorkPage<WorkIssueLocation>> task)
+            @Override WorkPage<WorkSource.ListedIssue> awaitCandidates(Future<WorkPage<WorkSource.ListedIssue>> task)
                     throws ExecutionException {
                 throw new ExecutionException(new InterruptedException(PRIVATE));
             }
@@ -71,7 +71,7 @@ class WorkSourceScanWarningTest extends WorkFixture {
 
     @Test void messageLessTimeoutHasASpecificReason() throws Exception {
         WorkSourceScanner timedOut = new WorkSourceScanner() {
-            @Override WorkPage<WorkIssueLocation> awaitCandidates(Future<WorkPage<WorkIssueLocation>> task)
+            @Override WorkPage<WorkSource.ListedIssue> awaitCandidates(Future<WorkPage<WorkSource.ListedIssue>> task)
                     throws TimeoutException {
                 throw new TimeoutException();
             }
