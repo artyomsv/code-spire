@@ -15,6 +15,7 @@ import { FakeSocket } from '../../test/fakeSocket';
 
 afterEach(cleanup);
 beforeEach(() => {
+  vi.spyOn(api, 'getWorkItemRepositories').mockResolvedValue([]);
   vi.spyOn(api, 'getWorkItemTracker').mockRejectedValue(new Error('TEST-no tracker in list tests'));
   FakeSocket.sockets = [];
   vi.stubGlobal('WebSocket', FakeSocket);

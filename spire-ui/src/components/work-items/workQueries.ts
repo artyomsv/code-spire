@@ -6,6 +6,7 @@ import type { WorkItemDetail } from '../../api';
  */
 export const workKeys = {
   all: ['work-items'] as const,
+  repositories: () => [...workKeys.all, 'repositories'] as const,
   lists: () => ['work-items', 'list'] as const,
   list: (filterId: string, offset: number, repo: string) => [...workKeys.lists(), filterId, offset, repo] as const,
   item: (id: string) => ['work-items', 'item', id] as const,

@@ -7,6 +7,7 @@ import { queryWrapper } from '../../test/queryWrapper';
 import { FakeSocket } from '../../test/fakeSocket';
 
 beforeEach(() => {
+  vi.spyOn(api, 'getWorkItemRepositories').mockResolvedValue([]);
   FakeSocket.sockets = [];
   vi.stubGlobal('WebSocket', FakeSocket);
 });

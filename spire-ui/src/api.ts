@@ -164,7 +164,7 @@ export interface WorkItemTracker {
   trackerStatus: string;
 }
 
-export { getWorkItems, type WorkItemListOptions } from './components/work-items/workItemListApi';
+export { getWorkItemRepositories, getWorkItems, type WorkItemListOptions } from './components/work-items/workItemListApi';
 
 export async function getWorkItem(id: string): Promise<WorkItemDetail> {
   const response = await apiFetch(`/api/work-items/${encodeURIComponent(id)}`);

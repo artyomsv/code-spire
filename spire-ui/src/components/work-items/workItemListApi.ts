@@ -1,5 +1,12 @@
 import { throwResponse, type WorkItemPage } from '../../api';
 import { apiFetch } from '../../auth';
+import type { ReviewRepository } from '../../reviewListTypes';
+
+export async function getWorkItemRepositories(): Promise<ReviewRepository[]> {
+  const response = await apiFetch('/api/work-items/repositories');
+  if (!response.ok) return throwResponse(response, 'Failed to load work item repositories');
+  return response.json();
+}
 
 export interface WorkItemListOptions {
   readonly offset?: number;

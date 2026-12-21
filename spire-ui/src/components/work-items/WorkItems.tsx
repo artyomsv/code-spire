@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { AlertTriangle, ListTodo } from 'lucide-react';
-import { getWorkItems, type WorkItemPage, type WorkWorkflowStatus } from '../../api';
+import { getWorkItemRepositories, getWorkItems, type WorkItemPage, type WorkWorkflowStatus } from '../../api';
 import { canAdminister } from '../../auth';
 import { formatEventTime } from '../../format';
 import { useMe } from '../../hooks/useMe';
 import { PAGE_SIZE, useListParams, type ListParams } from '../../hooks/useListParams';
 import Pager from '../Pager';
+import RepositoryFilter from '../RepositoryFilter';
 import { fetchWorkSources, rescanWorkSource } from './workSourcesApi';
 import { workReason } from './workReasons';
 import { FILTERS, filterById, nextAction } from './workJourney';
@@ -126,6 +127,10 @@ interface ListProps {
 
 function WorkFilters({ list, page, titles }: ListProps) {
   const { filter, setFilter } = list;
+  const repositories = useQuery({
+    queryKey: workKeys.repositories(),
+    queryFn: getWorkItemRepositories,
+  });
   const needs = countOf(page, filterById('needs-you').statuses);
   const actions = page?.items.flatMap(row => {
     const action = nextAction(row, list.repo);
@@ -139,10 +144,12 @@ function WorkFilters({ list, page, titles }: ListProps) {
       {filter !== 'needs-you' && <button className="btn sm" type="button" onClick={() => setFilter('needs-you')}>Show them</button>}
     </div>}
     <div className="chips work-filters" role="group" aria-label="Filter work items">
+      <RepositoryFilter listed={repositories.data ?? []} chosen={list.repo} onChoose={list.setRepo} />
       {FILTERS.map(entry => { const count = countOf(page, entry.statuses);
         return <button key={entry.id} type="button" className={entry.id === filter ? 'chip on' : 'chip'} aria-pressed={entry.id === filter} onClick={() => setFilter(entry.id)}>
           {entry.label}{count !== null && <span className="n">{count}</span>}</button>; })}
     </div>
+    {repositories.error && <p className="prov-error" role="alert">{String(repositories.error)}</p>}
   </>;
 }
 
@@ -180,7 +187,6 @@ export default function WorkItems() {
 
   return <section className="content"><div className="card">
     <WorkItemsHeader query={query} refresh={refresh} />
-    {list.repo && <p className="prov-note">Repository: {list.repo}</p>}
     <WorkFilters list={list} page={page} titles={titles} />
     <WorkResults list={list} page={page} titles={titles} loading={query.isFetching} error={query.error} />
     {deciding && <DecisionPanel key={deciding} itemId={deciding} title={titles.get(deciding) ?? null} onClose={() => without('decide')}

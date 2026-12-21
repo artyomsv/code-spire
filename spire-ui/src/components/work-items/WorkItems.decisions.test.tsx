@@ -14,6 +14,7 @@ import { FakeSocket } from '../../test/fakeSocket';
 // A decision replaced while the operator reads it: the list's panel and the item's history.
 afterEach(cleanup);
 beforeEach(() => {
+  vi.spyOn(api, 'getWorkItemRepositories').mockResolvedValue([]);
   vi.spyOn(api, 'getWorkItemTracker').mockRejectedValue(new Error('TEST-no tracker in list tests'));
   FakeSocket.sockets = [];
   vi.stubGlobal('WebSocket', FakeSocket);
