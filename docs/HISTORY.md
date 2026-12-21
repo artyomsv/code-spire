@@ -4260,3 +4260,8 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   found a race between `/fix` and a batch, a waiting batch that a pushed `/fix` stranded, batch rows that outlived
   their item, and no way to stop a handed-over item; each is fixed with a test. Review `approve` waits as before. The work item page lists the rounds.
   Upgrade: roll the orchestrator (V152) with the dashboard.
+
+- **Work item repository choices (2026-12-21).** Viewers and administrators can read
+  `GET /api/work-items/repositories`. Checking for a configured source includes repositories
+  with no items and keeps multiple sources from duplicating a choice. The read exposes only the
+  repository UUID, workspace, slug and forge type. Source administration stays restricted to admins.

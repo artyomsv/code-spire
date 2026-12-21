@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Every table a work-item read can reach has a change-feed decision (spec §6, "coverage check"). The files are derived
- * from the {@code @Inject} graph of the four resources, not listed, because a read's SQL often sits one class away.
+ * from the {@code @Inject} graph of the work-item resources, not listed, because a read's SQL often sits one class away.
  *
  * <p>The graph also walks the action (POST) helpers, so it over-approximates; the tables only actions or background
  * jobs reach are EXEMPT with that reason, traced on 2026-10-29. Limit: a GET that starts reading an already-exempt
@@ -39,7 +39,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkItemChangeCoverageTest {
 
     private static final Path SOURCES = Path.of("src/main/java/dev/codespire/orchestrator");
-    private static final List<String> RESOURCES = List.of("WorkItemResource", "WorkDraftResource", "WorkStepsResource", "WorkGateResource");
+    private static final List<String> RESOURCES = List.of("WorkItemResource", "WorkItemRepositoryResource",
+            "WorkDraftResource", "WorkStepsResource", "WorkGateResource");
     private static final Pattern INJECTED = Pattern.compile(
             "@Inject\\s+(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected|private|final)\\s+)*(?:[\\w.]+\\.)?([A-Z]\\w*)(?:<[^>]*>)?\\s+\\w+\\s*;");
     private static final Pattern READ = Pattern.compile("(?i)\\b(?:from|join)\\s+([a-z_]+)");

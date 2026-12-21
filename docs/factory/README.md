@@ -67,6 +67,16 @@ closest prior art (Warren's corpus-flywheel record) describes at length and list
 > as correct. All 24 are resolved in the current text; the two critical ones added ADR-037 (the push
 > gate) and ADR-038 (the factory identity). The review record is in the design spec.
 
+## Work item repository choices
+
+Viewers and administrators can call `GET /api/work-items/repositories` to list every repository with
+at least one configured work source. Each appears once, even if all its sources are disabled or it
+has no work items. The page, status and repository filters do not affect this list.
+
+Each entry contains only `key` (the repository UUID as a string), `workspace`, `slug` and `providerType`
+(the repository's forge type). Entries sort by workspace, slug, forge type and UUID. Work source
+settings remain available only to administrators through `/api/work-sources`.
+
 ## Reading order
 
 | Document | Answers |

@@ -316,6 +316,13 @@ the other; (5) on the first real 429 record its status, pairs and Codex's exit h
 `SeatLimitReset`. Until step 5, this entry stands. Narrowed:
 `techdebt/spire-orchestrator/4-2-no-harness-reports-a-rate-limit-so-the-pool-only-heals-by-hand.md`.
 
+## Work item repository choices (2026-12-21)
+
+- The HTTP tests use simulated roles. Through the deployed gateway, compare
+  `GET /api/work-items/repositories` as a viewer and an administrator. Both should see the same
+  four fields per repository, including one with only a disabled source and no items. Confirm
+  that the viewer gets HTTP 403 from `GET /api/work-sources`.
+
 ## Server pages (2026-12-02)
 
 - **The claim:** a page of 50 reads fast over a real table. **Why nothing catches it:** CI holds a few dozen rows, and
