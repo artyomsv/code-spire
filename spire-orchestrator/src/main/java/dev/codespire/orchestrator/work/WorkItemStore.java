@@ -188,16 +188,6 @@ public class WorkItemStore {
 
     private static void withdraw(Connection c, WorkItemEvent item) throws SQLException {
         refuseTracker(c, item, "draft");
-        if ("LAND_STOPPED".equals(item.milestone())) {
-            try (PreparedStatement ps = c.prepareStatement("""
-                    UPDATE work_land_effect SET state='refused',reason='land_stopped_by_operator',updated_at=now()
-                    WHERE work_item_id=? AND generation=? AND state='fixing'
-                    """)) {
-                ps.setString(1, item.workItemId());
-                ps.setLong(2, item.generation());
-                ps.executeUpdate();
-            }
-        }
         // An uncertain merge may already have happened. Leave it to reconciliation.
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_land_effect SET state='refused',reason='publication_held_by_human',updated_at=now() WHERE work_item_id=? AND (state IN ('pending','checking','waiting_checks') OR (state='uncertain' AND reason='awaiting_send'))")) {
             ps.setString(1, item.workItemId());

@@ -176,7 +176,13 @@ class WorkReviewFixDecisionTest {
         WorkItemEvent handed=WorkReviewFixLifecycle.stopped(history,WorkItemLifecycle.state(reviewing,"stopped","policy_cap_reached","WORK_ITEM_REFUSED",null,reviewing.progress()),execution->false);
         assertEquals("c".repeat(40),handed.progress().execution().head(),"the pushed head, not the one the batch started from");
     }
-    /** Stop ends an item a review fix handed over, or one a person took over during a fix; nothing else here. */
+    @Test void explicitStopEndsAnActiveReviewFixWithoutHandOff() {
+        var history = fixingOn(atReview("auto"), "c".repeat(40));
+        var stopped = WorkReviewFixLifecycle.stoppedByOperator(history.getLast(), history);
+        assertTrue(WorkItemStop.byOperator(stopped));
+        assertEquals("review_fix_stopped_by_operator", stopped.reason());
+        assertNull(WorkReviewFixLifecycle.stopped(history, stopped, execution -> false));
+    }
     @Test void stopEndsAHandedOverOrTakenOverReviewFix(){
         WorkItemEvent item=atReview("auto");List<WorkItemEvent> history=fixingOn(item,"c".repeat(40));
         WorkItemEvent handed=WorkReviewFixLifecycle.handed(history.getLast(),"review_fix_run_failed",item.progress().execution());

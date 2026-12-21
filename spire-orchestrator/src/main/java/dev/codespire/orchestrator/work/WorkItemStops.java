@@ -42,9 +42,13 @@ class WorkItemStops {
             if (attempt != null) WorkLandEffects.refuseBeforeMerge(c, attempt, "land_stopped_by_operator");
             return WorkItemLifecycle.stopActiveLand(item);
         }
-        if ("land".equals(item.phase()) || WorkItemLifecycle.landFixInProgress(history))
-            return WorkItemLifecycle.state(item, "stopped", "land_stopped_by_operator", "LAND_STOPPED",
-                    WorkItemStop.ordinary(item).gate(), item.progress().reserve(false));
+        if (WorkItemLifecycle.landFixInProgress(history)) {
+            UUID fix = history.reversed().stream().filter(event -> "LAND_FIX_REQUESTED".equals(event.milestone()))
+                    .findFirst().orElseThrow().progress().attemptId();
+            WorkLandEffects.stopFix(c, fix);
+            return WorkItemStop.land(item);
+        }
+        if ("land".equals(item.phase())) return WorkItemStop.land(item);
         return WorkItemStop.ordinary(item);
     }
 }

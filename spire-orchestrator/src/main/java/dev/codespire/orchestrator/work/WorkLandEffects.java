@@ -159,6 +159,17 @@ public class WorkLandEffects {
         }
     }
 
+    /** Close only the fix the operator interrupted. Earlier rounds keep their reasons. */
+    static void stopFix(Connection c, UUID effect) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                UPDATE work_land_effect SET state='refused',reason='land_stopped_by_operator',updated_at=now()
+                WHERE effect_id=? AND state='fixing'
+                """)) {
+            ps.setObject(1, effect);
+            ps.executeUpdate();
+        }
+    }
+
     byte[] encode(UUID effect, Detail detail) {
         try { return encryption.encrypt(mapper.writeValueAsBytes(detail), "work-land-detail:" + effect); }
         catch (IOException failure) { throw new IllegalStateException("Cannot encode the land detail of " + effect, failure); }

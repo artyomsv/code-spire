@@ -75,8 +75,22 @@ class WorkLandDecisionTest {
         assertEquals("LAND_STOPPED",next.milestone());assertNull(next.gate());assertFalse(next.progress().reserved());
         assertEquals(handed.progress().execution(),next.progress().execution());
     }
-    // Review of the branch: Stop on a land that sent no merge yet. The caller proves that from the effect row; the decider
-    // ends the item and finishes the land attempt, so a later land in this generation is not refused as already started.
+    @Test void aLateMergeRecordsItsCommitWithoutReplacingTheStop() {
+        var stopped = WorkItemLifecycle.stopActiveLand(atLand("approve", 1));
+        var observed = WorkItemLifecycle.landed(stopped, landing(42));
+        assertEquals("stopped", observed.workflowStatus());
+        assertEquals(stopped.reason(), observed.reason());
+        assertTrue(WorkItemLifecycle.landedIn(List.of(stopped, observed), 1, 42));
+        assertFalse(observed.progress().reserved());
+    }
+
+    @Test void stopAtTheLandGateWithdrawsApproval() {
+        var stopped = WorkItemStop.land(atLandGate());
+        assertEquals("SUPERSEDED", stopped.gate().state());
+        assertEquals("LAND_STOPPED", stopped.milestone());
+        assertTrue(WorkItemStop.byOperator(stopped));
+    }
+
     @Test void stopActiveLandEndsAnActiveLand(){
         WorkItemEvent item=atLand("approve",1);
         WorkItemEvent next=WorkItemLifecycle.stopActiveLand(item);

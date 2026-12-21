@@ -20,6 +20,12 @@ public final class WorkItemStop {
                 invalidate(item.gate()), item.progress().reserve(false));
     }
 
+    /** A land gate or an unfinished fix keeps the current execution for inspection and late usage. */
+    public static WorkItemEvent land(WorkItemEvent item) {
+        return WorkItemLifecycle.state(item, "stopped", "land_stopped_by_operator", "LAND_STOPPED",
+                invalidate(item.gate()), item.progress().reserve(false));
+    }
+
     static WorkGate invalidate(WorkGate gate) {
         if (gate != null && "OPEN".equals(gate.state()))
             return gate.resolve("SUPERSEDED", null, "system", "work_item_stopped", null);
