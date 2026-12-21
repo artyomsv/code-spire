@@ -6,6 +6,42 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.3.4] - 2026-12-21
+
+### Added
+
+- **With Review on auto, the factory fixes what blocks its pull request and asks for a new review** (artyomsv/code-spire#623)
+  - When the review of a factory pull request holds it, an item whose Review is `auto` now builds one fix
+    on the same branch, verifies it, pushes it and waits for the next review. The loop ends when nothing
+    blocks at the repository's "Block approval at" level, and the item goes on to land.
+  - Each round fixes every open finding, the blocking ones first, so no finding is left for a person. As
+    rounds go on, the repository's severity ladder lets fewer findings block, so the loop comes to an end.
+  - An item limit, a failed fix run, a stop, or a blocking finding the fixer judged wrong hands the item
+    to you. A judged-wrong blocking finding pushes nothing; its reason is shown under the Review step. A
+    judged-wrong lesser finding is skipped: the rest of the fix is pushed.
+  - The work item page lists each round: the head it fixed, its run, its verify, and what still blocks.
+  - A `/fix` on a pull request the factory is fixing is refused until the next review is in. A `/fix` that
+    was first is waited for; if it pushes, the item is handed to you. A person who pushes to the pull request
+    takes it over, as before.
+  - An item handed to you from a review fix keeps its pull request open. Fix the findings by hand, or use
+    Stop on the work item page.
+  - Other Review modes keep the earlier behaviour: a blocking review waits for a person.
+  - Upgrade: the orchestrator migration V152 adds the table `work_review_fix`.
+
+### Fixed
+
+- **A review that waits for checks now waits for required checks that have not reported yet** (artyomsv/code-spire#627)
+  - With "Start review: After checks finish", a required check that had not reported yet was not
+    counted, so a review could start while it still ran. It is now counted as pending. If it never
+    reports, the review starts after 60 minutes, does not approve, and names the missing checks.
+  - New setting under "After checks finish": "Wait for required checks" (the default) or "Wait for
+    all checks", which also waits for optional checks such as a code scan.
+  - The Reviews list says which checks its numbers count: required checks or all checks.
+  - The reviewer account's token must be able to read the target branch's rules and protection;
+    if it cannot, the bell shows that the checks could not be read, and the review starts after 60
+    minutes without approving. The same holds for a branch that requires a workflow: its checks
+    have no names before they report.
+
 ## [0.3.3] - 2026-12-21
 
 ### Fixed
