@@ -153,29 +153,29 @@ public class WorkSourceScanner {
                     advance(c, source.id(), page.nextCursor());
                     return Stage.ADVANCED;
                 }
-                UUID batch = UUID.randomUUID();
-                try (PreparedStatement ps = c.prepareStatement("UPDATE work_source SET scan_batch=?,scan_next_cursor=?,scan_requested=true WHERE id=?")) {
-                    ps.setObject(1,batch); ps.setString(2,page.nextCursor()); ps.setObject(3,source.id()); ps.executeUpdate();
-                }
-                int position = 0;
-                for (WorkIssueLocation issue : pending) {
-                    try (PreparedStatement ps = c.prepareStatement("INSERT INTO work_scan_candidate(source_id,batch_id,position,issue_id,issue_key,tracker_url) VALUES (?,?,?,?,?,?)")) {
-                        ps.setObject(1,source.id()); ps.setObject(2,batch); ps.setInt(3,position++); ps.setString(4,issue.ref().issueId());
-                        ps.setString(5,issue.issueKey()); ps.setString(6,issue.link().toString()); ps.executeUpdate();
-                    }
-                }
+                writeBatch(c, source.id(), page.nextCursor(), pending);
                 return Stage.PENDING;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
     }
 
-    // Only a negative list result is useful. A mapped name can have a new applier on every scan.
-    private boolean unchangedIdle(Connection c, WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy,
-                                  ListedIssue candidate) throws SQLException {
-        if (candidate.completeLabels().isEmpty()
-                || !Collections.disjoint(candidate.completeLabels().get(), policy.mappings().keySet())) return false;
-        var issue = candidate.issue();
-        String id = WorkItemIds.of(source.scm(), source.forgeOrigin(), source.repository(), issue.ref());
+    private static void writeBatch(Connection c, UUID sourceId, String nextCursor,
+                                   List<WorkIssueLocation> pending) throws SQLException {
+        UUID batch = UUID.randomUUID();
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_source SET scan_batch=?,scan_next_cursor=?,scan_requested=true WHERE id=?")) {
+            ps.setObject(1,batch); ps.setString(2,nextCursor); ps.setObject(3,sourceId); ps.executeUpdate();
+        }
+        int position = 0;
+        for (WorkIssueLocation issue : pending) {
+            try (PreparedStatement ps = c.prepareStatement("INSERT INTO work_scan_candidate(source_id,batch_id,position,issue_id,issue_key,tracker_url) VALUES (?,?,?,?,?,?)")) {
+                ps.setObject(1,sourceId); ps.setObject(2,batch); ps.setInt(3,position++); ps.setString(4,issue.ref().issueId());
+                ps.setString(5,issue.issueKey()); ps.setString(6,issue.link().toString()); ps.executeUpdate();
+            }
+        }
+    }
+
+    private static boolean matchesIdleProjection(Connection c, WorkSourceRegistry.Source source, long revision,
+                                                 WorkIssueLocation issue, String id) throws SQLException {
         try (var ps = c.prepareStatement("""
                 SELECT 1 FROM work_item w WHERE w.id=? AND w.source_id=? AND w.repository_id=?
                     AND w.issue_id=? AND w.issue_key=? AND w.tracker_url=? AND w.profile_id IS NULL
@@ -187,10 +187,20 @@ public class WorkSourceScanner {
             ps.setString(4, issue.ref().issueId());
             ps.setString(5, issue.issueKey());
             ps.setString(6, issue.link().toString());
-            ps.setLong(7, policy.revision());
-            try (var rows = ps.executeQuery()) { if (!rows.next()) return false; }
+            ps.setLong(7, revision);
+            try (var rows = ps.executeQuery()) { return rows.next(); }
         }
-        var item = store.load(id);
+    }
+
+    // Only a negative list result is useful. A mapped name can have a new applier on every scan.
+    private boolean unchangedIdle(Connection c, WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy,
+                                  ListedIssue candidate) throws SQLException {
+        if (candidate.completeLabels().isEmpty()
+                || !Collections.disjoint(candidate.completeLabels().get(), policy.mappings().keySet())) return false;
+        var issue = candidate.issue();
+        String id = WorkItemIds.of(source.scm(), source.forgeOrigin(), source.repository(), issue.ref());
+        if (!matchesIdleProjection(c, source, policy.revision(), issue, id)) return false;
+        var item = store.latest(id);
         if (item == null) return false;
         // Require the entire decision to match a never-admitted item under today's authority.
         // This also rules out ignored labels, earlier admissions, gates and execution progress.

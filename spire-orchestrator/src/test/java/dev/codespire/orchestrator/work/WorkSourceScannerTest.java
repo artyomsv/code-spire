@@ -34,6 +34,15 @@ class WorkSourceScannerTest extends WorkFixture {
         return idle;
     }
 
+    @Test void idleComparisonOnlyDecryptsTheLatestDecision() throws Exception {
+        var idle = discoverIdle();
+        execute("UPDATE work_repository_policy SET revision=revision+1 WHERE repository_id=?", repository);
+        scanAndCount(idle, 1);
+        assertTrue(store.history(itemId).size() > 1);
+        execute("UPDATE event_log SET payload=decode('00','hex') WHERE stream_id=? AND sequence=0", itemId);
+        scanAndCount(idle, 0);
+    }
+
     @Test void completeUnmappedLabelsSkipOnlyWhilePolicyAndAuthorityMatch() throws Exception {
         var idle = discoverIdle();
         idle.withArray("labels").addObject().put("name", "TEST-unmapped");
