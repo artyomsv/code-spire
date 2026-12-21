@@ -318,6 +318,12 @@ the other; (5) on the first real 429 record its status, pairs and Codex's exit h
 
 ## Work item repository choices (2026-12-21)
 
+- Pending deployment checks for both roles. Open **Repository** on Work items and verify that
+  same-named repositories show their forge and repositories without sources are absent.
+  From page two, select a repository with only a disabled source and no items. Check that the
+  status stays selected on the empty first page. From another repository's second page, choose
+  **All repositories**. Check that `repo` disappears from the address and request, the page
+  resets and the counts cover all repositories. Use Back and Forward to revisit both views.
 - The HTTP tests use simulated roles. Through the deployed gateway, compare
   `GET /api/work-items/repositories` as a viewer and an administrator. Both should see the same
   four fields per repository, including one with only a disabled source and no items. Confirm

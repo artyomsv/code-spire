@@ -67,12 +67,21 @@ closest prior art (Warren's corpus-flywheel record) describes at length and list
 > as correct. All 24 are resolved in the current text; the two critical ones added ADR-037 (the push
 > gate) and ADR-038 (the factory identity). The review record is in the design spec.
 
-## Work item repository links
+## Filter Work items by repository
 
-To share a repository's running work items, use `#/work-items?repo=<key>&filter=running` with
-the repository UUID in place of `<key>`. Copy the address to share the current page too.
-Reload, Back and Forward restore the filters. Changing status starts at page one and keeps
-the repository. Remove `repo` to see all repositories.
+On **Work items**, viewers and administrators can open **Repository** and choose a
+`workspace/slug`. When two names match, use the forge shown beside each name to tell them
+apart. The menu includes every repository with a configured work source, even if all its
+sources are disabled or it has no items.
+
+Choosing a repository or returning to **All repositories** (the default) starts at page one
+and keeps the status filter. Changing status keeps the repository. If nothing matches,
+the selection stays in place. Try **All** to see every status in that repository, or
+**All repositories** to see that status across repositories.
+
+Copy the page address to share the selection, status and page. For example,
+`#/work-items?repo=<key>&filter=running&page=2` opens the second page of running items
+for the repository with that UUID. Reload, Back and Forward restore the view.
 
 The page total counts matches for the current status. **All**, the grouped status buttons and
 **Needs you** count across every page in the repository, even when the chosen status has no
