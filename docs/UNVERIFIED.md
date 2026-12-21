@@ -2654,6 +2654,9 @@ in a separate run and confirm the worker fails closed without pushing or rebuild
 
 ## Factory activity polling and request volume (2026-12-21)
 
+Race a human takeover with a delivery claim and with a completed push. Check that
+neither transaction deadlocks and that takeover still prevents a new proposal.
+
 Run the [request comparison](factory/REQUEST-BASELINE.md) twice at its pinned revision
 and twice on the finished implementation. Require matching repeats and publish the
 per-item deltas. Check the polling control separately from GitHub

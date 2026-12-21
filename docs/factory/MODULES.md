@@ -332,6 +332,8 @@ delivery. Review and land also stay in rotation because the delivered pull reque
 still be open even when policy disables the next phase. The poller checks again before
 building a client and when recording the poll time. Idle items keep their timestamps.
 The database records the start of each continuous polling interval when the transaction commits.
+Delivery claims and outcome updates lock the item row before the delivery row so a
+human takeover can acquire both locks in the same order.
 Policy observations preserve that start while a run or delivery remains outstanding.
 Under the item lock, a response from an earlier interval cannot affect a new gate.
 For intervals open during upgrade, the cutoff uses the pre-upgrade history and any

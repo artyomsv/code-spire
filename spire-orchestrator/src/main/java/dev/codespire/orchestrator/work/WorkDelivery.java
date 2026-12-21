@@ -149,7 +149,7 @@ public class WorkDelivery {
             QuarkusTransaction.requiringNew().run(()->{
                 try(var c=dataSource.getConnection()) {
                     sources.get(c,item.sourceId(),true);policies.get(c,item.repositoryId(),true);WorkItemTransitions.lockItem(c,item.workItemId());
-                    var claimed=read(c,effect.attempt(),true);
+                    var claimed=lockDelivery(c,effect);
                     if(claimed==null || !"proposing".equals(claimed.state()))return;
                     var history=store.history(item.workItemId());var current=(WorkItemEvent)history.getLast().payload();
                     if(!Set.of("suspended","retired").contains(current.workflowStatus()))return;
@@ -168,7 +168,7 @@ public class WorkDelivery {
         try(Connection c=dataSource.getConnection()) {
             if(!transitions.current(c,observed))return null;
             WorkItemTransitions.lockItem(c,expected.item());
-            Effect effect=read(c,expected.attempt(),true);if(effect==null || !effect.state().equals(expected.state()))return null;
+            Effect effect=lockDelivery(c,expected);if(effect==null || !effect.state().equals(expected.state()))return null;
             var history=store.history(effect.item());var item=(WorkItemEvent)history.getLast().payload();
             String refusal=refusal(c,item,effect,history,observed);
             if(refusal!=null){stopLocked(c,history,item,effect,refusal);return null;}
@@ -252,6 +252,20 @@ public class WorkDelivery {
             try(ResultSet rs=ps.executeQuery()){return rs.next();}
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
     }
+    // Takeover writes the item before the delivery. The aggregate advisory lock alone
+    // does not serialize the row lock taken by the deferred activity trigger.
+    private void lockItemRow(Connection c,String item) throws SQLException {
+        try(var ps=c.prepareStatement("SELECT id FROM work_item WHERE id=? FOR NO KEY UPDATE")) {
+            ps.setString(1,item);
+            try(var rows=ps.executeQuery()) {
+                if(!rows.next())throw new SQLException("Delivery work item missing");
+            }
+        }
+    }
+    private Effect lockDelivery(Connection c,Effect effect) throws SQLException {
+        lockItemRow(c,effect.item());
+        return read(c,effect.attempt(),true);
+    }
     private Effect read(UUID id) {try(Connection c=dataSource.getConnection()){return read(c,id,false);}catch(SQLException failure){throw WorkSourceRegistry.database(failure);}}
     private Effect read(Connection c,UUID id,boolean lock) throws SQLException {
         String sql=lock?"SELECT * FROM work_delivery_effect WHERE attempt_id=? FOR UPDATE":"SELECT * FROM work_delivery_effect WHERE attempt_id=?";
@@ -267,9 +281,19 @@ public class WorkDelivery {
             default -> effect.state();
         };
         // A stale observation must not rewind another caller's durable proposal claim.
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("UPDATE work_delivery_effect SET state=?,reason=? WHERE attempt_id=? AND (state=? OR (?='refused' AND state NOT IN ('delivered','refused')))")) {
-            ps.setString(1,state);ps.setString(2,reason);ps.setObject(3,effect.attempt());ps.setString(4,expected);ps.setString(5,state);return ps.executeUpdate()==1;
-        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
+        return QuarkusTransaction.joiningExisting().call(()->{
+            try(Connection c=dataSource.getConnection()) {
+                lockItemRow(c,effect.item());
+                try(var ps=c.prepareStatement("""
+                        UPDATE work_delivery_effect SET state=?,reason=? WHERE attempt_id=?
+                        AND (state=? OR (?='refused' AND state NOT IN ('delivered','refused')))
+                        """)) {
+                    ps.setString(1,state);ps.setString(2,reason);ps.setObject(3,effect.attempt());
+                    ps.setString(4,expected);ps.setString(5,state);
+                    return ps.executeUpdate()==1;
+                }
+            }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
+        });
     }
     private void stop(Effect effect,String reason) {
         QuarkusTransaction.requiringNew().run(()-> {
