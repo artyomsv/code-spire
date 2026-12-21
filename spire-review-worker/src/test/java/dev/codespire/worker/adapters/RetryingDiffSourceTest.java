@@ -233,6 +233,24 @@ class RetryingDiffSourceTest {
         assertEquals(1, slept.size());
     }
 
+    /** The strict view must be the adapter's own, and its reads must still be retried. */
+    @Test
+    void completeChecksReadTheDelegatesStrictViewWithRetry() {
+        FailingDiffSource strict = new FailingDiffSource(1, 503);
+        FailingDiffSource delegate = new FailingDiffSource(0, 200) {
+            @Override
+            public DiffSource requiringCompleteChecks() {
+                return strict;
+            }
+        };
+
+        assertNotNull(source(delegate).requiringCompleteChecks().fetchPullRequest(REPO, 42));
+
+        assertEquals(0, delegate.calls, "the ordinary view is not read");
+        assertEquals(2, strict.calls, "one failure, then the retry that worked");
+        assertEquals(1, slept.size());
+    }
+
     /** A fresh breaker per test, so one test's failures cannot open a circuit for the next. */
     private RetryingDiffSource source(DiffSource delegate) {
         // fixed seed: jitter is not the subject
@@ -240,7 +258,7 @@ class RetryingDiffSourceTest {
     }
 
     /** Fails the first {@code failures} calls with {@code status}, then succeeds. */
-    private static final class FailingDiffSource implements DiffSource {
+    private static class FailingDiffSource implements DiffSource {
         private final int failures;
         private final int status;
         private final String host;

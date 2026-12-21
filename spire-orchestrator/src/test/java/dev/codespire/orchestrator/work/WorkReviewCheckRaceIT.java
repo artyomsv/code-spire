@@ -121,8 +121,14 @@ class WorkReviewCheckRaceIT extends WorkReviewChecksFixture {
         afterEvidence(id, 1, () -> {
             switch (change) {
                 case POLICY -> saveCeiling("suggest");
-                case ATTEMPT -> append(id, WorkItemLifecycle.state(seen, "active", seen.reason(), "PHASE_STARTED",
-                        seen.gate(), seen.progress().start(UUID.randomUUID(), "review", Instant.now())));
+                case ATTEMPT -> {
+                    // Only one attempt per phase may be started, so the observed one ends before the next begins.
+                    var ended = WorkItemLifecycle.state(seen, "active", seen.reason(), "PHASE_COMPLETED",
+                            seen.gate(), seen.progress().finish(0, 0, 0));
+                    append(id, ended);
+                    append(id, WorkItemLifecycle.state(ended, "active", ended.reason(), "PHASE_STARTED",
+                            ended.gate(), ended.progress().start(UUID.randomUUID(), "review", Instant.now())));
+                }
                 case GENERATION -> append(id, seen.readmit());
                 case MOVED_HEAD -> executeWith("UPDATE review_status SET commit_sha=? WHERE review_id=?", MOVED, review);
                 case CLOSED -> reviews.setPrState(review, "CLOSED");
@@ -137,7 +143,8 @@ class WorkReviewCheckRaceIT extends WorkReviewChecksFixture {
             }
         });
         boolean replaced = change == ChangeDuringRead.GENERATION;
-        assertEquals(history + (replaced || change == ChangeDuringRead.ATTEMPT ? 1 : 0), store.history(id).size());
+        int appended = change == ChangeDuringRead.ATTEMPT ? 2 : replaced ? 1 : 0;
+        assertEquals(history + appended, store.history(id).size());
         assertEquals(1, count("SELECT count(*) FROM work_review_fix WHERE work_item_id=?", id));
         assertEquals(replaced ? "ended" : "fixing", batchColumn(id, 1, "state"));
         assertNull(batchColumn(id, 1, "fixed_head"));
