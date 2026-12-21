@@ -79,13 +79,36 @@ public interface PullRequestLander {
         throw new UnsupportedOperationException("land unavailable");
     }
 
+    /** Which checks of a head a review waits for: a repository's choice under "After checks finish". */
+    enum CheckScope {
+        /** The checks the forge requires for the pull request; every check when it requires none. */
+        REQUIRED,
+        /** Every check reported on the head, plus every required check that has not reported yet. */
+        ALL
+    }
+
     /**
-     * The pull request with the checks of {@code head} a review waits for: the ones the forge marks required for the
-     * pull request, or every check when it marks none or has no such notion. The merge fields may be null. Only the
-     * review wait reads it; the land path sees every check.
+     * The pull request with the checks a review counts. {@code counted} is the set actually counted: {@code ALL} for a
+     * {@code REQUIRED} read of a pull request that requires no check (the fallback). {@code missing} names the required
+     * checks the target branch expects that have not reported on the head; each is counted pending in
+     * {@code pullRequest.checks()}: in its total, never in done or failed.
      */
-    default LandState readForReview(RepoRef repo, long pullRequest, String head) {
-        return read(repo, pullRequest);
+    record ReviewChecks(LandState pullRequest, CheckScope counted, List<String> missing) {
+        public ReviewChecks {
+            missing = List.copyOf(missing);
+        }
+    }
+
+    /** What a review wait asks for: the checks of {@code head} on one pull request, in {@code scope}. */
+    record ReviewRead(RepoRef repo, long pullRequest, String head, CheckScope scope) {
+    }
+
+    /**
+     * The pull request with the checks a review waits for. The merge fields may be null. Only the review wait reads
+     * it; the land path sees every check. A forge with no notion of required checks counts every check.
+     */
+    default ReviewChecks readForReview(ReviewRead read) {
+        return new ReviewChecks(read(read.repo(), read.pullRequest()), CheckScope.ALL, List.of());
     }
 
     default AllowedMethods allowedMethods(RepoRef repo) {

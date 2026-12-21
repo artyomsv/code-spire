@@ -7,7 +7,8 @@ import java.util.UUID;
  * A review's wait for the checks on {@code head} (review waits for CI, V121), as one row of {@code review_checks_wait}.
  * {@code round} identifies the run: the count of {@code ReviewRequested} in the review's stream when the wait began, so
  * a re-run on the same head is another run. {@code untrusted} is the fork flag the review's {@code FetchDiff} carries;
- * the credential is packed again when the review starts. {@code failedChecks} names the failed checks of a skip.
+ * the credential is packed again when the review starts. {@code failedChecks} names the failed checks of a skip, and
+ * for a start on the timeout the required checks that never reported (V151), null when every one did.
  */
 public record ChecksWait(String reviewId, UUID repositoryId, String head, int round, boolean untrusted,
                          Instant waitingSince, Stage stage, String failedChecks) {
@@ -58,6 +59,20 @@ public record ChecksWait(String reviewId, UUID repositoryId, String head, int ro
     /** The same wait in another stage, after a successful claim. */
     public ChecksWait at(Stage next) {
         return new ChecksWait(reviewId, repositoryId, head, round, untrusted, waitingSince, next, failedChecks);
+    }
+
+    /**
+     * The same wait claimed as a start on the timeout, naming the required checks that never reported, one per line: a
+     * check's name may hold a comma ("kubernetes arm, cilium"). A line break inside a name is stored as a space, so the
+     * lines are the names and their count is the count.
+     */
+    public ChecksWait unfinished(java.util.List<String> missing) {
+        return new ChecksWait(reviewId, repositoryId, head, round, untrusted, waitingSince, Stage.STARTING_UNFINISHED,
+                missing.isEmpty() ? null : String.join("\n", missing.stream().map(ChecksWait::oneLine).toList()));
+    }
+
+    private static String oneLine(String name) {
+        return name.replaceAll("\\R", " ");
     }
 
     /** The same wait claimed as a skip of {@code failed}. */

@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.review.checks;
 
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.orchestrator.readmodel.CheckCounts;
 import dev.codespire.orchestrator.readmodel.ReviewFixtures;
 import dev.codespire.orchestrator.readmodel.ReviewListQuery;
@@ -61,6 +62,17 @@ class ChecksProgressTest {
         assertEquals(updated, row().updatedAt(), "a finished check does not move the row");
         progress.waiting(run(1, Stage.WAITING).run(), null);
         assertNull(row().checks(), "a read that cannot tell makes them unknown again");
+    }
+
+    /** The counts keep the set they cover (V151): the same numbers over another set are a change the list shows. */
+    @Test
+    void theCountsKeepTheSetTheyCover() {
+        CheckCounts required = new CheckCounts(1, 0, 2, CheckScope.REQUIRED);
+        progress.waiting(run(1, Stage.WAITING).run(), required);
+        assertEquals(required, row().checks());
+        CheckCounts all = new CheckCounts(1, 0, 2, CheckScope.ALL);
+        progress.waiting(run(1, Stage.WAITING).run(), all);
+        assertEquals(all, row().checks());
     }
 
     /** A slow reader holds older counts than the read that skipped the run; they never replace the skip's. */

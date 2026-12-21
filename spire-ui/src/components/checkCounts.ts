@@ -16,19 +16,23 @@ interface CheckBadge {
   words: string;
 }
 
+/** The set the numbers count, as the list names it (V151); empty when the server did not say. */
+const SCOPE_WORDS = { REQUIRED: 'Required checks', ALL: 'All checks' } as const;
+
 /** The check numbers of a waiting or skipped review; null when they are not known, so nothing is guessed. */
 export function checkBadge({ status, checks }: CheckedReview): CheckBadge | null {
   if (!checks || checks.total === 0) return null;
   const { done, failed, total } = checks;
+  const set = checks.scope ? ` (${SCOPE_WORDS[checks.scope]})` : '';
   if (status === 'waiting_for_checks') {
     if (failed >= FAILED_CAP) return null; // more may have failed, so how many passed is not known
     const passed = done - failed;
     const failing = failed > 0 ? `, ${failed} failed` : '';
-    return { text: `${passed}/${total}`, words: `Waiting for checks: ${passed} of ${total} passed${failing}` };
+    return { text: `${passed}/${total}`, words: `Waiting for checks${set}: ${passed} of ${total} passed${failing}` };
   }
   if (status === 'skipped' && failed > 0) {
     const count = failed >= FAILED_CAP ? `${FAILED_CAP}+` : String(failed);
-    return { text: count, words: `Skipped: ${count} of ${total} checks failed` };
+    return { text: count, words: `Skipped${set}: ${count} of ${total} checks failed` };
   }
   return null;
 }

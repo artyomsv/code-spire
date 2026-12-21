@@ -3,6 +3,8 @@ package dev.codespire.scm.github;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
+import dev.codespire.contract.port.PullRequestLander.ReviewRead;
 import dev.codespire.contract.port.PullRequestLander.CheckSummary;
 import dev.codespire.contract.port.PullRequestLander.Checks;
 import dev.codespire.contract.port.PullRequestLander.LandState;
@@ -43,6 +45,7 @@ class GitHubRollupChecksFaultsTest {
         api.start();
         lander = new GitHubPullRequestLander(new GitHubClient(
                 new GitHubConfig(api.baseUrl(), "TEST-token", "TEST-secret"), new ObjectMapper()));
+        RequirementsJson.none(api);
     }
 
     @AfterEach
@@ -51,7 +54,7 @@ class GitHubRollupChecksFaultsTest {
     }
 
     private LandState read() {
-        return lander.readForReview(repo, 42, RollupJson.HEAD);
+        return lander.readForReview(new ReviewRead(repo, 42, RollupJson.HEAD, CheckScope.REQUIRED)).pullRequest();
     }
 
     private void answer(String json) {

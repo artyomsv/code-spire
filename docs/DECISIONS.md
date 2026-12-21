@@ -930,12 +930,36 @@ label failure, and the posted review is still reported. A worker that dies betwe
 record cannot be written, labels again on redelivery. The port capability is `CommentSink.setVerdictLabel(repo, prId, VerdictLabel)`; GitLab and
 Bitbucket keep the default, "unsupported".
 
+**Amended 2026-12-20 — a required check that has not reported is waited for, and "Wait for" (V151,
+artyomsv/code-spire#627).** A review of artyomsv/code-spire#622 started while seven jobs ran: the `master` ruleset
+still required a job that had been split into shards, and a required check that has reported nothing is not in the
+rollup, so a green subset released the wait. The wait now reads the target branch's requirements apart from the
+rollup: the rules that apply to the branch (`GET /repos/{o}/{r}/rules/branches/{branch}`) and classic protection from
+the branch read. A requirement no reported check meets (by name, and by app when the rule pins one; a commit status names no app, so
+only GitHub's own `isRequired` lets it meet a pin) is counted pending, in the total only, and named, with its app
+when two pins share a name. A lookup that fails or reads incomplete is the unreadable path; it never establishes that
+nothing is required. A `workflows` rule is incomplete by nature (its jobs have no name before they report), so a branch
+that requires a workflow is unreadable too, as is a rule with no type or a pin that is not a number. Each GitHub repository picks "Wait
+for" under "After checks finish" (`repository.checks_scope`): **required checks** (the default, for existing and new
+repositories): the checks GitHub marks required and those meeting a requirement, every check when nothing is
+required; **all checks**: every check reported on the head plus every missing requirement. The first read, the next
+ones and the re-read of a skipped head all read the setting as it is then, so one rule counts them. **Decision on
+missing checks:** a required check that never reports holds the wait in both settings; at the 60-minute timeout the
+review starts once, never approves, and its `ChecksTimedOut` line names the head, how many required checks never
+reported and each one, and does not say the checks finished. The Reviews list names the set counted ("Required
+checks" or "All checks", the fallback included) beside the numbers. A refused rollup query falls back to the REST read,
+which reads the requirements the same way (`GitHubReviewFallback`). A save of the setting while a read is out is read
+again in the new setting, and an outcome is claimed only while the repository still has the setting its read was
+made in (checked in the claim's own statement). A commit status names no app: under two pins on its name, or on the
+REST path under any pin, the read is unreadable. Not covered: a status GitHub evaluates on the test merge commit only; the wait reads the
+head, so such a status holds the wait to the timeout.
+
 **Amended 2026-12-13 — the review waits for required checks.** On GitHub, when GitHub marks any of the head's checks required for the
 pull request (`isRequired` in its status rollup, which applies rulesets, app pins, required workflows and classic
 protection itself), the wait counts only those; when it marks none, every check counts. A red check nobody
 requires then no longer skips a review or sets `review: ci-failed`; when GitHub marks none required, a red one still does; a head skipped under the old rule is revived on its next read
 when its required checks pass. A required check that has reported nothing is not in the rollup and is not waited for,
-as before. The land path still sees every check (amended 2026-12-13, after GitHub's own Semgrep code-scanning run
+as before (superseded 2026-12-20, above). The land path still sees every check (amended 2026-12-13, after GitHub's own Semgrep code-scanning run
 stayed `queued` for hours and held reviews to the timeout). The wait wakes on
 `check_run` completed too: a suite completes only when all its runs do, so a required job beside a slower one of the
 same workflow would otherwise wake nothing until the 5-minute sweep.

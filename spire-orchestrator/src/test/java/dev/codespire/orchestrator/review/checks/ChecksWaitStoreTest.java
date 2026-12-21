@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.review.checks;
 
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.orchestrator.review.checks.ChecksWait.Stage;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -88,6 +89,16 @@ class ChecksWaitStoreTest {
         assertTrue(store.waitingOn(repositoryId, HEAD).isEmpty());
         assertEquals("started:1:null", row(), "a completed start stays as the run's admission record");
         assertEquals(1, store.admittedRound(reviewId));
+    }
+
+    /** A read made in one "Wait for" is not claimed after a save of another; this repository has no row: REQUIRED. */
+    @Test
+    void aClaimForASettingTheRepositoryDoesNotHaveIsRefused() {
+        ChecksWait wait = wait(HEAD, 1, Instant.now());
+        startWaiting(wait);
+        assertFalse(store.claim(wait.at(Stage.STARTING), CheckScope.ALL), "read in ALL, the repository waits for REQUIRED");
+        assertTrue(store.isWaiting(reviewId));
+        assertTrue(store.claim(wait.at(Stage.STARTING), CheckScope.REQUIRED));
     }
 
     /** An admitted run is unreadable and unclaimable until ready, and only its own round can make it ready. */

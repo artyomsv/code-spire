@@ -1,9 +1,11 @@
 package dev.codespire.orchestrator.review.checks;
 
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.CheckSummary;
 import dev.codespire.contract.port.PullRequestLander.Checks;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.PullRequestLander.LandState;
+import dev.codespire.contract.port.PullRequestLander.ReviewChecks;
 import dev.codespire.orchestrator.review.checks.ChecksWaitDecision.Action;
 import dev.codespire.orchestrator.readmodel.CheckCounts;
 import org.junit.jupiter.api.Test;
@@ -45,6 +47,29 @@ class ChecksWaitDecisionTest {
     void noChecksWaitsForTheGraceReadThenStarts() {
         assertEquals(Action.KEEP_WAITING, decide(checks(Checks.PASSED, 0, 0), SINCE.plusSeconds(59)));
         assertEquals(Action.START, decide(checks(Checks.PASSED, 0, 0), SINCE.plus(ChecksWaitDecision.GRACE)));
+    }
+
+    /**
+     * A head with no check reported yet whose branch requires one is not a check-free head: the required check is
+     * counted pending, so the grace read does not start the review (artyomsv/code-spire#627).
+     */
+    @Test
+    void anEmptyRollupWithARequiredCheckWaitsPastTheGrace() {
+        ReviewChecks read = new ReviewChecks(pullRequest(HEAD, new CheckSummary(Checks.PENDING, 0, 1, List.of())),
+                CheckScope.REQUIRED, List.of("TEST-kubernetes arm"));
+        ChecksVerdict verdict = ChecksVerdict.of(read, HEAD);
+        assertEquals(ChecksVerdict.Kind.PENDING, verdict.kind());
+        assertEquals(new CheckCounts(0, 0, 1, CheckScope.REQUIRED), verdict.counts());
+        assertEquals(List.of("TEST-kubernetes arm"), verdict.missing());
+        assertEquals(Action.KEEP_WAITING, ChecksWaitDecision.decide(WAIT, verdict, SINCE.plus(ChecksWaitDecision.GRACE)));
+    }
+
+    /** The counts name the set the read counted: the "All checks" fallback of a REQUIRED read included. */
+    @Test
+    void theCountsNameTheSetTheReadCounted() {
+        ReviewChecks fallback = new ReviewChecks(pullRequest(HEAD, new CheckSummary(Checks.PENDING, 1, 3, List.of())),
+                CheckScope.ALL, List.of());
+        assertEquals(new CheckCounts(1, 0, 3, CheckScope.ALL), ChecksVerdict.of(fallback, HEAD).counts());
     }
 
     @Test

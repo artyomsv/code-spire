@@ -190,8 +190,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # The check the master ruleset requires, by this name. It passes only when every part above passed,
-  # so splitting the tier changed no rule. A skipped or cancelled part fails it too.
+  # One check that passes only when every part above passed; a skipped or cancelled part fails it too.
+  # Require the parts by their own names in the master ruleset, not this one (artyomsv/code-spire#627):
+  # this check reports only after the parts finish, so a review that waits for required checks cannot
+  # tell it from a check that will never come. The ruleset is changed by hand; this file does not do it.
   services:
     name: service tests + packaging
     needs: [services-orchestrator, services-docker, services-rest]

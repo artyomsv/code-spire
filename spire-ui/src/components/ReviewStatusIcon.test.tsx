@@ -81,6 +81,19 @@ describe('the check numbers beside the status icon', () => {
     expect(screen.getByRole('img', { name: words })).toBeInTheDocument();
   });
 
+  /** The set the numbers count is named (V151): the required checks, or all of them, the fallback included. */
+  it.each([
+    { status: 'waiting_for_checks' as const, scope: 'REQUIRED' as const, done: 1, failed: 0, total: 2,
+      words: 'Waiting for checks (Required checks): 1 of 2 passed' },
+    { status: 'waiting_for_checks' as const, scope: 'ALL' as const, done: 4, failed: 0, total: 9,
+      words: 'Waiting for checks (All checks): 4 of 9 passed' },
+    { status: 'skipped' as const, scope: 'ALL' as const, done: 9, failed: 1, total: 9,
+      words: 'Skipped (All checks): 1 of 9 checks failed' },
+  ])('names $scope for $status', ({ status, words, ...checks }) => {
+    counted(status, checks);
+    expect(screen.getByRole('img', { name: words })).toBeInTheDocument();
+  });
+
   /** The server names 20 failed checks at most, so past that the passed ones cannot be worked out. */
   it('shows no number it does not know', () => {
     expect(counted('waiting_for_checks', null).textContent).toBe('');

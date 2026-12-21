@@ -53,41 +53,71 @@ public final class GitHubPullRequestLander implements PullRequestLander {
 
     @Override
     public LandState read(RepoRef repo, long pullRequest) {
+        JsonNode pull = pull(repo, pullRequest);
+        return landState(pull, checks(repo, headOf(pull)));
+    }
+
+    /**
+     * {@link GitHubRollupChecks}: the checks of the read's scope, with every required check that has not reported
+     * counted pending (artyomsv/code-spire#627). A rollup query GitHub refuses for good is read by REST instead, with
+     * the requirements read the same way ({@link GitHubReviewFallback}); any other failure fails the read, a
+     * requirement lookup's included.
+     */
+    @Override
+    public ReviewChecks readForReview(ReviewRead read) {
+        requirePullRequest(read.pullRequest());
+        requireSha(read.head());
+        try {
+            return GitHubRollupChecks.read(client,
+                    new GitHubRollupChecks.Target(read.repo(), read.pullRequest(), read.head()), read.scope());
+        } catch (GitHubGraphQlException answered) {
+            if (!answered.isRefusal()) throw answered;
+        } catch (GitHubApiException failure) {
+            if (!GitHubHeadChecks.lastingRefusal(failure)) throw failure;
+        }
+        return readByRest(read);
+    }
+
+    /** The REST fallback; an incomplete check read decides nothing, so its branch's requirements are not asked. */
+    private ReviewChecks readByRest(ReviewRead read) {
+        JsonNode pull = pull(read.repo(), read.pullRequest());
+        GitHubHeadChecks.Read checks = GitHubHeadChecks.read(client, read.repo(), headOf(pull));
+        if (!checks.complete()) {
+            CheckSummary all = GitHubCheckReduction.reduce(checks.statuses(), checks.runs());
+            return new ReviewChecks(landState(pull, GitHubCheckReduction.incomplete(all)), read.scope(), List.of());
+        }
+        String branch = pull.path("base").path("ref").asText("");
+        GitHubReviewFallback.Counted counted = GitHubReviewFallback.count(client,
+                new GitHubReviewFallback.Ask(read.repo(), branch, read.scope()), checks);
+        CheckSummary reduced = GitHubCheckReduction.reduce(counted.statuses(), counted.runs(),
+                run -> annotations(read.repo(), run));
+        return new ReviewChecks(landState(pull, reduced), counted.set(), counted.missing());
+    }
+
+    private JsonNode pull(RepoRef repo, long pullRequest) {
         requirePullRequest(pullRequest);
         JsonNode pull = client.getIdentityJson(repoPath(repo) + "/pulls/" + pullRequest);
         if (pull.path("number").asLong() != pullRequest) {
             throw new IllegalStateException("GitHub answered pull request " + pull.path("number").asText()
                     + " for " + repo.full() + "#" + pullRequest);
         }
+        return pull;
+    }
+
+    private static String headOf(JsonNode pull) {
+        return pull.path("head").path("sha").asText("");
+    }
+
+    private static LandState landState(JsonNode pull, CheckSummary checks) {
         boolean merged = pull.path("merged").asBoolean(false);
-        String headSha = pull.path("head").path("sha").asText("");
         JsonNode mergeable = pull.path("mergeable");
         return new LandState(pull.path("state").asText(""), merged,
                 merged ? text(pull.path("merge_commit_sha")) : null,
                 merged ? text(pull.path("merged_by").path("id")) : null,
-                headSha, pull.path("head").path("ref").asText(""), pull.path("base").path("ref").asText(""),
+                headOf(pull), pull.path("head").path("ref").asText(""), pull.path("base").path("ref").asText(""),
                 pull.path("base").path("sha").asText(""),
                 mergeable.isBoolean() ? Boolean.valueOf(mergeable.asBoolean()) : null,
-                text(pull.path("mergeable_state")), checks(repo, headSha));
-    }
-
-    /**
-     * {@link GitHubRollupChecks}: the required checks, or every check when none is (the review waits for required checks,
-     * docs/superpowers/plans/2026-12-13-review-waits-for-required-checks.md). A query GitHub refuses for good counts
-     * every check by the REST read, as before; any other failure fails the read.
-     */
-    @Override
-    public LandState readForReview(RepoRef repo, long pullRequest, String head) {
-        requirePullRequest(pullRequest);
-        requireSha(head);
-        try {
-            return GitHubRollupChecks.read(client, new GitHubRollupChecks.Target(repo, pullRequest, head));
-        } catch (GitHubGraphQlException answered) {
-            if (!answered.isRefusal()) throw answered;
-        } catch (GitHubApiException failure) {
-            if (!GitHubHeadChecks.lastingRefusal(failure)) throw failure;
-        }
-        return read(repo, pullRequest);
+                text(pull.path("mergeable_state")), checks);
     }
 
     @Override

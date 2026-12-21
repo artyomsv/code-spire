@@ -1,5 +1,13 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router';
+import { describe, expect, it, vi } from 'vitest';
+import * as api from '../api';
+import { reviewKeys } from '../api';
+import { createQueryClient } from '../queryClient';
+import { noticeLive } from '../liveCache';
+import ReviewsList from './ReviewsList';
+import { reviewPage } from '../test/reviewPage';
 import { renderList, rowFor, where } from '../test/renderReviewsList';
 import { reviewSummary as summary } from '../test/reviewSummary';
 
@@ -57,5 +65,28 @@ describe('ReviewsList — check numbers', () => {
     const words = 'Waiting for checks: 4 of 9 passed, 1 failed';
     expect(rowFor(1)).toHaveAccessibleName(new RegExp(words));
     expect(rowFor(1).querySelector('.row-focus-summary')).toHaveTextContent(words);
+  });
+
+  /**
+   * The counted set is named on the first load and follows a live re-read (V151): a required check that has not
+   * reported counts in the total only, then the review starts and the numbers go.
+   */
+  it('names the counted set on load and follows a live update to the end of the wait', async () => {
+    const waiting = summary({ status: 'waiting_for_checks', checks: { done: 1, failed: 0, total: 2, scope: 'REQUIRED' } });
+    const read = vi.spyOn(api, 'fetchReviewPage').mockResolvedValue(reviewPage([waiting]));
+    const client = createQueryClient();
+    render(<QueryClientProvider client={client}><MemoryRouter><ReviewsList /></MemoryRouter></QueryClientProvider>);
+    await waitFor(() => expect(rowFor(1)).toHaveAccessibleName(/Waiting for checks \(Required checks\): 1 of 2 passed/));
+    expect(rowFor(1).querySelector('.check-count')).toHaveTextContent('1/2');
+
+    read.mockResolvedValue(reviewPage([{ ...waiting, checks: { done: 2, failed: 0, total: 3, scope: 'ALL' } }]));
+    act(() => noticeLive(client, { queryKey: reviewKeys.lists() }));
+    await waitFor(() => expect(rowFor(1).querySelector('.check-count')).toHaveTextContent('2/3'));
+    expect(rowFor(1)).toHaveAccessibleName(/Waiting for checks \(All checks\): 2 of 3 passed/);
+
+    read.mockResolvedValue(reviewPage([{ ...waiting, status: 'reviewing', checks: null }]));
+    act(() => noticeLive(client, { queryKey: reviewKeys.lists() }));
+    await waitFor(() => expect(rowFor(1).querySelector('.check-count')).toBeNull());
+    expect(rowFor(1)).not.toHaveAccessibleName(/checks\)/);
   });
 });

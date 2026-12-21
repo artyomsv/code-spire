@@ -107,7 +107,7 @@ export default {
       ['Dashboard API', '`web`, `ws`, and each package above', 'REST under `/api`. WebSockets: reviews, runs, run transcript, work items, attention, timeline.'],
     ] },
     { h: 'Data it owns', p: [
-      'Postgres schema `orchestrator`, migrations V1 to V149. The main groups are the event store, review read models (the findings a round did not post among them), settings and registries, the charge ledger, factory runs and harness credentials, work items, and dead letters.',
+      'Postgres schema `orchestrator`, migrations V1 to V151. The main groups are the event store, review read models (the findings a round did not post among them), settings and registries, the charge ledger, factory runs and harness credentials, work items, and dead letters.',
       'Sensitive fields (findings, context, credentials, work outbox) are encrypted with Tink before they are stored.',
     ] },
     { h: 'Calls to outside systems', items: [

@@ -4,6 +4,7 @@ import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.lifecycle.ReviewState;
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.pipeline.CommandsEmitter;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
@@ -67,21 +68,29 @@ public class ChecksWaitOutcomes {
 
     /** Every check finished green, or the head has none: the review starts as it would have at once. */
     public void start(ChecksWait wait) {
-        claimThenDispatch(wait.at(Stage.STARTING));
+        start(wait, null);
     }
 
-    /** Checks still pending after the timeout: the review starts, and the kept row keeps it from approving. */
-    public void startUnfinished(ChecksWait wait) {
-        claimThenDispatch(wait.at(Stage.STARTING_UNFINISHED));
+    /** {@link #start(ChecksWait)} for a read made in {@code asked}: claimed only while the repository still waits so. */
+    public void start(ChecksWait wait, CheckScope asked) {
+        claimThenDispatch(wait.at(Stage.STARTING), asked);
+    }
+
+    /**
+     * Checks still pending after the timeout: the review starts, and the kept row keeps it from approving. {@code missing}
+     * names the required checks that never reported, kept with the claim for the start's notice.
+     */
+    public void startUnfinished(ChecksWait wait, List<String> missing, CheckScope asked) {
+        claimThenDispatch(wait.unfinished(missing), asked);
     }
 
     /**
      * A check failed: no review runs and nothing is charged. True only for the read that skipped the run, so a slower
      * reader whose claim came second stores nothing of its own.
      */
-    public boolean skip(ChecksWait wait, List<String> failed) {
+    public boolean skip(ChecksWait wait, List<String> failed, CheckScope asked) {
         ChecksWait claimed = wait.skipping(failed.isEmpty() ? NO_NAMES : String.join(", ", failed));
-        if (!waits.claim(claimed)) return false;
+        if (!waits.claim(claimed, asked)) return false;
         finishSkip(claimed);
         return true;
     }
@@ -99,7 +108,8 @@ public class ChecksWaitOutcomes {
         StartNote note = StartNote.of(claimed);
         projection.updateStatus(claimed.reviewId(), "reviewing", ReviewProjection.STAGE_DIFF);
         projection.appendEvent(claimed.reviewId(), "integration", note.type(), note.detail());
-        LOG.infof("review %s: %s", claimed.reviewId(), note.detail());
+        // Never the detail: it names checks as the forge spelled them, and a log line must not echo forge text.
+        LOG.infof("review %s: %s on %s; the review starts", claimed.reviewId(), note.type(), claimed.head());
     }
 
     /**
@@ -184,18 +194,31 @@ public class ChecksWaitOutcomes {
         return credential;
     }
 
-    private void claimThenDispatch(ChecksWait claimed) {
-        if (waits.claim(claimed)) dispatch(claimed);
+    private void claimThenDispatch(ChecksWait claimed, CheckScope asked) {
+        if (waits.claim(claimed, asked)) dispatch(claimed);
     }
 
-    /** The history line of a start: why the review started. */
+    /**
+     * The history line of a start: why the review started. A start on the timeout names the required checks that never
+     * reported, and never says the checks finished (artyomsv/code-spire#627).
+     */
     private record StartNote(String type, String detail) {
         static StartNote of(ChecksWait claimed) {
             if (claimed.stage() == Stage.STARTING_UNFINISHED) {
                 return new StartNote("ChecksTimedOut", "checks on " + claimed.head() + " still pending after "
-                        + ChecksWaitDecision.TIMEOUT.toMinutes() + " minutes; the review starts and will not approve");
+                        + ChecksWaitDecision.TIMEOUT.toMinutes() + " minutes" + neverReported(claimed.failedChecks())
+                        + "; the review starts and will not approve");
             }
             return new StartNote("ChecksPassed", "checks finished on " + claimed.head() + "; the review starts");
+        }
+
+        /** The claim's names, one per line ({@link ChecksWait#unfinished}), each quoted: a name may hold a comma. */
+        private static String neverReported(String names) {
+            if (names == null || names.isBlank()) return "";
+            List<String> each = names.lines().filter(name -> !name.isBlank()).toList();
+            return "; " + each.size() + (each.size() == 1 ? " required check never reported: "
+                    : " required checks never reported: ")
+                    + String.join(", ", each.stream().map(name -> "\"" + name + "\"").toList());
         }
     }
 }

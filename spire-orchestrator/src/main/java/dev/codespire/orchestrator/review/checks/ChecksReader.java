@@ -2,6 +2,9 @@ package dev.codespire.orchestrator.review.checks;
 
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.port.PullRequestLander;
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
+import dev.codespire.contract.port.PullRequestLander.ReviewChecks;
+import dev.codespire.contract.port.PullRequestLander.ReviewRead;
 import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.orchestrator.provider.ReviewProviderResolver;
@@ -14,7 +17,8 @@ import java.util.Optional;
 /**
  * Reads a waiting head's checks through the review's REVIEWER account, with the land path's read-only pull request
  * reader ({@link ProviderClients#pullRequestReader}): the pull request's head plus its commit statuses and check runs,
- * reduced by {@code GitHubCheckReduction}. The reviewer's token is never asked to merge. A forge without that reader
+ * reduced by {@code GitHubCheckReduction}, in the repository's checks setting (V151). The reviewer's token is never
+ * asked to merge. A forge without that reader
  * (GitLab, Bitbucket) has no check read, so its reviews start at once.
  */
 @ApplicationScoped
@@ -30,6 +34,10 @@ public class ChecksReader {
     @Inject
     ProviderClients clients;
 
+    /** Which checks the repository waits for, read on every read. */
+    @Inject
+    StartReviewSetting setting;
+
     /** Whether this review's forge can report its checks; false starts the review at once. */
     public boolean available(String reviewId) {
         return reader(reviewId).map(PullRequestLander::available).orElse(false);
@@ -41,8 +49,7 @@ public class ChecksReader {
         if (reader.isEmpty()) return ChecksVerdict.unreadable(NO_READER);
         ReviewIds.Parsed review = ReviewIds.parse(wait.reviewId());
         try {
-            return ChecksVerdict.of(reader.orElseThrow().readForReview(review.repo(), review.prId(), wait.head()),
-                    wait.head());
+            return verdictInCurrentScope(reader.orElseThrow(), review, wait);
         } catch (RuntimeException unreadable) {
             // The reason only, never the exception: a forge error carries up to 500 characters of its authenticated
             // response, which may name the account (an access proxy's error page), and this read repeats every sweep.
@@ -51,6 +58,22 @@ public class ChecksReader {
                     wait.head(), reason);
             return ChecksVerdict.unreadable(reason);
         }
+    }
+
+    /**
+     * The checks in the repository's setting as it is once the forge has answered: a save that lands during the read
+     * is read again in the new setting (review of PR artyomsv/code-spire#630). The verdict carries the setting it was
+     * read in, and its outcome is claimed only while the repository still has it ({@link ChecksWaitStore#claim}).
+     */
+    private ChecksVerdict verdictInCurrentScope(PullRequestLander lander, ReviewIds.Parsed review, ChecksWait wait) {
+        CheckScope asked = setting.checkScope(wait.repositoryId());
+        ReviewChecks read = lander.readForReview(new ReviewRead(review.repo(), review.prId(), wait.head(), asked));
+        CheckScope now = setting.checkScope(wait.repositoryId());
+        if (now != asked) {
+            asked = now;
+            read = lander.readForReview(new ReviewRead(review.repo(), review.prId(), wait.head(), now));
+        }
+        return ChecksVerdict.of(read, wait.head()).askedIn(asked);
     }
 
     /** The forge's own reason when one is in the cause chain (an HTTP status, as a rule), else the failure's type. */

@@ -4,9 +4,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.CheckSummary;
 import dev.codespire.contract.port.PullRequestLander.Checks;
 import dev.codespire.contract.port.PullRequestLander.LandState;
+import dev.codespire.contract.port.PullRequestLander.ReviewChecks;
 import dev.codespire.contract.scm.RepoRef;
 
 import java.util.ArrayList;
@@ -18,15 +20,23 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The pull request with the checks a review waits for, from the head's status rollup: the ones GitHub itself marks
- * required for the pull request ({@code isRequired}), or every check when it marks none. GitHub applies its own
- * rulesets, app pins, required workflows and classic protection, so nothing here copies those rules.
+ * The pull request with the checks a review waits for, from the head's status rollup and the target branch's required
+ * checks ({@link GitHubRequiredContexts}), in the repository's {@link CheckScope}:
+ *
+ * <ul>
+ *   <li>{@code REQUIRED}: the checks GitHub marks required for the pull request ({@code isRequired}) and every check
+ *   that meets a requirement of the branch; every check when nothing is required (counted {@code ALL}).</li>
+ *   <li>{@code ALL}: every check the rollup reports.</li>
+ * </ul>
+ *
+ * <p>In both, a requirement no reported check meets is counted pending and named in {@link ReviewChecks#missing}: it
+ * is not in the rollup until it reports (artyomsv/code-spire#627). A check meets a requirement as
+ * {@link GitHubRequirementMatch} says. A report from another head is never in this head's rollup.
  *
  * <p>The state, the target branch and the checks come from one query, so a verdict never joins the checks one branch
  * requires with a pull request moved to another. The rollup lists the runs the REST read does, a cancelled run beside
  * the newer one that replaced it included ({@link SupersededCancellations}). Anything missing from an answer fails the
- * read: a gap read as "nothing there" could start a review on red checks (review of PR artyomsv/code-spire#544). A
- * required check that has reported nothing is not in the rollup, so it is not waited for (docs/UNVERIFIED.md).
+ * read: a gap read as "nothing there" could start a review on red checks (review of PR artyomsv/code-spire#544).
  */
 final class GitHubRollupChecks {
 
@@ -66,19 +76,21 @@ final class GitHubRollupChecks {
 
     private final GitHubClient client;
     private final Target target;
+    private final CheckScope scope;
     private final List<JsonNode> nodes = new ArrayList<>();
     private final Set<String> ids = new HashSet<>();
 
-    private GitHubRollupChecks(GitHubClient client, Target target) {
+    private GitHubRollupChecks(GitHubClient client, Target target, CheckScope scope) {
         this.client = client;
         this.target = target;
+        this.scope = scope;
     }
 
-    static LandState read(GitHubClient client, Target target) {
-        return new GitHubRollupChecks(client, target).read();
+    static ReviewChecks read(GitHubClient client, Target target, CheckScope scope) {
+        return new GitHubRollupChecks(client, target, scope).read();
     }
 
-    private LandState read() {
+    private ReviewChecks read() {
         JsonNode pull = null;
         String after = null;
         for (int page = 1; page <= PAGES; page++) {
@@ -89,16 +101,46 @@ final class GitHubRollupChecks {
                 throw new IllegalStateException("The pull request's target branch changed while its checks were read");
             }
             JsonNode rollup = repository.path("object").path("statusCheckRollup");
-            if (page == 1 && rollup.isNull()) return landState(pull, reduced()); // GitHub's answer for no checks at all
+            if (page == 1 && rollup.isNull()) return counted(pull); // GitHub's answer for no checks reported at all
             JsonNode contexts = rollup.path("contexts");
             keepPage(contexts);
             if (!contexts.path("pageInfo").path("hasNextPage").asBoolean()) {
                 requireAll(contexts);
-                return landState(pull, reduced());
+                return counted(pull);
             }
             after = nextCursor(contexts, after);
         }
-        return landState(pull, GitHubCheckReduction.incomplete(NONE_COUNTED)); // what was read decides nothing
+        // What was read decides nothing, so the requirements are not asked.
+        return new ReviewChecks(landState(pull, GitHubCheckReduction.incomplete(NONE_COUNTED)), scope, List.of());
+    }
+
+    /** The whole rollup read: the target branch's requirements are read now, for the branch this answer named. */
+    private ReviewChecks counted(JsonNode pull) {
+        LandState state = landState(pull, null);
+        List<GitHubRequiredContexts.Required> requirements =
+                GitHubRequiredContexts.of(client, target.repo(), state.baseBranch());
+        List<GitHubRequirementMatch.Reported> reported = nodes.stream().map(GitHubRollupChecks::reported).toList();
+        List<String> missing = GitHubRequirementMatch.labels(GitHubRequirementMatch.unmet(requirements, reported));
+        boolean anyRequired = !requirements.isEmpty() || nodes.stream().anyMatch(GitHubRollupChecks::required);
+        CheckScope set = scope == CheckScope.REQUIRED && anyRequired ? CheckScope.REQUIRED : CheckScope.ALL;
+        List<JsonNode> kept = set == CheckScope.ALL ? nodes : nodes.stream().filter(node -> required(node)
+                || requirements.stream().anyMatch(r -> GitHubRequirementMatch.meets(reported(node), r))).toList();
+        return new ReviewChecks(landState(pull, reduced(kept, missing)), set, missing);
+    }
+
+    /** A rollup node as {@link GitHubRequirementMatch} reads it. */
+    private static GitHubRequirementMatch.Reported reported(JsonNode node) {
+        return new GitHubRequirementMatch.Reported(nameOf(node), appOf(node), required(node));
+    }
+
+    private static String nameOf(JsonNode node) {
+        return "StatusContext".equals(text(node, "__typename")) ? text(node, "context") : text(node, "name");
+    }
+
+    /** A check run's app; a commit status names none. */
+    private static Long appOf(JsonNode node) {
+        JsonNode app = node.path("checkSuite").path("app").path("databaseId");
+        return app.isIntegralNumber() ? app.asLong() : null;
     }
 
     /** GitHub's own total says whether every check was read: one lost on any page could be the red one. */
@@ -138,16 +180,15 @@ final class GitHubRollupChecks {
         return variables;
     }
 
-    /** The checks read so far, only the required ones when there are any, reduced like the REST read's. */
-    private CheckSummary reduced() {
-        boolean anyRequired = nodes.stream().anyMatch(GitHubRollupChecks::required);
+    /** The kept checks, and each missing requirement as a pending status, reduced like the REST read's. */
+    private CheckSummary reduced(List<JsonNode> kept, List<String> missing) {
         ArrayNode statuses = JsonNodeFactory.instance.arrayNode();
         List<JsonNode> runs = new ArrayList<>();
-        for (JsonNode node : nodes) {
-            if (anyRequired && !required(node)) continue;
+        for (JsonNode node : kept) {
             if ("StatusContext".equals(text(node, "__typename"))) statuses.add(status(node));
             else runs.add(run(node));
         }
+        GitHubRequirementMatch.addPending(statuses, missing);
         // Asked of every check, not only the required ones: the required one may be the sum of cancelled optional jobs.
         Map<Long, SupersededCancellations.WorkflowRun> workflows = nodes.stream().anyMatch(GitHubRollupChecks::cancelled)
                 ? GitHubHeadChecks.workflowsOf(client, target.repo(), target.head()) : Map.of();

@@ -4,6 +4,7 @@ import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.IntegrationEvent.ChecksChanged;
 import dev.codespire.contract.lifecycle.ReviewState;
+import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.orchestrator.readmodel.CheckCounts;
 import org.junit.jupiter.api.Test;
 
@@ -27,6 +28,7 @@ class ChecksWaitResolverTest extends ChecksWaitFixture {
         requestRun(HEAD);
         statuses.clear();
         history.clear();
+        historyDetails.clear();
     }
 
     private void wake(String head) {
@@ -198,6 +200,67 @@ class ChecksWaitResolverTest extends ChecksWaitFixture {
         assertTrue(waits.startedUnfinished(new ChecksWait.Run(REVIEW_ID, HEAD, round())), "the kept row holds the verdict below Approve");
         assertEquals(List.of("reviewing"), statuses);
         assertEquals(List.of("ChecksTimedOut"), history);
+    }
+
+    /**
+     * The decision on missing checks (artyomsv/code-spire#627): one passing required check and one that never reports
+     * stay 1 of 2 and start nothing; at the timeout one review starts, which never approves, and its history line names
+     * the head and each check that never reported, and never says the checks finished.
+     */
+    @Test
+    void aRequiredCheckThatNeverReportsHoldsTheWaitToTheTimeoutAndIsNamed() {
+        waiting();
+        verdict = ChecksVerdict.PENDING.withCounts(new CheckCounts(1, 0, 2, PullRequestLander.CheckScope.REQUIRED))
+                .withMissing(List.of("kubernetes arm, cilium"));
+        wake(HEAD);
+        assertTrue(fetches().isEmpty(), "no normal start while a required check has not reported");
+        assertEquals(List.of("waiting:1/0/2 REQUIRED"), counted);
+        resolver().resolve(waitOn(HEAD, ChecksWaitDecision.TIMEOUT.toSeconds()));
+        resolver().resolve(waitOn(HEAD, ChecksWaitDecision.TIMEOUT.toSeconds()));
+        assertEquals(1, fetches().size(), "one start, however many reads come at the timeout");
+        assertTrue(waits.startedUnfinished(new ChecksWait.Run(REVIEW_ID, HEAD, round())), "it never approves");
+        assertEquals(List.of("ChecksTimedOut"), history);
+        String detail = historyDetails.getFirst();
+        assertTrue(detail.contains(HEAD), detail);
+        assertTrue(detail.contains("1 required check never reported: \"kubernetes arm, cilium\""), detail);
+        assertFalse(detail.contains("finished"), detail);
+    }
+
+    /** A line break inside a name stays inside that name: one check is one check in the notice. */
+    @Test
+    void aNameWithALineBreakIsOneCheck() {
+        waiting();
+        verdict = ChecksVerdict.PENDING.withCounts(new CheckCounts(0, 0, 1, PullRequestLander.CheckScope.REQUIRED))
+                .withMissing(List.of("integration\nwindows"));
+        resolver().resolve(waitOn(HEAD, ChecksWaitDecision.TIMEOUT.toSeconds()));
+        String detail = historyDetails.getFirst();
+        assertTrue(detail.contains("1 required check never reported: \"integration windows\""), detail);
+    }
+
+    /** A late report that completes the checks starts the review as usual, with no note of a missing check. */
+    @Test
+    void aLateReportThatCompletesTheChecksStartsTheReview() {
+        waiting();
+        verdict = ChecksVerdict.PENDING.withCounts(new CheckCounts(1, 0, 2, PullRequestLander.CheckScope.REQUIRED))
+                .withMissing(List.of("kubernetes arm"));
+        wake(HEAD);
+        verdict = green();
+        wake(HEAD);
+        assertEquals(1, fetches().size());
+        assertEquals(List.of("ChecksPassed"), history);
+    }
+
+    /** A save of "Wait for" after the read and before the claim starts nothing; the next read, in the new set, does. */
+    @Test
+    void aSaveBetweenTheReadAndTheClaimStartsNothing() {
+        waiting();
+        verdict = green().askedIn(PullRequestLander.CheckScope.REQUIRED);
+        waits.repositoryScope = PullRequestLander.CheckScope.ALL;
+        wake(HEAD);
+        assertTrue(fetches().isEmpty(), "a verdict of the old setting is not claimed");
+        verdict = green().askedIn(PullRequestLander.CheckScope.ALL);
+        wake(HEAD);
+        assertEquals(1, fetches().size());
     }
 
     @Test

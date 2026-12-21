@@ -36,6 +36,7 @@ function inputOf(repository: Repository): RepositoryInput {
     blockersFromRound: repository.blockersFromRound ?? DEFAULT_BLOCKERS_FROM_ROUND,
     documentsMayBlock: repository.documentsMayBlock ?? false,
     verdictLabels: repository.verdictLabels ?? false, startReview: repository.startReview ?? 'IMMEDIATELY',
+    checksScope: repository.checksScope ?? 'REQUIRED',
     reviewDepth: repository.reviewDepth ?? 'ECONOMY', agentFailure: repository.agentFailure ?? 'POST_WHAT_FINISHED',
     reviewLlmProviderId: repository.reviewLlmProviderId ?? null,
     reviewLlmModel: repository.reviewLlmModel ?? null,
