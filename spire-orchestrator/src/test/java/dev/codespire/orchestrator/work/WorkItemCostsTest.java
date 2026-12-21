@@ -6,6 +6,9 @@ import dev.codespire.orchestrator.factory.RunCost;
 import dev.codespire.orchestrator.factory.WorkItemCostReader.Costs;
 import dev.codespire.orchestrator.factory.WorkItemCostReader.Run;
 import dev.codespire.orchestrator.readmodel.SeatCost;
+import dev.codespire.worksource.WorkIssueLocation;
+import dev.codespire.worksource.WorkIssueRef;
+import java.net.URI;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import java.util.List;
@@ -40,10 +43,7 @@ class WorkItemCostsTest extends WorkCostFixture {
         UUID archived = seat(build, new Dimension("old", "INPUT"), 100L);
         executeWith("UPDATE llm_charge SET archived_at=now() WHERE id=?", archived);
         review(build);
-        // The copied row has no event stream. Keep it outside the requested page.
-        String other = copyItem(itemId);
-        executeWith("UPDATE work_item SET workflow_status='TEST-other' WHERE id=?", other);
-        seat(finished(other, "BUILD", 1), new Dimension("other", "INPUT"), 300L);
+        checkPageIsolation(spec, build);
 
         assertEquals(new Costs(0, new SeatCost(2, 0, 69_000, 0, 0), List.of(
                 new Run(spec, "SPEC", RunCost.zero(), RunCost.of(20_000)),
@@ -56,6 +56,27 @@ class WorkItemCostsTest extends WorkCostFixture {
         assertEquals(new Run(retry, "BUILD", RunCost.of(700), null), mixed.runs().getLast());
 
         checkLimits(initial, price);
+    }
+
+    private void checkPageIsolation(String spec, String build) throws Exception {
+        var registered = sources.get(source).orElseThrow();
+        var ref = new WorkIssueRef(issue.ref().type(), issue.ref().origin(), "10001", "50002");
+        var location = new WorkIssueLocation(ref, "43", URI.create(forge.baseUrl() + "/" + scope + "/issues/43"));
+        var evidence = WorkEvidence.collect(() -> sources.client(registered), issue, null);
+        assertNull(evidence.failure());
+        String other = store.reconcile(registered, policies.get(repository).revision(),
+                new WorkEvidence(location, evidence.labels(), null), "TEST-second-item");
+        extraItems.add(other);
+        String second = finished(other, "BUILD", 1);
+        seat(second, new Dimension("other", "INPUT"), 300L);
+
+        var rows = resource.list("0", "200", resource.get(itemId).workflowStatus()).items();
+        Costs first = rows.stream().filter(row -> row.id().equals(itemId)).findFirst().orElseThrow().costs();
+        Costs last = rows.stream().filter(row -> row.id().equals(other)).findFirst().orElseThrow().costs();
+        assertEquals(69_000, first.seatCost().listCostMillicents());
+        assertEquals(List.of(spec, build), first.runs().stream().map(Run::runId).toList());
+        assertEquals(300, last.seatCost().listCostMillicents());
+        assertEquals(List.of(second), last.runs().stream().map(Run::runId).toList());
     }
 
     @Test

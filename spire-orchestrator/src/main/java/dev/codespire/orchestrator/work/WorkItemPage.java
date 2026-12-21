@@ -24,22 +24,46 @@ class WorkItemPage {
                 : Arrays.stream(status.split(",")).map(String::trim).filter(value -> !value.isEmpty()).distinct().toArray(String[]::new);
         if (statuses != null && (statuses.length == 0 || statuses.length > 10)) throw new BadRequestException("Name between one and ten workflow statuses");
         try (Connection c = dataSource.getConnection()) {
-            long total;
-            try (PreparedStatement ps = c.prepareStatement("SELECT count(*) FROM work_item WHERE (?::text[] IS NULL OR workflow_status = ANY(?::text[]))")) {
-                java.sql.Array array = statuses == null ? null : c.createArrayOf("text", statuses);
-                ps.setArray(1,array);ps.setArray(2,array);try(ResultSet rs=ps.executeQuery()){rs.next();total=rs.getLong(1);}
-            }
-            Map<String,Long> counts = new TreeMap<>();
-            try (PreparedStatement ps = c.prepareStatement("SELECT workflow_status,count(*) FROM work_item GROUP BY workflow_status");ResultSet rs=ps.executeQuery()) {
-                while (rs.next()) counts.put(rs.getString(1), rs.getLong(2));
-            }
-            List<String> items = new ArrayList<>();
-            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM work_item WHERE (?::text[] IS NULL OR workflow_status = ANY(?::text[])) ORDER BY updated_at DESC,id LIMIT ? OFFSET ?")) {
-                java.sql.Array array = statuses == null ? null : c.createArrayOf("text", statuses);
-                ps.setArray(1,array);ps.setArray(2,array);ps.setInt(3, page.limit()); ps.setInt(4, page.offset());
-                try (ResultSet rs = ps.executeQuery()) { while (rs.next()) items.add(rs.getString(1)); }
-            }
-            return new ListPage<>(items, total, page.offset(), page.limit(), counts);
+            java.sql.Array filter = statuses == null ? null : c.createArrayOf("text", statuses);
+            long total = total(c, filter);
+            return new ListPage<>(pageIds(c, filter, page), total, page.offset(), page.limit(), statusCounts(c));
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    }
+
+    private static Map<String, Long> statusCounts(Connection c) throws SQLException {
+        Map<String, Long> counts = new TreeMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT workflow_status,count(*) FROM work_item GROUP BY workflow_status");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) counts.put(rs.getString(1), rs.getLong(2));
+        }
+        return counts;
+    }
+
+    private static long total(Connection c, java.sql.Array filter) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT count(*) FROM work_item WHERE (?::text[] IS NULL OR workflow_status = ANY(?::text[]))")) {
+            ps.setArray(1, filter);
+            ps.setArray(2, filter);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getLong(1);
+            }
+        }
+    }
+
+    private static List<String> pageIds(Connection c, java.sql.Array filter, PageParams page) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                SELECT id FROM work_item WHERE (?::text[] IS NULL OR workflow_status = ANY(?::text[]))
+                ORDER BY updated_at DESC,id LIMIT ? OFFSET ?
+                """)) {
+            ps.setArray(1, filter);
+            ps.setArray(2, filter);
+            ps.setInt(3, page.limit());
+            ps.setInt(4, page.offset());
+            try (ResultSet rs = ps.executeQuery()) {
+                List<String> items = new ArrayList<>();
+                while (rs.next()) items.add(rs.getString(1));
+                return items;
+            }
+        }
     }
 }

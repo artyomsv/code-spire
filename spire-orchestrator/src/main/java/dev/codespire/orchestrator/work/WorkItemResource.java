@@ -186,13 +186,23 @@ public class WorkItemResource {
         return get(id, costs.read(List.of(id)).getOrDefault(id, Costs.EMPTY));
     }
 
-    private View get(String id, Costs prices) {
+    private record Lookup(List<EventEnvelope> events, WorkItemEvent item, WorkSourceRegistry.Source source) {}
+
+    private Lookup lookup(String id) {
         List<EventEnvelope> events;
         try { events = store.history(id); }
         catch (IllegalArgumentException invalid) { throw new NotFoundException(); }
         if (events.isEmpty()) throw new NotFoundException();
         WorkItemEvent item = (WorkItemEvent) events.getLast().payload();
         WorkSourceRegistry.Source source = sources.get(item.sourceId()).orElseThrow(NotFoundException::new);
+        return new Lookup(events, item, source);
+    }
+
+    private View get(String id, Costs prices) {
+        Lookup found = lookup(id);
+        List<EventEnvelope> events = found.events();
+        WorkItemEvent item = found.item();
+        WorkSourceRegistry.Source source = found.source();
         WorkPolicy.Profile selected = item.policy().selected();
         return new View(id, item.sourceId(), item.repositoryId(), source.repository().full(), item.issue().issueKey(), item.issue().link().toString(),
                 item.generation(), item.phase(), item.workflowStatus(), item.reason(),
@@ -278,9 +288,9 @@ public class WorkItemResource {
 
     @GET @Path("/{id}/tracker")
     public Tracker tracker(@PathParam("id") String id) {
-        get(id);
-        WorkItemEvent item = store.load(id);
-        WorkSourceRegistry.Source source = sources.get(item.sourceId()).orElseThrow(NotFoundException::new);
+        Lookup found = lookup(id);
+        WorkItemEvent item = found.item();
+        WorkSourceRegistry.Source source = found.source();
         FutureTask<WorkSource.Fetch> task = new FutureTask<>(() -> sources.client(source).fetch(item.issue()));
         Thread.ofVirtual().start(task);
         try {
