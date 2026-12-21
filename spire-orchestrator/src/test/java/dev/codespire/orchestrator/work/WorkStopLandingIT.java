@@ -52,6 +52,25 @@ class WorkStopLandingIT extends WorkLandFixture {
         stopAfterSend(land::drain);
     }
 
+    @jakarta.inject.Inject WorkLandEffects effects;
+    @jakarta.inject.Inject WorkMergeRecovery recovery;
+
+    @Test void aLateRetryConflictCannotSettleTheFirstSend() throws Exception {
+        String id = approved();
+        openAt(HEAD, "clean", null);
+        merge(aResponse().withStatus(502));
+        land.drain();
+        land.drain();
+        var retry = effects.read(store.load(id).progress().attemptId());
+        assertTrue(retry.priorMergePending());
+        land.drain();
+        assertEquals(2, merges());
+        control.stopLand(new WorkItemControl.LandRequest(id, store.history(id).size(), "TEST-admin", "TEST-stop"));
+        recovery.recheck(effects.read(retry.id()), null, WorkMergeRecovery.Read.CONFLICT);
+        assertEquals("uncertain", effect(id, "state"));
+        assertEquals("readmission_merge_unconfirmed", transitions.resume(id, store.history(id).size(), true).reason());
+    }
+
     private void stopAfterSend(Runnable beforeStop) throws Exception {
         factoryIdentity(FACTORY_ID);
         String id=approved();openAt(HEAD,"clean",null);merge(aResponse().withStatus(502));

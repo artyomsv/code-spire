@@ -49,7 +49,7 @@ class WorkMergeRecovery {
             if (WorkLandSweep.atAttempt(current, effect)) {
                 if (read == Read.OPEN) effects.retryUnconfirmed(effect);
                 else effects.move(effect, "checking", reason);
-            } else if (read == Read.CONFLICT) effects.move(effect, "refused", "land_head_moved");
+            } else if (read == Read.CONFLICT && !effect.priorMergePending()) effects.move(effect, "refused", "land_head_moved");
             else heldOpen(effect, current);
             return new WorkItemTransitions.Outcome(200, current.reason(), current);
         });

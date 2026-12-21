@@ -35,10 +35,11 @@ public class WorkLandEffects {
     @Inject EncryptionService encryption;
 
     record Effect(UUID id, String item, long generation, long pullRequest, String approvedHead, String state, String mergeCommit,
-                  String mergedBy, String method, String mergedHead, int cleanupTries, Instant waitingSince, Instant failingSince) {
+                  String mergedBy, String method, String mergedHead, int cleanupTries, Instant waitingSince, Instant failingSince,
+                  boolean priorMergePending) {
         Effect at(String next) {
             return new Effect(id, item, generation, pullRequest, approvedHead, next, mergeCommit, mergedBy, method, mergedHead, cleanupTries,
-                    waitingSince, failingSince);
+                    waitingSince, failingSince, priorMergePending);
         }
     }
 
@@ -74,7 +75,8 @@ public class WorkLandEffects {
                 if (!rs.next()) return null;
                 return new Effect(id, rs.getString("work_item_id"), rs.getLong("generation"), rs.getLong("pr_number"), rs.getString("approved_head"),
                         rs.getString("state"), rs.getString("merge_commit"), rs.getString("merged_by"), rs.getString("method"),
-                        rs.getString("merged_head"), rs.getInt("cleanup_tries"), instant(rs, "waiting_since"), instant(rs, "failing_since"));
+                        rs.getString("merged_head"), rs.getInt("cleanup_tries"), instant(rs, "waiting_since"), instant(rs, "failing_since"),
+                        rs.getBoolean("prior_merge_pending"));
             }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }

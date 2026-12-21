@@ -212,6 +212,8 @@ public class WorkLandSweep {
         LandState pr = target.read(effect);
         if (pr != null && pr.merged()) { found(effect, pr, pr.mergedBy()); return; }
         if ("stopped".equals(store.load(effect.item()).workflowStatus())) {
+            // A refusal settles this retry only. The earlier send still needs a definitive read.
+            if (effect.priorMergePending()) { recovery.recheck(effect, null, WorkMergeRecovery.Read.CONFLICT); return; }
             effects.move(effect, new WorkLandEffects.Move("refused", "land_merge_refused",
                     new Detail(refused.message(), pr == null ? null : pr.checks())));
             return;
