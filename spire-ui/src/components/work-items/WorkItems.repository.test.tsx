@@ -53,9 +53,14 @@ function click(name: string | RegExp) {
   fireEvent.click(screen.getByRole('button', { name }));
 }
 
+/** A filter button's label and count without spaces, so the whole count is compared and not a part of a longer one. */
+function chipText(name: RegExp) {
+  return screen.getByRole('button', { name }).textContent?.replace(/\s/g, '');
+}
+
 function expectCounts(all: number, needs: number) {
-  expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent(new RegExp('^All *' + all + '$'));
-  expect(screen.getByRole('button', { name: /^Needs you/ })).toHaveTextContent(new RegExp('^Needs you *' + needs + '$'));
+  expect(chipText(/^All/)).toBe('All' + all);
+  expect(chipText(/^Needs you/)).toBe('Needsyou' + needs);
 }
 
 it('restores a scoped page on first read and reload, keeping repo on page and status changes', async () => {
@@ -164,7 +169,7 @@ it('keeps the repository on decision links from the banner and the table', async
   waiting.items[0].gate = {
     id: 'TEST-gate', version: 1, state: 'OPEN', phase: 'plan', generation: 1, itemRevision: 1,
     policyRevision: 1, artifact: null, openedAt: '2026-09-13T12:00:00Z', expiresAt: '2999-01-01T00:00:00Z',
-    resolver: null, channel: null,
+    resolver: null, channel: null, note: null,
   };
   vi.spyOn(api, 'getWorkItems').mockResolvedValue(waiting);
   show('?repo=TEST-a');
