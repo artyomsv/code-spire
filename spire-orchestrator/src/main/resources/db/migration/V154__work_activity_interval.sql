@@ -1,3 +1,8 @@
+-- Drain existing writers before taking the backfill snapshot. Flyway holds these
+-- locks until the interval rows and all five triggers commit together.
+LOCK TABLE work_item, work_item_gate, work_phase_attempt, work_delivery_effect, factory_run
+    IN SHARE ROW EXCLUSIVE MODE;
+
 -- A run or delivery can outlive the attempt and change state without an aggregate event.
 CREATE VIEW work_pollable AS
 SELECT w.id, w.revision, w.generation FROM work_item w

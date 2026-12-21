@@ -338,6 +338,8 @@ Policy observations preserve that start while a run or delivery remains outstand
 Under the item lock, a response from an earlier interval cannot affect a new gate.
 For intervals open during upgrade, the cutoff uses the pre-upgrade history and any
 earlier start of a still-live run or delivery.
+The upgrade briefly blocks writes to items, gates, attempts, deliveries and runs
+while it backfills intervals and installs the change triggers.
 Source and client support still determine whether comments are read. Label delivery
 and candidate scans run independently of this batch.
 See the [factory request comparison](REQUEST-BASELINE.md) for the caller trace,

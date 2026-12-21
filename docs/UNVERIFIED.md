@@ -2656,6 +2656,8 @@ in a separate run and confirm the worker fails closed without pushing or rebuild
 
 Race a human takeover with a delivery claim and with a completed push. Check that
 neither transaction deadlocks and that takeover still prevents a new proposal.
+During a rolling upgrade, finish a run on an older worker while the migration waits.
+Check that the item leaves polling when that run was its last outstanding work.
 
 Run the [request comparison](factory/REQUEST-BASELINE.md) twice at its pinned revision
 and twice on the finished implementation. Require matching repeats and publish the
