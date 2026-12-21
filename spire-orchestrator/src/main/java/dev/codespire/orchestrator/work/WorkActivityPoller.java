@@ -23,7 +23,8 @@ public class WorkActivityPoller {
                             WHERE g.work_item_id=w.id AND g.generation=w.generation AND g.state='OPEN')
                  OR EXISTS (SELECT 1 FROM work_phase_attempt a
                             WHERE a.work_item_id=w.id AND a.generation=w.generation AND a.state='started')
-                 OR (w.id,w.generation) IN (SELECT work_item_id,generation FROM work_delivery_effect WHERE state <> 'refused')
+                 OR EXISTS (SELECT 1 FROM work_delivery_effect d
+                            WHERE d.work_item_id=w.id AND d.generation=w.generation AND d.state <> 'refused')
                  OR (w.id,w.generation) IN (
                      SELECT a.work_item_id,a.generation FROM factory_run r
                      JOIN work_phase_attempt a ON a.id=r.work_phase_attempt_id

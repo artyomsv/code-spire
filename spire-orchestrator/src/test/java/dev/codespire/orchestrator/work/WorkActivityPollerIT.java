@@ -133,6 +133,37 @@ class WorkActivityPollerIT extends WorkPolicyFixture {
         assertEquals(2,clientsBuilt);
     }
 
+    @Test void liveRunAndDeliveredPullRequestIndependentlyKeepFinishedAttemptPollable() throws Exception {
+        var item=store.load(itemId);
+        var attempt=item.progress().attemptId();
+        refuse("plan",item.gate().resolve("SUPERSEDED",null,"TEST-ended",null),item.progress().reserve(false));
+        poller.drain();
+        assertEquals(0,reads);
+
+        String run="TEST-run-"+UUID.randomUUID();
+        executeWith("""
+                INSERT INTO factory_run(run_id,provider_type,workspace,slug,subject,attempt,status,harness,model,
+                    base_branch,base_commit,branch,work_item_id,work_item_generation,work_phase_attempt_id)
+                VALUES (?,'github','TEST-work','TEST-repo','TEST-subject',1,'running','codex','TEST-model',
+                    'main','TEST-base','spire/TEST-branch',?,?,?)
+                """,run,itemId,item.generation(),attempt);
+        poller.drain();
+        assertEquals(1,reads);
+        execute("UPDATE factory_run SET status='succeeded',ended_at=now() WHERE run_id=?",run);
+        poller.drain();
+        assertEquals(1,reads);
+
+        executeWith("""
+                INSERT INTO work_delivery_effect(attempt_id,work_item_id,generation,run_id,state,permit,request)
+                VALUES (?,?,?,?,'delivered',?,?)
+                """,attempt,itemId,item.generation(),run,new byte[]{1},new byte[]{2});
+        poller.drain();
+        assertEquals(2,reads);
+        execute("UPDATE work_delivery_effect SET state='refused' WHERE attempt_id=?",attempt);
+        poller.drain();
+        assertEquals(2,reads);
+    }
+
     @Test void landOffStillHasAnOpenPullRequest() {
         var item=store.load(itemId);
         var binding=new WorkRunBinding(itemId,item.generation(),UUID.randomUUID(),"a".repeat(64));
