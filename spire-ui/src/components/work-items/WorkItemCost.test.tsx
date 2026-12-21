@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../api';
@@ -15,14 +15,14 @@ beforeEach(() => {
   vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-ticket', body: '', trackerStatus: 'closed' });
 });
 
-function item(costMillicents: number, counts: Partial<api.SeatCost>, usageUnknown = false): api.WorkItemDetail {
+function item(costMillicents: number, counts: Partial<api.SeatCost>, usageUnknown = false, runs: api.WorkItemRun[] = []): api.WorkItemDetail {
   return {
     id: 'TEST-item', sourceId: 'TEST-source', repositoryId: 'TEST-repo', repository: 'TEST-owner/repo',
     issueKey: 'TEST-1', trackerUrl: 'https://example.test/1', generation: 1, phase: 'done',
     workflowStatus: 'completed', reason: 'completed', revision: 1, updatedAt: '2026-09-13T12:00:00Z',
     profile: null, ceiling: null, effectiveModes: {}, admittedModes: {}, policyReason: '',
     appliedLabels: [], ignoredLabels: [], events: [], progress: { costMillicents: 0, usageUnknown },
-    costs: { costMillicents, seatCost: {
+    costs: { runs, costMillicents, seatCost: {
       apiCalls: 0, seatCalls: 0, listCostMillicents: 0, unlistedSeatCalls: 0, unpricedApiCalls: 0, ...counts,
     } },
   };
@@ -34,17 +34,19 @@ function expectAmount(title: string, text: string, tone: string) {
   expect(amount).toHaveClass('cost', 'cost-' + tone);
 }
 
+async function renderItem(surface: string, initial: api.WorkItemDetail) {
+  let current = initial;
+  const list = vi.spyOn(api, 'getWorkItems').mockImplementation(async () => ({ items: [current], total: 1, offset: 0, limit: 50 }));
+  const detail = vi.spyOn(api, 'getWorkItem').mockImplementation(async () => current);
+  renderWithQuery(<MemoryRouter initialEntries={['/work-items/TEST-item']}>
+    {surface === 'list' ? <WorkItems /> : <Routes><Route path="/work-items/:id" element={<WorkItemDetail />} /></Routes>}
+  </MemoryRouter>);
+  await screen.findByText('TEST-ticket');
+  return { read: surface === 'list' ? list : detail, update: (next: api.WorkItemDetail) => { current = next; } };
+}
+
 describe.each(['list', 'detail'])('work item %s', surface => {
-  async function show(initial: api.WorkItemDetail) {
-    let current = initial;
-    const list = vi.spyOn(api, 'getWorkItems').mockImplementation(async () => ({ items: [current], total: 1, offset: 0, limit: 50 }));
-    const detail = vi.spyOn(api, 'getWorkItem').mockImplementation(async () => current);
-    renderWithQuery(<MemoryRouter initialEntries={['/work-items/TEST-item']}>
-      {surface === 'list' ? <WorkItems /> : <Routes><Route path="/work-items/:id" element={<WorkItemDetail />} /></Routes>}
-    </MemoryRouter>);
-    await screen.findByText('TEST-ticket');
-    return { read: surface === 'list' ? list : detail, update: (next: api.WorkItemDetail) => { current = next; } };
-  }
+  const show = (initial: api.WorkItemDetail) => renderItem(surface, initial);
 
   it('keeps a known seat price alongside the usage warning', async () => {
     await show(item(0, { seatCalls: 2, listCostMillicents: 69_000 }, true));
@@ -95,4 +97,66 @@ describe.each(['list', 'detail'])('work item %s', surface => {
     expect(screen.queryByTitle('No charges recorded yet')).toBeNull();
     expect(read).toHaveBeenCalledTimes(3);
   });
+});
+
+function expectRun(id: string, kind: string, amount: string, tone: string, title: string) {
+  const history = within(screen.getByRole('table', { name: 'Run history' }));
+  const link = history.getByRole('link', { name: id });
+  expect(link).toHaveAttribute('href', '/runs/' + encodeURIComponent(id));
+  const row = within(link.closest('tr')!);
+  expect(row.getByText(kind)).toBeInTheDocument();
+  const price = row.getByTitle(title);
+  expect(price.textContent).toBe(amount);
+  expect(price).toHaveClass('cost', 'cost-' + tone);
+}
+
+it('prices runs across attempts while keeping only current dispatches in the build step', async () => {
+  const detail = item(2_100_000, { apiCalls: 2, seatCalls: 2, listCostMillicents: 69_000 }, false, [
+    { runId: 'TEST-spec', kind: 'SPEC', cost: { millicents: 0 }, listCost: { millicents: 20_000 } },
+    { runId: 'TEST-plan', kind: 'PLAN', cost: { millicents: 0 }, listCost: null },
+    { runId: 'TEST-old', kind: 'BUILD', cost: { millicents: 2_100_000 }, listCost: null },
+    { runId: 'TEST-retry', kind: 'BUILD', cost: { millicents: null }, listCost: null },
+    { runId: 'TEST/build', kind: 'BUILD', cost: { millicents: 0 }, listCost: { millicents: 49_000 } },
+  ]);
+  detail.generation = 2;
+  detail.builds = [
+    { generation: 1, attemptId: 'old', runId: 'TEST-old', state: 'FAILED', reason: null },
+    { generation: 2, attemptId: 'held', runId: 'TEST/build', state: 'HELD', reason: null },
+    { generation: 2, attemptId: 'pending', runId: null, state: 'PENDING', reason: null },
+  ];
+  await renderItem('detail', detail);
+  expectAmount('Included in subscription. API price: $0.690', '$0.690', 'seat');
+  expectRun('TEST-spec', 'SPEC', '$0.200', 'seat', 'Included in subscription. API price: $0.200');
+  expectRun('TEST-plan', 'PLAN', '$0.000', 'plain', 'Run cost');
+  expectRun('TEST-old', 'BUILD', '$21.000', 'orange', 'Run cost');
+  expectRun('TEST-retry', 'BUILD', '—', 'plain', 'Cost not known');
+  expectRun('TEST/build', 'BUILD', '$0.490', 'seat', 'Included in subscription. API price: $0.490');
+  expect(within(screen.getByRole('table', { name: 'Run history' })).getAllByRole('row')).toHaveLength(6);
+  const dispatches = within(screen.getByRole('list', { name: 'Build dispatches' }));
+  expect(dispatches.getByRole('link', { name: 'Open run' })).toHaveAttribute('href', '/runs/TEST%2Fbuild');
+  const rows = dispatches.getAllByRole('listitem');
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toHaveTextContent('HELD');
+  expect(rows[1]).toHaveTextContent(/^Build dispatch pending · PENDING$/);
+  expect(within(rows[1]).queryByRole('link')).toBeNull();
+});
+
+it('refreshes an unlisted build and its item subtotal together on a work-item notice', async () => {
+  function snapshot(price: number | null) {
+    return item(0, { seatCalls: 2, unlistedSeatCalls: price === null ? 1 : 0, listCostMillicents: 20_000 + (price ?? 0) }, false, [
+      { runId: 'TEST-spec', kind: 'SPEC', cost: { millicents: 0 }, listCost: { millicents: 20_000 } },
+      { runId: 'TEST-build', kind: 'BUILD', cost: { millicents: 0 }, listCost: { millicents: price } },
+    ]);
+  }
+  const { read, update } = await renderItem('detail', snapshot(null));
+  expectRun('TEST-build', 'BUILD', '—', 'plain', 'Included in subscription. API price not known');
+  expectAmount('Included in subscription. API price: $0.200; 1 call(s) could not be priced, so this is partial', '$0.200*', 'seat');
+  FakeSocket.open();
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  update(snapshot(49_000));
+  FakeSocket.push({ changed: ['TEST-item'] });
+  await screen.findByText('$0.690');
+  expectAmount('Included in subscription. API price: $0.690', '$0.690', 'seat');
+  expectRun('TEST-build', 'BUILD', '$0.490', 'seat', 'Included in subscription. API price: $0.490');
+  expect(read).toHaveBeenCalledTimes(3);
 });
