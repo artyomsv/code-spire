@@ -12,7 +12,7 @@ type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'events'>;
 export const REVIEW_FIX_EVENTS = ['REVIEW_FIX_REQUESTED', 'REVIEW_FIX_HANDED'];
 
 const STATE_WORDS: Record<ReviewFixView['state'], string> = { fixing: 'fixing', done: 'pushed and reviewed again', handed: 'handed to you',
-  ended: 'ended with the item' };
+  ended: 'ended with the item', ci_failed: 'CI failed on the push' };
 
 const short = (sha: string | null) => sha ? sha.slice(0, 7) : null;
 
@@ -28,24 +28,39 @@ export default function ReviewFixRounds({ item }: { item: Item }) {
   if (rounds.error) return <p className="prov-error" role="alert">Review fix rounds unavailable: {String(rounds.error)}</p>;
   if (!rounds.data) return <p className="prov-note" role="status" aria-busy="true">Loading review fix rounds…</p>;
   if (rounds.data.rounds.length === 0) return null;
-  return <ol className="factory-runs" aria-label="Review fix rounds">{rounds.data.rounds.map(round => <li key={round.id}>
-    <div>
-      <strong>Round {round.round}</strong> · {STATE_WORDS[round.state]} · from <code>{short(round.reviewedHead)}</code>
-      {round.fixedHead && <> to <code>{short(round.fixedHead)}</code></>}
-      {' · '}{formatEventTime(round.createdAt)}
-      {round.runId && <> · <Link to={`/runs/${encodeURIComponent(round.runId)}`}>Open run</Link></>}
-      {round.verification && <> · verify {round.verification.toLowerCase()}</>}
-      {round.stillOpen !== null && <> · {round.stillOpen === 0 ? 'every target resolved' : `${round.stillOpen} of ${round.targets.length} still open`}</>}
-      {round.reason && <p className="factory-note">{workReason(round.reason)}{round.note && <> ({round.note})</>}</p>}
-      {round.sameModel && <p className="prov-sub">The fix and the review use the same model, so the review may agree with the fix too easily.</p>}
-      <details><summary>{round.targets.length === 1 ? '1 finding to fix' : `${round.targets.length} findings to fix`}</summary>
-        <ul>{round.targets.map(target => <li key={target.number}>
-          T{target.number} · {target.severity.toLowerCase()}{target.blocking && ' · blocks approval'} · <code>{target.location}</code>: {target.message}
-        </li>)}</ul>
-      </details>
-      {round.left.length > 0 && <div className="factory-note">The fixer left {round.left.length === 1 ? 'one finding' : `${round.left.length} findings`}:
-        <ul>{round.left.map(left => <li key={left.number}>T{left.number}: {left.reason}</li>)}</ul>
-      </div>}
-    </div>
-  </li>)}</ol>;
+  return <ol className="factory-runs" aria-label="Review fix rounds">
+    {rounds.data.rounds.map(round => <li key={round.id}><RoundDetails round={round} /></li>)}
+  </ol>;
+}
+
+function RoundDetails({ round }: { round: ReviewFixView }) {
+  const noun = round.targetKind === 'checks' ? 'check' : 'finding';
+  const count = round.targets.length;
+  return <div>
+    <strong>Round {round.round}</strong> · {STATE_WORDS[round.state]} · from <code>{short(round.reviewedHead)}</code>
+    {round.fixedHead && <> to <code>{short(round.fixedHead)}</code></>}
+    {' · '}{formatEventTime(round.createdAt)}
+    {round.runId && <> · <Link to={`/runs/${encodeURIComponent(round.runId)}`}>Open run</Link></>}
+    {round.verification && <> · verify {round.verification.toLowerCase()}</>}
+    <Remaining round={round} />
+    {round.reason && <p className="factory-note">{workReason(round.reason)}{round.note && <> ({round.note})</>}</p>}
+    {round.sameModel && <p className="prov-sub">The fix and the review use the same model, so the review may agree with the fix too easily.</p>}
+    <details><summary>{count} {noun}{count !== 1 && 's'} to fix</summary>
+      <ul>{round.targets.map(target => <li key={target.number}>
+        T{target.number} · {round.targetKind === 'checks' ? <>failed check · {target.location}</> : <>
+          {target.severity.toLowerCase()}{target.blocking && ' · blocks approval'} · <code>{target.location}</code>: {target.message}
+        </>}
+      </li>)}</ul>
+    </details>
+    {round.left.length > 0 && <div className="factory-note">The fixer left {round.left.length === 1 ? 'one' : round.left.length} {noun}{round.left.length !== 1 && 's'}:
+      <ul>{round.left.map(left => <li key={left.number}>T{left.number}: {left.reason}</li>)}</ul>
+    </div>}
+  </div>;
+}
+
+function Remaining({ round }: { round: ReviewFixView }) {
+  if (round.state === 'ci_failed') return <> · review skipped · remaining count unknown</>;
+  if (round.stillOpen === null) return null;
+  if (round.stillOpen === 0) return <> · every target resolved</>;
+  return <> · {round.stillOpen} of {round.targets.length} still open</>;
 }

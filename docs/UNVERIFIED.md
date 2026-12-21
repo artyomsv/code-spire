@@ -2651,3 +2651,11 @@ Repeat with an earlier refusal after an accepted unverified change and an empty 
 Check the latest bundle publishes the earlier head, the acceptance remains visible and
 the pull request identifies every unbuilt step. Remove a held bundle before publication
 in a separate run and confirm the worker fails closed without pushing or rebuilding.
+
+### Review fix history after a failed push (V153, unverified live)
+
+On an authorized upgrade, compare existing findings, leftovers, counts and run links before and
+after migration. Once automatic handling is connected, observe a review fix push that fails CI.
+Record the pull request and both SHAs. Confirm the round updates without a reload, shows
+`ci_failed` with the pushed SHA and an unknown remaining count, and keeps its verify result.
+Check that the next round names checks and exposes no job logs in the API or dashboard.

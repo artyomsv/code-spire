@@ -361,6 +361,12 @@ takeover after it, until a later head's review clears it, land, a close, a merge
 `readmission_review_fix_pending` (readmit or resume while it holds); Stop ends such an item while it waits at review or
 is suspended. A stop whose fix push delivery confirmed keeps the pushed head. `GET /api/work-items/{id}/review-fixes` returns `inProgress`, `handedOver`, `stoppable` and the
 current generation's batches with their run and verify outcome.
+Each round's `targetKind` is `findings` (including pre-V153 rounds) or `checks`. Check targets use
+`location` for the job display name. Their messages and leftover reasons are generic so diagnostics
+stay out of the response. `reviewedHead` is the starting SHA and `fixedHead` is the push seen by the
+next review or its checks. Terminal `state: ci_failed` means CI failed on that push and review was
+skipped. Either kind of batch can end this way. `stillOpen` is null when unknown and zero only when
+the remaining count is known to be zero.
 `land_fix_review_blocked` is now written only when Review is not `auto`.
 
 

@@ -4260,3 +4260,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   found a race between `/fix` and a batch, a waiting batch that a pushed `/fix` stranded, batch rows that outlived
   their item, and no way to stop a handed-over item; each is fixed with a test. Review `approve` waits as before. The work item page lists the rounds.
   Upgrade: roll the orchestrator (V152) with the dashboard.
+
+- **Review fix round history (2026-12-21).** V153 adds `target_kind` to distinguish checks from
+  findings and keeps existing rounds as findings. A `ci_failed` round records the failed push in
+  `fixed_head` with `still_open` unknown because the review was skipped. The dashboard shows both
+  heads, the run and verify outcome. The migration preserves encrypted targets, leftovers, the
+  per-head unique key and change notifications. Automatic handling of the skip is a separate step.
