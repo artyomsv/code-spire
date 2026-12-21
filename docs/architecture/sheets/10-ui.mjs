@@ -51,6 +51,8 @@ export default {
       'It shows the dashboard, reviews, work items, approvals and agent runs, live.',
       'It gives an admin the settings screens: accounts, repositories, LLM providers and models (from the catalog), harness credentials, webhooks, prompts, dead letters.',
       'The Usage page (`/usage`) shows spend caps, spending, and the usage and rest time of each seat. Seat costs show their API price in blue, never in a total.',
+      'The work-item list and detail show the API price of subscription calls in blue. Hover to see what the subscription covered. This price never uses budget or counts toward a cap. When both payers contributed, real API spend appears above the blue price.',
+      'API spend stays plain through $5, turns yellow above $5, orange above $20 and red above $50. An asterisk marks a partial subtotal for that payer. Hover to see how many calls lack prices. A dash explains missing charges or unknown prices on hover. A known zero shows $0.000. The unknown usage warning remains visible alongside any known price.',
       'Its nginx is the single entry of the packaged system. It also receives the forge webhooks and passes them to the gateway.',
     ] },
     { h: 'How the app gets data', items: [

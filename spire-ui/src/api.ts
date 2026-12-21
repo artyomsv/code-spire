@@ -9,7 +9,13 @@ import type { ReviewRestart } from './reviewRestart';
 export type { ModelBadge, PayerModels, SeatCost } from './reviewPayers';
 
 export type WorkWorkflowStatus = 'not_eligible' | 'awaiting_input' | 'capability_unavailable' | 'active' | 'waiting_approval' | 'stopped' | 'suspended' | 'retired' | 'completed' | 'failed';
+export interface WorkItemCosts {
+  costMillicents: number;
+  seatCost: SeatCost;
+}
+
 export interface WorkItemSummary {
+  costs?: WorkItemCosts;
   id: string;
   sourceId: string;
   repositoryId: string;

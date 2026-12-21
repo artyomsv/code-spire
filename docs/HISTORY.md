@@ -4269,3 +4269,7 @@ lists each associated run by start time and ID with its kind, cost and list pric
 one page of run charges together, including specification, plan and retry runs across generations.
 Archived and review charges are excluded. Workflow progress and limits still use recorded usage.
 V153 refreshes affected items on committed changes to runs and charges through the existing change feed.
+
+The list and detail share the Reviews cost formatting. Each shows real API spend above the blue
+subscription price when both apply. Each payer has its own missing-price count and tooltip. The
+workflow warning for unknown usage remains visible even when a subscription price is known.

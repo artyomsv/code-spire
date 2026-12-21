@@ -2658,4 +2658,7 @@ After upgrading the orchestrator through V153, compare both work-item GETs for a
 item with the stored prices of its specification and build runs. Check that the item total agrees with
 the individual runs without rerunning them. On a mixed item, confirm the API subtotal and budget usage
 exclude subscription prices. Watch the work-item feed during a new run and confirm its item refreshes
-when the charge commits without a workflow event.
+when the charge commits without a workflow event. Check that the list and detail show the same blue
+subscription price and tooltip, with real spend above it on mixed items. For incomplete prices, hover
+over each subtotal or dash and check the missing-call count. Confirm any unknown usage warning remains
+visible alongside the price.

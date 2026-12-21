@@ -7,6 +7,7 @@ import SidePanel from '../SidePanel';
 import RefusalEvidence from './RefusalEvidence';
 import DecisionPanel from './DecisionPanel';
 import JourneyStrip from './JourneyStrip';
+import WorkItemCost from './WorkItemCost';
 import WorkItemActions from './WorkItemActions';
 import WorkItemPolicy from './WorkItemPolicy';
 import WorkItemPreparation from './WorkItemPreparation';
@@ -109,6 +110,7 @@ export default function WorkItemDetail() {
           {tracker.value.composedRefusal && <> As it stands now it could not be prepared at all: {workReason(tracker.value.composedRefusal)}</>}</p>}
       <div className="work-status">
         <WorkflowStatus status={item.workflowStatus} /><JourneyStrip item={item} />
+        <span>Total cost <WorkItemCost item={item} /></span>
         <span className="prov-sub">{item.profile ? `${item.profile.name} v${item.profile.version}` : 'No profile'} · updated {formatEventTime(item.updatedAt)}</span>
       </div>
       {notice && <p className="prov-note work-notice" role="status">{notice}</p>}
