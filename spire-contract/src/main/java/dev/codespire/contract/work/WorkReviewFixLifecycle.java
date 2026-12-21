@@ -2,6 +2,7 @@ package dev.codespire.contract.work;
 
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * The review fix loop's decisions (artyomsv/code-spire#623): with Review {@code auto}, a review that holds the item's pull
@@ -78,17 +79,37 @@ public final class WorkReviewFixLifecycle {
         return item.decision(item.policyRevision(), item.authority(), item.policy(), "review", "awaiting_input", reason, REVIEW_FIX_HANDED, null, progress);
     }
 
+    /**
+     * Whether a review fix of this generation still holds its pull request open: from its request, through a hand-off and
+     * a takeover after it, until the review of a later head clears it, the item leaves for land, the pull request ends, an
+     * operator stops it or the item is readmitted. Readmit and resume would open a second pull request beside it.
+     */
+    public static boolean holdsPullRequest(List<WorkItemEvent> history) {
+        if (history.isEmpty()) return false;
+        long generation = history.getLast().generation();
+        boolean held = false;
+        for (WorkItemEvent event : history) {
+            if (event.generation() != generation) continue;
+            if (REVIEW_FIX_REQUESTED.equals(event.milestone()) || REVIEW_FIX_HANDED.equals(event.milestone())) held = true;
+            else if (ends(event)) held = false;
+        }
+        return held;
+    }
+
     /** Whether a review fix handed this item to the operator. */
     public static boolean handedOver(WorkItemEvent item) {
         return "review".equals(item.phase()) && "awaiting_input".equals(item.workflowStatus()) && REVIEW_FIX_HANDOFF_REASONS.contains(item.reason());
     }
 
     /**
-     * Whether Stop may end this item: a review fix handed it over, or a person took it over while a fix was in progress.
-     * Readmit and resume are refused in both, because the pull request is still open, so Stop is the way out.
+     * Whether Stop may end this item: a review fix holds its pull request ({@link #holdsPullRequest}) and the item waits at
+     * review, active or handed over, or a person took it over. Readmit and resume are refused then, so Stop is the way out;
+     * a recheck that leaves the item at review keeps it.
      */
     public static boolean stoppable(WorkItemEvent item, List<WorkItemEvent> history) {
-        return handedOver(item) || "suspended".equals(item.workflowStatus()) && inProgress(history);
+        if (!holdsPullRequest(history)) return false;
+        return "suspended".equals(item.workflowStatus())
+                || "review".equals(item.phase()) && Set.of("active", "awaiting_input").contains(item.workflowStatus());
     }
 
     /** Stop on a {@link #stoppable} item: it ends, and its pull request is left open as it is. */
@@ -110,19 +131,21 @@ public final class WorkReviewFixLifecycle {
     /**
      * A review fix that stopped before the review of its pushed head is handed to the operator: its pull request is still
      * open. Once the fix's head was published (the item reached review or land with it), the item keeps that execution, so
-     * Recheck waits for the review of the head the pull request holds. Before that, it goes back to the reviewed execution
-     * the fix started from. Null when {@code stopped} stops no review fix in progress.
+     * Recheck waits for the review of the head the pull request holds. A push its delivery confirmed counts as published
+     * in any phase. Before that, it goes back to the reviewed execution the fix started from. Null when {@code stopped}
+     * stops no review fix in progress.
      *
      * @param before the history {@code stopped} is appended to
+     * @param pushed whether delivery confirmed the push of an execution; asked only for a stop of a fix in progress
      */
-    public static WorkItemEvent stopped(List<WorkItemEvent> before, WorkItemEvent stopped) {
+    public static WorkItemEvent stopped(List<WorkItemEvent> before, WorkItemEvent stopped, Predicate<WorkExecution> pushed) {
         if (!inProgress(before) || REVIEW_FIX_ENDS.contains(stopped.milestone())) return null;
         boolean stops = WorkItemLifecycle.FIX_STOP_STATUSES.contains(stopped.workflowStatus())
                 || "awaiting_input".equals(stopped.workflowStatus()) && "run_usage_unknown".equals(stopped.reason());
         if (!stops) return null;
         WorkExecution current = stopped.progress().execution();
         boolean published = current != null && current.pullRequest() != null
-                && (current.reviewId() != null || PUBLISHED_PHASES.contains(stopped.phase()));
+                && (current.reviewId() != null || PUBLISHED_PHASES.contains(stopped.phase()) || pushed.test(current));
         WorkExecution kept = published ? current : request(before).progress().execution();
         return handed(WorkItemLifecycle.state(stopped, stopped.workflowStatus(), stopped.reason(), stopped.milestone(), stopped.gate(),
                 stopped.progress()), "review_fix_stopped", kept);

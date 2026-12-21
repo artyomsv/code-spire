@@ -121,7 +121,7 @@ class WorkReviewFixDecisionTest {
     @Test void aStopDuringAReviewFixIsHandedOnTheReviewedHead(){
         WorkItemEvent item=atReview("auto");List<WorkItemEvent> history=fixingOn(item,"c".repeat(40));WorkItemEvent verifying=history.getLast();
         WorkItemEvent stopped=WorkItemLifecycle.state(verifying,"stopped","verify_stopped_by_operator","GATE_RESOLVED",null,verifying.progress().reserve(false));
-        WorkItemEvent handed=WorkReviewFixLifecycle.stopped(history,stopped);
+        WorkItemEvent handed=WorkReviewFixLifecycle.stopped(history,stopped,execution->false);
         assertNotNull(handed);
         assertEquals("review",handed.phase());assertEquals("review_fix_stopped",handed.reason());
         assertEquals(item.progress().execution(),handed.progress().execution(),"the reviewed head, never the batch's unpushed or unreviewed one");
@@ -130,12 +130,20 @@ class WorkReviewFixDecisionTest {
     }
     @Test void onlyAStopInsideAReviewFixIsHanded(){
         WorkItemEvent item=atReview("auto");List<WorkItemEvent> history=fixingOn(item,"c".repeat(40));WorkItemEvent verifying=history.getLast();
-        assertNull(WorkReviewFixLifecycle.stopped(List.of(item),WorkItemLifecycle.state(verifying,"stopped","policy_cap_reached","WORK_ITEM_REFUSED",null,verifying.progress())));
-        assertNull(WorkReviewFixLifecycle.stopped(history,WorkItemLifecycle.pullRequestClosed(verifying)),"a closed pull request ends the batch itself");
-        assertNull(WorkReviewFixLifecycle.stopped(history,verifying),"a batch still running");
+        assertNull(WorkReviewFixLifecycle.stopped(List.of(item),WorkItemLifecycle.state(verifying,"stopped","policy_cap_reached","WORK_ITEM_REFUSED",null,verifying.progress()),execution->false));
+        assertNull(WorkReviewFixLifecycle.stopped(history,WorkItemLifecycle.pullRequestClosed(verifying),execution->false),"a closed pull request ends the batch itself");
+        assertNull(WorkReviewFixLifecycle.stopped(history,verifying,execution->false),"a batch still running");
         for(List<String> stop:List.of(List.of("stopped","policy_cap_reached"),List.of("failed","phase_failed"),List.of("awaiting_input","run_usage_unknown")))
             assertEquals("review_fix_stopped",WorkReviewFixLifecycle.stopped(history,
-                    WorkItemLifecycle.state(verifying,stop.get(0),stop.get(1),"WORK_ITEM_REFUSED",null,verifying.progress())).reason(),stop.toString());
+                    WorkItemLifecycle.state(verifying,stop.get(0),stop.get(1),"WORK_ITEM_REFUSED",null,verifying.progress()),execution->false).reason(),stop.toString());
+    }
+    /** A push delivery confirmed is published before the item reaches review: a stop in deliver keeps the pushed head. */
+    @Test void aStopAfterAConfirmedPushKeepsThePushedHead(){
+        WorkItemEvent item=atReview("auto");List<WorkItemEvent> history=fixingOn(item,"c".repeat(40));WorkItemEvent verifying=history.getLast();
+        WorkItemEvent delivering=WorkItemLifecycle.state(verifying,"stopped","policy_changed_before_delivery","WORK_ITEM_REFUSED",null,verifying.progress());
+        delivering=delivering.decision(1,delivering.authority(),delivering.policy(),"deliver","stopped","policy_changed_before_delivery","WORK_ITEM_REFUSED",null,delivering.progress());
+        assertEquals("c".repeat(40),WorkReviewFixLifecycle.stopped(history,delivering,execution->true).progress().execution().head());
+        assertEquals(REVIEWED_HEAD,WorkReviewFixLifecycle.stopped(history,delivering,execution->false).progress().execution().head());
     }
     /** Once the fix's head was pushed and the item reviews it, a stop keeps that head: it is what the pull request holds. */
     @Test void aStopAfterTheFixWasPublishedKeepsItsHead(){
@@ -143,7 +151,7 @@ class WorkReviewFixDecisionTest {
         WorkItemEvent reviewing=verifying.decision(1,verifying.authority(),verifying.policy(),"review","active","phase_started","PHASE_STARTED",null,
                 verifying.progress().finish(0,0,0).start(UUID.randomUUID(),"review",Instant.EPOCH));
         List<WorkItemEvent> history=new ArrayList<>(fixing);history.add(reviewing);
-        WorkItemEvent handed=WorkReviewFixLifecycle.stopped(history,WorkItemLifecycle.state(reviewing,"stopped","policy_cap_reached","WORK_ITEM_REFUSED",null,reviewing.progress()));
+        WorkItemEvent handed=WorkReviewFixLifecycle.stopped(history,WorkItemLifecycle.state(reviewing,"stopped","policy_cap_reached","WORK_ITEM_REFUSED",null,reviewing.progress()),execution->false);
         assertEquals("c".repeat(40),handed.progress().execution().head(),"the pushed head, not the one the batch started from");
     }
     /** Stop ends an item a review fix handed over, or one a person took over during a fix; nothing else here. */
@@ -159,6 +167,13 @@ class WorkReviewFixDecisionTest {
         assertTrue(WorkReviewFixLifecycle.inProgress(takenOver),"a takeover leaves the pull request open");
         assertTrue(WorkReviewFixLifecycle.stoppable(suspended,takenOver));
         assertFalse(WorkReviewFixLifecycle.stoppable(item,List.of(item)));
+        // A recheck that leaves the handed head at review keeps Stop, and a takeover after a hand-off keeps the hold.
+        WorkItemEvent rechecked=WorkItemLifecycle.state(handed,"active","review_blockers_open","REVIEW_WAITING",null,handed.progress());
+        assertTrue(WorkReviewFixLifecycle.stoppable(rechecked,List.of(item,handed,rechecked)));
+        WorkItemEvent takenAfter=WorkItemLifecycle.state(handed,"suspended","human_takeover","HUMAN_TAKEOVER",null,handed.progress());
+        assertTrue(WorkReviewFixLifecycle.holdsPullRequest(List.of(item,handed,takenAfter)));
+        assertTrue(WorkReviewFixLifecycle.stoppable(takenAfter,List.of(item,handed,takenAfter)));
+        assertFalse(WorkReviewFixLifecycle.holdsPullRequest(List.of(item,handed,stopped)),"Stop releases it");
         assertThrows(IllegalStateException.class,()->WorkReviewFixLifecycle.stoppedByOperator(item,List.of(item)));
     }
     @Test void theLatestRequestOfThisGenerationIsTheBatch(){

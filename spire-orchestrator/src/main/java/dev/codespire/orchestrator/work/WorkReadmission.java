@@ -51,7 +51,7 @@ final class WorkReadmission {
 
     /** A review fix, running, taken over or handed over, still has its pull request open: Recheck or Stop, never a second one. */
     private static boolean reviewFixOpen(List<EventEnvelope> history, WorkItemEvent item) {
-        return WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(history)) || WorkReviewFixLifecycle.handedOver(item);
+        return WorkReviewFixLifecycle.holdsPullRequest(WorkItemTransitions.facts(history));
     }
 
     private static WorkItemTransitions.Outcome refused(String reason, WorkItemEvent item) {

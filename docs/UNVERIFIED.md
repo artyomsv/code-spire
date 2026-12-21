@@ -2452,7 +2452,7 @@ Real code, exercised by nothing. Each is a place where a regression would be sil
   (a fixer that ignores it pushes a partial fix, which the next review sees); a batch waits
   (`review_fix_waits_for_manual_fix`) while a `/fix` run of the review is queued, running, uncertain or awaiting
   delivery, and a `/fix` is refused while a batch is fixing; both take one lock per review, but no test runs the two in
-  parallel, and the wait is re-read only when the item is observed again (a `/fix` that pushed hands the item over
+  parallel; the 30-minute withdrawal of a `/fix` queued and never started assumes a run worker takes a run sooner, and the wait is re-read only when the item is observed again (a `/fix` that pushed hands the item over
   with `review_fix_manual_fix_pushed`); Stop at a review fix hand-off, from the dashboard; a review fix on Kubernetes;
   and the same-model warning against a harness review.
 

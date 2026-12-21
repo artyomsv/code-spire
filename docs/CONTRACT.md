@@ -349,11 +349,17 @@ and pushes to it with that head as the lease. What the rule blocks on starts a b
 at most once per generation and reviewed head (`work_review_fix`, V152); a second blocking review of the same head
 waits with `review_blockers_open`. A person's `/fix` is refused while a batch is fixing, and a batch waits with `review_fix_waits_for_manual_fix` while a
 `/fix` run of the review may still push. Both read under one transaction lock per review
-(`WorkReviewFixRows.lock`), and a `/fix` checks again after its run is queued. A batch owns the pull request while it is
+(`WorkReviewFixRows.lock`), and a `/fix` checks again after its run is queued. A `/fix` run
+left queued for 30 minutes without starting is marked failed and no longer waited for. The wait is read from the item's
+history, so a later wait reason does not lose it; a `/fix` that ended and moved the pull request hands the item over. A
+batch is made only from the posted review the observer saw: the review row is read under a share lock and its run token
+must match (a re-run of the head refuses the request with `review_changed`). A batch owns the pull request while it is
 fixing or a build of its item started after it is still live. A human takeover or a retired issue marks every fixing batch
 `handed`; any other fact that ends a batch marks it `ended` (`WorkReviewFixRows.endedBy`, in the appending transaction).
-Command refusal: `readmission_review_fix_pending` (readmit or resume while a batch is in progress or handed over); Stop
-ends such an item. `GET /api/work-items/{id}/review-fixes` returns `inProgress`, `handedOver`, `stoppable` and the
+A batch holds its pull request (`WorkReviewFixLifecycle.holdsPullRequest`) from its request, through a hand-off and a
+takeover after it, until a later head's review clears it, land, a close, a merge, Stop or a readmission. Command refusal:
+`readmission_review_fix_pending` (readmit or resume while it holds); Stop ends such an item while it waits at review or
+is suspended. A stop whose fix push delivery confirmed keeps the pushed head. `GET /api/work-items/{id}/review-fixes` returns `inProgress`, `handedOver`, `stoppable` and the
 current generation's batches with their run and verify outcome.
 `land_fix_review_blocked` is now written only when Review is not `auto`.
 

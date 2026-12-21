@@ -259,7 +259,7 @@ public class WorkItemTransitions {
         String cause=decision.cause();
         store.appendDecision(c,history,next,cause);
         List<WorkItemEvent> before=facts(history);
-        WorkItemEvent reviewHanded=WorkReviewFixLifecycle.stopped(before,next);
+        WorkItemEvent reviewHanded=WorkReviewFixLifecycle.stopped(before,next,execution->WorkReviewFixRows.pushed(c,execution));
         if(reviewHanded!=null) {
             // A review fix stopped before the review of its pushed head: handed over at review, as a land fix is at land.
             store.appendDecision(c,store.history(next.workItemId()),reviewHanded,cause+":review-fix-stopped");

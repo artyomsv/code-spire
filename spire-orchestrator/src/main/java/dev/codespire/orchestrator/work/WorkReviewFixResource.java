@@ -58,7 +58,8 @@ public class WorkReviewFixResource {
                     batch.state(), batch.reason(), batch.note(), batch.targets(), batch.left(), batch.stillOpen(), batch.sameModel(),
                     batch.createdAt(), span.runId(), span.verification()));
         }
-        return new View(WorkReviewFixLifecycle.inProgress(facts), WorkReviewFixLifecycle.handedOver(item),
+        boolean inProgress = WorkReviewFixLifecycle.inProgress(facts);
+        return new View(inProgress, !inProgress && WorkReviewFixLifecycle.holdsPullRequest(facts),
                 WorkReviewFixLifecycle.stoppable(item, facts), rounds);
     }
 

@@ -24,94 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @QuarkusTest
 @TestSecurity(user="TEST-review-fix-admin",roles="spire-admin")
-class WorkReviewFixIT extends WorkLandFixture {
-    static final String FIXED="f".repeat(40),SECOND="9".repeat(40);
-    @Inject WorkReviewFixRows reviewFixes;
-    @Inject WorkReviewFixResource fixResource;
-    @Inject FixDispatch fixDispatch;
-    final List<RunCommand.PublishWorkRun> publications=new ArrayList<>();
-    int reviewEvents=1;
-
-    @BeforeEach void capturePublications() {
-        QuarkusMock.installMockForType(new WorkPublicationTransport(){
-            @Override public RunLaunch.Outcome publish(RunCommand.PublishWorkRun command){publications.add(command);return new RunLaunch.Dispatched();}
-        },WorkPublicationTransport.class);
-    }
-
-    static Finding blocker(String message) {return new Finding("TEST-file",null,Severity.BLOCKER,message,null);}
-    static Finding minor(String message) {return new Finding("TEST-other-file",null,Severity.MINOR,message,null);}
-
-    /** The reviewer's posted result on {@code head}, recorded the way the review pipeline records it. */
-    void reviewedAt(String id,String head,Finding... findings) {
-        WorkExecution execution=store.load(id).progress().execution();RepoRef repo=sources.get(source).orElseThrow().repository();
-        review=ReviewIds.reviewId(repo,execution.pullRequest().number());
-        FactoryRunProjection.RunView run=runs.find(execution.runId()).orElseThrow();
-        reviews.claimRepository(review,repository,repo,901);
-        reviews.registerHeader(review,repo,901,"TEST proposed work","TEST author","900123",run.branch(),run.baseBranch(),head,
-                execution.pullRequest().url(),"github","reviewing",1);
-        reviews.setPrState(review,"OPEN");
-        ReviewResult result=new ReviewResult(List.of(findings),"TEST measured review",ModelUsage.of("TEST-review-model",1,1),false,false);
-        reviews.recordOutcome(review,result,ReviewProjection.STAGE_DONE);reviews.recordOpenFindings(review,result,List.of(),List.of());
-        reviews.recordPosted(review,head,"TEST-summary", null);
-        domain.on(EventEnvelope.domain(review,reviewEvents++,"TEST-review-completed",null,new DomainEvent.ReviewCompleted(head,"TEST-summary")));
-    }
-    RunCommand.ExecuteWorkRun dispatchedFix() {
-        int before=heldCommands.size();dispatcher.drain();
-        assertEquals(before+1,heldCommands.size(),"one fix run is dispatched");
-        return heldCommands.getLast();
-    }
-    /** The fix reports its checkpoint and verify passes it. @return the deliver attempt */
-    UUID built(String id,RunCommand.ExecuteWorkRun fix,String head) {
-        saga.on(new RunResult.RunWorkReady(fix.runId(),fix.work(),head,List.of("TEST-file"),Map.of("INPUT",7L),9));
-        return verifyPassed(id);
-    }
-    /** Deliver issues the permit, and the held publisher pushes the fix to the item branch. @return the permit */
-    RunCommand.PublishWorkRun pushed(String id,RunCommand.ExecuteWorkRun fix,UUID attempt) {
-        delivery.advance(attempt);
-        RunCommand.PublishWorkRun permit=publications.getLast();
-        saga.on(new RunResult.RunFinished(fix.runId(),"refs/heads/"+fix.execution().branch(),List.of("TEST-file"),List.of(),Map.of("INPUT",7L),false, List.of()));
-        delivery.advance(attempt);
-        return permit;
-    }
-    /** A blocked review of the delivered head, observed: the first batch is requested and its run dispatched. */
-    RunCommand.ExecuteWorkRun firstBatch(String id) {
-        reviewedAt(id,HEAD,blocker("TEST unresolved blocker"),minor("TEST lesser finding"));observer.advance(id);
-        assertEquals("build",store.load(id).phase(),store.load(id).reason());
-        return dispatchedFix();
-    }
-    /** The first batch's run fails, which hands the item over at review on the head the review held. */
-    String handedAfterAFailedRun() throws Exception {
-        String id=delivered(61);RunCommand.ExecuteWorkRun fix=firstBatch(id);
-        saga.on(new RunResult.RunFailed(fix.runId(),"AGENT_FAILED","TEST-agent failure",false,Map.of("INPUT",1L),List.of()));
-        handedAtReview(id,"review_fix_run_failed",HEAD);
-        return id;
-    }
-    void handedAtReview(String id,String reason,String head) {
-        WorkItemEvent item=store.load(id);
-        assertEquals("review",item.phase());assertEquals("awaiting_input",item.workflowStatus());assertEquals(reason,item.reason());
-        assertEquals(WorkReviewFixLifecycle.REVIEW_FIX_HANDED,item.milestone());assertNull(item.gate());
-        assertEquals(head,item.progress().execution().head(),"the reviewed head, never one the batch built and nobody reviewed");
-        assertTrue(WorkReviewFixLifecycle.handedOver(item));
-    }
-    String batchColumn(String id,int round,String column) throws Exception {
-        try(var c=dataSource.getConnection();var ps=c.prepareStatement("SELECT "+column+" FROM work_review_fix WHERE work_item_id=? ORDER BY created_at, fix_id OFFSET ? LIMIT 1")) {
-            ps.setString(1,id);ps.setInt(2,round-1);
-            try(var rs=ps.executeQuery()){assertTrue(rs.next(),"no batch "+round);return rs.getString(1);}
-        }
-    }
-    void runEnded(String runId,String status) throws Exception {
-        try(var c=dataSource.getConnection();var ps=c.prepareStatement("UPDATE factory_run SET status=?,ended_at=now() WHERE run_id=?")) {
-            ps.setString(1,status);ps.setString(2,runId);assertEquals(1,ps.executeUpdate());
-        }
-    }
-    WorkItemTransitions.Outcome stop(String id) {
-        return control.stopLand(new WorkItemControl.LandRequest(id,store.history(id).size(),"TEST-review-fix-admin","TEST-stop"));
-    }
-    void stoppedByTheOperator(String id) {
-        WorkItemEvent item=store.load(id);
-        assertEquals("stopped",item.workflowStatus());assertEquals("review_fix_stopped_by_operator",item.reason());
-        assertEquals(WorkReviewFixLifecycle.REVIEW_FIX_STOPPED,item.milestone());
-    }
+class WorkReviewFixIT extends WorkReviewFixFixture {
 
     /**
      * Two blocking rounds, then a review with only a lesser finding open: each round is one batch from the head its review
@@ -165,6 +78,8 @@ class WorkReviewFixIT extends WorkLandFixture {
         assertEquals(1,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=?",id));
         assertEquals(1,store.history(id).stream().filter(event->WorkReviewFixLifecycle.REVIEW_FIX_REQUESTED.equals(((WorkItemEvent)event.payload()).milestone())).count());
         dispatcher.drain();assertEquals(dispatched,heldCommands.size(),"no second run");
+        assertTrue(fixResource.get(id).stoppable(),"the pull request is still held, so Stop stays");
+        assertEquals(200,stop(id).status());stoppedByTheOperator(id);
     }
 
     /** The item's run limit ends the loop; a Recheck at the same limit hands over again with no second row for the head. */
@@ -236,9 +151,7 @@ class WorkReviewFixIT extends WorkLandFixture {
     @Test void aPersonsFixThatPushedHandsTheItemOver() throws Exception {
         String id=delivered(61);
         reviewedAt(id,HEAD,blocker("TEST unresolved blocker"));
-        String fixRun="run::github:TEST-WS/TEST-REPO:TEST-fix:1";
-        assertTrue(runs.queued(new FactoryRunProjection.QueuedRun(fixRun,"codex","TEST-MODEL","main",HEAD,"TEST-branch","TEST-bot",null)
-                .asFixFor(review,"TEST-thread","TEST-comment-1"),null,null));
+        String fixRun=queueManualFix();
         observer.advance(id);
         assertEquals("review",store.load(id).phase());assertEquals(WorkReviewFixes.MANUAL_FIX_RUNNING,store.load(id).reason());
         assertEquals(0,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=?",id),"no batch beside a person's run");
@@ -292,5 +205,48 @@ class WorkReviewFixIT extends WorkLandFixture {
         assertFalse(WorkItemLifecycle.landFixInProgress(WorkItemTransitions.facts(store.history(id))),"the review fix ends the land fix");
         RunCommand.ExecuteWorkRun reviewFix=dispatchedFix();
         assertEquals(branch,reviewFix.execution().branch());assertEquals(FIXED,reviewFix.execution().baseCommit(),"from the head the review held");
+    }
+
+    /** A batch is made from the posted review the observer saw: a re-run of the head that started since is never taken for it. */
+    @Test void aReRunOfTheReviewedHeadIsNotTakenForItsPostedReview() throws Exception {
+        String id=delivered(61);reviewedAt(id,HEAD,blocker("TEST unresolved blocker"));
+        String token=runToken();reviews.markRerunStarted(review,2);
+        var rule=dev.codespire.orchestrator.repository.BlockingRule.at(dev.codespire.orchestrator.repository.BlockApprovalAt.BLOCKER);
+        var refused=fixes.request(new WorkReviewFixes.Request(store.load(id),review,rule,token));
+        assertEquals(409,refused.status());assertEquals("review_changed",refused.reason());
+        assertEquals(0,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=?",id));
+    }
+
+    /** A person who pushes after a hand-off takes over a pull request that is still open: resume is refused, Stop ends it. */
+    @Test void aTakeoverAfterAHandOffKeepsThePullRequestHeld() throws Exception {
+        factoryIdentity(FACTORY_ID);
+        String id=handedAfterAFailedRun();
+        control.suspend(id,"scm","TEST-person-push-"+UUID.randomUUID(),"900123",FIXED);
+        assertEquals("suspended",store.load(id).workflowStatus());
+        var refused=transitions.resumeControlled(id,store.history(id).size(),transitions.observe(store.load(id)),"TEST-operator","TEST-note",FIXED);
+        assertEquals(409,refused.status());assertEquals("readmission_review_fix_pending",refused.reason());
+        assertTrue(fixResource.get(id).stoppable());
+        assertEquals(200,stop(id).status());stoppedByTheOperator(id);
+    }
+
+    /** The wait for a person's /fix is kept in the item's history: a re-review that changes the wait reason keeps it. */
+    @Test void aWaitForAPersonsFixSurvivesAnotherWaitReason() throws Exception {
+        String id=delivered(61);reviewedAt(id,HEAD,blocker("TEST unresolved blocker"));
+        String fixRun=queueManualFix();observer.advance(id);
+        assertEquals(WorkReviewFixes.MANUAL_FIX_RUNNING,store.load(id).reason());
+        reviews.markRerunStarted(review,2);observer.advance(id);
+        assertEquals("review_in_progress",store.load(id).reason());
+        runEnded(fixRun,"succeeded");reviewedAt(id,SECOND,blocker("TEST unresolved blocker"));observer.advance(id);
+        handedAtReview(id,"review_fix_manual_fix_pushed",HEAD);
+    }
+
+    /** A person's /fix recorded queued and never started is withdrawn after 30 minutes, so the loop does not wait for ever. */
+    @Test void aFixQueuedAndNeverStartedIsWithdrawn() throws Exception {
+        String id=delivered(61);reviewedAt(id,HEAD,blocker("TEST unresolved blocker"));
+        String fixRun=queueManualFix();queuedSince(fixRun,29);observer.advance(id);
+        assertEquals(WorkReviewFixes.MANUAL_FIX_RUNNING,store.load(id).reason(),"a recent one is waited for");
+        queuedSince(fixRun,31);observer.advance(id);
+        assertEquals("build",store.load(id).phase(),store.load(id).reason());
+        assertEquals("failed",runs.find(fixRun).orElseThrow().status());
     }
 }

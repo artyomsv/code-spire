@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import dev.codespire.encryption.EncryptionService;
@@ -63,6 +64,8 @@ public class WorkReviewFixRows {
                                 WHERE r.work_item_id = f.work_item_id AND r.kind <> 'FIX' AND r.started_at >= f.created_at
                                   AND r.status IN ('queued', 'running', 'dispatch_uncertain', 'awaiting_delivery')))
              LIMIT 1""";
+    /** How long a queued {@code /fix} that never started counts as live. */
+    static final String STALE_QUEUED = "interval '30 minutes'";
     /** What ends every fixing batch of an item when it is appended, beside a hand-off, which records its own reason. */
     private static final Map<String, String> ENDED_BY = Map.of("HUMAN_TAKEOVER", "handed", "WORK_ITEM_RETIRED", "handed");
 
@@ -72,6 +75,31 @@ public class WorkReviewFixRows {
             ps.setString(1, "review-fix:" + reviewId);
             ps.execute();
         }
+    }
+
+    /**
+     * A person's {@code /fix} run recorded queued and never started for {@link #STALE_QUEUED}: its process died between
+     * the row and the launch, so nothing will start it. It is marked failed, as a refused dispatch is, so the loop does not
+     * wait for it for ever. Caller holds {@link #lock}. A launch that did land later pushes against the reviewed head and
+     * loses to the batch's lease, or wins it and the batch's push is refused.
+     */
+    static void withdrawStale(Connection c, String reviewId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE factory_run SET status = 'failed', failure_cause = 'DISPATCH_FAILED',"
+                + " failure_detail = ?, ended_at = now() WHERE kind = 'FIX' AND review_id = ? AND status = 'queued'"
+                + " AND agent_started_at IS NULL AND started_at < now() - " + STALE_QUEUED)) {
+            ps.setString(1, "Withdrawn: queued for 30 minutes and never started, so the factory's review fix went ahead.");
+            ps.setString(2, reviewId);
+            ps.executeUpdate();
+        }
+    }
+
+    /** Whether delivery confirmed the push of {@code execution}'s run: its head is then on the pull request. */
+    static boolean pushed(Connection c, WorkExecution execution) {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM work_delivery_effect WHERE run_id = ? AND state IN ('pushed', 'proposing', 'delivered')")) {
+            ps.setString(1, execution.runId());
+            try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
     static boolean manualFixLive(Connection c, String reviewId) throws SQLException {

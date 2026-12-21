@@ -50,8 +50,9 @@ public class WorkReviewFixes {
      * A review that held {@code seen}'s pull request at its delivered head, and the rule it is read under.
      *
      * @param rule the repository's {@code BlockingRule} for the round the review was posted in
+     * @param runToken the run whose posted review was observed: the batch is made from that review only
      */
-    record Request(WorkItemEvent seen, String reviewId, BlockingRule rule) {}
+    record Request(WorkItemEvent seen, String reviewId, BlockingRule rule, String runToken) {}
 
     /**
      * Start a batch for the review, or hand the item over when an item limit would be crossed. Under the item lock the
@@ -74,8 +75,10 @@ public class WorkReviewFixes {
             if (WorkReviewFixRows.made(c, item, head)) return new WorkItemTransitions.Outcome(200, "review_fix_already_made", item);
             // Taken before the person's /fix is looked for and held until the batch's row commits (FixRunDispatcher).
             WorkReviewFixRows.lock(c, request.reviewId());
+            WorkReviewFixRows.withdrawStale(c, request.reviewId());
             if (WorkReviewFixRows.manualFixLive(c, request.reviewId())) return new WorkItemTransitions.Outcome(200, MANUAL_FIX_RUNNING, item);
             ReviewFixFindings.Snapshot open = findings.read(c, request.reviewId(), request.rule());
+            if (!open.postedAt(head, request.runToken())) return new WorkItemTransitions.Outcome(409, "review_changed", item);
             if (open.blocking().isEmpty()) return new WorkItemTransitions.Outcome(409, "review_unblocked", item);
             List<WorkReviewFixPrompt.Target> targets = WorkReviewFixPrompt.targetsOf(open);
             // Checked before the fix is requested, so the operator hears which limit, not policy_cap_reached deeper in build.
@@ -180,13 +183,26 @@ public class WorkReviewFixes {
     }
 
     /**
-     * A person's {@code /fix} pushed while the item waited for it ({@link #MANUAL_FIX_RUNNING}): the pull request no longer
-     * holds the head the item delivered, and the loop cannot take over a head nobody verified. The item goes to the
+     * Whether the item waited for a person's {@code /fix} on its current review attempt. Read from its history, so a later
+     * wait reason (a re-review in progress) cannot erase it.
+     */
+    static boolean waitedForManualFix(List<WorkItemEvent> facts, WorkItemEvent item) {
+        for (WorkItemEvent event : facts)
+            if (event.generation() == item.generation() && MANUAL_FIX_RUNNING.equals(event.reason())
+                    && Objects.equals(event.progress().attemptId(), item.progress().attemptId())) return true;
+        return false;
+    }
+
+    /**
+     * A person's {@code /fix} the item waited for ({@link #waitedForManualFix}) ended and the pull request moved: it no
+     * longer holds the head the item delivered, and the loop cannot take over a head nobody verified. The item goes to the
      * operator, who may Stop it; the factory pushes nothing.
      */
-    void manualFixPushed(WorkItemEvent seen) {
+    void manualFixPushed(WorkItemEvent seen, String reviewId) {
         transitions.underLock(seen.workItemId(), (c, history, item) -> {
-            if (!"review".equals(item.phase()) || !"active".equals(item.workflowStatus()) || !MANUAL_FIX_RUNNING.equals(item.reason())
+            WorkReviewFixRows.lock(c, reviewId);
+            if (!"review".equals(item.phase()) || !"active".equals(item.workflowStatus())
+                    || !waitedForManualFix(WorkItemTransitions.facts(history), item) || WorkReviewFixRows.manualFixLive(c, reviewId)
                     || !Objects.equals(item.progress().attemptId(), seen.progress().attemptId())) return null;
             WorkItemEvent next = WorkReviewFixLifecycle.handed(item, "review_fix_manual_fix_pushed", item.progress().execution());
             store.appendDecision(c, history, next, "review-fix-manual:" + item.progress().attemptId());
