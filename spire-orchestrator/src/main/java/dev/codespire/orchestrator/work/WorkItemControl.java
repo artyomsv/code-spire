@@ -25,8 +25,9 @@ public class WorkItemControl {
     public WorkItemTransitions.Outcome resume(String id,long expected,String subject,String note) {
         if(subject==null || subject.isBlank() || note==null || note.isBlank())
             throw new jakarta.ws.rs.BadRequestException("A verified operator and a resume note are required");
-        WorkItemEvent reference=store.load(id);
-        if(reference==null)throw new jakarta.ws.rs.NotFoundException();
+        var source = transitions.sourceState(id);
+        WorkItemEvent reference = source.item();
+        if (source.retired()) return new WorkItemTransitions.Outcome(409, "readmission_unavailable", reference);
         if(!"suspended".equals(reference.workflowStatus()))return new WorkItemTransitions.Outcome(409,"resume_requires_suspended_item",reference);
         var observed=transitions.observe(reference);
         if(observed.evidence().failure()!=null)return new WorkItemTransitions.Outcome(503,observed.evidence().failure(),reference);

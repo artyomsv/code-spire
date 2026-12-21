@@ -59,11 +59,19 @@ public class WorkItemTransitions {
         return next;
     }
 
+    /** Check the same history before remote reads and again under the lock before committing. */
+    record SourceState(WorkItemEvent item, boolean retired) {}
+
+    SourceState sourceState(String id) {
+        var history = store.history(id);
+        if (history.isEmpty()) throw new NotFoundException();
+        return new SourceState((WorkItemEvent) history.getLast().payload(), WorkItemStore.retired(history));
+    }
+
     public Outcome resume(String id,long expectedRevision,boolean readmit) {
-        var events = store.history(id);
-        if (events.isEmpty()) throw new NotFoundException();
-        WorkItemEvent item = (WorkItemEvent) events.getLast().payload();
-        if (WorkItemStore.retired(events)) return new Outcome(409, "readmission_unavailable", item);
+        var source = sourceState(id);
+        WorkItemEvent item = source.item();
+        if (source.retired()) return new Outcome(409, "readmission_unavailable", item);
         return advance(id,expectedRevision,observe(item),readmit,null);
     }
 
@@ -184,7 +192,7 @@ public class WorkItemTransitions {
                     if(!"active".equals(item.workflowStatus()))return new Outcome(409,"item_not_active",item);
                     if(!validExecution(item,result,mode))return new Outcome(409,"phase_evidence_mismatch",item);
                 } else {
-                    Outcome refused=readmit?WorkReadmission.readmitRefusal(c,history,item):recheckRefusal(item);
+                    Outcome refused=readmit?WorkReadmission.readmitRefusal(c,history,item):recheckRefusal(history,item);
                     if(refused!=null)return refused;
                 }
                 WorkPolicy.Selection selection=select(observed,readmit?null:item);
@@ -295,7 +303,8 @@ public class WorkItemTransitions {
      * Why a recheck may not continue this item: it stopped or is running, so only readmission may; or land handed it
      * over, where only Retry land goes on, with a note and the verified head (A3). Null when it may.
      */
-    private static Outcome recheckRefusal(WorkItemEvent item) {
+    private static Outcome recheckRefusal(List<EventEnvelope> history, WorkItemEvent item) {
+        if (WorkItemStore.retired(history)) return new Outcome(409, "readmission_unavailable", item);
         if(Set.of("active","waiting_approval","not_eligible","stopped","failed","retired","suspended","completed").contains(item.workflowStatus()))
             return new Outcome(409,"explicit_readmission_required",item);
         if(WorkItemLifecycle.landHandedOver(item))return new Outcome(409,"retry_land_required",item);
@@ -492,10 +501,9 @@ public class WorkItemTransitions {
     }
 
     public Outcome prepare(String id,long expectedRevision,WorkPreparation preparation,Precondition precondition) {
-        var events = store.history(id);
-        if (events.isEmpty()) throw new NotFoundException();
-        WorkItemEvent item = (WorkItemEvent) events.getLast().payload();
-        if (WorkItemStore.retired(events)) return new Outcome(409, "preparation_unavailable", item);
+        var source = sourceState(id);
+        WorkItemEvent item = source.item();
+        if (source.retired()) return new Outcome(409, "preparation_unavailable", item);
         Observation observed=observe(item.sourceId(),item.issue());
         WorkArtifacts.Evidence prepared=artifacts.observe(observed.source(),id,preparation);
         if(observed.evidence().failure()!=null)return new Outcome(503,observed.evidence().failure(),item);

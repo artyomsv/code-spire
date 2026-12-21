@@ -4271,4 +4271,7 @@ and queues run holds. An explicit Stop during a fix ends the item without handin
 another decision. A final check under the item lock withdraws a prepared send if Stop wins.
 A push, proposal or merge that already has permission can finish. The factory records the
 outcome and late usage while the item stays stopped. Unresolved external writes block
-readmission. Retired items retain their previous safeguard.
+readmission. Stop also works after deletion or transfer. The retirement event keeps the original
+ticket identity out of admission and preparation after Stop, including on later scans.
+New tracker deliveries distinguish deletion from transfer. Older events keep their original
+combined description.

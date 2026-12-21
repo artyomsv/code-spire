@@ -46,6 +46,7 @@ class WorkDraftReadmitIT extends WorkSpecRunFixture {
 
     @Inject RunResultSaga saga;
     @Inject WorkPreparationResource preparationResource;
+    @Inject WorkItemControl control;
 
     @BeforeEach
     void readmitSetup() {
@@ -89,6 +90,19 @@ class WorkDraftReadmitIT extends WorkSpecRunFixture {
     private ValidatableResponse readmit(String id, boolean regenerate) {
         Map<String, Object> body = Map.of("expectedRevision", store.history(id).size(), "readmit", true, "regenerate", regenerate);
         return given().contentType("application/json").body(body).post("/api/work-items/" + id + "/resume").then();
+    }
+
+    @Test
+    void stoppedRetiredDraftCannotBeRegenerated() throws Exception {
+        String id = admit("autonomous", 416);
+        assertNotNull(store.load(id).draft());
+        control.retire(id, "TEST-transfer", "Confirmed issue transfer");
+        var stopped = control.stopLand(new WorkItemControl.LandRequest(id, store.history(id).size(), "TEST-spec-admin", "TEST-stop"));
+        assertEquals(200, stopped.status());
+        forge.resetRequests();
+        readmit(id, true).statusCode(409).body("reason", is("readmission_unavailable"));
+        assertEquals(stopped.item(), store.load(id));
+        assertTrue(forge.getAllServeEvents().isEmpty());
     }
 
     @Test

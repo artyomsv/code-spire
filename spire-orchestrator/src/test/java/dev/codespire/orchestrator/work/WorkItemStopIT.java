@@ -137,6 +137,7 @@ class WorkItemStopIT extends WorkVerifyGateFixture {
         var observed = WorkEvidence.collect(() -> sources.client(row), issue, null);
         assertNull(observed.failure());
         var prepared = preparation("TEST-admin");
+        var beforeRetirement = transitions.observe(store.load(itemId));
         assertEquals(itemId, intake.accept(signed("900123", action)));
         assertEquals("retired", store.load(itemId).workflowStatus());
         forge.resetRequests();
@@ -160,6 +161,8 @@ class WorkItemStopIT extends WorkVerifyGateFixture {
         }
         given().contentType("application/json").queryParam("expectedRevision", view.revision())
                 .post(url + "/preparation/compose").then().statusCode(409).body("reason", is("preparation_unavailable"));
+        // Also exercise the locked decision directly with evidence captured before retirement.
+        assertEquals("readmission_unavailable", transitions.advance(itemId, view.revision(), beforeRetirement, true, null).reason());
         assertEquals("preparation_unavailable", transitions.prepare(itemId, view.revision(), prepared).reason());
         assertEquals(itemId, intake.accept(signed("900123")));
         control.retire(itemId, "TEST-late-retirement", "TEST-duplicate");

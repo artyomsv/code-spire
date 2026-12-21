@@ -34,7 +34,8 @@ export default function WorkItemDetail() {
   // Every action takes a number. A recheck that answers after a newer action started must not bring
   // its notice back, nor re-read the page under a panel the operator has since opened.
   const action = useRef(0);
-  const panel = params.get('decide') ? 'decide' : params.get('prepare') ? 'prepare' : null;
+  const retired = itemQuery.data?.id === id && retiredSource(itemQuery.data);
+  const panel = params.get('decide') ? 'decide' : params.get('prepare') && !retired ? 'prepare' : null;
   useEffect(() => { setNotice(''); }, [id]);
   useEffect(() => { if (panel) { action.current++; setNotice(''); } }, [panel]);
   // Preparation edits need a stable snapshot. The decision panel checks both live reads and asks
@@ -100,7 +101,7 @@ export default function WorkItemDetail() {
           remove the notice rather than raise it, which is the drift that matters most.
           Composed preparations only: a generated specification is the factory's text, never the ticket's composition,
           so the digests always differ, and no source-ticket digest is kept to compare instead (review of PR 287, M-3). */}
-      {!item.generated && item.preparation?.specification.origin === 'STORED' && tracker.value
+      {!retired && !item.generated && item.preparation?.specification.origin === 'STORED' && tracker.value
         && (tracker.value.composedSha256
           ? tracker.value.composedSha256 !== item.preparation.specification.sha256
           : Boolean(tracker.value.composedRefusal))
@@ -115,7 +116,7 @@ export default function WorkItemDetail() {
       <RefusalEvidence item={item} />
       <WorkItemSteps item={item} current={<>
         {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/llm">Model prices</Link>}
-        {!retiredSource(item) && next?.label === 'Prepare the task' && <button className="btn sm" type="button" onClick={() => open('prepare')}>Prepare the task</button>}
+        {!retired && next?.label === 'Prepare the task' && <button className="btn sm" type="button" onClick={() => open('prepare')}>Prepare the task</button>}
         {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
         <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start}
           changed={(message, started) => started === action.current ? reread(message) : invalidate()} />
@@ -138,7 +139,7 @@ export default function WorkItemDetail() {
       </details>
       {panel === 'decide' && <DecisionPanel key={item.id} itemId={item.id} title={tracker.value?.title ?? null} onClose={close}
         onDecided={message => { close(); reread(message); }} />}
-      {panel === 'prepare' && panelItem && !retiredSource(panelItem) && <SidePanel title="Prepare the task" subtitle={`${item.issueKey} · ${item.repository}`} busy={false} onClose={close}
+      {panel === 'prepare' && panelItem && <SidePanel title="Prepare the task" subtitle={`${item.issueKey} · ${item.repository}`} busy={false} onClose={close}
         actions={<button className="btn-ghost" type="button" onClick={close}>Close</button>}>
         <WorkItemPreparation key={`preparation:${panelItem.id}:${panelItem.revision}`} item={panelItem} changed={() => { close(); reread('The prepared task was registered.'); }} />
       </SidePanel>}

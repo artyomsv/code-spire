@@ -48,6 +48,11 @@ forge received only one request. Verify the late outcome is visible on the stopp
 the branch remains, the ticket is unchanged and no fix starts. Check that readmission is
 blocked while the outcome is unknown and after a confirmed merge.
 
+On disposable tickets, confirm deletion and transfer separately. Stop each retired item,
+reload it and check that Full history shows both the tracker event and the operator note.
+Repeat the source scan and verify that neither original identity can be prepared or re-admitted.
+Check that explicit readmission still starts a new generation for an eligible stopped ticket.
+
 ## GitHub work source pagination (2026-12-20)
 
 **Fake-only coverage.** WireMock supplies the numeric repository link with both `page` and `after`.

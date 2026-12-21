@@ -6,3 +6,5 @@ headline: Administrators can stop a stranded work item even after its label is r
   holds for builds. Any open pull request stays open.
 - Stop withdraws queued work and takes effect even after a merge is sent. A push, pull
   request or merge already in flight may finish. The item stays stopped as results arrive.
+- Stopping a retired item preserves the deletion or transfer in history. Scans and
+  operator commands cannot restart work on the original ticket.

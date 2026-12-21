@@ -26,8 +26,15 @@ can take time to reach a running process. Removing a label or delivering manuall
 the item automatically.
 
 A stale revision returns HTTP 409. Read the item again before deciding whether to submit a new
-command. Completed, stopped and retired items refuse Stop. Retry land remains a separate
-command for a hand-off.
+command. Only completed and already stopped items refuse Stop on status alone. Retry land
+remains a separate command for a hand-off.
+
+If the tracker confirms deletion or transfer, you can still stop the retired item locally.
+Full history keeps the retirement evidence and the later Stop with its own operator and note.
+The status becomes **Stopped**, but the original ticket identity stays retired. Scans skip
+that identity even if it reappears. You cannot resume it, re-admit it, regenerate its plan
+or prepare it again. An eligible stopped item without a retirement can still be explicitly
+re-admitted under current policy in a new generation.
 
 Stop takes effect locally. It withdraws queued work, including a draft, build, verification,
 push, pull request or merge prepared for dispatch. Once the sender has permission, the call

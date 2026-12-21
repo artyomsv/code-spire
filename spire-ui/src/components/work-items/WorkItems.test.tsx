@@ -35,8 +35,8 @@ function prepared(): NonNullable<Detail['preparation']> {
   const artifact = (key: string) => ({ sha256: key.repeat(64).slice(0, 64), location: { ref: { type: 'GITHUB', origin: 'https://TEST.example', projectId: 'TEST-project', issueId: key }, issueKey: key, link: `https://TEST.example/${key}` } });
   return { specification: artifact('71'), plan: artifact('72'), baseBranch: 'main', baseCommit: 'c'.repeat(40), harness: 'TEST-harness', model: 'TEST-model', registeredBy: 'TEST-operator' };
 }
-function showDetail() {
-  render(<MemoryRouter initialEntries={['/work-items/TEST-item-0']}><Link to="/work-items/TEST-item-1">TEST-next item</Link><Routes>
+function showDetail(search = '') {
+  render(<MemoryRouter initialEntries={['/work-items/TEST-item-0' + search]}><Link to="/work-items/TEST-item-1">TEST-next item</Link><Routes>
     <Route path="/work-items/:id" element={<WorkItemDetail />} />
   </Routes></MemoryRouter>, { wrapper: queryWrapper() });
 }
@@ -525,9 +525,10 @@ it.each([
       { sequence: 2, type: 'WORK_ITEM_STOPPED', reason: 'work_item_stopped_by_operator', occurredAt: item().updatedAt, note: 'TEST-stop' }] };
   expect(await readmitOffered(stopped)).toBe(false);
   cleanup();
-  showDetail();
+  showDetail('?prepare=1');
   await screen.findByText('TEST-title');
   await act(async () => {});
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.getByText('WORK_ITEM_RETIRED: Confirmed issue ' + cause)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Re-admit|Recheck and resume|Prepare again|Prepare the task/ })).toBeNull();
   expect(screen.queryByRole('checkbox', { name: /Regenerate/ })).toBeNull();
