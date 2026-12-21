@@ -19,7 +19,7 @@ window has been supplied. No account savings have been established.
 Use JDK 25, Docker for Quarkus Dev Services, Node 22 and two clean checkouts.
 The before harness at `9dd7ebda022421645d56c0d7e45468a1358274a9` preserves production
 revision `ebfd33042076b31c55b1d5c78f5c625f6d865338`. The finished implementation is
-`1df7f62e88ccd9c4925ace900fedd98c6ba63ac0`. Its trace adds assertions without
+`9b4a6609081c2111c1a9a376542b322194a12ada`. Its trace separates setup and adds assertions without
 changing the fixtures or schedule. Run this Bash block from the reporting revision,
 setting BEFORE and AFTER to the absolute checkout directories at those commits.
 Use a fresh test database for each run. The test profile disables scheduled work
@@ -42,7 +42,7 @@ capture() (
   done
 )
 capture "$BEFORE" before 9dd7ebda
-capture "$AFTER" after 1df7f62e
+capture "$AFTER" after 9b4a6609
 node tools/factory/compare.mjs "$results"/{before,after}-{1,2} >"$results/comparison.md"
 cat "$results/comparison.md"
 ```
