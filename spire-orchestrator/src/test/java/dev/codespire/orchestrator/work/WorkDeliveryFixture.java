@@ -5,10 +5,8 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.*;
 import dev.codespire.orchestrator.factory.*;
 import io.quarkus.test.junit.*;
-import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.*;
-import java.time.Instant;
 import java.util.*;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -36,7 +34,10 @@ abstract class WorkDeliveryFixture extends WorkPreparedFixture {
         forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson("[]")));
     }
     String buildForVerification(String profileName) throws Exception {
-        String id=admit(profileName,55);register(id);
+        return buildForVerification(profileName, 55);
+    }
+    String buildForVerification(String profileName, int number) throws Exception {
+        String id=admit(profileName,number);register(id);
         if("assisted".equals(profileName)) {
             var gate=store.load(id).gate();assertNotNull(gate);
             assertEquals(200,transitions.answer(gate.id(),gate.version(),"TEST-approve-plan",true,"TEST prepared evidence","TEST-delivery-admin").status());

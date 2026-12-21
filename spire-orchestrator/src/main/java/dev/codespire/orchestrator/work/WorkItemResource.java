@@ -202,7 +202,7 @@ public class WorkItemResource {
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),builds(id),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 sweep.health(id,item.generation()).orElse(null),land(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,pushObservedAfterStop(item),refusals.decisionOf(item));
+                item.draft()!=null,store.pushObservedAfterStop(item),refusals.decisionOf(item));
     }
 
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
@@ -257,20 +257,6 @@ public class WorkItemResource {
     }
 
     @Inject WorkPreparationSweep sweep;
-
-    private boolean pushObservedAfterStop(WorkItemEvent item) {
-        var execution = item.progress().execution();
-        if (execution == null || !"stopped".equals(item.workflowStatus())) return false;
-        try (Connection c = dataSource.getConnection(); var ps = c.prepareStatement("""
-                SELECT 1 FROM work_delivery_effect WHERE work_item_id=? AND generation=? AND run_id=?
-                  AND reason='push_observed_after_stop'
-                """)) {
-            ps.setString(1, item.workItemId());
-            ps.setLong(2, item.generation());
-            ps.setString(3, execution.runId());
-            try (var rs = ps.executeQuery()) { return rs.next(); }
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-    }
 
     private List<Build> builds(String id) {
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT attempt_id,state,run_id,reason,generation FROM work_run_effect WHERE work_item_id=? ORDER BY created_at,attempt_id")) {

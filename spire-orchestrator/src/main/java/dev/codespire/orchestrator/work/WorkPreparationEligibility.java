@@ -2,24 +2,16 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.work.WorkItemEvent;
-import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.orchestrator.factory.BuildDefaults;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import dev.codespire.orchestrator.repository.RepositoryAccounts;
-import dev.codespire.worksource.WorkSource;
-import dev.codespire.worksource.WorkTicket;
-import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.*;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import javax.sql.DataSource;
-import org.jboss.logging.Logger;
 
 /** Check the same item revision before composing and when registering the result. */
 @ApplicationScoped
@@ -83,19 +75,19 @@ class WorkPreparationEligibility {
 
     record Snapshot(WorkItemEvent item, long revision, String refusal) {}
 
-    Snapshot capture(String id, long callerRevision, Mode mode) {
+    Snapshot capture(String id, long callerRevision, Request request) {
         var history = store.history(id);
         if (history.isEmpty()) return new Snapshot(null, 0, "work_item_unknown");
         var item = (WorkItemEvent) history.getLast().payload();
         String refusal = null;
         if (callerRevision > 0 && callerRevision != history.size()) refusal = "work_item_changed";
         else if (WorkItemStore.retired(history)) refusal = "preparation_unavailable";
-        else if (mode == Mode.AUTO && item.preparation() != null) refusal = "already_prepared";
-        else if (mode == Mode.AUTO && !automatic(item)) refusal = "work_item_changed";
+        else if (!request.again() && item.preparation() != null) refusal = "already_prepared";
+        else if (request.actor() == null && !automatic(item)) refusal = "work_item_changed";
         return new Snapshot(item, history.size(), refusal);
     }
 
-    enum Mode { AUTO, COMPOSE }
+    record Request(boolean again, String actor) {}
 
     /**
      * What the dispatch will ask, asked before an approval is opened on it, from the database alone. Without this,

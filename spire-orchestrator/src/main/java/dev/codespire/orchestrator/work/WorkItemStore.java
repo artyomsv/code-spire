@@ -26,6 +26,20 @@ public class WorkItemStore {
     @Inject dev.codespire.orchestrator.factory.BuildDefaults buildDefaults;
     @Inject WorkDraftProjection drafts;
 
+    boolean pushObservedAfterStop(WorkItemEvent item) {
+        var execution = item.progress().execution();
+        if (execution == null || !"stopped".equals(item.workflowStatus())) return false;
+        try (Connection c = dataSource.getConnection(); var ps = c.prepareStatement("""
+                SELECT 1 FROM work_delivery_effect WHERE work_item_id=? AND generation=? AND run_id=?
+                  AND reason='push_observed_after_stop'
+                """)) {
+            ps.setString(1, item.workItemId());
+            ps.setLong(2, item.generation());
+            ps.setString(3, execution.runId());
+            try (var rs = ps.executeQuery()) { return rs.next(); }
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    }
+
     static boolean validId(String id) {
         return id != null && id.matches("work-v1-[0-9a-f]{64}");
     }

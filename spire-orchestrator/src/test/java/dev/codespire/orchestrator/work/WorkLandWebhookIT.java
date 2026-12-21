@@ -20,15 +20,21 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkLandWebhookIT extends WorkLandFixture {
     static final String PERSON="900123";
     @Inject WorkGateChannels channels;
-    @Inject WorkLandObservations observations;
 
     @Test void pendingWebhookGuardsReadmissionBeforeTheFirstRead() throws Exception {
         String id = atLandGate();
         control.stopLand(new WorkItemControl.LandRequest(id, store.history(id).size(), "TEST-admin", "TEST-stop"));
-        var item = store.load(id);
-        var merge = new WorkLandTransitions.HandMerge("TEST-reading", item.progress().execution().pullRequest().number(), PERSON);
-        assertNotNull(observations.begin(item, merge));
-        assertEquals("readmission_merge_unconfirmed", transitions.resume(id, store.history(id).size(), true).reason());
+        var attempted = new java.util.concurrent.atomic.AtomicBoolean();
+        io.quarkus.test.junit.QuarkusMock.installMockForType(new WorkLandReads() {
+            @Override dev.codespire.contract.port.PullRequestLander.LandState readPullRequest(WorkItemEvent item, long number) {
+                attempted.set(true);
+                assertEquals("readmission_merge_unconfirmed", transitions.resume(id, store.history(id).size(), true).reason());
+                return null;
+            }
+        }, WorkLandReads.class);
+        channels.activity(repository, closedOnGitHub(id,"merged",PERSON,PERSON), "TEST-reading");
+        assertTrue(attempted.get());
+        assertEquals(1, count("SELECT count(*) FROM work_land_observation WHERE work_item_id=?", id));
     }
 
     @Test void automaticStopStillRecordsCloseAndSubsequentHandMerge() throws Exception {

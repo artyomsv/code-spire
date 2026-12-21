@@ -125,9 +125,10 @@ public class WorkDelivery {
         Claim claim=QuarkusTransaction.requiringNew().call(()->claim(before,observed));
         if(claim==null)return;
         if(claim.permit()!=null) {
-            if (!sends.authorize(new WorkDispatch.Coordinates(WorkDispatch.Kind.PUSH, before.item(), before.generation(), before.attempt()))) return;
+            var send = new WorkDispatch.Coordinates(WorkDispatch.Kind.PUSH, before.item(), before.generation(), before.attempt());
+            if (!sends.authorize(send)) return;
             RunLaunch.Outcome sent=transport.publish(claim.permit());
-            if(sent instanceof RunLaunch.DefiniteMiss)sends.missed(new WorkDispatch.Coordinates(WorkDispatch.Kind.PUSH, before.item(), before.generation(), before.attempt()));
+            if(sent instanceof RunLaunch.DefiniteMiss)sends.missed(send);
             else if(sent instanceof RunLaunch.Uncertain)state(before,"publishing","publication_dispatch_uncertain");
             return;
         }

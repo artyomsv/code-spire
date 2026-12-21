@@ -9,7 +9,6 @@ import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.ServiceUnavailableException;
 import javax.sql.DataSource;
-import java.time.Instant;
 import java.sql.*;
 import java.util.*;
 

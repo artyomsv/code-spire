@@ -50,12 +50,13 @@ function refresh(client: QueryClient, ids: readonly string[] | '*', mode: 'repla
   });
   for (const query of queries) {
     const key = query.queryKey;
+    const pending = initial.get(query);
     // An inactive page could otherwise flash its old actions on the next visit.
     if (!query.getObserversCount()) cache.remove(query);
     else if (mode === 'replace') {
       initial.delete(query);
       void invalidateLive(client, key);
-    } else if (initial.has(query)) initial.get(query)!.changed = true;
+    } else if (pending) pending.changed = true;
     else noticeLive(client, { queryKey: key, exact: true });
   }
 }

@@ -1,12 +1,10 @@
 package dev.codespire.orchestrator.work;
 
-import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.*;
 import dev.codespire.orchestrator.factory.*;
 import io.quarkus.test.junit.*;
 import io.quarkus.test.security.TestSecurity;
-import jakarta.inject.Inject;
 import org.junit.jupiter.api.*;
 import java.time.Instant;
 import java.util.*;
@@ -17,6 +15,32 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user="TEST-delivery-admin",roles="spire-admin")
 class WorkStopDeliveryIT extends WorkDeliveryFixture {
+
+    @Test void unresolvedPublicationsRotateWithoutOccupyingThePendingBatch() throws Exception {
+        String held = buildForVerification("autonomous");
+        UUID first = verify(held);
+        delivery.advance(first);
+        assertEquals(200, control.stopLand(new WorkItemControl.LandRequest(held,store.history(held).size(),"TEST-admin","TEST-stop")).status());
+        // Twenty more observations of the same unfinished worker fill an entire sweep.
+        execute("""
+                WITH attempts AS (
+                    INSERT INTO work_phase_attempt(id,work_item_id,generation,phase,state,started_at)
+                    SELECT gen_random_uuid(),work_item_id,generation,'deliver','completed',now()
+                    FROM work_delivery_effect,generate_series(1,20) WHERE attempt_id=?
+                    RETURNING id,work_item_id
+                )
+                INSERT INTO work_delivery_effect(attempt_id,work_item_id,generation,run_id,state,permit,permit_expires_at)
+                SELECT a.id,e.work_item_id,e.generation,e.run_id,e.state,e.permit,e.permit_expires_at
+                FROM attempts a JOIN work_delivery_effect e ON a.work_item_id=e.work_item_id
+                """, first);
+        String active = buildForVerification("autonomous", 56);
+        UUID next = verify(active);
+        delivery.drain();
+        assertEquals(next, permits.getLast().permit().deliveryAttemptId());
+        assertEquals(20, count("SELECT count(*) FROM work_delivery_effect WHERE work_item_id=? AND observed_at IS NOT NULL", held));
+        delivery.drain();
+        assertEquals(21, count("SELECT count(*) FROM work_delivery_effect WHERE work_item_id=? AND observed_at IS NOT NULL", held));
+    }
 
     @Test void stopWinsBetweenExpiryReadAndLockedRefusal() throws Exception {
         String id = buildForVerification("autonomous");
@@ -101,7 +125,7 @@ class WorkStopDeliveryIT extends WorkDeliveryFixture {
         forge.verify(0, postRequestedFor(urlPathEqualTo(pulls())));
     }
 
-    @Test void lostProposalStillOpen() throws Exception { recover("open"); }
+    @Test void aLostProposalAnswerAfterStopIsObservedOnceAndBlocksReadmissionUntilKnown() throws Exception { recover("open"); }
     @Test void lostProposalAlreadyClosed() throws Exception { recover("closed"); }
     @Test void lostProposalAlreadyMerged() throws Exception { recover("merged"); }
 

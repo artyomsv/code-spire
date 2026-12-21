@@ -1,21 +1,15 @@
 package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.port.PullRequestSink;
 import dev.codespire.contract.scm.PullRequestRef;
 import dev.codespire.contract.work.*;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.orchestrator.factory.*;
 import dev.codespire.orchestrator.provider.*;
-import dev.codespire.orchestrator.repository.RepositoryAccounts;
-import io.quarkus.narayana.jta.QuarkusTransaction;
-import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import javax.sql.DataSource;
 import java.sql.*;
-import java.time.Instant;
 import java.util.*;
 
 import dev.codespire.orchestrator.work.WorkDelivery.Effect;

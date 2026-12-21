@@ -16,7 +16,7 @@ import javax.sql.DataSource;
 
 /**
  * A merge made by hand that the pull request read has not confirmed (M4 land, spec §7.8): GitHub could not be read,
- * or did not show the merge yet. The webhook leaves one row in the same transaction as its receipt, and each land
+ * or did not show the merge yet. The webhook saves the observation before its remote read, and each land
  * sweep asks {@link WorkLandTransitions#landedByHuman} again until the read settles it. An uncertain observation is
  * recovered by reading, so a transient read failure never leaves through the dead-letter topic, which nothing drains.
  */

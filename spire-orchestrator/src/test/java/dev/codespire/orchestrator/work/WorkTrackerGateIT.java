@@ -2,13 +2,8 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.*;
 import dev.codespire.contract.work.*;
-import dev.codespire.contract.scm.PullRequestRef;
-import dev.codespire.orchestrator.provider.ProviderInput;
-import dev.codespire.orchestrator.repository.RepositoryInput;
 import dev.codespire.worksource.*;
-import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
-import jakarta.inject.Inject;
 import org.junit.jupiter.api.*;
 import java.util.*;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;

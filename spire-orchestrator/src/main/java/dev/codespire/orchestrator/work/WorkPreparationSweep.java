@@ -1,21 +1,15 @@
 package dev.codespire.orchestrator.work;
 
-import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.orchestrator.factory.BuildDefaults;
-import dev.codespire.orchestrator.provider.ProviderClients;
-import dev.codespire.orchestrator.provider.ProviderRole;
-import dev.codespire.orchestrator.repository.RepositoryAccounts;
 import dev.codespire.worksource.WorkSource;
-import dev.codespire.worksource.WorkTicket;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.*;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -124,8 +118,7 @@ public class WorkPreparationSweep {
      *     could open a newer gate that this stale call then superseded.
      */
     Result prepare(String id, boolean again, String actor, long callerRevision) {
-        var snapshot = eligibility.capture(id, callerRevision, again
-                ? WorkPreparationEligibility.Mode.COMPOSE : WorkPreparationEligibility.Mode.AUTO);
+        var snapshot = eligibility.capture(id, callerRevision, new WorkPreparationEligibility.Request(again, actor));
         if (snapshot.refusal() != null) return new Result(false, snapshot.refusal());
         try { return attempt(id, actor, snapshot); }
         catch (RuntimeException failure) {

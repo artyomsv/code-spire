@@ -145,11 +145,11 @@ it('discards an initial approval read that predates the rejection notice', async
   await screen.findByText('1 item needs you');
   await waitFor(() => expect(approvalsApi.approvals).toHaveBeenCalledWith(false, waiting.id));
   commit();
-  FakeSocket.push({ changed: [waiting.id] });
-  await waitFor(() => expect(client.getQueryData(workKeys.openApproval(item.id))).toEqual([]));
+  for (let i = 0; i < 5; i++) FakeSocket.push({ changed: [waiting.id] });
   await screen.findByText('No work items match this filter.');
   expect(button(/^Needs you/)).toHaveTextContent('0');
+  expect(client.getQueryData(workKeys.openApproval(item.id))).toBeUndefined();
   await act(async () => finish([row]));
-  expect(client.getQueryData(workKeys.openApproval(item.id))).toEqual([]);
+  await waitFor(() => expect(client.getQueryData(workKeys.openApproval(item.id))).toEqual([]));
   noActions();
 });

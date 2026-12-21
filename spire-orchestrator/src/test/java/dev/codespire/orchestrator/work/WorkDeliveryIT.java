@@ -1,12 +1,10 @@
 package dev.codespire.orchestrator.work;
 
-import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.*;
 import dev.codespire.orchestrator.factory.*;
 import io.quarkus.test.junit.*;
 import io.quarkus.test.security.TestSecurity;
-import jakarta.inject.Inject;
 import org.junit.jupiter.api.*;
 import java.time.Instant;
 import java.util.*;

@@ -1,30 +1,16 @@
 package dev.codespire.orchestrator.work;
 
-import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.contract.port.PullRequestLander.LandState;
-import dev.codespire.contract.port.PullRequestLander.MergeOutcome;
-import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.work.WorkItemEvent;
-import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkLanding;
-import dev.codespire.orchestrator.factory.LandSettings;
-import dev.codespire.orchestrator.factory.MachineAccounts;
-import dev.codespire.orchestrator.provider.ProviderClients;
-import dev.codespire.orchestrator.provider.ScmProvider;
 import dev.codespire.orchestrator.work.WorkLandDecision.Next;
 import dev.codespire.orchestrator.work.WorkLandEffects.Detail;
 import dev.codespire.orchestrator.work.WorkLandEffects.Effect;
 import dev.codespire.orchestrator.work.WorkLandEffects.Merge;
 import dev.codespire.orchestrator.work.WorkLandEffects.Recheck;
-import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import java.time.Duration;
 import java.time.Instant;
-import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
-import org.jboss.logging.Logger;
 
 @ApplicationScoped
 class WorkMergeRecovery {

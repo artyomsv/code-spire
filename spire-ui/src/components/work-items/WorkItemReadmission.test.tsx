@@ -89,8 +89,6 @@ it('the readmit dialog offers Regenerate only for generated items', async () => 
   fireEvent.click(screen.getByRole('button', { name: 'Re-admit under current policy' }));
   await waitFor(() => expect(api.resumeWorkItem).toHaveBeenCalledWith(generated, true, undefined, true));
 });
-// M4 land slice 8 (spec §7.6, A3): a handed item goes on with Retry land or Stop, both with a note; Recheck would reopen land without one.
-/** The hand-off flag controls Retry land. Stop ignores the legacy stoppable flag. */
 
 it.each(['work_item_stopped_by_operator', 'verify_stopped_by_operator', 'gate_rejected',
   'land_stopped_by_operator', 'review_fix_stopped_by_operator'])('blocks preparation after %s', async reason => {
