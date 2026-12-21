@@ -195,8 +195,8 @@ public class WorkSourceScanner {
     // Only a negative list result is useful. A mapped name can have a new applier on every scan.
     private boolean unchangedIdle(Connection c, WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy,
                                   ListedIssue candidate) throws SQLException {
-        if (candidate.completeLabels().isEmpty()
-                || !Collections.disjoint(candidate.completeLabels().get(), policy.mappings().keySet())) return false;
+        if (!candidate.completeLabels().map(labels -> Collections.disjoint(labels, policy.mappings().keySet()))
+                .orElse(false)) return false;
         var issue = candidate.issue();
         String id = WorkItemIds.of(source.scm(), source.forgeOrigin(), source.repository(), issue.ref());
         if (!matchesIdleProjection(c, source, policy.revision(), issue, id)) return false;

@@ -1,61 +1,20 @@
 package dev.codespire.worksource.github;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.github.tomakehurst.wiremock.WireMockServer;
-import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
-import dev.codespire.context.github.GitHubIssueConfig;
 import dev.codespire.worksource.*;
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-class GitHubWorkSourceTest {
-    final ObjectMapper mapper = new ObjectMapper();
-    WireMockServer api;
-    GitHubWorkSource source;
-    WorkIssueLocation issue;
-    final String scope = "TEST-owner/TEST-repo";
-    final String path = "/repos/TEST-owner/TEST-repo/issues/42";
-    @BeforeEach void setup() {
-        api = new WireMockServer(WireMockConfiguration.options().dynamicPort()); api.start();
-        api.stubFor(get(urlEqualTo("/repos/" + scope)).willReturn(okJson("{\"id\":10001,\"full_name\":\"" + scope + "\",\"html_url\":\"" + api.baseUrl() + "/" + scope + "\"}")));
-        source = new GitHubWorkSource(config(), mapper, "10001", scope);
-        issue = new WorkIssueLocation(new WorkIssueRef(WorkSourceType.GITHUB, api.baseUrl(), "10001", "50001"), "42", URI.create(api.baseUrl() + "/" + scope + "/issues/42"));
-        api.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket().toString())));
-        timeline(1, mapper.createArrayNode().add(event(101,"labeled",900123,0)), null);
-        api.stubFor(get(urlEqualTo(path+"/comments?per_page=100&page=1")).willReturn(okJson("[]")));
-    }
-    @AfterEach void stop() { api.stop(); }
+class GitHubWorkSourceTest extends GitHubWorkSourceFixture {
     @Test void aPullRequestCannotBeRegisteredAsAnArtifact() {
         ObjectNode pullRequest=ticket();pullRequest.putObject("pull_request").put("url",api.baseUrl()+"/repos/"+scope+"/pulls/42");
         api.stubFor(get(urlEqualTo(path)).willReturn(okJson(pullRequest.toString())));
         assertThrows(WorkSourceException.class,()->source.resolve("42"));
     }
-    GitHubIssueConfig config() { return new GitHubIssueConfig(api.baseUrl(),"bearer","TEST-token",Set.of(scope)); }
-    ObjectNode ticket() {
-        ObjectNode node = mapper.createObjectNode().put("id",50001).put("number",42)
-                .put("repository_url",api.baseUrl()+"/repos/"+scope).put("title","TEST-ticket")
-                .put("body","TEST-body").put("state","open").put("updated_at","2026-09-13T12:00:00Z");
-        node.putArray("labels").addObject().put("name","TEST-suggest"); return node;
-    }
-    ObjectNode event(int id,String kind,int actor,int second) {
-        ObjectNode node=mapper.createObjectNode().put("id",id).put("event",kind)
-                .put("created_at",String.format("2026-09-13T12:00:%02dZ",second));
-        node.putObject("actor").put("id",actor); node.putObject("label").put("name","TEST-suggest"); return node;
-    }
-    void timeline(int page,ArrayNode events,String next) {
-        var response=okJson(events.toString()); if(next!=null)response.withHeader("Link","<"+next+">; rel=\"next\"");
-        api.stubFor(get(urlEqualTo(path+"/timeline?per_page=100&page="+page)).willReturn(response));
-    }
-
     @Test void dotPrefixedRepositoryNamesRemainValidScopes() {
         String name = "TEST-owner/.github";
         api.stubFor(get(urlEqualTo("/repos/" + name)).willReturn(okJson("{\"id\":10002,\"full_name\":\"" + name
@@ -82,33 +41,6 @@ class GitHubWorkSourceTest {
         api.stubFor(get(urlEqualTo(path+"/timeline?per_page=100&page=1")).willReturn(aResponse().withStatus(403)));
         assertThrows(WorkSourceException.class,()->source.labelEvents(issue,null));
     }
-    private String listing(int page) {
-        return "/repos/" + scope + "/issues?state=open&sort=created&direction=asc&per_page=100&page=" + page;
-    }
-
-    @Test void listEvidenceDistinguishesEmptyAndCompleteFromUnknownWithoutReadingIssues() {
-        var empty = ticket();
-        empty.putArray("labels");
-        var missing = ticket();
-        missing.remove("labels");
-        var malformed = ticket();
-        malformed.withArray("labels").addObject().put("name", 42);
-        var blank = ticket();
-        blank.putArray("labels").add(" ");
-        var values = mapper.createArrayNode().add(empty).add(ticket()).add(missing).add(malformed)
-                .add(blank).add(ticket().putNull("labels")).add(ticket().put("labels", "TEST-label"));
-        api.stubFor(get(urlEqualTo(listing(1))).willReturn(okJson(values.toString())));
-
-        var items = source.listedIssues(null).items();
-        assertEquals(7, items.size());
-        assertEquals(issue, items.getFirst().issue());
-        assertEquals(Set.of(), items.getFirst().completeLabels().orElseThrow());
-        assertEquals(Set.of("TEST-suggest"), items.get(1).completeLabels().orElseThrow());
-        for (var item : items.subList(2, items.size())) assertTrue(item.completeLabels().isEmpty());
-        api.verify(1, getRequestedFor(urlEqualTo(listing(1))));
-        api.verify(0, getRequestedFor(urlEqualTo(path)));
-    }
-
     private void pullRequestPage(String linkedPath) {
         ObjectNode pr = ticket().put("id", 50002).put("number", 43);
         pr.putObject("pull_request");

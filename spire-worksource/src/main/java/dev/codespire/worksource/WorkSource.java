@@ -12,13 +12,23 @@ public interface WorkSource {
     WorkPage<WorkIssueLocation> candidates(String cursor);
 
     /** Only a complete list can rule labels out. Names never establish who applied a label. */
-    record ListedIssue(WorkIssueLocation issue, Optional<Set<String>> completeLabels) {
-        public ListedIssue { completeLabels = completeLabels.map(Set::copyOf); }
+    record ListedIssue(WorkIssueLocation issue, Set<String> labels) {
+        public ListedIssue { labels = labels == null ? null : Set.copyOf(labels); }
+
+        public static ListedIssue known(WorkIssueLocation issue, Set<String> labels) {
+            return new ListedIssue(issue, java.util.Objects.requireNonNull(labels));
+        }
+
+        public static ListedIssue unknown(WorkIssueLocation issue) {
+            return new ListedIssue(issue, null);
+        }
+
+        public Optional<Set<String>> completeLabels() { return Optional.ofNullable(labels); }
     }
 
     default WorkPage<ListedIssue> listedIssues(String cursor) {
         var page = candidates(cursor);
-        return new WorkPage<>(page.items().stream().map(issue -> new ListedIssue(issue, Optional.empty())).toList(),
+        return new WorkPage<>(page.items().stream().map(ListedIssue::unknown).toList(),
                 page.nextCursor());
     }
 

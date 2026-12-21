@@ -14,7 +14,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -71,27 +70,12 @@ public final class GitHubWorkSource implements WorkSource {
         int page = page(cursor);
         try {
             PinnedJsonResponse response = read.getEvidence(path + "?state=open&sort=created&direction=asc&per_page=100&page=" + page);
-            if (!response.body().isArray()) throw unavailable("Malformed issue listing.");
-            List<ListedIssue> candidates = new ArrayList<>();
-            for (JsonNode issue : response.body()) {
-                if (issue.has("pull_request")) continue;
-                candidates.add(new ListedIssue(location(issue), listedLabels(issue.path("labels"))));
-            }
+            var candidates = GitHubListedIssues.parse(response.body(), this::location);
             String numericPath = "/repositories/" + scope.projectId() + "/issues";
             return new WorkPage<>(candidates, next(response, Set.of(path, numericPath), page));
         } catch (WorkSourceException safe) {
             throw safe; // a fixed reason from this adapter, so the scanner's warning tells pagination from access
         } catch (RuntimeException failure) { throw unavailable("GitHub issue candidates could not be read completely."); }
-    }
-
-    private static Optional<Set<String>> listedLabels(JsonNode labels) {
-        if (!labels.isArray()) return Optional.empty();
-        Set<String> names = new HashSet<>();
-        for (JsonNode label : labels) {
-            JsonNode name = label.isTextual() ? label : label.path("name");
-            if (!name.isTextual() || name.asText().isBlank() || !names.add(name.asText())) return Optional.empty();
-        }
-        return Optional.of(names);
     }
 
     @Override public WorkIssueLocation resolve(String issueKey) {
