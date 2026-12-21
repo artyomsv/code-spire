@@ -2674,3 +2674,11 @@ The proposed fallback still needs live validation with missing log access and re
 Confirm that a mixed batch can proceed with one useful error and that no useful diagnostics
 or an incomplete inventory leads to hand-off. Pattern-based filtering may miss unfamiliar
 secrets or discard useful errors. Do not record log contents in the acceptance report.
+
+### Blocked check repairs (unverified live)
+
+On an authorized repository, after skip detection is connected, confirm that missing diagnostics
+and an exhausted run limit dispatch nothing. Check that the round names the limit. For a failed,
+cancelled or explicitly unresolved repair, confirm one charge for work performed, no push, no
+round still fixing and a visible reason at review awaiting input. Confirm Stop leaves the pull
+request open. Record the heads and outcomes without including diagnostics or fixer text.

@@ -4273,3 +4273,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   support a mixed batch. The dispatcher reads the encrypted targets and selects check instructions
   by the round's stored kind. Findings keep their existing prompt. This adds the evidence and
   dispatch path only. Automatic requests after a skip remain separate.
+
+- **Blocked check repairs (2026-12-21).** The review fix decision now hands insufficient
+  evidence to the operator before creating a batch. Checks share the cumulative findings
+  limits. An unresolved check, cancellation or failed repair keeps the delivered pull request
+  and offers Stop. A bare `LEFT T<n>` also blocks a check repair. The original findings syntax
+  still requires an explanation. Tests seed the decision independently of skip detection.

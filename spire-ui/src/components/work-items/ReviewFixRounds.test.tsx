@@ -89,3 +89,20 @@ it('names failed checks and leftovers without rendering job diagnostics as findi
   expect(rounds).toHaveTextContent('The fixer left one check');
   expect(rounds).not.toHaveTextContent(/finding|TEST-private-log|blocks approval/);
 });
+
+it.each([
+  ['review_fix_checks_left', 'left a failed check unresolved'],
+  ['review_fix_run_failed', 'repair run failed'],
+  ['review_fix_stopped', 'repair stopped'],
+  ['review_fix_item_limit_reached', 'maxRunsPerItem'],
+])('explains %s in the check round', async (reason, message) => {
+  const limit = reason === 'review_fix_item_limit_reached';
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ targetKind: 'checks', state: 'handed', reason, note: limit ? 'maxRunsPerItem' : null, runId: limit ? null : 'TEST-run' }),
+  ));
+  show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason }]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent(message);
+  expect(rounds).not.toHaveTextContent(/finding/);
+  if (limit) expect(screen.queryByRole('link', { name: 'Open run' })).toBeNull();
+});

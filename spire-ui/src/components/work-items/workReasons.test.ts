@@ -100,6 +100,8 @@ describe('every land reason (M4 land)', () => {
     expect(declaration, 'WorkReviewFixLifecycle.REVIEW_FIX_HANDOFF_REASONS is declared').not.toBeNull();
     const contract = [...(declaration?.[1] ?? '').matchAll(/"([a-z_]+)"/g)].map(match => match[1]);
     expect(contract.length).toBeGreaterThan(0);
+    expect(workReason('review_fix_checks_insufficient')).toContain('diagnostics');
+    expect(workReason('review_fix_checks_left')).toContain('Nothing was pushed');
     expect([...REVIEW_FIX_HANDOFF_REASONS].sort()).toEqual([...contract].sort());
     for (const reason of [...contract, 'review_fix_requested', 'review_fix_waits_for_manual_fix', 'review_fix_stopped_by_operator', 'readmission_review_fix_pending']) expect(workReason(reason), reason).not.toBe(reason);
   });

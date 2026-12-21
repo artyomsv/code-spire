@@ -338,7 +338,7 @@ milestones, decided in `WorkReviewFixLifecycle` and appended under `WorkItemTran
 | Milestone | Item after it | When |
 |---|---|---|
 | `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review of the delivered head, Review `auto`, no batch made for this generation and head, and no item limit reached. The execution and its pull request are kept; a land fix in progress ends |
-| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it) |
+| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_checks_insufficient`, `review_fix_checks_left`, `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it) |
 | `REVIEW_FIX_STOPPED` | `stopped / review_fix_stopped_by_operator` | an operator's Stop (`POST …/stop-land`) on an item a batch handed over, or one a person took over while a batch ran. The pull request stays open |
 
 A batch is in progress from its request until the review phase completes, a land gate opens, or one of
@@ -395,6 +395,20 @@ targets belong in the encrypted batch payload. Provider text stays inside data f
 build command. The instructions and `LEFT T<n>:` reporting format are outside. Raw output and
 provider exceptions stay out of events, notes, logs and hand-off reasons.
 
+**Blocked check repairs.** After validating a checks-failed skip, the locked decision closes
+the matching failed push before handing over or starting a new batch. Insufficient evidence
+produces `REVIEW_FIX_HANDED` with `review_fix_checks_insufficient` and no batch. Recheck can
+read fresh evidence. With targets, the same cumulative limits apply as for findings. The
+handed round names the exhausted policy limit in `note`. Only a limit hand-off can be removed
+on recheck. Neither outcome dispatches a run or charges the skipped review.
+
+Every check blocks publication. A deviation beginning with a valid `LEFT T<n>` counts even
+without a reason or a commit. The round records `review_fix_checks_left` and keeps the
+explanation encrypted. The dashboard shows only the unresolved numbers and public job names.
+A failed run uses `review_fix_run_failed` and a cancelled check repair uses `review_fix_stopped`.
+These outcomes hold the unpublished build, account for its usage once (including unknown cost)
+and return to `review / awaiting_input` on the delivered execution. Recheck cannot dispatch
+another batch on that head. Stop ends the item and leaves the pull request open.
 
 `cs.registry-integration` carries `RepositoryRegistration`, keyed by registration UUID (not a
 review id). Its `type` discriminator is `RepositoryRegistration`; fields are `registrationId`,
