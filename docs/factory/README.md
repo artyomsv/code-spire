@@ -39,7 +39,9 @@ tracker issue
 ## Work item filters
 
 Work items opens on **All**. It includes every workflow status except **Not eligible**.
-Choose **Not eligible** to inspect those tickets or share the dashboard link `#/work-items?filter=ignored`.
+Choose **Not eligible** to inspect those tickets. Share `#/work-items?filter=ignored`
+to open that filter on page one. Switching filters always starts on page one.
+Choosing **All** clears both `filter` and `page` from the URL.
 
 For `GET /api/work-items`, omitting `status` or leaving it blank selects All. An explicit
 status or comma-separated list matches any named status, including `not_eligible`.
