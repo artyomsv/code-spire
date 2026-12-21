@@ -132,7 +132,17 @@ final class WorkRequestTrace {
         System.out.println("TEST_SWEEPS " + caller + " " + sweeps);
         assertEquals(1, reads(list + 1));
         assertEquals(1, reads(list + 2));
-        var control = record(caller).get("TEST-A");
+        var rows = record(caller);
+        boolean discovery = caller.equals("discovery");
+        for (var fixture : fixtures) {
+            if (fixture.id.equals(test.itemId)) continue;
+            var idle = rows.get(fixture.name);
+            assertEquals(discovery ? 2 : 0, idle.issues, caller + " " + fixture.name);
+            assertEquals(discovery ? 1 : 0, idle.timeline1, caller + " " + fixture.name);
+            assertEquals(0, idle.timeline2, caller + " " + fixture.name);
+        }
+        if (!discovery) assertEquals(2, sweeps, "advance the skipped page without a pending batch");
+        var control = rows.get("TEST-A");
         assertEquals(2, control.issues);
         assertEquals(1, control.timeline1);
         assertEquals(1, control.timeline2);
