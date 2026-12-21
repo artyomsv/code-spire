@@ -322,6 +322,10 @@ the other; (5) on the first real 429 record its status, pairs and Codex's exit h
   `GET /api/work-items/repositories` as a viewer and an administrator. Both should see the same
   four fields per repository, including one with only a disabled source and no items. Confirm
   that the viewer gets HTTP 403 from `GET /api/work-sources`.
+- With active items in two repositories, request `GET /api/work-items?repo=<key>&status=active&limit=1`
+  through the gateway. Step through offsets and check that only the selected repository appears.
+  Check that `total` covers all its active items and that choosing a status with no matches leaves
+  its workflow counts intact. Compare `repo=` with omitting the parameter for the combined results.
 
 ## Server pages (2026-12-02)
 

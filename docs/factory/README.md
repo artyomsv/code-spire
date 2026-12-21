@@ -77,6 +77,15 @@ Each entry contains only `key` (the repository UUID as a string), `workspace`, `
 (the repository's forge type). Entries sort by workspace, slug, forge type and UUID. Work source
 settings remain available only to administrators through `/api/work-sources`.
 
+Pass a choice's `key` to `GET /api/work-items?repo=<key>&status=active&limit=1&offset=0`.
+Omit `repo` or send `repo=` for all repositories. An unknown key or a repository with no items
+returns an empty page, zero `total` and empty `counts`.
+
+The server applies the repository and comma-separated status filters before pagination. It returns
+the newest updates first, breaking ties by item ID. `total` counts all matches across pages.
+`counts` gives the number of items in each workflow status in the selected repository across all
+pages, even when the requested status has no matches.
+
 ## Reading order
 
 | Document | Answers |
