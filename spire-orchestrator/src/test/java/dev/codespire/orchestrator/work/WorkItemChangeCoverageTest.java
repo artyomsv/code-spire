@@ -65,7 +65,7 @@ class WorkItemChangeCoverageTest {
             assertFalse(reached.isEmpty(), resource + " reaches no table: the derivation is broken, not the map");
             for (String table : reached) {
                 if (ITEM.contains(table) || SHARED.contains(table)) {
-                    if (!triggered.contains(table)) missing.add(table + " (mapped, but V104 gives it no work_item_changed_ trigger)");
+                    if (!triggered.contains(table)) missing.add(table + " (missing work_item_changed_ trigger)");
                 } else if (!EXEMPT.containsKey(table)) {
                     missing.add(table + " (read via " + resource + "): add an item trigger, a shared trigger, or an EXEMPT reason");
                 }
