@@ -4,6 +4,8 @@ import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -26,7 +28,7 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         assertEquals(HEAD, run.baseCommit());
         String prompt = run.prompt();
         assertTrue(prompt.contains("TEST-types\nsrc/Main.ts:7 error TS9999\n"));
-        assertTrue(prompt.contains("TEST-unit\nPriceTest > roundsUp FAILED"));
+        assertTrue(prompt.contains("TEST-unit\nPriceTest FAILED"));
         assertTrue(prompt.contains("TEST-legacy\n" + CheckDiagnostics.UNAVAILABLE));
         assertTrue(prompt.contains("LEFT T<n>:"));
         assertFalse(prompt.contains("TEST-private-value"));
@@ -83,9 +85,64 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         requires("TEST-unit");
         observer.advance(id);
         String prompt = dispatchedFix().execution().prompt();
-        assertTrue(prompt.contains("PriceTest > roundsUp FAILED"));
+        assertTrue(prompt.contains("PriceTest FAILED"));
         assertFalse(prompt.contains("TS9999"));
         assertFalse(prompt.contains("TEST-legacy"));
+    }
+
+    /** Both checks are named TEST-unit; the branch pins the one of app 15368. */
+    @Test void aFailedCheckOfAnotherAppWithTheSameNameIsNotRepaired() throws Exception {
+        String id = delivered(61);
+        failedChecks(id);
+        checkRuns(HEAD, """
+                {"id":12,"name":"TEST-unit","status":"completed","conclusion":"failure","app":{"id":15368,"slug":"github-actions"},
+                 "details_url":"https://example.invalid/actions/runs/1/job/12"},
+                {"id":11,"name":"TEST-unit","status":"completed","conclusion":"failure","app":{"id":7,"slug":"github-actions"},
+                 "details_url":"https://example.invalid/actions/runs/1/job/11"}""");
+        requires("TEST-unit", 15368);
+        observer.advance(id);
+        String prompt = dispatchedFix().execution().prompt();
+        assertTrue(prompt.contains("T1 [blocking check]"));
+        assertTrue(prompt.contains("PriceTest FAILED"));
+        assertFalse(prompt.contains("T2 [blocking check]"));
+        assertFalse(prompt.contains("TS9999"));
+    }
+
+    @Test void oneCheckThatStillRunsHoldsTheWholeBatch() throws Exception {
+        String id = delivered(61);
+        failedChecks(id);
+        checkRuns(HEAD, """
+                {"id":12,"name":"TEST-unit","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},
+                 "details_url":"https://example.invalid/actions/runs/1/job/12"},
+                {"id":11,"name":"TEST-types","status":"in_progress","conclusion":null,"app":{"slug":"github-actions"}}""");
+        observer.advance(id);
+        untouched(id);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {401, 403, 404})
+    void aReviewerThatMayNoLongerReadTheChecksHandsTheItemOver(int refusal) throws Exception {
+        String id = delivered(61);
+        var first = firstBatch(id);
+        pushed(id, first, built(id, first, FIXED));
+        failedChecks(id);
+        checkRunsAnswer(FIXED, refusal);
+        observer.advance(id);
+        handedAtReview(id, "review_fix_checks_insufficient", FIXED);
+        assertEquals("ci_failed", batchColumn(id, 1, "state"));
+        dispatcher.drain();
+        assertEquals(2, heldCommands.size());
+    }
+
+    @Test void aForgeFaultIsReadAgain() throws Exception {
+        String id = delivered(61);
+        failedChecks(id);
+        checkRunsAnswer(HEAD, 502);
+        observer.advance(id);
+        untouched(id);
+        red(HEAD);
+        freshObserver().advance(id);
+        assertEquals("checks", batchColumn(id, 1, "target_kind"));
     }
 
     @Test void requiredChecksThatPassLeaveTheSkipToItsOwnSweep() throws Exception {

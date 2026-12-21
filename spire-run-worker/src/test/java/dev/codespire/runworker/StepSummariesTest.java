@@ -70,6 +70,18 @@ class StepSummariesTest {
         assertEquals(Optional.empty(), StepSummaries.parse("{TEST-not json", SCRUB));
     }
 
+    /** A check repair names there what it could not repair, so a lost item must be known. */
+    @Test
+    void deviationsThatWereNotReadWholeAreMarked() {
+        for (String lost : List.of("{}", "{\"deviations\":null}", "{\"deviations\":\"LEFT T1: TEST-reason\"}",
+                "{\"deviations\":[{\"LEFT\":\"T1\"}]}", "{\"deviations\":[" + "\"TEST\",".repeat(20) + "\"LEFT T1\"]}")) {
+            assertTrue(parsed(lost).deviationsIncomplete(), lost);
+        }
+        for (String whole : List.of("{\"deviations\":[]}", "{\"deviations\":[\"LEFT T1: TEST-reason\"]}")) {
+            assertFalse(parsed(whole).deviationsIncomplete(), whole);
+        }
+    }
+
     @Test
     void unknownFieldsAreIgnored() {
         StepSummary summary = parsed("{\"decisions\":[\"TEST-decision\"],\"TEST-extra\":{\"a\":1},"

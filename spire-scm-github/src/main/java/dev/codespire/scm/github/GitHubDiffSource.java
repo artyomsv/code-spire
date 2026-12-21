@@ -38,11 +38,6 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
     }
 
     @Override
-    public DiffSource requiringCompleteChecks() {
-        return new GitHubGateChecksSource(client);
-    }
-
-    @Override
     public ScmType type() {
         return ScmType.GITHUB;
     }

@@ -101,6 +101,24 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
                 """.formatted(check))));
     }
 
+    /** As {@link #requires(String)}, pinned to one app. */
+    void requires(String check, long app) {
+        forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/rules/branches/main")).willReturn(okJson("""
+                [{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"%s","integration_id":%d}]}}]
+                """.formatted(check, app))));
+    }
+
+    /** Replaces the head's check runs. */
+    void checkRuns(String head, String rows) {
+        forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/commits/" + head + "/check-runs"))
+                .willReturn(okJson("{\"check_runs\":[" + rows + "]}")));
+    }
+
+    void checkRunsAnswer(String head, int status) {
+        forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/commits/" + head + "/check-runs"))
+                .willReturn(aResponse().withStatus(status)));
+    }
+
     void failedChecks(String id) throws Exception {
         skipped(id, ChecksWaitStatus.CHECKS_FAILED);
         red(store.load(id).progress().execution().head());

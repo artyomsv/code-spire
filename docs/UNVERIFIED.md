@@ -2698,7 +2698,9 @@ or an incomplete inventory leads to hand-off. Pattern-based filtering may miss u
 secrets or discard useful errors. Do not record log contents in the acceptance report.
 The structured facts were written from the known output of javac, Gradle, Maven, tsc, Go, Rust, pytest and
 Vitest, not from collected CI logs: another tool's failure gives no fact and the item is handed over.
-The two queue workers, the one-minute interval and two workflows with one job name are proven by tests only.
+The two queue workers, the one-minute interval, two checks with one name, a changed "Wait for" setting, a refused gate
+read and a moved page boundary are proven by tests only. A gate that is unreadable for another lasting reason, such as a
+branch rule that requires workflows, is not told apart from a passing fault: the item stays at `review_skipped`.
 
 ### Blocked check repairs (unverified live)
 

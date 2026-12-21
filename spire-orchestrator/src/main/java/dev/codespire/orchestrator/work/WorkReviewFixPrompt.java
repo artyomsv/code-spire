@@ -81,7 +81,8 @@ public final class WorkReviewFixPrompt {
                 brief reason, for example LEFT T1: missing dependency. List these first. Always write the step summary,
                 also when you repaired every check: without it nothing is published. Do not copy diagnostics,
                 credentials or personal details into summaries or commit messages. A diagnostic names only the place
-                and the kind of an error: run the check or read the code to see the rest.
+                and the kind of an error: run the check or read the code to see the rest. A job name is given without its
+                matrix values, so two targets can have one name.
 
                 """).append(StepPrompts.SUMMARY_INSTRUCTIONS);
         for (Target target : targets) {

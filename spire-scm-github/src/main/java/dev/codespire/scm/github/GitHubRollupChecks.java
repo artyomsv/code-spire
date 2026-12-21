@@ -58,7 +58,7 @@ final class GitHubRollupChecks {
                         nodes {
                           __typename
                           ... on CheckRun {
-                            id databaseId name status conclusion isRequired(pullRequestNumber: $number)
+                            id databaseId name status conclusion detailsUrl isRequired(pullRequestNumber: $number)
                             checkSuite { databaseId app { databaseId slug } }
                           }
                           ... on StatusContext { id context state isRequired(pullRequestNumber: $number) }
@@ -222,6 +222,7 @@ final class GitHubRollupChecks {
         ObjectNode run = JsonNodeFactory.instance.objectNode().put("id", node.path("databaseId").asLong())
                 .put("name", text(node, "name")).put("status", lower(node, "status"));
         if (COMPLETED.equals(text(node, "status"))) run.put("conclusion", lower(node, "conclusion"));
+        run.put("details_url", node.path("detailsUrl").asText("")); // a run without a page has no log to read
         JsonNode suite = node.path("checkSuite");
         run.putObject("check_suite").put("id", suite.path("databaseId").asLong());
         run.putObject("app").put("id", suite.path("app").path("databaseId").asLong())

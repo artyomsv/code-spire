@@ -105,16 +105,6 @@ public interface DiffSource {
     }
 
     /**
-     * A view for repair decisions. {@link #fetchCheckRuns} and {@link #fetchCommitStatuses} then return every result the
-     * review gate counts, each as its own entry: two workflows may both name a job "test". An adapter that shortens its
-     * lists, merges them by name or fills in missing fields for review context must override this, and throw when it
-     * cannot read the whole inventory.
-     */
-    default DiffSource requiringCompleteChecks() {
-        return this;
-    }
-
-    /**
      * The CI checks on a commit, the newest run of each (review quality increment 6a). Empty by default: a provider
      * that cannot read checks gives the review none, which is what a repository without CI gives it too. A refused
      * read throws the adapter's {@code ScmApiException}; the caller turns it into a note, never a failed review.

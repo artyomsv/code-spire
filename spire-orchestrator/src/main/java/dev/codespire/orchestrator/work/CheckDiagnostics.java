@@ -27,10 +27,13 @@ final class CheckDiagnostics {
     private static final Pattern POSITION = Pattern.compile(
             "(?<![\\w./-])(?<file>" + FILE + ")(?::\\[?|\\()(?<line>\\d{1,6})(?:[:,](?<column>\\d{1,5}))?[)\\]]?(?<colon>:)?");
     private static final Pattern PYTHON = Pattern.compile("\\bFile \"(?<file>" + FILE + ")\", line (?<line>\\d{1,6})");
-    /** A test class and at most three identifiers after it. The words of a display name can quote a value. */
-    private static final Pattern JVM_TEST = Pattern.compile(
-            "\\b(?<test>[\\w.$]{1,120}(?:Tests?|IT|Spec)(?: > \\w{1,80}(?:\\(\\))?){0,3})(?:[ (].*)? ?FAILED\\b");
-    private static final Pattern SUREFIRE = Pattern.compile("^\\[ERROR\\]\\s+(?<test>[\\w.$]{1,120}(?:Tests?|IT)[.#]\\w{1,80}(?::\\d{1,6})?)");
+    /** The class that starts the line. What follows " > " is a display name, which can quote a value even in one word. */
+    private static final Pattern JVM_TEST = Pattern.compile("^(?<test>[\\w.$]{1,120}(?:Tests?|IT|Spec))(?:[ (].*)? ?FAILED\\b");
+    /** The method counts only with the line number the reporter puts after a real one; else the class alone. */
+    private static final Pattern SUREFIRE = Pattern.compile(
+            "^\\[ERROR\\]\\s+(?<test>[\\w.$]{1,120}(?:Tests?|IT)(?:[.#]\\w{1,80}:\\d{1,6}\\b)?)(?![\\w$])");
+    /** A job's matrix values, which a workflow can compute from anything. */
+    private static final Pattern MATRIX = Pattern.compile("\\s*\\([^()]*\\)");
     private static final Pattern TEST_FILE = Pattern.compile("\\bFAIL(?:ED)?\\s+(?<test>" + FILE + "(?:::\\w{1,80}){0,3})");
     private static final Pattern GO_TEST = Pattern.compile("^--- FAIL: (?<test>Test\\w{0,120})");
     private static final Pattern ERROR = Pattern.compile("(?i)\\b(?:error|fatal)\\b");
@@ -47,6 +50,17 @@ final class CheckDiagnostics {
         String text = UntrustedText.stripControls(OSC.matcher(line).replaceAll(""))
                 .replaceAll("[\\p{Cf}]", "").replaceAll("[\\p{Zl}\\p{Zp}\\n\\t]", " ").replaceAll("`{4,}", "```");
         return scrub.cleanDiagnosticLine(TIME.matcher(text).replaceAll("")).strip();
+    }
+
+    /** The job's name as its workflow file writes it: the fixer finds the job by it. Its matrix values are dropped. */
+    static String jobName(SecretScrub scrub, String name) {
+        String kept = clean(scrub, name);
+        for (String before = ""; !before.equals(kept); ) {
+            before = kept;
+            kept = MATRIX.matcher(kept).replaceAll("");
+        }
+        int open = kept.indexOf('('); // GitHub cuts a long name, and its closing bracket with it
+        return (open < 0 ? kept : kept.substring(0, open)).strip();
     }
 
     static String message(SecretScrub scrub, LogTail tail) {

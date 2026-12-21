@@ -4292,6 +4292,12 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   left the review sweep for a bounded queue. Job logs give only positions, error codes and test names, never message
   text, and the API shows check numbers instead of job names. A repair without a report is handed over
   (`review_fix_checks_unreported`), and a checks round that a review ended has an unknown remaining count.
+  The second review found that the repair still listed the checks a second time and joined the two lists by name. It
+  now takes the failed checks, with their log handles, from the gate's own verdict, waits while any of them runs, and
+  tests the "Wait for" setting again under the locks. A gate read refused for good hands the item over. Deviations that
+  were not read whole hold the repair. Test display names and matrix values stay out of the prompt. The REST read of
+  check runs fails when a page boundary moved. Upgrading: roll the run worker too; an old one does not send
+  `deviationsIncomplete`, and its malformed report reads as an empty one.
 
 - **Work item repository choices (2026-12-21).** Viewers and administrators can read
   `GET /api/work-items/repositories`. Checking for a configured source includes repositories

@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.event.DomainEvent;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
@@ -15,7 +16,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -40,7 +40,7 @@ class WorkReviewCheckRaceIT extends WorkReviewChecksFixture {
         var sweep = freshObserver();
         var provider = ClientProxy.unwrap(checkRepairs).checks;
         sweep.checkRepairs = repairsReading(new WorkReviewChecks() {
-            @Override Evidence read(WorkItemEvent item, Set<String> red) {
+            @Override Evidence read(WorkItemEvent item, List<FailedCheck> red) {
                 Evidence evidence = provider.read(item, red);
                 assertEquals(Outcome.READY, evidence.outcome());
                 arrived.countDown();
@@ -104,7 +104,7 @@ class WorkReviewCheckRaceIT extends WorkReviewChecksFixture {
         assertEquals(1, store.load(id).progress().runs());
     }
 
-    enum ChangeDuringRead { POLICY, ATTEMPT, GENERATION, MOVED_HEAD, CLOSED, REVIVING, NEW_REQUEST, NEW_SKIP }
+    enum ChangeDuringRead { POLICY, WAIT_FOR, ATTEMPT, GENERATION, MOVED_HEAD, CLOSED, REVIVING, NEW_REQUEST, NEW_SKIP }
 
     @ParameterizedTest
     @EnumSource(ChangeDuringRead.class)
@@ -128,6 +128,7 @@ class WorkReviewCheckRaceIT extends WorkReviewChecksFixture {
         String id = seen.workItemId();
         switch (change) {
             case POLICY -> saveCeiling("suggest");
+            case WAIT_FOR -> executeWith("UPDATE repository SET checks_scope='ALL' WHERE id=?", repository);
             case ATTEMPT -> startAnotherAttempt(seen);
             case GENERATION -> append(id, seen.readmit());
             case MOVED_HEAD -> executeWith("UPDATE review_status SET commit_sha=? WHERE review_id=?", MOVED, review);

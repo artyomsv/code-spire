@@ -36,9 +36,14 @@ import java.util.List;
  * timeout's notice; empty when every one did or the read cannot tell. {@code asked} is the repository's "Wait for" the
  * read was made in; an outcome is claimed only while the repository still has it (review of PR artyomsv/code-spire#630).
  * Null claims with no such guard.
+ *
+ * <p>{@code red} holds the checks behind {@code failed}, each with the handle on its own log: a check repair reads
+ * exactly these and never looks one up by name. {@code lasting} marks an unreadable answer that a later read repeats
+ * until a person changes the reviewer's access.
  */
 public record ChecksVerdict(Kind kind, List<String> failed, String reason, boolean pullRequestOpen,
-                            CheckCounts counts, List<String> missing, CheckScope asked) {
+                            CheckCounts counts, List<String> missing, CheckScope asked, List<FailedCheck> red,
+                            boolean lasting) {
 
     public enum Kind { PENDING, NO_CHECKS, GREEN, RED, UNREADABLE }
 
@@ -51,39 +56,51 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
     public ChecksVerdict {
         failed = List.copyOf(failed);
         missing = List.copyOf(missing);
+        red = List.copyOf(red);
     }
 
     public ChecksVerdict(Kind kind, List<String> failed) {
-        this(kind, failed, null, true, null, List.of(), null);
+        this(kind, failed, null);
     }
 
     public ChecksVerdict(Kind kind, List<String> failed, String reason) {
-        this(kind, failed, reason, true, null, List.of(), null);
+        this(kind, failed, reason, true, null, List.of(), null, List.of(), false);
     }
 
     /** The same verdict read from a pull request that is closed or merged. */
     public ChecksVerdict closed() {
-        return new ChecksVerdict(kind, failed, reason, false, counts, missing, asked);
+        return new ChecksVerdict(kind, failed, reason, false, counts, missing, asked, red, lasting);
     }
 
     /** The same verdict with how far the checks are. */
     public ChecksVerdict withCounts(CheckCounts known) {
-        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, known, missing, asked);
+        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, known, missing, asked, red, lasting);
     }
 
     /** The same verdict naming the required checks that have not reported. */
     public ChecksVerdict withMissing(List<String> names) {
-        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, counts, names, asked);
+        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, counts, names, asked, red, lasting);
     }
 
     /** The same verdict, read in the repository's {@code scope}. */
     public ChecksVerdict askedIn(CheckScope scope) {
-        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, counts, missing, scope);
+        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, counts, missing, scope, red, lasting);
+    }
+
+    /** A verdict that holds the review for {@code checks}. */
+    private static ChecksVerdict red(List<FailedCheck> checks) {
+        return new ChecksVerdict(Kind.RED, checks.stream().map(FailedCheck::name).toList(), null, true, null, List.of(),
+                null, checks, false);
     }
 
     /** A read that failed, and why (an HTTP status when the forge gave one). */
     public static ChecksVerdict unreadable(String reason) {
         return new ChecksVerdict(Kind.UNREADABLE, List.of(), reason);
+    }
+
+    /** A read refused until a person changes the reviewer's access; asking again gives the same answer. */
+    public static ChecksVerdict refused(String reason) {
+        return new ChecksVerdict(Kind.UNREADABLE, List.of(), reason, true, null, List.of(), null, List.of(), true);
     }
 
     /** The verdict on {@code head} from a read of its pull request whose counted set is not known. */
@@ -112,7 +129,7 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
         CheckCounts counts = new CheckCounts(checks.done(), checks.failed().size(), checks.total(), counted);
         if (checks.done() < checks.total()) return PENDING.withCounts(counts);
         if (checks.state() == Checks.PASSED) return new ChecksVerdict(Kind.GREEN, List.of());
-        return new ChecksVerdict(Kind.RED, checks.failed().stream().map(FailedCheck::name).toList()).withCounts(counts);
+        return red(checks.failed()).withCounts(counts);
     }
 
     /** More checks than one read returns: nothing is known to have failed, so the wait goes on to its timeout. */

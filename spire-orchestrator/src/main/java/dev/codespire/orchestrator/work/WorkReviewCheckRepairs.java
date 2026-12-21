@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.lifecycle.ReviewState;
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
@@ -10,6 +11,7 @@ import dev.codespire.orchestrator.review.checks.ChecksReader;
 import dev.codespire.orchestrator.review.checks.ChecksVerdict;
 import dev.codespire.orchestrator.review.checks.ChecksWait;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
+import dev.codespire.orchestrator.review.checks.StartReviewSetting;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -19,7 +21,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -44,8 +45,12 @@ public class WorkReviewCheckRepairs {
     /** An item at review and the skipped review it was seen with. */
     record Skip(WorkItemEvent item, WorkReviewStatusReader.Observation observed) {}
 
-    /** What was read before the locks: who and what policy the item acts under, and why its checks failed. */
-    private record Measured(WorkItemTransitions.Observation authority, WorkReviewChecks.Evidence evidence, boolean sameModel) {}
+    /**
+     * What was read before the locks: who and what policy the item acts under, why its checks failed, and the "Wait for"
+     * setting they were read in (null when the gate could not read them at all).
+     */
+    private record Measured(WorkItemTransitions.Observation authority, WorkReviewChecks.Evidence evidence, boolean sameModel,
+                            CheckScope asked) {}
 
     /** Reads this service's own rows only, so the review sweep may ask it for every item. */
     boolean repairable(Skip skip) {
@@ -76,11 +81,18 @@ public class WorkReviewCheckRepairs {
         if (!selected(authority, item)) return null; // The next intake pass gives the item its new policy.
         ChecksVerdict verdict = gate.read(ChecksWait.admitted(
                 new ChecksWait.Run(review, item.progress().execution().head(), skip.observed().round()), item.repositoryId()));
-        // A green rerun and its new review belong to the check resolver.
-        if (verdict.kind() != ChecksVerdict.Kind.RED || !verdict.pullRequestOpen()) return null;
-        WorkReviewChecks.Evidence evidence = checks.read(item, Set.copyOf(verdict.failed()));
-        if (evidence.outcome() == WorkReviewChecks.Outcome.PENDING || evidence.outcome() == WorkReviewChecks.Outcome.SUPERSEDED) return null;
-        return new Measured(authority, evidence, models.sameModel(item));
+        WorkReviewChecks.Evidence evidence = evidence(item, verdict);
+        return evidence == null ? null : new Measured(authority, evidence, models.sameModel(item), verdict.asked());
+    }
+
+    /**
+     * Null while the checks may still change: one of them runs, all of them pass (the check resolver starts that review)
+     * or this read failed and the next may answer. A gate the reviewer may no longer read never answers, so the operator
+     * hears of it.
+     */
+    private WorkReviewChecks.Evidence evidence(WorkItemEvent item, ChecksVerdict verdict) {
+        if (verdict.lasting()) return new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.INSUFFICIENT);
+        return verdict.kind() == ChecksVerdict.Kind.RED && verdict.pullRequestOpen() ? checks.read(item, verdict.red()) : null;
     }
 
     /** The dispatcher refuses a build whose policy moved on ({@code policy_changed_before_dispatch}); so does this. */
@@ -95,7 +107,7 @@ public class WorkReviewCheckRepairs {
                 || !transitions.current(c, decision.measured().authority())) return false;
         // Taken before the person's /fix is looked for and held until the batch's row commits.
         WorkReviewFixRows.lock(c, observed.review());
-        return observed.equals(statuses.locked(c, item)) && stillSkipped(c, item, observed) && checksFailed(item, observed);
+        return observed.equals(statuses.locked(c, item)) && stillSkipped(c, item, decision) && checksFailed(item, observed);
     }
 
     private WorkItemTransitions.Outcome decide(Connection c, List<EventEnvelope> history, Decision decision)
@@ -118,16 +130,19 @@ public class WorkReviewCheckRepairs {
                 && observed.round() == state.round() && item.progress().execution().head().equals(state.currentCommit());
     }
 
-    // Revival claims the row before taking the round lock. Freeze the claim through the item commit.
-    private static boolean stillSkipped(Connection c, WorkItemEvent item, WorkReviewStatusReader.Observation observed) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("""
-                SELECT 1 FROM review_checks_wait WHERE review_id=? AND repository_id=? AND head_commit=?
-                  AND round=? AND state='skipped' FOR SHARE
-                """)) {
+    // Revival claims the row before taking the round lock. Freeze the claim through the item commit. A verdict read in
+    // one "Wait for" setting decides nothing after a save of another, as in the review wait's own claim.
+    private static boolean stillSkipped(Connection c, WorkItemEvent item, Decision decision) throws SQLException {
+        WorkReviewStatusReader.Observation observed = decision.skip().observed();
+        CheckScope asked = decision.measured().asked();
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM review_checks_wait WHERE review_id=? AND repository_id=?"
+                + " AND head_commit=? AND round=? AND state='skipped'" + (asked == null ? "" : StartReviewSetting.STILL_ASKED)
+                + " FOR SHARE")) {
             ps.setString(1, observed.review());
             ps.setObject(2, item.repositoryId());
             ps.setString(3, item.progress().execution().head());
             ps.setInt(4, observed.round());
+            if (asked != null) StartReviewSetting.bindStillAsked(ps, 5, asked);
             try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
         }
     }

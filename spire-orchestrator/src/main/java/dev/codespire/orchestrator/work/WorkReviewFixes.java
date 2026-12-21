@@ -203,7 +203,8 @@ public class WorkReviewFixes {
         List<WorkReviewFixPrompt.Target> targets = build.stored().targets();
         List<WorkReviewFixPrompt.Left> left = build.checks() ? WorkReviewFixPrompt.checksLeft(summary, targets.size())
                 : WorkReviewFixPrompt.leftOf(summary, targets.size());
-        if (left.isEmpty()) return null;
+        // A deviation that was not read may name one too, so half a report publishes nothing.
+        if (left.isEmpty()) return build.checks() && summary.deviationsIncomplete() ? "review_fix_checks_unreported" : null;
         rows.recordLeft(c, build.fixId(), left);
         if (build.checks()) return "review_fix_checks_left";
         return WorkReviewFixPrompt.leavesABlocker(left, targets, summary) ? "review_fix_findings_left" : null;

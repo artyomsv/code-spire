@@ -10,8 +10,13 @@ import java.util.Objects;
  *
  * <p>The caps are refused here rather than cut, so a producer that forgot to cut fails loudly. Parsing stays in the run
  * worker: this module has no databind. Items are counted in characters (code points), the unit a reader sees.
+ *
+ * <p>{@code deviationsIncomplete} says the agent's deviations were not read whole: they were no list, held an item that
+ * is not text, or were more than {@link #MAX_ITEMS}. What a reader must hear about may be among the lost ones. False in
+ * a summary stored or sent before this component existed.
  */
-public record StepSummary(List<String> decisions, List<String> alternativesRejected, List<String> deviations) {
+public record StepSummary(List<String> decisions, List<String> alternativesRejected, List<String> deviations,
+                          boolean deviationsIncomplete) {
 
     public static final int MAX_ITEMS = 20;
 
@@ -21,6 +26,11 @@ public record StepSummary(List<String> decisions, List<String> alternativesRejec
         decisions = capped(decisions, "decisions");
         alternativesRejected = capped(alternativesRejected, "alternativesRejected");
         deviations = capped(deviations, "deviations");
+    }
+
+    /** A summary whose deviations were read whole. */
+    public StepSummary(List<String> decisions, List<String> alternativesRejected, List<String> deviations) {
+        this(decisions, alternativesRejected, deviations, false);
     }
 
     private static List<String> capped(List<String> items, String name) {

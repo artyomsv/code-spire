@@ -107,6 +107,18 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
         assertTrue(fixResource.get(id).stoppable());
     }
 
+    @Test void aRepairWhoseReportWasNotReadWholeIsNeverPublished() throws Exception {
+        String id = delivered(61);
+        decide(id, READY);
+        var fix = dispatchedFix();
+        int checks = verifies.size(), pushes = publications.size();
+        saga.on(new RunResult.RunWorkReady(fix.runId(), fix.work(), FIXED, List.of("TEST-file"), Map.of("INPUT", 1L), 9)
+                .withStepSummary(new StepSummary(List.of(), List.of(), List.of(), true)));
+        handedAtReview(id, "review_fix_checks_unreported", HEAD);
+        assertEquals(checks, verifies.size());
+        assertEquals(pushes, publications.size());
+    }
+
     @Test void aFindingsFixWithoutAReportIsStillDelivered() throws Exception {
         String id = delivered(61);
         var fix = firstBatch(id);

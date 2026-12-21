@@ -19,7 +19,8 @@ import java.util.Optional;
  * joined back by a later strip. It is scrubbed before it is cut: a credential straddling the cut would otherwise leave
  * its head behind. Lenient on shape and strict on size: unknown fields and non-text items
  * are skipped, a list over 20 items is truncated, and an item over 500 characters is cut on a character boundary and
- * ends with an ellipsis. Only a file that is not a JSON object is no summary at all. A backtick run is kept verbatim:
+ * ends with an ellipsis. Deviations that lost an item this way, or were no list, are marked incomplete: a check repair
+ * reports there what it left, and may not be published on half a report. Only a file that is not a JSON object is no summary at all. A backtick run is kept verbatim:
  * fencing it is the prompt's job, when a later step quotes it.
  */
 final class StepSummaries {
@@ -45,7 +46,16 @@ final class StepSummaries {
         }
         if (root == null || !root.isObject()) return Optional.empty();
         return Optional.of(new StepSummary(items(root.get("decisions"), scrub),
-                items(root.get("alternativesRejected"), scrub), items(root.get("deviations"), scrub)));
+                items(root.get("alternativesRejected"), scrub), items(root.get("deviations"), scrub),
+                incomplete(root.get("deviations"))));
+    }
+
+    private static boolean incomplete(JsonNode list) {
+        if (list == null || !list.isArray() || list.size() > StepSummary.MAX_ITEMS) return true;
+        for (JsonNode element : list) {
+            if (!element.isTextual()) return true;
+        }
+        return false;
     }
 
     private static List<String> items(JsonNode list, SecretScrub scrub) {

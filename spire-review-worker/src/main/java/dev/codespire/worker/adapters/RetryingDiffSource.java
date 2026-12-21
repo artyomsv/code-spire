@@ -114,12 +114,6 @@ public class RetryingDiffSource implements DiffSource {
     }
 
     @Override
-    public DiffSource requiringCompleteChecks() {
-        // Local, never fails. The stricter view is wrapped again, so its reads keep the retry and the host's circuit.
-        return new RetryingDiffSource(delegate.requiringCompleteChecks(), sleeper, jitter, circuits);
-    }
-
-    @Override
     public List<CheckRun> fetchCheckRuns(RepoRef repo, String commit) {
         return withRetry("fetchCheckRuns", () -> delegate.fetchCheckRuns(repo, commit));
     }
