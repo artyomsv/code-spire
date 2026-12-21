@@ -41,7 +41,7 @@ public class WorkReviewFixRows {
                List<WorkReviewFixPrompt.Target> targets, boolean sameModel, String targetKind) {}
 
     /** A batch's reviewed head and targets. */
-    record Stored(String reviewedHead, List<WorkReviewFixPrompt.Target> targets) {}
+    record Stored(String reviewedHead, List<WorkReviewFixPrompt.Target> targets, String targetKind) {}
 
     /**
      * A {@code /fix} run of this review that may still push: queued, running, uncertain or awaiting delivery. Read under
@@ -210,11 +210,11 @@ public class WorkReviewFixRows {
 
     /** The batch's reviewed head and targets; {@code fixingOnly} reads it only while it is fixing. Null when absent. */
     Stored stored(Connection c, UUID fixId, boolean fixingOnly) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT reviewed_head,targets FROM work_review_fix WHERE fix_id=?"
+        try (PreparedStatement ps = c.prepareStatement("SELECT reviewed_head,targets,target_kind FROM work_review_fix WHERE fix_id=?"
                 + (fixingOnly ? " AND state='fixing'" : ""))) {
             ps.setObject(1, fixId);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? new Stored(rs.getString(1), decodeTargets(fixId, rs.getBytes(2))) : null;
+                return rs.next() ? new Stored(rs.getString(1), decodeTargets(fixId, rs.getBytes(2)), rs.getString(3)) : null;
             }
         }
     }

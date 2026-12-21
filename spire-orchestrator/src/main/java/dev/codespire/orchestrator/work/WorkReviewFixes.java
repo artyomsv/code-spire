@@ -123,7 +123,8 @@ public class WorkReviewFixes {
         if (stored == null) throw new IllegalStateException("The review fix " + fixId + " has no row");
         return Optional.of(new WorkLandFixes.Fix(fixId, REASON, stored.reviewedHead(), requested.progress().execution().pullRequest(),
                 requested.control().branch(), facts.getLast().preparation().baseBranch(), null,
-                WorkReviewFixPrompt.prompt(stored.reviewedHead(), stored.targets()), Set.copyOf(runs)));
+                "checks".equals(stored.targetKind()) ? WorkReviewFixPrompt.checks(stored.targets())
+                        : WorkReviewFixPrompt.prompt(stored.reviewedHead(), stored.targets()), Set.copyOf(runs)));
     }
 
     /**

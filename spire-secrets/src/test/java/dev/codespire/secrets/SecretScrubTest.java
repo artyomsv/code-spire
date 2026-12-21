@@ -22,6 +22,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class SecretScrubTest {
 
+    @Test
+    void diagnosticLinesKeepLocationsButRemoveCredentialsAndPersonalDetails() {
+        SecretScrub scrub = SecretScrub.of("TEST-bot", SECRET);
+        assertEquals("[redacted]/src/Main.java:12 error [redacted] [redacted] [redacted]",
+                scrub.cleanDiagnosticLine("/home/alex/src/Main.java:12 error alex@example.org " + SECRET + " token='private value'"));
+        for (String value : List.of("Authorization: Bearer private", "password=private", "https://user:private@host",
+                "API_KEY=private", "Bearer private", "ghp_private", "C:\\Users\\private\\file", "MY_VAR=private"))
+            assertFalse(scrub.cleanDiagnosticLine(value).contains("private"));
+    }
+
     private static final String USERNAME = "TEST-machine-account";
 
     /** The slash and plus are what make the encoded form differ from the literal. */
