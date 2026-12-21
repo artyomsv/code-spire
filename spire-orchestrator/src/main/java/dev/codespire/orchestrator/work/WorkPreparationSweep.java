@@ -54,15 +54,8 @@ public class WorkPreparationSweep {
     @Inject WorkSourceRegistry sources;
     @Inject BuildDefaults defaults;
     @Inject dev.codespire.orchestrator.factory.AgentInternetSettings internet;
-    @Inject RepositoryAccounts accounts;
-    @Inject ProviderClients clients;
     @Inject WorkSourceEffects effects;
-    @Inject dev.codespire.orchestrator.llm.LlmModelRegistry models;
-    @Inject dev.codespire.orchestrator.llm.LlmModelPricer pricer;
-    @Inject dev.codespire.orchestrator.factory.HarnessCatalogues catalogues;
-
-    /** Read-then-write, so a slow forge cannot hold an item lock; the write re-checks under the lock. */
-    private static final int MAX_ITEMS_PER_SWEEP = 5;
+    @Inject WorkPreparationEligibility eligibility;
 
     /** Bounded backoff. A repository whose model has no rate is not fixed by asking again in a second. */
     private static final Duration FIRST_BACKOFF = Duration.ofSeconds(30), MAX_BACKOFF = Duration.ofMinutes(30);
@@ -97,46 +90,11 @@ public class WorkPreparationSweep {
         }
     }
 
-    /**
-     * Items waiting for a specification whose last automatic attempt, if any, is due to be retried.
-     *
-     * <p>The workflow reason is the trigger, and the attempt row is the only thing that holds an item
-     * back — writing a failure onto the item itself would make it stop matching this query for ever.
-     *
-     * <p>A repository with no build setup is NOT filtered out here. It is picked up and refused with
-     * {@code build_defaults_missing}, because an item stuck for a reason nobody is told about is the
-     * defect this slice exists to remove; the backoff keeps the cost of saying so down.
-     */
-    List<String> candidates() {
-        List<String> ids = new ArrayList<>();
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT i.id FROM work_item i
-                  LEFT JOIN work_item_preparation_attempt a
-                         ON a.work_item_id = i.id AND a.generation = i.generation
-                 WHERE i.phase = 'spec' AND i.workflow_status = 'awaiting_input'
-                   AND i.reason = 'specification_required' AND i.preparation_mode = 'composed'
-                   AND (a.retry_after IS NULL OR a.retry_after <= now())
-                 -- Never-attempted items first, then whichever has been due longest. Ordering by the
-                 -- item's own age instead let a cohort of old, permanently failing rows come due again
-                 -- before selection ever reached a ticket somebody wrote this morning, and with a
-                 -- five-item batch that cohort could hold every slot indefinitely.
-                 ORDER BY (a.work_item_id IS NOT NULL), COALESCE(a.retry_after, i.updated_at), i.updated_at
-                 LIMIT ?
-                """)) {
-            ps.setInt(1, MAX_ITEMS_PER_SWEEP);
-            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) ids.add(rs.getString(1)); }
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-        return ids;
-    }
+    List<String> candidates() { return eligibility.candidates(); }
+    static boolean automatic(WorkItemEvent item) { return WorkPreparationEligibility.automatic(item); }
+    String localRefusal(BuildDefaults.Defaults setup) { return eligibility.localRefusal(setup); }
+    String head(WorkItemEvent item, String branch) { return eligibility.head(item, branch); }
 
-    /**
-     * Compose this item again on purpose, whatever it already has.
-     *
-     * <p>The ticket is the source of the specification, so an edited ticket means the prepared task is
-     * out of date — but only a person can say whether that edit was meant for this task. Preparing
-     * again writes NEW stored rows and supersedes an open decision (the shared registration path does
-     * that), so nothing rewrites the text somebody already approved.
-     */
     /** Whether the item is now prepared, and the reason to show either way. */
     public record Result(boolean prepared, String reason) {}
 
@@ -156,18 +114,6 @@ public class WorkPreparationSweep {
     Result prepare(String id) { return prepare(id, false, null, 0); }
 
     /**
-     * The sweep's own trigger, as a predicate on an item rather than only as SQL.
-     *
-     * <p>{@code candidates()} asks the same question of the projection; this asks it of the snapshot the
-     * attempt actually captured, so the two cannot disagree across the gap between them.
-     */
-    static boolean automatic(WorkItemEvent item) {
-        return item.preparation() == null && item.draft() == null && "spec".equals(item.phase())
-                && "awaiting_input".equals(item.workflowStatus())
-                && "specification_required".equals(item.reason());
-    }
-
-    /**
      * @param again compose even though something is prepared already — a person asking for it after an
      *     edit, never the sweep
      * @param actor the operator who asked, recorded as the registrant; null for the sweep's own work
@@ -178,34 +124,19 @@ public class WorkPreparationSweep {
      *     could open a newer gate that this stale call then superseded.
      */
     Result prepare(String id, boolean again, String actor, long callerRevision) {
-        // The revision is captured HERE, with the item, and carried to the registration below. Reading
-        // it again after the forge call would adopt whatever happened meanwhile: a manual preparation
-        // that landed in between would be superseded by this older composition, and work begun for one
-        // generation could register into the next.
-        List<dev.codespire.contract.event.EventEnvelope> history = store.history(id);
-        if (history.isEmpty()) return new Result(false, "work_item_unknown");
-        long expectedRevision = history.size();
-        if (callerRevision > 0 && callerRevision != expectedRevision) return new Result(false, "work_item_changed");
-        WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
-        if (WorkItemStore.retired(history)) return new Result(false, "preparation_unavailable");
-        long generation = item.generation();
-        if (item.preparation() != null && !again) return new Result(false, "already_prepared");
-        // The sweep's OWN trigger, re-read from the item it captured. candidates() selected this id
-        // earlier; a re-admission or a policy change between that query and this capture would
-        // otherwise let the automatic path prepare a state it was never triggered for. The deliberate
-        // path is exempt on purpose — a person composing again is not this trigger.
-        if (actor == null && !automatic(item)) return new Result(false, "work_item_changed");
-
-        try { return attempt(id, again, actor, history, expectedRevision, item, generation); }
+        var snapshot = eligibility.capture(id, callerRevision, again
+                ? WorkPreparationEligibility.Mode.COMPOSE : WorkPreparationEligibility.Mode.AUTO);
+        if (snapshot.refusal() != null) return new Result(false, snapshot.refusal());
+        try { return attempt(id, actor, snapshot); }
         catch (RuntimeException failure) {
             LOG.warnf(failure, "work item %s could not be prepared automatically", id);
-            return refuse(id, generation, expectedRevision, "preparation_failed");
+            return refuse(id, snapshot.item().generation(), snapshot.revision(), "preparation_failed");
         }
     }
 
-    private Result attempt(String id, boolean again, String actor,
-                           List<dev.codespire.contract.event.EventEnvelope> history, long expectedRevision,
-                           WorkItemEvent item, long generation) {
+    private Result attempt(String id, String actor, WorkPreparationEligibility.Snapshot snapshot) {
+        var item = snapshot.item();
+        long expectedRevision = snapshot.revision(), generation = item.generation();
         BuildDefaults.Defaults setup = defaults.get(item.repositoryId());
         String local = localRefusal(setup);
         if (local != null) return refuse(id, generation, expectedRevision, local);
@@ -258,40 +189,6 @@ public class WorkPreparationSweep {
         // The reason is the workflow's own: a plan gate opens as approval_required, an autonomous item
         // goes straight on. Both are prepared; only the sentence differs.
         return new Result(true, outcome.reason());
-    }
-
-    /**
-     * What the dispatch will ask, asked before an approval is opened on it, from the database alone. Without this,
-     * disabling a model after the setup was saved still produced a decision whose build was already refused. The
-     * draft sweep asks the same before it starts a specification run (M4 slice 3).
-     *
-     * @return the refusal, or null when the setup may run
-     */
-    String localRefusal(BuildDefaults.Defaults setup) {
-        if (!setup.set()) return "build_defaults_missing";
-        boolean subscription = dev.codespire.contract.work.PayWith.SUBSCRIPTION.equals(setup.payWith());
-        try {
-            // A subscription is not priced per token, so the price list neither enables nor blocks it.
-            if (!subscription && models.isDisabled(setup.model())) return "model_disabled";
-            var unpriced = subscription ? java.util.List.<dev.codespire.contract.review.TokenType>of()
-                    : pricer.unpricedTypes(setup.model(), setup.harness());
-            if (!unpriced.isEmpty()) return "model_pricing_incomplete:"
-                    + unpriced.stream().map(Enum::name).collect(java.util.stream.Collectors.joining(","));
-            // The setup was checked against the image it was saved for; the harness may run another now.
-            return catalogues.refusal(setup.harness(), setup.model(), setup.effort()).orElse(null);
-        } catch (dev.codespire.orchestrator.llm.LlmModelRegistry.CatalogueUnavailable unavailable) {
-            return "catalogue_unavailable";
-        }
-    }
-
-    /** The head of the default base branch, through the repository's own account (decision 2A); a draft run reads it too. */
-    String head(WorkItemEvent item, String branch) {
-        var account = accounts.resolve(item.repositoryId(), ProviderRole.FACTORY)
-                .or(() -> accounts.resolve(item.repositoryId(), ProviderRole.REVIEWER))
-                .orElseThrow(() -> new IllegalStateException("repository_account_missing"));
-        var source = sources.get(item.sourceId()).orElseThrow(() -> new IllegalStateException("source_unavailable"));
-        RepoRef repository = source.repository();
-        return clients.diffSource(account).fetchBranchHead(repository, branch);
     }
 
     /**
