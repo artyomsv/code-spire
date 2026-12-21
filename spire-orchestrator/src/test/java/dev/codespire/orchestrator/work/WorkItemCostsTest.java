@@ -121,7 +121,7 @@ class WorkItemCostsTest extends WorkCostFixture {
         Costs partial = bothReads();
         assertEquals(new SeatCost(2, 1, 20_000, 1, 0), partial.seatCost());
         assertEquals(new Run(missing, "BUILD", RunCost.unknown(), RunCost.unknown()), partial.runs().getLast());
-        executeWith("UPDATE factory_run SET failure_cause='PUSH_FAILED' WHERE run_id=?", failed);
+        executeWith("UPDATE factory_run SET failure_cause='PUSH_TRANSPORT_FAILED' WHERE run_id=?", failed);
         assertEquals(new SeatCost(2, 2, 20_000, 1, 1), bothReads().seatCost());
         seat(missing, new Dimension("late", "INPUT"), 0L);
         assertEquals(new SeatCost(2, 2, 20_000, 0, 1), bothReads().seatCost());
