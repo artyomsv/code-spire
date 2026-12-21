@@ -34,10 +34,13 @@ class WorkReviewChecksIT extends WorkReviewFixFixture {
         reviews.registerRunHeader(new ReviewProjection.RunHeader(review, 1, repo, 901, "TEST work", "TEST author",
                 "900123", run.branch(), run.baseBranch(), execution.head(), execution.pullRequest().url(), "github"));
         reviews.setPrState(review, "OPEN");
-        reviews.updateStatus(review, ChecksWaitStatus.SKIPPED);
+        var cancellation = EventEnvelope.domain(review, 1, review, null, new DomainEvent.ReviewCancelled(reason));
         events.append(review, 0, List.of(
                 EventEnvelope.domain(review, 0, review, null, new DomainEvent.ReviewRequested(execution.head(), "TEST")),
-                EventEnvelope.domain(review, 1, review, null, new DomainEvent.ReviewCancelled(reason))));
+                cancellation));
+        domain.on(cancellation);
+        if (!ChecksWaitStatus.CHECKS_FAILED.equals(reason))
+            reviews.updateStatus(review, ChecksWaitStatus.SKIPPED); // Simulate a stale projection.
         execute("""
                 INSERT INTO review_checks_wait(review_id,repository_id,head_commit,round,untrusted,state,waiting_since,next_read_at)
                 SELECT review_id,repository_id,commit_sha,run_round,false,'skipped',now(),now()+interval '1 hour'
@@ -146,6 +149,30 @@ class WorkReviewChecksIT extends WorkReviewFixFixture {
         observer.advance(id);
         assertEquals("review_skipped", store.load(id).reason());
         assertTrue(fixResource.get(id).rounds().isEmpty());
+    }
+
+    @Test void aClosedPullRequestCannotStartARepair() throws Exception {
+        String id = delivered(61);
+        skipped(id, ChecksWaitStatus.CHECKS_FAILED);
+        reviews.setPrState(review, "CLOSED");
+        observer.advance(id);
+        assertEquals("review_skipped", store.load(id).reason());
+        assertTrue(fixResource.get(id).rounds().isEmpty());
+    }
+
+    @Test void aLiveManualFixWinsUntilItsQueueEntryGoesStale() throws Exception {
+        String id = delivered(61);
+        skipped(id, ChecksWaitStatus.CHECKS_FAILED);
+        red(HEAD);
+        String manual = queueManualFix();
+        observer.advance(id);
+        assertEquals(WorkReviewFixes.MANUAL_FIX_RUNNING, store.load(id).reason());
+        assertTrue(fixResource.get(id).rounds().isEmpty());
+        queuedSince(manual, 31);
+        observer.advance(id);
+        assertEquals("failed", runs.find(manual).orElseThrow().status());
+        assertEquals("build", store.load(id).phase());
+        assertEquals("checks", batchColumn(id, 1, "target_kind"));
     }
 
     @Test void aClaimedRevivalWinsEvenWhileTheProjectionStillSaysSkipped() throws Exception {

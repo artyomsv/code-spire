@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.work.*;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
@@ -95,8 +96,10 @@ public class WorkReview {
         if (fixRows.anyFixing(id, item.generation())) {
             var result = rounds.holding(observed.review(), () -> transitions.underLock(id, (c, history, current) -> {
                 if (!sameAttempt(item, current) || !observed.equals(observe(c, current, true))) return null;
+                // A re-run can already be admitted while its header is still being projected.
+                if (lifecycle.currentState(observed.review()).round() > observed.round()) return null;
                 var posted = fixFindings.read(c, observed.review(), rule);
-                if (!posted.postedAt(execution.head(), observed.runToken())) return null;
+                if (!posted.equals(open)) return null;
                 reviewFixes.reviewed(c, WorkItemTransitions.facts(history), observed.review(), posted);
                 return new WorkItemTransitions.Outcome(200, "review_observed", current);
             }));
@@ -137,6 +140,11 @@ public class WorkReview {
     }
 
     private void repairChecks(WorkItemEvent seen, Observation observed) {
+        var source = sources.get(seen.sourceId()).orElseThrow();
+        var execution = seen.progress().execution();
+        if (!seen.repositoryId().equals(source.repositoryId())
+                || !observed.review().equals(ReviewIds.reviewId(source.repository(), execution.pullRequest().number()))) return;
+        long policyRevision = policies.get(source.repositoryId()).revision();
         var evidence = checks.read(seen);
         if (evidence.outcome() == WorkReviewChecks.Outcome.PENDING || evidence.outcome() == WorkReviewChecks.Outcome.SUPERSEDED)
             return; // The check resolver owns a green rerun and its new review.
@@ -145,6 +153,10 @@ public class WorkReview {
         // The round lock owns a separate connection and outlives the item transaction's commit.
         rounds.holding(review, () -> transitions.underLock(seen.workItemId(), (c, history, item) -> {
             if (!sameAttempt(seen, item) || !reviewAuto(item)) return null;
+            var current = sources.get(c, item.sourceId(), false).orElseThrow();
+            if (!source.repositoryId().equals(current.repositoryId()) || !source.repository().equals(current.repository())
+                    || !WorkItemTransitions.authority(source).equals(WorkItemTransitions.authority(current))
+                    || policyRevision != policies.get(c, current.repositoryId(), false).revision()) return null;
             WorkReviewFixRows.lock(c, review);
             if (!observed.equals(observe(c, item, true)) || !stillSkipped(c, item, observed)
                     || !failedChecks(observed, item.progress().execution())) return null;
