@@ -41,7 +41,7 @@ public class WorkReviewChecks {
             if (!item.repositoryId().equals(source.repositoryId())) return new Evidence(Outcome.INSUFFICIENT);
             var reviewer = accounts.resolve(item.repositoryId(), ProviderRole.REVIEWER).orElseThrow();
             var scrub = SecretScrub.of(List.of(new SecretScrub.Credential(reviewer.authUsername(), reviewer.secret())));
-            return read(clients.diffSource(reviewer), source.repository(), item.progress().execution().head(), scrub,
+            return read(clients.diffSource(reviewer).requiringCompleteChecks(), source.repository(), item.progress().execution().head(), scrub,
                     Duration.ofSeconds(20));
         } catch (RuntimeException unavailable) {
             return new Evidence(Outcome.INSUFFICIENT);

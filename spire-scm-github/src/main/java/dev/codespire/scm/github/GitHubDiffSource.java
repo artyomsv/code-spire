@@ -33,8 +33,20 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
 
     private final GitHubClient client;
 
+    private final boolean completeChecks;
+
     public GitHubDiffSource(GitHubClient client) {
+        this(client, false);
+    }
+
+    private GitHubDiffSource(GitHubClient client, boolean completeChecks) {
         this.client = client;
+        this.completeChecks = completeChecks;
+    }
+
+    @Override
+    public DiffSource requiringCompleteChecks() {
+        return new GitHubDiffSource(client, true);
     }
 
     @Override
@@ -190,12 +202,12 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
 
     @Override
     public List<CheckRun> fetchCheckRuns(RepoRef repo, String commit) {
-        return new GitHubCiReads(client).checkRuns(repo, commit);
+        return new GitHubCiReads(client).checkRuns(repo, commit, completeChecks);
     }
 
     @Override
     public List<CheckRun> fetchCommitStatuses(RepoRef repo, String commit) {
-        return new GitHubCiReads(client).statuses(repo, commit);
+        return new GitHubCiReads(client).statuses(repo, commit, completeChecks);
     }
 
     @Override

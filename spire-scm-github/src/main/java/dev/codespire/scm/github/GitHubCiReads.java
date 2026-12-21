@@ -7,10 +7,10 @@ import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ScanningAlert;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -39,45 +39,63 @@ final class GitHubCiReads {
     }
 
     /** {@code GET /commits/{sha}/check-runs}: the newest run of each check, paged, each name once. */
-    List<CheckRun> checkRuns(RepoRef repo, String commit) {
+    List<CheckRun> checkRuns(RepoRef repo, String commit, boolean complete) {
         String base = commitPath(repo, commit);
-        List<CheckRun> runs = new ArrayList<>();
-        Set<String> names = new LinkedHashSet<>();
+        Map<String, JsonNode> runs = new LinkedHashMap<>();
+        int total = 0;
         for (int page = 1; page <= MAX_CHECK_PAGES; page++) {
             JsonNode body = client.getJson(base + "/check-runs?filter=latest&per_page=" + PAGE_SIZE + "&page=" + page);
             JsonNode list = body == null ? null : body.path("check_runs");
+            if (complete) {
+                if (list == null || !list.isArray()) throw new IllegalStateException("Missing check runs");
+                total = Math.max(total, body.path("total_count").asInt(0));
+                int read = (page - 1) * PAGE_SIZE + list.size();
+                if ((list.size() < PAGE_SIZE || page == MAX_CHECK_PAGES) && (read < total
+                        || (list.size() == PAGE_SIZE && page == MAX_CHECK_PAGES && total == 0)))
+                    throw new IllegalStateException("Incomplete check runs");
+            }
             if (list == null || !list.isArray() || list.isEmpty()) {
                 break;
             }
             for (JsonNode run : list) {
                 String name = run.path("name").asText("");
-                if (name.isEmpty() || !names.add(name)) {
-                    continue;
-                }
-                runs.add(new CheckRun(name, conclusion(run), logRef(run)));
+                keepLatest(runs, name, run, complete);
             }
             if (list.size() < PAGE_SIZE) {
                 break;
             }
         }
-        return runs;
+        return runs.entrySet().stream().map(entry -> new CheckRun(entry.getKey(), conclusion(entry.getValue()),
+                logRef(entry.getValue()))).toList();
     }
 
     /**
      * {@code GET /commits/{sha}/status}: the commit statuses an older integration writes, each name once. A separate
      * read from the check runs, under its own permission (review of PR #493).
      */
-    List<CheckRun> statuses(RepoRef repo, String commit) {
+    List<CheckRun> statuses(RepoRef repo, String commit, boolean complete) {
         JsonNode status = client.getJson(commitPath(repo, commit) + "/status?per_page=" + PAGE_SIZE);
-        List<CheckRun> statuses = new ArrayList<>();
-        Set<String> names = new LinkedHashSet<>();
+        if (complete && (status == null || !status.path("statuses").isArray()
+                || status.path("total_count").asInt(0) > status.path("statuses").size()
+                || (!status.has("total_count") && status.path("statuses").size() >= PAGE_SIZE)))
+            throw new IllegalStateException("Incomplete commit statuses");
+        Map<String, JsonNode> statuses = new LinkedHashMap<>();
         for (JsonNode entry : status == null ? List.<JsonNode>of() : iterable(status.path("statuses"))) {
             String name = entry.path("context").asText("");
-            if (!name.isEmpty() && names.add(name)) {
-                statuses.add(new CheckRun(name, entry.path("state").asText("pending").toLowerCase(Locale.ROOT), null));
-            }
+            keepLatest(statuses, name, entry, complete);
         }
-        return statuses;
+        return statuses.entrySet().stream().map(entry -> new CheckRun(entry.getKey(),
+                entry.getValue().path("state").asText("pending").toLowerCase(Locale.ROOT), null)).toList();
+    }
+
+    /** Preserve review context's first result. For repair, compare creation ids across pages before filtering. */
+    private static void keepLatest(Map<String, JsonNode> rows, String name, JsonNode row, boolean complete) {
+        if (name.isBlank()) {
+            if (complete) throw new IllegalStateException("Unnamed check");
+            return;
+        }
+        rows.merge(name, row, (first, next) -> complete && next.path("id").asLong() > first.path("id").asLong()
+                ? next : first);
     }
 
     /** The end of an Actions job's log: {@code GET /actions/jobs/{id}/logs}, a redirect to the log's storage. */

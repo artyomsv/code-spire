@@ -105,6 +105,14 @@ public interface DiffSource {
     }
 
     /**
+     * A view for repair decisions. Adapters that truncate check or status lists for review context must
+     * override this to refuse incomplete inventories. Return only the latest result per name, or newest first.
+     */
+    default DiffSource requiringCompleteChecks() {
+        return this;
+    }
+
+    /**
      * The CI checks on a commit, the newest run of each (review quality increment 6a). Empty by default: a provider
      * that cannot read checks gives the review none, which is what a repository without CI gives it too. A refused
      * read throws the adapter's {@code ScmApiException}; the caller turns it into a note, never a failed review.
