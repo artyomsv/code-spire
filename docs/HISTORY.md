@@ -4268,4 +4268,7 @@ through the existing Stop endpoint after manual delivery or label removal. The c
 the displayed revision under the item lock without contacting the tracker or forge. One decision
 records the operator and note, supersedes an open gate, releases capacity, refuses pending work
 and queues run holds. An explicit Stop during a fix ends the item without handing it back for
-another decision. Retired items and a merge already sent retain their previous safeguards.
+another decision. A final check under the item lock withdraws a prepared send if Stop wins.
+A push, proposal or merge that already has permission can finish. The factory records the
+outcome and late usage while the item stays stopped. Unresolved external writes block
+readmission. Retired items retain their previous safeguard.

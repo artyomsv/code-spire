@@ -26,8 +26,18 @@ can take time to reach a running process. Removing a label or delivering manuall
 the item automatically.
 
 A stale revision returns HTTP 409. Read the item again before deciding whether to submit a new
-command. Completed, stopped and retired items refuse Stop. An active land can stop only before
-its merge is sent. Retry land remains a separate command.
+command. Completed, stopped and retired items refuse Stop. Retry land remains a separate
+command for a hand-off.
+
+Stop takes effect locally. It withdraws queued work, including a draft, build, verification,
+push, pull request or merge prepared for dispatch. Once the sender has permission, the call
+can still finish. Check the run and pull request before doing the work by hand. A late result
+can add usage, a pull request link or a merge commit while the item stays stopped. The factory
+does not open a pull request from a late push, send another merge, start a fix or delete the
+branch after a stopped merge. It leaves published changes in place.
+
+Readmission waits while a push, proposal or merge is unresolved. A confirmed merge rules out
+readmission. See [Stop during land](LAND-ACCEPTANCE.md#stop-during-land) for recovery details.
 
 ## What this is
 

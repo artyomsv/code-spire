@@ -42,6 +42,12 @@ the decision disappears, the slot becomes available and the worker receives the 
 that an existing pull request remains open. The database and provider fixtures cannot establish
 delivery to a deployed worker or the identity supplied by a live sign-in.
 
+On a disposable branch, stop just before publication and check that no pull request opens.
+Repeat after a proposal or merge has been sent, restart the orchestrator and confirm the
+forge received only one request. Verify the late outcome is visible on the stopped item,
+the branch remains, the ticket is unchanged and no fix starts. Check that readmission is
+blocked while the outcome is unknown and after a confirmed merge.
+
 ## GitHub work source pagination (2026-12-20)
 
 **Fake-only coverage.** WireMock supplies the numeric repository link with both `page` and `after`.

@@ -97,7 +97,7 @@ public class WorkItemTransitions {
     /** Called by a bound integration result, never exposed as a dashboard success switch. */
     public Outcome complete(String id,PhaseResult result) {
         WorkItemEvent item=require(id);
-        if ("stopped".equals(item.workflowStatus())) return new Outcome(409,"item_not_active",item);
+        if (WorkItemStop.byOperator(item)) return new Outcome(409,"item_not_active",item);
         return advance(id,-1,observe(item),false,Objects.requireNonNull(result));
     }
 

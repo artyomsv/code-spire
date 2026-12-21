@@ -106,3 +106,18 @@ whole branch, and an external review of the pull request found five defects, all
 - **GitLab and Bitbucket land are unavailable.** An item there waits at land, and Stop land is the way on.
 - **Branch protection is read only as GitHub's `blocked`.** Case 5 shows the hand-off; nothing names which
   rule blocked the merge, and a merge queue has not been met.
+
+## Stop during land
+
+This change awaits live proof and extends the historical cases above. An administrator can
+stop while checks are pending, during a fix or after merge dispatch. Before dispatch, Stop
+withdraws permission in the same transaction as the local decision. A stopped fix does not
+go back to Retry land. A normal hand-off still offers Retry land on the verified head.
+
+A merge already authorized can finish at the forge. Stop releases the slot immediately and
+keeps the item stopped. The factory reads the pull request to learn the outcome. An open
+pull request at the approved head leaves the merge uncertain, even after six hours. The
+factory keeps checking and blocks readmission. A confirmed close or a changed head ends
+that uncertainty. A confirmed merge records the commit and merger alongside the stop and
+prevents readmission. The factory skips branch deletion and post-merge ticket updates.
+Check the forge before deciding whether to close the pull request or remove the branch.

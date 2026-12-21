@@ -29,6 +29,16 @@ class WorkDispatch {
         final String state;
         Kind(String table, String state) { this.table = table; this.state = state; }
 
+        boolean matches(String phase) {
+            return switch (this) {
+                case BUILD -> "build".equals(phase);
+                case DRAFT -> "spec".equals(phase) || "plan".equals(phase);
+                case VERIFY -> "verify".equals(phase);
+                case PUSH, PROPOSE -> "deliver".equals(phase);
+                case MERGE -> "land".equals(phase);
+            };
+        }
+
         String update() {
             return "UPDATE " + table + " SET state=?,reason=? WHERE "
                     + (this == MERGE ? "effect_id" : "attempt_id") + "=? AND work_item_id=? AND generation=? AND state=?";
@@ -74,7 +84,7 @@ class WorkDispatch {
                 WorkItemTransitions.lockItem(c, id);
                 WorkItemEvent item = (WorkItemEvent) store.history(id).getLast().payload();
                 boolean current = generation == item.generation() && "active".equals(item.workflowStatus())
-                        && attempt.equals(item.progress().attemptId());
+                        && kind.matches(item.phase()) && attempt.equals(item.progress().attemptId());
                 String sql = kind.update() + (sending ? " AND reason='awaiting_send'" : "");
                 try (PreparedStatement ps = c.prepareStatement(sql)) {
                     ps.setString(1, !current ? "refused" : sending ? kind.state : "pending");

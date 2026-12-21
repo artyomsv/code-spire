@@ -143,6 +143,22 @@ class WorkLandRetryIT extends WorkLandFixture {
         assertEquals(approved, transitions.gateFromHistory(id, approved.id()));
         forge.verify(0, patchRequestedFor(urlPathEqualTo(pulls())));
     }
+    @Test void explicitStopDuringALandFixEndsItsQueuedBuildWithoutHandOff() throws Exception {
+        String id = approved();
+        openAt(HEAD,"unstable","failure");
+        land.drain();
+        assertEquals("fixing", effect(id,"state"));
+        int before = heldCommands.size();
+        stop(id,"TEST-end the fix").statusCode(200);
+        dispatcher.drain();
+        land.drain();
+        assertEquals(before, heldCommands.size());
+        assertEquals("land_stopped_by_operator", store.load(id).reason());
+        assertEquals("refused", effect(id,"state"));
+        assertEquals(0, merges());
+        retry(id,"TEST-no handoff").statusCode(409).body("reason",is("retry_land_unavailable"));
+    }
+
     // A fix stopped before delivery (review of slice 7b) goes back to the approved head, so retry decides on that head.
     @Test void retryLandAfterAStoppedFixLandsTheApprovedHead() throws Exception {
         String id=approved();openAt(HEAD,"unstable","failure");land.drain();

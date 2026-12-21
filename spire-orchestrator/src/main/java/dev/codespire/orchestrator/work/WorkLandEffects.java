@@ -159,15 +159,6 @@ public class WorkLandEffects {
         }
     }
 
-    /** Whether the latest land row of this generation has sent no merge yet, so Stop land may end it. */
-    boolean beforeMerge(String item, long generation) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT state FROM work_land_effect WHERE work_item_id=? AND generation=? ORDER BY created_at DESC,effect_id LIMIT 1")) {
-            ps.setString(1, item); ps.setLong(2, generation);
-            try (ResultSet rs = ps.executeQuery()) { return rs.next() && BEFORE_MERGE.contains(rs.getString(1)); }
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-    }
-
     byte[] encode(UUID effect, Detail detail) {
         try { return encryption.encrypt(mapper.writeValueAsBytes(detail), "work-land-detail:" + effect); }
         catch (IOException failure) { throw new IllegalStateException("Cannot encode the land detail of " + effect, failure); }

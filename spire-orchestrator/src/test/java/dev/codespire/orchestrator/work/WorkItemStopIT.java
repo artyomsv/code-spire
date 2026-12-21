@@ -158,6 +158,7 @@ class WorkItemStopIT extends WorkVerifyGateFixture {
         assertEquals(item, store.load(id));
         assertTrue(heldCommands.isEmpty());
         assertEquals(1, count("SELECT count(*) FROM work_run_effect WHERE work_item_id=? AND state='refused'", id));
+        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE work_item_id=? AND status='cancelled'", id));
         assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE work_item_id=?", id));
     }
 

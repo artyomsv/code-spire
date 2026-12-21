@@ -143,7 +143,7 @@ public class WorkItemStore {
         if (prEnded || withdrawn) {
             try (PreparedStatement ps = c.prepareStatement("UPDATE work_delivery_effect SET state='refused',reason='publication_held_by_human' WHERE work_item_id=? AND (state IN ('pending','pushed') OR reason='awaiting_send' OR (state='publishing' AND ?))")) {
                 ps.setString(1, item.workItemId());
-                ps.setBoolean(2, !WorkItemStop.COMMANDS.contains(item.milestone()));
+                ps.setBoolean(2, !WorkItemStop.byOperator(item));
                 ps.executeUpdate();
             }
         }
@@ -153,6 +153,17 @@ public class WorkItemStore {
     }
 
     private static void refusePending(Connection c, WorkItemEvent item) throws SQLException {
+        // A claimed run that lost permission has no worker to send its terminal report.
+        try (PreparedStatement ps = c.prepareStatement("""
+                UPDATE factory_run SET status='cancelled',ended_at=now()
+                WHERE work_item_id=? AND status='queued' AND run_id IN (
+                    SELECT run_id FROM work_run_effect WHERE work_item_id=? AND state='uncertain' AND reason='awaiting_send'
+                    UNION ALL
+                    SELECT run_id FROM work_prepare_effect WHERE work_item_id=? AND state='uncertain' AND reason='awaiting_send')
+                """)) {
+            for (int index = 1; index <= 3; index++) ps.setString(index, item.workItemId());
+            ps.executeUpdate();
+        }
         try(PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect SET state='refused',reason='work_item_invalidated' WHERE work_item_id=? AND (state='pending' OR (state='uncertain' AND reason='awaiting_send'))")) {
             ps.setString(1,item.workItemId());ps.executeUpdate();
         }

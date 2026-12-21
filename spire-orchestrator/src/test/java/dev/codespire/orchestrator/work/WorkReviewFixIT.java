@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkReviewFixIT extends WorkReviewFixFixture {
     @Test void directStopDuringABatchEndsItAndHoldsBothRuns() throws Exception {
         String id = delivered(61);
-        firstBatch(id);
+        var fix = firstBatch(id);
         assertTrue(reviewFixes.fixing(review));
         assertEquals(200, stop(id).status());
         assertEquals("stopped", store.load(id).workflowStatus());
@@ -36,6 +36,8 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         control.suspend(id, "scm", "TEST-after-stop", "900123", FIXED);
         assertEquals("stopped", store.load(id).workflowStatus());
         assertEquals("ended", batchColumn(id, 1, "state"));
+        assertTrue(reviewFixes.fixing(review), "a manual fix waits until the held run ends");
+        runEnded(fix.runId(), "cancelled");
         assertFalse(reviewFixes.fixing(review));
         assertEquals(2, count("""
                 SELECT count(*) FROM work_run_hold_outbox h JOIN work_run_effect e

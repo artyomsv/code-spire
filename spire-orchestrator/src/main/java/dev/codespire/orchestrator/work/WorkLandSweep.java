@@ -200,9 +200,9 @@ public class WorkLandSweep {
     /** 409: the head or the base moved and nothing was merged. Same head → check again next pass; a new head is handed. */
     private void afterConflict(Effect effect, WorkLandTarget target) {
         LandState pr = target.read(effect);
-        if (pr == null) { effects.move(effect, "checking", "land_read_failed"); return; }
+        if (pr == null) { recheck(effect, "land_read_failed", true); return; }
         if (pr.merged()) { found(effect, pr, pr.mergedBy()); return; }
-        if (effect.approvedHead().equals(pr.headSha())) { effects.move(effect, "checking", null); return; }
+        if (effect.approvedHead().equals(pr.headSha())) { recheck(effect, null, true); return; }
         hand(effect, "land_head_moved", new Detail(null, pr.checks()));
     }
 
@@ -210,6 +210,11 @@ public class WorkLandSweep {
     private void afterRefusal(Effect effect, WorkLandTarget target, MergeOutcome.Refused refused) {
         LandState pr = target.read(effect);
         if (pr != null && pr.merged()) { found(effect, pr, pr.mergedBy()); return; }
+        if ("stopped".equals(store.load(effect.item()).workflowStatus())) {
+            effects.move(effect, new WorkLandEffects.Move("refused", "land_merge_refused",
+                    new Detail(refused.message(), pr == null ? null : pr.checks())));
+            return;
+        }
         if (pr != null && (refused.status() == 405 || refused.status() == 422)) {
             // The method was checked before the call, so it is not read again here (A5).
             WorkLandDecision.Methods unchecked = new WorkLandDecision.Methods(new PullRequestLander.AllowedMethods(false, Set.of()), target.method());
@@ -238,8 +243,17 @@ public class WorkLandSweep {
         }
         if ("closed".equals(pr.state())) { settle(effect, new Next.Closed(), new Seen(pr, null)); return; }
         if (!effect.approvedHead().equals(pr.headSha())) { hand(effect, "land_head_moved", new Detail(null, pr.checks())); return; }
-        if (atAttempt(item, effect) && atAttempt(store.load(effect.item()), effect)) effects.move(effect, "checking", null);
-        else heldOpen(effect);
+        recheck(effect, null, false);
+    }
+
+    /** An open read can re-arm only the same active attempt. Stop can race the read. */
+    private void recheck(Effect effect, String reason, boolean definiteConflict) {
+        transitions.underLock(effect.item(), (c, history, current) -> {
+            if (atAttempt(current, effect)) effects.move(effect, "checking", reason);
+            else if (definiteConflict) effects.move(effect, "refused", "land_head_moved");
+            else heldOpen(effect, current);
+            return new WorkItemTransitions.Outcome(200, current.reason(), current);
+        });
     }
 
     /**
@@ -248,10 +262,10 @@ public class WorkLandSweep {
      * refused. Once the head moves or the pull request closes no merge can follow; after {@link #FAILURE_BOUND} of
      * open reads the row is refused as the takeover's.
      */
-    private void heldOpen(Effect effect) {
+    private void heldOpen(Effect effect, WorkItemEvent item) {
         Instant now = clock.now();
         Instant since = effect.failingSince() == null ? now : effect.failingSince();
-        if (!"stopped".equals(store.load(effect.item()).workflowStatus()) && !now.isBefore(since.plus(FAILURE_BOUND))) { effects.move(effect, "refused", "publication_held_by_human"); return; }
+        if (!"stopped".equals(item.workflowStatus()) && !now.isBefore(since.plus(FAILURE_BOUND))) { effects.move(effect, "refused", "publication_held_by_human"); return; }
         effects.backOff(effect, "land_merge_unconfirmed", new Recheck(since, now.plus(RECHECK)));
     }
 
