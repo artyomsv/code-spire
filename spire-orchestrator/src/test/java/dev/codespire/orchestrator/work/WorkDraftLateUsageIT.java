@@ -42,6 +42,15 @@ class WorkDraftLateUsageIT extends WorkSpecRunFixture {
         return command;
     }
 
+    @Test void unconsumedDraftClaimIsRecoveredOnce() throws Exception {
+        started("spec-approve", 146);
+        interruptFirstClaim(WorkDispatch.Kind.DRAFT);
+        assertThrows(IllegalStateException.class, prepare::drain);
+        prepare.drain();
+        prepare.drain();
+        assertEquals(1, draftRuns.size());
+    }
+
     @Test
     void stopDuringClaimPreventsDraftDispatchAndRetry() throws Exception {
         String id = started("spec-approve", 146);

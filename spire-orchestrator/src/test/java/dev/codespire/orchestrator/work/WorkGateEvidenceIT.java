@@ -136,8 +136,8 @@ class WorkGateEvidenceIT extends WorkPolicyFixture {
         var wrong = new WorkItemTransitions.Observation(observed.source(), observed.policy(),
                 new WorkEvidence(other, observed.evidence().labels(), null), observed.artifacts(), observed.preparation());
         var evidence = new WorkGateEvidence(store.history(itemId), wrong, transitions.select(wrong, item));
-        assertEquals("item_changed_requires_new_decision", evidence.conflict(false));
-        assertEquals("item_changed_requires_new_decision", evidence.conflict(true));
+        assertEquals("item_changed_requires_new_decision", evidence.conflict(WorkGateEvidence.Decision.REJECT));
+        assertEquals("item_changed_requires_new_decision", evidence.conflict(WorkGateEvidence.Decision.CONTINUE));
     }
 
     @Test

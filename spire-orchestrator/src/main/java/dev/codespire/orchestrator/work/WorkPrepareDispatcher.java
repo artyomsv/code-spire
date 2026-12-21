@@ -54,7 +54,7 @@ public class WorkPrepareDispatcher {
     @Inject WorkItemArtifacts artifacts;
 
     /** What a claim works from: the effect row, the authority observed, and the remote reads. */
-    private record Claim(WorkPrepareReads.Effect effect, WorkItemTransitions.Observation observed, WorkPrepareReads.Reads remote) {}
+    private record Claim(WorkPrepareReads.Effect effect, WorkItemTransitions.Observation observed, WorkPrepareReads.Reads remote, UUID token) {}
 
     @Scheduled(every = "${spire.work-prepare-interval:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void drain() {
@@ -76,15 +76,17 @@ public class WorkPrepareDispatcher {
         if (WorkItemStop.byOperator(read)) return;
         WorkItemTransitions.Observation observed = transitions.observe(read.sourceId(), read.issue());
         WorkPrepareReads.Reads remote = reads.read(read, observed);
-        WorkDraftAssembly.Prepared prepared = QuarkusTransaction.requiringNew().call(() -> claim(new Claim(effect, observed, remote)));
+        UUID token = UUID.randomUUID();
+        WorkDraftAssembly.Prepared prepared = QuarkusTransaction.requiringNew().call(() -> claim(new Claim(effect, observed, remote, token)));
         if (prepared == null) return;
         var binding = prepared.command().draft();
-        if (!sends.authorize(WorkDispatch.Kind.DRAFT, binding.workItemId(), binding.generation(), attempt)) return;
+        var send = new WorkDispatch.Coordinates(WorkDispatch.Kind.DRAFT, binding.workItemId(), binding.generation(), attempt, token);
+        if (!sends.authorize(send)) return;
         RunLaunch.Outcome outcome;
         try { outcome = transport.dispatch(prepared.command()); }
         catch (RuntimeException unknown) { outcome = new RunLaunch.Uncertain(new IllegalStateException("Draft dispatch outcome is unknown", unknown)); }
         if (outcome instanceof RunLaunch.DefiniteMiss) {
-            sends.missed(WorkDispatch.Kind.DRAFT, binding.workItemId(), binding.generation(), attempt);
+            sends.missed(send);
             return;
         }
         String state = outcome instanceof RunLaunch.Dispatched ? "sent" : "uncertain";
@@ -180,12 +182,12 @@ public class WorkPrepareDispatcher {
             return null;
         }
         associate(c, runId, binding);
-        markClaimed(c, new ClaimedRun(runId, binding, remote.setup().revision()));
+        markClaimed(c, new ClaimedRun(runId, binding, remote.setup().revision(), claim.token()));
         return prepared;
     }
 
     /** The queued run, the binding it was dispatched under and the setup revision it was bought with. */
-    private record ClaimedRun(String runId, WorkDraftBinding binding, long setupRevision) {}
+    private record ClaimedRun(String runId, WorkDraftBinding binding, long setupRevision, UUID token) {}
 
     /** Ties the queued run to the item and its draft attempt; a run already tied to another is refused. */
     private static void associate(Connection c, String runId, WorkDraftBinding binding) throws SQLException {
@@ -200,9 +202,9 @@ public class WorkPrepareDispatcher {
     /** Marks the effect claimed before the dispatch: an outcome lost after this is uncertain, never resent. */
     private static void markClaimed(Connection c, ClaimedRun run) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET state='uncertain',reason='awaiting_send',run_id=?,"
-                + "provisional_digest=?,setup_revision=?,updated_at=now() WHERE attempt_id=?")) {
+                + "provisional_digest=?,setup_revision=?,send_claim=?,updated_at=now() WHERE attempt_id=?")) {
             ps.setString(1, run.runId()); ps.setString(2, run.binding().provisionalDigest()); ps.setLong(3, run.setupRevision());
-            ps.setObject(4, run.binding().attemptId());
+            ps.setObject(4, run.token()); ps.setObject(5, run.binding().attemptId());
             ps.executeUpdate();
         }
     }

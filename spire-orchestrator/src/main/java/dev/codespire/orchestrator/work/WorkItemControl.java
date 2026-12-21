@@ -84,10 +84,10 @@ public class WorkItemControl {
     }
 
     public void suspend(String id,String channel,String delivery,String actor,String head) {
-        change(id,channel,delivery,actor,head,null);
+        change(new Activity(id,channel,delivery,actor,head,null));
     }
     public void retire(String id,String delivery,String reason) {
-        change(id,"tracker",delivery,null,null,Objects.requireNonNull(reason));
+        change(new Activity(id,"tracker",delivery,null,null,Objects.requireNonNull(reason)));
     }
     /**
      * The repository's CURRENT reviewer and factory identities, not only the ones recorded at build claim: a
@@ -100,7 +100,11 @@ public class WorkItemControl {
             if(accounts.resolve(repository,role).map(account->actor.equals(account.botAccountId())).orElse(false))return true;
         return false;
     }
-    private void change(String id,String channel,String delivery,String actor,String head,String retirementReason) {
+    private record Activity(String id, String channel, String delivery, String actor, String head, String retirementReason) {}
+
+    private void change(Activity command) {
+        String id = command.id(), channel = command.channel(), delivery = command.delivery();
+        String actor = command.actor(), head = command.head(), retirementReason = command.retirementReason();
         boolean retired=retirementReason!=null;
         WorkItemEvent reference=store.load(id);if(reference==null)return;
         // Read before the locks, as every forge-account read is; tracker identities are their own namespace.

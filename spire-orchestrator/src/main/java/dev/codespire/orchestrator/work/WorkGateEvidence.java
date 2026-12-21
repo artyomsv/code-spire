@@ -17,7 +17,9 @@ record WorkGateEvidence(List<EventEnvelope> history, WorkItemTransitions.Observa
     private static final String AUTHORITY = "authority_changed_requires_new_decision";
     private static final String LABELS = "labels_changed_requires_new_decision";
 
-    String conflict(boolean requiresFreshness) {
+    enum Decision { CONTINUE, REJECT }
+
+    String conflict(Decision decision) {
         WorkItemEvent current = (WorkItemEvent) history.getLast().payload();
         WorkGate gate = current.gate();
         WorkItemEvent opened = opening(gate);
@@ -31,7 +33,7 @@ record WorkGateEvidence(List<EventEnvelope> history, WorkItemTransitions.Observa
                 || !current.sourceId().equals(observed.source().id())
                 || !current.repositoryId().equals(observed.source().repositoryId())
                 || !current.issue().ref().equals(observed.evidence().issue().ref())) return ITEM;
-        return requiresFreshness ? freshnessConflict(opened, current, gate) : null;
+        return decision == Decision.CONTINUE ? freshnessConflict(opened, current, gate) : null;
     }
 
     private String freshnessConflict(WorkItemEvent opened, WorkItemEvent current, WorkGate gate) {

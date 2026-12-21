@@ -39,15 +39,17 @@ public class WorkRunDispatcher {
         WorkItemEvent read=store.load(itemId);
         if (WorkItemStop.byOperator(read)) return;
         var observed=transitions.observe(read);
-        WorkRunAssembly.Prepared prepared=QuarkusTransaction.requiringNew().call(()->claim(itemId,attempt,read,observed));
+        UUID token = UUID.randomUUID();
+        WorkRunAssembly.Prepared prepared=QuarkusTransaction.requiringNew().call(()->claim(new BuildClaim(itemId, attempt, read, observed, token)));
         if(prepared==null)return;
         var binding = prepared.command().work();
-        if (!sends.authorize(WorkDispatch.Kind.BUILD, binding.workItemId(), binding.generation(), attempt)) return;
+        var send = new WorkDispatch.Coordinates(WorkDispatch.Kind.BUILD, binding.workItemId(), binding.generation(), attempt, token);
+        if (!sends.authorize(send)) return;
         RunLaunch.Outcome outcome;
         try { outcome=transport.dispatch(prepared.command()); }
         catch(RuntimeException unknown) { outcome=new RunLaunch.Uncertain(new IllegalStateException("Item dispatch outcome is unknown",unknown)); }
         if (outcome instanceof RunLaunch.DefiniteMiss) {
-            sends.missed(WorkDispatch.Kind.BUILD, binding.workItemId(), binding.generation(), attempt);
+            sends.missed(send);
             return;
         }
         String state = outcome instanceof RunLaunch.Dispatched ? "sent" : "uncertain";
@@ -55,7 +57,13 @@ public class WorkRunDispatcher {
             ps.setString(1,state);ps.setString(2,"uncertain".equals(state)?"dispatch_uncertain":null);ps.setObject(3,attempt);ps.executeUpdate();
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
     }
-    private WorkRunAssembly.Prepared claim(String id,UUID attempt,WorkItemEvent read,WorkItemTransitions.Observation observed) {
+    private record BuildClaim(String id, UUID attempt, WorkItemEvent read, WorkItemTransitions.Observation observed, UUID token) {}
+
+    private WorkRunAssembly.Prepared claim(BuildClaim claim) {
+        String id = claim.id();
+        UUID attempt = claim.attempt();
+        var read = claim.read();
+        var observed = claim.observed();
         try(Connection c=dataSource.getConnection()) {
             if(!transitions.current(c,observed))return null;
             WorkItemTransitions.lockItem(c,id);
@@ -99,9 +107,9 @@ public class WorkRunDispatcher {
             }
             // A plan step's required start (M4 slice 3, A2): its ready must name it, and its loss is recorded against it.
             String requiredRun=prepared.command().checkpointRequired()?prepared.command().execution().startFromRunId():null;
-            try(PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect SET state='uncertain',reason='awaiting_send',run_id=?,preparation_binding=?,required_start_run_id=?,required_start_head=? WHERE attempt_id=?")) {
+            try(PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect SET state='uncertain',reason='awaiting_send',run_id=?,preparation_binding=?,required_start_run_id=?,required_start_head=?,send_claim=? WHERE attempt_id=?")) {
                 ps.setString(1,prepared.command().runId());ps.setString(2,prepared.command().work().preparationBinding());
-                ps.setString(3,requiredRun);ps.setString(4,requiredRun==null?null:prepared.command().execution().startFromHead());ps.setObject(5,attempt);ps.executeUpdate();
+                ps.setString(3,requiredRun);ps.setString(4,requiredRun==null?null:prepared.command().execution().startFromHead());ps.setObject(5,claim.token());ps.setObject(6,attempt);ps.executeUpdate();
             }
             String factoryActor=null,reviewerActor=null;
             try(var ps=c.prepareStatement("SELECT a.role,p.bot_account_id FROM repository_account a JOIN scm_provider p ON p.id=a.account_id WHERE a.repository_id=? AND a.role IN ('FACTORY','REVIEWER') FOR SHARE OF p")) {

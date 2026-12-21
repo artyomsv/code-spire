@@ -125,9 +125,9 @@ public class WorkDelivery {
         Claim claim=QuarkusTransaction.requiringNew().call(()->claim(before,observed));
         if(claim==null)return;
         if(claim.permit()!=null) {
-            if (!sends.authorize(WorkDispatch.Kind.PUSH, before.item(), before.generation(), before.attempt())) return;
+            if (!sends.authorize(new WorkDispatch.Coordinates(WorkDispatch.Kind.PUSH, before.item(), before.generation(), before.attempt()))) return;
             RunLaunch.Outcome sent=transport.publish(claim.permit());
-            if(sent instanceof RunLaunch.DefiniteMiss)sends.missed(WorkDispatch.Kind.PUSH, before.item(), before.generation(), before.attempt());
+            if(sent instanceof RunLaunch.DefiniteMiss)sends.missed(new WorkDispatch.Coordinates(WorkDispatch.Kind.PUSH, before.item(), before.generation(), before.attempt()));
             else if(sent instanceof RunLaunch.Uncertain)state(before,"publishing","publication_dispatch_uncertain");
             return;
         }
@@ -140,7 +140,7 @@ public class WorkDelivery {
             return;
         }
         if ("pushed".equals(before.state())
-                && !sends.authorize(WorkDispatch.Kind.PROPOSE, before.item(), before.generation(), before.attempt())) return;
+                && !sends.authorize(new WorkDispatch.Coordinates(WorkDispatch.Kind.PROPOSE, before.item(), before.generation(), before.attempt()))) return;
         try {
             PullRequestRef opened="proposing".equals(before.state())
                     ?claim.sink().findByHead(observed.source().repository(),claim.request().headBranch(),claim.request().baseBranch()).orElse(null)

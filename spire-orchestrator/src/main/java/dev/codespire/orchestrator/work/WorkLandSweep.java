@@ -172,7 +172,7 @@ public class WorkLandSweep {
         String refused = approval.claim(effect, method, observed);
         if (LAND_POLICY_CHANGED.equals(refused)) { hand(effect, LAND_POLICY_CHANGED, null); return; }
         if (refused != null) return;
-        if (sends.authorize(WorkDispatch.Kind.MERGE, effect.item(), effect.generation(), effect.id()))
+        if (sends.authorize(new WorkDispatch.Coordinates(WorkDispatch.Kind.MERGE, effect.item(), effect.generation(), effect.id())))
             sendMerge(effect, target, method);
     }
 

@@ -39,14 +39,36 @@ abstract class WorkPreparedFixture extends WorkFixture {
     String plan;
     static final String BASE="a".repeat(40);
 
+    /** Lose the first claimant and wake it again while its replacement holds a new claim. */
+    void interruptFirstClaim(WorkDispatch.Kind expected) {
+        WorkDispatch boundary = new WorkDispatch() {
+            Coordinates lost;
+
+            @Override boolean authorize(Coordinates send) {
+                if (send.kind() != expected) return super.authorize(send);
+                if (lost == null) {
+                    lost = send;
+                    throw new IllegalStateException("TEST-authorization failed");
+                }
+                assertNotEquals(lost.token(), send.token());
+                assertFalse(super.authorize(lost));
+                return super.authorize(send);
+            }
+        };
+        boundary.store = store;
+        boundary.dataSource = dataSource;
+        QuarkusMock.installMockForType(boundary, WorkDispatch.class);
+    }
+
     /** Let Stop commit after the durable claim but before the transport gets permission. */
     void stopBeforeSend(WorkItemControl control, WorkDispatch.Kind expected) {
         WorkDispatch boundary = new WorkDispatch() {
-            @Override boolean authorize(Kind kind, String id, long generation, UUID attempt) {
-                assertEquals(expected, kind);
+            @Override boolean authorize(Coordinates send) {
+                String id = send.id();
+                assertEquals(expected, send.kind());
                 var stop = control.stopLand(new WorkItemControl.LandRequest(id, store.history(id).size(), "TEST-admin", "TEST-stop"));
                 assertEquals(200, stop.status(), stop.reason());
-                return super.authorize(kind, id, generation, attempt);
+                return super.authorize(send);
             }
         };
         boundary.store = store;

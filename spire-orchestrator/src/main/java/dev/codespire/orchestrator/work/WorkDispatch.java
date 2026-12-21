@@ -48,6 +48,12 @@ class WorkDispatch {
         }
     }
 
+    record Coordinates(Kind kind, String id, long generation, UUID attempt, UUID token) {
+        Coordinates(Kind kind, String id, long generation, UUID attempt) {
+            this(kind, id, generation, attempt, null);
+        }
+    }
+
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
 
@@ -74,33 +80,49 @@ class WorkDispatch {
 
     /** A broker miss proved by dispatch resolution is subject to the same lock as a direct miss. */
     void recoverResolved(Kind kind) {
-        record Resolved(String item, long generation, UUID attempt) {}
-        List<Resolved> resolved = new ArrayList<>();
+        recoverUnsent(kind);
+        List<Coordinates> resolved = new ArrayList<>();
         String sql = "SELECT work_item_id,generation,attempt_id FROM " + kind.table + " WHERE state='uncertain' AND "
                 + NEVER_RAN + " ORDER BY created_at LIMIT 20";
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) resolved.add(new Resolved(rs.getString(1), rs.getLong(2), rs.getObject(3, UUID.class)));
+            while (rs.next()) resolved.add(new Coordinates(kind, rs.getString(1), rs.getLong(2), rs.getObject(3, UUID.class)));
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-        for (Resolved row : resolved) change(kind, row.item(), row.generation(), row.attempt(), Action.RESOLVED);
+        for (Coordinates row : resolved) change(row, Action.RESOLVED);
     }
 
     private static final String NEVER_RAN = """
             result_payload IS NULL AND run_id IN
             (SELECT run_id FROM factory_run WHERE status='failed' AND failure_cause='DISPATCH_FAILED')
             """;
-    private enum Action { AUTHORIZE, MISSED, RESOLVED }
-
-    boolean authorize(Kind kind, String id, long generation, UUID attempt) {
-        return change(kind, id, generation, attempt, Action.AUTHORIZE);
+    /** Only the exact, still unconsumed claim read by this sweep can be withdrawn. */
+    void recoverUnsent(Kind kind) {
+        List<Coordinates> pending = new ArrayList<>();
+        String sql = "SELECT work_item_id,generation,attempt_id,send_claim FROM " + kind.table
+                + " WHERE state='uncertain' AND reason='awaiting_send' ORDER BY created_at LIMIT 20";
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) pending.add(new Coordinates(kind, rs.getString(1), rs.getLong(2),
+                    rs.getObject(3, UUID.class), rs.getObject(4, UUID.class)));
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+        for (Coordinates row : pending) change(row, Action.RECOVER);
     }
 
-    /** Only a definite miss on the still-running attempt can become pending again. */
-    void missed(Kind kind, String id, long generation, UUID attempt) {
-        change(kind, id, generation, attempt, Action.MISSED);
+    private enum Action { AUTHORIZE, MISSED, RESOLVED, RECOVER }
+
+    boolean authorize(Coordinates send) {
+        return change(send, Action.AUTHORIZE);
     }
 
-    private boolean change(Kind kind, String id, long generation, UUID attempt, Action action) {
+    void missed(Coordinates send) {
+        change(send, Action.MISSED);
+    }
+
+    private boolean change(Coordinates send, Action action) {
+        Kind kind = send.kind();
+        String id = send.id();
+        long generation = send.generation();
+        UUID attempt = send.attempt();
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
                 WorkItemTransitions.lockItem(c, id);
@@ -108,16 +130,18 @@ class WorkDispatch {
                 boolean current = generation == item.generation() && "active".equals(item.workflowStatus())
                         && kind.matches(item.phase()) && attempt.equals(item.progress().attemptId());
                 String sql = kind.update() + switch (action) {
-                    case AUTHORIZE -> " AND reason='awaiting_send'";
+                    case AUTHORIZE, RECOVER -> " AND reason='awaiting_send'";
                     case MISSED -> " AND reason IS DISTINCT FROM 'awaiting_send'";
                     case RESOLVED -> " AND " + NEVER_RAN;
                 };
+                boolean fenced = action == Action.RECOVER || send.token() != null;
+                if (fenced) sql += " AND send_claim IS NOT DISTINCT FROM ?";
                 try (PreparedStatement ps = c.prepareStatement(sql)) {
                     String state = action == Action.AUTHORIZE ? kind.state : "pending";
                     String reason = switch (action) {
                         case AUTHORIZE -> null;
                         case MISSED -> kind == Kind.PUSH ? "publication_dispatch_missed" : null;
-                        case RESOLVED -> "dispatch_resolved_never_ran";
+                        case RECOVER, RESOLVED -> "dispatch_resolved_never_ran";
                     };
                     ps.setString(1, current ? state : "refused");
                     ps.setString(2, current ? reason : "work_item_invalidated");
@@ -125,9 +149,24 @@ class WorkDispatch {
                     ps.setString(4, id);
                     ps.setLong(5, generation);
                     ps.setString(6, kind.state);
-                    return ps.executeUpdate() == 1 && current;
+                    if (fenced) ps.setObject(7, send.token());
+                    if (ps.executeUpdate() != 1) return false;
+                    if (action == Action.RECOVER && kind != Kind.VERIFY) releaseQueued(c, send);
+                    return current;
                 }
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
+    }
+
+    /** FactoryRunProjection.queued can re-arm only a definite dispatch failure with the same run identity. */
+    private static void releaseQueued(Connection c, Coordinates send) throws SQLException {
+        String sql = "UPDATE factory_run SET status='failed',failure_cause='DISPATCH_FAILED',ended_at=now()"
+                + " WHERE status='queued' AND work_phase_attempt_id=? AND run_id=(SELECT run_id FROM "
+                + send.kind().table + " WHERE attempt_id=?)";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setObject(1, send.attempt());
+            ps.setObject(2, send.attempt());
+            ps.executeUpdate();
+        }
     }
 }

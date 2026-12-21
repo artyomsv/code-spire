@@ -37,6 +37,7 @@ public class WorkVerifyDispatcher {
 
     @Scheduled(every = "${spire.work-run-interval:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void drain() {
+        sends.recoverUnsent(WorkDispatch.Kind.VERIFY);
         List<UUID> pending = new ArrayList<>();
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("SELECT attempt_id FROM work_verify_effect WHERE state='pending' ORDER BY created_at LIMIT 20");
@@ -47,7 +48,8 @@ public class WorkVerifyDispatcher {
     }
 
     public void dispatch(UUID attempt) {
-        RunCommand.VerifyWork command = QuarkusTransaction.requiringNew().call(() -> claim(attempt));
+        UUID token = UUID.randomUUID();
+        RunCommand.VerifyWork command = QuarkusTransaction.requiringNew().call(() -> claim(attempt, token));
         if (command == null) return;
         if (command.commands().isEmpty()) {
             // Nothing to run: the answer is known here, so no run worker is asked. The row is still pending until the
@@ -57,12 +59,13 @@ public class WorkVerifyDispatcher {
             return;
         }
         var binding = command.work();
-        if (!sends.authorize(WorkDispatch.Kind.VERIFY, binding.workItemId(), binding.generation(), attempt)) return;
+        var send = new WorkDispatch.Coordinates(WorkDispatch.Kind.VERIFY, binding.workItemId(), binding.generation(), attempt, token);
+        if (!sends.authorize(send)) return;
         RunLaunch.Outcome outcome;
         try { outcome = transport.dispatch(command); }
         catch (RuntimeException unknown) { outcome = new RunLaunch.Uncertain(new IllegalStateException("Verify dispatch outcome is unknown", unknown)); }
         if (outcome instanceof RunLaunch.DefiniteMiss) {
-            sends.missed(WorkDispatch.Kind.VERIFY, binding.workItemId(), binding.generation(), attempt);
+            sends.missed(send);
             return;
         }
         String state = outcome instanceof RunLaunch.Dispatched ? "sent" : "uncertain";
@@ -75,7 +78,7 @@ public class WorkVerifyDispatcher {
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
-    private RunCommand.VerifyWork claim(UUID attempt) {
+    private RunCommand.VerifyWork claim(UUID attempt, UUID token) {
         try (Connection c = dataSource.getConnection()) {
             String id;
             try (PreparedStatement ps = c.prepareStatement("SELECT work_item_id FROM work_verify_effect WHERE attempt_id=?")) {
@@ -99,8 +102,8 @@ public class WorkVerifyDispatcher {
                 return null;
             }
             if (item.preparation().verifyCommands().isEmpty()) return commandFor(item, attempt);
-            try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='awaiting_send' WHERE attempt_id=?")) {
-                ps.setObject(1, attempt);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='awaiting_send',send_claim=? WHERE attempt_id=?")) {
+                ps.setObject(1, token); ps.setObject(2, attempt);
                 ps.executeUpdate();
             }
             return commandFor(item, attempt);

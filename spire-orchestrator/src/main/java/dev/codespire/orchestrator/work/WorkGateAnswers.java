@@ -51,7 +51,7 @@ public class WorkGateAnswers {
         WorkPolicy.Selection selection = transitions.select(observed, current);
         WorkGateEvidence evidence = new WorkGateEvidence(answer.history(), observed, selection);
         boolean approve = answer.command().approve();
-        String conflict = evidence.conflict(approve);
+        String conflict = evidence.conflict(approve ? WorkGateEvidence.Decision.CONTINUE : WorkGateEvidence.Decision.REJECT);
         // Reject grants no new authority. Keep the bound snapshot even if it no longer selects a profile.
         if (!approve && conflict == null)
             return reject(c, answer);
