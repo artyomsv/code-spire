@@ -16,6 +16,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.*;
 abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
     private int round;
     @Inject EventStore events;
+    @Inject WorkReviewCheckRepairs checkRepairs;
 
     @AfterEach void removeReviewStream() throws Exception {
         if (review != null) execute("DELETE FROM event_log WHERE stream_id=?", review);
@@ -67,20 +68,37 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
         forge.stubFor(get(urlPathEqualTo(commit + "/check-runs"))
                 .withHeader("Authorization", equalTo("Bearer TEST-reviewer-secret")).willReturn(okJson("""
                 {"check_runs":[
-                  {"name":"TEST-types","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},
+                  {"id":11,"name":"TEST-types","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},
                    "details_url":"https://example.invalid/actions/runs/1/job/11"},
-                  {"name":"TEST-unit","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},
+                  {"id":12,"name":"TEST-unit","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},
                    "details_url":"https://example.invalid/actions/runs/1/job/12"},
-                  {"name":"TEST-passing","status":"completed","conclusion":"success"},
-                  {"name":"TEST-retried","status":"completed","conclusion":"success"},
-                  {"name":"TEST-retried","status":"completed","conclusion":"failure"}]}
+                  {"id":13,"name":"TEST-passing","status":"completed","conclusion":"success"},
+                  {"id":15,"name":"TEST-retried","status":"completed","conclusion":"success","app":{"id":7,"slug":"TEST-ci"}},
+                  {"id":14,"name":"TEST-retried","status":"completed","conclusion":"cancelled","app":{"id":7,"slug":"TEST-ci"}}]}
                 """)));
         forge.stubFor(get(urlPathEqualTo(commit + "/status")).willReturn(okJson("""
                 {"statuses":[{"context":"TEST-legacy","state":"error"}]}
                 """)));
+        gateReads(head);
         String jobs = "/repos/" + scope + "/actions/jobs/";
-        forge.stubFor(get(urlEqualTo(jobs + "11/logs")).willReturn(ok("src/Main.ts:7 error TS9999: wrong type TEST-reviewer-secret")));
+        forge.stubFor(get(urlEqualTo(jobs + "11/logs")).willReturn(ok("src/Main.ts:7 error TS9999: wrong type TEST-private-value TEST-reviewer-secret")));
         forge.stubFor(get(urlEqualTo(jobs + "12/logs")).willReturn(ok("PriceTest > roundsUp FAILED")));
+    }
+
+    /** What the review gate reads beside the checks: the live pull request, its branch's rules and no annotations. */
+    void gateReads(String head) {
+        String repo = "/repos/" + scope;
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(pullJson("open", false, head, "blocked", null))));
+        forge.stubFor(get(urlPathMatching(repo + "/check-runs/\\d+/annotations")).willReturn(okJson("[]")));
+        forge.stubFor(get(urlPathEqualTo(repo + "/branches/main")).willReturn(okJson("{\"protected\":false}")));
+        forge.stubFor(get(urlPathEqualTo(repo + "/rules/branches/main")).willReturn(okJson("[]")));
+    }
+
+    /** The target branch requires this one check, and the repository waits for the required ones (the default). */
+    void requires(String check) {
+        forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/rules/branches/main")).willReturn(okJson("""
+                [{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"%s"}]}}]
+                """.formatted(check))));
     }
 
     void failedChecks(String id) throws Exception {
@@ -99,8 +117,6 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
         fresh.sources = original.sources;
         fresh.policies = original.policies;
         fresh.reviews = original.reviews;
-        fresh.encryption = original.encryption;
-        fresh.mapper = original.mapper;
         fresh.accounts = original.accounts;
         fresh.clients = original.clients;
         fresh.repositoryAccounts = original.repositoryAccounts;
@@ -111,8 +127,26 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
         fresh.fixRows = original.fixRows;
         fresh.rounds = original.rounds;
         fresh.lifecycle = original.lifecycle;
-        fresh.checks = original.checks;
-        fresh.models = original.models;
+        fresh.statuses = original.statuses;
+        fresh.checkRepairs = original.checkRepairs;
+        fresh.checkQueue = original.checkQueue;
         return fresh;
+    }
+
+    /** The real repairs with another reader of the failed checks. */
+    WorkReviewCheckRepairs repairsReading(WorkReviewChecks checks) {
+        var original = ClientProxy.unwrap(checkRepairs);
+        var repairs = new WorkReviewCheckRepairs();
+        repairs.store = original.store;
+        repairs.transitions = original.transitions;
+        repairs.sources = original.sources;
+        repairs.statuses = original.statuses;
+        repairs.reviewFixes = original.reviewFixes;
+        repairs.models = original.models;
+        repairs.checks = checks;
+        repairs.rounds = original.rounds;
+        repairs.lifecycle = original.lifecycle;
+        repairs.gate = original.gate;
+        return repairs;
     }
 }

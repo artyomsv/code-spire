@@ -120,7 +120,7 @@ class WorkReviewFixPromptTest {
         StepSummary summary = new StepSummary(List.of(), List.of(), List.of(
                 "LEFT T0", "LEFT T3", "LEFT T2x", "LEFT T9999999999999", "LEFT T1", "LEFT T1: duplicate", "LEFT T2:"));
         assertEquals(List.of(new WorkReviewFixPrompt.Left(1, ""), new WorkReviewFixPrompt.Left(2, "")),
-                WorkReviewFixPrompt.leftOf(summary, 2, true));
+                WorkReviewFixPrompt.checksLeft(summary, 2));
         assertEquals(List.of(new WorkReviewFixPrompt.Left(1, "duplicate")), WorkReviewFixPrompt.leftOf(summary, 2));
     }
 }

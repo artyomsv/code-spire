@@ -25,7 +25,7 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
         return transitions.underLock(id, (c, history, item) -> {
             String reviewId = ReviewIds.reviewId(repo, item.progress().execution().pullRequest().number());
             WorkReviewFixRows.lock(c, reviewId);
-            return fixes.checks(c, history, reviewId, evidence, false);
+            return fixes.checks(c, history, new WorkReviewFixes.CheckRepair(reviewId, evidence, false));
         });
     }
 
@@ -89,6 +89,29 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
         assertEquals(after, store.load(id).progress());
         assertEquals(checks, verifies.size());
         assertEquals(pushes, publications.size());
+    }
+
+    @Test void aRepairWithoutItsReportIsChargedAndNeverPublished() throws Exception {
+        String id = delivered(61);
+        decide(id, READY);
+        var fix = dispatchedFix();
+        int checks = verifies.size(), pushes = publications.size();
+        saga.on(new RunResult.RunWorkReady(fix.runId(), fix.work(), FIXED, List.of("TEST-file"), Map.of("INPUT", 1L), 9));
+        handedAtReview(id, "review_fix_checks_unreported", HEAD);
+        assertEquals(2, store.load(id).progress().calls());
+        assertEquals("handed", batchColumn(id, 1, "state"));
+        assertEquals("review_fix_checks_unreported", batchColumn(id, 1, "reason"));
+        assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", fix.runId()));
+        assertEquals(checks, verifies.size());
+        assertEquals(pushes, publications.size());
+        assertTrue(fixResource.get(id).stoppable());
+    }
+
+    @Test void aFindingsFixWithoutAReportIsStillDelivered() throws Exception {
+        String id = delivered(61);
+        var fix = firstBatch(id);
+        saga.on(new RunResult.RunWorkReady(fix.runId(), fix.work(), FIXED, List.of("TEST-file"), Map.of("INPUT", 1L), 9));
+        assertEquals("verify", store.load(id).phase());
     }
 
     @Test void bareLeftOnAnEmptyRepairStillIdentifiesTheUnresolvedCheck() throws Exception {

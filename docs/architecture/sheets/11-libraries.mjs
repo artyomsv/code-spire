@@ -17,7 +17,7 @@ export default {
     rows: [
       { band: 'Deployable modules' },
       row('spire-gateway', [0, 4, 8, 11]),
-      row('spire-orchestrator', [0, 2, 3, 4, 6, 7, 8, 9, 11, 12, 17]),
+      row('spire-orchestrator', [0, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 17]),
       row('spire-review-worker', [0, 2, 3, 4, 7, 8, 9, 10]),
       row('spire-run-worker', [0, 4, 5, 13, 14, 15, 16, 18]),
       row('spire-publisher', [5, 6]),

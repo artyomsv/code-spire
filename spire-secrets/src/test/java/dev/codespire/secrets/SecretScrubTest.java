@@ -31,6 +31,10 @@ class SecretScrubTest {
                 "API_KEY=private", "Bearer private", "ghp_private", "C:\\Users\\private\\file", "MY_VAR=private",
                 "user=private", "token private", "full_name: private"))
             assertFalse(scrub.cleanDiagnosticLine(value).contains("private"));
+        // A long word is a token when it holds a digit. A class or test name is long too, and says where a build failed.
+        assertEquals("[redacted]", scrub.cleanDiagnosticLine("abcdefghijklmnopqrstuvwxyzABCDEFGH7"));
+        String longName = "WorkReviewFixHistoryMigrationSuiteTest.java:12";
+        assertEquals(longName, scrub.cleanDiagnosticLine(longName));
     }
 
     private static final String USERNAME = "TEST-machine-account";

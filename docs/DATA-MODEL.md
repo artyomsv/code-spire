@@ -73,6 +73,10 @@ went on another way, a close, a merge, a land fix, a readmission or a Stop, and 
 (written when the next review of a later head is observed). Unique on `(work_item_id, generation, reviewed_head)`, so
 one head is fixed at most once. Its triggers send `work_item_changed`.
 
+V155 adds `work_review_fix.target_kind` (`findings`, `checks`; every earlier row is `findings`) and the state
+`ci_failed`: CI failed on the round's push, so the review was skipped, `fixed_head` is that push and `still_open` is
+null. `still_open` is null for a `done` round of checks too: a review does not say which failed checks are left.
+
 V149 adds `repository_agent_internet`: `revision`, `mode` (`installed`, `off`, `hosts`, `open`), `hosts`, `updated_by` and
 `updated_at`. No row is `installed`. `run_egress` gains `source` (`model`, `web`; part of its key) and `unreached`.
 V96 adds `repository_build_defaults.preparation` (`composed`, `generated`), default `composed` for every

@@ -5,6 +5,7 @@ export const REVIEW_FIX_REASONS: Record<string, string> = {
   review_fix_already_made: 'The factory already attempted a repair on this commit. Repair the branch by hand or stop the item.',
   review_fix_checks_insufficient: 'CI failed, but the factory could not get enough diagnostics to start a repair. Check access to jobs, statuses and logs, then recheck or stop the item.',
   review_fix_checks_left: 'The fixer left a failed check unresolved. Nothing was pushed. See the check numbers under Review, then repair the branch by hand or stop the item.',
+  review_fix_checks_unreported: 'The fixer did not report which failed checks it repaired. Nothing was pushed. Inspect the run, then repair the branch by hand or stop the item.',
   review_fix_run_failed: 'The repair run failed. Nothing was pushed. Inspect the run, then repair the branch by hand or stop the item.',
   review_fix_stopped: 'The repair stopped. Check the run and the current pull request head, then finish by hand or stop the item.',
   review_fix_waits_for_manual_fix: 'A /fix run a person started on this pull request has not finished. The factory fixes the review only after it, so the two never push at once.',
@@ -16,4 +17,4 @@ export const REVIEW_FIX_REASONS: Record<string, string> = {
 
 /** Why the review fix loop hands an item to the operator. workReasons.test.ts reads WorkReviewFixLifecycle.REVIEW_FIX_HANDOFF_REASONS. */
 export const REVIEW_FIX_HANDOFF_REASONS: readonly string[] = ['review_fix_findings_left', 'review_fix_run_failed', 'review_fix_stopped',
-  'review_fix_already_made', 'review_fix_checks_insufficient', 'review_fix_checks_left', 'review_fix_item_limit_reached', 'review_fix_manual_fix_pushed'];
+  'review_fix_already_made', 'review_fix_checks_insufficient', 'review_fix_checks_left', 'review_fix_checks_unreported', 'review_fix_item_limit_reached', 'review_fix_manual_fix_pushed'];

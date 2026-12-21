@@ -94,38 +94,6 @@ class GitHubCiReadsTest {
     }
 
     @Test
-    void completeReadsSelectNewerRunsAndStatusesEvenWhenAnOlderFailureAppearsFirst() {
-        stub(CHECKS + 1, 200, """
-                {"total_count":3,"check_runs":[
-                 {"id":11,"name":"TEST-build","status":"completed","conclusion":"failure"},
-                 {"id":13,"name":"TEST-build","status":"in_progress"},
-                 {"id":12,"name":"TEST-build","status":"completed","conclusion":"failure"}]}
-                """);
-        stub(STATUS, 200, """
-                {"statuses":[{"id":9,"context":"TEST-status","state":"error"},
-                             {"id":10,"context":"TEST-status","state":"success"}]}
-                """);
-        var strict = source.requiringCompleteChecks();
-        assertEquals(List.of(new CheckRun("TEST-build", "in_progress", null)), strict.fetchCheckRuns(REPO, COMMIT));
-        assertEquals(List.of(new CheckRun("TEST-status", "success", null)), strict.fetchCommitStatuses(REPO, COMMIT));
-    }
-
-    @Test
-    void incompleteInventoryCannotBeUsedForARepair() {
-        stub(CHECKS + 1, 200, """
-                {"total_count":2,"check_runs":[{"name":"TEST-build","status":"completed","conclusion":"failure"}]}
-                """);
-        stub(STATUS, 200, """
-                {"total_count":2,"statuses":[{"context":"TEST-status","state":"error"}]}
-                """);
-        var strict = source.requiringCompleteChecks();
-        assertThrows(IllegalStateException.class, () -> strict.fetchCheckRuns(REPO, COMMIT));
-        assertThrows(IllegalStateException.class, () -> strict.fetchCommitStatuses(REPO, COMMIT));
-        assertEquals(1, source.fetchCheckRuns(REPO, COMMIT).size());
-        assertEquals(1, source.fetchCommitStatuses(REPO, COMMIT).size());
-    }
-
-    @Test
     void aFullPageReadsTheNextOne() {
         StringBuilder page = new StringBuilder("{\"check_runs\":[");
         for (int i = 0; i < 100; i++) {

@@ -4,7 +4,7 @@ headline: Automatic review repairs failed checks when CI skips a factory pull re
 - Each round distinguishes checks from findings. When CI prevents review, the round shows
   both commits and marks the remaining count as unknown.
 - Check repair builds receive separate diagnostics for each failed job and identify missing
-  logs. Round history shows job names and keeps diagnostic text private.
+  logs. Round history shows check numbers and keeps job names and diagnostic text private.
 - Blocked check repairs return to Review with a reason and a Stop action. The pull request
   stays open and unresolved changes stay unpublished.
 - Review `auto` can repair each failed commit once within the item's limits, even with verdict

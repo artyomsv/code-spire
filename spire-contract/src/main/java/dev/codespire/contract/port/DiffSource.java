@@ -105,8 +105,10 @@ public interface DiffSource {
     }
 
     /**
-     * A view for repair decisions. Adapters that truncate check or status lists for review context must
-     * override this to refuse incomplete inventories. Return only the latest result per name, or newest first.
+     * A view for repair decisions. {@link #fetchCheckRuns} and {@link #fetchCommitStatuses} then return every result the
+     * review gate counts, each as its own entry: two workflows may both name a job "test". An adapter that shortens its
+     * lists, merges them by name or fills in missing fields for review context must override this, and throw when it
+     * cannot read the whole inventory.
      */
     default DiffSource requiringCompleteChecks() {
         return this;

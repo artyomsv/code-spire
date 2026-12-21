@@ -63,11 +63,11 @@ public class WorkReviewFixResource {
                 WorkReviewFixLifecycle.stoppable(item, facts), rounds);
     }
 
-    /** Only the display name (location) and target number are public for checks. */
+    /** Only the target number is public for a check: CI wrote the job's name, and it can hold what a viewer may not read. */
     private static List<WorkReviewFixPrompt.Target> targets(WorkReviewFixRows.Batch batch) {
         if ("findings".equals(batch.targetKind())) return batch.targets();
         return batch.targets().stream().map(target -> new WorkReviewFixPrompt.Target(target.number(),
-                "check:" + target.number(), "BLOCKER", target.location(), "Check failed", null, true)).toList();
+                "check:" + target.number(), "BLOCKER", "Check " + target.number(), "Check failed", null, true)).toList();
     }
 
     private static List<WorkReviewFixPrompt.Left> left(WorkReviewFixRows.Batch batch) {

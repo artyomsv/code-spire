@@ -2674,6 +2674,9 @@ The proposed fallback still needs live validation with missing log access and re
 Confirm that a mixed batch can proceed with one useful error and that no useful diagnostics
 or an incomplete inventory leads to hand-off. Pattern-based filtering may miss unfamiliar
 secrets or discard useful errors. Do not record log contents in the acceptance report.
+The structured facts were written from the known output of javac, Gradle, Maven, tsc, Go, Rust, pytest and
+Vitest, not from collected CI logs: another tool's failure gives no fact and the item is handed over.
+The two queue workers, the one-minute interval and two workflows with one job name are proven by tests only.
 
 ### Blocked check repairs (unverified live)
 

@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.StepSummary;
 import dev.codespire.contract.work.WorkPreparation;
@@ -39,6 +40,25 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
     @Test void onlyTheClearReviewAfterTheRepairOpensLandEvenOnReplay() throws Exception {
         noCommands = true;
         String id = delivered(61);
+        Loop loop = checkRepairOfAFailedPush(id);
+        pushedOnceEvenOnReplay(id, loop.repair());
+
+        reviewedAt(id, SECOND);
+        freshObserver().advance(id);
+        observer.advance(id);
+        dispatcher.drain();
+        landGateOpened(id);
+        threeRunsAndPushes(id, loop);
+        var rounds = fixResource.get(id).rounds();
+        assertEquals(2, rounds.size());
+        findingsRound(rounds.getFirst(), loop);
+        checksRound(rounds.getLast(), loop);
+    }
+
+    /** A findings batch whose push failed CI, and the check repair that followed. */
+    private record Loop(UUID firstId, RunCommand.ExecuteWorkRun first, UUID repairId, RunCommand.ExecuteWorkRun repair) {}
+
+    private Loop checkRepairOfAFailedPush(String id) throws Exception {
         var firstId = store.load(id).progress().attemptId();
         var first = firstBatch(id);
         var firstPermit = pushed(id, first, built(id, first, FIXED));
@@ -54,9 +74,13 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
         assertEquals(FIXED, repair.execution().baseCommit());
         assertTrue(repair.execution().prompt().contains("TS9999"));
         assertFalse(repair.execution().prompt().contains("TEST unresolved blocker"));
+        return new Loop(firstId, first, repairId, repair);
+    }
 
+    private void pushedOnceEvenOnReplay(String id, RunCommand.ExecuteWorkRun repair) throws Exception {
         var ready = new RunResult.RunWorkReady(repair.runId(), repair.work(), SECOND,
-                List.of("TEST-file"), Map.of("INPUT", 7L), 9);
+                List.of("TEST-file"), Map.of("INPUT", 7L), 9)
+                .withStepSummary(new StepSummary(List.of(), List.of(), List.of()));
         saga.on(ready);
         saga.on(ready);
         UUID attempt = verifyPassed(id);
@@ -71,11 +95,9 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
         assertEquals("review", store.load(id).phase());
         assertEquals("fixing", batchColumn(id, 2, "state"));
         forge.verify(2, postRequestedFor(urlEqualTo(pulls() + "/requested_reviewers")));
+    }
 
-        reviewedAt(id, SECOND);
-        freshObserver().advance(id);
-        observer.advance(id);
-        dispatcher.drain();
+    private void landGateOpened(String id) {
         var item = store.load(id);
         assertEquals("land", item.phase());
         assertEquals("waiting_approval", item.workflowStatus());
@@ -83,36 +105,40 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
         assertEquals(3, item.progress().calls());
         assertEquals(27, item.progress().wallSeconds());
         assertEquals(3, item.progress().runs());
+    }
+
+    private void threeRunsAndPushes(String id, Loop loop) throws Exception {
         assertEquals(3, runCount(id));
-        assertEquals(1, count("SELECT count(DISTINCT call_ref) FROM llm_charge WHERE subject_id=?", repair.runId()));
+        assertEquals(1, count("SELECT count(DISTINCT call_ref) FROM llm_charge WHERE subject_id=?", loop.repair().runId()));
         assertEquals(3, count("SELECT count(*) FROM work_delivery_effect WHERE work_item_id=? AND state='delivered'", id));
         assertEquals(3, heldCommands.size());
         assertEquals(3, publications.size());
         var facts = WorkItemTransitions.facts(store.history(id));
         assertEquals(3, facts.stream().filter(e -> "VERIFY_SKIPPED".equals(e.milestone())).count());
-        assertEquals(List.of(firstId, repairId), facts.stream()
+        assertEquals(List.of(loop.firstId(), loop.repairId()), facts.stream()
                 .filter(e -> WorkReviewFixLifecycle.REVIEW_FIX_REQUESTED.equals(e.milestone()))
                 .map(e -> e.progress().attemptId()).toList());
+    }
 
-        var rounds = fixResource.get(id).rounds();
-        assertEquals(2, rounds.size());
-        var findings = rounds.getFirst();
-        assertEquals(firstId.toString(), findings.id());
+    private static void findingsRound(WorkReviewFixResource.Round findings, Loop loop) {
+        assertEquals(loop.firstId().toString(), findings.id());
         assertEquals("findings", findings.targetKind());
         assertEquals(HEAD, findings.reviewedHead());
         assertEquals(FIXED, findings.fixedHead());
         assertEquals("ci_failed", findings.state());
         assertNull(findings.stillOpen());
-        assertEquals(first.runId(), findings.runId());
+        assertEquals(loop.first().runId(), findings.runId());
         assertEquals("UNVERIFIED", findings.verification());
-        var checks = rounds.getLast();
-        assertEquals(repairId.toString(), checks.id());
+    }
+
+    private static void checksRound(WorkReviewFixResource.Round checks, Loop loop) {
+        assertEquals(loop.repairId().toString(), checks.id());
         assertEquals("checks", checks.targetKind());
         assertEquals(FIXED, checks.reviewedHead());
         assertEquals(SECOND, checks.fixedHead());
         assertEquals("done", checks.state());
-        assertEquals(0, checks.stillOpen());
-        assertEquals(repair.runId(), checks.runId());
+        assertNull(checks.stillOpen(), "a review does not say which failed checks are left");
+        assertEquals(loop.repair().runId(), checks.runId());
         assertEquals("UNVERIFIED", checks.verification());
     }
 
@@ -170,6 +196,7 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
         String id = pushedCheckRepair("autonomous-land");
         skipped(id, ChecksWaitStatus.CHECKS_FAILED);
         checks(FIXED, "failure");
+        gateReads(FIXED);
         observer.advance(id);
         handedAtReview(id, "review_fix_checks_insufficient", FIXED);
         assertEquals("ci_failed", batchColumn(id, 1, "state"));

@@ -5,21 +5,41 @@ import dev.codespire.secrets.SecretScrub;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Select only concrete failures. Never pass a raw tail, an environment dump or a generic exit code to a build. */
+/**
+ * What a failed job's log says, as structure only: a source position with the tool's error code or a known phrase, or
+ * the name of a failing test. The rest of the line is dropped, never quoted: an assertion message or a printed argument
+ * can hold a credential no scrub knows. The repair has the repository and can run the check to see the whole text. A
+ * line without a position or a test, such as "step failed" or an exit code, is not evidence.
+ */
 final class CheckDiagnostics {
     static final int TAIL_BYTES = 16_384;
     static final String UNAVAILABLE = "Diagnostics unavailable for this job.";
+    private static final int MAX_LINES = 4;
+    private static final int MAX_LINE = 240;
     private static final Pattern OSC = Pattern.compile("\\x1b\\][^\\x07\\x1b]*(?:\\x07|\\x1b\\\\|$)");
     private static final Pattern TIME = Pattern.compile("\\[?(?:\\d{4}-\\d{2}-\\d{2}[T ])?\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?(?:Z|[+-]\\d\\d:?\\d\\d)?\\]?");
-    private static final Pattern ERROR = Pattern.compile(
-            "(?i)(?:\\b(?:error|fatal|[\\w.]+(?:Error|Exception))\\b[: ]+|\\bTS\\d+:|cannot find symbol|"
-            + "cannot resolve |undefined reference |expected .+ (?:but|received) |assertion failed:?)\\s*['\"<>]?[\\w./-].{2,}"
-            + "|\\b(?:FAIL(?:ED)? +[\\w./-]+[.:/][\\w./-]+|[\\w.]+Test(?:[.# >]+[\\w()]+){0,8} +FAILED)\\b");
-    private static final Pattern GENERIC = Pattern.compile(
-            "(?i)exit(?:ed)? (?:with )?(?:code|status)|process completed|command failed|job failed|build failed|"
-            + "failed (?:to run|with)|see (?:above|log)|\\berror:? +(?:failure|failed|unknown|error|\\d+|no details)\\W*$");
+    /** Source extensions only: a host and port ("db.example.com:443") has the same shape. */
+    private static final String FILE = "/?(?:[\\w.+-]++/)*+[\\w+-][\\w.+-]*\\.(?:java|kts?|scala|groovy|gradle|[cm]?[jt]sx?|vue|svelte|css|scss|html"
+            + "|go|rs|py|rb|php|cs|swift|dart|exs?|lua|cc?|cpp|cxx|hh?|hpp|mm?|sql|sh|ya?ml|json|xml|toml|proto|tf|md)";
+    private static final Pattern POSITION = Pattern.compile(
+            "(?<![\\w./-])(?<file>" + FILE + ")(?::\\[?|\\()(?<line>\\d{1,6})(?:[:,](?<column>\\d{1,5}))?[)\\]]?(?<colon>:)?");
+    private static final Pattern PYTHON = Pattern.compile("\\bFile \"(?<file>" + FILE + ")\", line (?<line>\\d{1,6})");
+    /** A test class and at most three identifiers after it. The words of a display name can quote a value. */
+    private static final Pattern JVM_TEST = Pattern.compile(
+            "\\b(?<test>[\\w.$]{1,120}(?:Tests?|IT|Spec)(?: > \\w{1,80}(?:\\(\\))?){0,3})(?:[ (].*)? ?FAILED\\b");
+    private static final Pattern SUREFIRE = Pattern.compile("^\\[ERROR\\]\\s+(?<test>[\\w.$]{1,120}(?:Tests?|IT)[.#]\\w{1,80}(?::\\d{1,6})?)");
+    private static final Pattern TEST_FILE = Pattern.compile("\\bFAIL(?:ED)?\\s+(?<test>" + FILE + "(?:::\\w{1,80}){0,3})");
+    private static final Pattern GO_TEST = Pattern.compile("^--- FAIL: (?<test>Test\\w{0,120})");
+    private static final Pattern ERROR = Pattern.compile("(?i)\\b(?:error|fatal)\\b");
+    private static final Pattern NOTICE = Pattern.compile("(?i)\\b(?:warning|warn|note|info|debug|trace)\\b");
+    private static final Pattern CODE = Pattern.compile("\\b(?:TS|CS|E|SC|DL)\\d{3,5}\\b|\\b[A-Z][A-Za-z]{1,60}(?:Error|Exception)\\b");
+    private static final Pattern PHRASE = Pattern.compile("(?i)\\b(?:cannot find symbol|cannot find module|cannot find name|cannot resolve"
+            + "|incompatible types|type mismatch|mismatched types|undefined reference|undefined|unresolved reference|declared and not used"
+            + "|imported and not used|is not used|cannot use|does not exist|no such file|missing return|syntax error|unexpected token"
+            + "|assertion failed|expected)\\b");
 
     private CheckDiagnostics() {}
 
@@ -34,15 +54,44 @@ final class CheckDiagnostics {
             return UNAVAILABLE;
         String[] lines = tail.text().split("\\R");
         List<String> kept = new ArrayList<>();
-        int remaining = 1024;
-        for (int i = lines.length - 1; i >= Math.max(0, lines.length - 100) && kept.size() < 4; i--) {
-            if (lines[i].length() > 768) continue;
-            String line = clean(scrub, lines[i]);
-            if (line.length() > remaining || GENERIC.matcher(line).find() || !ERROR.matcher(line).find()) continue;
-            kept.add(line);
-            remaining -= line.length() + 1;
+        for (int i = lines.length - 1; i >= Math.max(0, lines.length - 100) && kept.size() < MAX_LINES; i--) {
+            String fact = lines[i].length() > 768 ? null : fact(clean(scrub, lines[i]));
+            if (fact != null && fact.length() <= MAX_LINE && !kept.contains(fact)) kept.add(fact);
         }
         Collections.reverse(kept);
         return kept.isEmpty() ? UNAVAILABLE : String.join("\n", kept);
+    }
+
+    /** The structured part of one cleaned line, or null when it has none. */
+    static String fact(String line) {
+        for (Pattern test : List.of(GO_TEST, TEST_FILE, JVM_TEST, SUREFIRE)) {
+            Matcher failed = test.matcher(line);
+            if (failed.find()) return failed.group("test") + " FAILED";
+        }
+        Matcher python = PYTHON.matcher(line);
+        if (python.find()) return python.group("file") + ":" + python.group("line") + " error";
+        Matcher position = POSITION.matcher(line);
+        return position.find() && fails(line, position) ? at(position) + " error" + detail(line) : null;
+    }
+
+    /** The line reports an error at the position, rather than a warning or one frame of a stack trace. */
+    private static boolean fails(String line, Matcher position) {
+        if (ERROR.matcher(line).find()) return true;
+        if (NOTICE.matcher(line).find()) return false;
+        // "./main.go:10:2: undefined: NewClient": a compiler that writes the position first and no word for "error".
+        boolean leads = line.substring(0, position.start()).chars().noneMatch(Character::isLetterOrDigit);
+        return leads && (position.group("colon") != null || line.startsWith("-->")) || CODE.matcher(line).find();
+    }
+
+    private static String at(Matcher position) {
+        String column = position.group("column");
+        return position.group("file") + ":" + position.group("line") + (column == null ? "" : ":" + column);
+    }
+
+    private static String detail(String line) {
+        Matcher code = CODE.matcher(line);
+        if (code.find()) return " " + code.group();
+        Matcher phrase = PHRASE.matcher(line);
+        return phrase.find() ? ": " + phrase.group().toLowerCase(java.util.Locale.ROOT) : "";
     }
 }

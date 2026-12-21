@@ -56,7 +56,8 @@ abstract class WorkReviewFixFixture extends WorkLandFixture {
     }
     /** The fix reports its checkpoint and verify passes it. @return the deliver attempt */
     UUID built(String id,RunCommand.ExecuteWorkRun fix,String head) {
-        saga.on(new RunResult.RunWorkReady(fix.runId(),fix.work(),head,List.of("TEST-file"),Map.of("INPUT",7L),9));
+        saga.on(new RunResult.RunWorkReady(fix.runId(),fix.work(),head,List.of("TEST-file"),Map.of("INPUT",7L),9)
+                .withStepSummary(new StepSummary(List.of(),List.of(),List.of())));
         return verifyPassed(id);
     }
     /** Deliver issues the permit, and the held publisher pushes the fix to the item branch. @return the permit */

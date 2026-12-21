@@ -47,7 +47,7 @@ function RoundDetails({ round }: { round: ReviewFixView }) {
     {round.sameModel && <p className="prov-sub">The fix and the review use the same model, so the review may agree with the fix too easily.</p>}
     <details><summary>{count} {noun}{count !== 1 && 's'} to fix</summary>
       <ul>{round.targets.map(target => <li key={target.number}>
-        T{target.number} · {round.targetKind === 'checks' ? <>failed check · {target.location}</> : <>
+        T{target.number} · {round.targetKind === 'checks' ? <>failed check</> : <>
           {target.severity.toLowerCase()}{target.blocking && ' · blocks approval'} · <code>{target.location}</code>: {target.message}
         </>}
       </li>)}</ul>
@@ -60,7 +60,7 @@ function RoundDetails({ round }: { round: ReviewFixView }) {
 
 function Remaining({ round }: { round: ReviewFixView }) {
   if (round.state === 'ci_failed') return <> · review skipped · remaining count unknown</>;
-  if (round.stillOpen === null) return null;
+  if (round.stillOpen === null) return round.targetKind === 'checks' && round.state === 'done' ? <> · remaining check count unknown</> : null;
   if (round.stillOpen === 0) return <> · every target resolved</>;
   return <> · {round.stillOpen} of {round.targets.length} still open</>;
 }

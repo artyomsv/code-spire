@@ -76,7 +76,7 @@ it('identifies the push that failed CI without claiming the findings were resolv
 });
 
 it('names failed checks and leftovers without rendering job diagnostics as findings', async () => {
-  const target = { number: 1, key: 'check:1', severity: 'BLOCKER', location: 'TEST-typecheck',
+  const target = { number: 1, key: 'check:1', severity: 'BLOCKER', location: 'Check 1',
     message: 'TEST-private-log', threadRef: null, blocking: true };
   vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
     round({ targetKind: 'checks', state: 'handed', targets: [target], left: [{ number: 1, reason: 'Check unresolved' }] }),
@@ -85,12 +85,23 @@ it('names failed checks and leftovers without rendering job diagnostics as findi
   const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
   expect(rounds).toHaveTextContent('handed to you');
   expect(rounds).toHaveTextContent('1 check to fix');
-  expect(rounds).toHaveTextContent('T1 · failed check · TEST-typecheck');
+  expect(rounds).toHaveTextContent('T1 · failed check');
   expect(rounds).toHaveTextContent('The fixer left one check');
   expect(rounds).not.toHaveTextContent(/finding|TEST-private-log|blocks approval/);
 });
 
+it('does not claim that a reviewed check repair resolved every check', async () => {
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ targetKind: 'checks', state: 'done', fixedHead: 'f'.repeat(40), stillOpen: null }),
+  ));
+  show(item([requested]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent('remaining check count unknown');
+  expect(rounds).not.toHaveTextContent('every target resolved');
+});
+
 it.each([
+  ['review_fix_checks_unreported', 'did not report which failed checks'],
   ['review_fix_checks_left', 'left a failed check unresolved'],
   ['review_fix_run_failed', 'repair run failed'],
   ['review_fix_stopped', 'repair stopped'],

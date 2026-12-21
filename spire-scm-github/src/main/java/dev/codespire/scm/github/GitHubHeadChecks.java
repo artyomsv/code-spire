@@ -26,23 +26,45 @@ final class GitHubHeadChecks {
     record Read(String head, JsonNode statuses, List<JsonNode> runs, boolean complete) {
     }
 
+    /** The head's commit statuses; {@code complete} is false when GitHub counts more than it sent. */
+    record Statuses(JsonNode rows, boolean complete) {
+    }
+
+    /**
+     * The head's check runs that count; {@code complete} is false when the last allowed page was full, {@code counted} is
+     * false when GitHub's own total is higher than the runs it sent.
+     */
+    record Runs(List<JsonNode> rows, boolean complete, boolean counted) {
+    }
+
     private GitHubHeadChecks() {
     }
 
     static Read read(GitHubClient client, RepoRef repo, String headSha) {
-        if (!SHA.matcher(headSha).matches()) throw new IllegalStateException("Pull request head carried no sha");
-        String commit = repoPath(repo) + "/commits/" + headSha;
-        JsonNode combined = client.getIdentityJson(commit + "/status?per_page=" + PAGE_SIZE);
+        Statuses statuses = statuses(client, repo, headSha);
+        Runs runs = runs(client, repo, headSha);
+        return new Read(headSha, statuses.rows(), runs.rows(), statuses.complete() && runs.complete());
+    }
+
+    static Statuses statuses(GitHubClient client, RepoRef repo, String headSha) {
+        JsonNode combined = client.getIdentityJson(commitPath(repo, headSha) + "/status?per_page=" + PAGE_SIZE);
         JsonNode statuses = combined.path("statuses");
         if (!statuses.isArray()) throw new IllegalStateException("Commit statuses could not be read for " + headSha);
-        boolean complete = combined.path("total_count").asInt(0) <= statuses.size();
+        return new Statuses(statuses, combined.path("total_count").asInt(0) <= statuses.size());
+    }
+
+    static Runs runs(GitHubClient client, RepoRef repo, String headSha) {
+        String commit = commitPath(repo, headSha);
         List<JsonNode> runs = new ArrayList<>();
         boolean pagesComplete = false;
+        int reported = 0;
         for (int page = 1; page <= CHECK_RUN_PAGES; page++) {
             // The latest attempt of each check only: a job that failed and passed on a re-run counts once, as passed.
             // GitHub's default is the same today; naming it keeps a changed default from reading an old failure.
-            JsonNode rows = client.getIdentityJson(commit + "/check-runs?filter=latest&per_page=" + PAGE_SIZE
-                    + "&page=" + page).path("check_runs");
+            JsonNode body = client.getIdentityJson(commit + "/check-runs?filter=latest&per_page=" + PAGE_SIZE
+                    + "&page=" + page);
+            JsonNode rows = body.path("check_runs");
+            reported = Math.max(reported, body.path("total_count").asInt(0));
             if (!rows.isArray()) throw new IllegalStateException("Check runs could not be read for " + headSha);
             rows.forEach(runs::add);
             if (rows.size() < PAGE_SIZE) {
@@ -52,7 +74,12 @@ final class GitHubHeadChecks {
         }
         Map<Long, SupersededCancellations.WorkflowRun> workflows = SupersededCancellations.anyCancelled(runs)
                 ? workflowsOf(client, repo, headSha) : Map.of();
-        return new Read(headSha, statuses, SupersededCancellations.drop(runs, workflows), complete && pagesComplete);
+        return new Runs(SupersededCancellations.drop(runs, workflows), pagesComplete, reported <= runs.size());
+    }
+
+    private static String commitPath(RepoRef repo, String headSha) {
+        if (!SHA.matcher(headSha).matches()) throw new IllegalStateException("Pull request head carried no sha");
+        return repoPath(repo) + "/commits/" + headSha;
     }
 
     /**

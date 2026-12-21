@@ -69,12 +69,12 @@ class WorkReviewFixHistoryIT extends WorkReviewFixFixture {
     }
 
     @Test
-    void checkHistoryShowsOnlyTheJobNameAndUnresolvedTargetNumber() throws Exception {
+    void checkHistoryShowsOnlyTargetNumbers() throws Exception {
         String id = delivered(61);
         WorkItemEvent item = store.load(id);
         UUID fix = UUID.randomUUID();
         WorkReviewFixPrompt.Target target = new WorkReviewFixPrompt.Target(1, "TEST-private-key", "BLOCKER",
-                "TEST-typecheck", "TEST-private-log", null, true);
+                "TEST-private-job", "TEST-private-log", null, true);
         try (Connection c = dataSource.getConnection()) {
             reviewFixes.insert(c, new WorkReviewFixRows.Row(fix, item, "TEST-review", HEAD, "fixing",
                     null, null, List.of(target), false, "checks"));
@@ -82,7 +82,7 @@ class WorkReviewFixHistoryIT extends WorkReviewFixFixture {
         }
         WorkReviewFixResource.Round round = fixResource.get(id).rounds().getFirst();
         assertEquals("checks", round.targetKind());
-        assertEquals("TEST-typecheck", round.targets().getFirst().location());
+        assertEquals("Check 1", round.targets().getFirst().location());
         assertEquals(1, round.left().getFirst().number());
         assertFalse(round.toString().contains("TEST-private"));
         assertEquals(target, reviewFixes.list(id, item.generation()).getFirst().targets().getFirst());

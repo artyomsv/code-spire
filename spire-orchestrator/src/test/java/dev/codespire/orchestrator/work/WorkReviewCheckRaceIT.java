@@ -8,12 +8,14 @@ import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import dev.codespire.orchestrator.factory.FixDispatch;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
+import io.quarkus.arc.ClientProxy;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -36,10 +38,10 @@ class WorkReviewCheckRaceIT extends WorkReviewChecksFixture {
         var arrived = new CountDownLatch(readers);
         var release = new CountDownLatch(1);
         var sweep = freshObserver();
-        var provider = sweep.checks;
-        sweep.checks = new WorkReviewChecks() {
-            @Override Evidence read(WorkItemEvent item) {
-                Evidence evidence = provider.read(item);
+        var provider = ClientProxy.unwrap(checkRepairs).checks;
+        sweep.checkRepairs = repairsReading(new WorkReviewChecks() {
+            @Override Evidence read(WorkItemEvent item, Set<String> red) {
+                Evidence evidence = provider.read(item, red);
                 assertEquals(Outcome.READY, evidence.outcome());
                 arrived.countDown();
                 try {
@@ -50,7 +52,7 @@ class WorkReviewCheckRaceIT extends WorkReviewChecksFixture {
                 }
                 return evidence;
             }
-        };
+        });
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             List<Future<?>> sweeps = new ArrayList<>();
             for (int i = 0; i < readers; i++) sweeps.add(pool.submit(() -> sweep.advance(id)));
@@ -118,30 +120,45 @@ class WorkReviewCheckRaceIT extends WorkReviewChecksFixture {
         failedChecks(id);
         var seen = store.load(id);
         int history = store.history(id).size();
-        afterEvidence(id, 1, () -> {
-            switch (change) {
-                case POLICY -> saveCeiling("suggest");
-                case ATTEMPT -> {
-                    // Only one attempt per phase may be started, so the observed one ends before the next begins.
-                    var ended = WorkItemLifecycle.state(seen, "active", seen.reason(), "PHASE_COMPLETED",
-                            seen.gate(), seen.progress().finish(0, 0, 0));
-                    append(id, ended);
-                    append(id, WorkItemLifecycle.state(ended, "active", ended.reason(), "PHASE_STARTED",
-                            ended.gate(), ended.progress().start(UUID.randomUUID(), "review", Instant.now())));
-                }
-                case GENERATION -> append(id, seen.readmit());
-                case MOVED_HEAD -> executeWith("UPDATE review_status SET commit_sha=? WHERE review_id=?", MOVED, review);
-                case CLOSED -> reviews.setPrState(review, "CLOSED");
-                case REVIVING -> execute("UPDATE review_checks_wait SET state='reviving' WHERE review_id=?", review);
-                case NEW_REQUEST -> {
-                    // The aggregate has revived the review but its header and wait row still describe the skip.
-                    int next = events.load(review).size();
-                    events.append(review, next, List.of(EventEnvelope.domain(review, next, review, null,
-                            new DomainEvent.ReviewRequested(FIXED, "TEST-revival"))));
-                }
-                case NEW_SKIP -> skipped(id, ChecksWaitStatus.CHECKS_FAILED);
+        afterEvidence(id, 1, () -> commit(change, seen));
+        nothingStarted(id, change, history);
+        if (change == ChangeDuringRead.NEW_SKIP) {
+            freshObserver().advance(id);
+            assertEquals("ci_failed", batchColumn(id, 1, "state"));
+            assertEquals("checks", batchColumn(id, 2, "target_kind"));
+        }
+    }
+
+    private void commit(ChangeDuringRead change, WorkItemEvent seen) throws Exception {
+        String id = seen.workItemId();
+        switch (change) {
+            case POLICY -> saveCeiling("suggest");
+            case ATTEMPT -> startAnotherAttempt(seen);
+            case GENERATION -> append(id, seen.readmit());
+            case MOVED_HEAD -> executeWith("UPDATE review_status SET commit_sha=? WHERE review_id=?", MOVED, review);
+            case CLOSED -> reviews.setPrState(review, "CLOSED");
+            case REVIVING -> execute("UPDATE review_checks_wait SET state='reviving' WHERE review_id=?", review);
+            case NEW_REQUEST -> {
+                // The aggregate has revived the review but its header and wait row still describe the skip.
+                int next = events.load(review).size();
+                events.append(review, next, List.of(EventEnvelope.domain(review, next, review, null,
+                        new DomainEvent.ReviewRequested(FIXED, "TEST-revival"))));
             }
-        });
+            case NEW_SKIP -> skipped(id, ChecksWaitStatus.CHECKS_FAILED);
+        }
+    }
+
+    /** Only one attempt per phase may be started, so the observed one ends before the next begins. */
+    private void startAnotherAttempt(WorkItemEvent seen) {
+        var ended = WorkItemLifecycle.state(seen, "active", seen.reason(), "PHASE_COMPLETED",
+                seen.gate(), seen.progress().finish(0, 0, 0));
+        append(seen.workItemId(), ended);
+        append(seen.workItemId(), WorkItemLifecycle.state(ended, "active", ended.reason(), "PHASE_STARTED",
+                ended.gate(), ended.progress().start(UUID.randomUUID(), "review", Instant.now())));
+    }
+
+    /** Only the change itself is in the history; the pushed round is as it was, and no run or push followed. */
+    private void nothingStarted(String id, ChangeDuringRead change, int history) throws Exception {
         boolean replaced = change == ChangeDuringRead.GENERATION;
         int appended = change == ChangeDuringRead.ATTEMPT ? 2 : replaced ? 1 : 0;
         assertEquals(history + appended, store.history(id).size());
@@ -153,11 +170,6 @@ class WorkReviewCheckRaceIT extends WorkReviewChecksFixture {
         assertEquals(2, heldCommands.size());
         assertEquals(2, publications.size());
         assertEquals(2, store.load(id).progress().calls());
-        if (change == ChangeDuringRead.NEW_SKIP) {
-            freshObserver().advance(id);
-            assertEquals("ci_failed", batchColumn(id, 1, "state"));
-            assertEquals("checks", batchColumn(id, 2, "target_kind"));
-        }
     }
 
     @Test void greenRevivalKeepsTheRoundOpenUntilItsClearReview() throws Exception {

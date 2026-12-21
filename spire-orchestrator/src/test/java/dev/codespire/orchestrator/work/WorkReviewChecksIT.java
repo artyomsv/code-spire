@@ -25,10 +25,11 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         var run = dispatchedFix().execution();
         assertEquals(HEAD, run.baseCommit());
         String prompt = run.prompt();
-        assertTrue(prompt.contains("TEST-types\nsrc/Main.ts:7 error TS9999: wrong type"));
+        assertTrue(prompt.contains("TEST-types\nsrc/Main.ts:7 error TS9999\n"));
         assertTrue(prompt.contains("TEST-unit\nPriceTest > roundsUp FAILED"));
         assertTrue(prompt.contains("TEST-legacy\n" + CheckDiagnostics.UNAVAILABLE));
         assertTrue(prompt.contains("LEFT T<n>:"));
+        assertFalse(prompt.contains("TEST-private-value"));
         assertFalse(prompt.contains("TEST-passing"));
         assertFalse(prompt.contains("TEST-retried"));
         assertFalse(prompt.contains("TEST-reviewer-secret"));
@@ -73,6 +74,51 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         assertEquals("maxRunsPerItem", batchColumn(id, 2, "note"));
         dispatcher.drain();
         assertEquals(2, heldCommands.size());
+    }
+
+    /** The gate waits for the required checks only: an optional failure beside them is not the item's to repair. */
+    @Test void onlyTheChecksTheGateHoldsAreRepaired() throws Exception {
+        String id = delivered(61);
+        failedChecks(id);
+        requires("TEST-unit");
+        observer.advance(id);
+        String prompt = dispatchedFix().execution().prompt();
+        assertTrue(prompt.contains("PriceTest > roundsUp FAILED"));
+        assertFalse(prompt.contains("TS9999"));
+        assertFalse(prompt.contains("TEST-legacy"));
+    }
+
+    @Test void requiredChecksThatPassLeaveTheSkipToItsOwnSweep() throws Exception {
+        String id = delivered(61);
+        failedChecks(id);
+        requires("TEST-passing");
+        observer.advance(id);
+        untouched(id);
+    }
+
+    @Test void aPullRequestClosedOnTheForgeIsNotRepaired() throws Exception {
+        String id = delivered(61);
+        failedChecks(id);
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(pullJson("closed", false, HEAD, "unknown", null))));
+        observer.advance(id);
+        untouched(id);
+    }
+
+    @Test void aPolicyChangedBeforeTheSweepStartsNothing() throws Exception {
+        String id = delivered(61);
+        failedChecks(id);
+        saveCeiling("suggest");
+        observer.advance(id);
+        untouched(id);
+    }
+
+    private void untouched(String id) {
+        var item = store.load(id);
+        assertEquals("review", item.phase());
+        assertEquals("active", item.workflowStatus());
+        assertTrue(fixResource.get(id).rounds().isEmpty());
+        assertEquals(1, item.progress().runs());
+        assertEquals(1, heldCommands.size());
     }
 
     @Test void approveKeepsItsWait() throws Exception {

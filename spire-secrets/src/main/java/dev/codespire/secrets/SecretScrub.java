@@ -169,7 +169,7 @@ public final class SecretScrub {
     private static final Pattern PERSONAL = Pattern.compile(
             "(?i)\\b[a-z][a-z0-9+.-]*://\\S+|(?:/home/|[/\\\\]users[/\\\\])[^/\\\\\\s]+|"
             + "[\\w.+%-]*@[\\w.-]+|\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b|"
-            + "\\b(?:gh[pousr]_|glpat-|sk-|AKIA|eyJ)[\\w.+/-]+|[\\w+=-]{32,}|\\+?\\d[\\d ()-]{8,}\\d");
+            + "\\b(?:gh[pousr]_|glpat-|sk-|AKIA|eyJ)[\\w.+/-]+|(?=[\\w+=-]*\\d)[\\w+=-]{32,}|\\+?\\d[\\d ()-]{8,}\\d");
 
     /** Best-effort cleanup for a single bounded diagnostic line, after terminal controls are removed. */
     public String cleanDiagnosticLine(String line) {

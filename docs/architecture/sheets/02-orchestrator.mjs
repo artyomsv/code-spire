@@ -51,7 +51,7 @@ export default {
     n('sched', 'part', X[2], Y[3], PW, PH, 'Timers', ['about 30 jobs,', 'from every 2 s to every 24 h']),
 
     n('ui', 'service', 48, 632, 226, 56, 'spire-ui', ['the dashboard']),
-    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '149 migrations']),
+    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '155 migrations']),
     n('forge', 'ext', 1166, 600, 226, 84, 'Forges and trackers', ['pull requests, checks, merge,', 'labels, comments, permissions']),
     n('other', 'ext', 1166, 720, 226, 84, 'Vendors, catalog, identity', ['key checks, seat renewal,', 'model catalog, OIDC']),
 
@@ -61,8 +61,8 @@ export default {
     lib(3, 'spire-context-*', 'context previews'),
     lib(4, 'spire-encryption', 'Tink, at rest'),
     lib(5, 'spire-workspace', 'ProtectedPaths'),
-    lib(6, 'spire-llm, spire-diff', 'prompt preview only'),
-    lib(7, 'spire-llm-catalog', 'parses the catalog'),
+    lib(6, 'spire-llm*, spire-diff', 'prompt preview, catalog'),
+    lib(7, 'spire-secrets', 'credentials out of CI logs'),
   ],
   edges: [
     e('inbus', 'orch', 'async', 'reads', { ao: -27, bo: -21 }),
@@ -107,7 +107,7 @@ export default {
       ['Dashboard API', '`web`, `ws`, and each package above', 'REST under `/api`. WebSockets: reviews, runs, run transcript, work items, attention, timeline.'],
     ] },
     { h: 'Data it owns', p: [
-      'Postgres schema `orchestrator`, migrations V1 to V152. The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item, settings and registries, the charge ledger, factory runs and harness credentials, work items, and dead letters.',
+      'Postgres schema `orchestrator`, migrations V1 to V155. The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs and harness credentials, work items, and dead letters.',
       'Sensitive fields (findings, context, credentials, work outbox) are encrypted with Tink before they are stored.',
     ] },
     { h: 'Calls to outside systems', items: [

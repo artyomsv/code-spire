@@ -4286,6 +4286,12 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   the failed push and starts one check batch or hands over in the same transaction. The repair
   follows the existing verify and delivery path back to review. A claimed revival wins, and
   Review `approve` keeps waiting. Live acceptance remains pending.
+  The first review (mole) found that the repair disagreed with the review gate. It now asks the gate itself for the
+  live pull request and the checks the repository waits for, counts each workflow's job apart, treats every result
+  that is not passing or running as a failure, and starts nothing when the item's policy moved on. The check reads
+  left the review sweep for a bounded queue. Job logs give only positions, error codes and test names, never message
+  text, and the API shows check numbers instead of job names. A repair without a report is handed over
+  (`review_fix_checks_unreported`), and a checks round that a review ended has an unknown remaining count.
 
 - **Factory activity polling (2026-12-21).** Twenty idle `not_eligible` items could fill
   the entire comment batch ahead of a gate answer. The poller now excludes idle items
