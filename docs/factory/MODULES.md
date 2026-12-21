@@ -309,6 +309,19 @@ effects claim `uncertain` before HTTP and re-read current policy before a pendin
 can confirm an outcome or retain uncertainty; absent evidence never authorizes another send.
 Work-source settings select accounts, repositories and confirmed people and report capabilities.
 
+**Candidate scans.** GitHub supplies complete label names when the issue list contains a
+well-formed label array. Other sources default to unknown evidence. Under the source and
+policy locks, the scanner can omit an idle issue only if no listed label maps to a profile,
+the scoped ID and location still match, and the stored decision matches a never-admitted
+item under the current policy and actor permissions. A fully skipped page advances the
+cursor in the staging transaction. Mixed pages retain the remaining coordinates in order
+and reconcile at most ten per sweep.
+
+New issues, outstanding work, changed authority or location, uncertain labels and any
+mapped name still require verification. Even a previously rejected label can have a new
+applier. The scanner and signed deliveries still use two matching issue reads around the
+paginated label audit for admission. List data alone cannot authorize work.
+
 **Tracker activity.** `WorkActivityPoller` skips retired and completed items and removes idle
 `not_eligible` items before selecting the 20 least recently polled items (never polled first,
 then by ID for ties). A refused item stays in rotation if it holds a slot or its current

@@ -2659,6 +2659,12 @@ and repeat on the changed revision. Check the polling control separately from Gi
 HTTP calls. Confirm on a polling tracker that an active gate receives its answer on the
 first sweep behind 20 idle items and the idle timestamps stay unchanged.
 
+Check that both unchanged baseline cycles show repeated idle requests from reconciliation
+before attributing a reduction to filtering. Compare the same fixture rows after the
+change, including the two list pages and the active audit. Verify restart inside a mixed
+page and discovery after a skipped page. Java, PostgreSQL and packaged recovery tests
+could not run in the implementation environment.
+
 Before rollout and again afterwards, record comparable complete windows (preferably
 24 hours each), UTC bounds, versions, item mix and sweep cadence. For the same bot
 account, sum `forge_api_usage.calls` across instances and status classes for GET

@@ -4267,3 +4267,10 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   and delivered pull requests remain in rotation. GitHub already skips comment polling
   before client creation. [Caller measurements](factory/REQUEST-BASELINE.md) and the live
   issue and timeline comparison remain pending.
+
+- **Factory candidate scans (2026-12-21).** The GitHub list can now rule out mapped
+  labels for a known idle issue. Staging checks the stored decision, authority and
+  location before omitting it. A skipped page still advances to the next page.
+  Mapped labels always need fresh attribution, even after a previous rejection.
+  The [request regression](factory/REQUEST-BASELINE.md) separates discovery, unchanged
+  scans and active reads. Caller attribution and measured savings remain pending.

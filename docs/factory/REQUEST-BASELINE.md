@@ -2,7 +2,8 @@
 
 **Measurement pending.** The focused Gradle invocation stopped before compilation because
 the build environment lacked Java. No journal was collected. Neither zero traffic nor a
-repeating caller has been established. Keep factory behavior unchanged until two runs agree.
+repeating caller has been established. The scanner change was prepared before the
+two matching runs could be obtained. Confirm attribution at the pinned revision before rollout.
 
 Production revision `ebfd33042076b31c55b1d5c78f5c625f6d865338` and test harness
 `9dd7ebda022421645d56c0d7e45468a1358274a9` have the same production code.
@@ -52,6 +53,16 @@ The test uses the real GitHub adapter and a private WireMock server.
   TEST-I1 receives a stale hint while its authoritative labels remain empty.
 - A separate transition observation rechecks TEST-A. A phase comment dispatch through
   `WorkSourceEffects` and replay of the same effect end the window.
+
+## Scanner regression checks
+
+Commit `827da464` adds the post-change assertions to the earlier scanner. Run the focused
+test there to check that the idle assertion fails, then on the changed scanner to check
+that it passes. Use the original pinned harness above for complete pre-change journals.
+The assertions require two issue reads and one timeline page per idle fixture on discovery,
+then zero of each on both unchanged cycles. Each cycle must still fetch both list pages
+once and read TEST-A twice with both timeline pages. These are test expectations.
+The Java runs and the comparison are pending.
 
 ## Results and attribution
 
