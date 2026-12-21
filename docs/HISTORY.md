@@ -4279,3 +4279,10 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   limits. An unresolved check, cancellation or failed repair keeps the delivered pull request
   and offers Stop. A bare `LEFT T<n>` also blocks a check repair. The original findings syntax
   still requires an explanation. Tests seed the decision independently of skip detection.
+
+- **Automatic repair after a CI skip (2026-12-21).** A findings fix on artyomsv/code-spire#648
+  pushed a head that failed CI. Review waited at `review_skipped` and the prior batch stayed
+  `fixing`. Review `auto` now checks the current cancellation and delivery under lock, records
+  the failed push and starts one check batch or hands over in the same transaction. The repair
+  follows the existing verify and delivery path back to review. A claimed revival wins, and
+  Review `approve` keeps waiting. Live acceptance remains pending.

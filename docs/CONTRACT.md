@@ -332,13 +332,13 @@ and the methods GitHub allows at `GET …/land/options`.
 ## Review fix (artyomsv/code-spire#623)
 
 With Review `auto`, a completed review of the delivered head that the repository's `BlockingRule` holds starts one
-review fix batch instead of waiting with `review_blockers_open`. Every other Review mode waits as before. Three
+review fix batch instead of waiting with `review_blockers_open`. A review skipped for failed checks can also start a batch. Every other Review mode waits as before. Three
 milestones, decided in `WorkReviewFixLifecycle` and appended under `WorkItemTransitions.lockItem`:
 
 | Milestone | Item after it | When |
 |---|---|---|
-| `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review of the delivered head, Review `auto`, no batch made for this generation and head, and no item limit reached. The execution and its pull request are kept; a land fix in progress ends |
-| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_checks_insufficient`, `review_fix_checks_left`, `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it) |
+| `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review or a checks-failed skip of the delivered head, Review `auto`, no batch made for this generation and head, and no item limit reached. The execution and its pull request are kept; a land fix in progress ends |
+| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_already_made`, `review_fix_checks_insufficient`, `review_fix_checks_left`, `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it) |
 | `REVIEW_FIX_STOPPED` | `stopped / review_fix_stopped_by_operator` | an operator's Stop (`POST …/stop-land`) on an item a batch handed over, or one a person took over while a batch ran. The pull request stays open |
 
 A batch is in progress from its request until the review phase completes, a land gate opens, or one of
@@ -352,7 +352,7 @@ waits with `review_blockers_open`. A person's `/fix` is refused while a batch is
 (`WorkReviewFixRows.lock`), and a `/fix` checks again after its run is queued. A `/fix` run
 left queued for 30 minutes without starting is marked failed and no longer waited for. The wait is read from the item's
 history, so a later wait reason does not lose it; a `/fix` that ended and moved the pull request hands the item over. A
-batch is made only from the posted review the observer saw: the review row is read under a share lock and its run token
+findings batch uses only the posted review the observer saw: the review row is read under a share lock and its run token
 must match (a re-run of the head refuses the request with `review_changed`). A batch owns the pull request while it is
 fixing or a build of its item started after it is still live. A human takeover or a retired issue marks every fixing batch
 `handed`; any other fact that ends a batch marks it `ended` (`WorkReviewFixRows.endedBy`, in the appending transaction).
@@ -368,6 +368,26 @@ next review or its checks. Terminal `state: ci_failed` means CI failed on that p
 skipped. Either kind of batch can end this way. `stillOpen` is null when unknown and zero only when
 the remaining count is known to be zero.
 `land_fix_review_blocked` is now written only when Review is not `auto`.
+
+**Automatic repair after a CI skip.** On the first delivery or a later push, Review `auto` can
+repair the delivered head of an open, unarchived pull request when the current review is
+`CANCELLED` with `CHECKS_FAILED`. Review `approve` keeps waiting at `review / active / review_skipped`.
+The skip costs no review charge, supplies no verdict and requires no label. Earlier findings
+do not become check targets.
+
+Evidence collection precedes the locks. The observer holds the review round lock across the
+item transaction and takes the same lock as a manual `/fix`. It checks the generation, attempt,
+effective policy, source, pull request and execution again. The review header must still have
+the same head, round and token, the aggregate must still end at that skip and the wait row must
+still be skipped. A claimed revival takes precedence. Pending or green checks leave the next
+review to the check resolver.
+
+The same transaction records `ci_failed` on the matching delivered batch and requests the
+next batch or hands over. Findings and checks share one attempt per generation and head.
+A skip on a head already attempted hands over with `review_fix_already_made`. A check repair
+uses the bound build settings and verify policy, pushes to the original branch with the
+failed head as the lease and returns to review with a new attempt and reviewer request.
+Each new head remains subject to the cumulative item limits.
 
 **Check repair evidence.** `WorkReviewChecks.read(item)` uses the repository's bound reviewer
 and the delivered SHA. It reads check runs and commit statuses independently, retaining the

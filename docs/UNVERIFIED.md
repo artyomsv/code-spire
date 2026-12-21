@@ -2655,14 +2655,14 @@ in a separate run and confirm the worker fails closed without pushing or rebuild
 ### Review fix history after a failed push (V153, unverified live)
 
 On an authorized upgrade, compare existing findings, leftovers, counts and run links before and
-after migration. Once automatic handling is connected, observe a review fix push that fails CI.
+after migration. Observe a review fix push that fails CI.
 Record the pull request and both SHAs. Confirm the round updates without a reload, shows
 `ci_failed` with the pushed SHA and an unknown remaining count, and keeps its verify result.
 Check that the next round names checks and exposes no job logs in the API or dashboard.
 
 ### Check repair evidence and fallback (unverified live)
 
-Once skip handling is connected, use an authorized factory pull request with Review `auto`
+Use an authorized factory pull request with Review `auto`
 and “After checks finish”. Record the pull request, heads and round outcomes. Confirm the
 bound reviewer can read the job logs. Check that two failed jobs retain their distinct test
 or compiler details, a failed status without a log stays visible, and a passing rerun replaces
@@ -2677,8 +2677,16 @@ secrets or discard useful errors. Do not record log contents in the acceptance r
 
 ### Blocked check repairs (unverified live)
 
-On an authorized repository, after skip detection is connected, confirm that missing diagnostics
+On an authorized repository, confirm that missing diagnostics
 and an exhausted run limit dispatch nothing. Check that the round names the limit. For a failed,
 cancelled or explicitly unresolved repair, confirm one charge for work performed, no push, no
 round still fixing and a visible reason at review awaiting input. Confirm Stop leaves the pull
 request open. Record the heads and outcomes without including diagnostics or fixer text.
+
+### Automatic review after a CI repair (unverified live)
+
+With Review `auto`, “After checks finish” and verdict labels off, observe a findings fix push
+that fails a repairable check on an authorized repository. Record the pull request, original,
+failed and repaired heads and round outcomes. Confirm one check batch, verification under the
+item policy, one push to the same branch and a green review run without manual intervention.
+Confirm a green rerun claimed before the decision starts no repair and Review `approve` waits.
