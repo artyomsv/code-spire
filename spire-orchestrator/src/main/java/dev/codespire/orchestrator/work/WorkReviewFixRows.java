@@ -220,12 +220,10 @@ public class WorkReviewFixRows {
     }
 
     /**
-     * Records what the fixer left, once: a redelivered ready finds it written and changes nothing. With {@code handOver}
-     * the batch is handed over too.
+     * Records what the fixer left, once. The caller hands over a blocking batch in the same transaction.
      */
-    void recordLeft(Connection c, UUID fixId, List<WorkReviewFixPrompt.Left> left, boolean handOver) throws SQLException, IOException {
+    void recordLeft(Connection c, UUID fixId, List<WorkReviewFixPrompt.Left> left) throws SQLException, IOException {
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_review_fix SET left_targets=?,updated_at=now()"
-                + (handOver ? ",state='handed',reason='review_fix_findings_left'" : "")
                 + " WHERE fix_id=? AND state='fixing' AND left_targets IS NULL")) {
             ps.setBytes(1, encryption.encrypt(mapper.writeValueAsBytes(left), "work-review-fix-left:" + fixId));
             ps.setObject(2, fixId);

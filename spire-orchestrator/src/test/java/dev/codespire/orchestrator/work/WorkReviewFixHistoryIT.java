@@ -78,7 +78,7 @@ class WorkReviewFixHistoryIT extends WorkReviewFixFixture {
         try (Connection c = dataSource.getConnection()) {
             reviewFixes.insert(c, new WorkReviewFixRows.Row(fix, item, "TEST-review", HEAD, "fixing",
                     null, null, List.of(target), false, "checks"));
-            reviewFixes.recordLeft(c, fix, List.of(new WorkReviewFixPrompt.Left(1, "TEST-private-reason")), false);
+            reviewFixes.recordLeft(c, fix, List.of(new WorkReviewFixPrompt.Left(1, "TEST-private-reason")));
         }
         WorkReviewFixResource.Round round = fixResource.get(id).rounds().getFirst();
         assertEquals("checks", round.targetKind());

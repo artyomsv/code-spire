@@ -81,25 +81,53 @@ public class WorkReviewFixes {
             if (!open.postedAt(head, request.runToken())) return new WorkItemTransitions.Outcome(409, "review_changed", item);
             if (open.blocking().isEmpty()) return new WorkItemTransitions.Outcome(409, "review_unblocked", item);
             List<WorkReviewFixPrompt.Target> targets = WorkReviewFixPrompt.targetsOf(open);
-            // Checked before the fix is requested, so the operator hears which limit, not policy_cap_reached deeper in build.
-            String limit = item.progress().limitReachedKeepingExecution(item.policy().limits());
-            rows.insert(c, new WorkReviewFixRows.Row(fixId, item, request.reviewId(), head, limit == null ? "fixing" : "handed",
-                    limit == null ? null : "review_fix_item_limit_reached", limit, targets, sameModel, "findings"));
-            if (limit != null) {
-                WorkItemEvent next = WorkReviewFixLifecycle.handed(item, "review_fix_item_limit_reached", item.progress().execution());
-                store.appendDecision(c, history, next, "review-fix-limit:" + fixId);
-                return new WorkItemTransitions.Outcome(200, next.reason(), limit, next);
-            }
-            if (sameModel)
-                LOG.warnf("work item %s: the review fix builds on the repository's review model; the review is not independent of the fix",
-                        item.workItemId());
-            WorkItemEvent requested = WorkReviewFixLifecycle.requested(item);
-            store.appendDecision(c, history, requested, "review-fix:" + fixId);
-            WorkItemEvent next = transitions.enterPrepared(c, store.history(item.workItemId()), requested, false, clock.now(),
-                    WorkItemLifecycle.EntryMode.REVIEW_FIX, WorkArtifacts.Evidence.absent());
-            next = transitions.decide(c, new WorkItemTransitions.Decision(store.history(item.workItemId()), next, "review-fix-transition:" + fixId));
-            return new WorkItemTransitions.Outcome(200, next.reason(), next);
+            return start(c, history, item, request.reviewId(), targets, sameModel, "findings");
         });
+    }
+
+    /** Caller has revalidated the skip and excluded manual fixes under both locks. No provider calls here. */
+    WorkItemTransitions.Outcome checks(Connection c, List<EventEnvelope> history, String reviewId,
+                                       WorkReviewChecks.Evidence evidence, boolean sameModel) throws SQLException, java.io.IOException {
+        List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
+        WorkItemEvent item = facts.getLast();
+        if (evidence.outcome() != WorkReviewChecks.Outcome.READY && evidence.outcome() != WorkReviewChecks.Outcome.INSUFFICIENT)
+            throw new IllegalArgumentException("Only a current failed check can request a repair");
+        String head = item.progress().execution().head();
+        WorkReviewFixRows.forgetLimitHandOff(c, item, head);
+        if (WorkReviewFixRows.made(c, item, head)) return new WorkItemTransitions.Outcome(200, "review_fix_already_made", item);
+        WorkReviewFixPush.ciFailed(c, facts, reviewId);
+        if (evidence.outcome() == WorkReviewChecks.Outcome.INSUFFICIENT || evidence.targets().isEmpty()) {
+            // No batch was attempted. A recheck can obtain fresh evidence on the same head.
+            WorkItemEvent next = WorkReviewFixLifecycle.handed(item, "review_fix_checks_insufficient", item.progress().execution());
+            store.appendDecision(c, history, next, "review-fix-evidence:" + item.progress().attemptId());
+            return new WorkItemTransitions.Outcome(200, next.reason(), next);
+        }
+        return start(c, history, item, reviewId, evidence.targets(), sameModel, "checks");
+    }
+
+    private WorkItemTransitions.Outcome start(Connection c, List<EventEnvelope> history, WorkItemEvent item, String reviewId,
+                                              List<WorkReviewFixPrompt.Target> targets, boolean sameModel, String kind)
+            throws SQLException, java.io.IOException {
+        UUID fixId = item.progress().attemptId();
+        String head = item.progress().execution().head();
+        // Checked before the fix is requested, so the operator hears which limit, not policy_cap_reached deeper in build.
+        String limit = item.progress().limitReachedKeepingExecution(item.policy().limits());
+        rows.insert(c, new WorkReviewFixRows.Row(fixId, item, reviewId, head, limit == null ? "fixing" : "handed",
+                limit == null ? null : "review_fix_item_limit_reached", limit, targets, sameModel, kind));
+        if (limit != null) {
+            WorkItemEvent next = WorkReviewFixLifecycle.handed(item, "review_fix_item_limit_reached", item.progress().execution());
+            store.appendDecision(c, history, next, "review-fix-limit:" + fixId);
+            return new WorkItemTransitions.Outcome(200, next.reason(), limit, next);
+        }
+        if (sameModel)
+            LOG.warnf("work item %s: the review fix builds on the repository's review model; the review is not independent of the fix",
+                    item.workItemId());
+        WorkItemEvent requested = WorkReviewFixLifecycle.requested(item);
+        store.appendDecision(c, history, requested, "review-fix:" + fixId);
+        WorkItemEvent next = transitions.enterPrepared(c, store.history(item.workItemId()), requested, false, clock.now(),
+                WorkItemLifecycle.EntryMode.REVIEW_FIX, WorkArtifacts.Evidence.absent());
+        next = transitions.decide(c, new WorkItemTransitions.Decision(store.history(item.workItemId()), next, "review-fix-transition:" + fixId));
+        return new WorkItemTransitions.Outcome(200, next.reason(), next);
     }
 
     /**
@@ -128,14 +156,16 @@ public class WorkReviewFixes {
     }
 
     /**
-     * The fix's build is ready and its fixer left a BLOCKING target, or left targets in a summary too full to tell (option
+     * The fixer cancelled a check repair, left a blocking target or left targets in a summary too full to tell (option
      * A of the design): the build is charged, the item is handed to the operator at review on the reviewed execution, and
      * nothing is published; the held run keeps the work for inspection until the held retention releases it. Lesser
      * targets left alone are recorded on the batch and the build goes on: the next review sees them again, and no person
-     * is asked. Null when this ready is no review fix's or left nothing that blocks, so the build completes as any does.
+     * is asked. Null lets the ordinary result path settle the build.
      */
-    WorkItemTransitions.Outcome leftFindings(String itemId, WorkItemTransitions.PhaseResult usage, RunResult.RunWorkReady ready) {
-        if (ready.stepSummary() == null) return null;
+    WorkItemTransitions.Outcome blockedBuild(String itemId, WorkItemTransitions.PhaseResult usage, RunResult result) {
+        var summary = result instanceof RunResult.RunWorkReady ready ? ready.stepSummary() : null;
+        boolean cancelled = result instanceof RunResult.RunFailed failed && "CANCELLED".equals(failed.cause());
+        if (summary == null && !cancelled) return null;
         return transitions.underLock(itemId, (c, history, item) -> {
             List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
             if (!"build".equals(item.phase()) || !"active".equals(item.workflowStatus()) || !Objects.equals(usage.attemptId(), item.progress().attemptId())
@@ -144,16 +174,24 @@ public class WorkReviewFixes {
             UUID fixId = requested.progress().attemptId();
             WorkReviewFixRows.Stored stored = rows.stored(c, fixId, true);
             if (stored == null) return null;
-            List<WorkReviewFixPrompt.Left> left = WorkReviewFixPrompt.leftOf(ready.stepSummary(), stored.targets().size());
-            if (left.isEmpty()) return null;
-            boolean handOver = WorkReviewFixPrompt.leavesABlocker(left, stored.targets(), ready.stepSummary());
-            rows.recordLeft(c, fixId, left, handOver);
-            if (!handOver) return null;
+            boolean checks = "checks".equals(stored.targetKind());
+            if (!checks && !usage.successful()) return null;
+            String reason;
+            if (cancelled) {
+                reason = "review_fix_stopped";
+            } else {
+                var left = WorkReviewFixPrompt.leftOf(summary, stored.targets().size(), checks);
+                if (left.isEmpty()) return null;
+                rows.recordLeft(c, fixId, left);
+                if (!checks && !WorkReviewFixPrompt.leavesABlocker(left, stored.targets(), summary)) return null;
+                reason = checks ? "review_fix_checks_left" : "review_fix_findings_left";
+            }
+            WorkReviewFixRows.handed(c, fixId, reason, null);
             var progress = item.progress().finish(usage.wallSeconds(), usage.costMillicents(), usage.calls());
             if (!usage.usageKnown()) progress = progress.unknownUsage();
             WorkItemEvent charged = WorkItemLifecycle.state(item, item.workflowStatus(), item.reason(), item.milestone(), item.gate(), progress);
-            WorkItemEvent next = WorkReviewFixLifecycle.handed(charged, "review_fix_findings_left", requested.progress().execution());
-            store.appendDecision(c, history, next, "review-fix-left:" + usage.attemptId());
+            WorkItemEvent next = WorkReviewFixLifecycle.handed(charged, reason, requested.progress().execution());
+            store.appendDecision(c, history, next, "review-fix-blocked:" + usage.attemptId());
             return new WorkItemTransitions.Outcome(200, next.reason(), next);
         });
     }

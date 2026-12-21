@@ -20,6 +20,7 @@ public final class WorkReviewFixPrompt {
 
     /** How the fixer names a finding it leaves, as one item of its step summary's deviations. */
     static final Pattern LEFT = Pattern.compile("^\\s*LEFT\\s+T(\\d+)\\s*:\\s*(.+)$", Pattern.DOTALL);
+    private static final Pattern CHECK_LEFT = Pattern.compile("^\\s*LEFT\\s+T(\\d+)(?:\\s*:\\s*|\\s+|$)(.*)$", Pattern.DOTALL);
     static final String TARGETS_LABEL = "The findings to fix, as the reviewer wrote them";
 
     /**
@@ -90,10 +91,14 @@ public final class WorkReviewFixPrompt {
 
     /** The targets the fixer left, from its step summary's deviations; numbers outside the batch are ignored. */
     static List<Left> leftOf(StepSummary summary, int targetCount) {
+        return leftOf(summary, targetCount, false);
+    }
+
+    static List<Left> leftOf(StepSummary summary, int targetCount, boolean checks) {
         if (summary == null) return List.of();
         Map<Integer, Left> left = new LinkedHashMap<>();
         for (String deviation : summary.deviations()) {
-            Matcher matcher = LEFT.matcher(deviation);
+            Matcher matcher = (checks ? CHECK_LEFT : LEFT).matcher(deviation);
             if (!matcher.matches()) continue;
             int number;
             try { number = Integer.parseInt(matcher.group(1)); } catch (NumberFormatException tooLong) { continue; }

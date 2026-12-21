@@ -132,12 +132,9 @@ public class WorkItemRunBridge {
         if(result instanceof RunResult.RunWorkReady ready)usage=new WorkItemTransitions.PhaseResult(attempt,success,wall,
                 usage.costMillicents(),usage.calls(),usage.usageKnown(),new dev.codespire.contract.work.WorkExecution(
                         ready.runId(),ready.work(),ready.head(),null,null,keptPullRequest(itemId,attempt),null,null));
-        // A review fix whose fixer left a finding is handed over here, before verify and before anything is pushed
-        // (artyomsv/code-spire#623, option A).
-        if(success && result instanceof RunResult.RunWorkReady ready) {
-            WorkItemTransitions.Outcome left=reviewFixes.leftFindings(itemId,usage,ready);
-            if(left!=null)return settled(itemId,left,usage);
-        }
+        // Stop before verify or publication when the fixer explicitly left a blocker or cancelled a check repair.
+        var blocked=reviewFixes.blockedBuild(itemId,usage,result);
+        if(blocked!=null)return settled(itemId,blocked,usage);
         // A later plan step's failed run opens the verify gate rather than failing the item (M4 slice 3, decision 7).
         var routed=result instanceof RunResult.RunFailed failed?steps.runFailed(itemId,new WorkStepTransitions.Failure(failed.runId(),failed.cause(),usage)):null;
         if(result instanceof RunResult.RunFinished finished && finished.refused())
@@ -151,6 +148,9 @@ public class WorkItemRunBridge {
      */
     private boolean refuseOffTheChain(String itemId,UUID attempt,RunResult.RunWorkReady ready) {
         var usage=usage(new Spent(attempt,false,ready.activeWallSeconds()),ready);
+        // An empty repair can still explicitly identify an unresolved check.
+        var blocked=reviewFixes.blockedBuild(itemId,usage,ready);
+        if(blocked!=null)return settled(itemId,blocked,usage);
         var routed=steps.runFailed(itemId,new WorkStepTransitions.Failure(ready.runId(),OFF_THE_CHAIN,usage));
         return settled(itemId,routed!=null?routed:transitions.complete(itemId,usage),usage);
     }

@@ -23,6 +23,7 @@ public final class WorkReviewFixLifecycle {
      * reviewed execution unless the fix's own head was published. Recheck observes the review again; Stop ends the item.
      */
     public static final Set<String> REVIEW_FIX_HANDOFF_REASONS = Set.of("review_fix_findings_left", "review_fix_run_failed",
+            "review_fix_checks_left", "review_fix_checks_insufficient",
             "review_fix_stopped", "review_fix_item_limit_reached", "review_fix_manual_fix_pushed");
     /** What ends a review fix, beside the completed review of a later head and the next land gate. */
     public static final Set<String> REVIEW_FIX_ENDS = Set.of(REVIEW_FIX_HANDED, REVIEW_FIX_STOPPED, "LAND_FIX_REQUESTED",

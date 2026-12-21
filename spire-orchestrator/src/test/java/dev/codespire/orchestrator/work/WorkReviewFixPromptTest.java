@@ -115,4 +115,12 @@ class WorkReviewFixPromptTest {
         assertEquals(List.of(), WorkReviewFixPrompt.leftOf(null, 2));
         assertEquals(List.of(), WorkReviewFixPrompt.leftOf(new StepSummary(List.of("LEFT T1: a decision, not a deviation"), List.of(), List.of()), 2));
     }
+
+    @Test void checksAcceptBareTargetNumbersButFindingsStillRequireReasons() {
+        StepSummary summary = new StepSummary(List.of(), List.of(), List.of(
+                "LEFT T0", "LEFT T3", "LEFT T2x", "LEFT T9999999999999", "LEFT T1", "LEFT T1: duplicate", "LEFT T2:"));
+        assertEquals(List.of(new WorkReviewFixPrompt.Left(1, ""), new WorkReviewFixPrompt.Left(2, "")),
+                WorkReviewFixPrompt.leftOf(summary, 2, true));
+        assertEquals(List.of(new WorkReviewFixPrompt.Left(1, "duplicate")), WorkReviewFixPrompt.leftOf(summary, 2));
+    }
 }
