@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import type { WorkItemRun } from '../../api';
+import type { WorkItemRun } from './workItemTypes';
 import { runCost } from '../../costDisplay';
 import CostText from '../CostText';
 

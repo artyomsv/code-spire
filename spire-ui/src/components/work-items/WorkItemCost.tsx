@@ -1,4 +1,4 @@
-import type { WorkItemCosts } from '../../api';
+import type { WorkItemCosts } from './workItemTypes';
 import { apiCost, seatCost } from '../../costDisplay';
 import CostText, { CostPair } from '../CostText';
 import type { WorkItemRow } from './workJourney';
