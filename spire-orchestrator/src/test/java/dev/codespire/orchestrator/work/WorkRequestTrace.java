@@ -32,12 +32,7 @@ final class WorkRequestTrace {
         assertTrue(record("setup").get("TEST-shared").metadata > 0);
         scan("discovery");
         assertEquals("awaiting_input", test.store.load(test.itemId).workflowStatus());
-        // Same execution boundary as WorkPolicyFixture. Start an actual attempt without a worker.
-        QuarkusMock.installMockForType(new WorkPhaseCapability() {
-            @Override public boolean available(WorkItemEvent item, String phase) { return true; }
-        }, WorkPhaseCapability.class);
-        assertEquals(200, test.transitions.resume(test.itemId, test.store.history(test.itemId).size(), false).status());
-        record("resume");
+        resumeControl();
         checkMix();
         scan("unchanged-1");
         scan("unchanged-2");
@@ -53,6 +48,15 @@ final class WorkRequestTrace {
         assertNull(test.transitions.observe(test.store.load(test.itemId)).evidence().failure());
         record("observe");
         replayCommentEffect();
+    }
+
+    private void resumeControl() throws Exception {
+        // Same execution boundary as WorkPolicyFixture. Start an actual attempt without a worker.
+        QuarkusMock.installMockForType(new WorkPhaseCapability() {
+            @Override public boolean available(WorkItemEvent item, String phase) { return true; }
+        }, WorkPhaseCapability.class);
+        assertEquals(200, test.transitions.resume(test.itemId, test.store.history(test.itemId).size(), false).status());
+        record("resume");
     }
 
     private void replayDeliveries() throws Exception {
@@ -92,23 +96,27 @@ final class WorkRequestTrace {
         var first = test.mapper.createArrayNode();
         // Eleven idle candidates force the scanner to resume a staged page before fetching page two.
         for (int i = 1; i <= 11; i++) {
-            int number = 100 + i;
-            int stable = 51000 + i;
-            var ticket = test.ticket().put("id", stable).put("number", number)
-                    .put("html_url", test.forge.baseUrl() + "/" + test.scope + "/issues/" + number);
-            ticket.putArray("labels");
-            first.add(ticket);
-            var ref = new WorkIssueRef(source.type(), source.origin(), source.projectId(), Integer.toString(stable));
-            String id = WorkItemIds.of(source.scm(), source.forgeOrigin(), source.repository(), ref);
-            test.extraItems.add(id);
-            String path = repository + "/issues/" + number;
-            fixtures.add(new Fixture("TEST-I" + i, id, path, ticket));
-            test.forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket.toString())));
-            test.forge.stubFor(get(urlEqualTo(timeline(path, 1))).willReturn(okJson("[]")));
+            first.add(seedIdleIssue(source, i));
         }
         test.forge.stubFor(get(urlEqualTo(list + 1)).willReturn(okJson(first.toString())
                 .withHeader("Link", next(list + 2))));
         seedActiveIssue();
+    }
+
+    private ObjectNode seedIdleIssue(WorkSourceRegistry.Source source, int i) {
+        int number = 100 + i;
+        int stable = 51000 + i;
+        var ticket = test.ticket().put("id", stable).put("number", number)
+                .put("html_url", test.forge.baseUrl() + "/" + test.scope + "/issues/" + number);
+        ticket.putArray("labels");
+        var ref = new WorkIssueRef(source.type(), source.origin(), source.projectId(), Integer.toString(stable));
+        String id = WorkItemIds.of(source.scm(), source.forgeOrigin(), source.repository(), ref);
+        test.extraItems.add(id);
+        String path = repository + "/issues/" + number;
+        fixtures.add(new Fixture("TEST-I" + i, id, path, ticket));
+        test.forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket.toString())));
+        test.forge.stubFor(get(urlEqualTo(timeline(path, 1))).willReturn(okJson("[]")));
+        return ticket;
     }
 
     private void seedActiveIssue() {
