@@ -60,7 +60,10 @@ On a disposable branch, stop just before publication and check that no pull requ
 Repeat after a proposal or merge has been sent, restart the orchestrator and confirm the
 forge received only one request. Verify the late outcome is visible on the stopped item,
 the branch remains, the ticket is unchanged and no fix starts. Check that readmission is
-blocked while the outcome is unknown and after a confirmed merge.
+blocked while the outcome is unknown and after a confirmed merge. Check **Build** after
+a delayed push report. Close or merge a proposed pull request before recovery and verify
+that the dashboard links the correct request. For a merge, check the commit, merger and
+retained branch in **Land** and confirm that **Re-admit under current policy** is absent.
 
 On disposable tickets, confirm deletion and transfer separately. Stop each retired item,
 reload it and check that Full history shows both the tracker event and the operator note.

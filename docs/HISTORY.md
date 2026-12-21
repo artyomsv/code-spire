@@ -4285,7 +4285,9 @@ artifact still blocks the answer.
 The detail page now offers administrators **Stop work item** in every status except
 completed and stopped. The confirmation binds the note to the displayed revision and
 warns that a merge already sent can finish. Retry land keeps its own hand-off note.
-Full history shows the operator and note on the original Stop event.
+Full history shows the operator and note on the original Stop event. Build shows a
+late push confirmation. Land shows the commit and merger even when the item stays
+stopped, and a confirmed landing removes the readmission action.
 
 Stop and Reject now refresh the item, decisions and filtered lists together. Each page
 includes the status counts, so **Needs you** drops the item and **Stopped** keeps it

@@ -66,6 +66,10 @@ can add usage, a pull request link or a merge commit while the item stays stoppe
 does not open a pull request from a late push, send another merge, start a fix or delete the
 branch after a stopped merge. It leaves published changes in place.
 
+Check **Build** for confirmation of a push that finished after Stop. If the pull request
+merged, **Land** shows the merge commit, who merged it and that the branch was kept.
+The item stays **Stopped**. To prepare an eligible stopped item again, re-admit it first.
+
 Readmission waits while a push, proposal or merge is unresolved. A confirmed merge rules out
 readmission. See [Stop during land](LAND-ACCEPTANCE.md#stop-during-land) for recovery details.
 
