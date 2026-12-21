@@ -31,7 +31,7 @@ function parse(trace) {
         || fields.some(s => !/^\d+$/.test(s) || !Number.isSafeInteger(Number(s)))) {
       throw Error('Unexpected, invalid or duplicate trace row')
     }
-    const values = fields.map(Number)
+    const values = fields.map(BigInt)
     if (http && values.at(-1) !== values.slice(0, -1).reduce((a, b) => a + b)) {
       throw Error('HTTP total mismatch for ' + key)
     }
@@ -52,7 +52,7 @@ function repeat(first, second) {
 
 function cell(before, after) {
   const delta = after - before
-  return before + ' → ' + after + ' (' + (delta > 0 ? '+' : '') + delta + ')'
+  return before + ' → ' + after + ' (' + (delta > 0n ? '+' : '') + delta + ')'
 }
 
 export function compare(...traces) {
@@ -61,7 +61,7 @@ export function compare(...traces) {
   const after = repeat(...traces.slice(2))
   const http = ['| Caller | Fixture | ' + metrics.join(' | ') + ' |', '|---|---|' + '---:|'.repeat(metrics.length)]
   const other = ['| Counter | Before → after (change) |', '|---|---:|']
-  const totals = metrics.map(() => [0, 0])
+  const totals = metrics.map(() => [0n, 0n])
   for (const [key, old] of before) {
     const next = after.get(key)
     if (!key.startsWith('TEST_HTTP ')) {

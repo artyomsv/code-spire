@@ -48,6 +48,14 @@ final class WorkRequestTrace {
             record("activity-" + round);
         }
         pollingControl();
+        replayDeliveries();
+        checkMix();
+        assertNull(test.transitions.observe(test.store.load(test.itemId)).evidence().failure());
+        record("observe");
+        replayCommentEffect();
+    }
+
+    private void replayDeliveries() throws Exception {
         for (var fixture : List.of(fixtures.getFirst(), fixtures.getLast())) {
             var delivery = test.signed("900123", fixture.ticket);
             assertTrue(fixture.id.equals(test.intake.accept(delivery)));
@@ -55,10 +63,9 @@ final class WorkRequestTrace {
             assertTrue(fixture.id.equals(test.intake.accept(delivery)));
             record("redelivery-" + fixture.name);
         }
-        checkMix();
-        assertNull(test.transitions.observe(test.store.load(test.itemId)).evidence().failure());
-        record("observe");
+    }
 
+    private void replayCommentEffect() throws Exception {
         UUID effect = UUID.randomUUID();
         test.effects.enqueue(effect, test.itemId, test.count("SELECT revision FROM work_item WHERE id=?", test.itemId),
                 WorkSourceEffects.Kind.COMMENT, "TEST-comment");
@@ -99,10 +106,14 @@ final class WorkRequestTrace {
             test.forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket.toString())));
             test.forge.stubFor(get(urlEqualTo(timeline(path, 1))).willReturn(okJson("[]")));
         }
-        var active = test.ticket();
-        fixtures.add(new Fixture("TEST-A", test.itemId, test.path, active));
         test.forge.stubFor(get(urlEqualTo(list + 1)).willReturn(okJson(first.toString())
                 .withHeader("Link", next(list + 2))));
+        seedActiveIssue();
+    }
+
+    private void seedActiveIssue() {
+        var active = test.ticket();
+        fixtures.add(new Fixture("TEST-A", test.itemId, test.path, active));
         test.forge.stubFor(get(urlEqualTo(list + 2)).willReturn(okJson(test.mapper.createArrayNode().add(active).toString())));
         test.forge.stubFor(get(urlEqualTo(timeline(test.path, 1))).willReturn(okJson("[]")
                 .withHeader("Link", next(timeline(test.path, 2)))));

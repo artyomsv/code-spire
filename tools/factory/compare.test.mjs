@@ -39,3 +39,13 @@ test('rejects unstable, incomplete or unexpected data without printing input', (
   assert.throws(() => compare(a, a, b, b.replace('| 6 |', '| 5 |')), /total mismatch/)
   assert.throws(() => compare(a, a, b, b + '\nprivate'), { message: 'Unexpected, invalid or duplicate trace row' })
 })
+
+test('sums safe rows and subtracts totals exactly beyond the safe integer range', () => {
+  const large = sample(0).replace(
+    'setup | TEST-shared | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |',
+    'setup | TEST-shared | 9007199254740991 | 0 | 0 | 0 | 0 | 0 | 0 | 9007199254740991 |')
+  const larger = large.replace(
+    'discovery | TEST-shared | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |',
+    'discovery | TEST-shared | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |')
+  assert.match(compare(large, large, larger, larger), /All \| All .*9007199254740991 → 9007199254740993 \(\+2\)/)
+})
