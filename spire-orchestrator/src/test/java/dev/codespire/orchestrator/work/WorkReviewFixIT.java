@@ -108,7 +108,7 @@ class WorkReviewFixIT extends WorkLandFixture {
         assertTrue(prompt.contains("TEST unresolved blocker"),"the blocking finding is a target");
         assertTrue(prompt.contains("TEST lesser finding"),"a finding below the block level is fixed too: no person is left with it");
         assertTrue(prompt.indexOf("TEST unresolved blocker")<prompt.indexOf("TEST lesser finding"),"the blocking finding first");
-        assertTrue(prompt.contains("LEFT T1:"),"the fixer is told how to leave a finding");
+        assertTrue(prompt.contains("LEFT T2:"),"the fixer is told how to leave a finding");
         assertEquals(1,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=?",id));
         assertTrue(reviewFixes.fixing(review),"the loop owns the pull request while it fixes");
 
