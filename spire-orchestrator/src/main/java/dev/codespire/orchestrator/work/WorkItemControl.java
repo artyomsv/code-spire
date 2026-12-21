@@ -17,6 +17,7 @@ public class WorkItemControl {
     @Inject WorkPolicyRegistry policies;
     @Inject WorkItemTransitions transitions;
     @Inject WorkLandTransitions landTransitions;
+    @Inject WorkItemStops stops;
     @Inject WorkLandReads landReads;
     @Inject dev.codespire.orchestrator.repository.RepositoryAccounts accounts;
     @Inject dev.codespire.orchestrator.provider.ProviderClients clients;
@@ -58,20 +59,24 @@ public class WorkItemControl {
         if(pullRequest==null || pullRequest.headSha()==null)return new WorkItemTransitions.Outcome(503,"retry_land_head_unavailable",reference);
         return landTransitions.retryLandControlled(request,observed,pullRequest.headSha());
     }
-    /**
-     * Stop on an item waiting at land, or on a land that has sent no merge yet (spec §7.6, review of slice 9 and of the
-     * branch). Nothing is read or written on the forge: the pull request stays open.
-     */
+    /** Stop is independent of the external reads needed to retry land. */
     public WorkItemTransitions.Outcome stopLand(LandRequest request) {
-        landCommand(request);
-        return landTransitions.stopLandControlled(request);
+        if (request == null || request.expected() < 1)
+            throw new jakarta.ws.rs.BadRequestException("The current work-item revision is required");
+        validateOperator(request);
+        if (!WorkItemStore.validId(request.id()))
+            throw new jakarta.ws.rs.BadRequestException("Invalid work item id");
+        return stops.stop(request);
     }
     /** A land command: the item, the revision the operator saw, the verified operator and their note. */
     public record LandRequest(String id,long expected,String subject,String note) {}
     /** Both land commands are audited, so both need a verified operator and a note, like resume. */
-    private WorkItemEvent landCommand(LandRequest request) {
+    private void validateOperator(LandRequest request) {
         if(request.subject()==null || request.subject().isBlank() || request.note()==null || request.note().isBlank())
             throw new jakarta.ws.rs.BadRequestException("A verified operator and a note are required");
+    }
+    private WorkItemEvent landCommand(LandRequest request) {
+        validateOperator(request);
         WorkItemEvent reference=store.load(request.id());
         if(reference==null)throw new jakarta.ws.rs.NotFoundException();
         return reference;

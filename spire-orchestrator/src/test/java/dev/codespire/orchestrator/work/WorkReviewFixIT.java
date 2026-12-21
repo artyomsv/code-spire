@@ -25,6 +25,21 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user="TEST-review-fix-admin",roles="spire-admin")
 class WorkReviewFixIT extends WorkReviewFixFixture {
+    @Test void directStopDuringABatchEndsItAndHoldsBothRuns() throws Exception {
+        String id = delivered(61);
+        firstBatch(id);
+        assertTrue(reviewFixes.fixing(review));
+        assertEquals(200, stop(id).status());
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals("ended", batchColumn(id, 1, "state"));
+        assertFalse(reviewFixes.fixing(review));
+        assertEquals(2, count("""
+                SELECT count(*) FROM work_run_hold_outbox h JOIN work_run_effect e
+                ON h.run_id=e.run_id AND h.work_item_id=e.work_item_id AND h.generation=e.generation
+                AND h.build_attempt_id=e.attempt_id AND h.preparation_binding=e.preparation_binding
+                WHERE h.work_item_id=?
+                """, id));
+    }
 
     /**
      * Two blocking rounds, then a review with only a lesser finding open: each round is one batch from the head its review

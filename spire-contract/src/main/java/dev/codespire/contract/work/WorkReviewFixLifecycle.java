@@ -25,7 +25,7 @@ public final class WorkReviewFixLifecycle {
     public static final Set<String> REVIEW_FIX_HANDOFF_REASONS = Set.of("review_fix_findings_left", "review_fix_run_failed",
             "review_fix_stopped", "review_fix_item_limit_reached", "review_fix_manual_fix_pushed");
     /** What ends a review fix, beside the completed review of a later head and the next land gate. */
-    public static final Set<String> REVIEW_FIX_ENDS = Set.of(REVIEW_FIX_HANDED, REVIEW_FIX_STOPPED, "LAND_FIX_REQUESTED",
+    public static final Set<String> REVIEW_FIX_ENDS = Set.of(WorkItemStop.MILESTONE, REVIEW_FIX_HANDED, REVIEW_FIX_STOPPED, "LAND_FIX_REQUESTED",
             "WORK_ITEM_LANDED", "LAND_HANDED", "PULL_REQUEST_CLOSED", "READMITTED");
     /** The phases a fix's pushed head has reached once delivery completed: its execution stands on the published head. */
     private static final Set<String> PUBLISHED_PHASES = Set.of("review", "land");
@@ -116,7 +116,8 @@ public final class WorkReviewFixLifecycle {
     public static WorkItemEvent stoppedByOperator(WorkItemEvent item, List<WorkItemEvent> history) {
         if (!stoppable(item, history)) throw new IllegalStateException("Only an item a review fix handed over can stop it, not "
                 + item.phase() + " / " + item.workflowStatus() + " / " + item.reason());
-        return WorkItemLifecycle.state(item, "stopped", "review_fix_stopped_by_operator", REVIEW_FIX_STOPPED, null, item.progress().reserve(false));
+        return WorkItemLifecycle.state(item, "stopped", "review_fix_stopped_by_operator", REVIEW_FIX_STOPPED,
+                WorkItemStop.invalidate(item.gate()), item.progress().reserve(false));
     }
 
     /** The latest review fix request of this generation, or null. */

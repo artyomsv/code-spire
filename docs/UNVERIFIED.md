@@ -33,6 +33,15 @@ evidence would settle it**.
 
 ---
 
+## Stop a stranded work item (2026-12-21)
+
+Live verification remains with an operator. On a test item awaiting input after an invalid plan,
+remove its admission label and stop it through the API. Check the signed-in subject, note and
+generation after reload. On a second item with a pending decision and a held build, verify that
+the decision disappears, the slot becomes available and the worker receives the hold. Confirm
+that an existing pull request remains open. The database and provider fixtures cannot establish
+delivery to a deployed worker or the identity supplied by a live sign-in.
+
 ## GitHub work source pagination (2026-12-20)
 
 **Fake-only coverage.** WireMock supplies the numeric repository link with both `page` and `after`.

@@ -10,6 +10,25 @@
 > [`../HISTORY.md`](../HISTORY.md). **Read a design claim here against the code before relying on**
 > **it** — this directory was written before any of it existed.
 
+## Stop a stranded work item
+
+An administrator can use `POST /api/work-items/{id}/stop-land` even when a plan is invalid, the
+admission label is gone or the tracker or forge is unavailable. Send the revision from the item
+detail and a nonblank note explaining why the work should end.
+
+```json
+{"expectedRevision":17,"note":"Delivered manually after the plan failed validation."}
+```
+
+Stop records the signed-in operator and note in history, releases the slot, supersedes the open
+decision and queues holds for the item's builds. It leaves an open pull request open. A hold
+can take time to reach a running process. Removing a label or delivering manually does not stop
+the item automatically.
+
+A stale revision returns HTTP 409. Read the item again before deciding whether to submit a new
+command. Completed, stopped and retired items refuse Stop. An active land can stop only before
+its merge is sent. Retry land remains a separate command.
+
 ## What this is
 
 Code Spire today **reads and comments**. It receives a pull-request webhook, fetches a diff,

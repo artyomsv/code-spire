@@ -4260,3 +4260,12 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   found a race between `/fix` and a batch, a waiting batch that a pushed `/fix` stranded, batch rows that outlived
   their item, and no way to stop a handed-over item; each is fixed with a test. Review `approve` waits as before. The work item page lists the rounds.
   Upgrade: roll the orchestrator (V152) with the dashboard.
+
+## Local Stop for stranded work items (2026-12-21)
+
+An administrator can now stop an item such as the invalid plan in artyomsv/code-spire#627
+through the existing Stop endpoint after manual delivery or label removal. The command checks
+the displayed revision under the item lock without contacting the tracker or forge. One decision
+records the operator and note, supersedes an open gate, releases capacity, refuses pending work
+and queues run holds. An explicit Stop during a fix ends the item without handing it back for
+another decision. Retired items and a merge already sent retain their previous safeguards.

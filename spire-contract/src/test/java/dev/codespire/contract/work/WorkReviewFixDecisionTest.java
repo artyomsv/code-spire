@@ -91,6 +91,7 @@ class WorkReviewFixDecisionTest {
         WorkItemEvent landFix=item.decision(1,item.authority(),item.policy(),"build","awaiting_input","land_checks_failed","LAND_FIX_REQUESTED",null,item.progress());
         WorkItemEvent requested=WorkReviewFixLifecycle.requested(item);
         assertTrue(WorkItemLifecycle.landFixInProgress(List.of(item,landFix,item)));
+        assertFalse(WorkItemLifecycle.landFixInProgress(List.of(item, landFix, WorkItemStop.ordinary(landFix))));
         assertFalse(WorkItemLifecycle.landFixInProgress(List.of(item,landFix,item,requested)),"the review fix ends the land fix");
         assertEquals(WorkItemLifecycle.EntryMode.REVIEW_FIX,WorkStepLifecycle.entryMode(List.of(item,landFix,item,requested)));
         assertEquals(WorkItemLifecycle.EntryMode.LAND_FIX,WorkStepLifecycle.entryMode(List.of(item,requested,landFix)),"a land fix after it ends it too");
@@ -117,6 +118,27 @@ class WorkReviewFixDecisionTest {
         WorkItemEvent verifying=building.decision(1,building.authority(),building.policy(),"verify","active","phase_started","PHASE_STARTED",null,
                 building.progress().finish(0,0,0).start(UUID.randomUUID(),"verify",Instant.EPOCH).withExecution(built));
         return List.of(item,requested,building,verifying);
+    }
+    @Test void directStopSupersedesOnlyAnOpenDecision() {
+        WorkItemEvent waiting = gateOpened(atReview("auto"), "verify");
+        WorkGate gate = waiting.gate();
+        WorkGate superseded = WorkItemStop.ordinary(waiting).gate();
+        assertEquals("SUPERSEDED", superseded.state());
+        assertEquals(gate.version() + 1, superseded.version());
+        assertEquals(gate.id(), superseded.id());
+        WorkGate answered = gate.resolve("APPROVED", "TEST-operator", "TEST-key", "TEST-note");
+        WorkItemEvent approved = WorkItemLifecycle.state(waiting, "active", "TEST-approved", "GATE_RESOLVED",
+                answered, waiting.progress());
+        assertEquals(answered, WorkItemStop.ordinary(approved).gate());
+    }
+
+    @Test void directStopEndsTheBatchWithoutHandingItBack() {
+        List<WorkItemEvent> history = fixingOn(atReview("auto"), "c".repeat(40));
+        WorkItemEvent stopped = WorkItemStop.ordinary(history.getLast());
+        assertNull(WorkReviewFixLifecycle.stopped(history, stopped, execution -> false));
+        assertEquals("stopped", stopped.workflowStatus());
+        assertFalse(stopped.progress().reserved());
+        assertEquals(history.getLast().progress().execution(), stopped.progress().execution());
     }
     @Test void aStopDuringAReviewFixIsHandedOnTheReviewedHead(){
         WorkItemEvent item=atReview("auto");List<WorkItemEvent> history=fixingOn(item,"c".repeat(40));WorkItemEvent verifying=history.getLast();

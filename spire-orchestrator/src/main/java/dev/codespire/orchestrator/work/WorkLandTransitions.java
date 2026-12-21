@@ -8,7 +8,6 @@ import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkLanding;
 import dev.codespire.contract.work.WorkPolicy;
-import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import dev.codespire.orchestrator.factory.LandSettings;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -112,27 +111,6 @@ public class WorkLandTransitions {
                 return new WorkItemTransitions.Outcome(200,next.reason(),next);
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
             catch(IOException failure){throw new IllegalStateException("Cannot persist retry land",failure);}
-        });
-    }
-    /**
-     * Stop land (spec §7.6): on an item land handed over, on one waiting at land where land cannot merge or is off,
-     * which nothing else moves on (review of slice 9), or on a land that has sent no merge yet, which may wait hours
-     * for its checks (review of the branch). That last row is refused in this transaction, before its merge call can
-     * be claimed. The item ends and the pull request is left as it is.
-     */
-    WorkItemTransitions.Outcome stopLandControlled(WorkItemControl.LandRequest request) {
-        return transitions.underLock(request.id(),(c,history,item)->{
-            if(history.size()!=request.expected())return new WorkItemTransitions.Outcome(409,"work_item_changed",item);
-            WorkItemEvent stopped;
-            if(WorkItemLifecycle.landStoppable(item))stopped=WorkItemLifecycle.landStopped(item);
-            else if(WorkReviewFixLifecycle.stoppable(item,WorkItemTransitions.facts(history)))stopped=WorkReviewFixLifecycle.stoppedByOperator(item,WorkItemTransitions.facts(history));
-            else if("land".equals(item.phase()) && "active".equals(item.workflowStatus()) && item.progress().attemptId()!=null
-                    && WorkLandEffects.refuseBeforeMerge(c,item.progress().attemptId(),"land_stopped_by_operator"))
-                stopped=WorkItemLifecycle.landStoppedBeforeMerge(item);
-            else return new WorkItemTransitions.Outcome(409,"retry_land_unavailable",item);
-            WorkItemEvent next=stopped.controlled(recorded(item).action(request.subject(),request.note(),null));
-            store.appendDecision(c,history,next,"stop-land:"+UUID.randomUUID());
-            return new WorkItemTransitions.Outcome(200,next.reason(),next);
         });
     }
     private static WorkControl recorded(WorkItemEvent item) {

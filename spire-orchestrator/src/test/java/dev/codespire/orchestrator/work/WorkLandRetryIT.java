@@ -125,10 +125,22 @@ class WorkLandRetryIT extends WorkLandFixture {
         assertEquals(0,merges());assertEquals(0,deletes());
         forge.verify(0,patchRequestedFor(urlPathEqualTo(pulls())));
     }
-    @Test void stopLandOutsideAHandOffIsRefused() throws Exception {
-        String id=delivered(61);long revision=store.history(id).size();
-        stop(id,"TEST-stop note").statusCode(409).body("reason",is("retry_land_unavailable"));
-        assertEquals(revision,store.history(id).size());
+    private WorkGate lastReviewApproval(String id) {
+        return store.history(id).stream().map(event -> ((WorkItemEvent) event.payload()).gate())
+                .filter(gate -> gate != null && "review".equals(gate.phase()) && "APPROVED".equals(gate.state()))
+                .findFirst().orElseThrow();
+    }
+    @Test void stopDuringReviewLeavesTheDeliveredPullRequestOpen() throws Exception {
+        String id = delivered(61, "autonomous-land-review-approve");
+        WorkItemEvent before = store.load(id);
+        WorkGate approved = lastReviewApproval(id);
+        stop(id, "TEST-stop note").statusCode(200);
+        WorkItemEvent stopped = store.load(id);
+        assertEquals("stopped", stopped.workflowStatus());
+        assertEquals(before.progress().execution(), stopped.progress().execution());
+        assertEquals(before.gate(), stopped.gate());
+        assertEquals(approved, transitions.gateFromHistory(id, approved.id()));
+        forge.verify(0, patchRequestedFor(urlPathEqualTo(pulls())));
     }
     // A fix stopped before delivery (review of slice 7b) goes back to the approved head, so retry decides on that head.
     @Test void retryLandAfterAStoppedFixLandsTheApprovedHead() throws Exception {
