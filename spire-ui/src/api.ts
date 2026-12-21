@@ -36,6 +36,7 @@ export interface WorkItemPage {
 }
 
 export interface WorkItemDetail extends WorkItemSummary {
+  pushObservedAfterStop?: boolean;
   control?: { operator: string | null; note: string | null; observedHead: string | null } | null;
   preparation?: Preparation | null;
   /** The factory writes this item's specification and plan (M4 slice 3): readmit may regenerate them. */

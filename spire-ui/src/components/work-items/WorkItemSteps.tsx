@@ -14,7 +14,7 @@ import { STEPS_BINDING, workSteps } from './workPreparationApi';
 import { workKeys } from './workQueries';
 
 type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'phase' | 'workflowStatus' | 'reason' | 'effectiveModes' | 'profile' | 'appliedLabels' | 'ignoredLabels'
-  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land'>;
+  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'pushObservedAfterStop'>;
 
 /** Proof only from this attempt. An entry that does not say its attempt is history, never current proof. */
 const current = (item: Item, generation: number | undefined) => generation !== undefined && generation === item.generation;
@@ -125,7 +125,7 @@ function Build({ item }: { item: Item }) {
       {build.runId ? <Link to={`/runs/${encodeURIComponent(build.runId)}`}>Open run</Link> : 'Build dispatch pending'} · {build.state}
       {build.reason && <> · {workReason(build.reason)}</>}
     </li>)}</ul>}
-    {execution && <p className="factory-note">Built commit <code>{execution.head}</code>{execution.pullRequest ? '' : ' · held, not pushed'}</p>}
+    {execution && <p className="factory-note">Built commit <code>{execution.head}</code>{execution.pullRequest ? '' : item.pushObservedAfterStop ? ' · push confirmed after Stop' : ' · held, not pushed'}</p>}
     <PlanSteps item={item} />
   </>;
 }

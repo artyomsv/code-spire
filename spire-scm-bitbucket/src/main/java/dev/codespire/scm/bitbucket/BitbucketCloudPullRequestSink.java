@@ -92,6 +92,29 @@ public class BitbucketCloudPullRequestSink implements PullRequestSink {
      * something this repository has verified, and a wrong escape is indistinguishable from none.
      */
     @Override
+    public Optional<Proposal> recoverProposal(RepoRef repo, NewPullRequest claim) {
+        requireBranch(claim.headBranch(), "head");
+        requireBranch(claim.baseBranch(), "base");
+        String query = "source.branch.name=\"" + claim.headBranch() + "\" AND destination.branch.name=\""
+                + claim.baseBranch() + "\"";
+        String path = pullRequestsPath(repo) + "?state=OPEN&state=MERGED&state=DECLINED&state=SUPERSEDED&pagelen=50&q="
+                + URLEncoder.encode(query, StandardCharsets.UTF_8);
+        for (JsonNode row : client.getJson(path).path("values")) {
+            if (!claim.identifies(row.path("description").asText(null))) continue;
+            PullRequestRef ref = read(row, "GET", path);
+            String state = row.path("state").asText();
+            if ("OPEN".equals(state)) return Optional.of(Proposal.open(ref));
+            if ("DECLINED".equals(state) || "SUPERSEDED".equals(state))
+                return Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));
+            if (!"MERGED".equals(state)) continue;
+            JsonNode merged = row;
+            return Optional.of(new Proposal(ref, ProposalState.MERGED, merged.path("merge_commit").path("hash").asText(null),
+                    merged.path("closed_by").path("uuid").asText(null)));
+        }
+        return Optional.empty();
+    }
+
+    @Override
     public Optional<PullRequestRef> findByHead(RepoRef repo, String headBranch, String baseBranch) {
         requireBranch(headBranch, "source");
         requireBranch(baseBranch, "destination");
