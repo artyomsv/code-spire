@@ -372,7 +372,7 @@ it('adds no notice when a recheck names no rule', async () => {
 
 // The band says how many items wait on a person across every page, and takes the reader to them.
 it('counts the items that need a person and shows them on request', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 4, offset: 0, limit: 50, counts: { waiting_approval: 1, awaiting_input: 2, active: 1 } });
+  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 4, offset: 0, limit: 50, counts: { all: 4, waiting_approval: 1, awaiting_input: 2, active: 1 } });
   render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
   expect(await screen.findByRole('region', { name: 'Needs you' })).toHaveTextContent('3 items need you');
   expect(screen.getByRole('button', { name: /^Needs you/ })).toHaveTextContent('3');
@@ -381,7 +381,7 @@ it('counts the items that need a person and shows them on request', async () => 
   await waitFor(() => expect(api.getWorkItems).toHaveBeenLastCalledWith(0, 50, ['waiting_approval', 'awaiting_input', 'suspended']));
 });
 it('shows no band when nobody is needed', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 1, offset: 0, limit: 50, counts: { active: 1 } });
+  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 1, offset: 0, limit: 50, counts: { all: 1, active: 1 } });
   render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
   await screen.findByText('TEST-0');
   expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();

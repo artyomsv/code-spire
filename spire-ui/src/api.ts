@@ -31,7 +31,7 @@ export interface WorkItemPage {
   total: number;
   offset: number;
   limit: number;
-  /** Items per workflow status across every page. Absent from an older server. */
+  /** Global workflow counts across all pages. Older servers may omit all, which excludes not_eligible. */
   counts?: Record<string, number>;
 }
 
@@ -164,7 +164,7 @@ export interface WorkItemTracker {
   trackerStatus: string;
 }
 
-/** `statuses` narrows the page to any of those workflow statuses; empty means every status. */
+/** Explicit statuses match any named workflow status. An empty list selects All, excluding not_eligible. */
 export async function getWorkItems(offset = 0, limit = 50, statuses: readonly string[] = []): Promise<WorkItemPage> {
   const filter = statuses.length ? `&status=${encodeURIComponent(statuses.join(','))}` : '';
   const response = await apiFetch(`/api/work-items?offset=${offset}&limit=${limit}${filter}`);
