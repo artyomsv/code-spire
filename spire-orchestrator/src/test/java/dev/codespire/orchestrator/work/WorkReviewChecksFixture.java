@@ -5,12 +5,12 @@ import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.port.EventStore;
 import dev.codespire.contract.review.Finding;
-import io.quarkus.arc.ClientProxy;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
+import io.quarkus.arc.ClientProxy;
+import jakarta.inject.Inject;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
-import jakarta.inject.Inject;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 
 abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {

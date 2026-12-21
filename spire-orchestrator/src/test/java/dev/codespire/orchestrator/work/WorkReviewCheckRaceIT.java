@@ -1,0 +1,219 @@
+package dev.codespire.orchestrator.work;
+
+import dev.codespire.contract.event.DomainEvent;
+import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkItemLifecycle;
+import dev.codespire.contract.work.WorkReviewFixLifecycle;
+import dev.codespire.orchestrator.factory.FixDispatch;
+import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+@QuarkusTest
+@TestSecurity(user = "TEST-review-fix-admin", roles = "spire-admin")
+class WorkReviewCheckRaceIT extends WorkReviewChecksFixture {
+    @FunctionalInterface
+    private interface Change { void commit() throws Exception; }
+
+    // Freeze only the observers under test. A competing observer can still take the real locks and commit.
+    private void afterEvidence(String id, int readers, Change change) throws Exception {
+        var arrived = new CountDownLatch(readers);
+        var release = new CountDownLatch(1);
+        var sweep = freshObserver();
+        var provider = sweep.checks;
+        sweep.checks = new WorkReviewChecks() {
+            @Override Evidence read(WorkItemEvent item) {
+                Evidence evidence = provider.read(item);
+                assertEquals(Outcome.READY, evidence.outcome());
+                arrived.countDown();
+                try {
+                    assertTrue(release.await(30, TimeUnit.SECONDS), "decision barrier timed out");
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(interrupted);
+                }
+                return evidence;
+            }
+        };
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<?>> sweeps = new ArrayList<>();
+            for (int i = 0; i < readers; i++) sweeps.add(pool.submit(() -> sweep.advance(id)));
+            try {
+                assertTrue(arrived.await(30, TimeUnit.SECONDS), "observers did not reach the decision barrier");
+                change.commit();
+            } finally {
+                release.countDown();
+            }
+            for (var future : sweeps) future.get(30, TimeUnit.SECONDS);
+        }
+    }
+
+    private void oneRequest(String id, String kind) throws Exception {
+        freshObserver().advance(id);
+        observer.advance(id);
+        assertEquals(1, fixResource.get(id).rounds().size());
+        assertEquals(kind, batchColumn(id, 1, "target_kind"));
+        assertEquals(1, WorkItemTransitions.facts(store.history(id)).stream()
+                .filter(e -> WorkReviewFixLifecycle.REVIEW_FIX_REQUESTED.equals(e.milestone())).count());
+        dispatcher.drain();
+        dispatcher.drain();
+        assertEquals(2, heldCommands.size());
+        assertEquals(2, runCount(id));
+        assertEquals(2, store.load(id).progress().runs());
+        assertEquals(1, store.load(id).progress().calls());
+        assertEquals(1, publications.size());
+        forge.verify(0, postRequestedFor(urlEqualTo(pulls() + "/requested_reviewers")));
+    }
+
+    @Test void simultaneousSweepsCommitOneBatchAndExcludeALaterManualFix() throws Exception {
+        String id = delivered(61);
+        failedChecks(id);
+        afterEvidence(id, 2, () -> assertTrue(fixResource.get(id).rounds().isEmpty()));
+        assertTrue(fixDispatch.ownedByFactory(review));
+        var repo = sources.get(source).orElseThrow().repository();
+        var refused = assertInstanceOf(FixDispatch.Refused.class, fixDispatch.plan(review, "TEST-thread", repo));
+        assertTrue(refused.why().contains("the factory is fixing"));
+        oneRequest(id, "checks");
+    }
+
+    @Test void manualRunQueuedDuringTheReadWinsBeforeTheFactoryClaims() throws Exception {
+        String id = delivered(61);
+        failedChecks(id);
+        afterEvidence(id, 1, () -> {
+            queueManualFix();
+            assertFalse(fixDispatch.ownedByFactory(review));
+        });
+        freshObserver().advance(id);
+        dispatcher.drain();
+        assertEquals(WorkReviewFixes.MANUAL_FIX_RUNNING, store.load(id).reason());
+        assertTrue(fixResource.get(id).rounds().isEmpty());
+        assertEquals(1, heldCommands.size());
+        assertEquals(1, store.load(id).progress().runs());
+    }
+
+    enum ChangeDuringRead { POLICY, ATTEMPT, GENERATION, MOVED_HEAD, CLOSED, REVIVING, NEW_REQUEST, NEW_SKIP }
+
+    @ParameterizedTest
+    @EnumSource(ChangeDuringRead.class)
+    void staleEvidenceCannotCloseThePushedRoundOrStartAnother(ChangeDuringRead change) throws Exception {
+        String id = delivered(61);
+        var first = firstBatch(id);
+        pushed(id, first, built(id, first, FIXED));
+        failedChecks(id);
+        var seen = store.load(id);
+        int history = store.history(id).size();
+        afterEvidence(id, 1, () -> {
+            switch (change) {
+                case POLICY -> saveCeiling("suggest");
+                case ATTEMPT -> append(id, WorkItemLifecycle.state(seen, "active", seen.reason(), "PHASE_STARTED",
+                        seen.gate(), seen.progress().start(UUID.randomUUID(), "review", Instant.now())));
+                case GENERATION -> append(id, seen.readmit());
+                case MOVED_HEAD -> executeWith("UPDATE review_status SET commit_sha=? WHERE review_id=?", MOVED, review);
+                case CLOSED -> reviews.setPrState(review, "CLOSED");
+                case REVIVING -> execute("UPDATE review_checks_wait SET state='reviving' WHERE review_id=?", review);
+                case NEW_REQUEST -> {
+                    // The aggregate has revived the review but its header and wait row still describe the skip.
+                    int next = events.load(review).size();
+                    events.append(review, next, List.of(EventEnvelope.domain(review, next, review, null,
+                            new DomainEvent.ReviewRequested(FIXED, "TEST-revival"))));
+                }
+                case NEW_SKIP -> skipped(id, ChecksWaitStatus.CHECKS_FAILED);
+            }
+        });
+        boolean replaced = change == ChangeDuringRead.GENERATION;
+        assertEquals(history + (replaced || change == ChangeDuringRead.ATTEMPT ? 1 : 0), store.history(id).size());
+        assertEquals(1, count("SELECT count(*) FROM work_review_fix WHERE work_item_id=?", id));
+        assertEquals(replaced ? "ended" : "fixing", batchColumn(id, 1, "state"));
+        assertNull(batchColumn(id, 1, "fixed_head"));
+        assertNull(batchColumn(id, 1, "still_open"));
+        dispatcher.drain();
+        assertEquals(2, heldCommands.size());
+        assertEquals(2, publications.size());
+        assertEquals(2, store.load(id).progress().calls());
+        if (change == ChangeDuringRead.NEW_SKIP) {
+            freshObserver().advance(id);
+            assertEquals("ci_failed", batchColumn(id, 1, "state"));
+            assertEquals("checks", batchColumn(id, 2, "target_kind"));
+        }
+    }
+
+    @Test void greenRevivalKeepsTheRoundOpenUntilItsClearReview() throws Exception {
+        String id = delivered(61);
+        var first = firstBatch(id);
+        pushed(id, first, built(id, first, FIXED));
+        failedChecks(id);
+        afterEvidence(id, 1, () -> {
+            checks(FIXED, "success");
+            execute("UPDATE review_checks_wait SET state='reviving' WHERE review_id=?", review);
+        });
+        observer.advance(id);
+        assertEquals("fixing", batchColumn(id, 1, "state"));
+        reviewedAt(id, FIXED);
+        observer.advance(id);
+        assertEquals("land", store.load(id).phase());
+        assertEquals("done", batchColumn(id, 1, "state"));
+        assertEquals(1, fixResource.get(id).rounds().size());
+        assertEquals(2, runCount(id));
+    }
+
+    @Test void postedBlockerCommitsWhileTheSameHeadSkipIsPaused() throws Exception {
+        String id = delivered(61);
+        failedChecks(id);
+        afterEvidence(id, 1, () -> {
+            reviewedAt(id, HEAD, blocker("TEST posted instead"));
+            observer.advance(id);
+        });
+        oneRequest(id, "findings");
+        assertTrue(heldCommands.getLast().execution().prompt().contains("TEST posted instead"));
+    }
+
+    @Test void aPostedBlockerCannotReuseTheHeadOfAnAttemptedCheckRepair() throws Exception {
+        String id = delivered(61);
+        failedChecks(id);
+        observer.advance(id);
+        var repair = dispatchedFix();
+        saga.on(new RunResult.RunFailed(repair.runId(), "AGENT_FAILED", "TEST failure", false, Map.of("INPUT", 1L), List.of()));
+        handedAtReview(id, "review_fix_run_failed", HEAD);
+        reviewedAt(id, HEAD, blocker("TEST posted later"));
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        freshObserver().advance(id);
+        assertEquals("review_blockers_open", store.load(id).reason());
+        dispatcher.drain();
+        assertEquals(1, fixResource.get(id).rounds().size());
+        assertEquals("handed", batchColumn(id, 1, "state"));
+        assertEquals(2, heldCommands.size());
+        assertEquals(2, store.load(id).progress().calls());
+        assertEquals(1, publications.size());
+    }
+
+    @Test void aSkipAfterAnAttemptedFindingsBatchKeepsTheOriginalRound() throws Exception {
+        String id = handedAfterAFailedRun();
+        var original = fixResource.get(id).rounds().getFirst();
+        failedChecks(id);
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        freshObserver().advance(id);
+        handedAtReview(id, "review_fix_already_made", HEAD);
+        dispatcher.drain();
+        assertEquals(List.of(original), fixResource.get(id).rounds());
+        assertEquals(2, runCount(id));
+        assertEquals(2, heldCommands.size());
+        assertEquals(2, store.load(id).progress().calls());
+        assertEquals(1, publications.size());
+    }
+}

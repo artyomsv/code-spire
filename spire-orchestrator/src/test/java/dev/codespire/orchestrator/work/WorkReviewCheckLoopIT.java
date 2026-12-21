@@ -84,6 +84,8 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
         assertEquals(27, item.progress().wallSeconds());
         assertEquals(3, item.progress().runs());
         assertEquals(3, runCount(id));
+        assertEquals(1, count("SELECT count(DISTINCT call_ref) FROM llm_charge WHERE subject_id=?", repair.runId()));
+        assertEquals(3, count("SELECT count(*) FROM work_delivery_effect WHERE work_item_id=? AND state='delivered'", id));
         assertEquals(3, heldCommands.size());
         assertEquals(3, publications.size());
         var facts = WorkItemTransitions.facts(store.history(id));
