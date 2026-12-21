@@ -50,8 +50,20 @@ class FixDispatchTest {
     private String askedAttemptReview;
     private String askedAttemptFinding;
 
+    /** Whether the factory's review fix loop owns the pull request (artyomsv/code-spire#623). */
+    private boolean factoryFixing;
+    private String askedFixingReview;
+
     private FixDispatch dispatch() {
         FixDispatch dispatch = new FixDispatch();
+        // The real one reads the database; this plain unit test answers what the test set.
+        dispatch.reviewFixes = new dev.codespire.orchestrator.work.WorkReviewFixes() {
+            @Override
+            public boolean fixing(String reviewId) {
+                askedFixingReview = reviewId;
+                return factoryFixing;
+            }
+        };
         dispatch.targets = new FixTargets() {
             @Override
             public Optional<PushTarget> forReview(String reviewId) {
@@ -160,6 +172,27 @@ class FixDispatchTest {
      * with no symptom at all. The cap NUMBERS were pinned by nothing either, so widening
      * {@code MAX_PER_FINDING} to 200 was equally invisible.
      */
+    @Test
+    void refusesWhileTheFactoryFixesThePullRequestItself() {
+        factoryFixing = true;
+
+        FixDispatch.Refused refused = assertInstanceOf(FixDispatch.Refused.class, dispatch().plan(REVIEW, THREAD, REPO));
+
+        assertTrue(refused.why().contains("the factory is fixing this pull request"), refused.why());
+        assertEquals(REVIEW, askedFixingReview);
+        // Nothing is queued and no attempt is counted: the person's /fix waits, it is not spent.
+        assertEquals(null, askedCapReview);
+        assertEquals(null, askedAttemptReview);
+    }
+
+    @Test
+    void plansAsBeforeWhenTheFactoryIsNotFixing() {
+        factoryFixing = false;
+
+        assertInstanceOf(FixDispatch.Planned.class, dispatch().plan(REVIEW, THREAD, REPO));
+        assertEquals(REVIEW, askedFixingReview);
+    }
+
     @Test
     void asksEachCollaboratorAboutTheRightAxis() {
         dispatch().plan(REVIEW, THREAD, REPO);

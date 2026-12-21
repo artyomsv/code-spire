@@ -329,7 +329,29 @@ REVIEWER account may hold when the FACTORY account is unavailable and which neve
 `GET/PUT /api/repositories/{repository}/factory/land` (`expectedRevision` on PUT, as for build defaults)
 and the methods GitHub allows at `GET …/land/options`.
 
-## Repository metadata and ingress channels (M3 slices 1–2, ADR-042)
+## Review fix (artyomsv/code-spire#623)
+
+With Review `auto`, a completed review of the delivered head that the repository's `BlockingRule` holds starts one
+review fix batch instead of waiting with `review_blockers_open`. Every other Review mode waits as before. Two
+milestones, decided in `WorkItemLifecycle` and appended under `WorkItemTransitions.lockItem`:
+
+| Milestone | Item after it | When |
+|---|---|---|
+| `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review of the delivered head, Review `auto`, no batch made for this generation and head, and no item limit reached. The execution and its pull request are kept; a land fix in progress ends |
+| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations; nothing is verified or pushed), `review_fix_run_failed`, `review_fix_stopped`, `review_fix_item_limit_reached` |
+
+A batch is in progress from its request until the review phase completes, a land gate opens, or one of
+`REVIEW_FIX_HANDED`, `LAND_FIX_REQUESTED`, `WORK_ITEM_LANDED`, `LAND_HANDED`, `PULL_REQUEST_CLOSED` or
+`READMITTED` is written. It runs as a land fix does (`EntryMode.REVIEW_FIX`, `fixesPullRequest()`): the build and
+deliver `approve` gates are skipped, verify keeps its gate, and the run clones the item branch at the reviewed head
+and pushes to it with that head as the lease. Only the findings the rule blocks on are its targets. A batch is made
+at most once per generation and reviewed head (`work_review_fix`, V152); a second blocking review of the same head
+waits with `review_blockers_open`. A person's `/fix` is refused while a batch is fixing, and a batch waits with `review_fix_waits_for_manual_fix` while a
+`/fix` run of the review may still push; a human takeover or a retired
+issue hands every fixing batch. Command refusal: `readmission_review_fix_pending` (a batch in progress or handed over).
+`GET /api/work-items/{id}/review-fixes` lists the current generation's batches with their run and verify outcome.
+`land_fix_review_blocked` is now written only when Review is not `auto`.
+
 
 `cs.registry-integration` carries `RepositoryRegistration`, keyed by registration UUID (not a
 review id). Its `type` discriminator is `RepositoryRegistration`; fields are `registrationId`,

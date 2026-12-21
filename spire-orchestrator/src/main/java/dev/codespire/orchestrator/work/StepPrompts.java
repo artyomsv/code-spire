@@ -23,7 +23,7 @@ final class StepPrompts {
     static final String SPECIFICATION_LABEL = "The approved specification";
     private static final String LAND_FIX_INSTRUCTIONS = """
             The listed steps are already built on this branch at the approved head. Leave any omitted work undone.
-            Do not rebuild or undo the delivered steps. Fix only what the forge refused, as described below.
+            Do not rebuild or undo the delivered steps. Fix only what is described below: what the forge refused, or what the review holds.
 
             """;
     private static final String INSTRUCTIONS = """

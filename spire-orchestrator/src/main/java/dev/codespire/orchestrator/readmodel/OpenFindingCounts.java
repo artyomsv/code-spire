@@ -27,19 +27,26 @@ import java.util.regex.Pattern;
  */
 record OpenFindingCounts(int open, int openBlockers, int carriedOver, List<OpenFinding> openFindings) {
 
-    /** One open finding as it is counted: its place as stored ({@code path:line}, or a path alone) and severity slug. */
-    record Located(String loc, String slug) {
+    /**
+     * One open finding as it is counted: its place as stored ({@code path:line}, or a path alone), severity slug, and,
+     * for a review fix (artyomsv/code-spire#623), its message and thread.
+     */
+    record Located(String loc, String slug, String msg, String threadRef) {
+
+        Located(String loc, String slug) {
+            this(loc, slug, null, null);
+        }
     }
 
-    /** An open finding's file and severity, what a {@link BlockingRule} asks. */
-    record OpenFinding(String path, Severity severity) {
+    /** An open finding's file and severity, what a {@link BlockingRule} asks, and the finding it was read from. */
+    record OpenFinding(String path, Severity severity, Located source) {
 
         private static final Pattern LINE = Pattern.compile(":\\d+$");
 
         /** A missing slug is INFO, which never blocks. */
         static OpenFinding of(Located located) {
             return new OpenFinding(located.loc() == null ? null : LINE.matcher(located.loc()).replaceFirst(""),
-                    located.slug() == null ? Severity.INFO : ReviewProjection.severityFromSlug(located.slug()));
+                    located.slug() == null ? Severity.INFO : ReviewProjection.severityFromSlug(located.slug()), located);
         }
     }
 
@@ -62,7 +69,12 @@ record OpenFindingCounts(int open, int openBlockers, int carriedOver, List<OpenF
 
     /** The open findings that hold the pull request under {@code rule}. */
     int blocking(BlockingRule rule) {
-        return (int) openFindings.stream().filter(f -> rule.blocks(f.path(), f.severity())).count();
+        return blockingFindings(rule).size();
+    }
+
+    /** The open findings that hold the pull request under {@code rule}, each once, in the order they were counted. */
+    List<OpenFinding> blockingFindings(BlockingRule rule) {
+        return openFindings.stream().filter(f -> rule.blocks(f.path(), f.severity())).toList();
     }
 
     /**

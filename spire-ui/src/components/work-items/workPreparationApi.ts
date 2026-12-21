@@ -125,3 +125,27 @@ export interface StepRow {
 }
 export interface WorkStepsView { rows: StepRow[] }
 export const workSteps = (id: string) => read<WorkStepsView>(`/api/work-items/${encodeURIComponent(id)}/steps`);
+
+/** One finding a review fix batch was asked to fix, numbered as its prompt numbers it (artyomsv/code-spire#623). */
+export interface ReviewFixTarget { number: number; severity: string; location: string; message: string; threadRef: string | null }
+/** A target the fixer left, with the reason it gave. Agent-written text: shown as text, never as markup. */
+export interface ReviewFixLeft { number: number; reason: string }
+/** One review fix batch: one round of the loop on the delivered pull request. */
+export interface ReviewFixView {
+  id: string;
+  round: number;
+  pullRequest: number;
+  reviewedHead: string;
+  fixedHead: string | null;
+  state: 'fixing' | 'done' | 'handed';
+  reason: string | null;
+  note: string | null;
+  targets: ReviewFixTarget[];
+  left: ReviewFixLeft[];
+  stillOpen: number | null;
+  sameModel: boolean;
+  createdAt: string;
+  runId: string | null;
+  verification: string | null;
+}
+export const workReviewFixes = (id: string) => read<ReviewFixView[]>(`/api/work-items/${encodeURIComponent(id)}/review-fixes`);

@@ -41,6 +41,7 @@ export function useWorkItemChanges({ enabled = true }: { enabled?: boolean } = {
         noticeLive(client, { queryKey: workKeys.item(id) });
         noticeLive(client, { queryKey: workKeys.drafts(id) });
         noticeLive(client, { queryKey: workKeys.steps(id) });
+        noticeLive(client, { queryKey: workKeys.reviewFixes(id) });
       }
     },
   });

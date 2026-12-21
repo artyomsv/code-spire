@@ -1,0 +1,57 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { afterEach, expect, it, vi } from 'vitest';
+import ReviewFixRounds from './ReviewFixRounds';
+import * as preparationApi from './workPreparationApi';
+import type { ReviewFixView } from './workPreparationApi';
+import { queryWrapper } from '../../test/queryWrapper';
+
+afterEach(cleanup);
+type Item = Parameters<typeof ReviewFixRounds>[0]['item'];
+const requested = { sequence: 9, type: 'REVIEW_FIX_REQUESTED', reason: 'review_fix_requested', occurredAt: '1970-01-01T00:00:00Z', generation: 1 };
+function item(events: Item['events']): Item { return { id: 'TEST-item', generation: 1, events }; }
+function round(overrides: Partial<ReviewFixView> = {}): ReviewFixView {
+  return { id: 'TEST-fix-1', round: 1, pullRequest: 901, reviewedHead: 'b'.repeat(40), fixedHead: null, state: 'fixing', reason: null, note: null,
+    targets: [{ number: 1, severity: 'BLOCKER', location: 'TEST-file:3', message: 'TEST unresolved blocker', threadRef: null }],
+    left: [], stillOpen: null, sameModel: false, createdAt: '1970-01-01T00:00:00Z', runId: 'TEST-run-1', verification: null, ...overrides };
+}
+function show(value: Item) {
+  return render(<MemoryRouter><ReviewFixRounds item={value} /></MemoryRouter>, { wrapper: queryWrapper() });
+}
+
+it('asks the server nothing for an attempt without a review fix', () => {
+  const read = vi.spyOn(preparationApi, 'workReviewFixes');
+  const { container } = show(item([{ ...requested, generation: 0 }]));
+  expect(read).not.toHaveBeenCalled();
+  expect(container).toBeEmptyDOMElement();
+});
+
+it('shows each round with its heads, run, verify and what is still blocking', async () => {
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue([
+    round({ state: 'done', fixedHead: 'f'.repeat(40), stillOpen: 1, verification: 'PASSED' }),
+    round({ id: 'TEST-fix-2', round: 2, reviewedHead: 'f'.repeat(40), runId: null }),
+  ]);
+  show(item([requested]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent('Round 1');
+  expect(rounds).toHaveTextContent('pushed and reviewed again · from bbbbbbb to fffffff');
+  expect(rounds).toHaveTextContent('verify passed');
+  expect(rounds).toHaveTextContent('1 of 1 still blocking');
+  expect(rounds).toHaveTextContent('Round 2');
+  expect(screen.getAllByRole('link', { name: 'Open run' })).toHaveLength(1);
+  expect(screen.getAllByText('TEST unresolved blocker', { exact: false })).toHaveLength(2);
+});
+
+it('names the hand-off, the findings the fixer left and a shared model', async () => {
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue([round({ state: 'handed', reason: 'review_fix_findings_left', sameModel: true,
+    left: [{ number: 1, reason: 'TEST <b>the reviewer misread the caller</b>' }] })]);
+  show(item([requested]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent('handed to you');
+  expect(rounds).toHaveTextContent('The fixer judged at least one finding wrong');
+  expect(rounds).toHaveTextContent('The fixer left one finding');
+  // Agent-written text is text, never markup.
+  expect(rounds).toHaveTextContent('T1: TEST <b>the reviewer misread the caller</b>');
+  expect(rounds.querySelector('b')).toBeNull();
+  expect(rounds).toHaveTextContent('same model');
+});

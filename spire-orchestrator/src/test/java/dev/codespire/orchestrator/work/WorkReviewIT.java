@@ -45,7 +45,12 @@ class WorkReviewIT extends WorkPreparedFixture {
         saga.on(new RunResult.RunWorkReady(command.runId(),command.work(),"b".repeat(40),List.of("TEST-file"),Map.of("INPUT",7L),9));
         UUID attempt=verifyPassed(id);delivery.advance(attempt);
         saga.on(new RunResult.RunFinished(command.runId(),"refs/heads/"+command.execution().branch(),List.of("TEST-file"),List.of(),Map.of("INPUT",7L),false, List.of()));
-        delivery.advance(attempt);assertEquals("review",store.load(id).phase());assertEquals("active",store.load(id).workflowStatus());return id;
+        delivery.advance(attempt);assertEquals("review",store.load(id).phase());
+        // A profile that reviews in approve opens a review gate first; the operator approves it, so the review is observed.
+        WorkGate gate=store.load(id).gate();
+        if(gate!=null && "OPEN".equals(gate.state()) && "review".equals(gate.phase()))
+            assertEquals(200,transitions.answer(gate.id(),gate.version(),"TEST-review-answer-"+UUID.randomUUID(),true,null,"TEST-review-admin").status());
+        assertEquals("active",store.load(id).workflowStatus(),store.load(id).reason());return id;
     }
     void reviewResult(String id,String head,boolean degraded,boolean blocker) {
         var findings=blocker?List.of(new Finding("TEST-file",null,Severity.BLOCKER,"TEST unresolved blocker",null)):List.<Finding>of();
@@ -72,6 +77,18 @@ class WorkReviewIT extends WorkPreparedFixture {
         observer.advance(id);assertEquals("review",store.load(id).phase());assertEquals(reason,store.load(id).reason());
         assertNull(store.load(id).progress().execution().reviewId());
         long revision=store.history(id).size();observer.advance(id);assertEquals(revision,store.history(id).size(),"unchanged waiting evidence must not append forever");
+    }
+    /**
+     * Review auto answers a blocking review with one review fix on the same pull request (artyomsv/code-spire#623): the item
+     * rewinds to build, and one batch row holds the findings the rule blocks on.
+     */
+    void fixStarted(String id,int targets) throws Exception {
+        observer.advance(id);
+        var item=store.load(id);
+        assertEquals("build",item.phase(),item.reason());assertEquals("active",item.workflowStatus(),item.reason());
+        assertTrue(store.history(id).stream().anyMatch(event->WorkItemLifecycle.REVIEW_FIX_REQUESTED.equals(((WorkItemEvent)event.payload()).milestone())));
+        assertEquals(1,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND state='fixing'",id));
+        assertEquals(targets,count("SELECT target_count FROM work_review_fix WHERE work_item_id=?",id));
     }
     void openedAsDraft() { openedAsDraft("open"); }
     void openedAsDraft(String state) {
@@ -154,7 +171,12 @@ class WorkReviewIT extends WorkPreparedFixture {
         forge.verify(0,postRequestedFor(urlEqualTo("/graphql")));
     }
     @Test void aDegradedReviewDoesNotBecomeAPassingPhase() throws Exception {String id=delivered();reviewResult(id,"b".repeat(40),true,false);waiting(id,"review_result_pending");}
-    @Test void openBlockersKeepLandWaiting() throws Exception {String id=delivered();reviewResult(id,"b".repeat(40),false,true);waiting(id,"review_blockers_open");}
+    @Test void openBlockersStartAReviewFix() throws Exception {String id=delivered();reviewResult(id,"b".repeat(40),false,true);fixStarted(id,1);}
+    /** Every Review mode but auto keeps today's wait for a person (artyomsv/code-spire#623). */
+    @Test void openBlockersKeepLandWaitingUnderReviewApprove() throws Exception {
+        String id=delivered("autonomous-review-approve");reviewResult(id,"b".repeat(40),false,true);waiting(id,"review_blockers_open");
+        assertEquals(0,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=?",id));
+    }
     // --- "Block approval at" (V115): the land gate counts at the repository's level ---
     void blockApprovalAt(String level) {
         var row=repositories.get(repository).orElseThrow();var repo=sources.get(source).orElseThrow().repository();
@@ -163,9 +185,17 @@ class WorkReviewIT extends WorkPreparedFixture {
     void reachesLand(String id) {
         observer.advance(id);assertEquals("land",store.load(id).phase());assertEquals(review,store.load(id).progress().execution().reviewId());
     }
-    @Test void aMajorOnlyReviewHoldsLandAtMajor() throws Exception {blockApprovalAt("MAJOR");String id=delivered();reviewedWith(id,Severity.MAJOR);waiting(id,"review_blockers_open");}
+    @Test void aMajorOnlyReviewHoldsLandAtMajor() throws Exception {blockApprovalAt("MAJOR");String id=delivered();reviewedWith(id,Severity.MAJOR);fixStarted(id,1);}
     @Test void aMajorOnlyReviewReachesLandAtBlocker() throws Exception {String id=delivered();reviewedWith(id,Severity.MAJOR);reachesLand(id);}
-    @Test void aMinorOnlyReviewHoldsLandAtMinor() throws Exception {blockApprovalAt("MINOR");String id=delivered();reviewedWith(id,Severity.MINOR);waiting(id,"review_blockers_open");}
+    @Test void aMinorOnlyReviewHoldsLandAtMinor() throws Exception {blockApprovalAt("MINOR");String id=delivered();reviewedWith(id,Severity.MINOR);fixStarted(id,1);}
+    /** The reported case (2026-12-20): at Major, one Major and five Minor findings make a batch of the Major alone. */
+    @Test void onlyWhatBlocksIsFixed() throws Exception {
+        blockApprovalAt("MAJOR");String id=delivered();
+        List<Finding> findings=new ArrayList<>(List.of(new Finding("src/TEST-major.java",new LineRange(3,3),Severity.MAJOR,"TEST the major one",null)));
+        for(int line=1;line<=5;line++)findings.add(new Finding("src/TEST-minor-"+line+".java",new LineRange(line,line),Severity.MINOR,"TEST minor "+line,null));
+        recordReview(id,"b".repeat(40),new ReviewResult(findings,"TEST measured review",ModelUsage.of("TEST-review-model",1,1),false,false));
+        fixStarted(id,1);
+    }
     @Test void aMinorOnlyReviewReachesLandAtMajor() throws Exception {blockApprovalAt("MAJOR");String id=delivered();reviewedWith(id,Severity.MINOR);reachesLand(id);}
     @Test void aNitNeverHoldsLandAtMinor() throws Exception {blockApprovalAt("MINOR");String id=delivered();reviewedWith(id,Severity.NIT);reachesLand(id);}
     /** Severity ladder: a finding in a document does not hold land, at any level; the same one in code does (above). */

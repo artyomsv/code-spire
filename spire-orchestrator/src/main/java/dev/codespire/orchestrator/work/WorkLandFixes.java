@@ -31,6 +31,7 @@ public class WorkLandFixes {
 
     @Inject EncryptionService encryption;
     @Inject ObjectMapper mapper;
+    @Inject WorkReviewFixes reviewFixes;
 
     /**
      * What the land effect hands a fix.
@@ -50,10 +51,14 @@ public class WorkLandFixes {
     public record Fix(UUID effect, String reason, String approvedHead, PullRequestRef pullRequest, String branch, String baseBranch,
                       String baseTip, String payload, Set<String> runs) {}
 
-    /** The current generation's land fix, while one is in progress. Caller holds the item lock. */
+    /**
+     * The current generation's fix of its delivered pull request, while one is in progress: a land fix, or a review fix
+     * ({@link WorkReviewFixes}, artyomsv/code-spire#623), which builds, verifies and pushes the same way. At most one of
+     * the two is in progress, since a review fix ends the land fix it follows. Caller holds the item lock.
+     */
     public Optional<Fix> current(Connection c, List<EventEnvelope> history) throws SQLException {
         List<WorkItemEvent> facts = history.stream().map(event -> (WorkItemEvent) event.payload()).toList();
-        if (!WorkItemLifecycle.landFixInProgress(facts)) return Optional.empty();
+        if (!WorkItemLifecycle.landFixInProgress(facts)) return reviewFixes.current(c, history);
         int requestedAt = lastRequest(facts);
         WorkItemEvent requested = facts.get(requestedAt);
         UUID effect = requested.progress().attemptId();
@@ -78,6 +83,8 @@ public class WorkLandFixes {
 
     /** What the fix run's prompt gains after the task. */
     public static String promptSection(Fix fix) {
+        // A review fix's payload is its whole section: the targets, how to leave one, and the summary it must write.
+        if (WorkReviewFixes.REASON.equals(fix.reason())) return fix.payload();
         return "\n\nThe forge refused to merge this task's pull request. This build fixes it on the pull request's own branch, "
                 + "which is checked out at the head that was approved.\n" + fix.payload();
     }

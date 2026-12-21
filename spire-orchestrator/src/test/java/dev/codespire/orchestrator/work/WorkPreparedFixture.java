@@ -67,7 +67,7 @@ abstract class WorkPreparedFixture extends WorkFixture {
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("INSERT INTO llm_model(id,type,name,label,pricing_mode) VALUES (?,'openai',?,?,'UNMETERED')")) {
             ps.setObject(1,modelId);ps.setString(2,model);ps.setString(3,model);ps.executeUpdate();
         }
-        for(String name:List.of("suggest","assisted","autonomous","autonomous-draft","autonomous-land")) {
+        for(String name:List.of("suggest","assisted","autonomous","autonomous-draft","autonomous-land","autonomous-review-approve","autonomous-land-review-approve","autonomous-two-runs")) {
             var modes=new EnumMap<WorkPolicy.Phase,String>(WorkPolicy.Phase.class);
             for(var phase:WorkPolicy.Phase.values())modes.put(phase,switch(phase){case DELIVER->"pr";case LAND->"auto_if_green";default->"auto";});
             if(name.equals("suggest"))for(var phase:List.of(WorkPolicy.Phase.BUILD,WorkPolicy.Phase.VERIFY,WorkPolicy.Phase.REVIEW,WorkPolicy.Phase.DELIVER,WorkPolicy.Phase.LAND))modes.put(phase,"off");
@@ -75,10 +75,16 @@ abstract class WorkPreparedFixture extends WorkFixture {
             if(name.equals("autonomous-draft"))modes.put(WorkPolicy.Phase.DELIVER,"draft_pr");
             // Autonomous up to land, which waits for an operator's approval: the only land mode that merges (M4 land).
             if(name.equals("autonomous-land"))modes.put(WorkPolicy.Phase.LAND,"approve");
+            // Review approve: the only Review mode but auto that observes a review, and in which a blocking review waits for a
+            // person, as every mode did before the review fix loop (artyomsv/code-spire#623).
+            if(name.equals("autonomous-review-approve"))modes.put(WorkPolicy.Phase.REVIEW,"approve");
+            // Two runs: the first build and one review fix; the next blocking review meets the run limit.
+            if(name.equals("autonomous-two-runs"))modes.put(WorkPolicy.Phase.LAND,"approve");
+            if(name.equals("autonomous-land-review-approve")){modes.put(WorkPolicy.Phase.LAND,"approve");modes.put(WorkPolicy.Phase.REVIEW,"approve");}
             if(name.equals("assisted")){modes.put(WorkPolicy.Phase.PLAN,"approve");modes.put(WorkPolicy.Phase.DELIVER,"draft_pr");modes.put(WorkPolicy.Phase.LAND,"approve");}
             UUID id=UUID.randomUUID();extraProfiles.add(id);
             profiles.put(name,policies.createVersion(new WorkPolicy.Profile(id,"TEST-"+name+"-"+id,1,1_000_000_401+profiles.size(),modes,
-                    new WorkPolicyLimits(3600,5,20,7200,2_000_000,40,Set.of("TEST-sensitive/**")))));
+                    new WorkPolicyLimits(3600,name.equals("autonomous-two-runs")?2:5,20,7200,2_000_000,40,Set.of("TEST-sensitive/**")))));
         }
         Map<String,WorkPolicyRegistry.Pin> mapping=new HashMap<>();profiles.forEach((name,p)->mapping.put("TEST-"+name,new WorkPolicyRegistry.Pin(p.id(),1)));
         policies.save(repository,new WorkPolicyRegistry.Input(1,new WorkPolicyRegistry.Pin(profiles.get("autonomous").id(),1),mapping));

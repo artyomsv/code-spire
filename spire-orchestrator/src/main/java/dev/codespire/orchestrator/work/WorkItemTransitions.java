@@ -209,6 +209,16 @@ public class WorkItemTransitions {
                         store.appendDecision(c,history,next,"phase-result:"+result.attemptId());
                         return new Outcome(200,next.reason(),next);
                     }
+                    if(!result.successful() && entered==WorkItemLifecycle.EntryMode.REVIEW_FIX && "build".equals(item.phase())) {
+                        // A review fix whose run failed, or committed nothing, is handed over on the reviewed execution, so
+                        // the loop never retries the same head by itself (artyomsv/code-spire#623).
+                        WorkItemEvent requested=WorkItemLifecycle.reviewFixRequest(facts(history));
+                        next=WorkItemLifecycle.reviewFixHanded(state(next,next.workflowStatus(),next.reason(),next.milestone(),next.gate(),progress),
+                                "review_fix_run_failed",requested.progress().execution());
+                        store.appendDecision(c,history,next,"phase-result:"+result.attemptId());
+                        WorkReviewFixes.handed(c,requested.progress().attemptId(),"review_fix_run_failed",null);
+                        return new Outcome(200,next.reason(),next);
+                    }
                     next=state(next,result.successful()?"awaiting_input":"failed",result.successful()?"phase_completed":"phase_failed",
                             result.successful()?"PHASE_COMPLETED":"PHASE_FAILED",next.gate(),progress);
                     next=decide(c,new Decision(history,next,"phase-result:"+result.attemptId()));
@@ -250,6 +260,13 @@ public class WorkItemTransitions {
         String cause=decision.cause();
         store.appendDecision(c,history,next,cause);
         List<WorkItemEvent> before=facts(history);
+        WorkItemEvent reviewHanded=WorkItemLifecycle.reviewFixStopped(before,next);
+        if(reviewHanded!=null) {
+            // A review fix stopped before the review of its pushed head: handed over at review, as a land fix is at land.
+            store.appendDecision(c,store.history(next.workItemId()),reviewHanded,cause+":review-fix-stopped");
+            WorkReviewFixes.handed(c,WorkItemLifecycle.reviewFixRequest(before).progress().attemptId(),"review_fix_stopped",next.reason());
+            return reviewHanded;
+        }
         WorkItemEvent handed=WorkItemLifecycle.landFixStopped(before,next);
         if(handed==null)return next;
         store.appendDecision(c,store.history(next.workItemId()),handed,cause+":land-fix-stopped");
@@ -298,6 +315,8 @@ public class WorkItemTransitions {
             return new Outcome(409,"readmission_land_pending",item);
         // A land fix waiting for a person still has its pull request open; readmit would build a second one beside it.
         if(mode==WorkItemLifecycle.EntryMode.LAND_FIX)return new Outcome(409,"readmission_land_pending",item);
+        // So does a review fix, running or handed over: Recheck observes the review again, Stop ends the item.
+        if(mode==WorkItemLifecycle.EntryMode.REVIEW_FIX || WorkItemLifecycle.reviewFixHandedOver(item))return new Outcome(409,"readmission_review_fix_pending",item);
         if(mergeUnconfirmed(c,item))return new Outcome(409,"readmission_merge_unconfirmed",item);
         return null;
     }
@@ -361,7 +380,7 @@ public class WorkItemTransitions {
                     && proof.build().buildAttemptId().equals(result.attemptId()) && item.preparation()!=null
                     && proof.build().preparationBinding().equals(item.preparation().binding())
                     && proof.verificationAttempt()==null && proof.reviewId()==null
-                    && (mode==WorkItemLifecycle.EntryMode.LAND_FIX?builtOnFixedPullRequest(proof,previous):builtFresh(proof));
+                    && (mode.fixesPullRequest()?builtOnFixedPullRequest(proof,previous):builtFresh(proof));
             // The M4 result, never a bare attempt id: a success flag without an outcome verified nothing.
             case "verify" -> previous!=null && proof.verification()!=null && proof.verificationAttempt().equals(result.attemptId())
                     && proof.verification().passed()==result.successful() && proof.equals(previous.verified(proof.verification()));

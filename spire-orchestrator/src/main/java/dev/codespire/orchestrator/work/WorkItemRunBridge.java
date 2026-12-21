@@ -24,6 +24,7 @@ public class WorkItemRunBridge {
     @Inject WorkItemTransitions transitions;
     @Inject WorkStepSummaries summaries;
     @Inject WorkStepTransitions steps;
+    @Inject WorkReviewFixes reviewFixes;
     /** The failure an off-chain ready is routed as: no failure cause, so no checkpoint is recorded lost. */
     private static final String OFF_THE_CHAIN="phase_evidence_mismatch";
 
@@ -131,6 +132,12 @@ public class WorkItemRunBridge {
         if(result instanceof RunResult.RunWorkReady ready)usage=new WorkItemTransitions.PhaseResult(attempt,success,wall,
                 usage.costMillicents(),usage.calls(),usage.usageKnown(),new dev.codespire.contract.work.WorkExecution(
                         ready.runId(),ready.work(),ready.head(),null,null,keptPullRequest(itemId,attempt),null,null));
+        // A review fix whose fixer left a finding is handed over here, before verify and before anything is pushed
+        // (artyomsv/code-spire#623, option A).
+        if(success && result instanceof RunResult.RunWorkReady ready) {
+            WorkItemTransitions.Outcome left=reviewFixes.leftFindings(itemId,usage,ready);
+            if(left!=null)return settled(itemId,left,usage);
+        }
         // A later plan step's failed run opens the verify gate rather than failing the item (M4 slice 3, decision 7).
         var routed=result instanceof RunResult.RunFailed failed?steps.runFailed(itemId,new WorkStepTransitions.Failure(failed.runId(),failed.cause(),usage)):null;
         if(result instanceof RunResult.RunFinished finished && finished.refused())

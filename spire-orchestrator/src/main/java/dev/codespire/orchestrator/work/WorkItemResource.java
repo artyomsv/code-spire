@@ -26,6 +26,7 @@ public class WorkItemResource {
     @Inject WorkItemTransitions transitions;
     @Inject WorkItemControl control;
     @Inject WorkDraftTransitions drafts;
+    @Inject WorkReviewFixes reviewFixes;
     @Inject io.quarkus.security.identity.SecurityIdentity identity;
     /** @param regenerate with {@code readmit}: write a generated item's specification and plan again (A7); ignored without it */
     public record Resume(long expectedRevision,boolean readmit,String note,boolean regenerate) {
@@ -275,6 +276,39 @@ public class WorkItemResource {
     private Composed composedDigest(dev.codespire.worksource.WorkTicket ticket) {
         try { return new Composed(dev.codespire.contract.work.WorkPreparation.digest(composer.specification(ticket)), null); }
         catch (WorkPreparationComposer.NotComposable notComposable) { return new Composed(null, notComposable.reason()); }
+    }
+
+    /**
+     * One review fix batch as the item's journey shows it (artyomsv/code-spire#623): the round, the head the review held,
+     * what the batch was asked to fix, the run that fixed it and its verify outcome, the head the next review saw and how
+     * many targets it still holds, what the fixer left, and why the item was handed over.
+     */
+    public record ReviewFixView(String id,int round,long pullRequest,String reviewedHead,String fixedHead,String state,String reason,String note,
+                                List<WorkReviewFixes.Target> targets,List<WorkReviewFixes.Left> left,Integer stillOpen,boolean sameModel,
+                                java.time.Instant createdAt,String runId,String verification) {}
+
+    @GET @Path("/{id}/review-fixes")
+    public List<ReviewFixView> reviewFixes(@PathParam("id") String id) {
+        get(id);
+        List<EventEnvelope> events=store.history(id);
+        WorkItemEvent item=(WorkItemEvent)events.getLast().payload();
+        List<WorkItemEvent> facts=WorkItemTransitions.facts(events);
+        List<ReviewFixView> views=new java.util.ArrayList<>();
+        for(WorkReviewFixes.Batch batch:reviewFixes.list(id,item.generation())) {
+            String runId=null,verification=null;
+            boolean after=false;
+            for(WorkItemEvent event:facts) {
+                if(event.generation()!=item.generation())continue;
+                if(dev.codespire.contract.work.WorkItemLifecycle.REVIEW_FIX_REQUESTED.equals(event.milestone()))
+                    after=batch.id().equals(event.progress().attemptId());
+                else if(after && runId==null && "BUILD_DISPATCH_CLAIMED".equals(event.milestone()) && event.control()!=null)runId=event.control().runId();
+                else if(after && verification==null && "verify".equals(event.phase()) && event.progress().execution()!=null
+                        && event.progress().execution().verification()!=null)verification=event.progress().execution().verification().outcome().name();
+            }
+            views.add(new ReviewFixView(batch.id().toString(),batch.round(),batch.pullRequest(),batch.reviewedHead(),batch.fixedHead(),batch.state(),
+                    batch.reason(),batch.note(),batch.targets(),batch.left(),batch.stillOpen(),batch.sameModel(),batch.createdAt(),runId,verification));
+        }
+        return views;
     }
 
     @GET @Path("/{id}/tracker")

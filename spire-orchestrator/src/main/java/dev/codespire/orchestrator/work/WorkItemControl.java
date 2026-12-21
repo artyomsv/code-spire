@@ -119,6 +119,8 @@ public class WorkItemControl {
                         retired?"WORK_ITEM_RETIRED":"HUMAN_TAKEOVER",gate,item.progress().reserve(false))
                         .controlled(control.action(actor,retired?"Confirmed issue deletion or transfer":"Human activity observed; publication already in progress may complete",head));
                 store.appendDecision(c,history,next,"activity:"+channel+":"+delivery);
+                // A person took the pull request over: the factory's review fix no longer owns it, so their /fix is not refused.
+                WorkReviewFixes.takenOver(c,id,retired?"issue_retired":"human_takeover");
                 receipt(c,id,channel,delivery,retired?"retired":"suspended");
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
             catch(java.io.IOException failure){throw new IllegalStateException("Cannot record work control",failure);}

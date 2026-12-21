@@ -65,6 +65,13 @@ recovered merge records what was sent; a merge the factory did not make records 
 
 ## Specification, plan and steps (M4 slice 3, orchestrator V96–V103)
 
+V152 adds `work_review_fix`, one row per review fix batch (artyomsv/code-spire#623): `fix_id`, `work_item_id`,
+`generation`, `pr_number`, `review_id`, `reviewed_head`, `state` (`fixing`, `done`, `handed`), `reason`, `note`
+(the limit an item limit named), `target_count`, `targets` and `left_targets` (Tink, AAD `work-review-fix:<id>` and
+`work-review-fix-left:<id>`: they quote finding messages and agent text), `same_model`, `fixed_head` and `still_open`
+(written when the next review of a later head is observed). Unique on `(work_item_id, generation, reviewed_head)`, so
+one head is fixed at most once. Its triggers send `work_item_changed`.
+
 V149 adds `repository_agent_internet`: `revision`, `mode` (`installed`, `off`, `hosts`, `open`), `hosts`, `updated_by` and
 `updated_at`. No row is `installed`. `run_egress` gains `source` (`model`, `web`; part of its key) and `unreached`.
 V96 adds `repository_build_defaults.preparation` (`composed`, `generated`), default `composed` for every

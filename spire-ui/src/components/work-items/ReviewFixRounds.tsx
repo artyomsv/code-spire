@@ -1,0 +1,50 @@
+import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router';
+import type { WorkItemDetail } from '../../api';
+import { formatEventTime } from '../../format';
+import { workReviewFixes, type ReviewFixView } from './workPreparationApi';
+import { workKeys } from './workQueries';
+import { workReason } from './workReasons';
+
+type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'events'>;
+
+/** The milestones a review fix writes; an attempt without one has no round to show, so the page asks nothing. */
+export const REVIEW_FIX_EVENTS = ['REVIEW_FIX_REQUESTED', 'REVIEW_FIX_HANDED'];
+
+const STATE_WORDS: Record<ReviewFixView['state'], string> = { fixing: 'fixing', done: 'pushed and reviewed again', handed: 'handed to you' };
+
+const short = (sha: string | null) => sha ? sha.slice(0, 7) : null;
+
+/**
+ * Each round of the review fix loop of this attempt (artyomsv/code-spire#623): the head the review held, what the round
+ * was asked to fix, its run and verify, the head the next review saw and how many targets it still held, what the fixer
+ * left and why the item was handed over. Read only when the attempt has a round; re-read on the item's change notice.
+ */
+export default function ReviewFixRounds({ item }: { item: Item }) {
+  const any = item.events.some(event => REVIEW_FIX_EVENTS.includes(event.type) && event.generation === item.generation);
+  const rounds = useQuery({ queryKey: workKeys.reviewFixes(item.id), queryFn: () => workReviewFixes(item.id), enabled: any });
+  if (!any) return null;
+  if (rounds.error) return <p className="prov-error" role="alert">Review fix rounds unavailable: {String(rounds.error)}</p>;
+  if (!rounds.data) return <p className="prov-note" role="status" aria-busy="true">Loading review fix rounds…</p>;
+  if (rounds.data.length === 0) return null;
+  return <ol className="factory-runs" aria-label="Review fix rounds">{rounds.data.map(round => <li key={round.id}>
+    <div>
+      <strong>Round {round.round}</strong> · {STATE_WORDS[round.state]} · from <code>{short(round.reviewedHead)}</code>
+      {round.fixedHead && <> to <code>{short(round.fixedHead)}</code></>}
+      {' · '}{formatEventTime(round.createdAt)}
+      {round.runId && <> · <Link to={`/runs/${encodeURIComponent(round.runId)}`}>Open run</Link></>}
+      {round.verification && <> · verify {round.verification.toLowerCase()}</>}
+      {round.stillOpen !== null && <> · {round.stillOpen === 0 ? 'every target resolved' : `${round.stillOpen} of ${round.targets.length} still blocking`}</>}
+      {round.reason && <p className="factory-note">{workReason(round.reason)}{round.note && <> ({round.note})</>}</p>}
+      {round.sameModel && <p className="prov-sub">The fix and the review use the same model, so the review may agree with the fix too easily.</p>}
+      <details><summary>{round.targets.length === 1 ? '1 finding to fix' : `${round.targets.length} findings to fix`}</summary>
+        <ul>{round.targets.map(target => <li key={target.number}>
+          T{target.number} · {target.severity.toLowerCase()} · <code>{target.location}</code>: {target.message}
+        </li>)}</ul>
+      </details>
+      {round.left.length > 0 && <div className="factory-note">The fixer left {round.left.length === 1 ? 'one finding' : `${round.left.length} findings`}:
+        <ul>{round.left.map(left => <li key={left.number}>T{left.number}: {left.reason}</li>)}</ul>
+      </div>}
+    </div>
+  </li>)}</ol>;
+}

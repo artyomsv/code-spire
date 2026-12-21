@@ -4248,3 +4248,12 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   waits until the inbox applies the verify result (`verify_result_pending`); the held-build check no
   longer asks whether today's policy would skip the result; and the decision panel reads its own
   item's open decision (`GET /api/approvals?item=`), because the list of all of them stops at 100.
+
+- **The review fix loop (artyomsv/code-spire#623, 2026-12-21; built, not live-proven).** With Review `auto` a
+  blocking review of a factory pull request starts one review fix batch: the item rewinds to build on the same
+  branch, only the findings the repository's rule blocks on are fixed, verify runs, deliver pushes with the reviewed
+  head as the lease, and the reviewer looks again. One batch per generation and reviewed head (`work_review_fix`,
+  V152). It ends at land when nothing blocks, or hands the item over on an item limit, a failed run, a stop, or a
+  finding the fixer left with `LEFT T<n>: <reason>` (nothing is pushed then). A `/fix` is refused while a batch
+  fixes; a human takeover hands the batch. Review `approve` waits as before. The work item page lists the rounds.
+  Upgrade: roll the orchestrator (V152) with the dashboard.

@@ -584,6 +584,23 @@ public class ReviewProjection {
     }
 
     /**
+     * The open findings that hold the pull request under {@code rule}: the set {@link #openBlocking} counts, each once
+     * (artyomsv/code-spire#623). What a review fix is asked to fix; the message may quote source.
+     */
+    public List<ReviewDetail.FindingView> openBlockingFindings(String reviewId, BlockingRule rule) {
+        try (Connection c = dataSource.getConnection()) {
+            ReviewRow row = loadRow(c, reviewId);
+            if (row == null) {
+                return List.of();
+            }
+            return openCounts(row).blockingFindings(rule).stream().map(OpenFindingCounts.OpenFinding::source)
+                    .map(f -> new ReviewDetail.FindingView(f.slug(), f.loc(), f.msg(), f.threadRef())).toList();
+        } catch (SQLException e) {
+            throw new IllegalStateException("Cannot read open blocking findings", e);
+        }
+    }
+
+    /**
      * The last POSTED run's snapshot a follow-up review reconciles against
      * (ADR-019) — empty when the PR has never been posted to. Never throws: a
      * read/decrypt/parse failure degrades to empty, same posture as {@link #parseFindings}.
@@ -2291,7 +2308,7 @@ public class ReviewProjection {
         Map<String, OpenFindingCounts.Located> openByKey = new java.util.LinkedHashMap<>();
         List<ReviewDetail.FindingView> findings = parseFindings(row.findingsJson(), row.id());
         for (ReviewDetail.FindingView f : findings) {
-            openByKey.putIfAbsent(keyOf(f.threadRef(), f.loc()), new OpenFindingCounts.Located(f.loc(), f.sev()));
+            openByKey.putIfAbsent(keyOf(f.threadRef(), f.loc()), new OpenFindingCounts.Located(f.loc(), f.sev(), f.msg(), f.threadRef()));
         }
         // Everything keyed so far is this run's own work; anything the loops below add beyond it was
         // already open before this run started. `putIfAbsent` is what makes the subtraction exact —
@@ -2302,7 +2319,7 @@ public class ReviewProjection {
                 parseReconciliation(row.reconciliationJson(), row.id(), Set.of());
         for (ReviewDetail.ReconciliationView r : reconciliation) {
             if (isOpenVerdict(r.status())) {
-                openByKey.putIfAbsent(keyOf(r.threadRef(), r.loc()), new OpenFindingCounts.Located(r.loc(), r.sev()));
+                openByKey.putIfAbsent(keyOf(r.threadRef(), r.loc()), new OpenFindingCounts.Located(r.loc(), r.sev(), r.msg(), r.threadRef()));
             }
         }
         for (ReviewDetail.FindingView f
@@ -2310,7 +2327,7 @@ public class ReviewProjection {
             // Keyed by ANCHOR, deliberately not by thread: several findings filed from one discussion
             // share that thread's ref, and keyOf prefers the thread when it has one — which would
             // collapse two separate concerns into one and undercount the card it must agree with.
-            openByKey.putIfAbsent(keyOf(null, f.loc()), new OpenFindingCounts.Located(f.loc(), f.sev()));
+            openByKey.putIfAbsent(keyOf(null, f.loc()), new OpenFindingCounts.Located(f.loc(), f.sev(), f.msg(), f.threadRef()));
         }
         return OpenFindingCounts.of(openByKey, newlyRaised);
     }

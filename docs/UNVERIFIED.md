@@ -2445,6 +2445,15 @@ Real code, exercised by nothing. Each is a place where a regression would be sil
 - **`ReviewRetryScheduleIT` races the live 5-second retry sweep**, which calls the same method the
   test calls. Deterministic in itself, so it fails only under load — and names the wrong cause when
   it does. — `techdebt/spire-orchestrator/4-2-the-retry-schedule-test-races-the-live-scheduler.md`
+- **The review fix loop** (artyomsv/code-spire#623; built, not live-proven). With Review `auto` a blocking review
+  starts one fix batch per reviewed head. Proven against WireMock GitHub and a bus run worker only
+  (`WorkReviewFixIT`, `WorkReviewIT`, `WorkLandFixIT`): no live model has fixed a real finding, written a
+  `LEFT T<n>:` line, or been reviewed again live. Unproven: whether a model follows the `LEFT` convention at all
+  (a fixer that ignores it pushes a partial fix, which the next review sees); a batch waits
+  (`review_fix_waits_for_manual_fix`) while a `/fix` run of the review is queued, running, uncertain or awaiting
+  delivery, and a `/fix` is refused while a batch is fixing; no test makes the two meet, and the wait is re-read only
+  when the item is observed again; a review fix on Kubernetes;
+  and the same-model warning against a harness review.
 
 ---
 

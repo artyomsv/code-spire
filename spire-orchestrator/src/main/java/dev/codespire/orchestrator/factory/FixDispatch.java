@@ -42,6 +42,9 @@ public class FixDispatch {
     @Inject
     FixRuns fixRuns;
 
+    @Inject
+    dev.codespire.orchestrator.work.WorkReviewFixes reviewFixes;
+
     /** A fix run that may be dispatched, and everything ADR-040 needs it to be told. */
     public sealed interface Plan permits Planned, Refused {
     }
@@ -79,6 +82,12 @@ public class FixDispatch {
      * send someone to reopen a pull request the cap would refuse anyway.
      */
     public Plan plan(String reviewId, String threadRef, RepoRef repo) {
+        // The factory's own loop owns a pull request while it fixes the review's blocking findings (artyomsv/code-spire#623):
+        // a second run pushing to the same branch would move the head the loop's push expects. Nothing is queued.
+        if (reviewFixes.fixing(reviewId)) {
+            return new Refused("the factory is fixing this pull request's blocking findings itself and will push and ask "
+                    + "for a new review; post /fix again once that review is in, if the finding is still open");
+        }
         FixRuns.Decision capped = fixRuns.decide(reviewId, threadRef, MAX_PER_FINDING, MAX_PER_REVIEW);
         if (!capped.allowed()) {
             return new Refused(capped.why());
