@@ -4281,3 +4281,8 @@ The factory now checks that the same decision is still open and the person can s
 before allowing Reject across policy, label or authority changes. It records the rejection,
 releases capacity and holds builds even during a land or review fix. A changed attempt or
 artifact still blocks the answer.
+
+The detail page now offers administrators **Stop work item** in every status except
+completed and stopped. The confirmation binds the note to the displayed revision and
+warns that a merge already sent can finish. Retry land keeps its own hand-off note.
+Full history shows the operator and note on the original Stop event.

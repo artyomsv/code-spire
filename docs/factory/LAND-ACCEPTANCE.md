@@ -110,7 +110,8 @@ whole branch, and an external review of the pull request found five defects, all
 ## Stop during land
 
 This change awaits live proof and extends the historical cases above. An administrator can
-stop while checks are pending, during a fix or after merge dispatch. Before dispatch, Stop
+choose **Stop work item** while checks are pending, during a fix or after merge dispatch.
+Enter a **Stop note** and choose **Confirm stop**. Before dispatch, Stop
 withdraws permission in the same transaction as the local decision. A stopped fix does not
 go back to Retry land. A normal hand-off still offers Retry land on the verified head.
 

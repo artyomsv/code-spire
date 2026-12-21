@@ -12,6 +12,16 @@
 
 ## Stop a stranded work item
 
+As an administrator, open **Work items** and select the item. Enter why work should end
+in **Stop note**, then choose **Stop work item**. Check the ticket, revision and note.
+Choose **Confirm stop** to end work or **Cancel** to leave it unchanged. If a live update
+changes the revision, review the new state and enter the note again. **Full history**
+shows the reason, operator and note for each Stop.
+
+This action is available until the item is completed or stopped, even without a branch
+or an open decision. It requires no answer to a gate. At a land hand-off, **Land note**
+belongs to **Retry land**. Use **Stop note** to end work instead.
+
 An administrator can use `POST /api/work-items/{id}/stop-land` even when a plan is invalid, the
 admission label is gone or the tracker or forge is unavailable. Send the revision from the item
 detail and a nonblank note explaining why the work should end.

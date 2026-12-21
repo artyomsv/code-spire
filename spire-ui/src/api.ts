@@ -63,7 +63,7 @@ export interface WorkItemDetail extends WorkItemSummary {
   ignoredLabels: { label: string; reason: string; actorId: string | null; origin: string }[];
   /**
    * Each entry of the history. A resolved gate carries what it approved (`gateArtifact`, the head for land) and the
-   * channel its resolver answered on; a land command (Stop land, Retry land) carries its operator and note.
+   * channel its resolver answered on; a Stop or Retry land command carries its operator and note.
    */
   events: WorkItemMilestone[];
   /** The operators this item names, as they last signed in: never an email (live land acceptance, issue #62). */
@@ -104,9 +104,9 @@ export interface LandView {
   attemptsAllowed: number;
   /** A land fix is building, verifying, delivering or being reviewed; readmit would open a second pull request. */
   fixInProgress: boolean;
-  /** Land handed the item to the operator: Retry land and Stop land are the ways on. The server decides, from its own reasons. */
+  /** Land handed the item to the operator: Retry land is available. The server decides, from its own reasons. */
   handedOver: boolean;
-  /** Stop land may end the item now: handed over, waiting at land with nothing to move it, or a land that has sent no merge yet. */
+  /** Legacy land-specific flag. Work-item Stop depends on workflow status. */
   stoppable: boolean;
 }
 
@@ -122,7 +122,7 @@ export async function resumeWorkItem(item: WorkItemSummary, readmit: boolean, no
 }
 
 /**
- * Retry land or Stop on an item land handed to the operator (spec §7.6). Both are audited, so both carry a note,
+ * Retry a land hand-off or stop a work item. Both are audited, so both carry a note,
  * and a refusal such as "the pull request moved" is said in words.
  */
 async function landCommand(item: WorkItemSummary, action: 'retry-land' | 'stop-land', note: string): Promise<WorkItemOutcome> {
@@ -142,7 +142,7 @@ export async function retryLand(item: WorkItemSummary, note: string): Promise<Wo
   return landCommand(item, 'retry-land', note);
 }
 
-/** Ends a handed item. The pull request stays open. */
+/** Stops work locally without closing a pull request or recalling a sent merge. */
 export async function stopLand(item: WorkItemSummary, note: string): Promise<WorkItemOutcome> {
   return landCommand(item, 'stop-land', note);
 }

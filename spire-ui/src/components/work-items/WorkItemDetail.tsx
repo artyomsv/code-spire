@@ -7,6 +7,7 @@ import SidePanel from '../SidePanel';
 import RefusalEvidence from './RefusalEvidence';
 import DecisionPanel from './DecisionPanel';
 import JourneyStrip from './JourneyStrip';
+import { useStoppingWorkItem } from './StopWorkItem';
 import WorkItemActions from './WorkItemActions';
 import WorkItemPolicy from './WorkItemPolicy';
 import WorkItemPreparation from './WorkItemPreparation';
@@ -23,6 +24,7 @@ import { WorkflowStatus } from './WorkItems';
  */
 export default function WorkItemDetail() {
   const { id = '' } = useParams();
+  const stopping = useStoppingWorkItem(id);
   const [params, setParams] = useSearchParams();
   // What the last action reported. It survives the re-read that action triggers, and a new action
   // clears it, so a rule from an earlier recheck never sits beside a later, different outcome.
@@ -116,8 +118,8 @@ export default function WorkItemDetail() {
       <RefusalEvidence item={item} />
       <WorkItemSteps item={item} current={<>
         {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/llm">Model prices</Link>}
-        {!retired && next?.label === 'Prepare the task' && <button className="btn sm" type="button" onClick={() => open('prepare')}>Prepare the task</button>}
-        {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
+        {!retired && next?.label === 'Prepare the task' && <button className="btn sm" type="button" disabled={stopping} onClick={() => open('prepare')}>Prepare the task</button>}
+        {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" disabled={stopping} onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
         <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start}
           changed={(message, started) => started === action.current ? reread(message) : invalidate()} />
       </>} />
@@ -134,7 +136,9 @@ export default function WorkItemDetail() {
         {item.control?.observedHead && <p className="factory-note mono">Observed head: {item.control.observedHead}</p>}
         <ol className="work-history">{item.events.map(event => <li key={event.sequence}>
           <time className="prov-sub">{formatEventTime(event.occurredAt)}</time>
-          <span>{event.type === 'WorkItemEvent' ? 'Workflow updated' : event.type}: {event.type === 'WORK_ITEM_RETIRED' && event.note ? event.note : workReason(event.reason)}</span>
+          <span>{event.type === 'WorkItemEvent' ? 'Workflow updated' : event.type}: {event.type === 'WORK_ITEM_RETIRED' && event.note ? event.note : workReason(event.reason)}
+            {event.operator && <> · {event.operator}</>}
+            {event.operator && event.type !== 'WORK_ITEM_RETIRED' && event.note && <> · <q>{event.note}</q></>}</span>
         </li>)}</ol>
       </details>
       {panel === 'decide' && <DecisionPanel key={item.id} itemId={item.id} title={tracker.value?.title ?? null} onClose={close}

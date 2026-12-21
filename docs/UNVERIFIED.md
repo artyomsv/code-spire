@@ -35,6 +35,12 @@ evidence would settle it**.
 
 ## Stop a stranded work item (2026-12-21)
 
+On the dashboard, check that a viewer has no **Stop work item** action. As an administrator,
+enter a **Stop note**, cancel the confirmation and check that no request was sent. Reopen
+the confirmation and change the item in another session. Verify that the dialog closes.
+Confirm a fresh Stop once and check the operator and note in **Full history**. Repeat after
+a merge was sent and check that the dialog warns it can still finish.
+
 Live verification remains with an operator. On a test item awaiting input after an invalid plan,
 remove its admission label and stop it through the API. Check the signed-in subject, note and
 generation after reload. On a second item with a pending decision and a held build, verify that

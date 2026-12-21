@@ -1,7 +1,9 @@
 ---
 headline: Administrators can stop a stranded work item even after its label is removed
 ---
-- The Stop API now works for an invalid plan even when the tracker or forge is unavailable.
+- Administrators can choose **Stop work item** on the detail page of any item except
+  completed or stopped items. Enter a **Stop note** and confirm the displayed revision.
+  This works for an invalid plan even when the tracker or forge is unavailable.
   It records the operator and note, releases the slot, withdraws the open decision and queues
   holds for builds. Any open pull request stays open.
 - Stop withdraws queued work and takes effect even after a merge is sent. A push, pull

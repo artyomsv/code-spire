@@ -22,13 +22,20 @@ it('offers Stop with a note, and no readmit, when a review fix handed the item o
   vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({ inProgress: false, handedOver: true, stoppable: true, rounds: [] });
   const stop = vi.spyOn(gateway, 'stopLand').mockResolvedValue({ reason: 'review_fix_stopped_by_operator', detail: null } as never);
   show(handed);
-  const button = await screen.findByRole('button', { name: 'Stop' });
+  const button = await screen.findByRole('button', { name: 'Stop work item' });
   expect(button).toBeDisabled();
-  expect(screen.getByText('Write a stop note to unlock Stop.')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull();
+  expect(screen.getByText('Write a stop note to unlock Stop work item.')).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull());
   fireEvent.change(screen.getByRole('textbox', { name: 'Stop note' }), { target: { value: 'TEST-stop note' } });
   fireEvent.click(button);
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm stop' }));
   await waitFor(() => expect(stop).toHaveBeenCalledWith(handed, 'TEST-stop note'));
+});
+
+it('does not wait for review fix data to offer Stop', async () => {
+  vi.spyOn(preparation, 'workReviewFixes').mockReturnValue(new Promise(() => {}));
+  show(handed);
+  expect(await screen.findByRole('button', { name: 'Stop work item' })).toBeDisabled();
 });
 
 it('asks nothing about a review fix for an item that never began one', () => {
