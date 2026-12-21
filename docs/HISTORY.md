@@ -4271,3 +4271,19 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   Choosing or clearing it keeps the status and starts at page one. Shared links and browser
   history restore the selection, status and page.
   Refresh and live updates keep rows, totals and the Needs you banner in that repository.
+
+- **Factory activity polling (2026-12-21).** Twenty idle `not_eligible` items could fill
+  the entire comment batch ahead of a gate answer. The poller now excludes idle items
+  before the limit and rechecks before client creation. Open gates, outstanding execution
+  and delivered pull requests remain in rotation. GitHub already skips comment polling
+  before client creation. [Caller measurements](factory/REQUEST-BASELINE.md) and the live
+  issue and timeline comparison remain pending.
+
+- **Factory candidate scans (2026-12-21).** The GitHub list can now rule out mapped
+  labels for a known idle issue. Staging checks the stored decision, authority and
+  location before omitting it. A skipped page still advances to the next page.
+  Mapped labels always need fresh attribution, even after a previous rejection.
+  Separate admission tests cover signed delivery, missed events and replay.
+  The [request comparison](factory/REQUEST-BASELINE.md) checks repeated traces by
+  caller, item and endpoint. Only the comparator ran on synthetic inputs here.
+  The Java suites, controlled counts and both live windows remain pending.

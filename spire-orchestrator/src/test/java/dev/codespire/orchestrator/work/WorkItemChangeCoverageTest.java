@@ -147,7 +147,7 @@ class WorkItemChangeCoverageTest {
         }
         for (String table : List.of("autonomy_profile", "autonomy_profile_version", "work_label_mapping", "work_repository_policy",
                 "harness_catalogue", "harness_credential", "llm_model", "llm_model_rate", "llm_provider", "context_provider",
-                "provider_author", "repository_fix_actor", "repository_build_defaults", "work_activity_receipt", "work_land_observation",
+                "provider_author", "repository_fix_actor", "repository_build_defaults", "work_activity_interval", "work_activity_receipt", "work_land_observation",
                 "work_phase_attempt", "work_prepare_effect", "work_verify_effect",
                 // A gate answer reads it to confirm a held build before it opens a replacement verify gate.
                 "work_run_hold_outbox",

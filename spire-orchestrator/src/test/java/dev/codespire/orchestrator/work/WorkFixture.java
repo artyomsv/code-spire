@@ -87,7 +87,10 @@ abstract class WorkFixture {
         forge.stubFor(get(urlEqualTo(path+"/timeline?per_page=100&page=1")).willReturn(okJson(mapper.createArrayNode().add(event).toString())));
     }
     WorkSourceDelivery signed(String actor) throws Exception {
-        ObjectNode root = mapper.createObjectNode().put("action","labeled"); root.set("issue",ticket());
+        return signed(actor, ticket());
+    }
+    WorkSourceDelivery signed(String actor, ObjectNode delivered) throws Exception {
+        ObjectNode root = mapper.createObjectNode().put("action","labeled"); root.set("issue",delivered);
         root.putObject("repository").put("id",10001).put("full_name",scope); root.putObject("label").put("name",LABEL);
         if (actor != null) root.putObject("sender").put("id",Long.parseLong(actor));
         byte[] body = mapper.writeValueAsBytes(root);

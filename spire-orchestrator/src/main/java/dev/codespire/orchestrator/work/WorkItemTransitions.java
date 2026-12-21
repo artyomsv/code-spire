@@ -391,6 +391,10 @@ public class WorkItemTransitions {
 
     /** @param measured any change to it after the channel's read is retried, so the channel measures again. */
     public Outcome answer(ResolveGate command, Measured measured) {
+        return answer(command, measured, null);
+    }
+
+    Outcome answer(ResolveGate command, Measured measured, WorkActivityPoller.Interval interval) {
         String id = gateItem(command.gateId());
         Observation observed = observe(require(id));
         if (measured != null && !authority(measured.source()).equals(authority(observed.source())))
@@ -402,6 +406,7 @@ public class WorkItemTransitions {
                 if (measured != null && permissions.overrideRevision(c, observed.source().repositoryId(), command.resolver())
                         != measured.overrideRevision()) return new Outcome(503, "authority_changed_during_read", require(id));
                 lockItem(c, id);
+                if (interval != null && !interval.current(c, id)) return new Outcome(409, "activity_interval_ended", require(id));
                 return answers.apply(c, new WorkGateAnswers.Locked(store.history(id), command, observed));
             } catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
             catch(java.io.IOException failure){throw new IllegalStateException("Cannot encode gate decision",failure);}

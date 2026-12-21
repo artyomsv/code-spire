@@ -19,6 +19,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -48,11 +49,20 @@ public class JdbcEventStore implements EventStore {
 
     @Override
     public List<EventEnvelope> load(String streamId) {
+        return read(streamId, false);
+    }
+
+    @Override
+    public Optional<EventEnvelope> latest(String streamId) {
+        return read(streamId, true).stream().findFirst();
+    }
+
+    private List<EventEnvelope> read(String streamId, boolean latestOnly) {
         String sql = """
                 SELECT event_id, event_type, event_version, sequence, occurred_at,
                        correlation_id, causation_id, actor, payload, key_id
                 FROM event_log WHERE stream_id = ? ORDER BY sequence
-                """;
+                """ + (latestOnly ? " DESC LIMIT 1" : "");
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, streamId);
             List<EventEnvelope> events = new ArrayList<>();

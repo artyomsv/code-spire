@@ -20,6 +20,13 @@ class WorkItemIntakeIT extends WorkSourceParityCases {
         return resource.list(params);
     }
 
+    @jakarta.inject.Inject WorkActivityPoller poller;
+    @jakarta.inject.Inject WorkItemTransitions transitions;
+    @jakarta.inject.Inject WorkSourceEffects effects;
+
+    @Test void requestBaseline() throws Exception {
+        new WorkRequestTrace(this).measure();
+    }
     @Test void signedLabelCreatesOneVisibleItemAcrossRedelivery() throws Exception {
         WorkSourceDelivery delivery=signed("900123");
         assertEquals(itemId,intake.accept(delivery));assertEquals(itemId,intake.accept(delivery));
