@@ -14,9 +14,8 @@ import java.util.*;
 public class WorkActivityPoller {
     // Review and land follow delivery. A fix can carry the delivered PR back into build.
     // Only this generation's gates, attempts and deliveries keep a refused item in rotation.
-    private static final String POLLABLE = """
-            w.workflow_status NOT IN ('retired','completed')
-            AND (w.workflow_status <> 'not_eligible' OR w.slot_reserved OR w.phase IN ('review','land')
+    static final String NEEDS_ACTIVITY = """
+            (w.workflow_status <> 'not_eligible' OR w.slot_reserved OR w.phase IN ('review','land')
                  OR EXISTS (SELECT 1 FROM work_item_gate g
                             WHERE g.work_item_id=w.id AND g.generation=w.generation AND g.state='OPEN')
                  OR EXISTS (SELECT 1 FROM work_phase_attempt a
@@ -27,6 +26,8 @@ public class WorkActivityPoller {
                      JOIN work_phase_attempt a ON a.id=r.work_phase_attempt_id
                      WHERE r.status IN ('queued','running','dispatch_uncertain','awaiting_delivery')))
             """;
+
+    private static final String POLLABLE = "w.workflow_status NOT IN ('retired','completed') AND " + NEEDS_ACTIVITY;
 
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
