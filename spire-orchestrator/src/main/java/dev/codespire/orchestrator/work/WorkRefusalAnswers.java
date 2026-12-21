@@ -39,8 +39,9 @@ public class WorkRefusalAnswers {
         if (!item.progress().within(item.policy().limits(), "build")) return "policy_cap_reached";
         // Every step left builds in at least one run, and the plan delivers only at its end: a retry that cannot reach
         // the end would spend the last run and then lose the accepted steps it could have delivered.
-        if (item.policy().limits().maxRunsPerItem() - item.progress().runs() < item.steps().total() - item.steps().index())
-            return "retry_runs_short";
+        int left = item.steps().total() - item.steps().index();
+        if (item.policy().limits().maxRunsPerItem() - item.progress().runs() < left) return "retry_runs_short";
+        if (item.policy().limits().maxStepsPerPlan() - item.progress().steps() < left) return "retry_steps_short";
         if (item.policy().selected() == null || "off".equals(item.policy().effective().getOrDefault(WorkPolicy.Phase.BUILD, "off")))
             return "build_off";
         var start = assembly.refusalStart(c, item);
@@ -48,6 +49,15 @@ public class WorkRefusalAnswers {
         if (start.orElseThrow().failure().length() > WorkVerifyHistory.MAX_PROMPT_SECTION_CHARS)
             return "retry_exclusions_too_long";
         return null;
+    }
+
+    /**
+     * Why the steps left could not be dispatched under the current policy, whose restrictions open every build prompt and
+     * may have grown since the plan was budgeted; null when the worst case still fits.
+     */
+    static String retryPrompt(WorkItemEvent item, WorkArtifacts.Evidence plan) {
+        long worst = StepPromptBudget.worstCase(plan.specification(), plan.steps(), item.steps().index(), PromptPaths.forItem(item));
+        return worst > StepPromptBudget.DISPATCH_CHARS ? "retry_prompt_too_long" : null;
     }
 
     String deliveryRestriction(Connection c, WorkItemEvent item) throws SQLException {
@@ -140,6 +150,7 @@ public class WorkRefusalAnswers {
         // A decision a save left behind opens again first: what Retry and Deliver may do is judged on the current policy.
         if (stale(answered)) return rebind(c, answered);
         String restriction = answered.action() == Action.RETRY ? retryRestriction(c, item) : deliveryRestriction(c, item);
+        if (restriction == null && answered.action() == Action.RETRY) restriction = retryPrompt(item, observed.artifacts());
         if (restriction != null) return new WorkItemTransitions.Outcome(409, restriction, item);
         return proceed(c, answered);
     }
@@ -199,7 +210,7 @@ public class WorkRefusalAnswers {
                 item.gate().resolve("APPROVED", answer.resolver(), answer.key(), answer.note()), item.progress().reserve(false))
                 : WorkStepLifecycle.deliverAccepted(item, answer.resolver(), answer.key(), answer.note());
         List<EventEnvelope> history = answered.history();
-        WorkItemEvent next = transitions.enterPrepared(c, history, approved, retry, clock.now(), WorkItemTransitions.entryMode(history));
+        WorkItemEvent next = transitions.enterPrepared(c, history, approved, retry, clock.now(), WorkItemTransitions.entryMode(history), WorkArtifacts.Evidence.absent());
         if (!"active".equals(next.workflowStatus())) return new WorkItemTransitions.Outcome(409, next.reason(), item);
         store.appendDecision(c, history, approved, "gate-answer:" + item.gate().id() + ":" + answer.key());
         return decided(c, new Answered(store.history(item.workItemId()), answer, answered.action(), answered.observed()), next);

@@ -49,7 +49,8 @@ public class WorkDraftRegistration {
     WorkItemEvent afterApproval(Connection c, List<EventEnvelope> history, WorkItemEvent approved) throws SQLException, java.io.IOException {
         WorkDraft draft = approved.draft();
         if (!"plan".equals(approved.phase()) || draft == null || !draft.planApproved())
-            return transitions.enterPrepared(c, history, approved, false, clock.now(), WorkItemLifecycle.EntryMode.ORDINARY);
+            return transitions.enterPrepared(c, history, approved, false, clock.now(), WorkItemLifecycle.EntryMode.ORDINARY,
+                    WorkArtifacts.Evidence.absent());
         BuildDefaults.Defaults setup = defaults.get(c, approved.repositoryId(), false);
         String refused = refusal(c, approved, setup);
         if (refused != null) return WorkDraftLifecycle.registrationRefused(approved, refused);
@@ -57,7 +58,7 @@ public class WorkDraftRegistration {
                 preparation(draft, setup).withAgentInternet(internet.get(c, approved.repositoryId()).setting())), steps(c, approved));
         store.appendDecision(c, history, registered, "draft-registered:" + draft.plan().storedId());
         return transitions.enterPrepared(c, store.history(approved.workItemId()), registered, false, clock.now(),
-                WorkItemLifecycle.EntryMode.ORDINARY);
+                WorkItemLifecycle.EntryMode.ORDINARY, WorkArtifacts.Evidence.absent());
     }
 
     /** Why this draft may not be registered now; null when it may. */

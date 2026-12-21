@@ -136,6 +136,43 @@ class WorkRefusalIT extends WorkStepsFixture {
         deliverRefusal(waiting.gate(), 200, "phase_started");
     }
 
+    // Mole review of PR artyomsv/code-spire#633: a lower step cap saved after the refusal would stop the plan at a later
+    // step and release the accepted work, so Retry needs a step for every step left, as it needs a run.
+    @Test
+    void retryNeedsAStepForEveryStepLeft() throws Exception {
+        String id = building("autonomous", 253, 3);
+        passStep(id, "1".repeat(40), "TEST-first");
+        saga.on(refused());
+        var waiting = store.load(id);
+        relimit("autonomous", new WorkPolicyLimits(3600, 5, 2, 7200, 2_000_000, 40, Set.of("TEST-sensitive/**")));
+        retryRefusal(waiting.gate(), 409, "refusal_rebound_requires_new_decision");
+        var reopened = store.load(id);
+        given().get("/api/work-items/" + id).then().statusCode(200)
+                .body("refusalDecision.actions", equalTo(List.of("deliver", "stop")))
+                .body("refusalDecision.retryUnavailableReason", equalTo("retry_steps_short"));
+        retryRefusal(reopened.gate(), 409, "retry_steps_short");
+        assertEquals(reopened, store.load(id));
+        deliverRefusal(reopened.gate(), 200, "phase_started");
+    }
+
+    // Protected paths saved after the refusal open every later build prompt, so Retry checks the prompts still fit.
+    @Test
+    void retryChecksThePromptsLeftUnderTheCurrentPolicy() throws Exception {
+        String id = building("autonomous", 254, 2);
+        passStep(id, "1".repeat(40), "TEST-first");
+        saga.on(refused());
+        var waiting = store.load(id);
+        Set<String> paths = new java.util.HashSet<>();
+        for (int n = 0; n < 70; n++) paths.add("TEST-protected-" + n + "/" + "x".repeat(1000) + "/**");
+        relimit("autonomous", new WorkPolicyLimits(3600, 5, 20, 7200, 2_000_000, 40, paths));
+        retryRefusal(waiting.gate(), 409, "refusal_rebound_requires_new_decision");
+        var reopened = store.load(id);
+        retryRefusal(reopened.gate(), 409, "retry_prompt_too_long");
+        assertEquals(reopened, store.load(id));
+        assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE work_item_id=?", id), "the accepted step stays held");
+        deliverRefusal(reopened.gate(), 200, "phase_started");
+    }
+
     // The refusal does not expire, so a policy save after it opened must not leave Retry and Deliver refused for good.
     @Test
     void aSaveAfterTheRefusalOpensTheSameDecisionAgain() throws Exception {

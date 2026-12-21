@@ -22,7 +22,11 @@ public final class PromptPaths {
     }
 
     public static PromptPaths forItem(WorkItemEvent item) {
-        return new PromptPaths(item.policy().limits().protectedPaths());
+        return forPolicy(item.policy());
+    }
+
+    public static PromptPaths forPolicy(dev.codespire.contract.work.WorkPolicy.Selection policy) {
+        return new PromptPaths(policy.limits().protectedPaths());
     }
 
     String draft() {

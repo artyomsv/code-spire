@@ -32,7 +32,12 @@ public class WorkRunAssembly {
 
     /** A composed or supplied single-step build's whole prompt: the item's restrictions, then the task. */
     public static String composedTask(WorkItemEvent item, WorkArtifacts.Evidence evidence) {
-        return PromptPaths.forItem(item).build() + composedPrompt(evidence);
+        return composedTask(item.policy(), evidence);
+    }
+
+    /** The same prompt under {@code policy}: a registration checks it with the policy it is about to store. */
+    public static String composedTask(dev.codespire.contract.work.WorkPolicy.Selection policy, WorkArtifacts.Evidence evidence) {
+        return PromptPaths.forPolicy(policy).build() + composedPrompt(evidence);
     }
     private static String composedPrompt(WorkArtifacts.Evidence evidence) {
         if(evidence.failure()!=null || evidence.specification()==null || evidence.instruction()==null)

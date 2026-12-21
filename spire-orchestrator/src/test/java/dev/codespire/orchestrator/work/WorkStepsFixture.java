@@ -78,6 +78,20 @@ abstract class WorkStepsFixture extends WorkSpecRunFixture {
     }
 
     WorkPolicy.Profile stepsProfile(String name, String build, int maxRuns) {
+        return profile(name, build, new WorkPolicyLimits(3600, maxRuns, 20, 7200, 2_000_000, 40, Set.of("TEST-sensitive/**")));
+    }
+
+    /** A new profile behind the item label TEST-{@code label}, with {@code limits}; every other mapping stays. */
+    void relimit(String label, WorkPolicyLimits limits) {
+        var policy = policies.get(repository);
+        Map<String, WorkPolicyRegistry.Pin> mapping = new HashMap<>();
+        policy.mappings().forEach((name, profile) -> mapping.put(name, new WorkPolicyRegistry.Pin(profile.id(), profile.version())));
+        mapping.put("TEST-" + label, new WorkPolicyRegistry.Pin(profile(label + "-relimited", "auto", limits).id(), 1));
+        policies.save(repository, new WorkPolicyRegistry.Input(policy.revision(),
+                new WorkPolicyRegistry.Pin(profiles.get("autonomous").id(), 1), mapping));
+    }
+
+    private WorkPolicy.Profile profile(String name, String build, WorkPolicyLimits limits) {
         Map<WorkPolicy.Phase, String> modes = new EnumMap<>(WorkPolicy.Phase.class);
         for (WorkPolicy.Phase phase : WorkPolicy.Phase.values()) modes.put(phase, switch (phase) {
             case DELIVER -> "pr"; case LAND -> "auto_if_green"; case BUILD -> build; default -> "auto";
@@ -85,8 +99,7 @@ abstract class WorkStepsFixture extends WorkSpecRunFixture {
         UUID id = UUID.randomUUID();
         extraProfiles.add(id);
         return policies.createVersion(new WorkPolicy.Profile(id, "TEST-" + name + "-" + id, 1,
-                1_700_000_000 + Math.abs(id.hashCode() % 100_000_000), modes,
-                new WorkPolicyLimits(3600, maxRuns, 20, 7200, 2_000_000, 40, Set.of("TEST-sensitive/**"))));
+                1_700_000_000 + Math.abs(id.hashCode() % 100_000_000), modes, limits));
     }
 
     String plan(int steps) {

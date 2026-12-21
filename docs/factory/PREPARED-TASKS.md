@@ -118,8 +118,11 @@ a new decision for that attempt.
 
 The dashboard disables Retry when the build allowance or another policy limit is spent,
 when fewer build runs are left than steps remain (`retry_runs_short`: a retry would spend
-the run the last step needs and lose the accepted steps), usage is unknown, a required checkpoint is unavailable or the complete exclusions cannot
-fit in the retry section. The factory checks the checkpoint again before dispatch. If the
+the run the last step needs and lose the accepted steps), when the step limit is lower
+than the steps that remain (`retry_steps_short`), usage is unknown, a required checkpoint is unavailable or the complete exclusions cannot
+fit in the retry section. An answer also checks that every step left still fits in a
+build prompt with the current protected paths (`retry_prompt_too_long`). The factory
+checks the checkpoint again before dispatch. If the
 worker discovers the bundle is unreadable, the normal missing-checkpoint handling applies
 and the worker cannot fall back to the base.
 

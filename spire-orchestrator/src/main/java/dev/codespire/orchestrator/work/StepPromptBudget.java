@@ -32,8 +32,13 @@ final class StepPromptBudget {
      * fewer than characters; the verify section is capped in characters.
      */
     static long worstCase(String specification, List<WorkArtifacts.Step> steps, PromptPaths paths) {
+        return worstCase(specification, steps, 0, paths);
+    }
+
+    /** The same, for the steps from {@code from} on: what a plan that already built the earlier ones can still send. */
+    static long worstCase(String specification, List<WorkArtifacts.Step> steps, int from, PromptPaths paths) {
         long largest = 0;
-        for (int index = 0; index < steps.size(); index++)
+        for (int index = from; index < steps.size(); index++)
             largest = Math.max(largest, StepPrompts.fixedPart(specification, steps, index).length());
         return paths.build().length() + largest + SUMMARIES_BYTES + WorkVerifyHistory.MAX_PROMPT_SECTION_CHARS;
     }

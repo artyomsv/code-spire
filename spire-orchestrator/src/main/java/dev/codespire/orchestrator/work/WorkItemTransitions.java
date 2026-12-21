@@ -379,11 +379,6 @@ public class WorkItemTransitions {
      * @param mode {@link WorkItemLifecycle.EntryMode#LAND_FIX} while a land fix is in progress, which skips build and deliver gates (A9)
      */
     WorkItemEvent enterPrepared(Connection c,List<dev.codespire.contract.event.EventEnvelope> history,
-                                WorkItemEvent item,boolean approved,Instant now,WorkItemLifecycle.EntryMode mode) throws SQLException,java.io.IOException {
-        return enterPrepared(c,history,item,approved,now,mode,WorkArtifacts.Evidence.absent());
-    }
-
-    WorkItemEvent enterPrepared(Connection c,List<dev.codespire.contract.event.EventEnvelope> history,
                                         WorkItemEvent item,boolean approved,Instant now,WorkItemLifecycle.EntryMode mode,
                                         WorkArtifacts.Evidence evidence) throws SQLException,java.io.IOException {
         boolean planApproved=approved && "plan".equals(item.phase());
@@ -519,7 +514,6 @@ public class WorkItemTransitions {
         WorkArtifacts.Evidence prepared=artifacts.observe(observed.source(),id,preparation);
         if(observed.evidence().failure()!=null)return new Outcome(503,observed.evidence().failure(),item);
         if(prepared.failure()!=null)return new Outcome("artifacts_unavailable".equals(prepared.failure())?503:409,prepared.failure(),prepared.detail(),item);
-        runAssembly.validate(observed.source(),preparation,dev.codespire.orchestrator.factory.WorkRunAssembly.composedTask(item,prepared));
         return QuarkusTransaction.requiringNew().call(()-> {
             try(Connection c=dataSource.getConnection()) {
                 if(!current(c,observed))return new Outcome(503,"authority_changed_during_read",require(id));
@@ -535,11 +529,13 @@ public class WorkItemTransitions {
                 }
                 String refused=precondition.refuse(c);
                 if(refused!=null)return new Outcome(409,refused,current);
+                WorkPolicy.Selection selection=select(observed,current);
+                runAssembly.validate(observed.source(),preparation,dev.codespire.orchestrator.factory.WorkRunAssembly.composedTask(selection,prepared));
                 if(current.gate()!=null && "OPEN".equals(current.gate().state())) {
                     current=state(current,"awaiting_input","artifacts_replaced","GATE_SUPERSEDED",current.gate().resolve("SUPERSEDED",preparation.registeredBy(),null,null),current.progress().reserve(false));
                     store.appendDecision(c,history,current,"preparation-replaced:"+UUID.randomUUID());history=store.history(id);
                 }
-                WorkItemEvent next=current.decision(observed.policy().revision(),authority(observed.source()),select(observed,current),"intake","awaiting_input","artifacts_registered","ARTIFACTS_REGISTERED",null,current.progress().reserve(false)).prepared(preparation);
+                WorkItemEvent next=current.decision(observed.policy().revision(),authority(observed.source()),selection,"intake","awaiting_input","artifacts_registered","ARTIFACTS_REGISTERED",null,current.progress().reserve(false)).prepared(preparation);
                 store.appendDecision(c,history,next,"preparation:"+UUID.randomUUID());history=store.history(id);
                 next=enterPrepared(c,history,next,false,clock.now(),WorkItemLifecycle.EntryMode.ORDINARY,prepared);history=store.history(id);
                 store.appendDecision(c,history,next,"prepared-transition:"+UUID.randomUUID());

@@ -84,7 +84,7 @@ public class WorkVerifyAcceptances {
             next = after.decision(after.policyRevision(), after.authority(), after.policy(), WorkItemTransitions.nextPhase(after.phase()),
                     after.workflowStatus(), after.reason(), after.milestone(), after.gate(), after.progress());
         }
-        next = completed.artifactsFailure() == null ? transitions.enterPrepared(c, current, next, false, clock.now(), mode)
+        next = completed.artifactsFailure() == null ? transitions.enterPrepared(c, current, next, false, clock.now(), mode, WorkArtifacts.Evidence.absent())
                 : WorkItemLifecycle.state(next, "awaiting_input", completed.artifactsFailure(), "ARTIFACTS_REQUIRED", next.gate(), next.progress().reserve(false));
         WorkItemEvent applied = transitions.decide(c, new WorkItemTransitions.Decision(store.history(id), next, "after:" + completed.cause()));
         return new WorkItemTransitions.Outcome(200, applied.reason(), applied);
