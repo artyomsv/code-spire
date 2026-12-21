@@ -1,74 +1,15 @@
 package dev.codespire.orchestrator.work;
 
-import dev.codespire.contract.event.DomainEvent;
-import dev.codespire.contract.event.EventEnvelope;
-import dev.codespire.contract.event.ReviewIds;
-import dev.codespire.contract.port.EventStore;
-import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
-import java.util.List;
-import org.junit.jupiter.api.AfterEach;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
-import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
 @TestSecurity(user = "TEST-review-fix-admin", roles = "spire-admin")
-class WorkReviewChecksIT extends WorkReviewFixFixture {
-    @Inject EventStore events;
-
-    @AfterEach void removeReviewStream() throws Exception {
-        if (review != null) execute("DELETE FROM event_log WHERE stream_id=?", review);
-    }
-
-    // No verdict, label, or findings are posted. Retain any previous findings on the projection.
-    private void skipped(String id, String reason) throws Exception {
-        var execution = store.load(id).progress().execution();
-        var repo = sources.get(source).orElseThrow().repository();
-        var run = runs.find(execution.runId()).orElseThrow();
-        review = ReviewIds.reviewId(repo, execution.pullRequest().number());
-        reviews.claimRepository(review, repository, repo, 901);
-        reviews.registerRunHeader(new ReviewProjection.RunHeader(review, 1, repo, 901, "TEST work", "TEST author",
-                "900123", run.branch(), run.baseBranch(), execution.head(), execution.pullRequest().url(), "github"));
-        reviews.setPrState(review, "OPEN");
-        var cancellation = EventEnvelope.domain(review, 1, review, null, new DomainEvent.ReviewCancelled(reason));
-        events.append(review, 0, List.of(
-                EventEnvelope.domain(review, 0, review, null, new DomainEvent.ReviewRequested(execution.head(), "TEST")),
-                cancellation));
-        domain.on(cancellation);
-        if (!ChecksWaitStatus.CHECKS_FAILED.equals(reason))
-            reviews.updateStatus(review, ChecksWaitStatus.SKIPPED); // Simulate a stale projection.
-        execute("""
-                INSERT INTO review_checks_wait(review_id,repository_id,head_commit,round,untrusted,state,waiting_since,next_read_at)
-                SELECT review_id,repository_id,commit_sha,run_round,false,'skipped',now(),now()+interval '1 hour'
-                FROM review_status WHERE review_id=?
-                """, review);
-    }
-
-    private void red(String head) {
-        String commit = "/repos/" + scope + "/commits/" + head;
-        forge.stubFor(get(urlPathEqualTo(commit + "/check-runs"))
-                .withHeader("Authorization", equalTo("Bearer TEST-reviewer-secret")).willReturn(okJson("""
-                {"check_runs":[
-                  {"name":"TEST-types","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},
-                   "details_url":"https://example.invalid/actions/runs/1/job/11"},
-                  {"name":"TEST-unit","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},
-                   "details_url":"https://example.invalid/actions/runs/1/job/12"},
-                  {"name":"TEST-passing","status":"completed","conclusion":"success"},
-                  {"name":"TEST-retried","status":"completed","conclusion":"success"},
-                  {"name":"TEST-retried","status":"completed","conclusion":"failure"}]}
-                """)));
-        forge.stubFor(get(urlPathEqualTo(commit + "/status")).willReturn(okJson("""
-                {"statuses":[{"context":"TEST-legacy","state":"error"}]}
-                """)));
-        String jobs = "/repos/" + scope + "/actions/jobs/";
-        forge.stubFor(get(urlEqualTo(jobs + "11/logs")).willReturn(ok("src/Main.ts:7 error TS9999: wrong type TEST-reviewer-secret")));
-        forge.stubFor(get(urlEqualTo(jobs + "12/logs")).willReturn(ok("PriceTest > roundsUp FAILED")));
-    }
-
+class WorkReviewChecksIT extends WorkReviewChecksFixture {
     @Test void encryptedCheckBatchReachesTheActualBuildCommand() throws Exception {
         String id = delivered(61);
         skipped(id, ChecksWaitStatus.CHECKS_FAILED);
