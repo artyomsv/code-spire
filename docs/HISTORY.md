@@ -4165,9 +4165,10 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   while that read is pending or fails. Prepared decisions and commit-bound land keep their existing
   checks. At a plan gate, the written specification appears as context when available. **What you
   approve** shows the factory-written plan with its step count and each step's completion criteria.
-  The registered build setup stays separate, and the draft supplies the check guidance. At a spec
-  gate, only the written specification appears for approval. Component tests cover both phases,
-  including a generation 2 approval of a reused two-step plan. A standalone hook check passed with
-  simulated query results. A standalone text check covered eight presentation cases. The UI tests
-  and build remain unverified because npm could not resolve its registry to install dependencies.
-  Live readmission is tracked in `docs/UNVERIFIED.md`.
+  A readmitted plan's gate asks permission, not about a new result, so it offers no Revise (the server
+  answers `revise_unavailable`), and its build runs with the preparation it kept: the panel shows that
+  registered build setup, with what the agent may open and its checks, instead of today's repository
+  settings. A plan the factory just wrote shows the draft's setup, which approval registers. At a spec
+  gate, only the written specification appears for approval. A draft read that is paused offline is
+  still loading, even with a matching cached draft. The dashboard tests and build passed in CI; local
+  verification was blocked by npm registry DNS. Live readmission is tracked in `docs/UNVERIFIED.md`.

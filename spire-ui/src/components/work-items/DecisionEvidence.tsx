@@ -9,12 +9,14 @@ import type { Artifact } from './workPreparationApi';
 import { workRefusal } from './workReasons';
 import { isVerifyResultGate, noChecksOutcome, retryCannotChangeResult } from './VerifyResult';
 import { STEPS_BINDING } from './workPreparationApi';
+import { isDraftResultGate } from './useDecisionEvidence';
 import type { Preparation, PreparationEvidence } from './workPreparationApi';
 
 interface Props {
   item: WorkItemDetail;
   approval: Approval;
-  usesDraft: boolean;
+  /** What the gate binds: a written draft, or a prepared task and its ticket texts. */
+  evidenceKind: 'draft' | 'preparation';
   evidence: PreparationEvidence | null;
   evidenceError: string;
 }
@@ -48,15 +50,19 @@ function ArtifactRef({ artifact }: { artifact: Artifact }) {
   return <>composed from <a href={artifact.location.link} target="_blank" rel="noreferrer">#{artifact.location.issueKey}</a></>;
 }
 
-function ExecutionFacts({ preparation, usesDraft = false }: { preparation: Preparation; usesDraft?: boolean }) {
+/** `registered-build-setup` leaves out the specification and plan, which the written draft above shows. */
+type FactsDisplay = 'complete-preparation' | 'registered-build-setup';
+
+function ExecutionFacts({ preparation, display }: { preparation: Preparation; display: FactsDisplay }) {
+  const complete = display === 'complete-preparation';
   return <dl className="panel-grid decision-facts">
-    {!usesDraft && <div><dt>Specification</dt><dd className="v"><ArtifactRef artifact={preparation.specification} /></dd></div>}
+    {complete && <div><dt>Specification</dt><dd className="v"><ArtifactRef artifact={preparation.specification} /></dd></div>}
     <div><dt>Starts from</dt><dd className="v mono">{preparation.baseBranch} @ {preparation.baseCommit.slice(0, 7)}</dd></div>
     <div><dt>Agent</dt><dd className="v">{harnessLabel(preparation.harness)} · {preparation.model}</dd></div>
-    {!usesDraft && <div><dt>Plan</dt><dd className="v"><ArtifactRef artifact={preparation.plan} /> · one step</dd></div>}
+    {complete && <div><dt>Plan</dt><dd className="v"><ArtifactRef artifact={preparation.plan} /> · one step</dd></div>}
     <div><dt>Pays with</dt><dd className="v">{preparation.payWith === 'SUBSCRIPTION' ? 'a subscription seat' : 'an API key'}</dd></div>
-    {!usesDraft && <div><dt>Agent may open</dt><dd className="v">{agentInternetLabel(preparation.agentInternet)}</dd></div>}
-    {!usesDraft && <div><dt>Checks</dt><dd className="v mono">{preparation.verifyCommands?.length ? preparation.verifyCommands.join(' → ') : 'none'}</dd></div>}
+    <div><dt>Agent may open</dt><dd className="v">{agentInternetLabel(preparation.agentInternet)}</dd></div>
+    <div><dt>Checks</dt><dd className="v mono">{preparation.verifyCommands?.length ? preparation.verifyCommands.join(' → ') : 'none'}</dd></div>
   </dl>;
 }
 
@@ -72,9 +78,11 @@ function retryCopy(item: WorkItemDetail): string {
   return "A new build starts from this build's last commit, with the failure in its prompt.";
 }
 
-export default function DecisionEvidence({ item, approval, usesDraft, evidence, evidenceError }: Props) {
+export default function DecisionEvidence({ item, approval, evidenceKind, evidence, evidenceError }: Props) {
   const { gate } = approval;
-  const preparation = usesDraft ? null : item.preparation;
+  const preparation = evidenceKind === 'preparation' ? item.preparation : null;
+  // A readmitted plan's permission gate builds with the preparation it kept, not with today's repository settings.
+  const retained = evidenceKind === 'draft' && gate.phase === 'plan' && !isDraftResultGate(item, gate) ? item.preparation : null;
   const limits = item.effectiveLimits;
   const expiry = expiresIn(gate.expiresAt, Date.now());
   return <div className="decision">
@@ -82,7 +90,7 @@ export default function DecisionEvidence({ item, approval, usesDraft, evidence, 
       <h4>What you approve</h4>
       {evidenceError && <p className="prov-error" role="alert">The tickets could not be read: {evidenceError}</p>}
       {evidence?.reason && <p className="prov-error" role="alert">{workRefusal(evidence.reason, evidence.detail)}</p>}
-      <ExecutionFacts preparation={preparation} />
+      <ExecutionFacts preparation={preparation} display="complete-preparation" />
       {evidence?.specification && <>
         <p className="prov-sub">Specification — the ticket text, as it was prepared</p>
         <blockquote className="decision-quote" aria-label="Specification text">{evidence.specification}</blockquote></>}
@@ -92,9 +100,9 @@ export default function DecisionEvidence({ item, approval, usesDraft, evidence, 
     </section>}
     <section className="decision-sec" aria-label="If you approve">
       <h4>If you approve</h4>
-      {usesDraft && gate.phase === 'plan' && item.preparation && <>
+      {retained && <>
         <p className="prov-sub">Registered build setup</p>
-        <ExecutionFacts preparation={item.preparation} usesDraft />
+        <ExecutionFacts preparation={retained} display="registered-build-setup" />
       </>}
       {isVerifyResultGate(item)
         ? <p>{retryCopy(item)}{retryCannotChangeResult(item.progress?.execution?.verification) ? '' : " It counts against this item's run limit."}</p>
@@ -103,6 +111,8 @@ export default function DecisionEvidence({ item, approval, usesDraft, evidence, 
         : <p>The {gate.phase} phase continues within this item's limits.</p>}
       {!isVerifyResultGate(item) && (gate.phase === 'plan' || gate.phase === 'build') && preparation && !preparation.verifyCommands?.length
         && <p className="prov-note">No check commands are set for this item. {noChecksOutcome(item.effectiveModes)}</p>}
+      {retained && !retained.verifyCommands?.length
+        && <p className="prov-note">No check commands are set in this item's registered build setup. {noChecksOutcome(item.effectiveModes)}</p>}
     </section>
     <section className="decision-sec" aria-label="Time">
       <h4>Time</h4>

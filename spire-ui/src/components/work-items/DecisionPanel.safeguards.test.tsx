@@ -18,7 +18,7 @@ const build: api.Gate = {
   resolver: null, channel: null, note: null,
 };
 
-function artifact(issueKey: string, sha256: string): preparation.Artifact {
+function makeArtifact(issueKey: string, sha256: string): preparation.Artifact {
   const origin = 'https://example.invalid';
   const ref = { type: 'GITHUB', origin, projectId: 'TEST-project', issueId: issueKey };
   return { sha256, location: { ref, issueKey, link: `${origin}/issues/${issueKey}` } };
@@ -33,7 +33,7 @@ const item = {
   effectiveLimits: { gateTtlSeconds: 86400, maxRunsPerItem: 5, maxStepsPerPlan: 20, maxWallClockSeconds: 7200,
     maxCostMillicents: 2_000_000, maxCallsPerItem: 40, protectedPaths: [] },
   preparation: {
-    specification: artifact('TEST-71', 'a'.repeat(64)), plan: artifact('TEST-72', 'c'.repeat(64)),
+    specification: makeArtifact('TEST-71', 'a'.repeat(64)), plan: makeArtifact('TEST-72', 'c'.repeat(64)),
     baseBranch: 'main', baseCommit: 'd'.repeat(40), harness: 'TEST-harness', model: 'TEST-model', registeredBy: 'TEST-admin',
   },
 } satisfies gateway.WorkItemDetail;

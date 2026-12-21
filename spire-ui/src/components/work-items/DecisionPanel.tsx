@@ -31,11 +31,16 @@ interface DraftProps {
   phase: string;
   item: WorkItemDetail;
   revisionsUsed: number;
+  /** A result gate asks about what the factory just wrote; a permission gate asks to go on with a retained plan. */
+  gateKind: 'result' | 'permission';
 }
 
-function DraftDecision({ draft, written, phase, item, revisionsUsed }: DraftProps) {
+function DraftDecision({ draft, written, phase, item, revisionsUsed, gateKind }: DraftProps) {
   const plan = phase === 'plan' ? draft.plan : null;
   const ticketLink = draft.ticketLink ?? item.trackerUrl;
+  // Approving a result gate registers the draft under the current setup. A retained preparation keeps its own setup,
+  // which DecisionEvidence shows as the registered build setup, so the draft's current values are not offered here.
+  const draftSetup = gateKind === 'result' || !item.preparation;
   return <>
     {plan && draft.specification && <section className="decision-sec" aria-label="Specification for context">
       <h4>Specification for context</h4>
@@ -43,10 +48,10 @@ function DraftDecision({ draft, written, phase, item, revisionsUsed }: DraftProp
     </section>}
     <section className="decision-sec" aria-label="What you approve">
       <h4>What you approve</h4>
-      {plan ? <PlanView plan={plan} internet={agentInternetLabel(draft.agentInternet)}
-        noChecks={draft.checksDeclared === false ? noChecksOutcome(item.effectiveModes) : undefined} />
+      {plan ? <PlanView plan={plan} internet={draftSetup ? agentInternetLabel(draft.agentInternet) : undefined}
+        noChecks={draftSetup && draft.checksDeclared === false ? noChecksOutcome(item.effectiveModes) : undefined} />
         : <SpecificationView specification={written} ticketLink={ticketLink} />}
-      <ReviseLine used={revisionsUsed} />
+      {gateKind === 'result' && <ReviseLine used={revisionsUsed} />}
     </section>
   </>;
 }
@@ -146,9 +151,9 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
   const error = answerError || (readFailure ? String(readFailure) : '');
 
   const gate = loaded?.approval?.gate;
-  const { bound, usesDraft, loadingDraft, draftError, draft, written, revisionsUsed,
-    orphaned, mismatched, unreported, loadingPreparation, evidence, evidenceError } =
-    useDecisionEvidence(itemId, admin, loaded?.item, gate);
+  const { bound, evidenceKind, isResultGate, isDraftLoading, draftError, draft, written, revisionsUsed,
+    orphaned, mismatched, unreported, isPreparationEvidenceLoading, evidence, evidenceError } =
+    useDecisionEvidence({ itemId, admin, item: loaded?.item, gate });
 
   async function decide(approve: boolean) {
     const gate = loaded?.approval?.gate;
@@ -197,7 +202,8 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
   const resultGate = !!loaded && isVerifyResultGate(loaded.item);
   const words = resultGate ? RESULT_WORDS : PERMISSION_WORDS;
   const answeringNow = answering !== null;
-  const revisable = admin && !!draft && revisionsUsed < MAX_REVISIONS;
+  // The server revises only a result gate (WorkDraftTransitions.revise); a readmitted plan's permission gate answers 409.
+  const revisable = admin && !!draft && isResultGate && revisionsUsed < MAX_REVISIONS;
   const heading = headingFor(resultGate, gate?.phase);
   const verification = loaded?.item.progress?.execution?.verification;
   const acceptable = admin && !!loaded && isAcceptableUnverified(loaded.item);
@@ -220,15 +226,16 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
     {loaded && gate && <>
       {resultGate && verification && <section className="decision-sec" aria-label="What the checks found">
         <h4>What the checks found</h4><VerifyResult verification={verification} /></section>}
-      {draft && written && <DraftDecision draft={draft} written={written} phase={gate.phase} item={loaded.item} revisionsUsed={revisionsUsed} />}
-      {loadingDraft && <p className="prov-note" role="status">Reading the written {DRAFT_NAMES[gate.phase]}…</p>}
+      {draft && written && <DraftDecision draft={draft} written={written} phase={gate.phase} item={loaded.item} revisionsUsed={revisionsUsed}
+        gateKind={isResultGate ? 'result' : 'permission'} />}
+      {isDraftLoading && <p className="prov-note" role="status">Reading the written {DRAFT_NAMES[gate.phase]}…</p>}
       {draftError && <p className="prov-error" role="alert">{draftError}</p>}
-      <DecisionEvidence item={loaded.item} approval={loaded.approval!} usesDraft={usesDraft} evidence={evidence} evidenceError={evidenceError} />
+      <DecisionEvidence item={loaded.item} approval={loaded.approval!} evidenceKind={evidenceKind} evidence={evidence} evidenceError={evidenceError} />
       {gate.phase === 'land' && <LandPreview item={loaded.item} />}
       {mismatched && <p className="prov-error" role="alert">The prepared task changed after this decision was opened, so these tickets are not what it binds. Approve is not offered; answering only closes this decision. Register the current versions to get a new one.</p>}
       {orphaned && <p className="prov-error" role="alert">This decision binds a prepared task the item no longer has. Approve is not offered; answering only closes this decision.</p>}
       {unreported && <p className="prov-error" role="alert">The server does not say which prepared version these tickets belong to, so Approve is not offered. Update the orchestrator to the version this dashboard expects.</p>}
-      {loadingPreparation && <p className="prov-note" role="status">Reading the tickets. Approve is offered once they are on screen.</p>}
+      {isPreparationEvidenceLoading && <p className="prov-note" role="status">Reading the tickets. Approve is offered once they are on screen.</p>}
       {acceptable && <AcceptUnverifiedNote />}
       {admin ? <SettingField label="Decision note" scope="approval" hint={acceptable ? 'Required to accept unverified, optional otherwise. Recorded with the decision and shown in the item\'s history.' : "Optional. Recorded with the decision and shown in the item's history."}>
         <textarea aria-label="Decision note" value={note} onChange={event => setNote(event.target.value)} placeholder="Why you approve or reject" /></SettingField>
