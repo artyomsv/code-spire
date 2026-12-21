@@ -338,13 +338,13 @@ milestones, decided in `WorkItemLifecycle` and appended under `WorkItemTransitio
 | Milestone | Item after it | When |
 |---|---|---|
 | `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review of the delivered head, Review `auto`, no batch made for this generation and head, and no item limit reached. The execution and its pull request are kept; a land fix in progress ends |
-| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations; nothing is verified or pushed), `review_fix_run_failed`, `review_fix_stopped`, `review_fix_item_limit_reached` |
+| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_stopped`, `review_fix_item_limit_reached` |
 
 A batch is in progress from its request until the review phase completes, a land gate opens, or one of
 `REVIEW_FIX_HANDED`, `LAND_FIX_REQUESTED`, `WORK_ITEM_LANDED`, `LAND_HANDED`, `PULL_REQUEST_CLOSED` or
 `READMITTED` is written. It runs as a land fix does (`EntryMode.REVIEW_FIX`, `fixesPullRequest()`): the build and
 deliver `approve` gates are skipped, verify keeps its gate, and the run clones the item branch at the reviewed head
-and pushes to it with that head as the lease. Only the findings the rule blocks on are its targets. A batch is made
+and pushes to it with that head as the lease. What the rule blocks on starts a batch; every open finding of the review is a target, the blocking ones first, so none is left for a person. A batch is made
 at most once per generation and reviewed head (`work_review_fix`, V152); a second blocking review of the same head
 waits with `review_blockers_open`. A person's `/fix` is refused while a batch is fixing, and a batch waits with `review_fix_waits_for_manual_fix` while a
 `/fix` run of the review may still push; a human takeover or a retired

@@ -587,6 +587,20 @@ public class ReviewProjection {
      * The open findings that hold the pull request under {@code rule}: the set {@link #openBlocking} counts, each once
      * (artyomsv/code-spire#623). What a review fix is asked to fix; the message may quote source.
      */
+    /** Every open finding of the review, whatever its severity, each once in the order they were counted. */
+    public List<ReviewDetail.FindingView> openFindings(String reviewId) {
+        try (Connection c = dataSource.getConnection()) {
+            ReviewRow row = loadRow(c, reviewId);
+            if (row == null) {
+                return List.of();
+            }
+            return openCounts(row).openFindings().stream().map(OpenFindingCounts.OpenFinding::source)
+                    .map(f -> new ReviewDetail.FindingView(f.slug(), f.loc(), f.msg(), f.threadRef())).toList();
+        } catch (SQLException e) {
+            throw new IllegalStateException("Cannot read open findings", e);
+        }
+    }
+
     public List<ReviewDetail.FindingView> openBlockingFindings(String reviewId, BlockingRule rule) {
         try (Connection c = dataSource.getConnection()) {
             ReviewRow row = loadRow(c, reviewId);

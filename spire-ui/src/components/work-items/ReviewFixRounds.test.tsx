@@ -12,7 +12,8 @@ const requested = { sequence: 9, type: 'REVIEW_FIX_REQUESTED', reason: 'review_f
 function item(events: Item['events']): Item { return { id: 'TEST-item', generation: 1, events }; }
 function round(overrides: Partial<ReviewFixView> = {}): ReviewFixView {
   return { id: 'TEST-fix-1', round: 1, pullRequest: 901, reviewedHead: 'b'.repeat(40), fixedHead: null, state: 'fixing', reason: null, note: null,
-    targets: [{ number: 1, severity: 'BLOCKER', location: 'TEST-file:3', message: 'TEST unresolved blocker', threadRef: null }],
+    targets: [{ number: 1, severity: 'BLOCKER', location: 'TEST-file:3', message: 'TEST unresolved blocker', threadRef: null, blocking: true },
+      { number: 2, severity: 'MINOR', location: 'TEST-other-file:4', message: 'TEST lesser finding', threadRef: null, blocking: false }],
     left: [], stillOpen: null, sameModel: false, createdAt: '1970-01-01T00:00:00Z', runId: 'TEST-run-1', verification: null, ...overrides };
 }
 function show(value: Item) {
@@ -36,10 +37,14 @@ it('shows each round with its heads, run, verify and what is still blocking', as
   expect(rounds).toHaveTextContent('Round 1');
   expect(rounds).toHaveTextContent('pushed and reviewed again · from bbbbbbb to fffffff');
   expect(rounds).toHaveTextContent('verify passed');
-  expect(rounds).toHaveTextContent('1 of 1 still blocking');
+  expect(rounds).toHaveTextContent('1 of 2 still open');
   expect(rounds).toHaveTextContent('Round 2');
   expect(screen.getAllByRole('link', { name: 'Open run' })).toHaveLength(1);
   expect(screen.getAllByText('TEST unresolved blocker', { exact: false })).toHaveLength(2);
+  // Every open finding is fixed; the blocking one says so.
+  expect(screen.getAllByText('TEST lesser finding', { exact: false })).toHaveLength(2);
+  expect(rounds).toHaveTextContent('T1 · blocker · blocks approval');
+  expect(rounds).toHaveTextContent('T2 · minor · TEST-other-file:4');
 });
 
 it('names the hand-off, the findings the fixer left and a shared model', async () => {

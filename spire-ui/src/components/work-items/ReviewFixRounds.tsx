@@ -34,12 +34,12 @@ export default function ReviewFixRounds({ item }: { item: Item }) {
       {' · '}{formatEventTime(round.createdAt)}
       {round.runId && <> · <Link to={`/runs/${encodeURIComponent(round.runId)}`}>Open run</Link></>}
       {round.verification && <> · verify {round.verification.toLowerCase()}</>}
-      {round.stillOpen !== null && <> · {round.stillOpen === 0 ? 'every target resolved' : `${round.stillOpen} of ${round.targets.length} still blocking`}</>}
+      {round.stillOpen !== null && <> · {round.stillOpen === 0 ? 'every target resolved' : `${round.stillOpen} of ${round.targets.length} still open`}</>}
       {round.reason && <p className="factory-note">{workReason(round.reason)}{round.note && <> ({round.note})</>}</p>}
       {round.sameModel && <p className="prov-sub">The fix and the review use the same model, so the review may agree with the fix too easily.</p>}
       <details><summary>{round.targets.length === 1 ? '1 finding to fix' : `${round.targets.length} findings to fix`}</summary>
         <ul>{round.targets.map(target => <li key={target.number}>
-          T{target.number} · {target.severity.toLowerCase()} · <code>{target.location}</code>: {target.message}
+          T{target.number} · {target.severity.toLowerCase()}{target.blocking && ' · blocks approval'} · <code>{target.location}</code>: {target.message}
         </li>)}</ul>
       </details>
       {round.left.length > 0 && <div className="factory-note">The fixer left {round.left.length === 1 ? 'one finding' : `${round.left.length} findings`}:

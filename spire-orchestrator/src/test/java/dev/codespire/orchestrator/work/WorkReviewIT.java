@@ -188,13 +188,16 @@ class WorkReviewIT extends WorkPreparedFixture {
     @Test void aMajorOnlyReviewHoldsLandAtMajor() throws Exception {blockApprovalAt("MAJOR");String id=delivered();reviewedWith(id,Severity.MAJOR);fixStarted(id,1);}
     @Test void aMajorOnlyReviewReachesLandAtBlocker() throws Exception {String id=delivered();reviewedWith(id,Severity.MAJOR);reachesLand(id);}
     @Test void aMinorOnlyReviewHoldsLandAtMinor() throws Exception {blockApprovalAt("MINOR");String id=delivered();reviewedWith(id,Severity.MINOR);fixStarted(id,1);}
-    /** The reported case (2026-12-20): at Major, one Major and five Minor findings make a batch of the Major alone. */
-    @Test void onlyWhatBlocksIsFixed() throws Exception {
+    /**
+     * The reported case (2026-12-20): at Major, one Major and five Minor findings. The Major starts the batch, and the batch
+     * fixes all six: the loop saves people work, it does not leave the Minor findings for one.
+     */
+    @Test void whatBlocksStartsTheBatchAndEveryOpenFindingIsFixed() throws Exception {
         blockApprovalAt("MAJOR");String id=delivered();
         List<Finding> findings=new ArrayList<>(List.of(new Finding("src/TEST-major.java",new LineRange(3,3),Severity.MAJOR,"TEST the major one",null)));
         for(int line=1;line<=5;line++)findings.add(new Finding("src/TEST-minor-"+line+".java",new LineRange(line,line),Severity.MINOR,"TEST minor "+line,null));
         recordReview(id,"b".repeat(40),new ReviewResult(findings,"TEST measured review",ModelUsage.of("TEST-review-model",1,1),false,false));
-        fixStarted(id,1);
+        fixStarted(id,6);
     }
     @Test void aMinorOnlyReviewReachesLandAtMajor() throws Exception {blockApprovalAt("MAJOR");String id=delivered();reviewedWith(id,Severity.MINOR);reachesLand(id);}
     @Test void aNitNeverHoldsLandAtMinor() throws Exception {blockApprovalAt("MINOR");String id=delivered();reviewedWith(id,Severity.NIT);reachesLand(id);}

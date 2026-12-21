@@ -425,12 +425,15 @@ have written the good version. The prior art is unanimous on this: independent r
 harnesses, and adversarial review with a second model, precisely because they find different things.
 ### The review fix loop (artyomsv/code-spire#623)
 
-With Review `auto` a blocking review no longer waits for a person. The factory builds one fix of the findings that
-block, on the same pull request, verifies it, pushes it and lets the reviewer look again. Each round is one batch from
-the head its review held. The loop ends when the repository's rule finds nothing blocking; the item then goes to land.
+With Review `auto` a blocking review no longer waits for a person. The factory builds one fix of every open finding,
+the blocking ones first, on the same pull request, verifies it, pushes it and lets the reviewer look again. Each round is one batch from
+the head its review held. The loop ends when the repository's rule finds nothing blocking; the item then goes to land. The severity ladder
+lowers what blocks from round to round, so the loop does not chase every nit for ever. The loop exists to save people
+work: no finding is left for a person on purpose.
 It has no round limit of its own: the item's limits (runs, wall time, cost, calls) end it, and an item limit hands the
-item over. A failed run, a stop and a finding the fixer judged wrong hand it over too. A judged-wrong finding pushes
-nothing (option A): a fix that skips one blocking finding would only meet it again in the next review. When the fix and
+item over. A failed run, a stop and a blocking finding the fixer judged wrong hand it over too. A judged-wrong blocking finding
+pushes nothing (option A): a fix that skips one would only meet it again in the next review. A judged-wrong lesser
+finding is skipped and the rest is pushed. When the fix and
 the review run on the same model, the batch records it and the work item page warns: the rule above still applies.
 Review `approve` keeps the old behaviour. The bot's own pushes and reviews are machine activity; a person's push takes
 the item over, and their `/fix` is refused only while a batch is fixing.

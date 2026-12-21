@@ -519,10 +519,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 
 - **The review fix loop** (artyomsv/code-spire#623, V152; built, not live-proven). With Review `auto` a blocking
   review of a factory pull request starts one batch (`WorkReviewFixes`, `REVIEW_FIX_REQUESTED`, `EntryMode.REVIEW_FIX`):
-  it fixes only what `BlockingRule` blocks on, on the same branch from the reviewed head, verified and pushed with that
+  what `BlockingRule` blocks on starts it, and it fixes every open finding (blocking first), on the same branch from the reviewed head, verified and pushed with that
   head as the lease, then the reviewer looks again; it reuses the land fix path (`WorkLandFixes.current`). One batch
   per generation and reviewed head (`work_review_fix`). It ends at land, or hands over (`REVIEW_FIX_HANDED`) on an item
-  limit, a failed run, a stop or a `LEFT T<n>:` line in the step summary (nothing pushed). A `/fix` and a batch never
+  limit, a failed run, a stop or a `LEFT T<n>:` line on a blocking target in the step summary (nothing pushed). A `/fix` and a batch never
   run at once. Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
 
 **Limits that remain:**

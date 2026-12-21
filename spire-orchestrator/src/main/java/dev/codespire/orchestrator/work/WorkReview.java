@@ -70,13 +70,15 @@ public class WorkReview {
         if(detail==null || !detail.id().equals(observed.review()) || !detail.sha().equals(execution.head())
                 || !"completed".equals(detail.status()) || detail.degraded()) {waiting(item,"review_result_pending");return;}
         List<dev.codespire.orchestrator.readmodel.ReviewDetail.FindingView> blocking=openBlocking(item,detail.id());
-        // The review of a fix's pushed head closes that batch, with how many of its targets this review still holds.
-        reviewFixes.reviewed(id,item.generation(),execution.head(),blocking);
+        // The review of a fix's pushed head closes that batch, with how many of its targets this review still holds open.
+        List<dev.codespire.orchestrator.readmodel.ReviewDetail.FindingView> open=reviews.openFindings(detail.id());
+        reviewFixes.reviewed(id,item.generation(),execution.head(),open);
         if(!blocking.isEmpty()) {
-            // Review mode auto fixes the blocking findings itself, after a land fix too (artyomsv/code-spire#623). A head
-            // fixed once already waits for a person, as every other mode does.
+            // Review mode auto fixes the findings itself, after a land fix too (artyomsv/code-spire#623): what blocks starts a
+            // batch, and the batch fixes every open finding, the blocking ones first. The loop ends when nothing blocks; the
+            // repository's severity ladder lowers what blocks as rounds go on. A head fixed once already waits for a person.
             if(reviewAuto(item)) {
-                WorkItemTransitions.Outcome fixed=reviewFixes.request(item,detail.id(),blocking);
+                WorkItemTransitions.Outcome fixed=reviewFixes.request(item,detail.id(),blocking,open);
                 if(WorkReviewFixes.MANUAL_FIX_RUNNING.equals(fixed.reason())){waiting(item,WorkReviewFixes.MANUAL_FIX_RUNNING);return;}
                 if(!"review_fix_already_made".equals(fixed.reason()))return;
                 waiting(item,"review_blockers_open");

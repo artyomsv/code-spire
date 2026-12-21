@@ -106,7 +106,8 @@ class WorkReviewFixIT extends WorkLandFixture {
         assertTrue(fix.execution().pushesToAnExistingBranch());
         String prompt=fix.execution().prompt();
         assertTrue(prompt.contains("TEST unresolved blocker"),"the blocking finding is a target");
-        assertFalse(prompt.contains("TEST lesser finding"),"a finding below the block level is left for a person");
+        assertTrue(prompt.contains("TEST lesser finding"),"a finding below the block level is fixed too: no person is left with it");
+        assertTrue(prompt.indexOf("TEST unresolved blocker")<prompt.indexOf("TEST lesser finding"),"the blocking finding first");
         assertTrue(prompt.contains("LEFT T1:"),"the fixer is told how to leave a finding");
         assertEquals(1,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=?",id));
         assertTrue(reviewFixes.fixing(review),"the loop owns the pull request while it fixes");
@@ -179,6 +180,18 @@ class WorkReviewFixIT extends WorkLandFixture {
         observer.advance(id);
         assertEquals("review",store.load(id).phase());assertEquals("review_blockers_open",store.load(id).reason());
         assertEquals(1,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=?",id));
+    }
+
+    /** A lesser finding the fixer leaves asks nobody: the rest is verified and pushed, and the next review sees it again. */
+    @Test void aLeftLesserFindingDoesNotStopTheLoop() throws Exception {
+        String id=delivered(61);RunCommand.ExecuteWorkRun fix=firstBatch(id);
+        saga.on(new RunResult.RunWorkReady(fix.runId(),fix.work(),FIXED,List.of("TEST-file"),Map.of("INPUT",7L),9)
+                .withStepSummary(new StepSummary(List.of(),List.of(),List.of("LEFT T2: TEST the lesser finding is a matter of taste"))));
+        UUID attempt=verifyPassed(id);
+        assertEquals("fixing",batchColumn(id,1,"state"),"no hand-off");
+        assertEquals(List.of(new WorkReviewFixes.Left(2,"TEST the lesser finding is a matter of taste")),resource.reviewFixes(id).getFirst().left());
+        delivery.advance(attempt);
+        assertEquals(HEAD,publications.getLast().permit().expectedRemoteHead(),"the rest of the fix is pushed");
     }
 
     /** A run that fails, or commits nothing, hands the item over instead of retrying the same head by itself. */
