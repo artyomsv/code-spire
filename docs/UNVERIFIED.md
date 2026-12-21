@@ -35,6 +35,14 @@ evidence would settle it**.
 
 ## Stop a stranded work item (2026-12-21)
 
+The dashboard tests use fake responses and sockets. Live delivery from database commit
+through the gateway to a second signed-in browser remains unproven. In two sessions,
+stop an invalid plan after removing its label and reject another plan after saving its
+profile. Without reloading, check that **Needs you** loses one row and its count falls
+each time. Check **Stopped**, **Full history** and **Past decisions** in both sessions.
+Repeat with the second session disconnected during the command. On reconnect verify
+that neither a delayed read nor reopening the decision link restores Stop or an answer.
+
 On the dashboard, check that a viewer has no **Stop work item** action. As an administrator,
 enter a **Stop note**, cancel the confirmation and check that no request was sent. Reopen
 the confirmation and change the item in another session. Verify that the dialog closes.

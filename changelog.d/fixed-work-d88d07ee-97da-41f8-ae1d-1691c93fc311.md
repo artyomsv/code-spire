@@ -12,3 +12,5 @@ headline: Administrators can stop a stranded work item even after its label is r
   operator commands cannot restart work on the original ticket.
 - An authorized Reject now stops work even after a profile save, label change or change
   to who may decide. It records the answer once and leaves no replacement verify decision.
+- Stop and Reject update **Needs you**, its count and pending decisions without a reload.
+  Find the item under **Stopped** and check **Full history** for who ended the work.

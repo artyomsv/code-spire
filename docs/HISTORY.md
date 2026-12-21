@@ -4286,3 +4286,9 @@ The detail page now offers administrators **Stop work item** in every status exc
 completed and stopped. The confirmation binds the note to the displayed revision and
 warns that a merge already sent can finish. Retry land keeps its own hand-off note.
 Full history shows the operator and note on the original Stop event.
+
+Stop and Reject now refresh the item, decisions and filtered lists together. Each page
+includes the status counts, so **Needs you** drops the item and **Stopped** keeps it
+accessible. Full history names the resolver of a rejected gate. The acting dashboard
+refreshes directly after success. Other sessions follow committed changes and catch up
+on reconnect without polling the tracker.

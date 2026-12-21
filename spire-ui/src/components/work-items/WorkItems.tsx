@@ -131,7 +131,7 @@ export default function WorkItems() {
       <Pager offset={page.offset} limit={page.limit} total={page.total} shown={rows.length} onOffset={list.setOffset} />
     </>}
     {deciding && <DecisionPanel key={deciding} itemId={deciding} title={titles.get(deciding) ?? null} onClose={() => without('decide')}
-      onDecided={message => { setNotice(message); without('decide'); reread(); }} />}
+      onDecided={message => { setNotice(message); without('decide'); }} />}
     {params.get('history') && <PastDecisions onClose={() => without('history')} />}
   </div></section>;
 }

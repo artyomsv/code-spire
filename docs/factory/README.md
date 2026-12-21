@@ -22,6 +22,19 @@ This action is available until the item is completed or stopped, even without a 
 or an open decision. It requires no answer to a gate. At a land hand-off, **Land note**
 belongs to **Retry land**. Use **Stop note** to end work instead.
 
+If the plan still has an open decision after a profile save, open **Review the plan
+decision** and choose **Reject** to record your answer and end the work. Changes to
+policy, applied labels or who may decide do not by themselves prevent rejection.
+You must still have permission and the unexpired decision must still match the item,
+generation, phase and artifact. If the factory cannot check the decision, an
+administrator can still use **Stop work item**.
+
+After either action the item leaves **Needs you** and its count updates. Look under
+**Stopped** to reopen the item and read **Full history**. Under **Past decisions**,
+Reject shows who answered. Direct Stop marks any open decision as superseded.
+Other sessions follow the change automatically. A disconnected dashboard catches up
+when it reconnects, and an open preparation form keeps its snapshot until closed.
+
 An administrator can use `POST /api/work-items/{id}/stop-land` even when a plan is invalid, the
 admission label is gone or the tracker or forge is unavailable. Send the revision from the item
 detail and a nonblank note explaining why the work should end.

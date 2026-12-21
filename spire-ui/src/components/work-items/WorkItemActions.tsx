@@ -129,7 +129,7 @@ export default function WorkItemActions({ item, started, changed }: Props) {
         {busy === 'compose' ? 'Preparing…' : 'Prepare again from the ticket'}</button>}
     </div>
     {stoppable && <StopWorkItem key={`${item.id}:${item.revision}`} item={item} disabled={busy !== null}
-      started={() => { setError(''); return started(); }} changed={(message, number) => { if (active.current) changed(message, number); }} />}
+      started={() => { setError(''); return started(); }} changed={changed} />}
     {busy && <p className="factory-note" role="status">Working. The buttons unlock when the server answers.</p>}
     {error && <p className="prov-error" role="alert">{error}</p>}
   </div>;

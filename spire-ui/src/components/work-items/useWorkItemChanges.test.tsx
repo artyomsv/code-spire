@@ -3,7 +3,7 @@ import { act, render, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { createQueryClient } from '../../queryClient';
 import { FakeSocket } from '../../test/fakeSocket';
-import { useWorkItemChanges } from './useWorkItemChanges';
+import { refreshWorkItem, useWorkItemChanges } from './useWorkItemChanges';
 import { workKeys } from './workQueries';
 
 beforeEach(() => {
@@ -22,6 +22,7 @@ const KEYS = {
   listFirst: workKeys.list('all', 0),
   listSecond: workKeys.list('needs-you', 50),
   openDecisions: workKeys.approvals(false),
+  openA: workKeys.openApproval('TEST-a'),
   pastDecisions: workKeys.approvals(true),
   evidenceA: workKeys.evidence('TEST-a', 'TEST-gate:1:TEST-s:TEST-p'),
 } satisfies Record<string, QueryKey>;
@@ -37,9 +38,8 @@ function Feed({ enabled }: { enabled?: boolean }) {
   return null;
 }
 
-async function showAll(enabled?: boolean) {
+async function showAll(enabled?: boolean, client = createQueryClient()) {
   const reads: Record<string, number> = {};
-  const client = createQueryClient();
   render(<QueryClientProvider client={client}>
     {(Object.keys(KEYS) as Name[]).map(name => <Read key={name} name={name} reads={reads} />)}
     <Feed enabled={enabled} />
@@ -65,7 +65,7 @@ it('re-reads the named item, its draft, its steps, its review fixes, every list 
   await waitFor(() => expect(since(before, reads).listSecond).toBe(1));
   await act(async () => {});
   expect(since(before, reads)).toEqual({ itemA: 1, draftA: 1, stepsA: 1, reviewFixesA: 1, trackerA: 0, itemB: 0, listFirst: 1, listSecond: 1,
-    openDecisions: 1, pastDecisions: 1, evidenceA: 0 });
+    openDecisions: 1, openA: 1, pastDecisions: 1, evidenceA: 0 });
 });
 
 it("re-reads everything but the forge reads on '*'", async () => {
@@ -75,7 +75,7 @@ it("re-reads everything but the forge reads on '*'", async () => {
   await waitFor(() => expect(since(before, reads).itemB).toBe(1));
   await act(async () => {});
   expect(since(before, reads)).toEqual({ itemA: 1, draftA: 1, stepsA: 1, reviewFixesA: 1, trackerA: 0, itemB: 1, listFirst: 1, listSecond: 1,
-    openDecisions: 1, pastDecisions: 1, evidenceA: 0 });
+    openDecisions: 1, openA: 1, pastDecisions: 1, evidenceA: 0 });
 });
 
 // The server sends nothing on open, and a socket that was down missed its notices.
@@ -104,4 +104,15 @@ it('ignores a frame that is not a change notice', async () => {
 it('opens no socket while disabled', async () => {
   await showAll(false);
   expect(FakeSocket.sockets).toHaveLength(0);
+});
+
+it('refreshes every page and decision after a command while the panel has paused the feed', async () => {
+  const client = createQueryClient();
+  const reads = await showAll(false, client);
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  const before = { ...reads };
+  await act(async () => refreshWorkItem(client, 'TEST-a'));
+  expect(FakeSocket.sockets).toHaveLength(0);
+  expect(since(before, reads)).toEqual({ itemA: 1, draftA: 1, stepsA: 1, reviewFixesA: 1, trackerA: 0, itemB: 0,
+    listFirst: 1, listSecond: 1, openDecisions: 1, openA: 1, pastDecisions: 1, evidenceA: 0 });
 });

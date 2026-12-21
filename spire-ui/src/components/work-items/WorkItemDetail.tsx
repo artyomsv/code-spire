@@ -12,7 +12,7 @@ import WorkItemActions from './WorkItemActions';
 import WorkItemPolicy from './WorkItemPolicy';
 import WorkItemPreparation from './WorkItemPreparation';
 import WorkItemSteps from './WorkItemSteps';
-import { useWorkItemChanges } from './useWorkItemChanges';
+import { refreshWorkItem, useWorkItemChanges } from './useWorkItemChanges';
 import { workKeys } from './workQueries';
 import { nextAction, retiredSource } from './workJourney';
 import { workReason } from './workReasons';
@@ -44,21 +44,11 @@ export default function WorkItemDetail() {
   // the operator to open a replacement explicitly before it offers any answers.
   const feed = useWorkItemChanges({ enabled: panel !== 'prepare' });
 
-  /**
-   * Reads the item, its ticket, its draft and its plan steps again, leaving the notice as it is. The draft and the steps
-   * are keyed apart from the item, so without them a Refresh with the feed down would leave a step building for ever.
-   * The decisions too: the decision panel reads this item under the same key, so a Refresh under it re-reads the item
-   * and its gate as a pair, never a newer item beside an older gate.
-   */
-  function invalidate() {
-    void client.invalidateQueries({ queryKey: workKeys.item(id), exact: true });
+  function reread(message = '') {
+    setNotice(message);
+    refreshWorkItem(client, id);
     void client.invalidateQueries({ queryKey: workKeys.tracker(id), exact: true });
-    void client.invalidateQueries({ queryKey: workKeys.drafts(id) });
-    void client.invalidateQueries({ queryKey: workKeys.steps(id), exact: true });
-    void client.invalidateQueries({ queryKey: workKeys.reviewFixes(id), exact: true });
-    void client.invalidateQueries({ queryKey: workKeys.allApprovals() });
   }
-  function reread(message = '') { setNotice(message); invalidate(); }
   function start() { setNotice(''); return ++action.current; }
   function open(name: 'decide' | 'prepare') { setParams({ [name]: '1' }); }
   function close() { setParams({}); }
@@ -121,7 +111,10 @@ export default function WorkItemDetail() {
         {!retired && next?.label === 'Prepare the task' && <button className="btn sm" type="button" disabled={stopping} onClick={() => open('prepare')}>Prepare the task</button>}
         {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" disabled={stopping} onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
         <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start}
-          changed={(message, started) => started === action.current ? reread(message) : invalidate()} />
+          changed={(message, started) => {
+            refreshWorkItem(client, item.id);
+            if (started === action.current && message) setNotice(message);
+          }} />
       </>} />
       <details className="work-more"><summary>Policy and limits</summary><WorkItemPolicy item={item} /></details>
       <details className="work-more" open={tracker.error !== null}><summary>Ticket</summary>
@@ -137,12 +130,13 @@ export default function WorkItemDetail() {
         <ol className="work-history">{item.events.map(event => <li key={event.sequence}>
           <time className="prov-sub">{formatEventTime(event.occurredAt)}</time>
           <span>{event.type === 'WorkItemEvent' ? 'Workflow updated' : event.type}: {event.type === 'WORK_ITEM_RETIRED' && event.note ? event.note : workReason(event.reason)}
+            {event.type === 'GATE_RESOLVED' && event.resolver && <> · {event.resolver}</>}
             {event.operator && <> · {event.operator}</>}
             {event.operator && event.type !== 'WORK_ITEM_RETIRED' && event.note && <> · <q>{event.note}</q></>}</span>
         </li>)}</ol>
       </details>
       {panel === 'decide' && <DecisionPanel key={item.id} itemId={item.id} title={tracker.value?.title ?? null} onClose={close}
-        onDecided={message => { close(); reread(message); }} />}
+        onDecided={message => { close(); setNotice(message); }} />}
       {panel === 'prepare' && panelItem && <SidePanel title="Prepare the task" subtitle={`${item.issueKey} · ${item.repository}`} busy={false} onClose={close}
         actions={<button className="btn-ghost" type="button" onClick={close}>Close</button>}>
         <WorkItemPreparation key={`preparation:${panelItem.id}:${panelItem.revision}`} item={panelItem} changed={() => { close(); reread('The prepared task was registered.'); }} />
