@@ -36,6 +36,20 @@ tracker issue
               everything past it is policy, not the kernel
 ```
 
+## Work item filters
+
+Work items opens on **All**. It includes every workflow status except **Not eligible**.
+Choose **Not eligible** to inspect those tickets or share the dashboard link `#/work-items?filter=ignored`.
+
+For `GET /api/work-items`, omitting `status` or leaving it blank selects All. An explicit
+status or comma-separated list matches any named status, including `not_eligible`.
+The server filters before paging, newest update first and then by ID.
+
+The pager uses `total`, the number of matching items across all pages. The chips use global
+counts that stay the same across filters and pages on unchanged data. `counts.all` excludes
+`not_eligible`, and `counts.not_eligible` counts those tickets separately. An older server
+may omit `counts.all`, in which case the dashboard leaves All unnumbered.
+
 ## The one-sentence division of labour
 
 > **Code Spire executes agents. Policy decides what runs, how far it may go, and what it costs.**

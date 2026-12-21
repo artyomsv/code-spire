@@ -4260,3 +4260,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   found a race between `/fix` and a batch, a waiting batch that a pushed `/fix` stranded, batch rows that outlived
   their item, and no way to stop a handed-over item; each is fixed with a test. Review `approve` waits as before. The work item page lists the rounds.
   Upgrade: roll the orchestrator (V152) with the dashboard.
+
+- **Work item filters (2026-12-21).** All now excludes `not_eligible` before counting and paging
+  when `status` is missing or blank. Explicit single and comma-separated selections still match
+  any named status, including `not_eligible`. The dashboard reads the global `counts.all` alongside
+  individual status counts, so switching filters changes the pager's `total` while chip counts
+  stay stable on unchanged data. Live verification is pending in [UNVERIFIED.md](UNVERIFIED.md).
