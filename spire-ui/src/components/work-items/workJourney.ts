@@ -95,9 +95,12 @@ const PREPARATION_REASONS = new Set(['specification_required', 'artifacts_change
  * The one thing a person can do next, or null when the item waits on nobody. An open decision opens
  * in the side panel of the list itself, so approving never needs a second page.
  */
-export function nextAction(item: WorkItemRow): NextAction | null {
-  if (item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN')
-    return { label: `Review the ${item.gate.phase} decision`, to: `/work-items?filter=needs-you&decide=${encodeURIComponent(item.id)}` };
+export function nextAction(item: WorkItemRow, repo = ''): NextAction | null {
+  if (item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN') {
+    const params = new URLSearchParams({ filter: 'needs-you', decide: item.id });
+    if (repo) params.set('repo', repo);
+    return { label: `Review the ${item.gate.phase} decision`, to: `/work-items?${params}` };
+  }
   // Unknown usage is a missing price or a missing measurement; the row cannot tell which, so it sends
   // the reader to the item, whose build step links the run and the model prices.
   if (item.workflowStatus === 'awaiting_input' && item.reason === 'run_usage_unknown')

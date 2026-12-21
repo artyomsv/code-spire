@@ -42,12 +42,12 @@ function showDetail() {
 }
 
 it('resets pagination when choosing a filter', async () => {
-  vi.spyOn(api, 'getWorkItems').mockImplementation(async (offset = 0, limit = 50) => ({ items: [item(offset)], total: 100, offset, limit }));
+  vi.spyOn(api, 'getWorkItems').mockImplementation(async ({ offset = 0, limit = 50 } = {}) => ({ items: [item(offset)], total: 100, offset, limit }));
   render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
   fireEvent.click(await screen.findByRole('button', { name: 'Next page' }));
-  await waitFor(() => expect(api.getWorkItems).toHaveBeenLastCalledWith(50, 50, []));
+  await waitFor(() => expect(api.getWorkItems).toHaveBeenLastCalledWith({ offset: 50, limit: 50, statuses: [], repo: '' }));
   fireEvent.click(screen.getByRole('button', { name: /^Needs you/ }));
-  await waitFor(() => expect(api.getWorkItems).toHaveBeenLastCalledWith(0, 50, ['waiting_approval', 'awaiting_input', 'suspended']));
+  await waitFor(() => expect(api.getWorkItems).toHaveBeenLastCalledWith({ offset: 0, limit: 50, statuses: ['waiting_approval', 'awaiting_input', 'suspended'], repo: '' }));
 });
 
 it('rechecks the displayed item revision before resuming', async () => {
@@ -180,7 +180,7 @@ it('ignores an older tracker error after navigation', async () => {
 
 it('loads the second persisted page rather than filtering a fixed window', async () => {
   const first = Array.from({ length: 50 }, (_, index) => item(index));
-  vi.spyOn(api, 'getWorkItems').mockImplementation(async (offset = 0) => ({
+  vi.spyOn(api, 'getWorkItems').mockImplementation(async ({ offset = 0 } = {}) => ({
     items: offset === 0 ? first : [item(50)], total: 51, offset, limit: 50,
   }));
   render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
@@ -188,12 +188,12 @@ it('loads the second persisted page rather than filtering a fixed window', async
   expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
   await screen.findByText('TEST-50');
-  expect(api.getWorkItems).toHaveBeenLastCalledWith(50, 50, []);
+  expect(api.getWorkItems).toHaveBeenLastCalledWith({ offset: 50, limit: 50, statuses: [], repo: '' });
   expect(screen.queryByText('TEST-0')).toBeNull();
   expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
   await screen.findByText('TEST-0');
-  expect(api.getWorkItems).toHaveBeenLastCalledWith(0, 50, []);
+  expect(api.getWorkItems).toHaveBeenLastCalledWith({ offset: 0, limit: 50, statuses: [], repo: '' });
 });
 
 it('renders an unknown workflow status as unknown and refused', async () => {
@@ -378,7 +378,7 @@ it('counts the items that need a person and shows them on request', async () => 
   expect(screen.getByRole('button', { name: /^Needs you/ })).toHaveTextContent('3');
   expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent('4');
   fireEvent.click(screen.getByRole('button', { name: 'Show them' }));
-  await waitFor(() => expect(api.getWorkItems).toHaveBeenLastCalledWith(0, 50, ['waiting_approval', 'awaiting_input', 'suspended']));
+  await waitFor(() => expect(api.getWorkItems).toHaveBeenLastCalledWith({ offset: 0, limit: 50, statuses: ['waiting_approval', 'awaiting_input', 'suspended'], repo: '' }));
 });
 it('shows no band when nobody is needed', async () => {
   vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 1, offset: 0, limit: 50, counts: { active: 1 } });
@@ -458,7 +458,7 @@ it('clears the rule notice on a manual refresh', async () => {
 // Review finding: each page turn started three more title reads while the old page's kept going.
 it('keeps the tracker read limit across page turns', async () => {
   vi.mocked(api.getWorkItemTracker).mockReturnValue(new Promise(() => {}));
-  vi.spyOn(api, 'getWorkItems').mockImplementation(async (offset = 0) => ({
+  vi.spyOn(api, 'getWorkItems').mockImplementation(async ({ offset = 0 } = {}) => ({
     items: Array.from({ length: 5 }, (_, index) => item(offset + index)), total: 100, offset, limit: 50 }));
   render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
   await screen.findByText('TEST-0');
@@ -1149,8 +1149,8 @@ it('keeps the decision on screen when a re-read fails', async () => {
 });
 
 it('opens on the page the URL names, so Back and a shared link land on the same rows', async () => {
-  vi.spyOn(api, 'getWorkItems').mockImplementation(async (offset = 0, limit = 50) => ({ items: [item(offset)], total: 100, offset, limit }));
+  vi.spyOn(api, 'getWorkItems').mockImplementation(async ({ offset = 0, limit = 50 } = {}) => ({ items: [item(offset)], total: 100, offset, limit }));
   render(<MemoryRouter initialEntries={['/?page=2']}><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
   expect(await screen.findByText('51–51 of 100')).toBeInTheDocument();
-  expect(api.getWorkItems).toHaveBeenLastCalledWith(50, 50, []);
+  expect(api.getWorkItems).toHaveBeenLastCalledWith({ offset: 50, limit: 50, statuses: [], repo: '' });
 });
