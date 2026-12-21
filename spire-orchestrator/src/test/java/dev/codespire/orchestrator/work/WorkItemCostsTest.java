@@ -85,6 +85,29 @@ class WorkItemCostsTest extends WorkCostFixture {
     }
 
     @Test
+    void missingTerminalChargesMarkOnlyTheirOwnPayerIncomplete() throws Exception {
+        intake.accept(signed("900123"));
+        seat(finished(itemId, "SPEC", 1), new Dimension("spec", "INPUT"), 20_000L);
+        api(finished(itemId, "PLAN", 2), new Dimension("plan", "INPUT"), 700L);
+        String pending = finished(itemId, "BUILD", 3);
+        executeWith("UPDATE factory_run SET status='running', ended_at=NULL WHERE run_id=?", pending);
+        String failed = finished(itemId, "BUILD", 4);
+        executeWith("UPDATE factory_run SET status='failed', failure_cause='CLONE_FAILED' WHERE run_id=?", failed);
+        assertEquals(new SeatCost(1, 1, 20_000, 0, 0), bothReads().seatCost());
+
+        String missing = finished(itemId, "BUILD", 5);
+        executeWith("UPDATE factory_run SET paid_by='SUBSCRIPTION' WHERE run_id=?", missing);
+        Costs partial = bothReads();
+        assertEquals(new SeatCost(2, 1, 20_000, 1, 0), partial.seatCost());
+        assertEquals(new Run(missing, "BUILD", RunCost.unknown(), RunCost.unknown()), partial.runs().getLast());
+        executeWith("UPDATE factory_run SET failure_cause='PUSH_FAILED' WHERE run_id=?", failed);
+        assertEquals(new SeatCost(2, 2, 20_000, 1, 1), bothReads().seatCost());
+        seat(missing, new Dimension("late", "INPUT"), 0L);
+        assertEquals(new SeatCost(2, 2, 20_000, 0, 1), bothReads().seatCost());
+        assertEquals(700, bothReads().costMillicents());
+    }
+
+    @Test
     void knownZeroNoChargesAndPartialCallsRemainDistinctForEachPayer() throws Exception {
         intake.accept(signed("900123"));
         String plan = finished(itemId, "PLAN", 1);

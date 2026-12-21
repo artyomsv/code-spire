@@ -18,8 +18,10 @@ $$;
 CREATE TRIGGER work_item_changed_factory_run AFTER INSERT OR DELETE ON factory_run
     FOR EACH ROW EXECUTE FUNCTION notify_work_run_owners();
 CREATE TRIGGER work_item_changed_factory_run_update AFTER UPDATE ON factory_run FOR EACH ROW
-    WHEN ((OLD.work_item_id, OLD.run_id, OLD.kind, OLD.started_at, OLD.step_index)
-          IS DISTINCT FROM (NEW.work_item_id, NEW.run_id, NEW.kind, NEW.started_at, NEW.step_index))
+    WHEN ((OLD.work_item_id, OLD.run_id, OLD.kind, OLD.started_at, OLD.step_index,
+           OLD.paid_by, OLD.status, OLD.failure_cause)
+          IS DISTINCT FROM (NEW.work_item_id, NEW.run_id, NEW.kind, NEW.started_at, NEW.step_index,
+                            NEW.paid_by, NEW.status, NEW.failure_cause))
     EXECUTE FUNCTION notify_work_run_owners();
 
 -- Only the live RUN side of each change contributes. PostgreSQL folds repeated item ids on commit.
