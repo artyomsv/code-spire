@@ -4268,7 +4268,11 @@ Both work-item GETs return a display-only `costs` object. Its `costMillicents` i
 lists each associated run by start time and ID with its kind, cost and list price. The orchestrator reads
 one page of run charges together, including specification, plan and retry runs across generations.
 Archived and review charges are excluded. Workflow progress and limits still use recorded usage.
-V153 refreshes affected items on committed changes to runs and charges through the existing change feed.
+A terminal run missing its entire charge counts as one unpriced call for its recorded payer. Pending runs,
+review runs and failures known to precede the agent do not add a missing call.
+V153 queues run and charge changes durably. After commit, the publisher locks the affected runs to
+identify their current owners and notifies the existing change feed. Reassignments queue both owners.
+If publication fails, the changes stay queued for retry and the recorded spend remains committed.
 
 The list and detail share the Reviews cost formatting. Each shows real API spend above the blue
 subscription price when both apply. Each payer has its own missing-price count and tooltip. The
