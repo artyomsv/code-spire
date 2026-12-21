@@ -24,8 +24,14 @@ class WorkActivityPollerIT extends WorkPolicyFixture {
     int issueReads, timelineReads;
     boolean typeMayPoll=true;
     Runnable onTypeCheck=()->{};
+    Instant whileIdle;
     @BeforeEach void comments() throws Exception {
-        configureClamp();var running=startSpecification();transitions.complete(itemId,completed(running));
+        configureClamp();
+        assertEquals(itemId,store.reconcile(sources.get(source).orElseThrow(),policies.get(repository).revision(),
+                new WorkEvidence(issue,List.of(),null),"TEST-discovery"));
+        assertEquals("not_eligible",store.load(itemId).workflowStatus());
+        whileIdle=Instant.now();
+        var running=startSpecification();transitions.complete(itemId,completed(running));
         var target=io.quarkus.arc.ClientProxy.unwrap(poller);original=target.sources;
         target.sources=new WorkSourceRegistry() {
             @Override public Optional<Source> get(UUID id){return original.get(id);}
@@ -143,6 +149,15 @@ class WorkActivityPollerIT extends WorkPolicyFixture {
         activities.add(answer(Instant.now()));poller.poll(itemId);poller.poll(itemId);
         assertEquals(1,store.history(itemId).stream().map(e->(WorkItemEvent)e.payload()).filter(e->"GATE_RESOLVED".equals(e.milestone())).count());
         assertNotEquals("suspended",store.load(itemId).workflowStatus());assertEquals(2,reads);
+    }
+    @Test void idleCommentCannotSupersedeGateOpenedAfterAdmission() {
+        activities.add(WorkSourceActivity.comment("TEST-idle","900123","Human comment").at(whileIdle));
+        poller.poll(itemId);
+        assertEquals("OPEN",store.load(itemId).gate().state());
+        activities.add(answer(Instant.now()));
+        poller.poll(itemId);
+        assertEquals(1,store.history(itemId).stream().map(e->(WorkItemEvent)e.payload())
+                .filter(e->"GATE_RESOLVED".equals(e.milestone())).count());
     }
     @Test void commentBeforeAdmissionCannotAnswerCurrentGate() {
         activities.add(answer(store.history(itemId).getFirst().occurredAt().minusSeconds(1)));poller.poll(itemId);

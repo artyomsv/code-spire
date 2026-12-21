@@ -1,6 +1,9 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.WorkSourceDelivery;
+import dev.codespire.contract.work.WorkItemEvent;
+import java.time.Instant;
 import dev.codespire.worksource.*;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -50,20 +53,21 @@ public class WorkActivityPoller {
     }
     public void poll(String id) {
         var history=store.history(id);if(history.isEmpty())return;
-        var item=store.load(id);var source=sources.get(item.sourceId()).orElseThrow();if(!source.enabled())return;
+        var item=(WorkItemEvent)history.getLast().payload();var source=sources.get(item.sourceId()).orElseThrow();if(!source.enabled())return;
         // Before the client: building one costs a forge request, and most source types never poll.
         if(!sources.mayPollActivities(source))return;
         // Direct calls bypass selection, and a selected item may have gone idle since the drain began.
-        try(var c=dataSource.getConnection();var ps=c.prepareStatement("SELECT 1 FROM work_item w WHERE w.id=? AND " + POLLABLE)) {
-            ps.setString(1,id);
+        try(var c=dataSource.getConnection();var ps=c.prepareStatement("SELECT 1 FROM work_item w WHERE w.id=? AND w.revision=? AND " + POLLABLE)) {
+            ps.setString(1,id);ps.setLong(2,history.getLast().sequence()+1);
             try(var rs=ps.executeQuery()){if(!rs.next())return;}
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         var client=sources.client(source);if(!client.pollsActivities())return;
+        Instant since=intervalStart(history);
         String cursor=null;Set<String> seen=new HashSet<>();
         for(int page=0;page<20;page++) {
             var result=client.activities(item.issue(),cursor);
             for(var activity:result.items()) {
-                if(activity.occurredAt()==null || activity.occurredAt().isBefore(history.getFirst().occurredAt()))continue;
+                if(activity.occurredAt()==null || activity.occurredAt().isBefore(since))continue;
                 gates.tracker(source,new WorkSourceDelivery(source.repositoryId(),source.id(),null,0,source.scm().providerType(),source.forgeOrigin(),
                         source.repository(),"poll:"+activity.id(),new WorkSourceSignal(source.scope(),item.issue(),null,activity)));
             }
@@ -71,5 +75,21 @@ public class WorkActivityPoller {
             if(!seen.add(cursor))throw new WorkSourceException("Tracker activity pagination did not progress");
         }
         throw new WorkSourceException("Tracker activity pagination exceeded its bound");
+    }
+    // Keep the original baseline across active decisions, including refusals with outstanding work.
+    private static Instant intervalStart(List<EventEnvelope> history) {
+        int start=history.size()-1;
+        while(start>0) {
+            var previous=(WorkItemEvent)history.get(start-1).payload();
+            if(Set.of("retired","completed").contains(previous.workflowStatus()))break;
+            var progress=previous.progress();
+            if("not_eligible".equals(previous.workflowStatus()) && !progress.reserved()
+                    && !"started".equals(progress.attemptState())
+                    && (previous.gate()==null || !"OPEN".equals(previous.gate().state()))
+                    && !Set.of("review","land").contains(previous.phase())
+                    && (progress.execution()==null || progress.execution().pullRequest()==null))break;
+            start--;
+        }
+        return history.get(start).occurredAt();
     }
 }

@@ -2658,7 +2658,9 @@ Run the [request comparison](factory/REQUEST-BASELINE.md) twice at its pinned re
 and twice on the finished implementation. Require matching repeats and publish the
 per-item deltas. Check the polling control separately from GitHub
 HTTP calls. Confirm on a polling tracker that an active gate receives its answer on the
-first sweep behind 20 idle items and the idle timestamps stay unchanged.
+first sweep behind 20 idle items and the idle timestamps stay unchanged. On Jira, leave a human
+comment while idle, admit the issue, then verify the new gate survives the first poll
+and accepts a fresh answer.
 
 Check that both unchanged baseline cycles show repeated idle requests from reconciliation
 before attributing a reduction to filtering. Compare the same fixture rows after the

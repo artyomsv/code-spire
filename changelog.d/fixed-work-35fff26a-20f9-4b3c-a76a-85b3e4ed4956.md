@@ -8,3 +8,4 @@ headline: Idle work items no longer delay tracker comment checks
   the issue list rules out all mapped labels and the stored decision still applies.
   Scans still read each list page and verify new issues, possible matches and
   uncertain labels. A later scan can pick up a qualifying label if delivery fails.
+- Comments posted while an item was idle no longer interrupt a later approval.
