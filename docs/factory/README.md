@@ -70,8 +70,8 @@ closest prior art (Warren's corpus-flywheel record) describes at length and list
 ## Filter Work items by repository
 
 On **Work items**, viewers and administrators can open **Repository** and choose a
-`workspace/slug`. When two names match, use the forge shown beside each name to tell them
-apart. The menu includes every repository with a configured work source, even if all its
+`workspace/slug`. When two names match, the menu adds the forge type, and the forge host
+when the type is the same too. The menu includes every repository with a configured work source, even if all its
 sources are disabled or it has no items.
 
 Choosing a repository or returning to **All repositories** (the default) starts at page one
@@ -94,13 +94,14 @@ Viewers and administrators can call `GET /api/work-items/repositories` to list e
 at least one configured work source. Each appears once, even if all its sources are disabled or it
 has no work items. The page, status and repository filters do not affect this list.
 
-Each entry contains only `key` (the repository UUID as a string), `workspace`, `slug` and `providerType`
-(the repository's forge type). Entries sort by workspace, slug, forge type and UUID. Work source
+Each entry contains only `key` (the repository UUID as a string), `workspace`, `slug`, `providerType`
+(the repository's forge type) and `forgeHost` (the forge's host, with its port when it has one).
+Entries sort by workspace, slug, forge type, forge origin and UUID. Work source
 settings remain available only to administrators through `/api/work-sources`.
 
 Pass a choice's `key` to `GET /api/work-items?repo=<key>&status=active&limit=1&offset=0`.
-Omit `repo` or send `repo=` for all repositories. An unknown key or a repository with no items
-returns an empty page, zero `total` and empty `counts`.
+Omit `repo` or send `repo=` for all repositories. A key that is not a full UUID, an unknown
+key or a repository with no items returns an empty page, zero `total` and empty `counts`.
 
 The server applies the repository and comma-separated status filters before pagination. It returns
 the newest updates first, breaking ties by item ID. `total` counts all matches across pages.

@@ -54,6 +54,18 @@ class WorkItemListIT extends WorkFixture {
         assertUnrestricted(all, List.of(other, newer, older));
     }
 
+    /** {@code UUID.fromString} reads a key without its leading zeros; the API never issues that spelling. */
+    @Test
+    void aShortenedRepositoryKeyMatchesNothing() throws Exception {
+        UUID otherSource = addRepository();
+        String item = seed(otherSource, 1, "active");
+        String key = sources.get(otherSource).orElseThrow().repositoryId().toString();
+        String shortened = key.substring(4);
+
+        page(LIST + "&repo=" + key, 1, Map.of("active", 1)).body("items.id", equalTo(List.of(item)));
+        page(LIST + "&repo=" + shortened, 0, Map.of()).body("items", equalTo(List.of()));
+    }
+
     private void assertUnrestricted(Map<String, Integer> all, List<String> expected) {
         all.merge("active", 3, Integer::sum);
         all.merge("awaiting_input", 1, Integer::sum);
@@ -82,7 +94,8 @@ class WorkItemListIT extends WorkFixture {
     }
 
     private UUID addRepository() throws SQLException {
-        UUID other = UUID.randomUUID();
+        // The leading zeros let a test drop them from the key.
+        UUID other = UUID.fromString("0000" + UUID.randomUUID().toString().substring(4));
         UUID otherSource = UUID.randomUUID();
         extraRepositories.add(other);
         executeWith("""

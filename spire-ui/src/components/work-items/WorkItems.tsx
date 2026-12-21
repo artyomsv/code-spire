@@ -86,6 +86,8 @@ function useRefresh() {
       finally { setScanning(false); }
     }
     reread();
+    // The menu's own read may have failed; no change notice follows when the endpoint recovers.
+    void client.invalidateQueries({ queryKey: workKeys.repositories() });
   }
   return { admin, notice, setNotice, scanning, refreshNow, reread };
 }

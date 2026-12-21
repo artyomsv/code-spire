@@ -30,7 +30,8 @@ export default function Select({
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [rect, setRect] = useState<DOMRect | null>(null);
-  const [active, setActive] = useState(-1);
+  // The highlight is kept by value: the options may change while the list is open, and an index would then name another.
+  const [activeValue, setActiveValue] = useState<string | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const typeahead = useRef({ text: '', at: 0 });
@@ -38,6 +39,8 @@ export default function Select({
 
   const selectedIndex = options.findIndex((o) => o.value === value);
   const selected = selectedIndex >= 0 ? options[selectedIndex] : null;
+  const active = options.findIndex((o) => o.value === activeValue);
+  const setActive = useCallback((i: number) => setActiveValue(options[i]?.value ?? null), [options]);
 
   const place = useCallback(() => {
     const el = triggerRef.current;
@@ -59,11 +62,11 @@ export default function Select({
     place();
     setActive(startAt);
     setOpen(true);
-  }, [disabled, place]);
+  }, [disabled, place, setActive]);
 
   const close = useCallback((focusTrigger = true) => {
     setOpen(false);
-    setActive(-1);
+    setActiveValue(null);
     if (focusTrigger) triggerRef.current?.focus();
   }, []);
 
@@ -81,7 +84,7 @@ export default function Select({
       const t = e.target as Node;
       if (triggerRef.current?.contains(t) || listRef.current?.contains(t)) return;
       setOpen(false);
-      setActive(-1);
+      setActiveValue(null);
     };
     window.addEventListener('scroll', reposition, true);
     window.addEventListener('resize', reposition);
@@ -115,8 +118,8 @@ export default function Select({
       return;
     }
     switch (e.key) {
-      case 'ArrowDown': e.preventDefault(); setActive((i) => step(i < 0 ? -1 : i, 1)); break;
-      case 'ArrowUp': e.preventDefault(); setActive((i) => step(i < 0 ? 0 : i, -1)); break;
+      case 'ArrowDown': e.preventDefault(); setActive(step(active, 1)); break;
+      case 'ArrowUp': e.preventDefault(); setActive(step(active < 0 ? 0 : active, -1)); break;
       case 'Home': e.preventDefault(); setActive(step(-1, 1)); break;
       case 'End': e.preventDefault(); setActive(step(0, -1)); break;
       case 'Enter': e.preventDefault(); if (active >= 0) choose(active); break;

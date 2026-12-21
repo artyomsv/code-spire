@@ -1,33 +1,21 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Link, MemoryRouter, Route, Routes } from 'react-router';
+import { beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../../api';
 import * as auth from '../../auth';
-import type { WorkItemDetail as Detail, WorkItemSummary } from '../../api';
+import type { WorkItemDetail as Detail } from '../../api';
 import * as approvalsApi from './approvalsApi';
 import * as preparationApi from './workPreparationApi';
 import WorkItems from './WorkItems';
 import WorkItemDetail from './WorkItemDetail';
 import { queryWrapper } from '../../test/queryWrapper';
 import { FakeSocket } from '../../test/fakeSocket';
+import { SIGNED_IN, item, listOf, mockListReads, showList } from '../../test/workItemsList';
 
 // A decision replaced while the operator reads it: the list's panel and the item's history.
-afterEach(cleanup);
-beforeEach(() => {
-  vi.spyOn(api, 'getWorkItemRepositories').mockResolvedValue([]);
-  vi.spyOn(api, 'getWorkItemTracker').mockRejectedValue(new Error('TEST-no tracker in list tests'));
-  FakeSocket.sockets = [];
-  vi.stubGlobal('WebSocket', FakeSocket);
-});
+beforeEach(mockListReads);
 
-const SIGNED_IN: auth.Me = { authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] };
 const BINDING = 'TEST-binding';
-function item(): WorkItemSummary {
-  return { id: 'TEST-item-0', sourceId: 'TEST-source', repositoryId: 'TEST-repository',
-    repository: 'TEST-owner/TEST-repo', issueKey: 'TEST-0', trackerUrl: 'https://github.example.test/TEST/repo/issues/0',
-    generation: 1, phase: 'spec', workflowStatus: 'awaiting_input', reason: 'A specification is required.',
-    profile: { id: 'TEST-profile', name: 'TEST-suggest', version: 1 }, revision: 1, updatedAt: '2026-09-13T12:00:00Z' };
-}
 function detail(): Detail {
   return { ...item(), effectiveModes: { PLAN: 'approve' }, admittedModes: { PLAN: 'approve' }, policyReason: 'policy_clamped',
     ceiling: item().profile, appliedLabels: [], ignoredLabels: [], events: [] };
@@ -46,11 +34,11 @@ function showDetail() {
 }
 async function showListWith(address: string, approvals: () => approvalsApi.Approval[]) {
   vi.spyOn(auth, 'fetchMe').mockResolvedValue(SIGNED_IN);
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 1, offset: 0, limit: 50 });
+  vi.spyOn(api, 'getWorkItems').mockResolvedValue(listOf(item()));
   vi.spyOn(approvalsApi, 'approvals').mockImplementation(async () => approvals());
   vi.spyOn(preparationApi, 'preparationEvidence').mockResolvedValue({ reason: null, detail: null, specification: 'TEST-specification',
     instruction: 'TEST-step', binding: BINDING });
-  render(<MemoryRouter initialEntries={[address]}><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
+  showList(address);
   await screen.findByText('TEST-0');
 }
 /** Opens the feed and waits until the open's re-reads are done. */
@@ -59,6 +47,7 @@ async function openFeed() {
   await waitFor(() => expect(api.getWorkItems).toHaveBeenCalledTimes(2));
   await act(async () => {});
 }
+const answeredCalls = (answered: boolean) => vi.mocked(approvalsApi.approvals).mock.calls.filter(([history]) => history === answered).length;
 
 it('requires a new review if a live notice replaces the gate while an answer is in flight', async () => {
   let approval = openGate();
@@ -97,4 +86,82 @@ it('shows the superseded reason in history alongside the current verify decision
   fireEvent.click(screen.getByText('Full history'));
   expect(screen.getByText(/GATE_SUPERSEDED/)).toHaveTextContent('labels or the people who applied them');
   expect(screen.queryByText(/Re-admit under current policy/)).toBeNull();
+});
+
+// A decision opens beside the list, from the row that needs it; approving never needs a second page.
+it('opens an open decision from its row in a side panel', async () => {
+  const waiting = { ...item(), workflowStatus: 'waiting_approval', phase: 'plan', gate: { id: 'TEST-gate', version: 1, state: 'OPEN' as const, phase: 'plan', generation: 1,
+    itemRevision: 1, policyRevision: 1, artifact: null, openedAt: '2026-09-13T12:00:00Z', expiresAt: '2999-01-01T00:00:00Z', resolver: null, channel: null, note: null } };
+  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [waiting], total: 1, offset: 0, limit: 50 });
+  showList();
+  expect(await screen.findByRole('link', { name: 'Review the plan decision' })).toHaveAttribute('href', '/work-items?filter=needs-you&decide=TEST-item-0');
+});
+
+it('renders the decision panel named by the address', async () => {
+  vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
+  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 1, offset: 0, limit: 50 });
+  vi.spyOn(api, 'getWorkItem').mockResolvedValue(detail());
+  vi.spyOn(approvalsApi, 'approvals').mockResolvedValue([]);
+  showList('/work-items?filter=needs-you&decide=TEST-item-0');
+  expect(await screen.findByRole('dialog', { name: 'Decision' })).toHaveTextContent('This item has no open decision.');
+});
+
+// Review finding: moving the address from one decision to another kept the first decision's note and answer.
+it('starts a fresh decision when the address names another item', async () => {
+  vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
+  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item(0), item(1)], total: 2, offset: 0, limit: 50 });
+  vi.spyOn(api, 'getWorkItem').mockImplementation(async id => ({ ...detail(), id, issueKey: id, phase: 'plan', workflowStatus: 'waiting_approval', gate: open(id).gate }));
+  const open = (id: string) => ({ workItemId: id, issueKey: id, gate: { id: `${id}-gate`, version: 1, state: 'OPEN' as const, phase: 'plan', generation: 1,
+    itemRevision: 1, policyRevision: 1, artifact: null, openedAt: '2026-09-13T12:00:00Z', expiresAt: '2999-01-01T00:00:00Z', resolver: null, channel: null, note: null } });
+  vi.spyOn(approvalsApi, 'approvals').mockResolvedValue([open('TEST-item-0'), open('TEST-item-1')]);
+  render(<MemoryRouter initialEntries={['/work-items?decide=TEST-item-0']}><Link to="/work-items?decide=TEST-item-1">TEST-next decision</Link><Routes>
+    <Route path="/work-items" element={<WorkItems />} /></Routes></MemoryRouter>, { wrapper: queryWrapper() });
+  fireEvent.change(await screen.findByLabelText('Decision note', { selector: 'textarea' }), { target: { value: 'TEST-note for the first item' } });
+  fireEvent.click(screen.getByRole('link', { name: 'TEST-next decision' }));
+  await waitFor(() => expect(api.getWorkItem).toHaveBeenLastCalledWith('TEST-item-1'));
+  expect(await screen.findByLabelText('Decision note', { selector: 'textarea' })).toHaveValue('');
+});
+
+it('reads an open decision again when its item changes', async () => {
+  vi.spyOn(api, 'getWorkItem').mockResolvedValue(waitingItem());
+  await showListWith('/work-items?decide=TEST-item-0', () => [openGate()]);
+  await screen.findByRole('dialog', { name: 'Approve the plan' });
+  await openFeed();
+  const decisions = answeredCalls(false), items = vi.mocked(api.getWorkItem).mock.calls.length;
+  FakeSocket.push({ changed: ['TEST-item-0'] });
+  await waitFor(() => expect(answeredCalls(false)).toBe(decisions + 1));
+  await waitFor(() => expect(api.getWorkItem).toHaveBeenCalledTimes(items + 1));
+});
+
+// The gate was answered on the tracker: the panel must stop offering an answer the server would refuse.
+it('hides Approve when a notice closes the decision elsewhere', async () => {
+  vi.spyOn(api, 'getWorkItem').mockResolvedValue(waitingItem());
+  let open = true;
+  await showListWith('/work-items?decide=TEST-item-0', () => (open ? [openGate()] : []));
+  const approve = await screen.findByRole('button', { name: 'Approve' });
+  await waitFor(() => expect(approve).toBeEnabled());
+  await openFeed();
+  open = false;
+  FakeSocket.push({ changed: ['TEST-item-0'] });
+  expect(await screen.findByText(/This item has no open decision/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+});
+
+it('reads past decisions again when an item changes', async () => {
+  await showListWith('/work-items?history=1', () => []);
+  await screen.findByText('No decision has been answered, expired or replaced yet.');
+  await openFeed();
+  const past = answeredCalls(true);
+  FakeSocket.push({ changed: ['TEST-item-0'] });
+  await waitFor(() => expect(answeredCalls(true)).toBe(past + 1));
+});
+
+it('keeps the decision on screen when a re-read fails', async () => {
+  vi.spyOn(api, 'getWorkItem').mockResolvedValueOnce(waitingItem()).mockRejectedValue(new Error('TEST-item outage'));
+  await showListWith('/work-items?decide=TEST-item-0', () => [openGate()]);
+  await screen.findByRole('dialog', { name: 'Approve the plan' });
+  FakeSocket.open();
+  FakeSocket.push({ changed: ['TEST-item-0'] });
+  expect(await screen.findByText(/TEST-item outage/)).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: 'Approve the plan' })).toBeInTheDocument();
 });
