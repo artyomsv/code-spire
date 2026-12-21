@@ -67,7 +67,19 @@ closest prior art (Warren's corpus-flywheel record) describes at length and list
 > as correct. All 24 are resolved in the current text; the two critical ones added ADR-037 (the push
 > gate) and ADR-038 (the factory identity). The review record is in the design spec.
 
-## Work item repository choices
+## Work item repository links
+
+To share a repository's running work items, use `#/work-items?repo=<key>&filter=running` with
+the repository UUID in place of `<key>`. Copy the address to share the current page too.
+Reload, Back and Forward restore the filters. Changing status starts at page one and keeps
+the repository. Remove `repo` to see all repositories.
+
+The page total counts matches for the current status. **All**, the grouped status buttons and
+**Needs you** count across every page in the repository, even when the chosen status has no
+matches. **Show them** opens that repository's items waiting for a person. Refresh and live
+updates keep the same filters.
+
+### Repository choices
 
 Viewers and administrators can call `GET /api/work-items/repositories` to list every repository with
 at least one configured work source. Each appears once, even if all its sources are disabled or it

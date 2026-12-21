@@ -326,6 +326,11 @@ the other; (5) on the first real 429 record its status, pairs and Codex's exit h
   through the gateway. Step through offsets and check that only the selected repository appears.
   Check that `total` covers all its active items and that choosing a status with no matches leaves
   its workflow counts intact. Compare `repo=` with omitting the parameter for the combined results.
+- Open `#/work-items?repo=<key>&filter=running` as a viewer in a repository with pending decisions
+  and no running items. Check the empty page, All count and Needs you banner. Follow Show them,
+  reload and use Back and Forward. Switch between two repository links on a slow connection.
+  Confirm that Refresh and a live status change update only the displayed repository and that
+  the viewer makes no request to `/api/work-sources`.
 
 ## Server pages (2026-12-02)
 

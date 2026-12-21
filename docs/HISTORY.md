@@ -4267,3 +4267,5 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   repository UUID, workspace, slug and forge type. Source administration stays restricted to admins.
   The same UUID now scopes `GET /api/work-items?repo=<key>`. Pages and totals honor the selected
   statuses while counts cover every status in that repository.
+  Work items now restores the repository from shared dashboard links and browser history.
+  Refresh and live updates keep rows, totals and the Needs you banner in that repository.
