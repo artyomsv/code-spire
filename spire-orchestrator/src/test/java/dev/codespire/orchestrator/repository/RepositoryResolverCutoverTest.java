@@ -204,6 +204,8 @@ class RepositoryResolverCutoverTest extends RepositoryFixture {
                 return new Planned("run::gitlab:" + repo.full() + ":TEST-fix:1", "main", "TEST-feature", "abc1234",
                         "main", ScmType.GITLAB, workspace, repo.slug());
             }
+            // The real one takes a database lock: the factory never owns these pull requests (artyomsv/code-spire#623).
+            @Override public boolean ownedByFactory(String reviewId) { return false; }
         });
         set(fix, "pricer", new LlmModelPricer() {
             @Override public boolean isPriceable(String model) { return true; }

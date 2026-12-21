@@ -436,7 +436,9 @@ pushes nothing (option A): a fix that skips one would only meet it again in the 
 finding is skipped and the rest is pushed. When the fix and
 the review run on the same model, the batch records it and the work item page warns: the rule above still applies.
 Review `approve` keeps the old behaviour. The bot's own pushes and reviews are machine activity; a person's push takes
-the item over, and their `/fix` is refused only while a batch is fixing.
+the item over, and their `/fix` is refused only while a batch is fixing. A `/fix` queued first is waited for; if it
+pushes, the item is handed over. An item handed over, or taken over, keeps its pull request open, so it cannot be
+re-admitted or resumed: the operator fixes the findings by hand, or stops it.
 
 ## 8. The measurement loop
 

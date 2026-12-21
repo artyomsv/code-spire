@@ -44,7 +44,7 @@ public final class WorkStepLifecycle {
         if (history.isEmpty()) return WorkItemLifecycle.EntryMode.ORDINARY;
         if (WorkItemLifecycle.landFixInProgress(history)) return WorkItemLifecycle.EntryMode.LAND_FIX;
         // A review fix ends any land fix it follows, so at most one of the two is in progress (artyomsv/code-spire#623).
-        if (WorkItemLifecycle.reviewFixInProgress(history)) return WorkItemLifecycle.EntryMode.REVIEW_FIX;
+        if (WorkReviewFixLifecycle.inProgress(history)) return WorkItemLifecycle.EntryMode.REVIEW_FIX;
         WorkSteps steps = history.getLast().steps();
         return steps != null && steps.index() > 0 && steps.index() < steps.total()
                 ? WorkItemLifecycle.EntryMode.STEP : WorkItemLifecycle.EntryMode.ORDINARY;

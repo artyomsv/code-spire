@@ -96,6 +96,8 @@ public class WorkItemStore {
                 ps.setBytes(3, encryption.encrypt(mapper.writeValueAsBytes(envelope), "work-effect:" + envelope.eventId())); ps.executeUpdate();
             }
         }
+        // A close, a merge, a takeover or a Stop ends the item's review fix batch with it (artyomsv/code-spire#623).
+        WorkReviewFixRows.endedBy(c, next);
     }
 
     private void project(Connection c, WorkItemEvent item, EventEnvelope envelope) throws SQLException {

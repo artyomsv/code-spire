@@ -4255,6 +4255,8 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   head as the lease, and the reviewer looks again. One batch per generation and reviewed head (`work_review_fix`,
   V152). It ends at land when nothing blocks, or hands the item over on an item limit, a failed run, a stop, or a
   blocking finding the fixer left with `LEFT T<n>: <reason>` (nothing is pushed then; a left lesser finding is
-  skipped). A `/fix` is refused while a batch
-  fixes; a human takeover hands the batch. Review `approve` waits as before. The work item page lists the rounds.
+  skipped), or a `/fix` that pushed while the batch waited. A `/fix` is refused while a batch
+  fixes; a human takeover hands the batch, and Stop ends a handed-over item. The first review (mole, 12 Major, 20 Minor)
+  found a race between `/fix` and a batch, a waiting batch that a pushed `/fix` stranded, batch rows that outlived
+  their item, and no way to stop a handed-over item; each is fixed with a test. Review `approve` waits as before. The work item page lists the rounds.
   Upgrade: roll the orchestrator (V152) with the dashboard.

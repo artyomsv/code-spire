@@ -94,7 +94,7 @@ export default {
       ['Repository intake', '`repository`', 'Reads verified forge events. It drops an event for a repository that is not registered or not enabled. Reviewer events go to the sagas. Factory events go to the work items.'],
       ['Review sagas', '`pipeline`, `review/run`', 'One saga for each source of news: `IntegrationSaga` (forge events), `ResultSaga` (worker results), `ConversationSaga` (replies). `ReviewRunDispatch` starts harness reviews.'],
       ['Review lifecycle', '`lifecycle`, `eventstore`, `policy`', '`ReviewLifecycleService` loads the stream, asks the decider, appends to `event_store`, and publishes to `cs.events`.'],
-      ['Work items', '`work` (78 files)', 'The largest package. Intake from trackers, the spec and plan, gates, verify, delivery, pull request watch, land. Most steps are timers that move a row to its next state.'],
+      ['Work items', '`work` (95 files)', 'The largest package. Intake from trackers, the spec and plan, gates, verify, delivery, pull request watch, land. Most steps are timers that move a row to its next state.'],
       ['Review waits for CI', '`review/checks`', 'On GitHub, a review of a new head can wait as `waiting_for_checks`. `ChecksChanged` or a 5-minute sweep wakes it. Green starts it, red skips it (`skipped`), and checks still pending after 60 minutes start a review that never approves. A skipped head that turns green on a CI re-run is revived: `SkippedRunRevival` sends `ReviveReview`, and the next round starts (V135).'],
       ['Automatic restart', '`review/restart`', 'A review that failed for a cause that can go away is put in `review_restart` (V139). `ReviewRestartSweep` claims it when it is due, and `FailedReviewRestart` sends `RestartReview`. The next round starts on the same commit. Settings → General sets the switch, the interval, the window and the maximum.'],
       ['Review agents', '`review/agents`, `pipeline`', 'Reads the review depth of a repository. `AgentReviewEmitter` sends one `GenerateAgentReview` for each separate agent on `cs.agent-reviews`, then `MergeFindings`. `ResultSaga` sends `VerifyFindings` before a post.'],
@@ -107,7 +107,7 @@ export default {
       ['Dashboard API', '`web`, `ws`, and each package above', 'REST under `/api`. WebSockets: reviews, runs, run transcript, work items, attention, timeline.'],
     ] },
     { h: 'Data it owns', p: [
-      'Postgres schema `orchestrator`, migrations V1 to V151. The main groups are the event store, review read models (the findings a round did not post among them), settings and registries, the charge ledger, factory runs and harness credentials, work items, and dead letters.',
+      'Postgres schema `orchestrator`, migrations V1 to V152. The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item, settings and registries, the charge ledger, factory runs and harness credentials, work items, and dead letters.',
       'Sensitive fields (findings, context, credentials, work outbox) are encrypted with Tink before they are stored.',
     ] },
     { h: 'Calls to outside systems', items: [

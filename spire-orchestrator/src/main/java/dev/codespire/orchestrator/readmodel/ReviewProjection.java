@@ -584,37 +584,6 @@ public class ReviewProjection {
     }
 
     /**
-     * The open findings that hold the pull request under {@code rule}: the set {@link #openBlocking} counts, each once
-     * (artyomsv/code-spire#623). What a review fix is asked to fix; the message may quote source.
-     */
-    /** Every open finding of the review, whatever its severity, each once in the order they were counted. */
-    public List<ReviewDetail.FindingView> openFindings(String reviewId) {
-        try (Connection c = dataSource.getConnection()) {
-            ReviewRow row = loadRow(c, reviewId);
-            if (row == null) {
-                return List.of();
-            }
-            return openCounts(row).openFindings().stream().map(OpenFindingCounts.OpenFinding::source)
-                    .map(f -> new ReviewDetail.FindingView(f.slug(), f.loc(), f.msg(), f.threadRef())).toList();
-        } catch (SQLException e) {
-            throw new IllegalStateException("Cannot read open findings", e);
-        }
-    }
-
-    public List<ReviewDetail.FindingView> openBlockingFindings(String reviewId, BlockingRule rule) {
-        try (Connection c = dataSource.getConnection()) {
-            ReviewRow row = loadRow(c, reviewId);
-            if (row == null) {
-                return List.of();
-            }
-            return openCounts(row).blockingFindings(rule).stream().map(OpenFindingCounts.OpenFinding::source)
-                    .map(f -> new ReviewDetail.FindingView(f.slug(), f.loc(), f.msg(), f.threadRef())).toList();
-        } catch (SQLException e) {
-            throw new IllegalStateException("Cannot read open blocking findings", e);
-        }
-    }
-
-    /**
      * The last POSTED run's snapshot a follow-up review reconciles against
      * (ADR-019) — empty when the PR has never been posted to. Never throws: a
      * read/decrypt/parse failure degrades to empty, same posture as {@link #parseFindings}.
@@ -2240,7 +2209,7 @@ public class ReviewProjection {
         }
     }
 
-    private record ReviewRow(String id, String workspace, String slug, long pr, String title, String author,
+    record ReviewRow(String id, String workspace, String slug, long pr, String title, String author,
                              String authorId, String branch, String base, String sha, String htmlUrl,
                              String providerType, String status, boolean answering, int stage, int findings,
                              String findingsJson, String openFindingsJson, String reconciliationJson,
@@ -2275,7 +2244,7 @@ public class ReviewProjection {
         return row.postedReviewRef() == null ? null : row.postedReviewUrl();
     }
 
-    private ReviewRow loadRow(Connection c, String reviewId) throws SQLException {
+    ReviewRow loadRow(Connection c, String reviewId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT * FROM review_status WHERE review_id = ?")) {
             ps.setString(1, reviewId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -2318,7 +2287,7 @@ public class ReviewProjection {
      * came from that call — attributing it to the run would credit the model with a person's work,
      * the same mislabelling {@code origin} exists to prevent.
      */
-    private OpenFindingCounts openCounts(ReviewRow row) {
+    OpenFindingCounts openCounts(ReviewRow row) {
         Map<String, OpenFindingCounts.Located> openByKey = new java.util.LinkedHashMap<>();
         List<ReviewDetail.FindingView> findings = parseFindings(row.findingsJson(), row.id());
         for (ReviewDetail.FindingView f : findings) {

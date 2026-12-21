@@ -200,6 +200,8 @@ class ClaudeBuildsAreRefusedTest {
                 return new Planned("TEST-run", "TEST-branch", "TEST-branch", "TEST-commit", "main", ScmType.GITHUB,
                         "TEST-ws", "TEST-repo");
             }
+            // The real one takes a database lock: the factory never owns these pull requests (artyomsv/code-spire#623).
+            @Override public boolean ownedByFactory(String reviewId) { return false; }
         };
         refuseBeyondTheGuard(dispatcher);
         return dispatcher;

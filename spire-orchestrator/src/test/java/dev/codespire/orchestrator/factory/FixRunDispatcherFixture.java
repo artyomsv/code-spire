@@ -81,6 +81,8 @@ abstract class FixRunDispatcherFixture {
                 plannedFor.add(reviewId + "|" + threadRef + "|" + repo.workspace() + "/" + repo.slug());
                 return plan;
             }
+            // The real one takes a database lock: the factory never owns these pull requests (artyomsv/code-spire#623).
+            @Override public boolean ownedByFactory(String reviewId) { return false; }
         };
         dispatcher.reviews = new dev.codespire.orchestrator.TestRepositoryProjection();
         dispatcher.runs = new FactoryRunProjection() {

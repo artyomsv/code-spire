@@ -1,6 +1,6 @@
 -- One review fix batch (artyomsv/code-spire#623): Review mode 'auto' answers a review that holds a factory pull request
--- with one fix run for all of that review's blocking findings, on the same branch, then waits for the review of the
--- pushed head.
+-- with one fix run for every open finding of that review, the blocking ones first, on the same branch, then waits for
+-- the review of the pushed head.
 --
 -- fix_id is the review attempt the batch answers (the REVIEW_FIX_REQUESTED fact's attempt id). At most one batch is
 -- ever made per item, generation and reviewed head: a recheck, a redelivered event or a restart that observes the same
@@ -8,7 +8,8 @@
 --
 -- 'fixing' while the batch's build, verify, push and the review of the pushed head run; 'done' once a later head's
 -- review was observed (still_open counts the targets that review still holds open); 'handed' when the item went to the
--- operator (reason names why, note what: the limit, or the stop's reason).
+-- operator (reason names why, note what: the limit, or the stop's reason), and 'ended' when the item left the loop
+-- another way: a close, a merge, a land fix, a readmission or a Stop (reason is that fact's reason).
 CREATE TABLE work_review_fix (
     fix_id        UUID        PRIMARY KEY,
     work_item_id  TEXT        NOT NULL,
@@ -16,7 +17,7 @@ CREATE TABLE work_review_fix (
     pr_number     BIGINT      NOT NULL,
     review_id     TEXT        NOT NULL,
     reviewed_head TEXT        NOT NULL,
-    state         TEXT        NOT NULL CHECK (state IN ('fixing', 'done', 'handed')),
+    state         TEXT        NOT NULL CHECK (state IN ('fixing', 'done', 'handed', 'ended')),
     reason        TEXT,
     note          TEXT,
     target_count  INT         NOT NULL,

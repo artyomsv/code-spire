@@ -86,7 +86,7 @@ class WorkReviewIT extends WorkPreparedFixture {
         observer.advance(id);
         var item=store.load(id);
         assertEquals("build",item.phase(),item.reason());assertEquals("active",item.workflowStatus(),item.reason());
-        assertTrue(store.history(id).stream().anyMatch(event->WorkItemLifecycle.REVIEW_FIX_REQUESTED.equals(((WorkItemEvent)event.payload()).milestone())));
+        assertTrue(store.history(id).stream().anyMatch(event->WorkReviewFixLifecycle.REVIEW_FIX_REQUESTED.equals(((WorkItemEvent)event.payload()).milestone())));
         assertEquals(1,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND state='fixing'",id));
         assertEquals(targets,count("SELECT target_count FROM work_review_fix WHERE work_item_id=?",id));
     }

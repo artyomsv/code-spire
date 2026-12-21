@@ -89,17 +89,9 @@ public final class WorkItemLifecycle {
          */
         DRAFT,
         /** A later plan step (M4 slice 3, decision 13): build and verify skip their permission gates; off, usage and caps apply. */ STEP,
-        /**
-         * A review fix (artyomsv/code-spire#623): Review mode {@code auto} answers a blocking review with one fix batch on the
-         * same pull request. It enters as a land fix does: build and deliver skip their gates and the execution is kept;
-         * verify keeps its gate.
-         */
-        REVIEW_FIX;
-
+        /** A review fix ({@link WorkReviewFixLifecycle}): entered as a land fix is, on the same pull request. */ REVIEW_FIX;
         /** Whether this entry fixes a delivered pull request in place: a land fix or a review fix. */
-        public boolean fixesPullRequest() {
-            return this==LAND_FIX || this==REVIEW_FIX;
-        }
+        public boolean fixesPullRequest() {return this==LAND_FIX || this==REVIEW_FIX;}
     }
     public static WorkItemEvent enter(WorkItemEvent item,WorkItemEvent previous,long historySize,boolean approved,java.time.Instant now,boolean available,UUID decisionId) {
         return enter(item,previous,historySize,approved,now,available,decisionId,EntryMode.ORDINARY);
@@ -131,13 +123,8 @@ public final class WorkItemLifecycle {
     public static final java.util.Set<String> LAND_FIX_REASONS=java.util.Set.of("land_checks_failed","land_conflict","land_branch_behind");
     /** The fixes that spend an attempt; a branch behind its base is merged up for free (§7.5). */
     public static final java.util.Set<String> LAND_FIX_COUNTED=java.util.Set.of("land_checks_failed","land_conflict");
-    /**
-     * What ends a land fix, beside the next land gate: the merge, a hand-off, a close, a new generation, or a review fix,
-     * which takes over the pull request when Review mode is {@code auto} and the fix's review blocks (artyomsv/code-spire#623).
-     * The land fix's attempt stays counted; the review fix spends none.
-     */
-    private static final java.util.Set<String> LAND_FIX_ENDS=java.util.Set.of("WORK_ITEM_LANDED","LAND_HANDED","PULL_REQUEST_CLOSED","READMITTED",
-            "REVIEW_FIX_REQUESTED");
+    /** What ends a land fix, beside the next land gate: the merge, a hand-off, a close, a new generation, or a review fix. */
+    private static final java.util.Set<String> LAND_FIX_ENDS=java.util.Set.of("WORK_ITEM_LANDED","LAND_HANDED","PULL_REQUEST_CLOSED","READMITTED",WorkReviewFixLifecycle.REVIEW_FIX_REQUESTED);
 
     /**
      * Land was refused for a reason code can fix (spec §7.5): the item rewinds to build on the same pull request. The
@@ -217,7 +204,7 @@ public final class WorkItemLifecycle {
         return item.decision(item.policyRevision(),item.authority(),item.policy(),"land","awaiting_input",reason,"LAND_HANDED",null,progress);
     }
     /** Where a stopped land fix would otherwise wait; with its pull request open, readmit and recheck both refuse each. */
-    private static final java.util.Set<String> FIX_STOP_STATUSES=java.util.Set.of("stopped","not_eligible","failed","capability_unavailable");
+    static final java.util.Set<String> FIX_STOP_STATUSES=java.util.Set.of("stopped","not_eligible","failed","capability_unavailable");
     /**
      * A land fix that stopped before its next land gate is handed to the operator, because its pull request is still
      * open: readmit would build a second one beside it. Unless the fix's own head was reviewed, the item goes back to
@@ -236,88 +223,6 @@ public final class WorkItemLifecycle {
         // A fix delivered and reviewed already stands on its own head, as when entering land is refused after its review.
         WorkExecution kept=current!=null && current.reviewId()!=null?current:requested.progress().execution();
         return landHanded(state(stopped,stopped.workflowStatus(),stopped.reason(),stopped.milestone(),stopped.gate(),stopped.progress().withExecution(kept)),"land_fix_stopped");
-    }
-    /** The fact a review fix starts with (artyomsv/code-spire#623). */
-    public static final String REVIEW_FIX_REQUESTED="REVIEW_FIX_REQUESTED";
-    /** The fact a review fix hands its item to the operator with. */
-    public static final String REVIEW_FIX_HANDED="REVIEW_FIX_HANDED";
-    /**
-     * Why a review fix handed its item to the operator. The item waits at review / awaiting_input with no gate, holding the
-     * reviewed execution: nothing the fix built is published. A recheck observes the review again and makes no second
-     * batch for the same head, so it waits at {@code review_blockers_open} until a person acts.
-     */
-    public static final java.util.Set<String> REVIEW_FIX_HANDOFF_REASONS=java.util.Set.of("review_fix_findings_left","review_fix_run_failed",
-            "review_fix_stopped","review_fix_item_limit_reached");
-    /** What ends a review fix, beside the completed review of a later head and the next land gate. */
-    private static final java.util.Set<String> REVIEW_FIX_ENDS=java.util.Set.of(REVIEW_FIX_HANDED,"LAND_FIX_REQUESTED","WORK_ITEM_LANDED",
-            "LAND_HANDED","PULL_REQUEST_CLOSED","READMITTED");
-
-    /**
-     * The review of the delivered head holds the pull request and Review mode is {@code auto} (artyomsv/code-spire#623): the
-     * item rewinds to build on the same pull request, keeping its execution. The progress still names the review attempt,
-     * which is the batch's id. Entering build is the caller's next decision, in {@link EntryMode#REVIEW_FIX}.
-     */
-    public static WorkItemEvent reviewFixRequested(WorkItemEvent item) {
-        if(!"review".equals(item.phase()))throw new IllegalStateException("Only a review can request a review fix, not "+item.phase());
-        if(item.progress().execution()==null || item.progress().execution().pullRequest()==null)
-            throw new IllegalStateException("Only a delivered pull request can be fixed");
-        WorkProgress progress="started".equals(item.progress().attemptState())?item.progress().finish(0,0,0):item.progress().reserve(false);
-        return item.decision(item.policyRevision(),item.authority(),item.policy(),"build","awaiting_input","review_fix_requested",REVIEW_FIX_REQUESTED,null,progress);
-    }
-    /**
-     * Whether the current generation's latest review fix has not ended yet: its build, verify, push and the review of the
-     * pushed head belong to it. A verify gate inside it does not end it; the review of a later head completing does.
-     */
-    public static boolean reviewFixInProgress(List<WorkItemEvent> history) {
-        if(history.isEmpty())return false;
-        long generation=history.getLast().generation();
-        boolean fixing=false;
-        for(WorkItemEvent event:history) {
-            if(event.generation()!=generation)continue;
-            if(REVIEW_FIX_REQUESTED.equals(event.milestone()))fixing=true;
-            else if(REVIEW_FIX_ENDS.contains(event.milestone())
-                    || "PHASE_COMPLETED".equals(event.milestone()) && "review".equals(event.phase())
-                    || "GATE_OPENED".equals(event.milestone()) && event.gate()!=null && "land".equals(event.gate().phase()))fixing=false;
-        }
-        return fixing;
-    }
-    /**
-     * The review fix hands its item to the operator, at review, on {@code kept}: the reviewed execution, so nothing the fix
-     * built unpublished reaches a land gate. A started attempt (the fix's build, or the review a limit stops) is finished.
-     */
-    public static WorkItemEvent reviewFixHanded(WorkItemEvent item,String reason,WorkExecution kept) {
-        if(!REVIEW_FIX_HANDOFF_REASONS.contains(reason))throw new IllegalArgumentException("Unknown review fix hand-off reason "+reason);
-        if(kept==null || kept.pullRequest()==null)throw new IllegalStateException("A review fix hands over a delivered pull request");
-        WorkProgress progress=("started".equals(item.progress().attemptState())?item.progress().finish(0,0,0):item.progress().reserve(false)).withExecution(kept);
-        return item.decision(item.policyRevision(),item.authority(),item.policy(),"review","awaiting_input",reason,REVIEW_FIX_HANDED,null,progress);
-    }
-    /** Whether a review fix handed this item to the operator. */
-    public static boolean reviewFixHandedOver(WorkItemEvent item) {
-        return "review".equals(item.phase()) && "awaiting_input".equals(item.workflowStatus()) && REVIEW_FIX_HANDOFF_REASONS.contains(item.reason());
-    }
-    /** The latest review fix request of this generation, or null. */
-    public static WorkItemEvent reviewFixRequest(List<WorkItemEvent> history) {
-        if(history.isEmpty())return null;
-        long generation=history.getLast().generation();
-        for(WorkItemEvent event:history.reversed())
-            if(event.generation()==generation && REVIEW_FIX_REQUESTED.equals(event.milestone()))return event;
-        return null;
-    }
-    /**
-     * A review fix that stopped before the review of its pushed head is handed to the operator, as a stopped land fix is:
-     * its pull request is still open. The item goes back to the reviewed execution the fix started from, unless the fix's
-     * own head was reviewed already. Null when {@code stopped} stops no review fix in progress.
-     *
-     * @param before the history {@code stopped} is appended to
-     */
-    public static WorkItemEvent reviewFixStopped(List<WorkItemEvent> before,WorkItemEvent stopped) {
-        if(!reviewFixInProgress(before) || REVIEW_FIX_ENDS.contains(stopped.milestone()))return null;
-        boolean stops=FIX_STOP_STATUSES.contains(stopped.workflowStatus())
-                || "awaiting_input".equals(stopped.workflowStatus()) && "run_usage_unknown".equals(stopped.reason());
-        if(!stops)return null;
-        WorkExecution current=stopped.progress().execution();
-        WorkExecution kept=current!=null && current.reviewId()!=null?current:reviewFixRequest(before).progress().execution();
-        return reviewFixHanded(state(stopped,stopped.workflowStatus(),stopped.reason(),stopped.milestone(),stopped.gate(),stopped.progress()),"review_fix_stopped",kept);
     }
     /** When and under which decision a gate opens, and how long the item's history was before it. */
     public record GateOpening(long historySize,java.time.Instant now,UUID decisionId) {}

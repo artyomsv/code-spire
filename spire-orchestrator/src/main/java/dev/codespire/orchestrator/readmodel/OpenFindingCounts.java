@@ -38,15 +38,18 @@ record OpenFindingCounts(int open, int openBlockers, int carriedOver, List<OpenF
         }
     }
 
-    /** An open finding's file and severity, what a {@link BlockingRule} asks, and the finding it was read from. */
-    record OpenFinding(String path, Severity severity, Located source) {
+    /**
+     * An open finding's file and severity, what a {@link BlockingRule} asks, the finding it was read from, and the key the
+     * review tracks it by (thread or anchor), which a review fix matches later reviews with.
+     */
+    record OpenFinding(String path, Severity severity, Located source, String key) {
 
         private static final Pattern LINE = Pattern.compile(":\\d+$");
 
         /** A missing slug is INFO, which never blocks. */
-        static OpenFinding of(Located located) {
+        static OpenFinding of(String key, Located located) {
             return new OpenFinding(located.loc() == null ? null : LINE.matcher(located.loc()).replaceFirst(""),
-                    located.slug() == null ? Severity.INFO : ReviewProjection.severityFromSlug(located.slug()), located);
+                    located.slug() == null ? Severity.INFO : ReviewProjection.severityFromSlug(located.slug()), located, key);
         }
     }
 
@@ -57,7 +60,7 @@ record OpenFindingCounts(int open, int openBlockers, int carriedOver, List<OpenF
      */
     static OpenFindingCounts of(Map<String, Located> openByKey, int newlyRaised) {
         // The stored slug back to a severity with the one reverse map; "critical" is BLOCKER and nothing else is.
-        List<OpenFinding> findings = openByKey.values().stream().map(OpenFinding::of).toList();
+        List<OpenFinding> findings = openByKey.entrySet().stream().map(e -> OpenFinding.of(e.getKey(), e.getValue())).toList();
         int blockers = (int) findings.stream().filter(f -> f.severity() == Severity.BLOCKER).count();
         return new OpenFindingCounts(openByKey.size(), blockers, openByKey.size() - newlyRaised, findings);
     }

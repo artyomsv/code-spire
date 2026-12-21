@@ -130,7 +130,7 @@ export const workSteps = (id: string) => read<WorkStepsView>(`/api/work-items/${
  * One finding a review fix batch was asked to fix, numbered as its prompt numbers it (artyomsv/code-spire#623). A batch fixes
  * every open finding; `blocking` says whether the repository's rule blocked on it.
  */
-export interface ReviewFixTarget { number: number; severity: string; location: string; message: string; threadRef: string | null; blocking: boolean }
+export interface ReviewFixTarget { number: number; key: string; severity: string; location: string; message: string; threadRef: string | null; blocking: boolean }
 /** A target the fixer left, with the reason it gave. Agent-written text: shown as text, never as markup. */
 export interface ReviewFixLeft { number: number; reason: string }
 /** One review fix batch: one round of the loop on the delivered pull request. */
@@ -140,7 +140,7 @@ export interface ReviewFixView {
   pullRequest: number;
   reviewedHead: string;
   fixedHead: string | null;
-  state: 'fixing' | 'done' | 'handed';
+  state: 'fixing' | 'done' | 'handed' | 'ended';
   reason: string | null;
   note: string | null;
   targets: ReviewFixTarget[];
@@ -151,4 +151,6 @@ export interface ReviewFixView {
   runId: string | null;
   verification: string | null;
 }
-export const workReviewFixes = (id: string) => read<ReviewFixView[]>(`/api/work-items/${encodeURIComponent(id)}/review-fixes`);
+/** The item's review fix state and rounds. `stoppable`: Stop (`/stop-land`) ends the item; readmit and resume are refused meanwhile. */
+export interface ReviewFixesView { inProgress: boolean; handedOver: boolean; stoppable: boolean; rounds: ReviewFixView[] }
+export const workReviewFixes = (id: string) => read<ReviewFixesView>(`/api/work-items/${encodeURIComponent(id)}/review-fixes`);

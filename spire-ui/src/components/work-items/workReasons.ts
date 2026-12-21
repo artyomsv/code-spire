@@ -3,6 +3,7 @@ import { AGENT_INTERNET_REASONS } from './agentInternetReasons';
 import { VERIFY_ACCEPT_REASONS } from './verifyReasons';
 import { DECISION_REASONS } from './decisionReasons';
 import { REFUSAL_REASONS } from './refusalReasons';
+import { REVIEW_FIX_REASONS } from './reviewFixReasons';
 
 /**
  * One place for the words the factory puts on screen for a machine reason.
@@ -11,7 +12,7 @@ import { REFUSAL_REASONS } from './refusalReasons';
  * on, and the operator needs a sentence. Refusals that name a rule carry a detail as well — one
  * reason covers five plan rules, so "single_step_plan_required" alone cannot say what to change.
  */
-const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS,
+const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS, ...REVIEW_FIX_REASONS,
   ticket_body_empty: 'This ticket has no description, so there is nothing to build from. Write what the task must achieve, then prepare it again.',
   ticket_body_too_large: 'This ticket is too long to use as a specification. Shorten it, or link the detail from a shorter description.',
   build_defaults_missing: 'This repository has no build setup yet, so the factory does not know which branch, harness or model to use. Set it on the repository Factory tab, step 5.',
@@ -101,13 +102,6 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   review_pr_not_open: 'The reviewed pull request is closed or archived.',
   review_evidence_unreadable: 'The recorded review evidence could not be read. Review remains waiting.',
   review_blockers_open: 'The review still has unresolved blockers.',
-  review_fix_requested: 'The review holds the pull request, so the factory fixes what blocks on the same pull request. The review runs again on the fix.',
-  review_fix_findings_left: 'The fixer judged at least one finding wrong and left it, so nothing was pushed. Read its reasons under Review, answer the review thread, then recheck or stop.',
-  review_fix_run_failed: 'The build that was fixing the review findings failed. Look at its run, then recheck or stop.',
-  review_fix_stopped: 'The review fix stopped before its push was reviewed; the review step names why. Fix the cause, then recheck or stop.',
-  review_fix_waits_for_manual_fix: 'A /fix run a person started on this pull request has not finished. The factory fixes the review only after it, so the two never push at once.',
-  review_fix_item_limit_reached: 'Another review fix would go over a limit of this item. Raise the limit and recheck, fix the findings by hand, or stop.',
-  readmission_review_fix_pending: 'This item is fixing its review findings, or was handed to you from that, with its pull request still open, so re-admitting would build a second one. Recheck or stop it instead.',
   // No longer written (the round limit's hold went in v0.2.18, its one-release guard after it); history keeps it.
   review_round_limit: 'The review reached its round limit. A person decides: merge, or Re-run as full review.',
   policy_changed_before_dispatch: 'Policy changed before build dispatch. Re-admit under the current policy.',
@@ -240,10 +234,6 @@ export function workRefusal(reason: string, detail: string | null): string {
 export const LAND_HANDOFF_REASONS: readonly string[] = ['land_head_moved', 'land_checks_timeout', 'land_checks_not_code', 'land_blocked', 'land_pr_draft',
   'land_merge_refused', 'land_merge_method_not_allowed', 'land_fix_attempts_exhausted', 'land_item_limit_reached', 'land_fix_review_blocked',
   'land_fix_run_failed', 'land_fix_stopped', 'land_account_unavailable', 'land_read_failed', 'land_policy_changed'];
-
-/** Why the review fix loop hands an item to the operator. workReasons.test.ts reads WorkItemLifecycle.REVIEW_FIX_HANDOFF_REASONS. */
-export const REVIEW_FIX_HANDOFF_REASONS: readonly string[] = ['review_fix_findings_left', 'review_fix_run_failed', 'review_fix_stopped',
-  'review_fix_item_limit_reached'];
 
 /** Every reason land puts on an item, an effect or a refusal. */
 export const LAND_REASONS: readonly string[] = [...LAND_HANDOFF_REASONS, 'retry_land_required', 'retry_land_unavailable', 'retry_land_head_unavailable',

@@ -66,7 +66,8 @@ recovered merge records what was sent; a merge the factory did not make records 
 ## Specification, plan and steps (M4 slice 3, orchestrator V96–V103)
 
 V152 adds `work_review_fix`, one row per review fix batch (artyomsv/code-spire#623): `fix_id`, `work_item_id`,
-`generation`, `pr_number`, `review_id`, `reviewed_head`, `state` (`fixing`, `done`, `handed`), `reason`, `note`
+`generation`, `pr_number`, `review_id`, `reviewed_head`, `state` (`fixing`, `done`, `handed`, `ended`: the item
+went on another way, a close, a merge, a land fix, a readmission or a Stop, and `reason` is that fact's reason), `reason`, `note`
 (the limit an item limit named), `target_count`, `targets` and `left_targets` (Tink, AAD `work-review-fix:<id>` and
 `work-review-fix-left:<id>`: they quote finding messages and agent text), `same_model`, `fixed_head` and `still_open`
 (written when the next review of a later head is observed). Unique on `(work_item_id, generation, reviewed_head)`, so

@@ -36,6 +36,8 @@ public class WorkReview {
     @Inject dev.codespire.orchestrator.llm.ReviewRuns runs;
     /** The factory's own fix of a blocking review when Review mode is auto (artyomsv/code-spire#623). */
     @Inject WorkReviewFixes reviewFixes;
+    @Inject dev.codespire.orchestrator.readmodel.ReviewFixFindings fixFindings;
+    @Inject WorkReviewFixRows fixRows;
     private static final org.jboss.logging.Logger LOG=org.jboss.logging.Logger.getLogger(WorkReview.class);
     /** The receipt channel of the reviewer request; the delivery is {@code reviewer-request:<attemptId>:<pr>}. */
     static final String REQUEST_CHANNEL="factory";
@@ -65,22 +67,25 @@ public class WorkReview {
         if(Boolean.TRUE.equals(execution.pullRequest().draft()) && !ensureMarkedReady(item,execution))return;
         ensureReviewerRequested(item,execution);
         Observation observed=observe(item,execution);
+        // A person's /fix the loop waited for has pushed: hand over, since nothing re-reviews the head the item holds.
+        if("review_head_not_observed".equals(observed.reason()) && WorkReviewFixes.MANUAL_FIX_RUNNING.equals(item.reason())
+                && !fixRows.manualFixLiveNow(observed.review())){reviewFixes.manualFixPushed(item);return;}
         if(observed.reason()!=null){waiting(item,observed.reason());return;}
         var detail=reviews.loadDetail(observed.workspace(),observed.slug(),execution.pullRequest().number()).orElse(null);
         if(detail==null || !detail.id().equals(observed.review()) || !detail.sha().equals(execution.head())
                 || !"completed".equals(detail.status()) || detail.degraded()) {waiting(item,"review_result_pending");return;}
-        List<dev.codespire.orchestrator.readmodel.ReviewDetail.FindingView> blocking=openBlocking(item,detail.id());
-        // The review of a fix's pushed head closes that batch, with how many of its targets this review still holds open.
-        List<dev.codespire.orchestrator.readmodel.ReviewDetail.FindingView> open=reviews.openFindings(detail.id());
-        reviewFixes.reviewed(id,item.generation(),execution.head(),open);
-        if(!blocking.isEmpty()) {
+        dev.codespire.orchestrator.repository.BlockingRule rule=ruleOf(item,detail.id());
+        // One read of the review: what blocks and what is open come from the same result. Its review closes a fix's batch.
+        var open=fixFindings.read(detail.id(),rule);
+        reviewFixes.reviewed(item,open);
+        if(!open.blocking().isEmpty()) {
             // Review mode auto fixes the findings itself, after a land fix too (artyomsv/code-spire#623): what blocks starts a
             // batch, and the batch fixes every open finding, the blocking ones first. The loop ends when nothing blocks; the
             // repository's severity ladder lowers what blocks as rounds go on. A head fixed once already waits for a person.
             if(reviewAuto(item)) {
-                WorkItemTransitions.Outcome fixed=reviewFixes.request(item,detail.id(),blocking,open);
+                WorkItemTransitions.Outcome fixed=reviewFixes.request(new WorkReviewFixes.Request(item,detail.id(),rule));
                 if(WorkReviewFixes.MANUAL_FIX_RUNNING.equals(fixed.reason())){waiting(item,WorkReviewFixes.MANUAL_FIX_RUNNING);return;}
-                if(!"review_fix_already_made".equals(fixed.reason()))return;
+                if(!Set.of("review_fix_already_made","review_fix_not_auto").contains(fixed.reason()))return;
                 waiting(item,"review_blockers_open");
                 return;
             }
@@ -93,15 +98,15 @@ public class WorkReview {
         transitions.complete(id,new WorkItemTransitions.PhaseResult(item.progress().attemptId(),true,0,0,0,true,execution.reviewed(observed.review())));
     }
     /**
-     * The open findings that hold the item's pull request, counted with the rule the last posted verdict was decided
-     * with (V115, severity ladder); an unknown repository counts at BLOCKER, the rule before the setting.
+     * The rule the open findings that hold the item's pull request are counted with: the one the last posted verdict was
+     * decided with (V115, severity ladder); an unknown repository counts at BLOCKER, the rule before the setting.
      */
-    private List<dev.codespire.orchestrator.readmodel.ReviewDetail.FindingView> openBlocking(WorkItemEvent item,String reviewId) {
+    private dev.codespire.orchestrator.repository.BlockingRule ruleOf(WorkItemEvent item,String reviewId) {
         dev.codespire.orchestrator.repository.BlockApprovalAt level=repositories.blockApprovalAt(item.repositoryId())
                 .orElse(dev.codespire.orchestrator.repository.BlockApprovalAt.DEFAULT);
         // At every level, not only Minor: a finding in a document does not hold a repository at Major either.
-        return reviews.openBlockingFindings(reviewId,dev.codespire.orchestrator.repository.BlockingRule.of(level,
-                new dev.codespire.orchestrator.pipeline.ReviewRounds(runs,reviews,repositories).lastPosted(reviewId).orElse(null)));
+        return dev.codespire.orchestrator.repository.BlockingRule.of(level,
+                new dev.codespire.orchestrator.pipeline.ReviewRounds(runs,reviews,repositories).lastPosted(reviewId).orElse(null));
     }
     /** Whether the item's admitted profile reviews in {@code auto}: the only mode in which the factory fixes its findings. */
     static boolean reviewAuto(WorkItemEvent item) {

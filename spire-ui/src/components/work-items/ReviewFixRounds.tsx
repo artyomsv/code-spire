@@ -11,7 +11,8 @@ type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'events'>;
 /** The milestones a review fix writes; an attempt without one has no round to show, so the page asks nothing. */
 export const REVIEW_FIX_EVENTS = ['REVIEW_FIX_REQUESTED', 'REVIEW_FIX_HANDED'];
 
-const STATE_WORDS: Record<ReviewFixView['state'], string> = { fixing: 'fixing', done: 'pushed and reviewed again', handed: 'handed to you' };
+const STATE_WORDS: Record<ReviewFixView['state'], string> = { fixing: 'fixing', done: 'pushed and reviewed again', handed: 'handed to you',
+  ended: 'ended with the item' };
 
 const short = (sha: string | null) => sha ? sha.slice(0, 7) : null;
 
@@ -26,8 +27,8 @@ export default function ReviewFixRounds({ item }: { item: Item }) {
   if (!any) return null;
   if (rounds.error) return <p className="prov-error" role="alert">Review fix rounds unavailable: {String(rounds.error)}</p>;
   if (!rounds.data) return <p className="prov-note" role="status" aria-busy="true">Loading review fix rounds…</p>;
-  if (rounds.data.length === 0) return null;
-  return <ol className="factory-runs" aria-label="Review fix rounds">{rounds.data.map(round => <li key={round.id}>
+  if (rounds.data.rounds.length === 0) return null;
+  return <ol className="factory-runs" aria-label="Review fix rounds">{rounds.data.rounds.map(round => <li key={round.id}>
     <div>
       <strong>Round {round.round}</strong> · {STATE_WORDS[round.state]} · from <code>{short(round.reviewedHead)}</code>
       {round.fixedHead && <> to <code>{short(round.fixedHead)}</code></>}

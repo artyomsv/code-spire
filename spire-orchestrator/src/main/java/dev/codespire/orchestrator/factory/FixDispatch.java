@@ -43,7 +43,11 @@ public class FixDispatch {
     FixRuns fixRuns;
 
     @Inject
-    dev.codespire.orchestrator.work.WorkReviewFixes reviewFixes;
+    dev.codespire.orchestrator.work.WorkReviewFixRows reviewFixes;
+
+    /** Why a person's {@code /fix} is not run while the factory fixes the pull request itself (artyomsv/code-spire#623). */
+    static final String FACTORY_FIXING = "the factory is fixing this pull request's review findings itself and will push and ask "
+            + "for a new review; post /fix again once that review is in, if the finding is still open";
 
     /** A fix run that may be dispatched, and everything ADR-040 needs it to be told. */
     public sealed interface Plan permits Planned, Refused {
@@ -74,6 +78,20 @@ public class FixDispatch {
     }
 
     /**
+     * Asked again after a {@code /fix} run is recorded, under the lock the factory's review fix takes before its own claim:
+     * either the loop saw this run and waits for it, or this sees the loop's batch and the run is not launched.
+     */
+    public boolean ownedByFactory(String reviewId) {
+        return reviewFixes.fixingUnderLock(reviewId);
+    }
+
+    /** A recorded run the factory's own fix overtook is marked failed and never launched; returns why, for the author. */
+    String withdrawn(FactoryRunProjection runs, String runId) {
+        runs.dispatchFailed(runId, FACTORY_FIXING);
+        return FACTORY_FIXING;
+    }
+
+    /**
      * Plan a fix run for the finding a thread names.
      *
      * <p><b>The cap is consulted BEFORE the target is proven pushable, and that order is deliberate.</b>
@@ -85,8 +103,7 @@ public class FixDispatch {
         // The factory's own loop owns a pull request while it fixes the review's open findings (artyomsv/code-spire#623):
         // a second run pushing to the same branch would move the head the loop's push expects. Nothing is queued.
         if (reviewFixes.fixing(reviewId)) {
-            return new Refused("the factory is fixing this pull request's review findings itself and will push and ask "
-                    + "for a new review; post /fix again once that review is in, if the finding is still open");
+            return new Refused(FACTORY_FIXING);
         }
         FixRuns.Decision capped = fixRuns.decide(reviewId, threadRef, MAX_PER_FINDING, MAX_PER_REVIEW);
         if (!capped.allowed()) {

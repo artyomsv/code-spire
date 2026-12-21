@@ -41,9 +41,9 @@ class WorkReviewFixDecisionTest {
     }
 
     @Test void aReviewFixRewindsToBuildKeepingThePullRequest(){
-        WorkItemEvent item=atReview("auto");WorkItemEvent next=WorkItemLifecycle.reviewFixRequested(item);
+        WorkItemEvent item=atReview("auto");WorkItemEvent next=WorkReviewFixLifecycle.requested(item);
         assertEquals("build",next.phase());assertEquals("awaiting_input",next.workflowStatus());assertEquals("review_fix_requested",next.reason());
-        assertEquals(WorkItemLifecycle.REVIEW_FIX_REQUESTED,next.milestone());assertNull(next.gate());assertFalse(next.progress().reserved());
+        assertEquals(WorkReviewFixLifecycle.REVIEW_FIX_REQUESTED,next.milestone());assertNull(next.gate());assertFalse(next.progress().reserved());
         assertEquals(item.progress().execution(),next.progress().execution(),"the pull request survives the rewind");
         // The review attempt is the batch's id, and it is finished: the review of the pushed head starts another one.
         assertEquals(item.progress().attemptId(),next.progress().attemptId());
@@ -51,9 +51,9 @@ class WorkReviewFixDecisionTest {
     }
     @Test void onlyADeliveredReviewCanRequestAFix(){
         WorkItemEvent item=atReview("auto");
-        assertThrows(IllegalStateException.class,()->WorkItemLifecycle.reviewFixRequested(before(item,"land")));
+        assertThrows(IllegalStateException.class,()->WorkReviewFixLifecycle.requested(before(item,"land")));
         WorkItemEvent undelivered=item.decision(1,item.authority(),item.policy(),"review","active","phase_started","PHASE_STARTED",null,item.progress().withExecution(null));
-        assertThrows(IllegalStateException.class,()->WorkItemLifecycle.reviewFixRequested(undelivered));
+        assertThrows(IllegalStateException.class,()->WorkReviewFixLifecycle.requested(undelivered));
     }
     @Test void theReviewFixSkipsBuildAndDeliverGatesButNeverVerify(){
         WorkItemEvent item=atReview("approve");
@@ -71,25 +71,25 @@ class WorkReviewFixDecisionTest {
             assertFalse(mode.fixesPullRequest(),mode.name());
     }
     @Test void inProgressUntilTheReviewOfALaterHeadCompletes(){
-        WorkItemEvent item=atReview("auto");WorkItemEvent requested=WorkItemLifecycle.reviewFixRequested(item);
-        assertFalse(WorkItemLifecycle.reviewFixInProgress(List.of(item)));
-        assertTrue(WorkItemLifecycle.reviewFixInProgress(List.of(item,requested)));
-        assertTrue(WorkItemLifecycle.reviewFixInProgress(List.of(item,requested,gateOpened(requested,"verify"))),"a verify gate is part of the batch");
+        WorkItemEvent item=atReview("auto");WorkItemEvent requested=WorkReviewFixLifecycle.requested(item);
+        assertFalse(WorkReviewFixLifecycle.inProgress(List.of(item)));
+        assertTrue(WorkReviewFixLifecycle.inProgress(List.of(item,requested)));
+        assertTrue(WorkReviewFixLifecycle.inProgress(List.of(item,requested,gateOpened(requested,"verify"))),"a verify gate is part of the batch");
         WorkItemEvent reviewing=requested.decision(1,requested.authority(),requested.policy(),"review","active","phase_started","PHASE_STARTED",null,requested.progress());
-        assertTrue(WorkItemLifecycle.reviewFixInProgress(List.of(item,requested,reviewing)),"the review of the pushed head belongs to the batch");
-        assertFalse(WorkItemLifecycle.reviewFixInProgress(List.of(item,requested,reviewing,before(reviewing,"review"))),"a completed review ends it");
-        assertFalse(WorkItemLifecycle.reviewFixInProgress(List.of(item,requested,gateOpened(requested,"land"))));
-        assertFalse(WorkItemLifecycle.reviewFixInProgress(List.of(item,requested,WorkItemLifecycle.pullRequestClosed(requested))));
-        assertFalse(WorkItemLifecycle.reviewFixInProgress(List.of(item,requested,requested.readmit())));
-        assertFalse(WorkItemLifecycle.reviewFixInProgress(List.of(item,requested,
-                WorkItemLifecycle.reviewFixHanded(requested,"review_fix_run_failed",item.progress().execution()))));
+        assertTrue(WorkReviewFixLifecycle.inProgress(List.of(item,requested,reviewing)),"the review of the pushed head belongs to the batch");
+        assertFalse(WorkReviewFixLifecycle.inProgress(List.of(item,requested,reviewing,before(reviewing,"review"))),"a completed review ends it");
+        assertFalse(WorkReviewFixLifecycle.inProgress(List.of(item,requested,gateOpened(requested,"land"))));
+        assertFalse(WorkReviewFixLifecycle.inProgress(List.of(item,requested,WorkItemLifecycle.pullRequestClosed(requested))));
+        assertFalse(WorkReviewFixLifecycle.inProgress(List.of(item,requested,requested.readmit())));
+        assertFalse(WorkReviewFixLifecycle.inProgress(List.of(item,requested,
+                WorkReviewFixLifecycle.handed(requested,"review_fix_run_failed",item.progress().execution()))));
         // The review of the pushed head blocks again: a second batch is in progress.
-        assertTrue(WorkItemLifecycle.reviewFixInProgress(List.of(item,requested,reviewing,WorkItemLifecycle.reviewFixRequested(reviewing))));
+        assertTrue(WorkReviewFixLifecycle.inProgress(List.of(item,requested,reviewing,WorkReviewFixLifecycle.requested(reviewing))));
     }
     @Test void aReviewFixTakesOverALandFixAndSpendsNoLandAttempt(){
         WorkItemEvent item=atReview("auto");
         WorkItemEvent landFix=item.decision(1,item.authority(),item.policy(),"build","awaiting_input","land_checks_failed","LAND_FIX_REQUESTED",null,item.progress());
-        WorkItemEvent requested=WorkItemLifecycle.reviewFixRequested(item);
+        WorkItemEvent requested=WorkReviewFixLifecycle.requested(item);
         assertTrue(WorkItemLifecycle.landFixInProgress(List.of(item,landFix,item)));
         assertFalse(WorkItemLifecycle.landFixInProgress(List.of(item,landFix,item,requested)),"the review fix ends the land fix");
         assertEquals(WorkItemLifecycle.EntryMode.REVIEW_FIX,WorkStepLifecycle.entryMode(List.of(item,landFix,item,requested)));
@@ -99,19 +99,19 @@ class WorkReviewFixDecisionTest {
     @Test void aHandOffWaitsAtReviewOnTheGivenExecution(){
         WorkItemEvent item=atReview("auto");
         WorkExecution reviewed=item.progress().execution();
-        WorkItemEvent handed=WorkItemLifecycle.reviewFixHanded(item,"review_fix_item_limit_reached",reviewed);
+        WorkItemEvent handed=WorkReviewFixLifecycle.handed(item,"review_fix_item_limit_reached",reviewed);
         assertEquals("review",handed.phase());assertEquals("awaiting_input",handed.workflowStatus());assertEquals("review_fix_item_limit_reached",handed.reason());
-        assertEquals(WorkItemLifecycle.REVIEW_FIX_HANDED,handed.milestone());assertNull(handed.gate());
+        assertEquals(WorkReviewFixLifecycle.REVIEW_FIX_HANDED,handed.milestone());assertNull(handed.gate());
         assertEquals(reviewed,handed.progress().execution());
         assertEquals("completed",handed.progress().attemptState(),"the review the limit stopped is finished");
-        assertTrue(WorkItemLifecycle.reviewFixHandedOver(handed));
-        assertFalse(WorkItemLifecycle.reviewFixHandedOver(item));
-        assertThrows(IllegalArgumentException.class,()->WorkItemLifecycle.reviewFixHanded(item,"review_blockers_open",reviewed));
-        assertThrows(IllegalStateException.class,()->WorkItemLifecycle.reviewFixHanded(item,"review_fix_run_failed",null));
+        assertTrue(WorkReviewFixLifecycle.handedOver(handed));
+        assertFalse(WorkReviewFixLifecycle.handedOver(item));
+        assertThrows(IllegalArgumentException.class,()->WorkReviewFixLifecycle.handed(item,"review_blockers_open",reviewed));
+        assertThrows(IllegalStateException.class,()->WorkReviewFixLifecycle.handed(item,"review_fix_run_failed",null));
     }
     /** {@code item}'s review blocked, its batch built on {@code head} and verifying. */
     List<WorkItemEvent> fixingOn(WorkItemEvent item,String head) {
-        WorkItemEvent requested=WorkItemLifecycle.reviewFixRequested(item);
+        WorkItemEvent requested=WorkReviewFixLifecycle.requested(item);
         WorkItemEvent building=enter(before(requested,"build"),WorkItemLifecycle.EntryMode.REVIEW_FIX);
         WorkExecution built=new WorkExecution("TEST-fix-run",new WorkRunBinding("TEST-item",1,building.progress().attemptId(),"a".repeat(64)),head,null,null,PR,null);
         WorkItemEvent verifying=building.decision(1,building.authority(),building.policy(),"verify","active","phase_started","PHASE_STARTED",null,
@@ -121,7 +121,7 @@ class WorkReviewFixDecisionTest {
     @Test void aStopDuringAReviewFixIsHandedOnTheReviewedHead(){
         WorkItemEvent item=atReview("auto");List<WorkItemEvent> history=fixingOn(item,"c".repeat(40));WorkItemEvent verifying=history.getLast();
         WorkItemEvent stopped=WorkItemLifecycle.state(verifying,"stopped","verify_stopped_by_operator","GATE_RESOLVED",null,verifying.progress().reserve(false));
-        WorkItemEvent handed=WorkItemLifecycle.reviewFixStopped(history,stopped);
+        WorkItemEvent handed=WorkReviewFixLifecycle.stopped(history,stopped);
         assertNotNull(handed);
         assertEquals("review",handed.phase());assertEquals("review_fix_stopped",handed.reason());
         assertEquals(item.progress().execution(),handed.progress().execution(),"the reviewed head, never the batch's unpushed or unreviewed one");
@@ -130,20 +130,44 @@ class WorkReviewFixDecisionTest {
     }
     @Test void onlyAStopInsideAReviewFixIsHanded(){
         WorkItemEvent item=atReview("auto");List<WorkItemEvent> history=fixingOn(item,"c".repeat(40));WorkItemEvent verifying=history.getLast();
-        assertNull(WorkItemLifecycle.reviewFixStopped(List.of(item),WorkItemLifecycle.state(verifying,"stopped","policy_cap_reached","WORK_ITEM_REFUSED",null,verifying.progress())));
-        assertNull(WorkItemLifecycle.reviewFixStopped(history,WorkItemLifecycle.pullRequestClosed(verifying)),"a closed pull request ends the batch itself");
-        assertNull(WorkItemLifecycle.reviewFixStopped(history,verifying),"a batch still running");
+        assertNull(WorkReviewFixLifecycle.stopped(List.of(item),WorkItemLifecycle.state(verifying,"stopped","policy_cap_reached","WORK_ITEM_REFUSED",null,verifying.progress())));
+        assertNull(WorkReviewFixLifecycle.stopped(history,WorkItemLifecycle.pullRequestClosed(verifying)),"a closed pull request ends the batch itself");
+        assertNull(WorkReviewFixLifecycle.stopped(history,verifying),"a batch still running");
         for(List<String> stop:List.of(List.of("stopped","policy_cap_reached"),List.of("failed","phase_failed"),List.of("awaiting_input","run_usage_unknown")))
-            assertEquals("review_fix_stopped",WorkItemLifecycle.reviewFixStopped(history,
+            assertEquals("review_fix_stopped",WorkReviewFixLifecycle.stopped(history,
                     WorkItemLifecycle.state(verifying,stop.get(0),stop.get(1),"WORK_ITEM_REFUSED",null,verifying.progress())).reason(),stop.toString());
     }
+    /** Once the fix's head was pushed and the item reviews it, a stop keeps that head: it is what the pull request holds. */
+    @Test void aStopAfterTheFixWasPublishedKeepsItsHead(){
+        WorkItemEvent item=atReview("auto");List<WorkItemEvent> fixing=fixingOn(item,"c".repeat(40));WorkItemEvent verifying=fixing.getLast();
+        WorkItemEvent reviewing=verifying.decision(1,verifying.authority(),verifying.policy(),"review","active","phase_started","PHASE_STARTED",null,
+                verifying.progress().finish(0,0,0).start(UUID.randomUUID(),"review",Instant.EPOCH));
+        List<WorkItemEvent> history=new ArrayList<>(fixing);history.add(reviewing);
+        WorkItemEvent handed=WorkReviewFixLifecycle.stopped(history,WorkItemLifecycle.state(reviewing,"stopped","policy_cap_reached","WORK_ITEM_REFUSED",null,reviewing.progress()));
+        assertEquals("c".repeat(40),handed.progress().execution().head(),"the pushed head, not the one the batch started from");
+    }
+    /** Stop ends an item a review fix handed over, or one a person took over during a fix; nothing else here. */
+    @Test void stopEndsAHandedOverOrTakenOverReviewFix(){
+        WorkItemEvent item=atReview("auto");List<WorkItemEvent> history=fixingOn(item,"c".repeat(40));
+        WorkItemEvent handed=WorkReviewFixLifecycle.handed(history.getLast(),"review_fix_run_failed",item.progress().execution());
+        assertTrue(WorkReviewFixLifecycle.stoppable(handed,List.of(item,handed)));
+        WorkItemEvent stopped=WorkReviewFixLifecycle.stoppedByOperator(handed,List.of(item,handed));
+        assertEquals("stopped",stopped.workflowStatus());assertEquals("review_fix_stopped_by_operator",stopped.reason());
+        assertEquals(WorkReviewFixLifecycle.REVIEW_FIX_STOPPED,stopped.milestone());assertTrue(WorkReviewFixLifecycle.ends(stopped));
+        WorkItemEvent suspended=WorkItemLifecycle.state(history.getLast(),"suspended","human_takeover","HUMAN_TAKEOVER",null,history.getLast().progress());
+        List<WorkItemEvent> takenOver=new ArrayList<>(history);takenOver.add(suspended);
+        assertTrue(WorkReviewFixLifecycle.inProgress(takenOver),"a takeover leaves the pull request open");
+        assertTrue(WorkReviewFixLifecycle.stoppable(suspended,takenOver));
+        assertFalse(WorkReviewFixLifecycle.stoppable(item,List.of(item)));
+        assertThrows(IllegalStateException.class,()->WorkReviewFixLifecycle.stoppedByOperator(item,List.of(item)));
+    }
     @Test void theLatestRequestOfThisGenerationIsTheBatch(){
-        WorkItemEvent item=atReview("auto");WorkItemEvent first=WorkItemLifecycle.reviewFixRequested(item);
-        assertNull(WorkItemLifecycle.reviewFixRequest(List.of(item)));
-        assertSame(first,WorkItemLifecycle.reviewFixRequest(List.of(item,first)));
-        WorkItemEvent second=WorkItemLifecycle.reviewFixRequested(item.decision(1,item.authority(),item.policy(),"review","active","phase_started","PHASE_STARTED",null,
+        WorkItemEvent item=atReview("auto");WorkItemEvent first=WorkReviewFixLifecycle.requested(item);
+        assertNull(WorkReviewFixLifecycle.request(List.of(item)));
+        assertSame(first,WorkReviewFixLifecycle.request(List.of(item,first)));
+        WorkItemEvent second=WorkReviewFixLifecycle.requested(item.decision(1,item.authority(),item.policy(),"review","active","phase_started","PHASE_STARTED",null,
                 first.progress().start(UUID.randomUUID(),"review",Instant.EPOCH)));
-        assertSame(second,WorkItemLifecycle.reviewFixRequest(List.of(item,first,second)));
+        assertSame(second,WorkReviewFixLifecycle.request(List.of(item,first,second)));
         assertNotEquals(first.progress().attemptId(),second.progress().attemptId(),"each batch answers its own review attempt");
     }
 }

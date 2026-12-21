@@ -8,6 +8,7 @@ import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkLanding;
 import dev.codespire.contract.work.WorkPolicy;
+import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import dev.codespire.orchestrator.factory.LandSettings;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -124,6 +125,7 @@ public class WorkLandTransitions {
             if(history.size()!=request.expected())return new WorkItemTransitions.Outcome(409,"work_item_changed",item);
             WorkItemEvent stopped;
             if(WorkItemLifecycle.landStoppable(item))stopped=WorkItemLifecycle.landStopped(item);
+            else if(WorkReviewFixLifecycle.stoppable(item,WorkItemTransitions.facts(history)))stopped=WorkReviewFixLifecycle.stoppedByOperator(item,WorkItemTransitions.facts(history));
             else if("land".equals(item.phase()) && "active".equals(item.workflowStatus()) && item.progress().attemptId()!=null
                     && WorkLandEffects.refuseBeforeMerge(c,item.progress().attemptId(),"land_stopped_by_operator"))
                 stopped=WorkItemLifecycle.landStoppedBeforeMerge(item);
