@@ -16,7 +16,7 @@ import java.util.Set;
  */
 final class WorkItemMilestones {
     private static boolean audited(String milestone) {
-        return WorkItemStop.COMMANDS.contains(milestone) || "LAND_RETRY_REQUESTED".equals(milestone);
+        return "WORK_ITEM_RETIRED".equals(milestone) || WorkItemStop.COMMANDS.contains(milestone) || "LAND_RETRY_REQUESTED".equals(milestone);
     }
 
     /** Stands in for an event without a gate, so every gate field reads null. */

@@ -83,10 +83,10 @@ public class WorkItemControl {
     }
 
     public void suspend(String id,String channel,String delivery,String actor,String head) {
-        change(id,channel,delivery,actor,head,false);
+        change(id,channel,delivery,actor,head,null);
     }
     public void retire(String id,String delivery,String reason) {
-        change(id,"tracker",delivery,null,null,true);
+        change(id,"tracker",delivery,null,null,Objects.requireNonNull(reason));
     }
     /**
      * The repository's CURRENT reviewer and factory identities, not only the ones recorded at build claim: a
@@ -99,7 +99,8 @@ public class WorkItemControl {
             if(accounts.resolve(repository,role).map(account->actor.equals(account.botAccountId())).orElse(false))return true;
         return false;
     }
-    private void change(String id,String channel,String delivery,String actor,String head,boolean retired) {
+    private void change(String id,String channel,String delivery,String actor,String head,String retirementReason) {
+        boolean retired=retirementReason!=null;
         WorkItemEvent reference=store.load(id);if(reference==null)return;
         // Read before the locks, as every forge-account read is; tracker identities are their own namespace.
         boolean currentBot=!retired && !"tracker".equals(channel) && currentMachine(reference.repositoryId(),actor);
@@ -110,7 +111,7 @@ public class WorkItemControl {
                 WorkItemTransitions.lockItem(c,id);
                 var history=store.history(id);var item=(WorkItemEvent)history.getLast().payload();
                 if(received(c,id,channel,delivery))return;
-                if("retired".equals(item.workflowStatus())){receipt(c,id,channel,delivery,"already_retired");return;}
+                if(WorkItemStore.retired(history)){receipt(c,id,channel,delivery,"already_retired");return;}
                 if(!retired && "stopped".equals(item.workflowStatus())){receipt(c,id,channel,delivery,"already_stopped");return;}
                 // A completed item's ticket stays open so testing can follow (spec §7.7); activity on it is not a takeover.
                 if(!retired && "completed".equals(item.workflowStatus())){receipt(c,id,channel,delivery,"already_completed");return;}
@@ -123,7 +124,7 @@ public class WorkItemControl {
                 WorkControl control=item.control()==null?new WorkControl(null,null,null,null,null,null,null,null):item.control();
                 var next=WorkItemLifecycle.state(item,retired?"retired":"suspended",retired?"issue_retired":"human_takeover",
                         retired?"WORK_ITEM_RETIRED":"HUMAN_TAKEOVER",gate,item.progress().reserve(false))
-                        .controlled(control.action(actor,retired?"Confirmed issue deletion or transfer":"Human activity observed; publication already in progress may complete",head));
+                        .controlled(control.action(actor,retired?retirementReason:"Human activity observed; publication already in progress may complete",head));
                 store.appendDecision(c,history,next,"activity:"+channel+":"+delivery);
                 receipt(c,id,channel,delivery,retired?"retired":"suspended");
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}

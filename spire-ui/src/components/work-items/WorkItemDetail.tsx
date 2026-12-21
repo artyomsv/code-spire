@@ -13,7 +13,7 @@ import WorkItemPreparation from './WorkItemPreparation';
 import WorkItemSteps from './WorkItemSteps';
 import { useWorkItemChanges } from './useWorkItemChanges';
 import { workKeys } from './workQueries';
-import { nextAction } from './workJourney';
+import { nextAction, retiredSource } from './workJourney';
 import { workReason } from './workReasons';
 import { WorkflowStatus } from './WorkItems';
 
@@ -115,7 +115,7 @@ export default function WorkItemDetail() {
       <RefusalEvidence item={item} />
       <WorkItemSteps item={item} current={<>
         {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/llm">Model prices</Link>}
-        {next?.label === 'Prepare the task' && <button className="btn sm" type="button" onClick={() => open('prepare')}>Prepare the task</button>}
+        {!retiredSource(item) && next?.label === 'Prepare the task' && <button className="btn sm" type="button" onClick={() => open('prepare')}>Prepare the task</button>}
         {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
         <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start}
           changed={(message, started) => started === action.current ? reread(message) : invalidate()} />
@@ -133,12 +133,12 @@ export default function WorkItemDetail() {
         {item.control?.observedHead && <p className="factory-note mono">Observed head: {item.control.observedHead}</p>}
         <ol className="work-history">{item.events.map(event => <li key={event.sequence}>
           <time className="prov-sub">{formatEventTime(event.occurredAt)}</time>
-          <span>{event.type === 'WorkItemEvent' ? 'Workflow updated' : event.type}: {workReason(event.reason)}</span>
+          <span>{event.type === 'WorkItemEvent' ? 'Workflow updated' : event.type}: {event.type === 'WORK_ITEM_RETIRED' && event.note ? event.note : workReason(event.reason)}</span>
         </li>)}</ol>
       </details>
       {panel === 'decide' && <DecisionPanel key={item.id} itemId={item.id} title={tracker.value?.title ?? null} onClose={close}
         onDecided={message => { close(); reread(message); }} />}
-      {panel === 'prepare' && panelItem && <SidePanel title="Prepare the task" subtitle={`${item.issueKey} · ${item.repository}`} busy={false} onClose={close}
+      {panel === 'prepare' && panelItem && !retiredSource(panelItem) && <SidePanel title="Prepare the task" subtitle={`${item.issueKey} · ${item.repository}`} busy={false} onClose={close}
         actions={<button className="btn-ghost" type="button" onClick={close}>Close</button>}>
         <WorkItemPreparation key={`preparation:${panelItem.id}:${panelItem.revision}`} item={panelItem} changed={() => { close(); reread('The prepared task was registered.'); }} />
       </SidePanel>}

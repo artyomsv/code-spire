@@ -218,7 +218,10 @@ public class WorkDraftTransitions {
      * new generation enters intake at once and parks where the draft sweep looks (decision 10).
      */
     WorkItemTransitions.Outcome regenerate(String id, long expectedRevision) {
-        WorkItemEvent reference = transitions.require(id);
+        var events = store.history(id);
+        if (events.isEmpty()) throw new jakarta.ws.rs.NotFoundException();
+        WorkItemEvent reference = (WorkItemEvent) events.getLast().payload();
+        if (WorkItemStore.retired(events)) return new WorkItemTransitions.Outcome(409, "readmission_unavailable", reference);
         WorkItemTransitions.Observation observed = transitions.observe(reference.sourceId(), reference.issue());
         return transitions.underLock(id, (c, history, item) -> {
             if (!transitions.current(c, observed)) return new WorkItemTransitions.Outcome(503, "authority_changed_during_read", item);

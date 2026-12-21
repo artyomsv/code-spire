@@ -22,6 +22,7 @@ final class WorkReadmission {
      * the delivered pull request open, then a merge whose outcome is not recorded yet.
      */
     static WorkItemTransitions.Outcome readmitRefusal(Connection c, List<EventEnvelope> history, WorkItemEvent item) throws SQLException {
+        if (WorkItemStore.retired(history)) return refused("readmission_unavailable", item);
         WorkItemLifecycle.EntryMode mode = WorkItemTransitions.entryMode(history);
         if (Set.of("active", "waiting_approval", "retired", "suspended").contains(item.workflowStatus()))
             return refused("readmission_unavailable", item);
@@ -44,6 +45,7 @@ final class WorkReadmission {
      * open, and Stop is the way out (artyomsv/code-spire#623).
      */
     static WorkItemTransitions.Outcome resumeRefusal(Connection c, List<EventEnvelope> history, WorkItemEvent item) throws SQLException {
+        if (WorkItemStore.retired(history)) return refused("readmission_unavailable", item);
         if (landed(history, item)) return refused("readmission_landed", item);
         if (reviewFixOpen(history, item)) return refused("readmission_review_fix_pending", item);
         if (publicationUnconfirmed(c, item)) return refused("readmission_publication_unconfirmed", item);

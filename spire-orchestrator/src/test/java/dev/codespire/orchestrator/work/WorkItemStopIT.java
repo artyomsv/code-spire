@@ -20,6 +20,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.*;
@@ -111,17 +112,77 @@ class WorkItemStopIT extends WorkVerifyGateFixture {
     }
 
     @Test
-    void completedAndRetiredItemsKeepTheirExistingHistory() throws Exception {
-        for (String status : List.of("completed", "retired")) {
-            String id = admit("autonomous", "completed".equals(status) ? 81 : 82);
-            WorkItemEvent item = store.load(id);
-            append(WorkItemLifecycle.state(item, status, "TEST-ended", "TEST-ended", null, item.progress().reserve(false)));
-            int revision = store.history(id).size();
-            stop(id).statusCode(409).body("reason", is("work_item_stop_unavailable"));
-            assertEquals(revision, store.history(id).size());
-            assertEquals(status, store.load(id).workflowStatus());
-            assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE work_item_id=?", id));
+    void completedItemsKeepTheirExistingHistory() throws Exception {
+        String id = admit("autonomous", 81);
+        WorkItemEvent item = store.load(id);
+        append(WorkItemLifecycle.state(item, "completed", "TEST-ended", "TEST-ended", null, item.progress().reserve(false)));
+        int revision = store.history(id).size();
+        stop(id).statusCode(409).body("reason", is("work_item_stop_unavailable"));
+        assertEquals(revision, store.history(id).size());
+        assertEquals("completed", store.load(id).workflowStatus());
+        assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE work_item_id=?", id));
+    }
+
+    @Test void deletedIssueStaysRetiredAfterStop() throws Exception {
+        stoppedRetirement("deleted", "Confirmed issue deletion");
+    }
+
+    @Test void transferredIssueStaysRetiredAfterStop() throws Exception {
+        stoppedRetirement("transferred", "Confirmed issue transfer");
+    }
+
+    private void stoppedRetirement(String action, String evidence) throws Exception {
+        assertEquals(itemId, intake.accept(signed("900123")));
+        var row = sources.get(source).orElseThrow();
+        var observed = WorkEvidence.collect(() -> sources.client(row), issue, null);
+        assertNull(observed.failure());
+        var prepared = preparation("TEST-admin");
+        assertEquals(itemId, intake.accept(signed("900123", action)));
+        assertEquals("retired", store.load(itemId).workflowStatus());
+        forge.resetRequests();
+        stop(itemId).statusCode(200);
+        var view = resource.get(itemId);
+        assertEquals("stopped", view.workflowStatus());
+        var events = view.events();
+        var retirement = events.get(events.size() - 2);
+        assertEquals("WORK_ITEM_RETIRED", retirement.type());
+        assertEquals(evidence, retirement.note());
+        assertEquals("WORK_ITEM_STOPPED", events.getLast().type());
+        assertEquals("TEST-stop-admin", events.getLast().operator());
+        assertEquals("TEST-stop", events.getLast().note());
+        assertEquals(retirement.generation(), view.generation());
+
+        String url = "/api/work-items/" + itemId;
+        for (var command : List.of(new WorkItemResource.Resume(view.revision(), false),
+                new WorkItemResource.Resume(view.revision(), true),
+                new WorkItemResource.Resume(view.revision(), true, null, true))) {
+            given().contentType("application/json").body(command).post(url + "/resume").then().statusCode(409);
         }
+        given().contentType("application/json").queryParam("expectedRevision", view.revision())
+                .post(url + "/preparation/compose").then().statusCode(409).body("reason", is("preparation_unavailable"));
+        assertEquals("preparation_unavailable", transitions.prepare(itemId, view.revision(), prepared).reason());
+        assertEquals(itemId, intake.accept(signed("900123")));
+        control.retire(itemId, "TEST-late-retirement", "TEST-duplicate");
+        assertTrue(forge.getAllServeEvents().isEmpty());
+
+        // A read begun before retirement and two stale listings after it must all leave the same stream.
+        store.reconcile(row, policies.get(repository).revision(), observed, "TEST-in-flight");
+        String listing = "/repos/" + scope + "/issues?state=open&sort=created&direction=asc&per_page=100&page=1";
+        forge.stubFor(get(urlEqualTo(listing)).willReturn(okJson(mapper.createArrayNode().add(ticket()).toString())));
+        assertTrue(scanner.scan(source));
+        assertTrue(scanner.scan(source));
+        forge.verify(2, getRequestedFor(urlEqualTo(listing)));
+        forge.verify(0, getRequestedFor(urlEqualTo(path)));
+        assertEquals(events, resource.get(itemId).events());
+    }
+
+    @Test void ordinaryStopStillAllowsExplicitReadmission() throws Exception {
+        String id = admit("autonomous", 82);
+        long generation = store.load(id).generation();
+        stop(id).statusCode(200);
+        given().contentType("application/json").body(new WorkItemResource.Resume(store.history(id).size(), true))
+                .post("/api/work-items/" + id + "/resume").then().statusCode(200);
+        assertEquals(generation + 1, store.load(id).generation());
     }
 
     @Test

@@ -515,6 +515,28 @@ async function readmitOffered(value: Detail) {
   showDetail();await screen.findByText('TEST-title');await act(async () => {});
   return screen.queryByRole('button', { name: 'Re-admit under current policy' }) != null;
 }
+it.each([
+  { cause: 'deletion', generated: false },
+  { cause: 'transfer', generated: true },
+])('keeps a stopped source retired after reload following $cause', async ({ cause, generated }) => {
+  const stopped: Detail = { ...detail(), workflowStatus: 'stopped', generated, reason: 'work_item_stopped_by_operator',
+    revision: 3, events: [...detail().events,
+      { sequence: 1, type: 'WORK_ITEM_RETIRED', reason: 'issue_retired', occurredAt: item().updatedAt, note: 'Confirmed issue ' + cause },
+      { sequence: 2, type: 'WORK_ITEM_STOPPED', reason: 'work_item_stopped_by_operator', occurredAt: item().updatedAt, note: 'TEST-stop' }] };
+  expect(await readmitOffered(stopped)).toBe(false);
+  cleanup();
+  showDetail();
+  await screen.findByText('TEST-title');
+  await act(async () => {});
+  expect(screen.getByText('WORK_ITEM_RETIRED: Confirmed issue ' + cause)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Re-admit|Recheck and resume|Prepare again|Prepare the task/ })).toBeNull();
+  expect(screen.queryByRole('checkbox', { name: /Regenerate/ })).toBeNull();
+});
+
+it('allows explicit readmission after an ordinary Stop', async () => {
+  expect(await readmitOffered({ ...detail(), workflowStatus: 'stopped', reason: 'work_item_stopped_by_operator' })).toBe(true);
+});
+
 it('offers no re-admission for a landed item', async () => {
   expect(await readmitOffered({ ...detail(), phase: 'complete', workflowStatus: 'completed', reason: 'landed', progress: { execution: deliveredExecution(true) } })).toBe(false);
 });

@@ -23,9 +23,10 @@ class WorkItemStops {
     Outcome stop(WorkItemControl.LandRequest request) {
         return transitions.underLock(request.id(), (c, history, item) -> {
             if (history.size() != request.expected()) return new Outcome(409, "work_item_changed", item);
-            if (Set.of("completed", "stopped", "retired").contains(item.workflowStatus()))
+            if (Set.of("completed", "stopped").contains(item.workflowStatus()))
                 return new Outcome(409, "work_item_stop_unavailable", item);
-            WorkItemEvent stopped = decide(c, item, WorkItemTransitions.facts(history));
+            WorkItemEvent stopped = WorkItemStore.retired(history) ? WorkItemStop.ordinary(item)
+                    : decide(c, item, WorkItemTransitions.facts(history));
             WorkControl control = item.control() == null
                     ? new WorkControl(null, null, null, null, null, null, null, null) : item.control();
             WorkItemEvent next = stopped.controlled(control.action(request.subject(), request.note(), null));

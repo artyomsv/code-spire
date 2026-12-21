@@ -60,7 +60,10 @@ public class WorkItemTransitions {
     }
 
     public Outcome resume(String id,long expectedRevision,boolean readmit) {
-        WorkItemEvent item=require(id);
+        var events = store.history(id);
+        if (events.isEmpty()) throw new NotFoundException();
+        WorkItemEvent item = (WorkItemEvent) events.getLast().payload();
+        if (WorkItemStore.retired(events)) return new Outcome(409, "readmission_unavailable", item);
         return advance(id,expectedRevision,observe(item),readmit,null);
     }
 
@@ -489,7 +492,10 @@ public class WorkItemTransitions {
     }
 
     public Outcome prepare(String id,long expectedRevision,WorkPreparation preparation,Precondition precondition) {
-        WorkItemEvent item=require(id);
+        var events = store.history(id);
+        if (events.isEmpty()) throw new NotFoundException();
+        WorkItemEvent item = (WorkItemEvent) events.getLast().payload();
+        if (WorkItemStore.retired(events)) return new Outcome(409, "preparation_unavailable", item);
         Observation observed=observe(item.sourceId(),item.issue());
         WorkArtifacts.Evidence prepared=artifacts.observe(observed.source(),id,preparation);
         if(observed.evidence().failure()!=null)return new Outcome(503,observed.evidence().failure(),item);
@@ -499,7 +505,7 @@ public class WorkItemTransitions {
                 if(!current(c,observed))return new Outcome(503,"authority_changed_during_read",require(id));
                 lockItem(c,id);var history=store.history(id);WorkItemEvent current=(WorkItemEvent)history.getLast().payload();
                 if(history.size()!=expectedRevision)return new Outcome(409,"work_item_changed",current);
-                if(Set.of("active","retired","suspended","completed").contains(current.workflowStatus()))return new Outcome(409,"preparation_unavailable",current);
+                if(WorkItemStore.retired(history) || Set.of("active","retired","suspended","completed").contains(current.workflowStatus()))return new Outcome(409,"preparation_unavailable",current);
                 if (WorkItemStop.byOperator(current)) return new Outcome(409,"explicit_readmission_required",current);
                 // The factory writes a generated item's specification and plan: a copied task beside its draft wedges it (A7).
                 if(current.draft()!=null)return new Outcome(409,"preparation_generated",current);

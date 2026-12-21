@@ -32,7 +32,14 @@ public class WorkGateChannels {
         if(item==null || !item.sourceId().equals(source.id()) || !item.issue().ref().equals(signal.issue().ref()))return null;
         String key=activity.id();
         if(received(id,"tracker",key))return id;
-        if(activity.retired()){control.retire(id,key,"Confirmed issue deletion or transfer");return id;}
+        if (activity.retired()) {
+            control.retire(id, key, switch (activity.retirement()) {
+                case DELETED -> "Confirmed issue deletion";
+                case TRANSFERRED -> "Confirmed issue transfer";
+                case null -> "Confirmed issue deletion or transfer";
+            });
+            return id;
+        }
         var answer=activity.answer();
         if(answer!=null && source.allowedActors().contains(activity.actorId())) {
             WorkGate gate;

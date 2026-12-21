@@ -187,6 +187,7 @@ public class WorkPreparationSweep {
         long expectedRevision = history.size();
         if (callerRevision > 0 && callerRevision != expectedRevision) return new Result(false, "work_item_changed");
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
+        if (WorkItemStore.retired(history)) return new Result(false, "preparation_unavailable");
         long generation = item.generation();
         if (item.preparation() != null && !again) return new Result(false, "already_prepared");
         // The sweep's OWN trigger, re-read from the item it captured. candidates() selected this id

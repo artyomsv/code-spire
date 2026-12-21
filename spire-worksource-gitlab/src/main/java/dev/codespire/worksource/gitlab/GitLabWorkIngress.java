@@ -39,7 +39,8 @@ public final class GitLabWorkIngress implements WorkSourceIngress {
             String number = id(issue.path("iid"));
             WorkIssueLocation location = new WorkIssueLocation(ref, number, URI.create(ForgeOrigin.of(configuredOrigin) + "/" + scope + "/-/issues/" + number));
             if(!comment && "delete".equals(attributes.path("action").asText()))
-                return List.of(new WorkSourceSignal(scope,location,null,new WorkSourceActivity("retired:"+ref.issueId(),root.path("user").path("id").asText(null),null,null,true)));
+                return List.of(new WorkSourceSignal(scope,location,null,new WorkSourceActivity("retired:"+ref.issueId(),root.path("user").path("id").asText(null),null,null,true,
+                        WorkSourceActivity.Retirement.DELETED)));
             if(comment) {
                 String actor=root.path("user").path("id").isIntegralNumber()?id(root.path("user").path("id")):null;
                 return List.of(new WorkSourceSignal(scope,location,null,WorkSourceActivity.comment(id(attributes.path("id")),actor,attributes.path("note").asText(""))));

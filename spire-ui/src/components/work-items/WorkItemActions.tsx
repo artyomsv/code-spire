@@ -5,6 +5,7 @@ import { canAdminister } from '../../auth';
 import { useMe } from '../../hooks/useMe';
 import SettingField from '../SettingField';
 import { composePreparation, workReviewFixes } from './workPreparationApi';
+import { retiredSource } from './workJourney';
 import { workKeys } from './workQueries';
 import { REVIEW_FIX_EVENTS } from './ReviewFixRounds';
 import { workReason, workRefusal } from './workReasons';
@@ -76,7 +77,8 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   // land row (review of the branch). Stop reaches a land that cannot merge here, one that is off, and one that has
   // sent no merge yet; Retry land follows only a hand-off, since it opens a land gate.
   const landed = item.workflowStatus === 'completed' && item.progress?.execution?.landing != null;
-  const handedAtLand = item.land?.handedOver === true;
+  const retired = retiredSource(item);
+  const handedAtLand = !retired && item.land?.handedOver === true;
   const waitingAtLand = item.phase === 'land' && ['awaiting_input', 'capability_unavailable', 'not_eligible'].includes(item.workflowStatus);
   const stoppableAtLand = item.land?.stoppable === true;
   // A review fix handed over, or taken over while it ran, keeps its pull request open: Stop ends it, readmit and resume cannot.
@@ -84,11 +86,11 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   const reviewFixOpen = reviewFix.data?.inProgress === true || reviewFix.data?.handedOver === true;
   const stoppable = stoppableAtLand || stoppableReviewFix;
   // A plan whose every step was empty has nothing left to build (M4 slice 3, §6.7): the server refuses a recheck there.
-  const canResume = !handedAtLand && item.reason !== 'plan_produced_no_change' && !(item.workflowStatus === 'suspended' && reviewFixOpen)
+  const canResume = !retired && !handedAtLand && item.reason !== 'plan_produced_no_change' && !(item.workflowStatus === 'suspended' && reviewFixOpen)
     && ['awaiting_input', 'capability_unavailable', 'suspended'].includes(item.workflowStatus);
   // A land fix keeps its pull request open; readmit would build a second one beside it. Only the server sees the history.
   const fixing = item.land?.fixInProgress === true;
-  const canReadmit = !landed && !waitingAtLand && !fixing && !reviewFixOpen
+  const canReadmit = !retired && !landed && !waitingAtLand && !fixing && !reviewFixOpen
     && ['not_eligible', 'stopped', 'failed', 'completed', 'awaiting_input', 'capability_unavailable'].includes(item.workflowStatus);
   if (item.workflowStatus === 'suspended' && !coordinates)
     return <p className="factory-note">This item has no branch to re-observe, so it cannot resume. Its prepared task or pull request is missing.</p>;
@@ -103,7 +105,7 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   // button the server might have allowed rather than offering one it must refuse.
   const attempted = (item.builds ?? []).some(build => build.generation === item.generation);
   // A generated item's specification and plan are written by the factory; the server refuses to copy its ticket.
-  const canCompose = !attempted && item.generated !== true
+  const canCompose = !retired && !attempted && item.generated !== true
     && ['awaiting_input', 'capability_unavailable', 'not_eligible', 'stopped', 'waiting_approval'].includes(item.workflowStatus);
   if (!canResume && !canReadmit && !canCompose && !stoppable) return null;
   // A disabled button gives no reason by itself (live land acceptance: Stop land seemed to do nothing), so the

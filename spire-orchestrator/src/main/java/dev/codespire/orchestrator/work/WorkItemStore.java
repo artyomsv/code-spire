@@ -36,6 +36,16 @@ public class WorkItemStore {
             throw new IllegalStateException("Non-work event in a work stream");
         return history;
     }
+    /** Retirement belongs to this issue identity across all generations, even after a local Stop. */
+    static boolean retired(List<EventEnvelope> history) {
+        return history.stream().anyMatch(event -> "WORK_ITEM_RETIRED".equals(((WorkItemEvent) event.payload()).milestone()));
+    }
+
+    String retiredId(WorkSourceRegistry.Source source, dev.codespire.worksource.WorkIssueLocation issue) {
+        String id = WorkItemIds.of(source.scm(), source.forgeOrigin(), source.repository(), issue.ref());
+        return retired(history(id)) ? id : null;
+    }
+
     public WorkItemEvent load(String id) {
         return WorkItemLifecycle.fold(history(id).stream().map(event -> (WorkItemEvent) event.payload()).toList());
     }
@@ -63,6 +73,7 @@ public class WorkItemStore {
                 if (ps.executeUpdate() == 0) return id;
             }
             List<EventEnvelope> history = history(id);
+            if (retired(history)) return id;
             WorkItemEvent previous = WorkItemLifecycle.fold(history.stream().map(event -> (WorkItemEvent) event.payload()).toList());
             WorkPolicy.Selection selection = transitions.select(current, policy, evidence, previous);
             WorkItemEvent.Authority authority = WorkItemTransitions.authority(current);
