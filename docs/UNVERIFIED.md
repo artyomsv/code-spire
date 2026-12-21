@@ -2651,3 +2651,39 @@ Repeat with an earlier refusal after an accepted unverified change and an empty 
 Check the latest bundle publishes the earlier head, the acceptance remains visible and
 the pull request identifies every unbuilt step. Remove a held bundle before publication
 in a separate run and confirm the worker fails closed without pushing or rebuilding.
+
+## Factory activity polling and request volume (2026-12-21)
+
+Race a human takeover with a delivery claim and with a completed push. Check that
+neither transaction deadlocks and that takeover still prevents a new proposal.
+During a rolling upgrade, finish a run on an older worker while the migration waits.
+Check that the item leaves polling when that run was its last outstanding work.
+
+Run the [request comparison](factory/REQUEST-BASELINE.md) twice at its pinned revision
+and twice on the finished implementation. Require matching repeats and publish the
+per-item deltas. Check the polling control separately from GitHub
+HTTP calls. Confirm on a polling tracker that an active gate receives its answer on the
+first sweep behind 20 idle items and the idle timestamps stay unchanged. On Jira, leave a human
+comment while idle, admit the issue, then verify the new gate survives the first poll
+and accepts a fresh answer. Repeat with the old response held until readmission.
+Check that a comment during a live run or pending delivery still suspends work after
+another policy observation.
+
+Check that both unchanged baseline cycles show repeated idle requests from reconciliation
+before attributing a reduction to filtering. Compare the same fixture rows after the
+change, including the two list pages and the active audit. Verify restart inside a mixed
+page and discovery after a skipped page. Java, PostgreSQL and packaged recovery tests
+could not run in the implementation environment.
+
+Before rollout and again afterwards, record comparable complete windows (preferably
+24 hours each), UTC bounds, versions, item mix and sweep cadence. For the same bot
+account, sum `forge_api_usage.calls` across instances and status classes for GET
+`/repos/{}/{}/issues/{}` and GET `/repos/{}/{}/issues/{}/timeline` separately.
+Both totals and caller attribution remain pending. GitHub already bypasses activity
+client creation, so this batch change alone establishes no reduction in those reads.
+
+Run the admission suite and verify both routes live on disposable items. Deliver an
+authorized label to one idle item and withhold delivery for another until the list
+scan finds it. Replay each route and check for a single gate under an approval
+policy. Confirm a denied actor cannot admit either fresh control item. Record both
+account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-comparison).

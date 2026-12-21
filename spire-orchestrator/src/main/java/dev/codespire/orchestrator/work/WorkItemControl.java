@@ -78,10 +78,10 @@ public class WorkItemControl {
     }
 
     public void suspend(String id,String channel,String delivery,String actor,String head) {
-        change(id,channel,delivery,actor,head,false);
+        change(id,new Activity(channel,delivery,actor,head,false),null);
     }
     public void retire(String id,String delivery,String reason) {
-        change(id,"tracker",delivery,null,null,true);
+        change(id,new Activity("tracker",delivery,null,null,true),null);
     }
     /**
      * The repository's CURRENT reviewer and factory identities, not only the ones recorded at build claim: a
@@ -94,7 +94,16 @@ public class WorkItemControl {
             if(accounts.resolve(repository,role).map(account->actor.equals(account.botAccountId())).orElse(false))return true;
         return false;
     }
-    private void change(String id,String channel,String delivery,String actor,String head,boolean retired) {
+    void trackerActivity(String id,dev.codespire.worksource.WorkSourceActivity activity,WorkActivityPoller.Interval interval) {
+        String actor=activity.retired()?null:activity.actorId();
+        change(id,new Activity("tracker",activity.id(),actor,null,activity.retired()),interval);
+    }
+
+    private record Activity(String channel,String delivery,String actor,String head,boolean retired) {}
+
+    private void change(String id,Activity activity,WorkActivityPoller.Interval interval) {
+        String channel=activity.channel(),delivery=activity.delivery(),actor=activity.actor(),head=activity.head();
+        boolean retired=activity.retired();
         WorkItemEvent reference=store.load(id);if(reference==null)return;
         // Read before the locks, as every forge-account read is; tracker identities are their own namespace.
         boolean currentBot=!retired && !"tracker".equals(channel) && currentMachine(reference.repositoryId(),actor);
@@ -103,6 +112,7 @@ public class WorkItemControl {
                 var source=sources.get(c,reference.sourceId(),true).orElseThrow();
                 policies.get(c,source.repositoryId(),true);
                 WorkItemTransitions.lockItem(c,id);
+                if(interval!=null && !interval.current(c,id))return;
                 var history=store.history(id);var item=(WorkItemEvent)history.getLast().payload();
                 if(received(c,id,channel,delivery))return;
                 if("retired".equals(item.workflowStatus())){receipt(c,id,channel,delivery,"already_retired");return;}

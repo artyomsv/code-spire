@@ -4260,3 +4260,19 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   found a race between `/fix` and a batch, a waiting batch that a pushed `/fix` stranded, batch rows that outlived
   their item, and no way to stop a handed-over item; each is fixed with a test. Review `approve` waits as before. The work item page lists the rounds.
   Upgrade: roll the orchestrator (V152) with the dashboard.
+
+- **Factory activity polling (2026-12-21).** Twenty idle `not_eligible` items could fill
+  the entire comment batch ahead of a gate answer. The poller now excludes idle items
+  before the limit and rechecks before client creation. Open gates, outstanding execution
+  and delivered pull requests remain in rotation. GitHub already skips comment polling
+  before client creation. [Caller measurements](factory/REQUEST-BASELINE.md) and the live
+  issue and timeline comparison remain pending.
+
+- **Factory candidate scans (2026-12-21).** The GitHub list can now rule out mapped
+  labels for a known idle issue. Staging checks the stored decision, authority and
+  location before omitting it. A skipped page still advances to the next page.
+  Mapped labels always need fresh attribution, even after a previous rejection.
+  Separate admission tests cover signed delivery, missed events and replay.
+  The [request comparison](factory/REQUEST-BASELINE.md) checks repeated traces by
+  caller, item and endpoint. Only the comparator ran on synthetic inputs here.
+  The Java suites, controlled counts and both live windows remain pending.

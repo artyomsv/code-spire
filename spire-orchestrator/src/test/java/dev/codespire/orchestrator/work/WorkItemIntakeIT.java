@@ -11,6 +11,13 @@ import static org.junit.jupiter.api.Assertions.*;
 @io.quarkus.test.security.TestSecurity(user="TEST-operator",roles="spire-admin")
 class WorkItemIntakeIT extends WorkSourceParityCases {
     @Override WorkSourceType type() { return WorkSourceType.GITHUB; }
+    @jakarta.inject.Inject WorkActivityPoller poller;
+    @jakarta.inject.Inject WorkItemTransitions transitions;
+    @jakarta.inject.Inject WorkSourceEffects effects;
+
+    @Test void requestBaseline() throws Exception {
+        new WorkRequestTrace(this).measure();
+    }
     @Test void signedLabelCreatesOneVisibleItemAcrossRedelivery() throws Exception {
         WorkSourceDelivery delivery=signed("900123");
         assertEquals(itemId,intake.accept(delivery));assertEquals(itemId,intake.accept(delivery));
