@@ -13,7 +13,7 @@ import java.sql.SQLException;
 import java.util.UUID;
 
 /**
- * A repository's "Start review" (V121), read when a review would start, and which checks it waits for (V150), read
+ * A repository's "Start review" (V121), read when a review would start, and which checks it waits for (V151), read
  * on every read of a waiting head's checks. Its own reader rather than one more method on
  * {@code RepositoryRegistry}, which is at its size limit.
  */
@@ -37,7 +37,7 @@ public class StartReviewSetting {
     }
 
     /**
-     * The checks the repository's reviews wait for; {@code REQUIRED}, what every repository did before V150, when the
+     * The checks the repository's reviews wait for; {@code REQUIRED}, what every repository did before V151, when the
      * row is missing. Read on every read of the checks, so the first read, the next ones and a skipped head read again
      * all count the same set, the one chosen now.
      */

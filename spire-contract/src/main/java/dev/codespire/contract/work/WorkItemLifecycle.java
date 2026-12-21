@@ -105,10 +105,7 @@ public final class WorkItemLifecycle {
         if(drafted!=null)return drafted;
         boolean fixSkipsGate=landFix && java.util.Set.of("build","deliver").contains(item.phase()) || entry==EntryMode.STEP && java.util.Set.of("build","verify").contains(item.phase());
         if("approve".equals(mode) && !approved && !fixSkipsGate) {
-            long eventRevision=historySize+1+(WorkItemLifecycle.clampChanged(previous,item)?1:0);
-            WorkGate gate=new WorkGate(decisionId,1,"OPEN",item.phase(),item.generation(),eventRevision,item.policyRevision(),item.authority(),WorkGate.artifactOf(item),
-                    now,now.plusSeconds(item.policy().limits().gateTtlSeconds()),null,null,null,null);
-            return state(item,"waiting_approval","approval_required","GATE_OPENED",gate,item.progress().reserve(true));
+            return WorkGateOpenings.approvalGate(item,previous,new GateOpening(historySize,now,decisionId));
         }
         if("intake".equals(item.phase()))return enter(item.decision(item.policyRevision(),item.authority(),item.policy(),"spec",item.workflowStatus(),item.reason(),item.milestone(),item.gate(),item.progress()),previous,historySize,false,now,available,decisionId,entry);
         if(item.preparation()!=null && java.util.Set.of("spec","plan").contains(item.phase()))

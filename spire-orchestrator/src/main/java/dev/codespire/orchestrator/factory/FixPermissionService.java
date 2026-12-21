@@ -55,6 +55,34 @@ public class FixPermissionService {
         return authorize(repositoryId,actorId,true);
     }
 
+    /**
+     * The revision of this person's ALLOW/DENY override, 0 when there is none, -1 when the repository is gone. A pull
+     * request review reads it before {@link #authorizeApproval}, and the locked answer reads it again.
+     */
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
+    public long overrideRevision(UUID repositoryId, String actorId) {
+        try (Connection c = dataSource.getConnection()) {
+            return overrideRevision(c, repositoryId, actorId);
+        } catch (SQLException failure) {
+            throw new IllegalStateException("Cannot read the override revision", failure);
+        }
+    }
+
+    /** As above, on the caller's connection. A save locks the repository row first, so this read waits for it. */
+    public long overrideRevision(Connection c, UUID repositoryId, String actorId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                SELECT COALESCE(f.revision,0) FROM repository r
+                LEFT JOIN repository_fix_actor f ON f.repository_id=r.id AND f.actor_id=?
+                WHERE r.id=? FOR SHARE OF r
+                """)) {
+            ps.setString(1, actorId);
+            ps.setObject(2, repositoryId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : -1;
+            }
+        }
+    }
+
     private FixAuthorization.Decision authorize(UUID repositoryId,String actorId,boolean measuredRequired) {
         RepositoryPermission unreadable = RepositoryPermission.unknown("Effective repository permission could not be read.");
         if (actorId == null || actorId.isBlank()) return FixAuthorization.decide(actorId, null, unreadable);

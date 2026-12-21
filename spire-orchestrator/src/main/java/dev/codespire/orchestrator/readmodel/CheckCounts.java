@@ -11,9 +11,9 @@ import java.sql.SQLException;
  * @param done   checks that finished, the failed ones included
  * @param failed finished checks that did not pass; at most {@code PullRequestLander.MAX_FAILED_CHECKS}, which then
  *               means "that many or more"
- * @param total  the checks counted, a required check that has not reported included (V150)
+ * @param total  the checks counted, a required check that has not reported included (V151)
  * @param scope  the set counted: the required checks, or all of them (chosen, or because none is required); null when
- *               not known (counts stored before V150), so the list names no set
+ *               not known (counts stored before V151), so the list names no set
  */
 public record CheckCounts(int done, int failed, int total, CheckScope scope) {
 

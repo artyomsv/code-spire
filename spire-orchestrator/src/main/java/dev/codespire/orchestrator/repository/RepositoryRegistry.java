@@ -113,7 +113,7 @@ public class RepositoryRegistry {
             statement.setString(11, input.startReview()); // null: keep the stored setting (V121)
             statement.setString(12, input.reviewDepth()); statement.setString(13, input.agentFailure()); // null: keep (V130)
             SeverityLadder.bindChosen(statement, 14, input); // null: keep (V134, V146)
-            ChecksScopeChoice.bindChosen(statement, 17, input); // null: keep (V150)
+            ChecksScopeChoice.bindChosen(statement, 17, input); // null: keep (V151)
             statement.setObject(18, id);
             statement.setLong(19, expectedRevision);
             setCoordinates(statement, input);

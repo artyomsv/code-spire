@@ -57,7 +57,20 @@ public record WorkItemEvent(String workItemId, UUID sourceId, UUID repositoryId,
         milestone = milestone == null ? "POLICY_OBSERVED" : milestone;
         progress = progress == null ? WorkProgress.empty() : progress;
     }
-    public record Authority(UUID accountId, long sourceRevision, long accountRevision, long repositoryRevision) {}
+    /** Older events have no allowlist digest. Their source revision still identifies the permission snapshot. */
+    public record Authority(UUID accountId, long sourceRevision, long accountRevision, long repositoryRevision,
+                            String allowedActorsSha256) {
+        public Authority(UUID accountId, long sourceRevision, long accountRevision, long repositoryRevision) {
+            this(accountId, sourceRevision, accountRevision, repositoryRevision, null);
+        }
+
+        public boolean sameDecisionAuthority(Authority other) {
+            if (other == null || accountId == null || !accountId.equals(other.accountId)) return false;
+            if (allowedActorsSha256 == null || other.allowedActorsSha256 == null)
+                return sourceRevision > 0 && sourceRevision == other.sourceRevision;
+            return allowedActorsSha256.equals(other.allowedActorsSha256);
+        }
+    }
 
     public WorkItemEvent withMilestone(String value) {
         return new WorkItemEvent(workItemId, sourceId, repositoryId, issue, generation, policyRevision, admittedProfile,

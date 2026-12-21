@@ -57,19 +57,21 @@ final class GitHubRequirementMatch {
 
     /**
      * A flagged commit status meets a pin on its name only through GitHub's flag, which says the name is required and
-     * not which pin it meets: with two pins on that name, nothing tells which app reported, so the read is unreadable
-     * (review of PR artyomsv/code-spire#630).
+     * not which requirement it meets: when its name has a pin and any second requirement, another pin or one from any
+     * app, nothing tells whether the pinned app reported, so the read is unreadable (review of PR
+     * artyomsv/code-spire#630).
      */
     private static void requireOnePin(Reported check, List<Required> requirements) {
         if (check.app() != null || !check.flagged()) return;
-        if (pinsOn(check.name(), requirements) > 1) {
+        long onName = requirements.stream().filter(r -> r.context().equals(check.name())).distinct().count();
+        if (pinsOn(check.name(), requirements) > 0 && onName > 1) {
             throw new GitHubRequiredContexts.Unreadable("A commit status cannot show which pinned app posted it");
         }
     }
 
     /** How many requirements pin an app to {@code name}. */
     static long pinsOn(String name, List<Required> requirements) {
-        return requirements.stream().filter(r -> r.appId() != null && r.context().equals(name)).count();
+        return requirements.stream().filter(r -> r.appId() != null && r.context().equals(name)).distinct().count();
     }
 
     /** Adds each label as a pending commit status, in the REST shape {@link GitHubCheckReduction} reads. */

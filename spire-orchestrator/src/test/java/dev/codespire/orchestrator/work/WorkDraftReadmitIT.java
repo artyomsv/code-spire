@@ -45,6 +45,7 @@ class WorkDraftReadmitIT extends WorkSpecRunFixture {
     static final PullRequestRef PR = new PullRequestRef(903, "https://forge.example.test/TEST-pull/903", false);
 
     @Inject RunResultSaga saga;
+    @Inject WorkPreparationResource preparationResource;
 
     @BeforeEach
     void readmitSetup() {
@@ -88,6 +89,24 @@ class WorkDraftReadmitIT extends WorkSpecRunFixture {
     private ValidatableResponse readmit(String id, boolean regenerate) {
         Map<String, Object> body = Map.of("expectedRevision", store.history(id).size(), "readmit", true, "regenerate", regenerate);
         return given().contentType("application/json").body(body).post("/api/work-items/" + id + "/resume").then();
+    }
+
+    @Test
+    void readmissionChecksTheReusedPlanAgainstNewRestrictions() throws Exception {
+        String id = failedAfterItsDraft(415, 2);
+        changeLimits(4, java.util.Set.of("TEST-sensitive/**", "TEST-instruction-2"));
+        readmit(id, false).statusCode(200);
+
+        WorkItemEvent waiting = store.load(id);
+        assertState(waiting, "plan", "waiting_approval", "approval_required");
+        var evidence = preparationResource.evidence(id);
+        assertEquals(waiting.gate().artifact(), evidence.binding());
+        assertEquals(2, evidence.steps().size());
+        assertEquals(4, evidence.review().remainingBuildRuns());
+        assertEquals(java.util.List.of(new PlanReview.Finding(2, "TEST-instruction-2")), evidence.review().findings());
+        assertEquals(200, transitions.answer(waiting.gate().id(), waiting.gate().version(), "TEST-approve-reused",
+                true, null, "TEST-spec-admin").status());
+        assertState(store.load(id), "build", "active", "phase_started");
     }
 
     @Test
@@ -205,11 +224,15 @@ class WorkDraftReadmitIT extends WorkSpecRunFixture {
 
     /** A second version of the autonomous profile with a lower step limit, pinned as both its label and the ceiling. */
     private void lowerTheStepLimit(long steps) {
+        changeLimits(steps, profiles.get("autonomous").limits().protectedPaths());
+    }
+
+    private void changeLimits(long steps, java.util.Set<String> protectedPaths) {
         WorkPolicy.Profile autonomous = profiles.get("autonomous");
         WorkPolicyLimits was = autonomous.limits();
         WorkPolicy.Profile lowered = policies.createVersion(new WorkPolicy.Profile(autonomous.id(), autonomous.name(), 2, autonomous.precedence(),
                 autonomous.modes(), new WorkPolicyLimits(was.gateTtlSeconds(), was.maxRunsPerItem(), steps, was.maxWallClockSeconds(),
-                was.maxCostMillicents(), was.maxCallsPerItem(), was.protectedPaths())));
+                was.maxCostMillicents(), was.maxCallsPerItem(), protectedPaths)));
         WorkPolicyRegistry.Policy policy = policies.get(repository);
         Map<String, WorkPolicyRegistry.Pin> mappings = new HashMap<>();
         policy.mappings().forEach((label, profile) -> mappings.put(label, new WorkPolicyRegistry.Pin(profile.id(), profile.version())));

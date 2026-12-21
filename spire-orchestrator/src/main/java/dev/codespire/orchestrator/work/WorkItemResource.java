@@ -21,6 +21,7 @@ import javax.sql.DataSource;
 public class WorkItemResource {
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
+    @Inject WorkRefusalAnswers refusals;
     @Inject WorkSourceRegistry sources;
     @Inject WorkItemTransitions transitions;
     @Inject WorkItemControl control;
@@ -110,7 +111,8 @@ public class WorkItemResource {
                         */
                        List<dev.codespire.orchestrator.operator.OperatorDirectory.Operator> operators,
                        /** The factory writes this item's specification and plan (M4 slice 3), so readmit may regenerate them. */
-                       boolean generated) {}
+                       boolean generated, WorkRefusalAnswers.RefusalDecision refusalDecision) {}
+
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code
      * @param checks the check summary last read, for "n of m done" and the failed names
@@ -201,7 +203,7 @@ public class WorkItemResource {
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),builds(id),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 sweep.health(id,item.generation()).orElse(null),land(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null);
+                item.draft()!=null,refusals.decisionOf(item));
     }
 
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;

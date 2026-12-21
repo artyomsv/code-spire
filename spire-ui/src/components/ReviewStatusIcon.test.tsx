@@ -81,7 +81,7 @@ describe('the check numbers beside the status icon', () => {
     expect(screen.getByRole('img', { name: words })).toBeInTheDocument();
   });
 
-  /** The set the numbers count is named (V150): the required checks, or all of them, the fallback included. */
+  /** The set the numbers count is named (V151): the required checks, or all of them, the fallback included. */
   it.each([
     { status: 'waiting_for_checks' as const, scope: 'REQUIRED' as const, done: 1, failed: 0, total: 2,
       words: 'Waiting for checks (Required checks): 1 of 2 passed' },

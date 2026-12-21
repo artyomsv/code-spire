@@ -5,6 +5,7 @@ import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.worksource.*;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.util.List;
 import java.util.concurrent.*;
 
 /** Bounded transient reads through the selected tracker account; no artifact body is persisted here. */
@@ -24,9 +25,16 @@ public class WorkArtifacts {
      *
      * @param steps every step of the plan, in order; {@code instruction} is the first one's until steps are built one by one
      */
-    public record Evidence(String failure,String specification,String instruction,String detail,java.util.List<Step> steps) {
+    public record Evidence(String failure,String specification,String instruction,String detail,List<Step> steps,
+                           List<String> operatorActions) {
+        public Evidence(String failure, String specification, String instruction, String detail, List<Step> steps) {
+            this(failure, specification, instruction, detail, steps, List.of());
+        }
         public Evidence(String failure,String specification,String instruction,String detail) { this(failure,specification,instruction,detail,java.util.List.of()); }
-        public Evidence { steps=steps==null?java.util.List.of():java.util.List.copyOf(steps); }
+        public Evidence {
+            steps = steps == null ? List.of() : List.copyOf(steps);
+            operatorActions = operatorActions == null ? List.of() : List.copyOf(operatorActions);
+        }
         public static Evidence absent() { return new Evidence(null,null,null,null); }
         static Evidence refused(String failure,String detail) { return new Evidence(failure,null,null,detail); }
     }
@@ -65,18 +73,21 @@ public class WorkArtifacts {
                     return Evidence.refused("artifacts_changed","specification_changed");
                 if(!preparation.plan().sha256().equals(WorkPreparation.digest(plan.body())))
                     return Evidence.refused("artifacts_changed","plan_changed");
-                // A plan of steps is refused under its own reason: "single step" is no longer the rule it broke (M4 slice 3).
-                String invalid=preparation.bindingVersion()>=WorkPreparation.STEPS_BINDING?"plan_invalid":"single_step_plan_required";
-                com.fasterxml.jackson.databind.JsonNode root;
-                try { root=mapper.readTree(plan.body()); }
-                catch(com.fasterxml.jackson.core.JsonProcessingException notJson) { return Evidence.refused(invalid,"plan_not_json"); }
-                // The item's step limit was applied when the plan was accepted; a later limit does not unmake an approved plan.
-                PlanRules.Checked checked=PlanRules.check(root,new PlanRules.Bound(preparation.bindingVersion(),preparation.specification().sha256(),Long.MAX_VALUE));
-                if(!checked.valid())return Evidence.refused(invalid,checked.detail());
-                return new Evidence(null,specification.body(),checked.steps().getFirst().instruction(),null,checked.steps());
+                return approved(preparation, specification.body(), plan.body());
             });
         } catch(ArtifactUnavailable unavailable) { return Evidence.refused("artifacts_unavailable",null); }
     }
+
+    /** The step limit was applied at acceptance. A later limit does not unmake an approved plan. */
+    private Evidence approved(WorkPreparation preparation, String specification, String plan) {
+        PlanRules.Bound bound = new PlanRules.Bound(preparation.bindingVersion(), preparation.specification().sha256(), Long.MAX_VALUE);
+        // A plan of steps is refused under its own reason: "single step" is no longer the rule it broke (M4 slice 3).
+        String invalid = preparation.bindingVersion() >= WorkPreparation.STEPS_BINDING ? "plan_invalid" : "single_step_plan_required";
+        PlanRules.Checked checked = PlanRules.replay(plan, bound);
+        if (!checked.valid()) return Evidence.refused(invalid, checked.detail());
+        return new Evidence(null, specification, checked.steps().getFirst().instruction(), null, checked.steps(), checked.operatorActions());
+    }
+
     /**
      * One artifact's text: the live ticket for a TRACKER artifact, this deployment's own stored bytes
      * for a STORED one. A stored artifact without an owning item to authorize the read is refused.

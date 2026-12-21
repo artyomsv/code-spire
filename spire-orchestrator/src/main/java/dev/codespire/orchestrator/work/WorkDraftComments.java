@@ -35,11 +35,35 @@ public class WorkDraftComments {
     }
 
     static String plan(List<WorkArtifacts.Step> steps, String sha256, UntrustedText.Markup markup) {
+        return plan(new PlanRules.Checked(null, steps), sha256, markup);
+    }
+
+    static String plan(PlanRules.Checked plan, String sha256, UntrustedText.Markup markup) {
+        return plan(plan, sha256, markup, null);
+    }
+
+    static String plan(PlanRules.Checked plan, String sha256, UntrustedText.Markup markup, PlanReview review) {
+        List<WorkArtifacts.Step> steps = plan.steps();
         StringBuilder list = new StringBuilder();
         for (int i = 0; i < steps.size(); i++)
             list.append(i == 0 ? "" : "\n").append(i + 1).append(". ").append(title(steps.get(i).title(), markup));
+        if (review != null && !review.findings().isEmpty()) {
+            list.append("\n\nProtected paths require manual review. Move protected work to operator actions.");
+            for (PlanReview.Finding finding : review.findings())
+                list.append("\nStep ").append(finding.step()).append(" — ").append(title(finding.path(), markup));
+        }
+        if (!plan.operatorActions().isEmpty()) list.append("\n\nOperator actions (manual)\n");
+        for (String action : plan.operatorActions())
+            list.append("\n- ").append(title(action.replaceAll("\\s+", " "), markup));
         String quoted = markup == UntrustedText.Markup.WIKI ? list.toString() : UntrustedText.quoteBlock(list.toString(), markup);
-        return PLAN_HEAD + "\n\nDigest: " + sha256 + "\n\n" + quoted + CLOSING;
+        if (quoted.length() > 60_000) {
+            int end = Character.isHighSurrogate(quoted.charAt(59_999)) ? 59_999 : 60_000;
+            quoted = quoted.substring(0, end) + "\n\nList shortened. See the full plan on the dashboard.";
+        }
+        String budget = review == null ? "" : "\n\nExecutable steps: " + review.executableSteps()
+                + " · Remaining build runs: " + review.remainingBuildRuns()
+                + (review.noRetry() ? "\nFirst attempts will use every remaining build run. No retry will be available." : "");
+        return PLAN_HEAD + "\n\nDigest: " + sha256 + budget + "\n\n" + quoted + CLOSING;
     }
 
     /**

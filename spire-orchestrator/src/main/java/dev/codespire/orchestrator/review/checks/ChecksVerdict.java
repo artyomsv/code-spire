@@ -14,7 +14,7 @@ import java.util.List;
  * What one read of a waiting head's checks says (review waits for CI). The read is the land path's
  * ({@code GitHubCheckReduction}): commit statuses plus check runs, every run counted except a cancelled run that a
  * newer run of the same check replaced (for Actions, the same workflow and job name). The read holds the checks of the
- * repository's setting (V150): the required ones, or all of them; in both, a required check that has not reported is
+ * repository's setting (V151): the required ones, or all of them; in both, a required check that has not reported is
  * pending, and named in {@code missing} ({@code PullRequestLander.readForReview}, artyomsv/code-spire#627).
  *
  * <ul>

@@ -64,7 +64,7 @@ class ChecksProgressTest {
         assertNull(row().checks(), "a read that cannot tell makes them unknown again");
     }
 
-    /** The counts keep the set they cover (V150): the same numbers over another set are a change the list shows. */
+    /** The counts keep the set they cover (V151): the same numbers over another set are a change the list shows. */
     @Test
     void theCountsKeepTheSetTheyCover() {
         CheckCounts required = new CheckCounts(1, 0, 2, CheckScope.REQUIRED);

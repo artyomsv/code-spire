@@ -61,7 +61,7 @@ describe('Start review', () => {
   });
 });
 
-/** V150 "Wait for" under "After checks finish": required checks by default, all checks on request. */
+/** V151 "Wait for" under "After checks finish": required checks by default, all checks on request. */
 describe('Wait for', () => {
   beforeEach(() => {
     vi.spyOn(accounts, 'fetchLlmProviders').mockResolvedValue([]);

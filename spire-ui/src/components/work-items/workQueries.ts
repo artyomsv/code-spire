@@ -17,6 +17,8 @@ export const workKeys = {
   /** The open (`false`) or the answered (`true`) decisions. */
   approvals: (answered: boolean) => ['work-items', 'approvals', answered] as const,
   allApprovals: () => ['work-items', 'approvals'] as const,
+  /** One item's open decision, read by its id: the list of all of them stops at 100. */
+  openApproval: (id: string) => ['work-items', 'approvals', false, id] as const,
   /**
    * The ticket texts a decision binds, read from the tracker: no database trigger covers them, so no notice re-reads
    * them. `binding` names the gate and the preparation they were read for, so a new one is a new read.

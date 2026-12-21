@@ -3,7 +3,7 @@ export interface CheckCounts {
   done: number;
   failed: number;
   total: number;
-  /** The set counted (V150); null or absent when not known, so no set is named. */
+  /** The set counted (V151); null or absent when not known, so no set is named. */
   scope?: 'REQUIRED' | 'ALL' | null;
 }
 

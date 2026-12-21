@@ -15,7 +15,7 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * V150 "Wait for" under "After checks finish" (artyomsv/code-spire#627): required checks by default, stored through
+ * V151 "Wait for" under "After checks finish" (artyomsv/code-spire#627): required checks by default, stored through
  * create and update, kept per repository and across a switch to "Immediately", and read by the checks reader.
  */
 @QuarkusTest

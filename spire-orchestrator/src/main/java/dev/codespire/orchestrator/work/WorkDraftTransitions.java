@@ -71,7 +71,7 @@ public class WorkDraftTransitions {
             WorkItemEvent checked = item.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
                     transitions.select(observed, item), item.phase(), item.workflowStatus(), item.reason(), "POLICY_CHECKED",
                     item.gate(), item.progress());
-            WorkItemEvent next = transitions.enterPrepared(c, history, checked, false, clock.now(), WorkItemLifecycle.EntryMode.DRAFT);
+            WorkItemEvent next = transitions.enterPrepared(c, history, checked, false, clock.now(), WorkItemLifecycle.EntryMode.DRAFT, WorkArtifacts.Evidence.absent());
             next = transitions.decide(c, new WorkItemTransitions.Decision(history, next, "draft-start:" + UUID.randomUUID()));
             return new WorkItemTransitions.Outcome(200, next.reason(), next);
         });
@@ -128,13 +128,13 @@ public class WorkDraftTransitions {
     }
 
     /** A validated artifact: its text as stored, the plan's steps (none for a specification), or why it was refused. */
-    private record Validated(String text, List<WorkArtifacts.Step> steps, String refusal) {}
+    private record Validated(String text, PlanRules.Checked plan, String refusal) {}
 
     /** A valid artifact is stored and written; an invalid one is retried once, then the item waits (§6.3, §6.4). */
     private WorkItemTransitions.Outcome artifact(Locked locked, DraftResult result, String raw) throws SQLException, java.io.IOException {
         String text = UntrustedText.stripControls(raw);
         Validated validated = result.kind() == WorkDraftBinding.Kind.SPEC
-                ? new Validated(text, List.of(), SpecificationRules.check(text).orElse(null)) : plan(locked, text);
+                ? new Validated(text, null, SpecificationRules.check(text).orElse(null)) : plan(locked, text);
         if (validated.refusal() != null && result.origin().retried())
             return decided(locked, WorkDraftLifecycle.invalid(locked.item(), result.usage()), "draft-invalid:" + result.attempt());
         if (validated.refusal() != null) return retry(locked, result, validated.refusal());
@@ -153,8 +153,8 @@ public class WorkDraftTransitions {
                 .orElseThrow(() -> new IllegalStateException("Work item " + item.workItemId() + " names a specification it does not store"));
         PlanRules.Checked checked = PlanRules.accept(text, new PlanRules.Bound(WorkPreparation.STEPS_BINDING, approved.sha256(),
                 item.progress().planStepBound(item.policy().limits())));
-        if (!checked.valid()) return new Validated(text, List.of(), PlanRules.sentence(checked.detail()));
-        return new Validated(text, checked.steps(), StepPromptBudget.refusal(specification, checked.steps()).orElse(null));
+        if (!checked.valid()) return new Validated(text, null, PlanRules.sentence(checked.detail()));
+        return new Validated(text, checked, StepPromptBudget.refusal(specification, checked.steps(), PromptPaths.forItem(item)).orElse(null));
     }
 
     private WorkItemTransitions.Outcome written(Locked locked, DraftResult result, Validated validated) throws SQLException, java.io.IOException {
@@ -167,10 +167,13 @@ public class WorkDraftTransitions {
         WorkItemEvent next = WorkDraftLifecycle.written(item, written, result.usage());
         store.appendDecision(locked.c(), locked.history(), next, "draft-written:" + result.attempt());
         String opened = WorkDraftComments.internet(internet.get(locked.c(), item.repositoryId()).setting());
+        PlanReview review = specification ? null : PlanReview.inspect(next, validated.plan().steps());
         comments.enqueue(locked.c(), next, markup -> specification ? WorkDraftComments.specification(text, sha256, markup)
-                : WorkDraftComments.plan(validated.steps(), sha256, markup) + opened);
+                : WorkDraftComments.plan(validated.plan(), sha256, markup, review) + opened);
         List<EventEnvelope> history = store.history(item.workItemId());
-        WorkItemEvent after = WorkDraftLifecycle.afterWritten(next, new WorkItemLifecycle.GateOpening(history.size(), clock.now(), UUID.randomUUID()));
+        WorkItemEvent after = WorkDraftLifecycle.afterWritten(next,
+                new WorkItemLifecycle.GateOpening(history.size(), clock.now(), UUID.randomUUID()),
+                review != null && !review.findings().isEmpty());
         if ("DRAFT_APPROVED".equals(after.milestone())) {
             store.appendDecision(locked.c(), history, after, "draft-approved:" + result.attempt());
             after = registration.afterApproval(locked.c(), store.history(item.workItemId()), after);
@@ -192,6 +195,7 @@ public class WorkDraftTransitions {
         String id = transitions.gateItem(revise.gateId());
         return transitions.underLock(id, (c, history, item) -> {
             WorkGate gate = transitions.gateFromHistory(id, revise.gateId());
+            if (gate.refusal() != null) return new WorkItemTransitions.Outcome(409, "revise_unavailable", item);
             if (revise.key().equals(gate.answerKey()) && revise.resolver().equals(gate.resolver()) && "dashboard".equals(gate.channel())
                     && "REJECTED".equals(gate.state()) && Objects.equals(revise.note(), gate.note()))
                 return new WorkItemTransitions.Outcome(200, "answer_already_applied", item);
@@ -228,7 +232,7 @@ public class WorkDraftTransitions {
             WorkItemEvent next = WorkDraftLifecycle.regenerated(checked);
             store.appendDecision(c, history, next, "regenerate:" + UUID.randomUUID());
             List<EventEnvelope> regenerated = store.history(id);
-            next = transitions.enterPrepared(c, regenerated, next, false, clock.now(), WorkItemTransitions.entryMode(regenerated));
+            next = transitions.enterPrepared(c, regenerated, next, false, clock.now(), WorkItemTransitions.entryMode(regenerated), WorkArtifacts.Evidence.absent());
             return decided(new Locked(c, store.history(id), next), next, "transition:" + UUID.randomUUID());
         });
     }

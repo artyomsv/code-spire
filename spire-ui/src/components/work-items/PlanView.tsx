@@ -1,7 +1,23 @@
-import type { WrittenPlan } from './workDraftApi';
+import type { PlanReview, WrittenPlan } from './workDraftApi';
+
+export function PlanWarnings({ review }: { review: PlanReview }) {
+  return <>
+    <p className="prov-sub">Executable steps: {review.executableSteps} · Remaining build runs: {review.remainingBuildRuns}</p>
+    {review.noRetry && <p className="prov-error" role="alert">
+      First attempts will use every remaining build run. No retry will be available.
+    </p>}
+    {review.findings.length > 0 && <section aria-label="Protected paths">
+      <strong className="prov-error">Protected paths require manual review</strong>
+      <p className="prov-note">The factory cannot change these paths. Assign any required edits to a person before approving.</p>
+      <ul>
+        {review.findings.map(({ step, path }) => <li key={step + ':' + path}>Step {step} — <code>{path}</code></li>)}
+      </ul>
+    </section>}
+  </>;
+}
 
 interface Props {
-  plan: WrittenPlan;
+  plan: Pick<WrittenPlan, 'sha256' | 'steps' | 'operatorActions' | 'review'>;
   /** What approving it lets the agent open; left out once the plan is registered, which binds its own. */
   internet?: string;
   /** Set when the build setup has no check command: what then happens to each build of this plan. */
@@ -14,13 +30,26 @@ interface Props {
  */
 export default function PlanView({ plan, internet, noChecks }: Props) {
   return <div>
-    <p className="prov-sub">Plan — written by the factory · {plan.steps.length === 1 ? '1 step' : `${plan.steps.length} steps`} · digest <code>{plan.sha256.slice(0, 12)}</code></p>
+    <p className="prov-sub">
+      Plan — written by the factory · {!plan.review && <>{plan.steps.length} {plan.steps.length === 1 ? 'step' : 'steps'} · </>}
+      digest <code>{plan.sha256.slice(0, 12)}</code>
+    </p>
+    {plan.review && <PlanWarnings review={plan.review} />}
     <ol aria-label="Plan steps">
       {plan.steps.map(step => <li key={step.id}>
         <strong>{step.title}</strong>
+        {/* Approving the plan approves the text each build is given, not only its title. */}
+        <blockquote className="decision-quote step" aria-label={`Step ${step.id} instruction`}>{step.instruction}</blockquote>
         <p className="prov-note">Done when: {step.doneWhen}</p>
       </li>)}
     </ol>
+    {!!plan.operatorActions?.length && <section>
+      <strong>Operator actions</strong>
+      <p className="prov-note">These actions require a person. The factory won’t run them.</p>
+      <ul aria-label="Operator actions">
+        {plan.operatorActions.map((action, index) => <li key={index}>{action}</li>)}
+      </ul>
+    </section>}
     {internet && <p className="prov-note">If you approve, the agent may open: <b>{internet}</b>. The check commands may open the same sites, and never the model.</p>}
     {noChecks && <p className="prov-note">No check commands are set for this repository. {noChecks}</p>}
   </div>;

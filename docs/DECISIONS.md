@@ -930,7 +930,7 @@ label failure, and the posted review is still reported. A worker that dies betwe
 record cannot be written, labels again on redelivery. The port capability is `CommentSink.setVerdictLabel(repo, prId, VerdictLabel)`; GitLab and
 Bitbucket keep the default, "unsupported".
 
-**Amended 2026-12-20 — a required check that has not reported is waited for, and "Wait for" (V150,
+**Amended 2026-12-20 — a required check that has not reported is waited for, and "Wait for" (V151,
 artyomsv/code-spire#627).** A review of artyomsv/code-spire#622 started while seven jobs ran: the `master` ruleset
 still required a job that had been split into shards, and a required check that has reported nothing is not in the
 rollup, so a green subset released the wait. The wait now reads the target branch's requirements apart from the

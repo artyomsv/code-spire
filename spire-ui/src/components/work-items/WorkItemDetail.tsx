@@ -4,6 +4,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { getWorkItem, getWorkItemTracker, type WorkItemDetail as Detail } from '../../api';
 import { formatEventTime } from '../../format';
 import SidePanel from '../SidePanel';
+import RefusalEvidence from './RefusalEvidence';
 import DecisionPanel from './DecisionPanel';
 import JourneyStrip from './JourneyStrip';
 import WorkItemActions from './WorkItemActions';
@@ -36,10 +37,9 @@ export default function WorkItemDetail() {
   const panel = params.get('decide') ? 'decide' : params.get('prepare') ? 'prepare' : null;
   useEffect(() => { setNotice(''); }, [id]);
   useEffect(() => { if (panel) { action.current++; setNotice(''); } }, [panel]);
-  // The page follows the item through the feed, so a gate opening or a build ending shows without a click. Not while
-  // a panel is open: a re-read under a decision the operator is reading would move what they approve. Closing the
-  // panel reopens the feed, and its open reads again whatever changed meanwhile.
-  const feed = useWorkItemChanges({ enabled: !panel });
+  // Preparation edits need a stable snapshot. The decision panel checks both live reads and asks
+  // the operator to open a replacement explicitly before it offers any answers.
+  const feed = useWorkItemChanges({ enabled: panel !== 'prepare' });
 
   /**
    * Reads the item, its ticket, its draft and its plan steps again, leaving the notice as it is. The draft and the steps
@@ -111,10 +111,11 @@ export default function WorkItemDetail() {
         <span className="prov-sub">{item.profile ? `${item.profile.name} v${item.profile.version}` : 'No profile'} · updated {formatEventTime(item.updatedAt)}</span>
       </div>
       {notice && <p className="prov-note work-notice" role="status">{notice}</p>}
+      <RefusalEvidence item={item} />
       <WorkItemSteps item={item} current={<>
         {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/llm">Model prices</Link>}
         {next?.label === 'Prepare the task' && <button className="btn sm" type="button" onClick={() => open('prepare')}>Prepare the task</button>}
-        {item.gate?.state === 'OPEN' && <button className="btn sm" type="button" onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
+        {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
         <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start}
           changed={(message, started) => started === action.current ? reread(message) : invalidate()} />
       </>} />

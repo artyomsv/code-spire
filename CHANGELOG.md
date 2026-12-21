@@ -6,6 +6,40 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.3.3] - 2026-12-21
+
+### Fixed
+
+- **A plan step that touches a protected path no longer fails the whole work item** (artyomsv/code-spire#629)
+  - Plan and step prompts now name the repository's protected paths, and the plan decision flags a
+    step that names one. Even under `plan: auto` such a plan waits for a person.
+  - When the push gate refuses a step, the item opens a decision instead of failing: Retry the step
+    without the blocked paths, Deliver the accepted steps, or Stop. The decision does not expire.
+  - Retry is offered only while one build run and one step of the step limit are left for each step
+    that remains, and while every step left fits in a build prompt with the current protected paths.
+  - A supplied task is checked with the protected paths of the policy its registration stores.
+  - A partial pull request names the refused step, the steps not built, the blocked paths and the
+    operator actions. The step list shows the refused step as refused and later steps as omitted.
+
+## [0.3.2] - 2026-12-20
+
+### Fixed
+
+- **An approval stays valid after a ticket scan or an unrelated settings save** (artyomsv/code-spire#619)
+  - An open decision of a work item was refused as stale after any later event, such as a ticket scan
+    or late usage accounting, and the item stopped. Such events no longer void the decision.
+  - A change to what the decision binds still requires a new decision: the policy, the tracker account,
+    the people who may answer on the tracker, or the applied labels and who applied them.
+  - Renaming the source or the account no longer voids a decision.
+  - When the policy, the authority or the labels change while a verify result waits, a new verify
+    decision opens for the same build. Before, the item stopped and the build was lost.
+  - After a refused answer the dashboard names the reason and offers the replacement decision.
+- **GitHub scans can recover missed labels beyond the first 100 open issues and pull requests**
+  - Scans now continue when GitHub links to the next page by repository ID, even if the current
+    page contains only pull requests.
+  - When a scan reports `scan_unavailable`, look for the source UUID in the orchestrator logs.
+    One warning identifies the failed scan step and includes a safe reason or an evidence failure code.
+
 ## [0.3.1] - 2026-12-20
 
 ### Added

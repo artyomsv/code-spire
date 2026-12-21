@@ -4159,7 +4159,7 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   character percent-encoded or not (`/%61pi/v3` and `/api/v3` are the same root), and a non-ASCII
   letter literally or as its UTF-8 escapes (`/café` and `/caf%C3%A9`). An empty Link element is skipped.
 
-- **A required check that has not reported holds the review (2026-12-20, artyomsv/code-spire#627, V150, ADR-047
+- **A required check that has not reported holds the review (2026-12-20, artyomsv/code-spire#627, V151, ADR-047
   amended).** With "After checks finish", the review of artyomsv/code-spire#622 at `ddf1c86` started while seven jobs
   still ran, and its history said "checks finished". Two causes: the `master` ruleset required
   `service tests + packaging` and none of the shards or Kubernetes arm jobs, and a required check that has reported
@@ -4171,7 +4171,7 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   list names the set its numbers count. The trap: an aggregate job (`service tests + packaging`) is reported only after
   its parts finish, so its absence from a head's rollup proves nothing; requiring the parts directly is what makes a
   wait see them at once.
-  Upgrading: V150 adds `repository.checks_scope` (default `REQUIRED`) and `review_checks_wait.checks_scope`; roll the
+  Upgrading: V151 adds `repository.checks_scope` (default `REQUIRED`) and `review_checks_wait.checks_scope`; roll the
   orchestrator. Every complete read of a waiting head's checks now also reads
   `/rules/branches/{branch}` and `/branches/{branch}` with the reviewer account's token (a check list cut short
   decides nothing and asks neither). **If that token may not read
@@ -4181,3 +4181,70 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   jobs the issue names. Until then the wait follows the ruleset as it stands. A repository with a required workflow
   (`workflows` rule) cannot name that workflow's checks before they report: its waits are unreadable and start at the
   timeout without approving.
+
+## Factory protected paths in prompts
+
+Drafts and builds now receive the CI floor and the item's configured restrictions. Step prompt
+budgeting includes the complete list alongside earlier decisions and retry feedback.
+
+Generated v2 plans can now carry manual operator actions through review, approval and delivery
+without spending a build or verification run. PR descriptions reserve space for escaped step
+titles, outstanding actions and reported deviations before other summary details. Large path
+lists reduce the space available to quoted draft data.
+
+## Factory plan review warnings
+
+Executable steps that name protected paths now require manual review even under automatic
+approval. Generated plan comments and dashboard decisions show the affected steps and paths,
+the executable step count and remaining build runs. They warn when first attempts leave no
+retry. Revised drafts receive a fresh check. Manual actions stay outside both checks.
+
+## Protected-path decisions during plan builds
+
+A refused plan build now waits for an operator even on the first step or last allowed run.
+The durable result inbox settles usage once. The decision retains the blocked paths and
+change kinds alongside the accepted work. Migration V150 allows this gate to have no expiry.
+The dashboard shows remaining builds and accepted steps. Stop uses the normal held-run
+cleanup without publishing. Regression cases cover recovery, replay and stale Stop requests.
+
+## Retry a plan step after a protected-path refusal
+
+An administrator can retry the refused step within the remaining policy allowance. The
+dashboard and API use the same budget and checkpoint checks. Resolution rechecks authority
+and dispatch matches the refused run's required start to the accepted chain. The prompt
+excludes the actual blocked paths. Successful retries use the existing verification,
+summary and pull request flow. A second refusal opens a separate decision.
+
+## Deliver accepted plan steps after a protected-path refusal
+
+An administrator can now deliver the accepted prefix even after the last allowed build.
+The decision keeps the approved plan and cursor intact and starts ordinary delivery on
+the held chain. Trailing empty steps retain the last change's verification and acceptance.
+The pull request separates completed steps and reported deviations from refused and
+unbuilt work, blocked paths and outstanding operator actions. Regression coverage includes
+the fifth-run workflow refusal, conflicting answers and checkpoint loss before publication.
+
+- **Factory gate answers after scans (2026-12-20).** The orchestrator looks up the opening
+  decision in locked item history. Repeated scans and late accounting can leave the original
+  approval usable through its original deadline. A scan that records a different label or
+  applier can no longer hide that change. HTTP 409 and the supersession event distinguish
+  policy, authority, generation, phase and other item changes.
+
+- **Factory approvals after settings saves (2026-12-20).** A gate now binds the source account
+  and the set of allowed tracker IDs. Unrelated saves preserve the original approval before
+  and after a scan. All revisions still guard the interval between remote reads and the lock.
+  For older gates the source revision establishes whether the allowlist is still known.
+
+- **Fresh verify decisions on held builds (2026-12-20).** A refused answer can supersede a
+  verify result gate and open a new one in the same transaction. Policy, authority and label
+  changes qualify only when current rules permit verification and the held build and its
+  evidence still match. The dashboard explains the refusal even if the replacement arrives
+  first. Opening it starts a blank answer. Accepting an eligible unverified result continues
+  from the parked step. Changed artifacts still require input, and stopped items still queue
+  cancellation. See `docs/UNVERIFIED.md` for the remaining deployment checks.
+  Review round 1 added: a pull request review answers only under the source it measured the
+  reviewer binding with, and under the reviewer's override revision, read again under the answer's
+  lock (a later save is retried as `authority_changed_during_read`); a Retry build
+  waits until the inbox applies the verify result (`verify_result_pending`); the held-build check no
+  longer asks whether today's policy would skip the result; and the decision panel reads its own
+  item's open decision (`GET /api/approvals?item=`), because the list of all of them stops at 100.

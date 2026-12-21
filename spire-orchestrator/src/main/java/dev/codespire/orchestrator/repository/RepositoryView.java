@@ -21,7 +21,7 @@ import java.util.UUID;
  * @param majorBlocksFromRound the round from which only Major and above is posted and blocks (V134)
  * @param blockersFromRound   the round from which a new finding is posted only when it is a Blocker (V146)
  * @param documentsMayBlock   whether a finding in a document may hold the pull request (V146)
- * @param checksScope         which checks "After checks finish" waits for: the required ones or all of them (V150)
+ * @param checksScope         which checks "After checks finish" waits for: the required ones or all of them (V151)
  */
 public record RepositoryView(UUID id, String scmType, String forgeOrigin, String workspace,
                              String slug, boolean enabled, long revision, Account reviewer, Account factory,
@@ -32,7 +32,7 @@ public record RepositoryView(UUID id, String scmType, String forgeOrigin, String
                              CheckScope checksScope) {
     public record Account(UUID id, String name, String role, String handle, String state) { }
 
-    /** Call sites from before "Wait for" existed (V150): the required checks. */
+    /** Call sites from before "Wait for" existed (V151): the required checks. */
     public RepositoryView(UUID id, String scmType, String forgeOrigin, String workspace,
                           String slug, boolean enabled, long revision, Account reviewer, Account factory,
                           boolean reviewerMayApprove, UUID reviewLlmProviderId, String reviewLlmModel,

@@ -8,7 +8,7 @@ import java.sql.SQLException;
 import java.util.Locale;
 
 /**
- * "Wait for" under "Start review: After checks finish" (V150, artyomsv/code-spire#627): the required checks, or all
+ * "Wait for" under "Start review: After checks finish" (V151, artyomsv/code-spire#627): the required checks, or all
  * checks. Its own column, so a repository switched to "Immediately" and back keeps its choice. Its binding lives here
  * and not in {@link RepositoryRegistry}, which is over its size (review of PR artyomsv/code-spire#630).
  */

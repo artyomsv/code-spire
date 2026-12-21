@@ -37,7 +37,7 @@ const SCOPES: ChecksScope[] = ['REQUIRED', 'ALL'];
 /**
  * "Start review" (V121, docs/superpowers/specs/2026-11-24-review-waits-for-ci-design.md): review a new commit at once,
  * or only once every check on it finished green. GitHub only, beside "Verdict labels"; the caller hides it elsewhere.
- * Under "After checks finish", "Wait for" (V150) picks the required checks or all of them; the choice is kept while
+ * Under "After checks finish", "Wait for" (V151) picks the required checks or all of them; the choice is kept while
  * "Immediately" hides it.
  */
 export default function RepositoryStartReview({ fields, onChange }: Props) {

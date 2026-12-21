@@ -43,7 +43,8 @@ public class WorkItemStore {
         String id = WorkItemIds.of(observed.scm(), observed.forgeOrigin(), observed.repository(), evidence.issue().ref());
         try (Connection c = dataSource.getConnection()) {
             WorkSourceRegistry.Source current = sources.get(c, observed.id(), true).orElse(null);
-            if (current == null || !current.enabled() || !current.version().equals(observed.version())) {
+            if (current == null || !current.enabled() || !current.version().equals(observed.version())
+                    || !current.accountId().equals(observed.accountId()) || !current.allowedActors().equals(observed.allowedActors())) {
                 sources.health(observed.id(), "source_changed_during_read"); return null;
             }
             if (!current.origin().equals(evidence.issue().ref().origin()) || current.type() != evidence.issue().ref().type()
@@ -61,8 +62,7 @@ public class WorkItemStore {
             List<EventEnvelope> history = history(id);
             WorkItemEvent previous = WorkItemLifecycle.fold(history.stream().map(event -> (WorkItemEvent) event.payload()).toList());
             WorkPolicy.Selection selection = transitions.select(current, policy, evidence, previous);
-            WorkItemEvent.Authority authority = new WorkItemEvent.Authority(current.accountId(), current.version().source(),
-                    current.version().account(), current.version().repository());
+            WorkItemEvent.Authority authority = WorkItemTransitions.authority(current);
             WorkItemEvent next = WorkItemLifecycle.reconcile(id, current.id(), current.repositoryId(), evidence.issue(), policy.revision(), authority, selection, previous);
             if(previous==null)try(var ps=c.prepareStatement("SELECT bot_account_id FROM scm_provider WHERE id=?")) {
                 ps.setObject(1,current.accountId());try(var rs=ps.executeQuery()) {
@@ -171,7 +171,7 @@ public class WorkItemStore {
                 """)) {
             ps.setObject(1,gate.id());ps.setString(2,item.workItemId());ps.setLong(3,gate.generation());ps.setString(4,gate.phase());
             ps.setString(5,gate.state());ps.setLong(6,gate.version());ps.setLong(7,gate.itemRevision());ps.setLong(8,gate.policyRevision());
-            ps.setString(9,gate.artifact());ps.setTimestamp(10,Timestamp.from(gate.openedAt()));ps.setTimestamp(11,Timestamp.from(gate.expiresAt()));
+            ps.setString(9,gate.artifact());ps.setTimestamp(10,Timestamp.from(gate.openedAt()));ps.setTimestamp(11,gate.expiresAt()==null?null:Timestamp.from(gate.expiresAt()));
             ps.setString(12,gate.resolver());ps.setString(13,gate.channel());ps.setString(14,gate.answerKey());
             ps.setBytes(15,gate.note()==null?null:encryption.encrypt(gate.note().getBytes(java.nio.charset.StandardCharsets.UTF_8),"work-gate:"+gate.id()));ps.executeUpdate();
         }

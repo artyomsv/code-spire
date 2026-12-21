@@ -13,7 +13,7 @@ import java.sql.SQLException;
 import java.sql.Types;
 
 /**
- * Keeps the check counts a run's last read gave (V140), and the set they cover (V150), for the badge on the Reviews
+ * Keeps the check counts a run's last read gave (V140), and the set they cover (V151), for the badge on the Reviews
  * list. Null counts are unknown and stored as such, with no set. A change tells the open lists; it does not move the review's {@code updated_at}, so a row keeps its
  * place while its checks finish one by one.
  *

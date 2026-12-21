@@ -1,6 +1,7 @@
 import type { WorkItemDetail } from '../../api';
 import { formatEventTime } from '../../format';
 import { formatCost } from '../../money';
+import PlanView, { PlanWarnings } from './PlanView';
 import CopyField from '../CopyField';
 import { harnessLabel } from '../harnessLabels';
 import { agentInternetLabel } from './agentInternet';
@@ -63,6 +64,8 @@ export default function DecisionEvidence({ item, approval, evidence, evidenceErr
   const { gate } = approval;
   const preparation = item.preparation;
   const limits = item.effectiveLimits;
+  const reused = gate.phase === 'plan' && !!evidence?.steps?.length;
+  if (gate.refusal || !gate.expiresAt) return null;
   const expiry = expiresIn(gate.expiresAt, Date.now());
   return <div className="decision">
     {preparation && <section className="decision-sec" aria-label="What you approve">
@@ -73,7 +76,7 @@ export default function DecisionEvidence({ item, approval, evidence, evidenceErr
         <div><dt>Specification</dt><dd className="v"><ArtifactRef artifact={preparation.specification} /></dd></div>
         <div><dt>Starts from</dt><dd className="v mono">{preparation.baseBranch} @ {preparation.baseCommit.slice(0, 7)}</dd></div>
         <div><dt>Agent</dt><dd className="v">{harnessLabel(preparation.harness)} · {preparation.model}</dd></div>
-        <div><dt>Plan</dt><dd className="v"><ArtifactRef artifact={preparation.plan} /> · one step</dd></div>
+        <div><dt>Plan</dt><dd className="v"><ArtifactRef artifact={preparation.plan} /> {preparation.bindingVersion !== STEPS_BINDING && '· one step'}</dd></div>
         <div><dt>Pays with</dt><dd className="v">{preparation.payWith === 'SUBSCRIPTION' ? 'a subscription seat' : 'an API key'}</dd></div>
         <div><dt>Agent may open</dt><dd className="v">{agentInternetLabel(preparation.agentInternet)}</dd></div>
         <div><dt>Checks</dt><dd className="v mono">{preparation.verifyCommands?.length ? preparation.verifyCommands.join(' → ') : 'none'}</dd></div>
@@ -81,7 +84,10 @@ export default function DecisionEvidence({ item, approval, evidence, evidenceErr
       {evidence?.specification && <>
         <p className="prov-sub">Specification — the ticket text, as it was prepared</p>
         <blockquote className="decision-quote" aria-label="Specification text">{evidence.specification}</blockquote></>}
-      {evidence?.instruction && <>
+      {reused && evidence?.steps
+        ? <PlanView plan={{ sha256: preparation.plan.sha256, steps: evidence.steps, operatorActions: evidence.operatorActions, review: evidence.review }} />
+        : gate.phase === 'plan' && evidence?.review && <PlanWarnings review={evidence.review} />}
+      {!reused && evidence?.instruction && <>
         <p className="prov-sub">Plan — the one step the build runs</p>
         <blockquote className="decision-quote step" aria-label="The step the build runs">{evidence.instruction}</blockquote></>}
     </section>}

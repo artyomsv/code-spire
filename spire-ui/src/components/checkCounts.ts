@@ -16,7 +16,7 @@ interface CheckBadge {
   words: string;
 }
 
-/** The set the numbers count, as the list names it (V150); empty when the server did not say. */
+/** The set the numbers count, as the list names it (V151); empty when the server did not say. */
 const SCOPE_WORDS = { REQUIRED: 'Required checks', ALL: 'All checks' } as const;
 
 /** The check numbers of a waiting or skipped review; null when they are not known, so nothing is guessed. */

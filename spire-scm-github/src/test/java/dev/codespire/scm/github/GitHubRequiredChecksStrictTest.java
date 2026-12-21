@@ -85,6 +85,18 @@ class GitHubRequiredChecksStrictTest {
         assertThrows(GitHubRequiredContexts.Unreadable.class, this::read);
     }
 
+    /**
+     * The flag on a status may come from a requirement on its name from any app: beside a pin on that name, it does not
+     * show that the pinned app reported (review of PR artyomsv/code-spire#630).
+     */
+    @Test
+    void aFlaggedStatusUnderAPinAndAnAnyAppRequirementIsUnreadable() {
+        rollup(RollupJson.status("build", "SUCCESS"));
+        RequirementsJson.rules(api, "main", RequirementsJson.ruleJson("{\"context\":\"build\"}"),
+                RequirementsJson.pinned(new Required("build", 1L)));
+        assertThrows(GitHubRequiredContexts.Unreadable.class, this::read);
+    }
+
     /** Under one pin, GitHub's flag on the status is what meets it. */
     @Test
     void aFlaggedStatusMeetsItsOnePin() {

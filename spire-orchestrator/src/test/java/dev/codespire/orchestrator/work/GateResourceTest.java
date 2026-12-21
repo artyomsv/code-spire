@@ -27,14 +27,22 @@ class GateResourceTest extends WorkPolicyFixture {
         WorkGate gate=open();var changed=ticket();changed.putArray("labels");forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(changed.toString())));
         assertEquals(409,answer(gate,"TEST-removed-label",true));assertEquals("SUPERSEDED",store.load(itemId).gate().state());assertEquals("labels_changed_requires_new_decision",store.load(itemId).reason());
     }
-    @Test void aChangedItemRevisionCannotApproveThePreviousDecision() throws Exception {
+    // A later event that changes nothing the decision binds is bookkeeping; WorkGateEvidenceIT covers material drift.
+    @Test void anUnrelatedItemEventKeepsTheOpenDecision() throws Exception {
         WorkGate gate=open();
         io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().run(()-> {
             try(Connection c=dataSource.getConnection()) {
                 var history=store.history(itemId);store.appendDecision(c,history,store.load(itemId).withMilestone("TEST-UNRELATED-CONTROL-FACT"),"TEST-control-update");
             }catch(Exception failure){throw new IllegalStateException(failure);}
         });
-        assertEquals(409,answer(gate,"TEST-changed-item",true));assertEquals("SUPERSEDED",store.load(itemId).gate().state());
+        assertEquals(200,answer(gate,"TEST-changed-item",true));assertEquals("APPROVED",transitions.gateFromHistory(itemId,gate.id()).state());
+    }
+    @Test void oneItemsOpenDecisionIsReadByItsId() throws Exception {
+        WorkGate gate=open();
+        given().queryParam("history",false).queryParam("item",itemId).get("/api/approvals").then().statusCode(200)
+                .body("size()",is(1)).body("[0].gate.id",is(gate.id().toString()));
+        given().queryParam("history",false).queryParam("item","TEST-other-item").get("/api/approvals").then().statusCode(200)
+                .body("size()",is(0));
     }
     @Test void anAlreadyClosedGateCannotBeAnsweredAtItsNewVersion() throws Exception {
         WorkGate gate=open();assertEquals(200,answer(gate,"TEST-reject",false));

@@ -8,7 +8,7 @@ import java.util.UUID;
  * {@code round} identifies the run: the count of {@code ReviewRequested} in the review's stream when the wait began, so
  * a re-run on the same head is another run. {@code untrusted} is the fork flag the review's {@code FetchDiff} carries;
  * the credential is packed again when the review starts. {@code failedChecks} names the failed checks of a skip, and
- * for a start on the timeout the required checks that never reported (V150), null when every one did.
+ * for a start on the timeout the required checks that never reported (V151), null when every one did.
  */
 public record ChecksWait(String reviewId, UUID repositoryId, String head, int round, boolean untrusted,
                          Instant waitingSince, Stage stage, String failedChecks) {

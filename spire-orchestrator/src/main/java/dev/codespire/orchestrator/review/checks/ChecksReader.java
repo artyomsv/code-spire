@@ -17,7 +17,7 @@ import java.util.Optional;
 /**
  * Reads a waiting head's checks through the review's REVIEWER account, with the land path's read-only pull request
  * reader ({@link ProviderClients#pullRequestReader}): the pull request's head plus its commit statuses and check runs,
- * reduced by {@code GitHubCheckReduction}, in the repository's checks setting (V150). The reviewer's token is never
+ * reduced by {@code GitHubCheckReduction}, in the repository's checks setting (V151). The reviewer's token is never
  * asked to merge. A forge without that reader
  * (GitLab, Bitbucket) has no check read, so its reviews start at once.
  */

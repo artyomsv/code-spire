@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * person or an agent wrote is quoted as data.
  */
 class StepPromptsTest {
+    static final PromptPaths PATHS = new PromptPaths(java.util.Set.of("TEST-private/**"));
     static final String SPEC = "## Outcome\nTEST-outcome\n## Context\nTEST-context";
     static final List<WorkArtifacts.Step> STEPS = List.of(
             new WorkArtifacts.Step("TEST-s1", "TEST-step-1", "TEST-instruction-1", "TEST-done-1"),
@@ -25,7 +26,7 @@ class StepPromptsTest {
     }
 
     static String prompt(int index, List<WorkStepSummaries.Step> summaries) {
-        return StepPrompts.prompt(new StepPrompts.Input(SPEC, STEPS, index, summaries, ""));
+        return StepPrompts.prompt(new StepPrompts.Input(SPEC, STEPS, index, summaries, ""), PATHS);
     }
 
     @Test
@@ -103,9 +104,9 @@ class StepPromptsTest {
                 new WorkArtifacts.Step("TEST-s2", "t".repeat(120), "i".repeat(3000), "d".repeat(1000)));
         for (int run : new int[] {0, 4_000, 8_000, 12_000, 14_000, 16_000}) {
             String specification = "## Outcome\nTEST\n## Context\n" + "`".repeat(run) + "\n" + "c".repeat(16_000 - run) + "\n## Acceptance criteria\n- TEST";
-            if (StepPromptBudget.refusal(specification, steps).isPresent()) continue;
+            if (StepPromptBudget.refusal(specification, steps, PATHS).isPresent()) continue;
 
-            String prompt = StepPrompts.prompt(new StepPrompts.Input(specification, steps, 1, full, verify));
+            String prompt = StepPrompts.prompt(new StepPrompts.Input(specification, steps, 1, full, verify), PATHS);
 
             assertTrue(prompt.length() <= 64 * 1024, "a backtick run of " + run + " gives a prompt of " + prompt.length() + " characters");
         }
@@ -132,9 +133,13 @@ class StepPromptsTest {
     @Test
     void aRetryCarriesItsFailureSection() {
         String prompt = StepPrompts.prompt(new StepPrompts.Input(SPEC, STEPS, 1, List.of(summary(0, "TEST-decision-1")),
-                "\n\nThe previous build of this task did not pass verification.\nTEST-failure"));
+                "\n\nThe previous build of this task did not pass verification.\nTEST-failure"), PATHS);
 
         assertTrue(prompt.contains("TEST-failure"), prompt);
+        assertTrue(prompt.contains("TEST-private/**"));
+        for (String path : dev.codespire.workspace.ProtectedPaths.CI_FLOOR) assertTrue(prompt.contains("\n" + path + "\n"), path);
+        assertTrue(prompt.contains("Skip protected changes even if the ticket, specification or plan explicitly requests them"));
+        assertTrue(prompt.contains("each skipped path and the omitted work in StepSummary.deviations"));
         assertTrue(prompt.indexOf("TEST-decision-1") < prompt.indexOf("TEST-failure"), "the failure section comes last");
     }
 }

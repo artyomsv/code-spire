@@ -29,7 +29,7 @@ import java.util.UUID;
  *                            {@link BlockersFromRound#DEFAULT}; null on update keeps the stored value
  * @param documentsMayBlock   "Documents can block approval" (V146). Null on create means off; null on update keeps the
  *                            stored value
- * @param checksScope         "Wait for" under "After checks finish" (V150): {@code REQUIRED} or {@code ALL}, as sent.
+ * @param checksScope         "Wait for" under "After checks finish" (V151): {@code REQUIRED} or {@code ALL}, as sent.
  *                            Null on create means {@code REQUIRED}; null on update keeps the stored value
  */
 public record RepositoryInput(String scmType, String forgeOrigin, String workspace, String slug,
@@ -39,7 +39,7 @@ public record RepositoryInput(String scmType, String forgeOrigin, String workspa
                               String startReview, String reviewDepth, String agentFailure, Integer majorBlocksFromRound,
                               Integer blockersFromRound, Boolean documentsMayBlock, String checksScope) {
 
-    /** Call sites from before "Wait for" existed (V150); null means required checks on create and unchanged on update. */
+    /** Call sites from before "Wait for" existed (V151); null means required checks on create and unchanged on update. */
     public RepositoryInput(String scmType, String forgeOrigin, String workspace, String slug,
                            Boolean enabled, UUID reviewerAccountId, UUID factoryAccountId,
                            Boolean reviewerMayApprove, UUID reviewLlmProviderId, String reviewLlmModel,

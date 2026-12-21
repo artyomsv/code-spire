@@ -9,7 +9,7 @@ ALTER TABLE repository ADD COLUMN checks_scope TEXT NOT NULL DEFAULT 'REQUIRED'
     CONSTRAINT repository_checks_scope_known CHECK (checks_scope IN ('REQUIRED', 'ALL'));
 
 -- The set the last read's counts cover, for the label on the Reviews list: REQUIRED, or ALL (chosen, or the fallback
--- when nothing is required). NULL with the counts, and NULL for counts stored before V150: no label is guessed.
+-- when nothing is required). NULL with the counts, and NULL for counts stored before V151: no label is guessed.
 ALTER TABLE review_checks_wait ADD COLUMN checks_scope TEXT
     CONSTRAINT review_checks_wait_checks_scope_known CHECK (checks_scope IN ('REQUIRED', 'ALL'));
 

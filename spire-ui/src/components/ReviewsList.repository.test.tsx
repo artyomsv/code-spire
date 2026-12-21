@@ -68,7 +68,7 @@ describe('ReviewsList — check numbers', () => {
   });
 
   /**
-   * The counted set is named on the first load and follows a live re-read (V150): a required check that has not
+   * The counted set is named on the first load and follows a live re-read (V151): a required check that has not
    * reported counts in the total only, then the review starts and the numbers go.
    */
   it('names the counted set on load and follows a live update to the end of the wait', async () => {
