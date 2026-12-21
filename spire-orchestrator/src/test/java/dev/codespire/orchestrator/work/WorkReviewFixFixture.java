@@ -105,9 +105,10 @@ abstract class WorkReviewFixFixture extends WorkLandFixture {
     }
     /** A person's /fix of the review, recorded queued as FixRunDispatcher records it. @return its run id */
     String queueManualFix() {
-        String fixRun="run::github:TEST-WS/TEST-REPO:TEST-fix:1";
+        // Its own run and comment in every test: the database outlives a test, and a run id or comment used twice is refused.
+        String unique=UUID.randomUUID().toString();String fixRun="run::github:TEST-WS/TEST-REPO:TEST-fix-"+unique+":1";
         assertTrue(runs.queued(new FactoryRunProjection.QueuedRun(fixRun,"codex","TEST-MODEL","main",HEAD,"TEST-branch","TEST-bot",null)
-                .asFixFor(review,"TEST-thread","TEST-comment-1"),null,null));
+                .asFixFor(review,"TEST-thread","TEST-comment-"+unique),null,null));
         return fixRun;
     }
     String runToken() throws Exception {
