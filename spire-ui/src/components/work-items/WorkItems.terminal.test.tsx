@@ -28,7 +28,7 @@ beforeEach(() => {
   vi.spyOn(preparation, 'preparationEvidence').mockResolvedValue(evidence);
 });
 
-function session(initial: api.WorkItemDetail, address: string) {
+function session(initial: api.WorkItemDetail, address: string, firstApproval?: Promise<approvalsApi.Approval[]>) {
   let current = initial;
   function commit() {
     const reason = initial.gate ? 'gate_rejected' : 'work_item_stopped_by_operator';
@@ -44,8 +44,9 @@ function session(initial: api.WorkItemDetail, address: string) {
     const items = !statuses.length || statuses.includes(current.workflowStatus) ? [current] : [];
     return { offset, limit, items, total: items.length, counts: { [current.workflowStatus]: 1 } };
   });
-  vi.spyOn(approvalsApi, 'approvals').mockImplementation(async history =>
+  const approvals = vi.spyOn(approvalsApi, 'approvals').mockImplementation(async history =>
     current.gate && (current.gate.state !== 'OPEN') === history ? [{ ...row, issueKey: current.issueKey, gate: current.gate }] : []);
+  if (firstApproval) approvals.mockReturnValueOnce(firstApproval);
   vi.spyOn(api, 'stopLand').mockImplementation(async () => { commit(); return { reason: current.reason }; });
   vi.spyOn(approvalsApi, 'answer').mockImplementation(async () => commit());
   const client = createQueryClient();
@@ -137,14 +138,17 @@ it.each(['notice', 'reconnect'])('withdraws a plan decision in a second session 
   expect(preparation.preparationEvidence).toHaveBeenCalledTimes(evidenceReads);
 });
 
-it('discards an initial read that would reopen a plan after the stop notice', async () => {
-  const { commit, client } = session(waiting, '/work-items/' + waiting.id + '?decide=1');
+it('discards an initial approval read that predates the rejection notice', async () => {
   let finish!: (value: approvalsApi.Approval[]) => void;
-  vi.mocked(approvalsApi.approvals).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const pending = new Promise<approvalsApi.Approval[]>(resolve => { finish = resolve; });
+  const { commit, client } = session(waiting, needs + '&decide=' + waiting.id, pending);
+  await screen.findByText('1 item needs you');
   await waitFor(() => expect(approvalsApi.approvals).toHaveBeenCalledWith(false, waiting.id));
   commit();
   FakeSocket.push({ changed: [waiting.id] });
   await waitFor(() => expect(client.getQueryData(workKeys.openApproval(item.id))).toEqual([]));
+  await screen.findByText('No work items match this filter.');
+  expect(button(/^Needs you/)).toHaveTextContent('0');
   await act(async () => finish([row]));
   expect(client.getQueryData(workKeys.openApproval(item.id))).toEqual([]);
   noActions();

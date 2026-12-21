@@ -19,15 +19,17 @@ const FORGE_READS = new Set<unknown>(['tracker', 'evidence']);
  * a decision in both the global and per-item views.
  */
 function refresh(client: QueryClient, ids: readonly string[] | '*', immediate: boolean) {
-  const queries = client.getQueryCache().findAll({
+  const cache = client.getQueryCache();
+  const queries = cache.findAll({
     queryKey: workKeys.all,
     predicate: ({ queryKey: [, kind, id] }) => !FORGE_READS.has(kind)
-      && (ids === '*' || kind === 'list' || kind === 'approvals' || ids.includes(String(id))),
+      && (ids === '*' || kind === workKeys.lists()[1] || kind === workKeys.allApprovals()[1]
+        || typeof id === 'string' && ids.includes(id)),
   });
   for (const query of queries) {
     const key = query.queryKey;
     // An inactive page could otherwise flash its old actions on the next visit.
-    if (!query.getObserversCount()) client.removeQueries({ queryKey: key, exact: true });
+    if (!query.getObserversCount()) cache.remove(query);
     // Supersede outstanding reads on command success and reconnect. Also discard
     // initial snapshots that could present an already closed gate for the first time.
     else if (immediate || query.state.data === undefined) void invalidateLive(client, key);
