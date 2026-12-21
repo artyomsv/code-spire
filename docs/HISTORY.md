@@ -4275,3 +4275,9 @@ readmission. Stop also works after deletion or transfer. The retirement event ke
 ticket identity out of admission and preparation after Stop, including on later scans.
 New tracker deliveries distinguish deletion from transfer. Older events keep their original
 combined description.
+
+A profile save left the plan decision on artyomsv/code-spire#623 unable to accept a Reject.
+The factory now checks that the same decision is still open and the person can still answer
+before allowing Reject across policy, label or authority changes. It records the rejection,
+releases capacity and holds builds even during a land or review fix. A changed attempt or
+artifact still blocks the answer.

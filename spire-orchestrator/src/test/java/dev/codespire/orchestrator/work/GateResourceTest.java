@@ -44,6 +44,21 @@ class GateResourceTest extends WorkPolicyFixture {
         given().queryParam("history",false).queryParam("item","TEST-other-item").get("/api/approvals").then().statusCode(200)
                 .body("size()",is(0));
     }
+    @Test void rejectRequiresAnExplicitBooleanAndCurrentBindingAfterPolicySave() throws Exception {
+        WorkGate gate = open();
+        lower(ceiling);
+        for (String field : List.of("", ",\"approve\":null", ",\"approve\":0", ",\"approve\":\"false\"")) {
+            given().contentType("application/json")
+                    .body("{\"expectedVersion\":" + gate.version() + ",\"idempotencyKey\":\"TEST-invalid\"" + field + "}")
+                    .post("/api/approvals/" + gate.id() + "/answer").then().statusCode(400);
+        }
+        assertEquals(409, transitions.answer(gate.id(), gate.version() + 1, "TEST-old", false, null, "TEST-admin").status());
+        var wrong = new ResolveGate(gate.id(), gate.version(), "TEST-other", false, null,
+                "TEST-admin", ResolveGate.Channel.DASHBOARD, gate.generation(), "TEST-artifact");
+        assertEquals("gate_binding_mismatch", transitions.answer(wrong).reason());
+        assertEquals(gate, store.load(itemId).gate());
+    }
+
     @Test void anAlreadyClosedGateCannotBeAnsweredAtItsNewVersion() throws Exception {
         WorkGate gate=open();assertEquals(200,answer(gate,"TEST-reject",false));
         assertEquals(409,answer(store.load(itemId).gate(),"TEST-later-approve",true));assertEquals("REJECTED",store.load(itemId).gate().state());
@@ -82,7 +97,7 @@ class GateResourceTest extends WorkPolicyFixture {
     }
     @Test @TestSecurity(user="TEST-viewer",roles="spire-viewer")
     void viewerCannotResolveAGate() throws Exception {
-        WorkGate gate=open();assertEquals(403,answer(gate,"TEST-forbidden",true));assertEquals("OPEN",store.load(itemId).gate().state());
+        WorkGate gate=open();lower(ceiling);assertEquals(403,answer(gate,"TEST-forbidden",false));assertEquals(403,answer(gate,"TEST-forbidden",true));assertEquals("OPEN",store.load(itemId).gate().state());
     }
     @Test void resolvedGateDisappearsFromOpenViewsAndKeepsAnEncryptedNote() throws Exception {
         WorkGate gate=open();
@@ -98,7 +113,7 @@ class GateResourceTest extends WorkPolicyFixture {
     }
     @Test void unavailableTrackerDoesNotRecordAnAnswer() throws Exception {
         WorkGate gate=open();forge.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(503)));
-        assertEquals(503,answer(gate,"TEST-unavailable",true));assertEquals("OPEN",store.load(itemId).gate().state());
+        lower(ceiling);assertEquals(503,answer(gate,"TEST-unavailable",false));assertEquals(503,answer(gate,"TEST-unavailable",true));assertEquals("OPEN",store.load(itemId).gate().state());
     }
     @Test void concurrentAnswersProduceOneResolution() throws Exception {
         WorkGate gate=open();

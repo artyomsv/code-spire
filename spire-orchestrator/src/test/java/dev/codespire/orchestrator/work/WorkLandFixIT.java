@@ -360,7 +360,7 @@ class WorkLandFixIT extends WorkLandFixture {
         approve(id);
         assertEquals("land",store.load(id).phase());
     }
-    @Test void aFixWhoseVerifyIsStoppedIsHandedOnTheApprovedHead() throws Exception {
+    @Test void rejectingVerifyEndsTheLandFixWithoutHandOff() throws Exception {
         String id=approved();openAt(HEAD,"unstable","failure");land.drain();
         RunCommand.ExecuteWorkRun fix=dispatchedFix();
         saga.on(new RunResult.RunWorkReady(fix.runId(),fix.work(),FIXED,List.of("TEST-file"),Map.of("INPUT",7L),9));
@@ -368,13 +368,14 @@ class WorkLandFixIT extends WorkLandFixture {
         WorkGate gate=store.load(id).gate();
         WorkItemTransitions.Outcome stop=transitions.answer(gate.id(),gate.version(),"TEST-stop-"+UUID.randomUUID(),false,null,"TEST-land-admin");
         assertEquals(200,stop.status(),stop.reason());
-        handedAtLand(id,"land_fix_stopped");
-        assertEquals("verify_stopped_by_operator",latestEffect(id,"note"));
-        assertEquals(HEAD,store.load(id).progress().execution().head(),"never the fix's unpushed checkpoint");
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals("verify_stopped_by_operator", store.load(id).reason());
+        assertEquals("refused", latestEffect(id, "state"));
+        assertFalse(WorkItemLifecycle.landFixInProgress(WorkItemTransitions.facts(store.history(id))));
         assertEquals(1,count("SELECT count(*) FROM work_item_gate WHERE id=? AND state='REJECTED'",gate.id()),"the operator's answer is kept");
         noAttemptLeftStarted(id);
     }
-    // Every way a fix stops goes through decide(), which hands it; these two reach the gate-expiry and the transition sites.
+    // Automatic refusals still go through decide(), which hands the fix over; these two reach the gate-expiry and the transition sites.
     @Test void aFixWhoseVerifyGateExpiresIsHanded() throws Exception {
         String id=approved();openAt(HEAD,"unstable","failure");land.drain();
         RunCommand.ExecuteWorkRun fix=dispatchedFix();

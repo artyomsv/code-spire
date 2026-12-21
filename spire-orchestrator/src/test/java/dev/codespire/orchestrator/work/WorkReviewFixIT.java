@@ -25,6 +25,20 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user="TEST-review-fix-admin",roles="spire-admin")
 class WorkReviewFixIT extends WorkReviewFixFixture {
+    @Test void rejectingVerifyEndsTheBatchWithoutHandOff() throws Exception {
+        String id = delivered(61);
+        var fix = firstBatch(id);
+        saga.on(new RunResult.RunWorkReady(fix.runId(), fix.work(), FIXED, List.of("TEST-file"), Map.of("INPUT", 7L), 9));
+        verifier.drain();
+        verifyResults.apply(failed(verifies.getLast()));
+        var gate = store.load(id).gate();
+        assertEquals(200, transitions.answer(gate.id(), gate.version(), "TEST-stop", false, null, "TEST-admin").status());
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals("REJECTED", store.load(id).gate().state());
+        assertEquals("ended", batchColumn(id, 1, "state"));
+        assertFalse(WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(store.history(id))));
+    }
+
     @Test void directStopDuringABatchEndsItAndHoldsBothRuns() throws Exception {
         String id = delivered(61);
         var fix = firstBatch(id);

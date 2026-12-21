@@ -9,9 +9,15 @@ public final class WorkItemStop {
 
     private WorkItemStop() {}
 
+    public static boolean rejected(WorkItemEvent item) {
+        return "GATE_RESOLVED".equals(item.milestone()) && "stopped".equals(item.workflowStatus())
+                && item.gate() != null && item.gate().refusal() == null && "REJECTED".equals(item.gate().state());
+    }
+
     /** Remains true after late usage or an observation changes the latest milestone. */
     public static boolean byOperator(WorkItemEvent item) {
         return "stopped".equals(item.workflowStatus()) && ("work_item_stopped_by_operator".equals(item.reason())
+                || "gate_rejected".equals(item.reason()) || "verify_stopped_by_operator".equals(item.reason())
                 || "land_stopped_by_operator".equals(item.reason()) || "review_fix_stopped_by_operator".equals(item.reason()));
     }
 

@@ -147,7 +147,7 @@ public final class WorkItemLifecycle {
         for(WorkItemEvent event:history) {
             if(event.generation()!=generation)continue;
             if("LAND_FIX_REQUESTED".equals(event.milestone()))fixing=true;
-            else if(LAND_FIX_ENDS.contains(event.milestone())
+            else if(WorkItemStop.rejected(event) || LAND_FIX_ENDS.contains(event.milestone())
                     || "GATE_OPENED".equals(event.milestone()) && event.gate()!=null && "land".equals(event.gate().phase()))fixing=false;
         }
         return fixing;

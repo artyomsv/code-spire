@@ -63,6 +63,19 @@ class WorkGateChannelsIT extends WorkPolicyFixture {
         long revision=store.history(itemId).size();intake.accept(delivery);
         assertEquals(revision,store.history(itemId).size());assertNotEquals("suspended",store.load(itemId).workflowStatus());
     }
+    @Test void stillAllowedTrackerActorCanRejectAfterAuthorityChange() throws Exception {
+        WorkGate gate = planGate();
+        allowAnotherActor();
+        var delivery = comment(command(gate).replace("/approve", "/reject"), "900123", "TEST-reject");
+        intake.accept(delivery);
+        intake.accept(delivery);
+        assertEquals(1, resolved());
+        WorkItemEvent item = store.load(itemId);
+        assertEquals("stopped", item.workflowStatus());
+        assertEquals("REJECTED", item.gate().state());
+        assertEquals("tracker", item.gate().channel());
+        assertEquals("900123", item.gate().resolver());
+    }
     @Test void trackerAnswerCannotBorrowAnotherSourcesMembership() throws Exception {
         var gate=planGate();intake.accept(comment(command(gate),"900456","TEST-outsider"));
         assertEquals(0,resolved());assertEquals("suspended",store.load(itemId).workflowStatus());

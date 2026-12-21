@@ -46,7 +46,7 @@ public final class WorkReviewFixLifecycle {
 
     /** Whether {@code event} ends the review fix in progress before it. */
     public static boolean ends(WorkItemEvent event) {
-        return REVIEW_FIX_ENDS.contains(event.milestone())
+        return WorkItemStop.rejected(event) || REVIEW_FIX_ENDS.contains(event.milestone())
                 || "PHASE_COMPLETED".equals(event.milestone()) && "review".equals(event.phase())
                 || "GATE_OPENED".equals(event.milestone()) && event.gate() != null && "land".equals(event.gate().phase());
     }

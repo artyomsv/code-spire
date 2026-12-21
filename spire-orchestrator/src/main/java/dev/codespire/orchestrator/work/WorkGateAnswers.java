@@ -50,7 +50,11 @@ public class WorkGateAnswers {
             return new Outcome(503, "artifacts_unavailable", current);
         WorkPolicy.Selection selection = transitions.select(observed, current);
         WorkGateEvidence evidence = new WorkGateEvidence(answer.history(), observed, selection);
-        String conflict = evidence.conflict();
+        boolean approve = answer.command().approve();
+        String conflict = evidence.conflict(approve);
+        // Reject grants no new authority. Keep the bound snapshot even if it no longer selects a profile.
+        if (!approve && conflict == null)
+            return resolve(c, answer, new Checked(current, now, observed.artifacts()));
         WorkItemEvent checked = current.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
                 selection, current.phase(), current.workflowStatus(), current.reason(), current.milestone(), gate, current.progress());
         if (conflict != null) {
@@ -148,6 +152,10 @@ public class WorkGateAnswers {
         } else {
             next = WorkItemLifecycle.state(next, "stopped", verifyResult ? "verify_stopped_by_operator" : "gate_rejected",
                     "GATE_RESOLVED", gate, next.progress());
+            // Automatic refusal handling would hand an interrupted fix back to the operator.
+            WorkItemStops.stopLandFix(c, WorkItemTransitions.facts(history));
+            store.appendDecision(c, history, next, answer.cause());
+            return new Outcome(200, next.reason(), next);
         }
         WorkItemEvent applied = transitions.decide(c, new Decision(history, next, answer.cause()));
         return new Outcome(200, applied.reason(), applied);

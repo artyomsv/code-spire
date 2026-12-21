@@ -144,7 +144,7 @@ public class WorkItemStore {
     private static void invalidate(Connection c, WorkItemEvent item) throws SQLException {
         boolean prEnded = Set.of("WORK_ITEM_LANDED", "PULL_REQUEST_CLOSED").contains(item.milestone());
         boolean takenOver = Set.of("HUMAN_TAKEOVER", "WORK_ITEM_RETIRED").contains(item.milestone());
-        boolean withdrawn = takenOver || WorkItemStop.COMMANDS.contains(item.milestone());
+        boolean withdrawn = takenOver || WorkItemStop.rejected(item) || WorkItemStop.COMMANDS.contains(item.milestone());
         if (prEnded || withdrawn || Set.of("WORK_ITEM_REFUSED","GATE_SUPERSEDED","READMITTED","PHASE_FAILED","ARTIFACTS_REQUIRED").contains(item.milestone())) {
             // A post-land row tells the ticket about a merge that happened; no later decision undoes the merge (A1).
             // A ticket write for a phase that happened is still true after a merge or a close, so only the other facts refuse it.

@@ -8,3 +8,5 @@ headline: Administrators can stop a stranded work item even after its label is r
   request or merge already in flight may finish. The item stays stopped as results arrive.
 - Stopping a retired item preserves the deletion or transfer in history. Scans and
   operator commands cannot restart work on the original ticket.
+- An authorized Reject now stops work even after a profile save, label change or change
+  to who may decide. It records the answer once and leaves no replacement verify decision.

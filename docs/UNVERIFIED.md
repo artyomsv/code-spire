@@ -53,6 +53,12 @@ reload it and check that Full history shows both the tracker event and the opera
 Repeat the source scan and verify that neither original identity can be prepared or re-admitted.
 Check that explicit readmission still starts a new generation for an eligible stopped ticket.
 
+On disposable plan and verify gates, change the profile, applied labels and allowed actors
+one at a time. Reject as a still-authorized operator and replay the answer. Confirm one
+rejection in history, no replacement gate, released capacity and delivery of run holds.
+Repeat with an actor removed from the tracker allowlist and confirm no rejection is recorded.
+These cases await live verification.
+
 ## GitHub work source pagination (2026-12-20)
 
 **Fake-only coverage.** WireMock supplies the numeric repository link with both `page` and `after`.
