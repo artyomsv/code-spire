@@ -41,6 +41,28 @@ class WorkLandWebhookIT extends WorkLandFixture {
         return store.history(id).stream().anyMatch(event->"HUMAN_TAKEOVER".equals(((WorkItemEvent)event.payload()).milestone()));
     }
 
+    @Test void activityAndMergeRedeliveryPreserveTheLocalStop() throws Exception {
+        String id = approved();
+        openAt(HEAD,"clean",null);
+        merge(aResponse().withStatus(502));
+        land.drain();
+        assertEquals(200, control.stopLand(new WorkItemControl.LandRequest(id, store.history(id).size(), "TEST-admin", "TEST-stop")).status());
+        channels.activity(repository,closedOnGitHub(id,"push",PERSON,null),"TEST-push-after-stop");
+        channels.activity(repository,closedOnGitHub(id,"closed",PERSON,null),"TEST-close-after-stop");
+        mergedBy(PERSON);
+        for (int i=0; i<2; i++)
+            channels.activity(repository,closedOnGitHub(id,"merged",PERSON,PERSON),"TEST-merge-after-stop");
+        land.drain();
+        assertFalse(takenOver(id));
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals("land_stopped_by_operator", store.load(id).reason());
+        assertEquals(PERSON, store.load(id).progress().execution().landing().mergedBy());
+        assertEquals(1, landings(id));
+        assertEquals(1, merges());
+        assertEquals(0, deletes());
+        assertEquals(0, postLandComments(id));
+    }
+
     @Test void aHandMergeCompletesWithTheHumanAsMerger() throws Exception {
         String id=atLandGate();mergedBy(PERSON);branchAt(HEAD,204);
         channels.activity(repository,closedOnGitHub(id,"merged",PERSON,PERSON),"TEST-hand-merge");

@@ -42,6 +42,33 @@ class WorkDraftLateUsageIT extends WorkSpecRunFixture {
         return command;
     }
 
+    @Test
+    void stopDuringClaimPreventsDraftDispatchAndRetry() throws Exception {
+        String id = started("spec-approve", 146);
+        UUID attempt = store.load(id).progress().attemptId();
+        stopBeforeSend(control, WorkDispatch.Kind.DRAFT);
+        prepare.drain();
+        prepare.dispatch(attempt);
+        prepare.drain();
+        assertTrue(draftRuns.isEmpty());
+        assertEquals("refused", effectState(attempt));
+        assertEquals("stopped", store.load(id).workflowStatus());
+    }
+
+    @Test
+    void stoppedDraftAccountsRedeliveryOnceWithoutRegisteringTheArtifact() throws Exception {
+        String id = started("spec-approve", 147);
+        var command = dispatched();
+        assertEquals(200, control.stopLand(new WorkItemControl.LandRequest(id, store.history(id).size(), "TEST-admin", "TEST-stop")).status());
+        saga.on(artifact(command));
+        saga.on(artifact(command));
+        prepare.drain();
+        assertEquals(1, lateResults(id));
+        assertEquals(1, draftRuns.size());
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertNull(store.load(id).draft().specification());
+    }
+
     private long lateResults(String id) {
         return store.history(id).stream().map(EventEnvelope::payload).map(WorkItemEvent.class::cast)
                 .filter(event -> "LATE_DRAFT_RESULT".equals(event.milestone())).count();

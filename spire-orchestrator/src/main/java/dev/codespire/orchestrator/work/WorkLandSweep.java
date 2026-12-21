@@ -45,6 +45,7 @@ public class WorkLandSweep {
     static final String WORK_ITEM_CHANGED = "work_item_changed";
 
     @Inject WorkItemStore store;
+    @Inject WorkDispatch sends;
     @Inject WorkItemTransitions transitions;
     @Inject WorkLandTransitions landTransitions;
     @Inject WorkLandEffects effects;
@@ -66,6 +67,7 @@ public class WorkLandSweep {
     @Scheduled(every = "${spire.work-land-interval:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void drain() {
         // Hand merges first: one this read confirms starts its cleaning row, which the same pass then drains.
+        sends.recoverMerge();
         observations.drain();
         for (UUID id : effects.due(clock.now())) advance(id);
     }
@@ -169,7 +171,8 @@ public class WorkLandSweep {
         String refused = approval.claim(effect, method, observed);
         if (LAND_POLICY_CHANGED.equals(refused)) { hand(effect, LAND_POLICY_CHANGED, null); return; }
         if (refused != null) return;
-        sendMerge(effect, target, method);
+        if (sends.authorize(WorkDispatch.Kind.MERGE, effect.item(), effect.generation(), effect.id()))
+            sendMerge(effect, target, method);
     }
 
     private void sendMerge(Effect effect, WorkLandTarget target, String method) {
@@ -235,7 +238,7 @@ public class WorkLandSweep {
         }
         if ("closed".equals(pr.state())) { settle(effect, new Next.Closed(), new Seen(pr, null)); return; }
         if (!effect.approvedHead().equals(pr.headSha())) { hand(effect, "land_head_moved", new Detail(null, pr.checks())); return; }
-        if (atAttempt(item, effect)) effects.move(effect, "checking", null);
+        if (atAttempt(item, effect) && atAttempt(store.load(effect.item()), effect)) effects.move(effect, "checking", null);
         else heldOpen(effect);
     }
 
@@ -248,7 +251,7 @@ public class WorkLandSweep {
     private void heldOpen(Effect effect) {
         Instant now = clock.now();
         Instant since = effect.failingSince() == null ? now : effect.failingSince();
-        if (!now.isBefore(since.plus(FAILURE_BOUND))) { effects.move(effect, "refused", "publication_held_by_human"); return; }
+        if (!"stopped".equals(store.load(effect.item()).workflowStatus()) && !now.isBefore(since.plus(FAILURE_BOUND))) { effects.move(effect, "refused", "publication_held_by_human"); return; }
         effects.backOff(effect, "land_merge_unconfirmed", new Recheck(since, now.plus(RECHECK)));
     }
 

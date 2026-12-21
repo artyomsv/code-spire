@@ -290,13 +290,41 @@ class WorkLandingIT extends WorkLandFixture {
         openAt(HEAD,"clean",null);now.set(start.plusSeconds(120));land.drain();
         assertEquals(0,merges());assertEquals("refused",effect(id,"state"));
     }
-    @Test void stopLandIsRefusedOnceTheMergeWasSent() throws Exception {
+    @Test void stopAfterTheLandClaimWinsBeforeTheMergeCall() throws Exception {
+        String id = approved();
+        openAt(HEAD, "clean", null);
+        stopBeforeSend(control, WorkDispatch.Kind.MERGE);
+        land.drain();
+        land.drain();
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals("refused", effect(id, "state"));
+        assertEquals("land_stopped_by_operator", effect(id, "reason"));
+        assertEquals(0, merges());
+    }
+
+    @Test void stopAfterSendRecordsTheMergeWithoutCompletingOrCleaning() throws Exception {
         String id=approved();openAt(HEAD,"clean",null);merge(aResponse().withStatus(502));
         land.drain();assertEquals("uncertain",effect(id,"state"));
-        assertFalse(resource.get(id).land().stoppable());
+        assertTrue(resource.get(id).land().stoppable());
         WorkItemTransitions.Outcome stop=control.stopLand(new WorkItemControl.LandRequest(id,store.history(id).size(),"TEST-land-admin","TEST-stop after the merge"));
-        assertEquals(409,stop.status());assertEquals("retry_land_unavailable",stop.reason());
-        assertEquals("uncertain",effect(id,"state"));assertEquals("active",store.load(id).workflowStatus());
+        assertEquals(200, stop.status());
+        assertEquals("uncertain", effect(id, "state"));
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals("readmission_merge_unconfirmed", transitions.resume(id, store.history(id).size(), true).reason());
+        mergedBy("900777");
+        land.drain();
+        land.drain();
+        var stopped = store.load(id);
+        assertEquals("stopped", stopped.workflowStatus());
+        assertEquals("land_stopped_by_operator", stopped.reason());
+        assertEquals("TEST-stop after the merge", stopped.control().note());
+        assertEquals(MERGED, stopped.progress().execution().landing().mergeCommit());
+        assertEquals("readmission_landed", transitions.resume(id, store.history(id).size(), true).reason());
+        assertEquals(1, landings(id));
+        assertEquals(1, merges());
+        assertEquals(0, deletes());
+        assertEquals("done", effect(id, "state"));
+        assertFalse(resource.get(id).land().stoppable());
     }
 
     // --- a lost merge on an item taken over keeps reading (review of the branch) ---

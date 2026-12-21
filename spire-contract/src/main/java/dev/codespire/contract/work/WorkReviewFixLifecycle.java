@@ -101,15 +101,9 @@ public final class WorkReviewFixLifecycle {
         return "review".equals(item.phase()) && "awaiting_input".equals(item.workflowStatus()) && REVIEW_FIX_HANDOFF_REASONS.contains(item.reason());
     }
 
-    /**
-     * Whether Stop may end this item: a review fix holds its pull request ({@link #holdsPullRequest}) and the item waits at
-     * review, active or handed over, or a person took it over. Readmit and resume are refused then, so Stop is the way out;
-     * a recheck that leaves the item at review keeps it.
-     */
+    /** The batch still owns its pull request, including during build, verification and delivery. */
     public static boolean stoppable(WorkItemEvent item, List<WorkItemEvent> history) {
-        if (!holdsPullRequest(history)) return false;
-        return "suspended".equals(item.workflowStatus())
-                || "review".equals(item.phase()) && Set.of("active", "awaiting_input").contains(item.workflowStatus());
+        return holdsPullRequest(history) && !Set.of("completed", "stopped", "retired").contains(item.workflowStatus());
     }
 
     /** Stop on a {@link #stoppable} item: it ends, and its pull request is left open as it is. */

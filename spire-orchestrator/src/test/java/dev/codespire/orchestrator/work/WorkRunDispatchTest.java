@@ -159,6 +159,21 @@ class WorkRunDispatchTest extends WorkPreparedFixture {
         assertEquals(attempt,store.load(id).progress().attemptId());assertEquals(1,store.load(id).progress().runs());
         assertEquals(1,count("SELECT count(*) FROM work_run_effect WHERE work_item_id=? AND state='sent'",id));
     }
+    @Test void dispatchResolutionCannotRearmAStoppedBuild() throws Exception {
+        String id = ready();
+        brokerFailure = BrokerAckFailure.notAcknowledged("TEST-lost-ack", null);
+        dispatcher.drain();
+        String run = dispatched.getFirst().runId();
+        assertEquals(200, control.stopLand(new WorkItemControl.LandRequest(id, store.history(id).size(), "TEST-admin", "TEST-stop")).status());
+        given().contentType("application/json").body(Map.of("neverRan", true))
+                .post("/api/runs/"+run+"/dispatch-resolution").then().statusCode(204);
+        brokerFailure = null;
+        dispatcher.drain();
+        assertEquals(1, dispatched.size());
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals(0, count("SELECT count(*) FROM work_run_effect WHERE work_item_id=? AND state='pending'", id));
+    }
+
     @Test void aDefiniteBrokerMissReusesTheDurableAttempt() throws Exception {
         String id=ready();brokerFailure=BrokerAckFailure.rejected("TEST-never-sent",new org.apache.kafka.common.errors.SerializationException("TEST-invalid"));
         dispatcher.drain();assertEquals(1,count("SELECT count(*) FROM work_run_effect WHERE work_item_id=? AND state='pending'",id));

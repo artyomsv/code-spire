@@ -141,24 +141,25 @@ public class WorkItemStore {
             refusePending(c, item);
         }
         if (prEnded || withdrawn) {
-            try (PreparedStatement ps = c.prepareStatement("UPDATE work_delivery_effect SET state='refused',reason='publication_held_by_human' WHERE work_item_id=? AND state IN ('pending','publishing','pushed')")) {
+            try (PreparedStatement ps = c.prepareStatement("UPDATE work_delivery_effect SET state='refused',reason='publication_held_by_human' WHERE work_item_id=? AND (state IN ('pending','pushed') OR reason='awaiting_send' OR (state='publishing' AND ?))")) {
                 ps.setString(1, item.workItemId());
+                ps.setBoolean(2, !WorkItemStop.COMMANDS.contains(item.milestone()));
                 ps.executeUpdate();
             }
         }
         if (withdrawn) withdraw(c, item);
-        if (prEnded || takenOver) WorkRunHoldOutbox.holdRunsAgainOf(c, item.workItemId());
+        if ((prEnded || takenOver) && !WorkItemStop.byOperator(item)) WorkRunHoldOutbox.holdRunsAgainOf(c, item.workItemId());
         else if (WorkRunHoldOutbox.dropsItsBuilds(item)) WorkRunHoldOutbox.holdRunsOf(c, item.workItemId());
     }
 
     private static void refusePending(Connection c, WorkItemEvent item) throws SQLException {
-        try(PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect SET state='refused',reason='work_item_invalidated' WHERE work_item_id=? AND state='pending'")) {
+        try(PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect SET state='refused',reason='work_item_invalidated' WHERE work_item_id=? AND (state='pending' OR (state='uncertain' AND reason='awaiting_send'))")) {
             ps.setString(1,item.workItemId());ps.executeUpdate();
         }
-        try(PreparedStatement ps=c.prepareStatement("UPDATE work_verify_effect SET state='refused',reason='work_item_invalidated' WHERE work_item_id=? AND state='pending'")) {
+        try(PreparedStatement ps=c.prepareStatement("UPDATE work_verify_effect SET state='refused',reason='work_item_invalidated' WHERE work_item_id=? AND (state='pending' OR (state='uncertain' AND reason='awaiting_send'))")) {
             ps.setString(1,item.workItemId());ps.executeUpdate();
         }
-        try(PreparedStatement ps=c.prepareStatement("UPDATE work_prepare_effect SET state='refused',reason='work_item_invalidated',updated_at=now() WHERE work_item_id=? AND state='pending'")) {
+        try(PreparedStatement ps=c.prepareStatement("UPDATE work_prepare_effect SET state='refused',reason='work_item_invalidated',updated_at=now() WHERE work_item_id=? AND (state='pending' OR (state='uncertain' AND reason='awaiting_send'))")) {
             ps.setString(1,item.workItemId());ps.executeUpdate();
         }
     }
@@ -176,8 +177,18 @@ public class WorkItemStore {
 
     private static void withdraw(Connection c, WorkItemEvent item) throws SQLException {
         refuseTracker(c, item, "draft");
+        if ("LAND_STOPPED".equals(item.milestone())) {
+            try (PreparedStatement ps = c.prepareStatement("""
+                    UPDATE work_land_effect SET state='refused',reason='land_stopped_by_operator',updated_at=now()
+                    WHERE work_item_id=? AND generation=? AND state='fixing'
+                    """)) {
+                ps.setString(1, item.workItemId());
+                ps.setLong(2, item.generation());
+                ps.executeUpdate();
+            }
+        }
         // An uncertain merge may already have happened. Leave it to reconciliation.
-        try (PreparedStatement ps = c.prepareStatement("UPDATE work_land_effect SET state='refused',reason='publication_held_by_human',updated_at=now() WHERE work_item_id=? AND state IN ('pending','checking','waiting_checks')")) {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_land_effect SET state='refused',reason='publication_held_by_human',updated_at=now() WHERE work_item_id=? AND (state IN ('pending','checking','waiting_checks') OR (state='uncertain' AND reason='awaiting_send'))")) {
             ps.setString(1, item.workItemId());
             ps.executeUpdate();
         }

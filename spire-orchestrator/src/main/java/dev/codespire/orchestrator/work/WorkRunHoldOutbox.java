@@ -49,6 +49,18 @@ final class WorkRunHoldOutbox {
         insert(connection, HOLD_EACH_RUN + " ON CONFLICT DO NOTHING", workItemId);
     }
 
+    /** A delayed run association may first be visible to the result inbox after Stop. */
+    static void holdLateRun(Connection connection, String run) throws SQLException {
+        insert(connection, """
+                INSERT INTO work_run_hold_outbox(run_id,work_item_id,generation,build_attempt_id,preparation_binding)
+                SELECT e.run_id,e.work_item_id,e.generation,e.attempt_id,e.preparation_binding
+                  FROM work_run_effect e JOIN work_item i ON i.id=e.work_item_id
+                 WHERE e.run_id=? AND e.preparation_binding IS NOT NULL
+                   AND (i.workflow_status='stopped' OR i.generation>e.generation)
+                ON CONFLICT DO NOTHING
+                """, run);
+    }
+
     /**
      * As {@link #holdRunsOf}, and a row that exists starts its resend window again ({@link WorkRunHolds}). For what a
      * person or the forge did to the item: a takeover, a closed ticket, a merge, a close. An operator who closes the

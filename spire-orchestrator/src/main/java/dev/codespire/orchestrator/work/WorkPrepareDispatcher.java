@@ -42,6 +42,7 @@ public class WorkPrepareDispatcher {
     private static final int MAX_DEFERRALS = 5;
 
     @Inject DataSource dataSource;
+    @Inject WorkDispatch sends;
     @Inject WorkItemStore store;
     @Inject WorkItemTransitions transitions;
     @Inject WorkDraftAssembly assembly;
@@ -58,7 +59,7 @@ public class WorkPrepareDispatcher {
     public void drain() {
         execute("""
                 UPDATE work_prepare_effect e SET state='pending',reason='dispatch_resolved_never_ran',updated_at=now() FROM factory_run r
-                 WHERE e.run_id=r.run_id AND e.state='uncertain' AND e.result_payload IS NULL AND r.status='failed' AND r.failure_cause='DISPATCH_FAILED'
+                 WHERE e.run_id=r.run_id AND e.state='uncertain' AND e.result_payload IS NULL AND r.status='failed' AND r.failure_cause='DISPATCH_FAILED' AND EXISTS (SELECT 1 FROM work_item i WHERE i.id=e.work_item_id AND i.generation=e.generation AND i.workflow_status='active')
                 """);
         List<UUID> pending = new ArrayList<>();
         try (Connection c = dataSource.getConnection();
@@ -78,14 +79,16 @@ public class WorkPrepareDispatcher {
         WorkPrepareReads.Reads remote = reads.read(read, observed);
         WorkDraftAssembly.Prepared prepared = QuarkusTransaction.requiringNew().call(() -> claim(new Claim(effect, observed, remote)));
         if (prepared == null) return;
+        var binding = prepared.command().draft();
+        if (!sends.authorize(WorkDispatch.Kind.DRAFT, binding.workItemId(), binding.generation(), attempt)) return;
         RunLaunch.Outcome outcome;
         try { outcome = transport.dispatch(prepared.command()); }
         catch (RuntimeException unknown) { outcome = new RunLaunch.Uncertain(new IllegalStateException("Draft dispatch outcome is unknown", unknown)); }
-        String state = switch (outcome) {
-            case RunLaunch.Dispatched ignored -> "sent";
-            case RunLaunch.DefiniteMiss ignored -> "pending";
-            case RunLaunch.Uncertain ignored -> "uncertain";
-        };
+        if (outcome instanceof RunLaunch.DefiniteMiss) {
+            sends.missed(WorkDispatch.Kind.DRAFT, binding.workItemId(), binding.generation(), attempt);
+            return;
+        }
+        String state = outcome instanceof RunLaunch.Dispatched ? "sent" : "uncertain";
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET state=?,reason=?,updated_at=now() WHERE attempt_id=? AND state='uncertain'")) {
             ps.setString(1, state);
@@ -197,7 +200,7 @@ public class WorkPrepareDispatcher {
 
     /** Marks the effect claimed before the dispatch: an outcome lost after this is uncertain, never resent. */
     private static void markClaimed(Connection c, ClaimedRun run) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET state='uncertain',reason='dispatch_claimed',run_id=?,"
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET state='uncertain',reason='awaiting_send',run_id=?,"
                 + "provisional_digest=?,setup_revision=?,updated_at=now() WHERE attempt_id=?")) {
             ps.setString(1, run.runId()); ps.setString(2, run.binding().provisionalDigest()); ps.setLong(3, run.setupRevision());
             ps.setObject(4, run.binding().attemptId());

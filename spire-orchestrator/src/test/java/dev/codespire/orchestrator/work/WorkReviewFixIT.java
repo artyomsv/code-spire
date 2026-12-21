@@ -31,6 +31,10 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertTrue(reviewFixes.fixing(review));
         assertEquals(200, stop(id).status());
         assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals("review_fix_stopped_by_operator", store.load(id).reason());
+        assertEquals("REVIEW_FIX_STOPPED", store.load(id).milestone());
+        control.suspend(id, "scm", "TEST-after-stop", "900123", FIXED);
+        assertEquals("stopped", store.load(id).workflowStatus());
         assertEquals("ended", batchColumn(id, 1, "state"));
         assertFalse(reviewFixes.fixing(review));
         assertEquals(2, count("""

@@ -118,6 +118,7 @@ class WorkLandRetryIT extends WorkLandFixture {
         stop(id," ").statusCode(400);
         assertEquals(revision,store.history(id).size());
         stop(id,"TEST-merged by hand later").statusCode(200);
+        retry(id,"TEST-retry after stop").statusCode(409).body("reason",is("retry_land_unavailable"));
         WorkItemEvent stopped=store.load(id);
         assertEquals("stopped",stopped.workflowStatus());assertEquals("land_stopped_by_operator",stopped.reason());assertEquals("LAND_STOPPED",stopped.milestone());
         assertEquals("TEST-land-admin",stopped.control().operator());assertEquals("TEST-merged by hand later",stopped.control().note());

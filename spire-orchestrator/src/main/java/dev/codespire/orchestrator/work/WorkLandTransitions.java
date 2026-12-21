@@ -65,7 +65,7 @@ public class WorkLandTransitions {
                     || execution.pullRequest().number()!=landing.pullRequest().number())return new WorkItemTransitions.Outcome(409,"work_item_changed",item);
             WorkItemEvent next=WorkItemLifecycle.landed(item,landing);
             store.appendDecision(c,history,next,"land-landed:"+effect);
-            if(ticket.enqueue(c,next,handle))noteCloseUnsupported(c,effect);
+            if(!"stopped".equals(next.workflowStatus()) && ticket.enqueue(c,next,handle))noteCloseUnsupported(c,effect);
             return new WorkItemTransitions.Outcome(200,next.reason(),next);
         });
     }
@@ -216,7 +216,7 @@ public class WorkLandTransitions {
             WorkItemEvent next=WorkItemLifecycle.landed(item,landing);
             store.appendDecision(c,history,next,"land-webhook:"+merge.delivery());
             UUID effect=landingEffect(c,next,pr.headSha()==null?execution.head():pr.headSha());
-            if(ticket.enqueue(c,next,handle))noteCloseUnsupported(c,effect);
+            if(!"stopped".equals(next.workflowStatus()) && ticket.enqueue(c,next,handle))noteCloseUnsupported(c,effect);
             return new WorkItemTransitions.Outcome(200,next.reason(),next);
         });
     }
@@ -260,7 +260,7 @@ public class WorkLandTransitions {
     WorkItemTransitions.Outcome closedByHuman(String id,String delivery,long pullRequest) {
         return transitions.underLock(id,(c,history,item)->{
             if(Set.of("retired","completed").contains(item.workflowStatus()))return new WorkItemTransitions.Outcome(409,"item_not_active",item);
-            if("stopped".equals(item.workflowStatus()) && "pr_closed_by_human".equals(item.reason()))return new WorkItemTransitions.Outcome(200,"close_already_recorded",item);
+            if("stopped".equals(item.workflowStatus()))return new WorkItemTransitions.Outcome(200,"close_already_recorded",item);
             WorkExecution execution=item.progress().execution();
             if(execution==null || execution.pullRequest()==null || execution.pullRequest().number()!=pullRequest)return new WorkItemTransitions.Outcome(409,"work_item_changed",item);
             WorkItemEvent next=WorkItemLifecycle.pullRequestClosed(item);

@@ -9,6 +9,12 @@ public final class WorkItemStop {
 
     private WorkItemStop() {}
 
+    /** Remains true after late usage or an observation changes the latest milestone. */
+    public static boolean byOperator(WorkItemEvent item) {
+        return "stopped".equals(item.workflowStatus()) && ("work_item_stopped_by_operator".equals(item.reason())
+                || "land_stopped_by_operator".equals(item.reason()) || "review_fix_stopped_by_operator".equals(item.reason()));
+    }
+
     public static WorkItemEvent ordinary(WorkItemEvent item) {
         return WorkItemLifecycle.state(item, "stopped", "work_item_stopped_by_operator", MILESTONE,
                 invalidate(item.gate()), item.progress().reserve(false));

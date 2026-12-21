@@ -36,6 +36,10 @@ public class WorkLandCleanup {
 
     /** Delete the item branch only where it was merged; after three failed tries the operator is told (A6, A13). */
     void clean(Effect effect, WorkItemEvent item, WorkLandTarget target) {
+        if ("stopped".equals(item.workflowStatus())) {
+            effects.observed(effect);
+            return;
+        }
         String branch = item.control() == null ? null : item.control().branch();
         String expected = effect.mergedHead() == null ? effect.approvedHead() : effect.mergedHead();
         BranchDeletion result;

@@ -26,7 +26,6 @@ class WorkItemStops {
             if (Set.of("completed", "stopped", "retired").contains(item.workflowStatus()))
                 return new Outcome(409, "work_item_stop_unavailable", item);
             WorkItemEvent stopped = decide(c, item, WorkItemTransitions.facts(history));
-            if (stopped == null) return new Outcome(409, "retry_land_unavailable", item);
             WorkControl control = item.control() == null
                     ? new WorkControl(null, null, null, null, null, null, null, null) : item.control();
             WorkItemEvent next = stopped.controlled(control.action(request.subject(), request.note(), null));
@@ -40,9 +39,12 @@ class WorkItemStops {
         if (WorkReviewFixLifecycle.stoppable(item, history)) return WorkReviewFixLifecycle.stoppedByOperator(item, history);
         if ("land".equals(item.phase()) && "active".equals(item.workflowStatus())) {
             UUID attempt = item.progress().attemptId();
-            if (attempt == null || !WorkLandEffects.refuseBeforeMerge(c, attempt, "land_stopped_by_operator")) return null;
-            return WorkItemLifecycle.landStoppedBeforeMerge(item);
+            if (attempt != null) WorkLandEffects.refuseBeforeMerge(c, attempt, "land_stopped_by_operator");
+            return WorkItemLifecycle.stopActiveLand(item);
         }
+        if ("land".equals(item.phase()) || WorkItemLifecycle.landFixInProgress(history))
+            return WorkItemLifecycle.state(item, "stopped", "land_stopped_by_operator", "LAND_STOPPED",
+                    WorkItemStop.ordinary(item).gate(), item.progress().reserve(false));
         return WorkItemStop.ordinary(item);
     }
 }

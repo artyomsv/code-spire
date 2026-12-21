@@ -121,7 +121,7 @@ public class WorkLandEffects {
      */
     static boolean claimMerge(Connection c, Effect effect, String method) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE work_land_effect SET state='uncertain',reason=NULL,method=?,next_check_at=NULL,failing_since=NULL,updated_at=now() WHERE effect_id=? AND state=?")) {
+                "UPDATE work_land_effect SET state='uncertain',reason='awaiting_send',method=?,next_check_at=NULL,failing_since=NULL,updated_at=now() WHERE effect_id=? AND state=?")) {
             ps.setString(1, method); ps.setObject(2, effect.id()); ps.setString(3, effect.state());
             return ps.executeUpdate() == 1;
         }
@@ -132,6 +132,11 @@ public class WorkLandEffects {
                 UPDATE work_land_effect SET state='merged',reason=NULL,merge_commit=?,merged_by=?,method=?,merged_head=?,next_check_at=NULL,failing_since=NULL,updated_at=now()
                 WHERE effect_id=? AND state=?
                 """, merge.commit(), merge.mergedBy(), merge.method(), merge.head(), effect.id(), effect.state()) == 1;
+    }
+
+    void observed(Effect effect) {
+        execute("UPDATE work_land_effect SET state='done',note='branch_kept_after_stop',updated_at=now() WHERE effect_id=? AND state='cleaning'",
+                effect.id());
     }
 
     /** One more failed branch delete; the row is done after {@link WorkLandCleanup#CLEANUP_TRIES}, with the note the operator reads. */
@@ -148,7 +153,7 @@ public class WorkLandEffects {
      */
     static boolean refuseBeforeMerge(Connection c, UUID effect, String reason) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE work_land_effect SET state='refused',reason=?,next_check_at=NULL,updated_at=now() WHERE effect_id=? AND state = ANY(?)")) {
+                "UPDATE work_land_effect SET state='refused',reason=?,next_check_at=NULL,updated_at=now() WHERE effect_id=? AND (state = ANY(?) OR (state='uncertain' AND reason='awaiting_send'))")) {
             ps.setString(1, reason); ps.setObject(2, effect); ps.setArray(3, c.createArrayOf("text", BEFORE_MERGE.toArray()));
             return ps.executeUpdate() == 1;
         }

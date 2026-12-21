@@ -230,6 +230,68 @@ class WorkDeliveryIT extends WorkPreparedFixture {
         delivery.advance(attempt);assertEquals("review",store.load(id).phase());
         forge.verify(1,postRequestedFor(urlPathEqualTo(pulls())));assertEquals(1,permits.size());
     }
+    @Test void stopAfterPermitClaimPreventsPublicationEvenOnRecovery() throws Exception {
+        String id = buildForVerification("autonomous");
+        UUID attempt = verify(id);
+        stopBeforeSend(control, WorkDispatch.Kind.PUSH);
+        delivery.advance(attempt);
+        delivery.drain();
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertTrue(permits.isEmpty());
+        assertEquals(1, count("SELECT count(*) FROM work_delivery_effect WHERE attempt_id=? AND state='refused'", attempt));
+        forge.verify(0, postRequestedFor(urlPathEqualTo(pulls())));
+    }
+
+    @Test void stopAfterProposalClaimPreventsThePost() throws Exception {
+        String id = buildForVerification("autonomous");
+        UUID attempt = verify(id);
+        delivery.advance(attempt);
+        publisherFinished(id);
+        stopBeforeSend(control, WorkDispatch.Kind.PROPOSE);
+        delivery.advance(attempt);
+        delivery.drain();
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals(1, permits.size());
+        forge.verify(0, postRequestedFor(urlPathEqualTo(pulls())));
+    }
+
+    @Test void aPushFinishingAfterStopCannotOpenAPullRequest() throws Exception {
+        String id = buildForVerification("autonomous");
+        UUID attempt = verify(id);
+        delivery.advance(attempt);
+        assertEquals(200, control.stopLand(new WorkItemControl.LandRequest(id,store.history(id).size(),"TEST-admin","TEST-stop")).status());
+        assertEquals("readmission_publication_unconfirmed", transitions.resume(id,store.history(id).size(),true).reason());
+        publisherFinished(id);
+        delivery.drain();
+        delivery.advance(attempt);
+        assertEquals(1, count("SELECT count(*) FROM work_delivery_effect WHERE attempt_id=? AND reason='push_observed_after_stop'", attempt));
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals(1, permits.size());
+        forge.verify(0, postRequestedFor(urlPathEqualTo(pulls())));
+    }
+
+    @Test void aLostProposalAnswerAfterStopIsObservedOnceAndBlocksReadmissionUntilKnown() throws Exception {
+        String id = buildForVerification("autonomous");
+        UUID attempt = verify(id);
+        delivery.advance(attempt);
+        publisherFinished(id);
+        forge.stubFor(post(urlPathEqualTo(pulls())).willReturn(aResponse().withStatus(503)));
+        delivery.advance(attempt);
+        assertEquals(200, control.stopLand(new WorkItemControl.LandRequest(id,store.history(id).size(),"TEST-admin","TEST-stop")).status());
+        delivery.drain();
+        assertEquals("readmission_publication_unconfirmed", transitions.resume(id,store.history(id).size(),true).reason());
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson("["+proposed(false)+"]")));
+        delivery.drain();
+        delivery.drain();
+        var item = store.load(id);
+        assertEquals("stopped", item.workflowStatus());
+        assertEquals("work_item_stopped_by_operator", item.reason());
+        assertEquals(901, item.progress().execution().pullRequest().number());
+        assertEquals(1, count("SELECT count(*) FROM work_delivery_effect WHERE attempt_id=? AND state='delivered'", attempt));
+        assertEquals(1, permits.size());
+        forge.verify(1, postRequestedFor(urlPathEqualTo(pulls())));
+    }
+
     @Test void takeoverCancelsPendingDeliveryAndDurablyRequestsTheExactRunHold() throws Exception {
         String id=buildForVerification("autonomous");UUID attempt=verify(id);var execution=store.load(id).progress().execution();
         control.suspend(id,"scm","TEST-takeover-before-permit","900123",execution.head());

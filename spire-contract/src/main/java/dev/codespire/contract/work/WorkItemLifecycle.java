@@ -54,7 +54,7 @@ public final class WorkItemLifecycle {
      * relabel or a fixed profile moves it again as it moves a composed item, with no Readmit.
      */
     private static boolean keepsPlace(WorkItemEvent previous) {
-        return previous != null && (java.util.Set.of("suspended","retired").contains(previous.workflowStatus())
+        return previous != null && (WorkItemStop.byOperator(previous) || java.util.Set.of("suspended","retired").contains(previous.workflowStatus())
                 || previous.preparation() != null || previous.draft() != null && previous.draft().specification() != null
                 || previous.progress().attemptId() != null || previous.gate() != null || previous.generation() > 1);
     }
@@ -124,7 +124,7 @@ public final class WorkItemLifecycle {
     /** The fixes that spend an attempt; a branch behind its base is merged up for free (§7.5). */
     public static final java.util.Set<String> LAND_FIX_COUNTED=java.util.Set.of("land_checks_failed","land_conflict");
     /** What ends a land fix, beside the next land gate: the merge, a hand-off, a close, a new generation, or a review fix. */
-    private static final java.util.Set<String> LAND_FIX_ENDS=java.util.Set.of(WorkItemStop.MILESTONE,"WORK_ITEM_LANDED","LAND_HANDED","PULL_REQUEST_CLOSED","READMITTED",WorkReviewFixLifecycle.REVIEW_FIX_REQUESTED);
+    private static final java.util.Set<String> LAND_FIX_ENDS=java.util.Set.of(WorkItemStop.MILESTONE,"LAND_STOPPED","WORK_ITEM_LANDED","LAND_HANDED","PULL_REQUEST_CLOSED","READMITTED",WorkReviewFixLifecycle.REVIEW_FIX_REQUESTED);
 
     /**
      * Land was refused for a reason code can fix (spec §7.5): the item rewinds to build on the same pull request. The
@@ -189,6 +189,9 @@ public final class WorkItemLifecycle {
     public static WorkItemEvent landed(WorkItemEvent item,WorkLanding landing) {
         WorkExecution execution=item.progress().execution();
         if(execution==null)throw new IllegalStateException("Only a delivered execution can land");
+        if ("stopped".equals(item.workflowStatus()))
+            return state(item, "stopped", item.reason(), "WORK_ITEM_LANDED", item.gate(),
+                    item.progress().withExecution(execution.landed(landing)));
         WorkProgress current="land".equals(item.progress().attemptPhase())?item.progress().finish(0,0,0):item.progress().reserve(false);
         WorkProgress progress=current.withExecution(execution.landed(landing));
         return item.decision(item.policyRevision(),item.authority(),item.policy(),"complete","completed","landed","WORK_ITEM_LANDED",superseded(item.gate(),"landed"),progress);
@@ -251,13 +254,9 @@ public final class WorkItemLifecycle {
                 +item.phase()+" / "+item.workflowStatus()+" / "+item.reason());
         return state(item,"stopped","land_stopped_by_operator","LAND_STOPPED",superseded(item.gate(),"land_stopped"),item.progress().reserve(false));
     }
-    /**
-     * Stop on a land still before its merge call (review of the branch): a land waiting hours for checks is not handed
-     * over, and the operator may withdraw it. The decider cannot see the effect row, so the caller proves, under the
-     * item lock and in the same transaction, that no merge was sent and refuses the row. The land attempt is finished.
-     */
-    public static WorkItemEvent landStoppedBeforeMerge(WorkItemEvent item) {
-        if(!"land".equals(item.phase()) || !"active".equals(item.workflowStatus()))throw new IllegalStateException("Only an active land can stop before its merge, not "
+    /** End the local land attempt. Any merge already sent remains observable on its effect row. */
+    public static WorkItemEvent stopActiveLand(WorkItemEvent item) {
+        if(!"land".equals(item.phase()) || !"active".equals(item.workflowStatus()))throw new IllegalStateException("Only an active land can stop its attempt, not "
                 +item.phase()+" / "+item.workflowStatus()+" / "+item.reason());
         WorkProgress progress="started".equals(item.progress().attemptState())?item.progress().finish(0,0,0):item.progress().reserve(false);
         return state(item,"stopped","land_stopped_by_operator","LAND_STOPPED",superseded(item.gate(),"land_stopped"),progress);

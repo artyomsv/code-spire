@@ -39,6 +39,21 @@ abstract class WorkPreparedFixture extends WorkFixture {
     String plan;
     static final String BASE="a".repeat(40);
 
+    /** Let Stop commit after the durable claim but before the transport gets permission. */
+    void stopBeforeSend(WorkItemControl control, WorkDispatch.Kind expected) {
+        WorkDispatch boundary = new WorkDispatch() {
+            @Override boolean authorize(Kind kind, String id, long generation, UUID attempt) {
+                assertEquals(expected, kind);
+                var stop = control.stopLand(new WorkItemControl.LandRequest(id, store.history(id).size(), "TEST-admin", "TEST-stop"));
+                assertEquals(200, stop.status(), stop.reason());
+                return super.authorize(kind, id, generation, attempt);
+            }
+        };
+        boundary.store = store;
+        boundary.dataSource = dataSource;
+        QuarkusMock.installMockForType(boundary, WorkDispatch.class);
+    }
+
     @BeforeEach void prepareFixture() throws Exception {
         QuarkusMock.installMockForType(new RunCommandEmitter() {
             @Override public void dispatch(RunCommand command) {

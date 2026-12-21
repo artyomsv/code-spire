@@ -97,6 +97,7 @@ public class WorkItemTransitions {
     /** Called by a bound integration result, never exposed as a dashboard success switch. */
     public Outcome complete(String id,PhaseResult result) {
         WorkItemEvent item=require(id);
+        if ("stopped".equals(item.workflowStatus())) return new Outcome(409,"item_not_active",item);
         return advance(id,-1,observe(item),false,Objects.requireNonNull(result));
     }
 
@@ -499,6 +500,7 @@ public class WorkItemTransitions {
                 lockItem(c,id);var history=store.history(id);WorkItemEvent current=(WorkItemEvent)history.getLast().payload();
                 if(history.size()!=expectedRevision)return new Outcome(409,"work_item_changed",current);
                 if(Set.of("active","retired","suspended","completed").contains(current.workflowStatus()))return new Outcome(409,"preparation_unavailable",current);
+                if (WorkItemStop.byOperator(current)) return new Outcome(409,"explicit_readmission_required",current);
                 // The factory writes a generated item's specification and plan: a copied task beside its draft wedges it (A7).
                 if(current.draft()!=null)return new Outcome(409,"preparation_generated",current);
                 try(PreparedStatement ps=c.prepareStatement("SELECT count(*) FROM work_phase_attempt WHERE work_item_id=? AND generation=?")) {

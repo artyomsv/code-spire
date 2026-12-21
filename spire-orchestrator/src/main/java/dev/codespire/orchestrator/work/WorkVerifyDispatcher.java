@@ -30,6 +30,7 @@ import java.util.UUID;
 @ApplicationScoped
 public class WorkVerifyDispatcher {
     @Inject DataSource dataSource;
+    @Inject WorkDispatch sends;
     @Inject WorkItemStore store;
     @Inject WorkVerifyTransport transport;
     @Inject WorkVerifyResults results;
@@ -55,14 +56,16 @@ public class WorkVerifyDispatcher {
                     WorkVerification.Outcome.UNVERIFIED, WorkVerification.NO_CHECKS, List.of())));
             return;
         }
+        var binding = command.work();
+        if (!sends.authorize(WorkDispatch.Kind.VERIFY, binding.workItemId(), binding.generation(), attempt)) return;
         RunLaunch.Outcome outcome;
         try { outcome = transport.dispatch(command); }
         catch (RuntimeException unknown) { outcome = new RunLaunch.Uncertain(new IllegalStateException("Verify dispatch outcome is unknown", unknown)); }
-        String state = switch (outcome) {
-            case RunLaunch.Dispatched ignored -> "sent";
-            case RunLaunch.DefiniteMiss ignored -> "pending";
-            case RunLaunch.Uncertain ignored -> "uncertain";
-        };
+        if (outcome instanceof RunLaunch.DefiniteMiss) {
+            sends.missed(WorkDispatch.Kind.VERIFY, binding.workItemId(), binding.generation(), attempt);
+            return;
+        }
+        String state = outcome instanceof RunLaunch.Dispatched ? "sent" : "uncertain";
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state=?,reason=? WHERE attempt_id=? AND state='uncertain'")) {
             ps.setString(1, state);
@@ -96,7 +99,7 @@ public class WorkVerifyDispatcher {
                 return null;
             }
             if (item.preparation().verifyCommands().isEmpty()) return commandFor(item, attempt);
-            try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='dispatch_claimed' WHERE attempt_id=?")) {
+            try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='awaiting_send' WHERE attempt_id=?")) {
                 ps.setObject(1, attempt);
                 ps.executeUpdate();
             }

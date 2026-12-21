@@ -14,6 +14,7 @@ import java.util.*;
 @ApplicationScoped
 public class WorkRunDispatcher {
     @Inject DataSource dataSource;
+    @Inject WorkDispatch sends;
     @Inject WorkItemStore store;
     @Inject WorkItemTransitions transitions;
     @Inject WorkRunAssembly assembly;
@@ -26,7 +27,7 @@ public class WorkRunDispatcher {
         List<UUID> pending=new ArrayList<>();
         // M2's admin dispatch-resolution endpoint records a proven never-ran outcome as DISPATCH_FAILED.
         // Only that explicit proof (or a definite broker miss) may re-arm an uncertain item claim.
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect e SET state='pending',reason='dispatch_resolved_never_ran' FROM factory_run r WHERE e.run_id=r.run_id AND e.state='uncertain' AND e.result_payload IS NULL AND r.status='failed' AND r.failure_cause='DISPATCH_FAILED'")) {
+        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect e SET state='pending',reason='dispatch_resolved_never_ran' FROM factory_run r WHERE e.run_id=r.run_id AND e.state='uncertain' AND e.result_payload IS NULL AND r.status='failed' AND r.failure_cause='DISPATCH_FAILED' AND EXISTS (SELECT 1 FROM work_item i WHERE i.id=e.work_item_id AND i.generation=e.generation AND i.workflow_status='active')")) {
             ps.executeUpdate();
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT attempt_id FROM work_run_effect WHERE state='pending' ORDER BY created_at LIMIT 20");ResultSet rs=ps.executeQuery()) {
@@ -43,10 +44,16 @@ public class WorkRunDispatcher {
         var observed=transitions.observe(read);
         WorkRunAssembly.Prepared prepared=QuarkusTransaction.requiringNew().call(()->claim(itemId,attempt,read,observed));
         if(prepared==null)return;
+        var binding = prepared.command().work();
+        if (!sends.authorize(WorkDispatch.Kind.BUILD, binding.workItemId(), binding.generation(), attempt)) return;
         RunLaunch.Outcome outcome;
         try { outcome=transport.dispatch(prepared.command()); }
         catch(RuntimeException unknown) { outcome=new RunLaunch.Uncertain(new IllegalStateException("Item dispatch outcome is unknown",unknown)); }
-        String state=switch(outcome){case RunLaunch.Dispatched ignored->"sent";case RunLaunch.DefiniteMiss ignored->"pending";case RunLaunch.Uncertain ignored->"uncertain";};
+        if (outcome instanceof RunLaunch.DefiniteMiss) {
+            sends.missed(WorkDispatch.Kind.BUILD, binding.workItemId(), binding.generation(), attempt);
+            return;
+        }
+        String state = outcome instanceof RunLaunch.Dispatched ? "sent" : "uncertain";
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect SET state=?,reason=? WHERE attempt_id=? AND state='uncertain'")) {
             ps.setString(1,state);ps.setString(2,"uncertain".equals(state)?"dispatch_uncertain":null);ps.setObject(3,attempt);ps.executeUpdate();
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
@@ -95,7 +102,7 @@ public class WorkRunDispatcher {
             }
             // A plan step's required start (M4 slice 3, A2): its ready must name it, and its loss is recorded against it.
             String requiredRun=prepared.command().checkpointRequired()?prepared.command().execution().startFromRunId():null;
-            try(PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect SET state='uncertain',reason='dispatch_claimed',run_id=?,preparation_binding=?,required_start_run_id=?,required_start_head=? WHERE attempt_id=?")) {
+            try(PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect SET state='uncertain',reason='awaiting_send',run_id=?,preparation_binding=?,required_start_run_id=?,required_start_head=? WHERE attempt_id=?")) {
                 ps.setString(1,prepared.command().runId());ps.setString(2,prepared.command().work().preparationBinding());
                 ps.setString(3,requiredRun);ps.setString(4,requiredRun==null?null:prepared.command().execution().startFromHead());ps.setObject(5,attempt);ps.executeUpdate();
             }
