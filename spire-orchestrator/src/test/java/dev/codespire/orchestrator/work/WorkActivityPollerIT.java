@@ -24,6 +24,7 @@ class WorkActivityPollerIT extends WorkPolicyFixture {
     int issueReads, timelineReads;
     boolean typeMayPoll=true;
     Runnable onTypeCheck=()->{};
+    Runnable duringRead=()->{};
     Instant whileIdle;
     @BeforeEach void comments() throws Exception {
         configureClamp();
@@ -40,7 +41,7 @@ class WorkActivityPollerIT extends WorkPolicyFixture {
             @Override public WorkSource client(Source source){clientsBuilt++;return new WorkSource() {
                 @Override public boolean pollsActivities(){return supported;}
                 @Override public WorkPage<WorkSourceActivity> activities(WorkIssueLocation issue,String cursor){
-                    assertEquals(store.load(itemId).issue(),issue);reads++;return new WorkPage<>(List.copyOf(activities),next);
+                    assertEquals(store.load(itemId).issue(),issue);reads++;duringRead.run();return new WorkPage<>(List.copyOf(activities),next);
                 }
                 @Override public Set<Capability> capabilities(){return Set.of();}
                 @Override public WorkPage<WorkIssueLocation> candidates(String cursor){throw new AssertionError("Not candidate intake");}
@@ -140,13 +141,7 @@ class WorkActivityPollerIT extends WorkPolicyFixture {
         poller.drain();
         assertEquals(0,reads);
 
-        String run="TEST-run-"+UUID.randomUUID();
-        executeWith("""
-                INSERT INTO factory_run(run_id,provider_type,workspace,slug,subject,attempt,status,harness,model,
-                    base_branch,base_commit,branch,work_item_id,work_item_generation,work_phase_attempt_id)
-                VALUES (?,'github','TEST-work','TEST-repo','TEST-subject',1,'running','codex','TEST-model',
-                    'main','TEST-base','spire/TEST-branch',?,?,?)
-                """,run,itemId,item.generation(),attempt);
+        String run=liveRun(item);
         poller.drain();
         assertEquals(1,reads);
         execute("UPDATE factory_run SET status='succeeded',ended_at=now() WHERE run_id=?",run);
@@ -162,6 +157,63 @@ class WorkActivityPollerIT extends WorkPolicyFixture {
         execute("UPDATE work_delivery_effect SET state='refused' WHERE attempt_id=?",attempt);
         poller.drain();
         assertEquals(2,reads);
+    }
+
+    private String liveRun(WorkItemEvent item) throws Exception {
+        var attempt=item.progress().attemptId();
+        String run="TEST-run-"+UUID.randomUUID();
+        executeWith("""
+                INSERT INTO factory_run(run_id,provider_type,workspace,slug,subject,attempt,status,harness,model,
+                    base_branch,base_commit,branch,work_item_id,work_item_generation,work_phase_attempt_id)
+                VALUES (?,'github','TEST-work','TEST-repo','TEST-subject',1,'running','codex','TEST-model',
+                    'main','TEST-base','spire/TEST-branch',?,?,?)
+                """,run,itemId,item.generation(),attempt);
+        return run;
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
+    void policyObservationsKeepCommentsDuringOutstandingWork(boolean pendingDelivery) throws Exception {
+        var item=store.load(itemId);
+        var ended=item.gate().resolve("SUPERSEDED",null,"TEST-ended",null);
+        var progress=item.progress().reserve(false);
+        refuse("plan",ended,progress);
+        activities.add(WorkSourceActivity.comment("TEST-gap","900123","Earlier comment").at(Instant.now()));
+        String run=liveRun(item);
+        if(pendingDelivery) {
+            executeWith("""
+                    INSERT INTO work_delivery_effect(attempt_id,work_item_id,generation,run_id,state)
+                    VALUES (?,?,?,?,'pending')
+                    """,progress.attemptId(),itemId,item.generation(),run);
+            execute("UPDATE factory_run SET status='succeeded',ended_at=now() WHERE run_id=?",run);
+        }
+        refuse("plan",ended,progress);
+        activities.add(WorkSourceActivity.comment("TEST-current","900123","Human takeover").at(Instant.now()));
+        refuse("plan",ended,progress);
+        poller.poll(itemId);
+        assertEquals("suspended",store.load(itemId).workflowStatus());
+        assertEquals(0,count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=? AND delivery_id='TEST-gap'",itemId));
+        assertEquals(1,count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=? AND delivery_id='TEST-current'",itemId));
+    }
+
+    @Test void anOldResponseCannotSupersedeAGateOpenedDuringTheRead() {
+        var item=store.load(itemId);
+        var gate=item.gate();
+        var progress=item.progress().reserve(false);
+        UUID replacement=UUID.randomUUID();
+        activities.add(WorkSourceActivity.comment("TEST-old","900123","Human comment").at(Instant.now()));
+        duringRead=()->{
+            refuse("plan",gate.resolve("SUPERSEDED",null,"TEST-ended",null),progress);
+            refuse("plan",new WorkGate(replacement,1,"OPEN",gate.phase(),gate.generation(),
+                    gate.itemRevision(),gate.policyRevision(),gate.authority(),gate.artifact(),
+                    Instant.now(),gate.expiresAt(),null,null,null,null),progress);
+        };
+        poller.poll(itemId);
+        assertEquals(replacement,store.load(itemId).gate().id());
+        assertEquals("OPEN",store.load(itemId).gate().state());
+        duringRead=()->{};
+        poller.poll(itemId);
+        assertEquals("OPEN",store.load(itemId).gate().state());
     }
 
     @Test void landOffStillHasAnOpenPullRequest() {

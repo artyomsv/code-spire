@@ -2660,7 +2660,9 @@ per-item deltas. Check the polling control separately from GitHub
 HTTP calls. Confirm on a polling tracker that an active gate receives its answer on the
 first sweep behind 20 idle items and the idle timestamps stay unchanged. On Jira, leave a human
 comment while idle, admit the issue, then verify the new gate survives the first poll
-and accepts a fresh answer.
+and accepts a fresh answer. Repeat with the old response held until readmission.
+Check that a comment during a live run or pending delivery still suspends work after
+another policy observation.
 
 Check that both unchanged baseline cycles show repeated idle requests from reconciliation
 before attributing a reduction to filtering. Compare the same fixture rows after the

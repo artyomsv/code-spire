@@ -15,23 +15,8 @@ import java.util.*;
 /** Poll authenticated tracker comments where signed delivery is unavailable, without retaining prose. */
 @ApplicationScoped
 public class WorkActivityPoller {
-    // Review and land follow delivery. A fix can carry the delivered PR back into build.
-    // Only this generation's gates, attempts and deliveries keep a refused item in rotation.
-    static final String NEEDS_ACTIVITY = """
-            (w.workflow_status <> 'not_eligible' OR w.slot_reserved OR w.phase IN ('review','land')
-                 OR EXISTS (SELECT 1 FROM work_item_gate g
-                            WHERE g.work_item_id=w.id AND g.generation=w.generation AND g.state='OPEN')
-                 OR EXISTS (SELECT 1 FROM work_phase_attempt a
-                            WHERE a.work_item_id=w.id AND a.generation=w.generation AND a.state='started')
-                 OR EXISTS (SELECT 1 FROM work_delivery_effect d
-                            WHERE d.work_item_id=w.id AND d.generation=w.generation AND d.state <> 'refused')
-                 OR (w.id,w.generation) IN (
-                     SELECT a.work_item_id,a.generation FROM factory_run r
-                     JOIN work_phase_attempt a ON a.id=r.work_phase_attempt_id
-                     WHERE r.status IN ('queued','running','dispatch_uncertain','awaiting_delivery')))
-            """;
-
-    private static final String POLLABLE = "w.workflow_status NOT IN ('retired','completed') AND " + NEEDS_ACTIVITY;
+    static final String NEEDS_ACTIVITY =
+            "EXISTS (SELECT 1 FROM work_activity_interval i WHERE i.work_item_id=w.id)";
 
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
@@ -40,7 +25,7 @@ public class WorkActivityPoller {
     @Scheduled(every="${spire.work-activity-interval:30s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
     public void drain() {
         List<String> ids=new ArrayList<>();
-        try(var c=dataSource.getConnection();var ps=c.prepareStatement("SELECT w.id FROM work_item w WHERE " + POLLABLE
+        try(var c=dataSource.getConnection();var ps=c.prepareStatement("SELECT w.id FROM work_item w WHERE " + NEEDS_ACTIVITY
                 + " ORDER BY w.activity_polled_at NULLS FIRST,w.id LIMIT 20");var rs=ps.executeQuery()) {
             while(rs.next())ids.add(rs.getString(1));
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
@@ -48,7 +33,7 @@ public class WorkActivityPoller {
             var item=store.load(id);if(item!=null)sources.health(item.sourceId(),"activity_poll_unavailable");
         }
         finally {try(var c=dataSource.getConnection();var ps=c.prepareStatement(
-                "UPDATE work_item w SET activity_polled_at=now() WHERE w.id=? AND " + POLLABLE)) {
+                "UPDATE work_item w SET activity_polled_at=now() WHERE w.id=? AND " + NEEDS_ACTIVITY)) {
             ps.setString(1,id);ps.executeUpdate();
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}}
     }
@@ -58,26 +43,56 @@ public class WorkActivityPoller {
         // Before the client: building one costs a forge request, and most source types never poll.
         if(!sources.mayPollActivities(source))return;
         // Direct calls bypass selection, and a selected item may have gone idle since the drain began.
-        try(var c=dataSource.getConnection();var ps=c.prepareStatement("SELECT 1 FROM work_item w WHERE w.id=? AND w.revision=? AND " + POLLABLE)) {
-            ps.setString(1,id);ps.setLong(2,history.getLast().sequence()+1);
-            try(var rs=ps.executeQuery()){if(!rs.next())return;}
-        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
+        var interval=interval(id,history);
+        if(interval==null)return;
         var client=sources.client(source);if(!client.pollsActivities())return;
-        Instant since=intervalStart(history);
         String cursor=null;Set<String> seen=new HashSet<>();
         for(int page=0;page<20;page++) {
             var result=client.activities(item.issue(),cursor);
             for(var activity:result.items()) {
-                if(activity.occurredAt()==null || activity.occurredAt().isBefore(since))continue;
+                if(activity.occurredAt()==null || activity.occurredAt().isBefore(interval.start()))continue;
                 gates.tracker(source,new WorkSourceDelivery(source.repositoryId(),source.id(),null,0,source.scm().providerType(),source.forgeOrigin(),
-                        source.repository(),"poll:"+activity.id(),new WorkSourceSignal(source.scope(),item.issue(),null,activity)));
+                        source.repository(),"poll:"+activity.id(),new WorkSourceSignal(source.scope(),item.issue(),null,activity)),interval);
             }
             cursor=result.nextCursor();if(cursor==null)return;
             if(!seen.add(cursor))throw new WorkSourceException("Tracker activity pagination did not progress");
         }
         throw new WorkSourceException("Tracker activity pagination exceeded its bound");
     }
-    // Keep the original baseline across active decisions, including refusals with outstanding work.
+    record Interval(UUID token, Instant start) {
+        // Called after lockItem. Serialize with interval changes made by independent run/delivery writers.
+        boolean current(Connection c,String id) throws SQLException {
+            try(var ps=c.prepareStatement("SELECT id FROM work_item WHERE id=? FOR NO KEY UPDATE")) {
+                ps.setString(1,id);
+                try(var rows=ps.executeQuery()){if(!rows.next())return false;}
+            }
+            try(var ps=c.prepareStatement("SELECT 1 FROM work_activity_interval WHERE work_item_id=? AND token=?")) {
+                ps.setString(1,id);ps.setObject(2,token);
+                try(var rows=ps.executeQuery()){return rows.next();}
+            }
+        }
+    }
+
+    private Interval interval(String id,List<EventEnvelope> history) {
+        try(var c=dataSource.getConnection();var ps=c.prepareStatement("""
+                SELECT i.token,i.started_at,i.legacy_revision FROM work_item w
+                JOIN work_activity_interval i ON i.work_item_id=w.id WHERE w.id=? AND w.revision=?
+                """)) {
+            ps.setString(1,id);ps.setLong(2,history.getLast().sequence()+1);
+            try(var rows=ps.executeQuery()){
+                if(!rows.next())return null;
+                Instant start=rows.getTimestamp(2).toInstant();
+                int legacy=rows.getInt(3);
+                if(legacy>0) {
+                    Instant prior=intervalStart(history.subList(0,legacy));
+                    if(prior.isBefore(start))start=prior;
+                }
+                return new Interval(rows.getObject(1,UUID.class),start);
+            }
+        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
+    }
+
+    // Only for intervals already open at migration. Later policy events cannot move this cutoff.
     private static Instant intervalStart(List<EventEnvelope> history) {
         int start=history.size()-1;
         while(start>0) {

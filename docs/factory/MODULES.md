@@ -329,7 +329,11 @@ generation has an open gate, a started attempt, a live run, or a pending or succ
 delivery. Review and land also stay in rotation because the delivered pull request can
 still be open even when policy disables the next phase. The poller checks again before
 building a client and when recording the poll time. Idle items keep their timestamps.
-When polling resumes, comments from the idle period cannot supersede a new gate.
+The database records the start of each continuous polling interval when the transaction commits.
+Policy observations preserve that start while a run or delivery remains outstanding.
+Under the item lock, a response from an earlier interval cannot affect a new gate.
+For intervals open during upgrade, the cutoff uses the pre-upgrade history and any
+earlier start of a still-live run or delivery.
 Source and client support still determine whether comments are read. Label delivery
 and candidate scans run independently of this batch.
 See the [factory request comparison](REQUEST-BASELINE.md) for the caller trace,
