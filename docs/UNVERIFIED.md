@@ -2662,3 +2662,8 @@ when the charge commits without a workflow event. Check that the list and detail
 subscription price and tooltip, with real spend above it on mixed items. For incomplete prices, hover
 over each subtotal or dash and check the missing-call count. Confirm any unknown usage warning remains
 visible alongside the price.
+
+On the detail page, follow Run history links for specification, plan, build and retry runs across
+attempts. Compare each price and tooltip with Runs, including an unlisted subscription run. Check
+that pending dispatches have no price and held builds retain their links. When a missing price
+arrives, verify the row and the item total refresh together without a manual reload.

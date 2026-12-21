@@ -4273,3 +4273,7 @@ V153 refreshes affected items on committed changes to runs and charges through t
 The list and detail share the Reviews cost formatting. Each shows real API spend above the blue
 subscription price when both apply. Each payer has its own missing-price count and tooltip. The
 workflow warning for unknown usage remains visible even when a subscription price is known.
+
+Run history on the detail page links each run ID and shows its kind and individual price using the
+Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
+A work-item notice refreshes the run rows and totals together from the same detail response.
