@@ -54,7 +54,7 @@ public class WorkGateAnswers {
         String conflict = evidence.conflict(approve);
         // Reject grants no new authority. Keep the bound snapshot even if it no longer selects a profile.
         if (!approve && conflict == null)
-            return resolve(c, answer, new Checked(current, now, observed.artifacts()));
+            return reject(c, answer);
         WorkItemEvent checked = current.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
                 selection, current.phase(), current.workflowStatus(), current.reason(), current.milestone(), gate, current.progress());
         if (conflict != null) {
@@ -64,7 +64,7 @@ public class WorkGateAnswers {
         }
         if (answer.command().acceptUnverified())
             return acceptances.apply(c, answer.history(), new WorkVerifyAcceptances.Answered(checked, answer.command(), now));
-        return resolve(c, answer, new Checked(checked, now, observed.artifacts()));
+        return approve(c, answer, new Checked(checked, now, observed.artifacts()));
     }
 
     private static Outcome checkCommand(Locked answer, WorkGate gate) {
@@ -130,33 +130,41 @@ public class WorkGateAnswers {
     /** The item checked against the gate, when, and the tickets read for it (an approved plan is reviewed against them). */
     private record Checked(WorkItemEvent waiting, Instant now, WorkArtifacts.Evidence artifacts) {}
 
-    private Outcome resolve(Connection c, Locked answer, Checked checked) throws SQLException, IOException {
+    private static boolean verifyResult(WorkItemEvent item) {
+        return "verify".equals(item.phase()) && WorkItemLifecycle.VERIFY_RESULT_REASONS.contains(item.reason());
+    }
+
+    private Outcome reject(Connection c, Locked answer) throws SQLException, IOException {
+        WorkItemEvent item = answer.current();
+        ResolveGate command = answer.command();
+        WorkGate gate = item.gate().resolve("REJECTED", command.resolver(), command.channelName(), command.key(), command.note());
+        String reason = verifyResult(item) ? "verify_stopped_by_operator" : "gate_rejected";
+        WorkItemEvent stopped = WorkItemLifecycle.state(item, "stopped", reason, "GATE_RESOLVED", gate,
+                item.progress().reserve(false));
+        // Automatic refusal handling would hand an interrupted fix back to the operator.
+        WorkItemStops.stopLandFix(c, WorkItemTransitions.facts(answer.history()));
+        store.appendDecision(c, answer.history(), stopped, answer.cause());
+        return new Outcome(200, reason, stopped);
+    }
+
+    private Outcome approve(Connection c, Locked answer, Checked checked) throws SQLException, IOException {
         WorkItemEvent item = checked.waiting();
         ResolveGate command = answer.command();
-        boolean verifyResult = "verify".equals(item.phase()) && WorkItemLifecycle.VERIFY_RESULT_REASONS.contains(item.reason());
+        boolean verifyResult = verifyResult(item);
         // Retry build starts from the applied result and the step's start, and grants permission to build again.
-        if (verifyResult && command.approve() && verifyHistory.resultPending(c, item.progress().execution().verification()))
+        if (verifyResult && verifyHistory.resultPending(c, item.progress().execution().verification()))
             return new Outcome(503, "verify_result_pending", item);
-        String lost = verifyResult && command.approve() ? stepAssembly.retryRefusal(c, answer.history()) : null;
+        String lost = verifyResult ? stepAssembly.retryRefusal(c, answer.history()) : null;
         if (lost != null) return new Outcome(409, lost, item);
-        WorkGate gate = item.gate().resolve(command.approve() ? "APPROVED" : "REJECTED", command.resolver(),
+        WorkGate gate = item.gate().resolve("APPROVED", command.resolver(),
                 command.channelName(), command.key(), command.note());
         WorkItemEvent next = item.decision(item.policyRevision(), item.authority(), item.policy(),
-                verifyResult && command.approve() ? "build" : item.phase(), item.workflowStatus(), item.reason(),
+                verifyResult ? "build" : item.phase(), item.workflowStatus(), item.reason(),
                 "GATE_RESOLVED", gate, item.progress().reserve(false));
         List<EventEnvelope> history = answer.history();
-        if (command.approve()) {
-            store.appendDecision(c, history, next, "gate-answer:" + command.gateId() + ":" + command.key());
-            next = approved(c, checked, new Decision(history, next, "draft-approved:" + command.gateId() + ":" + command.key()));
-            history = store.history(item.workItemId());
-        } else {
-            next = WorkItemLifecycle.state(next, "stopped", verifyResult ? "verify_stopped_by_operator" : "gate_rejected",
-                    "GATE_RESOLVED", gate, next.progress());
-            // Automatic refusal handling would hand an interrupted fix back to the operator.
-            WorkItemStops.stopLandFix(c, WorkItemTransitions.facts(history));
-            store.appendDecision(c, history, next, answer.cause());
-            return new Outcome(200, next.reason(), next);
-        }
+        store.appendDecision(c, history, next, "gate-answer:" + command.gateId() + ":" + command.key());
+        next = approved(c, checked, new Decision(history, next, "draft-approved:" + command.gateId() + ":" + command.key()));
+        history = store.history(item.workItemId());
         WorkItemEvent applied = transitions.decide(c, new Decision(history, next, answer.cause()));
         return new Outcome(200, applied.reason(), applied);
     }

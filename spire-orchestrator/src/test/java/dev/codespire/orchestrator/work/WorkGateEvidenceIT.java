@@ -88,6 +88,10 @@ class WorkGateEvidenceIT extends WorkPolicyFixture {
         lower(ceiling);
         assertEquals(gate.policyRevision() + 1, policies.get(repository).revision());
         rejectOnce(gate);
+        int revision = store.history(itemId).size();
+        assertEquals(409, transitions.answer(gate.id(), gate.version(), "TEST-reject", false,
+                "TEST-different-note", "TEST-gate-admin").status());
+        assertEquals(revision, store.history(itemId).size());
     }
 
     @Test
