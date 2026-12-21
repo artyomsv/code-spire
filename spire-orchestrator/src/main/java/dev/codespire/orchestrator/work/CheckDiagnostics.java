@@ -15,17 +15,17 @@ final class CheckDiagnostics {
     private static final Pattern TIME = Pattern.compile("\\[?(?:\\d{4}-\\d{2}-\\d{2}[T ])?\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?(?:Z|[+-]\\d\\d:?\\d\\d)?\\]?");
     private static final Pattern ERROR = Pattern.compile(
             "(?i)(?:\\b(?:error|fatal|[\\w.]+(?:Error|Exception))\\b[: ]+|\\bTS\\d+:|cannot find symbol|"
-            + "cannot resolve |undefined reference |expected .+ (?:but|received) |assertion failed:?)\\s*\\w.{2,}"
-            + "|\\b(?:FAIL(?:ED)? +[\\w./-]+[.:/][\\w./-]+|[\\w.]+Test(?:[.# >]+[\\w()]+)* +FAILED)\\b");
+            + "cannot resolve |undefined reference |expected .+ (?:but|received) |assertion failed:?)\\s*['\"<>]?[\\w./-].{2,}"
+            + "|\\b(?:FAIL(?:ED)? +[\\w./-]+[.:/][\\w./-]+|[\\w.]+Test(?:[.# >]+[\\w()]+){0,8} +FAILED)\\b");
     private static final Pattern GENERIC = Pattern.compile(
             "(?i)exit(?:ed)? (?:with )?(?:code|status)|process completed|command failed|job failed|build failed|"
-            + "failed (?:to run|with)|see (?:above|log)|^error:? +(?:failure|failed|unknown|error)\\W*$");
+            + "failed (?:to run|with)|see (?:above|log)|\\berror:? +(?:failure|failed|unknown|error|\\d+|no details)\\W*$");
 
     private CheckDiagnostics() {}
 
     static String clean(SecretScrub scrub, String line) {
         String text = UntrustedText.stripControls(OSC.matcher(line).replaceAll(""))
-                .replaceAll("[\\p{Cf}\\p{Zl}\\p{Zp}]", "").replaceAll("`{4,}", "```");
+                .replaceAll("[\\p{Cf}]", "").replaceAll("[\\p{Zl}\\p{Zp}\\n\\t]", " ").replaceAll("`{4,}", "```");
         return scrub.cleanDiagnosticLine(TIME.matcher(text).replaceAll("")).strip();
     }
 

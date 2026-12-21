@@ -28,7 +28,8 @@ class SecretScrubTest {
         assertEquals("[redacted]/src/Main.java:12 error [redacted] [redacted] [redacted]",
                 scrub.cleanDiagnosticLine("/home/alex/src/Main.java:12 error alex@example.org " + SECRET + " token='private value'"));
         for (String value : List.of("Authorization: Bearer private", "password=private", "https://user:private@host",
-                "API_KEY=private", "Bearer private", "ghp_private", "C:\\Users\\private\\file", "MY_VAR=private"))
+                "API_KEY=private", "Bearer private", "ghp_private", "C:\\Users\\private\\file", "MY_VAR=private",
+                "user=private", "token private", "full_name: private"))
             assertFalse(scrub.cleanDiagnosticLine(value).contains("private"));
     }
 
