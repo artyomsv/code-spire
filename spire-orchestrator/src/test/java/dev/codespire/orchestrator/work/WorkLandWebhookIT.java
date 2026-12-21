@@ -20,6 +20,28 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkLandWebhookIT extends WorkLandFixture {
     static final String PERSON="900123";
     @Inject WorkGateChannels channels;
+    @Inject WorkLandObservations observations;
+
+    @Test void pendingWebhookGuardsReadmissionBeforeTheFirstRead() throws Exception {
+        String id = atLandGate();
+        control.stopLand(new WorkItemControl.LandRequest(id, store.history(id).size(), "TEST-admin", "TEST-stop"));
+        var item = store.load(id);
+        var merge = new WorkLandTransitions.HandMerge("TEST-reading", item.progress().execution().pullRequest().number(), PERSON);
+        assertNotNull(observations.begin(item, merge));
+        assertEquals("readmission_merge_unconfirmed", transitions.resume(id, store.history(id).size(), true).reason());
+    }
+
+    @Test void automaticStopStillRecordsCloseAndSubsequentHandMerge() throws Exception {
+        String id = atLandGate();
+        var item = store.load(id);
+        append(id, WorkItemLifecycle.state(item, "stopped", "run_failed", "WORK_ITEM_REFUSED", null, item.progress().reserve(false)));
+        channels.activity(repository, closedOnGitHub(id,"closed",PERSON,null), "TEST-auto-close");
+        assertEquals("pr_closed_by_human", store.load(id).reason());
+        mergedBy(PERSON);
+        channels.activity(repository, closedOnGitHub(id,"merged",PERSON,PERSON), "TEST-auto-merge");
+        landed(id);
+        assertEquals(1, postLandComments(id));
+    }
 
     /** What GitHubIngress makes of a pull request closed on GitHub: the sender stays the actor, merged_by is the merger. */
     IntegrationEvent.RepositoryActivity closedOnGitHub(String id,String kind,String sender,String mergedBy) {

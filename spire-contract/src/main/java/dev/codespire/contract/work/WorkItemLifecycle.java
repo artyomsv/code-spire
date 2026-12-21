@@ -189,7 +189,7 @@ public final class WorkItemLifecycle {
     public static WorkItemEvent landed(WorkItemEvent item,WorkLanding landing) {
         WorkExecution execution=item.progress().execution();
         if(execution==null)throw new IllegalStateException("Only a delivered execution can land");
-        if ("stopped".equals(item.workflowStatus()))
+        if (WorkItemStop.byOperator(item))
             return state(item, "stopped", item.reason(), "WORK_ITEM_LANDED", item.gate(),
                     item.progress().withExecution(execution.landed(landing)));
         WorkProgress current="land".equals(item.progress().attemptPhase())?item.progress().finish(0,0,0):item.progress().reserve(false);

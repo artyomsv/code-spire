@@ -57,10 +57,11 @@ public class WorkLandSweep {
     @Inject WorkLandObservations observations;
     @Inject WorkLandFixes fixes;
     @Inject WorkLandApproval approval;
+    @Inject WorkMergeRecovery recovery;
     @Inject WorkLandCleanup cleanup;
 
     /** A read of the pull request, with GitHub's own words when it refused: what a hand-off or a fix keeps. */
-    private record Seen(LandState pr, String message) {
+    record Seen(LandState pr, String message) {
         Detail detail() { return new Detail(message, pr.checks()); }
     }
 
@@ -80,7 +81,7 @@ public class WorkLandSweep {
         WorkLandTarget target = target(item);
         if (target == null) { failed(effect, "land_account_unavailable"); return; }
         switch (effect.state()) {
-            case "merging", "uncertain" -> recover(effect, item, target);
+            case "merging", "uncertain" -> recovery.recover(effect, item, target);
             case "merged" -> cleanup.record(effect, item, target);
             case "cleaning" -> cleanup.clean(effect, item, target);
             default -> check(effect, item, target);
@@ -98,7 +99,7 @@ public class WorkLandSweep {
         return new WorkLandTarget(lander, repo, settings.get(item.repositoryId()).mergeMethod(), account.botAccountId());
     }
 
-    /** pending, checking and waiting_checks: nothing has been sent yet, so the item must still be at this attempt. */
+    /** pending, checking and waiting_checks: check before the next send, so the item must still be at this attempt. */
     private void check(Effect effect, WorkItemEvent item, WorkLandTarget target) {
         if (!atAttempt(item, effect)) { effects.move(effect, "refused", WORK_ITEM_CHANGED); return; }
         LandState pr;
@@ -118,7 +119,7 @@ public class WorkLandSweep {
     }
 
     /** A found merge, a closed pull request, a hand-off or a land fix. */
-    private void settle(Effect effect, Next next, Seen seen) {
+    void settle(Effect effect, Next next, Seen seen) {
         switch (next) {
             case Next.MergedFound found -> found(effect, seen.pr(), found.mergedBy());
             case Next.Closed closed -> {
@@ -131,7 +132,7 @@ public class WorkLandSweep {
         }
     }
 
-    private void hand(Effect effect, String reason, Detail detail) {
+    void hand(Effect effect, String reason, Detail detail) {
         WorkItemTransitions.Outcome outcome = landTransitions.landHandOff(effect.item(), effect.id(), reason);
         effects.move(effect, new WorkLandEffects.Move("handed", outcome.status() == 200 ? reason : WORK_ITEM_CHANGED, detail));
     }
@@ -200,9 +201,9 @@ public class WorkLandSweep {
     /** 409: the head or the base moved and nothing was merged. Same head → check again next pass; a new head is handed. */
     private void afterConflict(Effect effect, WorkLandTarget target) {
         LandState pr = target.read(effect);
-        if (pr == null) { recheck(effect, "land_read_failed", true); return; }
+        if (pr == null) { recovery.recheck(effect, "land_read_failed", WorkMergeRecovery.Read.CONFLICT); return; }
         if (pr.merged()) { found(effect, pr, pr.mergedBy()); return; }
-        if (effect.approvedHead().equals(pr.headSha())) { recheck(effect, null, true); return; }
+        if (effect.approvedHead().equals(pr.headSha())) { recovery.recheck(effect, null, WorkMergeRecovery.Read.CONFLICT); return; }
         hand(effect, "land_head_moved", new Detail(null, pr.checks()));
     }
 
@@ -225,60 +226,15 @@ public class WorkLandSweep {
     }
 
     /**
-     * uncertain: a merge was sent and its answer is unknown, so this only reads. Merged → recorded as the factory's
-     * only when it is the factory's (see {@link WorkLandTarget#mergedByFactory}), else as the merger GitHub names; open
-     * at the approved head → back to checking, which may merge on a later pass, since the sha pin makes a second merge
-     * of other code impossible, or, on an item no longer at this attempt, read again (see {@link #heldOpen}); anything
-     * else → handed. Runs on a suspended item too (Review Focus 13).
-     */
-    private void recover(Effect effect, WorkItemEvent item, WorkLandTarget target) {
-        LandState pr = target.read(effect);
-        if (pr == null) { failed(effect, "land_read_failed"); return; }
-        if (pr.merged()) {
-            if (!target.mergedByFactory(effect, item, pr)) { found(effect, pr, pr.mergedBy()); return; }
-            // A row claimed before the method was kept with the claim names none.
-            String sent = effect.method() == null ? WorkLanding.UNKNOWN_METHOD : effect.method();
-            if (markMerged(effect, new Merge(pr.mergeCommitSha(), WorkLanding.FACTORY, sent, pr.headSha()))) advance(effect.id());
-            return;
-        }
-        if ("closed".equals(pr.state())) { settle(effect, new Next.Closed(), new Seen(pr, null)); return; }
-        if (!effect.approvedHead().equals(pr.headSha())) { hand(effect, "land_head_moved", new Detail(null, pr.checks())); return; }
-        recheck(effect, null, false);
-    }
-
-    /** An open read can re-arm only the same active attempt. Stop can race the read. */
-    private void recheck(Effect effect, String reason, boolean definiteConflict) {
-        transitions.underLock(effect.item(), (c, history, current) -> {
-            if (atAttempt(current, effect)) effects.move(effect, "checking", reason);
-            else if (definiteConflict) effects.move(effect, "refused", "land_head_moved");
-            else heldOpen(effect, current);
-            return new WorkItemTransitions.Outcome(200, current.reason(), current);
-        });
-    }
-
-    /**
-     * A sent merge on an item taken over, its pull request still open at the approved head. GitHub can still finish the
-     * merge (A5), and the factory's own merged webhook is left to this row, so the row keeps reading and resume stays
-     * refused. Once the head moves or the pull request closes no merge can follow; after {@link #FAILURE_BOUND} of
-     * open reads the row is refused as the takeover's.
-     */
-    private void heldOpen(Effect effect, WorkItemEvent item) {
-        Instant now = clock.now();
-        Instant since = effect.failingSince() == null ? now : effect.failingSince();
-        if (!"stopped".equals(item.workflowStatus()) && !now.isBefore(since.plus(FAILURE_BOUND))) { effects.move(effect, "refused", "publication_held_by_human"); return; }
-        effects.backOff(effect, "land_merge_unconfirmed", new Recheck(since, now.plus(RECHECK)));
-    }
-
-    /**
      * A merge someone else made, or one this effect's re-read found: GitHub names the merger, but not the method, so
      * none is claimed.
      */
-    private void found(Effect effect, LandState pr, String mergedBy) {
+    void found(Effect effect, LandState pr, String mergedBy) {
         if (markMerged(effect, new Merge(pr.mergeCommitSha(), mergedBy, WorkLanding.UNKNOWN_METHOD, pr.headSha()))) advance(effect.id());
     }
 
     /** {@code merge.method()} is the method the factory sent for its own merge; {@link WorkLanding#UNKNOWN_METHOD} for any other. */
-    private boolean markMerged(Effect effect, Merge merge) {
+    boolean markMerged(Effect effect, Merge merge) {
         if (merge.commit() == null || !merge.commit().matches("[0-9a-f]{40}") || merge.mergedBy() == null || merge.mergedBy().isBlank()) {
             failed(effect, "land_merge_unreadable");
             return false;
@@ -298,7 +254,7 @@ public class WorkLandSweep {
      * pull request merged but could not read the merge, is never handed, because the merge may have happened, and says
      * {@code land_merge_unconfirmed} while it keeps reading.
      */
-    private void failed(Effect effect, String reason) {
+    void failed(Effect effect, String reason) {
         Instant now = clock.now();
         Instant since = effect.failingSince() == null ? now : effect.failingSince();
         boolean exhausted = !now.isBefore(since.plus(FAILURE_BOUND));

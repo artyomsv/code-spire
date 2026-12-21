@@ -27,7 +27,7 @@ import javax.sql.DataSource;
 public class WorkLandEffects {
     /** The states the sweep still drains; done, handed, closed, refused and fixing are another owner's or final. */
     static final Set<String> LIVE = Set.of("pending", "checking", "waiting_checks", "merging", "uncertain", "merged", "cleaning");
-    /** No merge has been sent from these, so a row stuck in one can be handed to the operator, or stopped by them. */
+    /** Before the next merge call. An earlier send may still be pending. */
     static final Set<String> BEFORE_MERGE = Set.of("pending", "checking", "waiting_checks");
 
     @Inject DataSource dataSource;
@@ -127,6 +127,12 @@ public class WorkLandEffects {
         }
     }
 
+    void retryUnconfirmed(Effect effect) {
+        execute("UPDATE work_land_effect SET state='checking',prior_merge_pending=true,reason=NULL,"
+                + "next_check_at=NULL,failing_since=NULL,updated_at=now() WHERE effect_id=? AND state=?",
+                effect.id(), effect.state());
+    }
+
     boolean markMerged(Effect effect, Merge merge) {
         return execute("""
                 UPDATE work_land_effect SET state='merged',reason=NULL,merge_commit=?,merged_by=?,method=?,merged_head=?,next_check_at=NULL,failing_since=NULL,updated_at=now()
@@ -153,7 +159,7 @@ public class WorkLandEffects {
      */
     static boolean refuseBeforeMerge(Connection c, UUID effect, String reason) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE work_land_effect SET state='refused',reason=?,next_check_at=NULL,updated_at=now() WHERE effect_id=? AND (state = ANY(?) OR (state='uncertain' AND reason='awaiting_send'))")) {
+                "UPDATE work_land_effect SET state='refused',reason=?,next_check_at=NULL,updated_at=now() WHERE effect_id=? AND NOT prior_merge_pending AND (state = ANY(?) OR (state='uncertain' AND reason='awaiting_send'))")) {
             ps.setString(1, reason); ps.setObject(2, effect); ps.setArray(3, c.createArrayOf("text", BEFORE_MERGE.toArray()));
             return ps.executeUpdate() == 1;
         }

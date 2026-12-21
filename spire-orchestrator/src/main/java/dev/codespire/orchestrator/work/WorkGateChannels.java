@@ -105,11 +105,14 @@ public class WorkGateChannels {
         }
         boolean merged="merged".equals(activity.kind());
         WorkLandTransitions.HandMerge merge=new WorkLandTransitions.HandMerge(delivery,activity.prId(),activity.mergedBy());
+        var pending = merged ? observations.begin(item, merge) : null;
+        if (merged && pending == null) return;
         WorkItemTransitions.Outcome result=merged?landTransitions.landedByHuman(id,merge):landTransitions.closedByHuman(id,delivery,activity.prId());
         // A merge the read could not confirm is kept and read again by the land sweep, never dead-lettered or dropped.
         if(merged && WorkLandObservations.unsettled(result)){observations.observe(item,merge,result.reason());return;}
         if(result.status()>=500)throw new jakarta.ws.rs.ServiceUnavailableException(result.reason());
         receipt(id,"scm",delivery,(merged?"landed:":"closed:")+result.reason());
+        if (pending != null) observations.end(pending);
     }
 
     private void approval(WorkItemEvent item,WorkSourceRegistry.Source source,IntegrationEvent.RepositoryActivity activity,String delivery) {
