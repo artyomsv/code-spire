@@ -21,6 +21,34 @@ class WorkLandWebhookIT extends WorkLandFixture {
     static final String PERSON="900123";
     @Inject WorkGateChannels channels;
 
+    @Test void pendingWebhookGuardsReadmissionBeforeTheFirstRead() throws Exception {
+        String id = atLandGate();
+        control.stopLand(new WorkItemControl.LandRequest(id, store.history(id).size(), "TEST-admin", "TEST-stop"));
+        var attempted = new java.util.concurrent.atomic.AtomicBoolean();
+        io.quarkus.test.junit.QuarkusMock.installMockForType(new WorkLandReads() {
+            @Override dev.codespire.contract.port.PullRequestLander.LandState readPullRequest(WorkItemEvent item, long number) {
+                attempted.set(true);
+                assertEquals("readmission_merge_unconfirmed", transitions.resume(id, store.history(id).size(), true).reason());
+                return null;
+            }
+        }, WorkLandReads.class);
+        channels.activity(repository, closedOnGitHub(id,"merged",PERSON,PERSON), "TEST-reading");
+        assertTrue(attempted.get());
+        assertEquals(1, count("SELECT count(*) FROM work_land_observation WHERE work_item_id=?", id));
+    }
+
+    @Test void automaticStopStillRecordsCloseAndSubsequentHandMerge() throws Exception {
+        String id = atLandGate();
+        var item = store.load(id);
+        append(id, WorkItemLifecycle.state(item, "stopped", "run_failed", "WORK_ITEM_REFUSED", null, item.progress().reserve(false)));
+        channels.activity(repository, closedOnGitHub(id,"closed",PERSON,null), "TEST-auto-close");
+        assertEquals("pr_closed_by_human", store.load(id).reason());
+        mergedBy(PERSON);
+        channels.activity(repository, closedOnGitHub(id,"merged",PERSON,PERSON), "TEST-auto-merge");
+        landed(id);
+        assertEquals(1, postLandComments(id));
+    }
+
     /** What GitHubIngress makes of a pull request closed on GitHub: the sender stays the actor, merged_by is the merger. */
     IntegrationEvent.RepositoryActivity closedOnGitHub(String id,String kind,String sender,String mergedBy) {
         WorkItemEvent item=store.load(id);
@@ -39,6 +67,28 @@ class WorkLandWebhookIT extends WorkLandFixture {
     }
     boolean takenOver(String id) {
         return store.history(id).stream().anyMatch(event->"HUMAN_TAKEOVER".equals(((WorkItemEvent)event.payload()).milestone()));
+    }
+
+    @Test void activityAndMergeRedeliveryPreserveTheLocalStop() throws Exception {
+        String id = approved();
+        openAt(HEAD,"clean",null);
+        merge(aResponse().withStatus(502));
+        land.drain();
+        assertEquals(200, control.stopLand(new WorkItemControl.LandRequest(id, store.history(id).size(), "TEST-admin", "TEST-stop")).status());
+        channels.activity(repository,closedOnGitHub(id,"push",PERSON,null),"TEST-push-after-stop");
+        channels.activity(repository,closedOnGitHub(id,"closed",PERSON,null),"TEST-close-after-stop");
+        mergedBy(PERSON);
+        for (int i=0; i<2; i++)
+            channels.activity(repository,closedOnGitHub(id,"merged",PERSON,PERSON),"TEST-merge-after-stop");
+        land.drain();
+        assertFalse(takenOver(id));
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals("land_stopped_by_operator", store.load(id).reason());
+        assertEquals(PERSON, store.load(id).progress().execution().landing().mergedBy());
+        assertEquals(1, landings(id));
+        assertEquals(1, merges());
+        assertEquals(0, deletes());
+        assertEquals(0, postLandComments(id));
     }
 
     @Test void aHandMergeCompletesWithTheHumanAsMerger() throws Exception {

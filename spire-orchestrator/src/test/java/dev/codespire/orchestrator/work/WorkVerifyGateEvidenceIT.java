@@ -9,6 +9,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -16,6 +17,74 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user = "TEST-verify-admin", roles = "spire-admin")
 class WorkVerifyGateEvidenceIT extends WorkVerifyGateFixture {
+    private void rejectOnce(WorkItemEvent item) throws Exception {
+        String id = item.workItemId();
+        WorkGate gate = item.gate();
+        int revision = store.history(id).size();
+        long gates = count("SELECT count(*) FROM work_item_gate WHERE work_item_id=?", id);
+        // Simulate a queued redelivery of the build while the verify decision is open.
+        execute("UPDATE work_run_effect SET state='pending' WHERE work_item_id=?", id);
+        assertEquals(1, count("SELECT count(*) FROM work_run_effect WHERE work_item_id=? AND state='pending'", id));
+        for (String reason : List.of("verify_stopped_by_operator", "answer_already_applied")) {
+            var answer = rejectGate(gate);
+            assertEquals(200, answer.status());
+            assertEquals(reason, answer.reason());
+            assertEquals(revision + 1, store.history(id).size());
+            WorkItemEvent stopped = store.load(id);
+            assertEquals("stopped", stopped.workflowStatus());
+            assertEquals("GATE_RESOLVED", stopped.milestone());
+            assertEquals(gate.resolve("REJECTED", "TEST-admin", "dashboard", "TEST-stop", "TEST-finished"), stopped.gate());
+            assertEquals(gates, count("SELECT count(*) FROM work_item_gate WHERE work_item_id=?", id));
+            assertEquals(0, count("SELECT count(*) FROM work_item_gate WHERE work_item_id=? AND state='OPEN'", id));
+            assertEquals(0, count("SELECT count(*) FROM work_item WHERE id=? AND slot_reserved", id));
+            assertEquals(1, count("SELECT count(*) FROM work_run_effect WHERE work_item_id=? AND state='refused'", id));
+            assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", item.progress().execution().runId()));
+            assertEquals(0, count("SELECT count(*) FROM work_delivery_effect WHERE work_item_id=?", id));
+        }
+        dispatcher.drain();
+        assertEquals(1, heldCommands.size());
+    }
+
+    @Test
+    void rejectWithoutReplacementEvenWhenVerifyIsNowOff() throws Exception {
+        WorkItemEvent item = openUnverified();
+        saveCeiling("suggest");
+        rejectOnce(item);
+    }
+
+    @Test
+    void rejectFailedChecksAfterAuthorityChange() throws Exception {
+        WorkItemEvent item = openFailed();
+        allowAnotherActor();
+        rejectOnce(item);
+    }
+
+    @Test
+    void rejectAfterLabelReapplication() throws Exception {
+        WorkItemEvent item = openUnverified();
+        var event = mapper.createObjectNode().put("id", 555).put("event", "labeled").put("created_at", "2026-09-15T00:00:00Z");
+        event.putObject("label").put("name", "TEST-autonomous");
+        event.putObject("actor").put("id", 900123);
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/issues/91/timeline?per_page=100&page=1"))
+                .willReturn(okJson(mapper.createArrayNode().add(event).toString())));
+        assertNotEquals(item.policy().applied(), transitions.select(transitions.observe(item), item).applied());
+        rejectOnce(item);
+    }
+
+    @Test
+    void authorityChangeCannotHideAnotherVerificationAttemptFromReject() throws Exception {
+        WorkItemEvent item = openUnverified();
+        allowAnotherActor();
+        WorkExecution execution = item.progress().execution();
+        WorkVerification result = execution.verification();
+        var changed = execution.verified(new WorkVerification(UUID.randomUUID(), result.head(),
+                result.outcome(), result.reason(), result.checks()));
+        append(WorkItemLifecycle.state(item, item.workflowStatus(), item.reason(), "POLICY_OBSERVED",
+                item.gate(), item.progress().withExecution(changed)));
+        assertEquals("item_changed_requires_new_decision", rejectGate(item.gate()).reason());
+        assertEquals("SUPERSEDED", store.load(item.workItemId()).gate().state());
+    }
+
     private void refused(WorkItemEvent changed) throws Exception {
         String id = changed.workItemId();
         append(changed.withMilestone("POLICY_OBSERVED"));

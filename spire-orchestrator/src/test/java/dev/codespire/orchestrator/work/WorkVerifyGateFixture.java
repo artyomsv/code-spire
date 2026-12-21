@@ -57,6 +57,10 @@ abstract class WorkVerifyGateFixture extends WorkPreparedFixture {
         });
     }
 
+    WorkItemTransitions.Outcome rejectGate(WorkGate gate) {
+        return transitions.answer(gate.id(), gate.version(), "TEST-stop", false, "TEST-finished", "TEST-admin");
+    }
+
     ValidatableResponse accept(WorkGate gate) {
         return given().contentType("application/json")
                 .body(new WorkGateResource.Acceptance(gate.version(), "TEST-accept", "TEST-reviewed"))

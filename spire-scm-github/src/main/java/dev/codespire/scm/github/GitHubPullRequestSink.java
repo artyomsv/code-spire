@@ -89,6 +89,27 @@ public class GitHubPullRequestSink implements PullRequestSink {
     }
 
     @Override
+    public Optional<Proposal> recoverProposal(RepoRef repo, NewPullRequest claim) {
+        requireBranch(claim.headBranch(), "head");
+        requireBranch(claim.baseBranch(), "base");
+        String path = pullsPath(repo) + "?state=all&per_page=100&base=" + encode(claim.baseBranch())
+                + "&head=" + encode(repo.workspace() + ":" + claim.headBranch());
+        for (JsonNode row : client.getJson(path)) {
+            if (!claim.identifies(row.path("body").asText(null))) continue;
+            PullRequestRef ref = read(row, "GET", path);
+            String state = row.path("state").asText();
+            if ("open".equals(state)) return Optional.of(Proposal.open(ref));
+            if (!"closed".equals(state)) continue;
+            if (!row.hasNonNull("merged_at")) return Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));
+            JsonNode merged = client.getJson(pullsPath(repo) + "/" + ref.number());
+            if (!merged.path("merged").asBoolean()) continue;
+            return Optional.of(new Proposal(ref, ProposalState.MERGED, merged.path("merge_commit_sha").asText(null),
+                    merged.path("merged_by").path("id").asText(null)));
+        }
+        return Optional.empty();
+    }
+
+    @Override
     public Optional<PullRequestRef> findByHead(RepoRef repo, String headBranch, String baseBranch) {
         requireBranch(headBranch, "head");
         requireBranch(baseBranch, "base");

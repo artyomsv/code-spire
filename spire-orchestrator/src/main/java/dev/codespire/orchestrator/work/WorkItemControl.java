@@ -17,6 +17,7 @@ public class WorkItemControl {
     @Inject WorkPolicyRegistry policies;
     @Inject WorkItemTransitions transitions;
     @Inject WorkLandTransitions landTransitions;
+    @Inject WorkItemStops stops;
     @Inject WorkLandReads landReads;
     @Inject dev.codespire.orchestrator.repository.RepositoryAccounts accounts;
     @Inject dev.codespire.orchestrator.provider.ProviderClients clients;
@@ -24,8 +25,9 @@ public class WorkItemControl {
     public WorkItemTransitions.Outcome resume(String id,long expected,String subject,String note) {
         if(subject==null || subject.isBlank() || note==null || note.isBlank())
             throw new jakarta.ws.rs.BadRequestException("A verified operator and a resume note are required");
-        WorkItemEvent reference=store.load(id);
-        if(reference==null)throw new jakarta.ws.rs.NotFoundException();
+        var source = transitions.sourceState(id);
+        WorkItemEvent reference = source.item();
+        if (source.retired()) return new WorkItemTransitions.Outcome(409, "readmission_unavailable", reference);
         if(!"suspended".equals(reference.workflowStatus()))return new WorkItemTransitions.Outcome(409,"resume_requires_suspended_item",reference);
         var observed=transitions.observe(reference);
         if(observed.evidence().failure()!=null)return new WorkItemTransitions.Outcome(503,observed.evidence().failure(),reference);
@@ -58,30 +60,34 @@ public class WorkItemControl {
         if(pullRequest==null || pullRequest.headSha()==null)return new WorkItemTransitions.Outcome(503,"retry_land_head_unavailable",reference);
         return landTransitions.retryLandControlled(request,observed,pullRequest.headSha());
     }
-    /**
-     * Stop on an item waiting at land, or on a land that has sent no merge yet (spec §7.6, review of slice 9 and of the
-     * branch). Nothing is read or written on the forge: the pull request stays open.
-     */
+    /** Stop is independent of the external reads needed to retry land. */
     public WorkItemTransitions.Outcome stopLand(LandRequest request) {
-        landCommand(request);
-        return landTransitions.stopLandControlled(request);
+        if (request == null || request.expected() < 1)
+            throw new jakarta.ws.rs.BadRequestException("The current work-item revision is required");
+        validateOperator(request);
+        if (!WorkItemStore.validId(request.id()))
+            throw new jakarta.ws.rs.BadRequestException("Invalid work item id");
+        return stops.stop(request);
     }
     /** A land command: the item, the revision the operator saw, the verified operator and their note. */
     public record LandRequest(String id,long expected,String subject,String note) {}
     /** Both land commands are audited, so both need a verified operator and a note, like resume. */
-    private WorkItemEvent landCommand(LandRequest request) {
+    private void validateOperator(LandRequest request) {
         if(request.subject()==null || request.subject().isBlank() || request.note()==null || request.note().isBlank())
             throw new jakarta.ws.rs.BadRequestException("A verified operator and a note are required");
+    }
+    private WorkItemEvent landCommand(LandRequest request) {
+        validateOperator(request);
         WorkItemEvent reference=store.load(request.id());
         if(reference==null)throw new jakarta.ws.rs.NotFoundException();
         return reference;
     }
 
     public void suspend(String id,String channel,String delivery,String actor,String head) {
-        change(id,channel,delivery,actor,head,false);
+        change(new Activity(id,channel,delivery,actor,head,null));
     }
     public void retire(String id,String delivery,String reason) {
-        change(id,"tracker",delivery,null,null,true);
+        change(new Activity(id,"tracker",delivery,null,null,Objects.requireNonNull(reason)));
     }
     /**
      * The repository's CURRENT reviewer and factory identities, not only the ones recorded at build claim: a
@@ -94,7 +100,12 @@ public class WorkItemControl {
             if(accounts.resolve(repository,role).map(account->actor.equals(account.botAccountId())).orElse(false))return true;
         return false;
     }
-    private void change(String id,String channel,String delivery,String actor,String head,boolean retired) {
+    private record Activity(String id, String channel, String delivery, String actor, String head, String retirementReason) {}
+
+    private void change(Activity command) {
+        String id = command.id(), channel = command.channel(), delivery = command.delivery();
+        String actor = command.actor(), head = command.head(), retirementReason = command.retirementReason();
+        boolean retired=retirementReason!=null;
         WorkItemEvent reference=store.load(id);if(reference==null)return;
         // Read before the locks, as every forge-account read is; tracker identities are their own namespace.
         boolean currentBot=!retired && !"tracker".equals(channel) && currentMachine(reference.repositoryId(),actor);
@@ -105,7 +116,8 @@ public class WorkItemControl {
                 WorkItemTransitions.lockItem(c,id);
                 var history=store.history(id);var item=(WorkItemEvent)history.getLast().payload();
                 if(received(c,id,channel,delivery))return;
-                if("retired".equals(item.workflowStatus())){receipt(c,id,channel,delivery,"already_retired");return;}
+                if(WorkItemStore.retired(history)){receipt(c,id,channel,delivery,"already_retired");return;}
+                if(!retired && "stopped".equals(item.workflowStatus())){receipt(c,id,channel,delivery,"already_stopped");return;}
                 // A completed item's ticket stays open so testing can follow (spec §7.7); activity on it is not a takeover.
                 if(!retired && "completed".equals(item.workflowStatus())){receipt(c,id,channel,delivery,"already_completed");return;}
                 // Tracker identities and SCM identities are separate namespaces even on one item.
@@ -117,7 +129,7 @@ public class WorkItemControl {
                 WorkControl control=item.control()==null?new WorkControl(null,null,null,null,null,null,null,null):item.control();
                 var next=WorkItemLifecycle.state(item,retired?"retired":"suspended",retired?"issue_retired":"human_takeover",
                         retired?"WORK_ITEM_RETIRED":"HUMAN_TAKEOVER",gate,item.progress().reserve(false))
-                        .controlled(control.action(actor,retired?"Confirmed issue deletion or transfer":"Human activity observed; publication already in progress may complete",head));
+                        .controlled(control.action(actor,retired?retirementReason:"Human activity observed; publication already in progress may complete",head));
                 store.appendDecision(c,history,next,"activity:"+channel+":"+delivery);
                 receipt(c,id,channel,delivery,retired?"retired":"suspended");
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}

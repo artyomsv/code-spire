@@ -1,3 +1,4 @@
+import { stoppedByOperator } from './workCommandReasons';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router';
@@ -7,13 +8,14 @@ import SidePanel from '../SidePanel';
 import RefusalEvidence from './RefusalEvidence';
 import DecisionPanel from './DecisionPanel';
 import JourneyStrip from './JourneyStrip';
+import { useStoppingWorkItem } from './StopWorkItem';
 import WorkItemActions from './WorkItemActions';
 import WorkItemPolicy from './WorkItemPolicy';
 import WorkItemPreparation from './WorkItemPreparation';
-import WorkItemSteps from './WorkItemSteps';
-import { useWorkItemChanges } from './useWorkItemChanges';
+import WorkItemSteps, { personName } from './WorkItemSteps';
+import { refreshWorkItem, useWorkItemChanges, workRead } from './useWorkItemChanges';
 import { workKeys } from './workQueries';
-import { nextAction } from './workJourney';
+import { nextAction, retiredSource } from './workJourney';
 import { workReason } from './workReasons';
 import { WorkflowStatus } from './WorkItems';
 
@@ -23,39 +25,31 @@ import { WorkflowStatus } from './WorkItems';
  */
 export default function WorkItemDetail() {
   const { id = '' } = useParams();
+  const stopping = useStoppingWorkItem(id);
   const [params, setParams] = useSearchParams();
   // What the last action reported. It survives the re-read that action triggers, and a new action
   // clears it, so a rule from an earlier recheck never sits beside a later, different outcome.
   const [notice, setNotice] = useState('');
   const client = useQueryClient();
   // Each read is keyed on the item, so an older item's answer lands under its own key and never on this page.
-  const itemQuery = useQuery({ queryKey: workKeys.item(id), queryFn: () => getWorkItem(id) });
+  const itemQuery = useQuery({ queryKey: workKeys.item(id), queryFn: workRead(() => getWorkItem(id)) });
   const trackerQuery = useQuery({ queryKey: workKeys.tracker(id), queryFn: () => getWorkItemTracker(id) });
   // Every action takes a number. A recheck that answers after a newer action started must not bring
   // its notice back, nor re-read the page under a panel the operator has since opened.
   const action = useRef(0);
-  const panel = params.get('decide') ? 'decide' : params.get('prepare') ? 'prepare' : null;
+  const preparationBlocked = itemQuery.data?.id === id && (retiredSource(itemQuery.data) || stoppedByOperator(itemQuery.data));
+  const panel = params.get('decide') ? 'decide' : params.get('prepare') && !preparationBlocked ? 'prepare' : null;
   useEffect(() => { setNotice(''); }, [id]);
   useEffect(() => { if (panel) { action.current++; setNotice(''); } }, [panel]);
   // Preparation edits need a stable snapshot. The decision panel checks both live reads and asks
   // the operator to open a replacement explicitly before it offers any answers.
   const feed = useWorkItemChanges({ enabled: panel !== 'prepare' });
 
-  /**
-   * Reads the item, its ticket, its draft and its plan steps again, leaving the notice as it is. The draft and the steps
-   * are keyed apart from the item, so without them a Refresh with the feed down would leave a step building for ever.
-   * The decisions too: the decision panel reads this item under the same key, so a Refresh under it re-reads the item
-   * and its gate as a pair, never a newer item beside an older gate.
-   */
-  function invalidate() {
-    void client.invalidateQueries({ queryKey: workKeys.item(id), exact: true });
+  function reread(message = '') {
+    setNotice(message);
+    refreshWorkItem(client, id);
     void client.invalidateQueries({ queryKey: workKeys.tracker(id), exact: true });
-    void client.invalidateQueries({ queryKey: workKeys.drafts(id) });
-    void client.invalidateQueries({ queryKey: workKeys.steps(id), exact: true });
-    void client.invalidateQueries({ queryKey: workKeys.reviewFixes(id), exact: true });
-    void client.invalidateQueries({ queryKey: workKeys.allApprovals() });
   }
-  function reread(message = '') { setNotice(message); invalidate(); }
   function start() { setNotice(''); return ++action.current; }
   function open(name: 'decide' | 'prepare') { setParams({ [name]: '1' }); }
   function close() { setParams({}); }
@@ -100,7 +94,7 @@ export default function WorkItemDetail() {
           remove the notice rather than raise it, which is the drift that matters most.
           Composed preparations only: a generated specification is the factory's text, never the ticket's composition,
           so the digests always differ, and no source-ticket digest is kept to compare instead (review of PR 287, M-3). */}
-      {!item.generated && item.preparation?.specification.origin === 'STORED' && tracker.value
+      {!preparationBlocked && !item.generated && item.preparation?.specification.origin === 'STORED' && tracker.value
         && (tracker.value.composedSha256
           ? tracker.value.composedSha256 !== item.preparation.specification.sha256
           : Boolean(tracker.value.composedRefusal))
@@ -115,10 +109,13 @@ export default function WorkItemDetail() {
       <RefusalEvidence item={item} />
       <WorkItemSteps item={item} current={<>
         {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/llm">Model prices</Link>}
-        {next?.label === 'Prepare the task' && <button className="btn sm" type="button" onClick={() => open('prepare')}>Prepare the task</button>}
-        {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
+        {!preparationBlocked && next?.label === 'Prepare the task' && <button className="btn sm" type="button" disabled={stopping} onClick={() => open('prepare')}>Prepare the task</button>}
+        {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" disabled={stopping} onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
         <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start}
-          changed={(message, started) => started === action.current ? reread(message) : invalidate()} />
+          changed={(message, started) => {
+            refreshWorkItem(client, item.id);
+            if (started === action.current && message) setNotice(message);
+          }} />
       </>} />
       <details className="work-more"><summary>Policy and limits</summary><WorkItemPolicy item={item} /></details>
       <details className="work-more" open={tracker.error !== null}><summary>Ticket</summary>
@@ -129,15 +126,18 @@ export default function WorkItemDetail() {
           </>}
       </details>
       <details className="work-more"><summary>Full history</summary>
-        {item.control?.note && <p className="factory-note">Operator: {item.control.operator ?? 'Unknown actor'} · {item.control.note}</p>}
+        {item.control?.note && <p className="factory-note">Operator: {personName(item, item.control.operator)} · {item.control.note}</p>}
         {item.control?.observedHead && <p className="factory-note mono">Observed head: {item.control.observedHead}</p>}
         <ol className="work-history">{item.events.map(event => <li key={event.sequence}>
           <time className="prov-sub">{formatEventTime(event.occurredAt)}</time>
-          <span>{event.type === 'WorkItemEvent' ? 'Workflow updated' : event.type}: {workReason(event.reason)}</span>
+          <span>{event.type === 'WorkItemEvent' ? 'Workflow updated' : event.type}: {event.type === 'WORK_ITEM_RETIRED' && event.note ? event.note : workReason(event.reason)}
+            {event.type === 'GATE_RESOLVED' && event.resolver && <> · {personName(item, event.resolver)}</>}
+            {event.operator && <> · {personName(item, event.operator)}</>}
+            {event.operator && event.type !== 'WORK_ITEM_RETIRED' && event.note && <> · <q>{event.note}</q></>}</span>
         </li>)}</ol>
       </details>
       {panel === 'decide' && <DecisionPanel key={item.id} itemId={item.id} title={tracker.value?.title ?? null} onClose={close}
-        onDecided={message => { close(); reread(message); }} />}
+        onDecided={message => { close(); setNotice(message); }} />}
       {panel === 'prepare' && panelItem && <SidePanel title="Prepare the task" subtitle={`${item.issueKey} · ${item.repository}`} busy={false} onClose={close}
         actions={<button className="btn-ghost" type="button" onClick={close}>Close</button>}>
         <WorkItemPreparation key={`preparation:${panelItem.id}:${panelItem.revision}`} item={panelItem} changed={() => { close(); reread('The prepared task was registered.'); }} />

@@ -10,6 +10,69 @@
 > [`../HISTORY.md`](../HISTORY.md). **Read a design claim here against the code before relying on**
 > **it** — this directory was written before any of it existed.
 
+## Stop a stranded work item
+
+As an administrator, open **Work items** and select the item. Enter why work should end
+in **Stop note**, then choose **Stop work item**. Check the ticket, revision and note.
+Choose **Confirm stop** to end work or **Cancel** to leave it unchanged. If a live update
+changes the revision, review the new state and enter the note again. **Full history**
+shows the reason, operator and note for each Stop.
+
+This action is available until the item is completed or stopped, even without a branch
+or an open decision. It requires no answer to a gate. At a land hand-off, **Land note**
+belongs to **Retry land**. Use **Stop note** to end work instead.
+
+If the plan still has an open decision after a profile save, open **Review the plan
+decision** and choose **Reject** to record your answer and end the work. Changes to
+policy, applied labels or who may decide do not by themselves prevent rejection.
+You must still have permission and the unexpired decision must still match the item,
+generation, phase and artifact. If the factory cannot check the decision, an
+administrator can still use **Stop work item**.
+
+After either action the item leaves **Needs you** and its count updates. Look under
+**Stopped** to reopen the item and read **Full history**. Under **Past decisions**,
+Reject shows who answered. Direct Stop marks any open decision as superseded.
+Other sessions follow the change automatically. A disconnected dashboard catches up
+when it reconnects, and an open preparation form keeps its snapshot until closed.
+
+An administrator can use `POST /api/work-items/{id}/stop-land` even when a plan is invalid, the
+admission label is gone or the tracker or forge is unavailable. Send the revision from the item
+detail and a nonblank note explaining why the work should end.
+
+```json
+{"expectedRevision":17,"note":"Delivered manually after the plan failed validation."}
+```
+
+Stop records the signed-in operator and note in history, releases the slot, supersedes the open
+decision and queues holds for the item's builds. It leaves an open pull request open. A hold
+can take time to reach a running process. Removing a label or delivering manually does not stop
+the item automatically.
+
+A stale revision returns HTTP 409. Read the item again before deciding whether to submit a new
+command. Only completed and already stopped items refuse Stop on status alone. Retry land
+remains a separate command for a hand-off.
+
+If the tracker confirms deletion or transfer, you can still stop the retired item locally.
+Full history keeps the retirement evidence and the later Stop with its own operator and note.
+The status becomes **Stopped**, but the original ticket identity stays retired. Scans skip
+that identity even if it reappears. You cannot resume it, re-admit it, regenerate its plan
+or prepare it again. An eligible stopped item without a retirement can still be explicitly
+re-admitted under current policy in a new generation.
+
+Stop takes effect locally. It withdraws queued work, including a draft, build, verification,
+push, pull request or merge prepared for dispatch. Once the sender has permission, the call
+can still finish. Check the run and pull request before doing the work by hand. A late result
+can add usage, a pull request link or a merge commit while the item stays stopped. The factory
+does not open a pull request from a late push, send another merge, start a fix or delete the
+branch after a stopped merge. It leaves published changes in place.
+
+Check **Build** for confirmation of a push that finished after Stop. If the pull request
+merged, **Land** shows the merge commit, who merged it and that the branch was kept.
+The item stays **Stopped**. To prepare an eligible stopped item again, re-admit it first.
+
+Readmission waits while a push, proposal or merge is unresolved. A confirmed merge rules out
+readmission. See [Stop during land](LAND-ACCEPTANCE.md#stop-during-land) for recovery details.
+
 ## What this is
 
 Code Spire today **reads and comments**. It receives a pull-request webhook, fetches a diff,

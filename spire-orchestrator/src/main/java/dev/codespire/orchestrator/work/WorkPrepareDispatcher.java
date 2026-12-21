@@ -4,6 +4,7 @@ import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.WorkDraftBinding;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
+import dev.codespire.contract.work.WorkItemStop;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.orchestrator.factory.BuildDefaults;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
@@ -42,6 +43,7 @@ public class WorkPrepareDispatcher {
     private static final int MAX_DEFERRALS = 5;
 
     @Inject DataSource dataSource;
+    @Inject WorkDispatch sends;
     @Inject WorkItemStore store;
     @Inject WorkItemTransitions transitions;
     @Inject WorkDraftAssembly assembly;
@@ -52,14 +54,11 @@ public class WorkPrepareDispatcher {
     @Inject WorkItemArtifacts artifacts;
 
     /** What a claim works from: the effect row, the authority observed, and the remote reads. */
-    private record Claim(WorkPrepareReads.Effect effect, WorkItemTransitions.Observation observed, WorkPrepareReads.Reads remote) {}
+    private record Claim(WorkPrepareReads.Effect effect, WorkItemTransitions.Observation observed, WorkPrepareReads.Reads remote, UUID token) {}
 
     @Scheduled(every = "${spire.work-prepare-interval:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void drain() {
-        execute("""
-                UPDATE work_prepare_effect e SET state='pending',reason='dispatch_resolved_never_ran',updated_at=now() FROM factory_run r
-                 WHERE e.run_id=r.run_id AND e.state='uncertain' AND e.result_payload IS NULL AND r.status='failed' AND r.failure_cause='DISPATCH_FAILED'
-                """);
+        sends.recoverResolved(WorkDispatch.Kind.DRAFT);
         List<UUID> pending = new ArrayList<>();
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("SELECT attempt_id FROM work_prepare_effect WHERE state='pending'"
@@ -74,18 +73,23 @@ public class WorkPrepareDispatcher {
         WorkPrepareReads.Effect effect = reads.effect(attempt);
         if (effect == null) return;
         WorkItemEvent read = store.load(effect.itemId());
+        if (WorkItemStop.byOperator(read)) return;
         WorkItemTransitions.Observation observed = transitions.observe(read.sourceId(), read.issue());
         WorkPrepareReads.Reads remote = reads.read(read, observed);
-        WorkDraftAssembly.Prepared prepared = QuarkusTransaction.requiringNew().call(() -> claim(new Claim(effect, observed, remote)));
+        UUID token = UUID.randomUUID();
+        WorkDraftAssembly.Prepared prepared = QuarkusTransaction.requiringNew().call(() -> claim(new Claim(effect, observed, remote, token)));
         if (prepared == null) return;
+        var binding = prepared.command().draft();
+        var send = new WorkDispatch.Coordinates(WorkDispatch.Kind.DRAFT, binding.workItemId(), binding.generation(), attempt, token);
+        if (!sends.authorize(send)) return;
         RunLaunch.Outcome outcome;
         try { outcome = transport.dispatch(prepared.command()); }
         catch (RuntimeException unknown) { outcome = new RunLaunch.Uncertain(new IllegalStateException("Draft dispatch outcome is unknown", unknown)); }
-        String state = switch (outcome) {
-            case RunLaunch.Dispatched ignored -> "sent";
-            case RunLaunch.DefiniteMiss ignored -> "pending";
-            case RunLaunch.Uncertain ignored -> "uncertain";
-        };
+        if (outcome instanceof RunLaunch.DefiniteMiss) {
+            sends.missed(send);
+            return;
+        }
+        String state = outcome instanceof RunLaunch.Dispatched ? "sent" : "uncertain";
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET state=?,reason=?,updated_at=now() WHERE attempt_id=? AND state='uncertain'")) {
             ps.setString(1, state);
@@ -178,12 +182,12 @@ public class WorkPrepareDispatcher {
             return null;
         }
         associate(c, runId, binding);
-        markClaimed(c, new ClaimedRun(runId, binding, remote.setup().revision()));
+        markClaimed(c, new ClaimedRun(runId, binding, remote.setup().revision(), claim.token()));
         return prepared;
     }
 
     /** The queued run, the binding it was dispatched under and the setup revision it was bought with. */
-    private record ClaimedRun(String runId, WorkDraftBinding binding, long setupRevision) {}
+    private record ClaimedRun(String runId, WorkDraftBinding binding, long setupRevision, UUID token) {}
 
     /** Ties the queued run to the item and its draft attempt; a run already tied to another is refused. */
     private static void associate(Connection c, String runId, WorkDraftBinding binding) throws SQLException {
@@ -197,10 +201,10 @@ public class WorkPrepareDispatcher {
 
     /** Marks the effect claimed before the dispatch: an outcome lost after this is uncertain, never resent. */
     private static void markClaimed(Connection c, ClaimedRun run) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET state='uncertain',reason='dispatch_claimed',run_id=?,"
-                + "provisional_digest=?,setup_revision=?,updated_at=now() WHERE attempt_id=?")) {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_prepare_effect SET state='uncertain',reason='awaiting_send',run_id=?,"
+                + "provisional_digest=?,setup_revision=?,send_claim=?,updated_at=now() WHERE attempt_id=?")) {
             ps.setString(1, run.runId()); ps.setString(2, run.binding().provisionalDigest()); ps.setLong(3, run.setupRevision());
-            ps.setObject(4, run.binding().attemptId());
+            ps.setObject(4, run.token()); ps.setObject(5, run.binding().attemptId());
             ps.executeUpdate();
         }
     }
@@ -255,10 +259,5 @@ public class WorkPrepareDispatcher {
             ps.setString(1, reason); ps.setObject(2, attempt);
             ps.executeUpdate();
         }
-    }
-
-    private void execute(String sql) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) { ps.executeUpdate(); }
-        catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 }

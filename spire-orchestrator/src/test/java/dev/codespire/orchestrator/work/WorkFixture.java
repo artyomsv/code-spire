@@ -86,7 +86,10 @@ abstract class WorkFixture {
         forge.stubFor(get(urlEqualTo(path+"/timeline?per_page=100&page=1")).willReturn(okJson(mapper.createArrayNode().add(event).toString())));
     }
     WorkSourceDelivery signed(String actor) throws Exception {
-        ObjectNode root = mapper.createObjectNode().put("action","labeled"); root.set("issue",ticket());
+        return signed(actor, "labeled");
+    }
+    WorkSourceDelivery signed(String actor, String action) throws Exception {
+        ObjectNode root = mapper.createObjectNode().put("action",action); root.set("issue",ticket());
         root.putObject("repository").put("id",10001).put("full_name",scope); root.putObject("label").put("name",LABEL);
         if (actor != null) root.putObject("sender").put("id",Long.parseLong(actor));
         byte[] body = mapper.writeValueAsBytes(root);
@@ -94,7 +97,7 @@ abstract class WorkFixture {
         List<WorkSourceSignal> signals = new GitHubWorkIngress(SECRET,mapper).translate(Map.of("X-GitHub-Event","issues",
                 "X-Hub-Signature-256","sha256="+HexFormat.of().formatHex(mac.doFinal(body))),body,forge.baseUrl());
         return new WorkSourceDelivery(repository,source,UUID.randomUUID(),1,"github",forge.baseUrl(),sources.get(source).orElseThrow().repository(),
-                signals.getFirst().hint().eventId(),signals.getFirst());
+                signals.getFirst().activity() == null ? signals.getFirst().hint().eventId() : signals.getFirst().activity().id(),signals.getFirst());
     }
     void allowAnotherActor() {
         String person = "{\"id\":900456,\"login\":\"TEST-other\"}";

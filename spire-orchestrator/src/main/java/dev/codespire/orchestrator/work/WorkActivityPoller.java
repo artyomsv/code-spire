@@ -30,7 +30,7 @@ public class WorkActivityPoller {
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}}
     }
     public void poll(String id) {
-        var history=store.history(id);if(history.isEmpty())return;
+        var history=store.history(id);if(history.isEmpty() || WorkItemStore.retired(history))return;
         var item=store.load(id);var source=sources.get(item.sourceId()).orElseThrow();if(!source.enabled())return;
         // Before the client: building one costs a forge request, and most source types never poll.
         if(!sources.mayPollActivities(source))return;

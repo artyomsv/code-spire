@@ -34,6 +34,13 @@ class WorkItemLifecycleTest {
             new WorkPolicy.Selection(profile,profile.modes(),List.of(),"policy_selected",List.of(),profile),null);}
     @Test void offIntakeCannotAdvance(){WorkItemEvent item=decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"off",WorkPolicy.Phase.SPEC,"auto")));assertEquals("not_eligible",item.workflowStatus());assertEquals("intake_off",item.reason());assertEquals("intake",item.phase());}
     @Test void approveIntakeCannotAdvanceWithoutAnApprovalCapability(){WorkItemEvent item=decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"approve",WorkPolicy.Phase.SPEC,"auto")));assertEquals("capability_unavailable",item.workflowStatus());assertEquals("intake_approval_unavailable",item.reason());}
+    @Test void policyRedeliveryCannotRestartAnOperatorStopBeforePreparation() {
+        var waiting = decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"auto",WorkPolicy.Phase.SPEC,"auto")));
+        var stopped = WorkItemStop.ordinary(waiting);
+        var next = WorkItemLifecycle.reconcile("TEST-item",source,repository,issue,2,authority(),waiting.policy(),stopped);
+        assertEquals("stopped", next.workflowStatus());
+        assertEquals(stopped.reason(), next.reason());
+    }
     @Test void offSpecificationStopsTheItem(){WorkItemEvent item=decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"auto",WorkPolicy.Phase.SPEC,"off")));assertEquals("stopped",item.workflowStatus());assertEquals("spec_off",item.reason());}
     @Test void omittedSpecificationStopsTheItem(){assertEquals("stopped",decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"auto"))).workflowStatus());}
     @Test void approveSpecificationCannotPretendToHaveAGate(){WorkItemEvent item=decide(profile(Map.of(WorkPolicy.Phase.INTAKE,"auto",WorkPolicy.Phase.SPEC,"approve")));assertEquals("capability_unavailable",item.workflowStatus());assertEquals("spec_approval_unavailable",item.reason());}

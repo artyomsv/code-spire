@@ -113,8 +113,10 @@ public class WorkSourceScanner {
             Candidate candidate = pending(source);
             if (candidate == null) return true;
             if (Thread.currentThread().isInterrupted()) return false;
-            WorkEvidence observation = WorkEvidence.collect(() -> sources.client(source), candidate.issue(), null);
-            if (observation.failure() != null) return unavailable(source.id(), "Evidence collection failed: " + observation.failure());
+            // A stale listing can still contain a deleted ticket. Checkpoint it without fetching it.
+            WorkEvidence observation = store.retiredId(source, candidate.issue()) == null
+                    ? WorkEvidence.collect(() -> sources.client(source), candidate.issue(), null) : null;
+            if (observation != null && observation.failure() != null) return unavailable(source.id(), "Evidence collection failed: " + observation.failure());
             if (!commit(source, policyRevision, candidate, observation)) return false;
             // Finish at a durable candidate boundary. One bounded observation may reach this deadline.
             if (System.nanoTime() >= deadline) return true;
@@ -159,7 +161,7 @@ public class WorkSourceScanner {
                 Candidate current = pending(c, source);
                 if (!candidate.equals(current)) return false;
                 String delivery = "scan-" + candidate.batch() + "-" + candidate.position();
-                if (store.reconcile(source, policyRevision, evidence, delivery) == null) throw new IllegalStateException("Scan authority changed");
+                if (evidence != null && store.reconcile(source, policyRevision, evidence, delivery) == null) throw new IllegalStateException("Scan authority changed");
                 try (PreparedStatement ps = c.prepareStatement("DELETE FROM work_scan_candidate WHERE source_id=? AND batch_id=? AND position=?")) {
                     ps.setObject(1,source.id()); ps.setObject(2,candidate.batch()); ps.setInt(3,candidate.position());
                     if (ps.executeUpdate() != 1) throw new IllegalStateException("Scan checkpoint changed");

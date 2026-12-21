@@ -92,6 +92,26 @@ public class GitLabPullRequestSink implements PullRequestSink {
     }
 
     @Override
+    public Optional<Proposal> recoverProposal(RepoRef repo, NewPullRequest claim) {
+        requireBranch(claim.headBranch(), "head");
+        requireBranch(claim.baseBranch(), "base");
+        String path = mergeRequestsPath(repo) + "?state=all&per_page=100&target_branch=" + encode(claim.baseBranch())
+                + "&source_branch=" + encode(claim.headBranch());
+        for (JsonNode row : client.getJson(path)) {
+            if (!claim.identifies(row.path("description").asText(null))) continue;
+            PullRequestRef ref = read(row, "GET", path);
+            String state = row.path("state").asText();
+            if ("opened".equals(state)) return Optional.of(Proposal.open(ref));
+            if ("closed".equals(state)) return Optional.of(new Proposal(ref, ProposalState.CLOSED, null, null));
+            if (!"merged".equals(state)) continue;
+            JsonNode merged = row;
+            return Optional.of(new Proposal(ref, ProposalState.MERGED, merged.path("merge_commit_sha").asText(null),
+                    merged.path("merge_user").path("id").asText(null)));
+        }
+        return Optional.empty();
+    }
+
+    @Override
     public Optional<PullRequestRef> findByHead(RepoRef repo, String headBranch, String baseBranch) {
         requireBranch(headBranch, "source");
         requireBranch(baseBranch, "target");

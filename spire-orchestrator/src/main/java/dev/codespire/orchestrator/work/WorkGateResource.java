@@ -1,5 +1,7 @@
 package dev.codespire.orchestrator.work;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.BooleanNode;
 import dev.codespire.contract.work.WorkGate;
 import dev.codespire.orchestrator.security.OidcSubjects;
 import io.quarkus.security.identity.SecurityIdentity;
@@ -24,7 +26,11 @@ public class WorkGateResource {
     @Inject WorkRefusalAnswers refusals;
     @Inject WorkVerifyAcceptances acceptances;
     public record View(String workItemId,String issueKey,WorkGate gate,boolean prReviewAvailable,String prReviewDetail,String trackerCommand) {}
-    public record Answer(long expectedVersion,String idempotencyKey,boolean approve,String note) {}
+    public record Answer(long expectedVersion, String idempotencyKey, JsonNode approve, String note) {
+        public Answer(long expectedVersion, String idempotencyKey, boolean approve, String note) {
+            this(expectedVersion, idempotencyKey, BooleanNode.valueOf(approve), note);
+        }
+    }
     public record Revision(long expectedVersion,String idempotencyKey,String note) {}
     public record Acceptance(long expectedVersion,String idempotencyKey,String note) {}
 
@@ -86,7 +92,9 @@ public class WorkGateResource {
         if(input==null || input.expectedVersion()<1 || input.idempotencyKey()==null || input.idempotencyKey().isBlank())throw new BadRequestException("A version and answer identity are required");
         String subject=OidcSubjects.of(identity);
         if(subject.isBlank())throw new ForbiddenException("A verified operator identity is required");
-        var result=transitions.answer(id,input.expectedVersion(),input.idempotencyKey(),input.approve(),input.note(),subject);
+        if (input.approve() == null || !input.approve().isBoolean())
+            throw new BadRequestException("An explicit approval or rejection is required");
+        var result=transitions.answer(id,input.expectedVersion(),input.idempotencyKey(),input.approve().booleanValue(),input.note(),subject);
         return Response.status(result.status()).entity(result.body()).build();
     }
     /**

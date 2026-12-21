@@ -1,3 +1,4 @@
+import { WORK_COMMAND_REASONS } from './workCommandReasons';
 import { TOKEN_TYPE_LABEL } from '../../llmPricing';
 import { AGENT_INTERNET_REASONS } from './agentInternetReasons';
 import { VERIFY_ACCEPT_REASONS } from './verifyReasons';
@@ -12,13 +13,12 @@ import { REVIEW_FIX_REASONS } from './reviewFixReasons';
  * on, and the operator needs a sentence. Refusals that name a rule carry a detail as well — one
  * reason covers five plan rules, so "single_step_plan_required" alone cannot say what to change.
  */
-const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS, ...REVIEW_FIX_REASONS,
+const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS, ...REVIEW_FIX_REASONS, ...WORK_COMMAND_REASONS,
   ticket_body_empty: 'This ticket has no description, so there is nothing to build from. Write what the task must achieve, then prepare it again.',
   ticket_body_too_large: 'This ticket is too long to use as a specification. Shorten it, or link the detail from a shorter description.',
   build_defaults_missing: 'This repository has no build setup yet, so the factory does not know which branch, harness or model to use. Set it on the repository Factory tab, step 5.',
   preparation_failed: 'The factory could not prepare this task. The log names what failed; it will try again shortly.',
   already_prepared: 'This task is already prepared.',
-  work_item_unknown: 'That work item no longer exists.',
   specification_required: 'A specification is required before work can continue.',
   // Generated preparation (M4 slice 3): the factory writes these itself, so nobody is asked to prepare the task.
   specification_to_write: 'The factory will write the specification with the build model, from this ticket and the repository.',
@@ -163,9 +163,9 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   land_fix_run_failed: 'The build that was fixing the pull request failed. Look at its run, then retry land or stop.',
   land_fix_stopped: 'The fix stopped before land could be approved again; the land step names why. Fix the cause, then retry land or stop.',
   retry_land_required: 'Land handed this item to you, so it goes on with Retry land, which records your note, or Stop. Recheck would open land again without either.',
-  retry_land_unavailable: 'Retry land is for an item land handed to you, and Stop for an item waiting at land; this item is not waiting there. Read it again.',
+  retry_land_unavailable: 'Retry land requires a hand-off. Refresh the workflow and review the land step.',
   retry_land_head_unavailable: 'The pull request could not be read on GitHub, so it is unknown whether it still holds the approved head. Nothing changed; try again.',
-  land_stopped_by_operator: 'Stopped at land by an operator. The pull request stays open; re-admitting builds the work again on a new pull request.',
+  land_stopped_by_operator: 'An operator stopped this item at land. A merge already sent can still finish.',
   readmission_landed: 'This item was merged, so it cannot be re-admitted. Open a new ticket for further work.',
   readmission_land_pending: 'This item waits at land, or is fixing, with its pull request still open, so re-admitting would build a second one. Recheck, retry land or stop it instead.',
   land_account_unavailable: "This repository's factory account could not be used to merge for six hours: it is missing, switched off, or has no login. Fix it on the Repositories screen, then retry land or stop.",

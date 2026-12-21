@@ -12,6 +12,11 @@ import { landReason, workReason } from './workReasons';
 export const JOURNEY = ['intake', 'spec', 'plan', 'build', 'verify', 'deliver', 'review', 'land'] as const;
 export type JourneyPhase = typeof JOURNEY[number];
 
+/** Stopping a deleted or transferred issue leaves its original identity retired. */
+export function retiredSource(item: WorkItemDetail): boolean {
+  return item.workflowStatus === 'retired' || item.events.some(event => event.type === 'WORK_ITEM_RETIRED');
+}
+
 /** What a list row carries: the summary, plus the parts of the detail view the list endpoint also returns. */
 export type WorkItemRow = WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth' | 'generated' | 'builds'>>;
 
@@ -160,8 +165,9 @@ function merger(item: LandItem, mergedBy: string): string {
 export function landProgress(item: LandItem): string | null {
   const land = item.land ?? null;
   const landing = item.progress?.execution?.landing;
-  if (item.workflowStatus === 'completed' && landing) {
-    return `Merged ${landing.mergeCommit.slice(0, 7)} by ${merger(item, landing.mergedBy)}${branchWords(land?.branchDeleted)}`;
+  if (landing) {
+    const branch = item.workflowStatus === 'stopped' ? ', branch kept' : branchWords(land?.branchDeleted);
+    return `Merged ${landing.mergeCommit.slice(0, 7)} by ${merger(item, landing.mergedBy)}${branch}`;
   }
   if (land?.fixInProgress) {
     const what = FIXING[land.reason ?? ''] ?? workReason(land.reason ?? '');

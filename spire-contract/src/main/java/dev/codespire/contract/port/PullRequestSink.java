@@ -115,6 +115,19 @@ public interface PullRequestSink {
      */
     Optional<PullRequestRef> findByHead(RepoRef repo, String headBranch, String baseBranch);
 
+    /** Read-only recovery of a specific write, including requests that have since closed. */
+    default Optional<Proposal> recoverProposal(RepoRef repo, NewPullRequest claim) {
+        return Optional.empty();
+    }
+
+    enum ProposalState { OPEN, CLOSED, MERGED }
+
+    record Proposal(PullRequestRef ref, ProposalState state, String commit, String merger) {
+        public static Proposal open(PullRequestRef ref) {
+            return new Proposal(ref, ProposalState.OPEN, null, null);
+        }
+    }
+
     /**
      * The head branch has no commits the base does not already have, so there is nothing to open.
      *
@@ -158,6 +171,13 @@ public interface PullRequestSink {
         public NewPullRequest(String headBranch,String baseBranch,String title,String bodyMd) {
             this(headBranch,baseBranch,title,bodyMd,false);
         }
+        /** A delivery attempt survives edits to the description. Older claims require the full original body. */
+        public boolean identifies(String body) {
+            int marker = bodyMd.lastIndexOf("\n\n<!-- spire-delivery:");
+            if (marker < 0) return bodyMd.equals(body);
+            return body != null && body.contains(bodyMd.substring(marker + 2));
+        }
+
         public NewPullRequest withDraft(boolean value) { return new NewPullRequest(headBranch,baseBranch,title,bodyMd,value); }
 
         public NewPullRequest {

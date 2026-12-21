@@ -26,13 +26,40 @@ public class WorkItemStore {
     @Inject dev.codespire.orchestrator.factory.BuildDefaults buildDefaults;
     @Inject WorkDraftProjection drafts;
 
+    boolean pushObservedAfterStop(WorkItemEvent item) {
+        var execution = item.progress().execution();
+        if (execution == null || !"stopped".equals(item.workflowStatus())) return false;
+        try (Connection c = dataSource.getConnection(); var ps = c.prepareStatement("""
+                SELECT 1 FROM work_delivery_effect WHERE work_item_id=? AND generation=? AND run_id=?
+                  AND reason='push_observed_after_stop'
+                """)) {
+            ps.setString(1, item.workItemId());
+            ps.setLong(2, item.generation());
+            ps.setString(3, execution.runId());
+            try (var rs = ps.executeQuery()) { return rs.next(); }
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    }
+
+    static boolean validId(String id) {
+        return id != null && id.matches("work-v1-[0-9a-f]{64}");
+    }
     public List<EventEnvelope> history(String id) {
-        if (!id.matches("work-v1-[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid work item id");
+        if (!validId(id)) throw new IllegalArgumentException("Invalid work item id");
         List<EventEnvelope> history = events.load(id);
         if (history.stream().anyMatch(event -> !(event.payload() instanceof WorkItemEvent)))
             throw new IllegalStateException("Non-work event in a work stream");
         return history;
     }
+    /** Retirement belongs to this issue identity across all generations, even after a local Stop. */
+    static boolean retired(List<EventEnvelope> history) {
+        return history.stream().anyMatch(event -> "WORK_ITEM_RETIRED".equals(((WorkItemEvent) event.payload()).milestone()));
+    }
+
+    String retiredId(WorkSourceRegistry.Source source, dev.codespire.worksource.WorkIssueLocation issue) {
+        String id = WorkItemIds.of(source.scm(), source.forgeOrigin(), source.repository(), issue.ref());
+        return retired(history(id)) ? id : null;
+    }
+
     public WorkItemEvent load(String id) {
         return WorkItemLifecycle.fold(history(id).stream().map(event -> (WorkItemEvent) event.payload()).toList());
     }
@@ -60,6 +87,7 @@ public class WorkItemStore {
                 if (ps.executeUpdate() == 0) return id;
             }
             List<EventEnvelope> history = history(id);
+            if (retired(history)) return id;
             WorkItemEvent previous = WorkItemLifecycle.fold(history.stream().map(event -> (WorkItemEvent) event.payload()).toList());
             WorkPolicy.Selection selection = transitions.select(current, policy, evidence, previous);
             WorkItemEvent.Authority authority = WorkItemTransitions.authority(current);
@@ -122,44 +150,78 @@ public class WorkItemStore {
     }
 
     private void projectExecution(Connection c,WorkItemEvent item,long revision) throws SQLException {
-        // A merge or a close on GitHub ends the item while a land fix may be running; its pending work is refused and its
-        // running build held like a takeover's (M4 land, spec §7.8, A6).
-        boolean prEnded=Set.of("WORK_ITEM_LANDED","PULL_REQUEST_CLOSED").contains(item.milestone());
-        if(prEnded || Set.of("WORK_ITEM_REFUSED","GATE_SUPERSEDED","READMITTED","PHASE_FAILED","ARTIFACTS_REQUIRED","HUMAN_TAKEOVER","WORK_ITEM_RETIRED").contains(item.milestone())) {
+        invalidate(c, item);
+        projectProgress(c, item);
+        projectEffects(c, item, revision);
+    }
+
+    private static void invalidate(Connection c, WorkItemEvent item) throws SQLException {
+        boolean prEnded = Set.of("WORK_ITEM_LANDED", "PULL_REQUEST_CLOSED").contains(item.milestone());
+        boolean takenOver = Set.of("HUMAN_TAKEOVER", "WORK_ITEM_RETIRED").contains(item.milestone());
+        boolean withdrawn = takenOver || WorkItemStop.rejected(item) || WorkItemStop.COMMANDS.contains(item.milestone());
+        if (prEnded || withdrawn || Set.of("WORK_ITEM_REFUSED","GATE_SUPERSEDED","READMITTED","PHASE_FAILED","ARTIFACTS_REQUIRED").contains(item.milestone())) {
             // A post-land row tells the ticket about a merge that happened; no later decision undoes the merge (A1).
             // A ticket write for a phase that happened is still true after a merge or a close, so only the other facts refuse it.
-            if(!prEnded)try(PreparedStatement ps=c.prepareStatement("UPDATE work_tracker_outbox SET state='refused',reason='work_item_invalidated' WHERE work_item_id=? AND state='pending' AND effect_class='phase'")) {
-                ps.setString(1,item.workItemId());ps.executeUpdate();
-            }
-            try(PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect SET state='refused',reason='work_item_invalidated' WHERE work_item_id=? AND state='pending'")) {
-                ps.setString(1,item.workItemId());ps.executeUpdate();
-            }
-            try(PreparedStatement ps=c.prepareStatement("UPDATE work_verify_effect SET state='refused',reason='work_item_invalidated' WHERE work_item_id=? AND state='pending'")) {
-                ps.setString(1,item.workItemId());ps.executeUpdate();
-            }
-            try(PreparedStatement ps=c.prepareStatement("UPDATE work_prepare_effect SET state='refused',reason='work_item_invalidated',updated_at=now() WHERE work_item_id=? AND state='pending'")) {
-                ps.setString(1,item.workItemId());ps.executeUpdate();
+            if (!prEnded) refuseTracker(c, item, "phase");
+            refusePending(c, item);
+        }
+        if (prEnded || withdrawn) {
+            try (PreparedStatement ps = c.prepareStatement("UPDATE work_delivery_effect SET state='refused',reason='publication_held_by_human' WHERE work_item_id=? AND (state IN ('pending','pushed') OR reason='awaiting_send' OR (state='publishing' AND ?))")) {
+                ps.setString(1, item.workItemId());
+                ps.setBoolean(2, !WorkItemStop.byOperator(item));
+                ps.executeUpdate();
             }
         }
-        boolean takenOver=Set.of("HUMAN_TAKEOVER","WORK_ITEM_RETIRED").contains(item.milestone());
-        if(prEnded || takenOver) {
-            // A written specification's comment outlives the next decision, but not a takeover (M4 slice 3, A6).
-            if(takenOver)try(PreparedStatement ps=c.prepareStatement("UPDATE work_tracker_outbox SET state='refused',reason='work_item_invalidated' WHERE work_item_id=? AND state='pending' AND effect_class='draft'")) {
-                ps.setString(1,item.workItemId());ps.executeUpdate();
-            }
-            try(var ps=c.prepareStatement("UPDATE work_delivery_effect SET state='refused',reason='publication_held_by_human' WHERE work_item_id=? AND state IN ('pending','publishing','pushed')")) {
-                ps.setString(1,item.workItemId());ps.executeUpdate();
-            }
-            // Only a land still before its merge call. From uncertain on the merge may have happened, and the row
-            // keeps draining by reading until it records what GitHub did (M4 land, Review Focus 13). A merge or a close
-            // moves its own land row, so only a takeover refuses it here.
-            if(takenOver)try(var ps=c.prepareStatement("UPDATE work_land_effect SET state='refused',reason='publication_held_by_human',updated_at=now() WHERE work_item_id=? AND state IN ('pending','checking','waiting_checks')")) {
-                ps.setString(1,item.workItemId());ps.executeUpdate();
-            }
+        if (withdrawn) withdraw(c, item);
+        if ((prEnded || takenOver) && !WorkItemStop.byOperator(item)) WorkRunHoldOutbox.holdRunsAgainOf(c, item.workItemId());
+        else if (WorkRunHoldOutbox.dropsItsBuilds(item)) WorkRunHoldOutbox.holdRunsOf(c, item.workItemId());
+    }
+
+    private static void refusePending(Connection c, WorkItemEvent item) throws SQLException {
+        // A claimed run that lost permission has no worker to send its terminal report.
+        try (PreparedStatement ps = c.prepareStatement("""
+                UPDATE factory_run SET status='cancelled',ended_at=now()
+                WHERE work_item_id=? AND status='queued' AND run_id IN (
+                    SELECT run_id FROM work_run_effect WHERE work_item_id=? AND state='uncertain' AND reason='awaiting_send'
+                    UNION ALL
+                    SELECT run_id FROM work_prepare_effect WHERE work_item_id=? AND state='uncertain' AND reason='awaiting_send')
+                """)) {
+            for (int index = 1; index <= 3; index++) ps.setString(index, item.workItemId());
+            ps.executeUpdate();
         }
-        // Apart from the block above: an item that stopped by itself refuses no delivery and no land row twice.
-        if(prEnded || takenOver)WorkRunHoldOutbox.holdRunsAgainOf(c,item.workItemId());
-        else if(WorkRunHoldOutbox.dropsItsBuilds(item))WorkRunHoldOutbox.holdRunsOf(c,item.workItemId());
+        try(PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect SET state='refused',reason='work_item_invalidated' WHERE work_item_id=? AND (state='pending' OR (state='uncertain' AND reason='awaiting_send'))")) {
+            ps.setString(1,item.workItemId());ps.executeUpdate();
+        }
+        try(PreparedStatement ps=c.prepareStatement("UPDATE work_verify_effect SET state='refused',reason='work_item_invalidated' WHERE work_item_id=? AND (state='pending' OR (state='uncertain' AND reason='awaiting_send'))")) {
+            ps.setString(1,item.workItemId());ps.executeUpdate();
+        }
+        try(PreparedStatement ps=c.prepareStatement("UPDATE work_prepare_effect SET state='refused',reason='work_item_invalidated',updated_at=now() WHERE work_item_id=? AND (state='pending' OR (state='uncertain' AND reason='awaiting_send'))")) {
+            ps.setString(1,item.workItemId());ps.executeUpdate();
+        }
+    }
+
+    private static void refuseTracker(Connection c, WorkItemEvent item, String effectClass) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                UPDATE work_tracker_outbox SET state='refused',reason='work_item_invalidated'
+                WHERE work_item_id=? AND state='pending' AND effect_class=?
+                """)) {
+            ps.setString(1, item.workItemId());
+            ps.setString(2, effectClass);
+            ps.executeUpdate();
+        }
+    }
+
+    private static void withdraw(Connection c, WorkItemEvent item) throws SQLException {
+        refuseTracker(c, item, "draft");
+        // An uncertain merge may already have happened. Leave it to reconciliation.
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_land_effect SET state=CASE WHEN prior_merge_pending THEN 'uncertain' ELSE 'refused' END,"
+                + "reason=CASE WHEN prior_merge_pending THEN 'land_merge_unconfirmed' ELSE 'publication_held_by_human' END,next_check_at=NULL,updated_at=now() WHERE work_item_id=? AND (state IN ('pending','checking','waiting_checks') OR (state='uncertain' AND reason='awaiting_send'))")) {
+            ps.setString(1, item.workItemId());
+            ps.executeUpdate();
+        }
+    }
+
+    private void projectProgress(Connection c, WorkItemEvent item) throws SQLException {
         try(PreparedStatement ps=c.prepareStatement("UPDATE work_item SET slot_reserved=? WHERE id=?")) {
             ps.setBoolean(1,item.progress().reserved());ps.setString(2,item.workItemId());ps.executeUpdate();
         }
@@ -185,6 +247,11 @@ public class WorkItemStore {
             ps.setObject(1,progress.attemptId());ps.setString(2,item.workItemId());ps.setLong(3,item.generation());
             ps.setString(4,progress.attemptPhase());ps.setString(5,progress.attemptState());ps.setTimestamp(6,Timestamp.from(progress.startedAt()));ps.executeUpdate();
         }
+    }
+
+    private static void projectEffects(Connection c, WorkItemEvent item, long revision) throws SQLException {
+        WorkProgress progress = item.progress();
+        WorkGate gate = item.gate();
         if(item.preparation()!=null && "build".equals(item.phase()) && "PHASE_STARTED".equals(item.milestone()))
             try(PreparedStatement ps=c.prepareStatement("INSERT INTO work_run_effect(attempt_id,work_item_id,generation,state) VALUES (?,?,?,'pending') ON CONFLICT DO NOTHING")) {
                 ps.setObject(1,progress.attemptId());ps.setString(2,item.workItemId());ps.setLong(3,item.generation());ps.executeUpdate();

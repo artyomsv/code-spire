@@ -17,7 +17,9 @@ record WorkGateEvidence(List<EventEnvelope> history, WorkItemTransitions.Observa
     private static final String AUTHORITY = "authority_changed_requires_new_decision";
     private static final String LABELS = "labels_changed_requires_new_decision";
 
-    String conflict() {
+    enum Decision { CONTINUE, REJECT }
+
+    String conflict(Decision decision) {
         WorkItemEvent current = (WorkItemEvent) history.getLast().payload();
         WorkGate gate = current.gate();
         WorkItemEvent opened = opening(gate);
@@ -27,26 +29,29 @@ record WorkGateEvidence(List<EventEnvelope> history, WorkItemTransitions.Observa
         if (observed.artifacts().failure() != null || !Objects.equals(gate.artifact(), WorkGate.artifactOf(current))
                 || !Objects.equals(opened.preparation(), current.preparation())
                 || !Objects.equals(observed.preparation(), current.preparation())) return ARTIFACTS;
+        if (current.policy() == null || !sameDecision(opened, current)
+                || !current.sourceId().equals(observed.source().id())
+                || !current.repositoryId().equals(observed.source().repositoryId())
+                || !current.issue().ref().equals(observed.evidence().issue().ref())) return ITEM;
+        return decision == Decision.CONTINUE ? freshnessConflict(opened, current, gate) : null;
+    }
+
+    private String freshnessConflict(WorkItemEvent opened, WorkItemEvent current, WorkGate gate) {
         if (gate.policyRevision() != observed.policy().revision() || gate.policyRevision() != current.policyRevision())
             return POLICY;
         if (!gate.authority().sameDecisionAuthority(WorkItemTransitions.authority(observed.source()))
                 || !gate.authority().sameDecisionAuthority(current.authority())) return AUTHORITY;
-        if (current.policy() == null) return ITEM;
         if (!opened.policy().applied().equals(current.policy().applied()) || !opened.policy().applied().equals(live.applied()))
             return LABELS;
-        return sameDecision(opened, current) ? null : ITEM;
+        return null;
     }
 
-    /** These conflicts passed the generation, phase and artifact checks, but can mask concurrent item drift. */
+    /** Only freshness conflicts can reach replacement, after every binding check passed. */
     boolean canReauthorizeVerify(String conflict) {
         if (!POLICY.equals(conflict) && !AUTHORITY.equals(conflict) && !LABELS.equals(conflict)) return false;
         WorkItemEvent current = (WorkItemEvent) history.getLast().payload();
         return "verify".equals(current.phase()) && WorkItemLifecycle.VERIFY_RESULT_REASONS.contains(current.reason())
-                && current.preparation() != null && current.policy() != null
-                && sameDecision(opening(current.gate()), current)
-                && current.sourceId().equals(observed.source().id())
-                && current.repositoryId().equals(observed.source().repositoryId())
-                && current.issue().ref().equals(observed.evidence().issue().ref())
+                && current.preparation() != null
                 && live.selected() != null && !"off".equals(live.effective().getOrDefault(WorkPolicy.Phase.VERIFY, "off"));
     }
 

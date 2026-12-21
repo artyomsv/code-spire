@@ -25,7 +25,7 @@ public final class WorkReviewFixLifecycle {
     public static final Set<String> REVIEW_FIX_HANDOFF_REASONS = Set.of("review_fix_findings_left", "review_fix_run_failed",
             "review_fix_stopped", "review_fix_item_limit_reached", "review_fix_manual_fix_pushed");
     /** What ends a review fix, beside the completed review of a later head and the next land gate. */
-    public static final Set<String> REVIEW_FIX_ENDS = Set.of(REVIEW_FIX_HANDED, REVIEW_FIX_STOPPED, "LAND_FIX_REQUESTED",
+    public static final Set<String> REVIEW_FIX_ENDS = Set.of(WorkItemStop.MILESTONE, REVIEW_FIX_HANDED, REVIEW_FIX_STOPPED, "LAND_FIX_REQUESTED",
             "WORK_ITEM_LANDED", "LAND_HANDED", "PULL_REQUEST_CLOSED", "READMITTED");
     /** The phases a fix's pushed head has reached once delivery completed: its execution stands on the published head. */
     private static final Set<String> PUBLISHED_PHASES = Set.of("review", "land");
@@ -46,7 +46,7 @@ public final class WorkReviewFixLifecycle {
 
     /** Whether {@code event} ends the review fix in progress before it. */
     public static boolean ends(WorkItemEvent event) {
-        return REVIEW_FIX_ENDS.contains(event.milestone())
+        return WorkItemStop.rejected(event) || REVIEW_FIX_ENDS.contains(event.milestone())
                 || "PHASE_COMPLETED".equals(event.milestone()) && "review".equals(event.phase())
                 || "GATE_OPENED".equals(event.milestone()) && event.gate() != null && "land".equals(event.gate().phase());
     }
@@ -101,22 +101,17 @@ public final class WorkReviewFixLifecycle {
         return "review".equals(item.phase()) && "awaiting_input".equals(item.workflowStatus()) && REVIEW_FIX_HANDOFF_REASONS.contains(item.reason());
     }
 
-    /**
-     * Whether Stop may end this item: a review fix holds its pull request ({@link #holdsPullRequest}) and the item waits at
-     * review, active or handed over, or a person took it over. Readmit and resume are refused then, so Stop is the way out;
-     * a recheck that leaves the item at review keeps it.
-     */
+    /** The batch still owns its pull request, including during build, verification and delivery. */
     public static boolean stoppable(WorkItemEvent item, List<WorkItemEvent> history) {
-        if (!holdsPullRequest(history)) return false;
-        return "suspended".equals(item.workflowStatus())
-                || "review".equals(item.phase()) && Set.of("active", "awaiting_input").contains(item.workflowStatus());
+        return holdsPullRequest(history) && !Set.of("completed", "stopped", "retired").contains(item.workflowStatus());
     }
 
     /** Stop on a {@link #stoppable} item: it ends, and its pull request is left open as it is. */
     public static WorkItemEvent stoppedByOperator(WorkItemEvent item, List<WorkItemEvent> history) {
         if (!stoppable(item, history)) throw new IllegalStateException("Only an item a review fix handed over can stop it, not "
                 + item.phase() + " / " + item.workflowStatus() + " / " + item.reason());
-        return WorkItemLifecycle.state(item, "stopped", "review_fix_stopped_by_operator", REVIEW_FIX_STOPPED, null, item.progress().reserve(false));
+        return WorkItemLifecycle.state(item, "stopped", "review_fix_stopped_by_operator", REVIEW_FIX_STOPPED,
+                WorkItemStop.invalidate(item.gate()), item.progress().reserve(false));
     }
 
     /** The latest review fix request of this generation, or null. */

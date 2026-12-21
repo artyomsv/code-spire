@@ -4260,3 +4260,37 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   found a race between `/fix` and a batch, a waiting batch that a pushed `/fix` stranded, batch rows that outlived
   their item, and no way to stop a handed-over item; each is fixed with a test. Review `approve` waits as before. The work item page lists the rounds.
   Upgrade: roll the orchestrator (V152) with the dashboard.
+
+## Local Stop for stranded work items (2026-12-21)
+
+An administrator can now stop an item such as the invalid plan in artyomsv/code-spire#627
+through the existing Stop endpoint after manual delivery or label removal. The command checks
+the displayed revision under the item lock without contacting the tracker or forge. One decision
+records the operator and note, supersedes an open gate, releases capacity, refuses pending work
+and queues run holds. An explicit Stop during a fix ends the item without handing it back for
+another decision. A final check under the item lock withdraws a prepared send if Stop wins.
+A push, proposal or merge that already has permission can finish. The factory records the
+outcome and late usage while the item stays stopped. Unresolved external writes block
+readmission. Stop also works after deletion or transfer. The retirement event keeps the original
+ticket identity out of admission and preparation after Stop, including on later scans.
+New tracker deliveries distinguish deletion from transfer. Older events keep their original
+combined description.
+
+A profile save left the plan decision on artyomsv/code-spire#623 unable to accept a Reject.
+The factory now checks that the same decision is still open and the person can still answer
+before allowing Reject across policy, label or authority changes. It records the rejection,
+releases capacity and holds builds even during a land or review fix. A changed attempt or
+artifact still blocks the answer.
+
+The detail page now offers administrators **Stop work item** in every status except
+completed and stopped. The confirmation binds the note to the displayed revision and
+warns that a merge already sent can finish. Retry land keeps its own hand-off note.
+Full history shows the operator and note on the original Stop event. Build shows a
+late push confirmation. Land shows the commit and merger even when the item stays
+stopped, and a confirmed landing removes the readmission action.
+
+Stop and Reject now refresh the item, decisions and filtered lists together. Each page
+includes the status counts, so **Needs you** drops the item and **Stopped** keeps it
+accessible. Full history names the resolver of a rejected gate. The acting dashboard
+refreshes directly after success. Other sessions follow committed changes and catch up
+on reconnect without polling the tracker.

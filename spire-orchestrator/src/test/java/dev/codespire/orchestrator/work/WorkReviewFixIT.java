@@ -25,6 +25,41 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user="TEST-review-fix-admin",roles="spire-admin")
 class WorkReviewFixIT extends WorkReviewFixFixture {
+    @Test void rejectingVerifyEndsTheBatchWithoutHandOff() throws Exception {
+        String id = delivered(61);
+        var fix = firstBatch(id);
+        saga.on(new RunResult.RunWorkReady(fix.runId(), fix.work(), FIXED, List.of("TEST-file"), Map.of("INPUT", 7L), 9));
+        verifier.drain();
+        verifyResults.apply(failed(verifies.getLast()));
+        var gate = store.load(id).gate();
+        assertEquals(200, transitions.answer(gate.id(), gate.version(), "TEST-stop", false, null, "TEST-admin").status());
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals("REJECTED", store.load(id).gate().state());
+        assertEquals("ended", batchColumn(id, 1, "state"));
+        assertFalse(WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(store.history(id))));
+    }
+
+    @Test void directStopDuringABatchEndsItAndHoldsBothRuns() throws Exception {
+        String id = delivered(61);
+        var fix = firstBatch(id);
+        assertTrue(reviewFixes.fixing(review));
+        assertEquals(200, stop(id).status());
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals("review_fix_stopped_by_operator", store.load(id).reason());
+        assertEquals("REVIEW_FIX_STOPPED", store.load(id).milestone());
+        control.suspend(id, "scm", "TEST-after-stop", "900123", FIXED);
+        assertEquals("stopped", store.load(id).workflowStatus());
+        assertEquals("ended", batchColumn(id, 1, "state"));
+        assertTrue(reviewFixes.fixing(review), "a manual fix waits until the held run ends");
+        runEnded(fix.runId(), "cancelled");
+        assertFalse(reviewFixes.fixing(review));
+        assertEquals(2, count("""
+                SELECT count(*) FROM work_run_hold_outbox h JOIN work_run_effect e
+                ON h.run_id=e.run_id AND h.work_item_id=e.work_item_id AND h.generation=e.generation
+                AND h.build_attempt_id=e.attempt_id AND h.preparation_binding=e.preparation_binding
+                WHERE h.work_item_id=?
+                """, id));
+    }
 
     /**
      * Two blocking rounds, then a review with only a lesser finding open: each round is one batch from the head its review

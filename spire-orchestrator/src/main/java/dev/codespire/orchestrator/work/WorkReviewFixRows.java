@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkItemStop;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import dev.codespire.encryption.EncryptionService;
 import io.quarkus.narayana.jta.QuarkusTransaction;
@@ -143,7 +144,7 @@ public class WorkReviewFixRows {
      */
     static void endedBy(Connection c, WorkItemEvent event) throws SQLException {
         String state = ENDED_BY.get(event.milestone());
-        if (state == null && (!WorkReviewFixLifecycle.REVIEW_FIX_ENDS.contains(event.milestone())
+        if (state == null && !WorkItemStop.rejected(event) && (!WorkReviewFixLifecycle.REVIEW_FIX_ENDS.contains(event.milestone())
                 || WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(event.milestone()))) return;
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE work_review_fix SET state=?,reason=?,updated_at=now() WHERE work_item_id=? AND state='fixing'")) {

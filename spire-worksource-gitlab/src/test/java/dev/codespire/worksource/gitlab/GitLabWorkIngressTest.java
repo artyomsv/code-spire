@@ -40,6 +40,13 @@ class GitLabWorkIngressTest {
         labels.putArray("current").addObject().put("title","TEST-retained");
         labels.withArray("current").addObject().put("title","TEST-auto");return root;
     }
+    @Test void deletionCarriesTheRetirementCause() throws Exception {
+        ObjectNode root = payload();
+        ((ObjectNode) root.path("object_attributes")).put("action","delete");
+        var activity = ingress.translate(headers,mapper.writeValueAsBytes(root),"https://gitlab.example.test").getFirst().activity();
+        assertTrue(activity.retired());
+        assertEquals(WorkSourceActivity.Retirement.DELETED, activity.retirement());
+    }
     @Test void verifiedDeltaCarriesOnlyTheAddedLabelsActor() throws Exception {
         var signals=ingress.translate(headers,mapper.writeValueAsBytes(payload()),"https://gitlab.example.test");
         assertEquals(1,signals.size());var signal=signals.getFirst();
