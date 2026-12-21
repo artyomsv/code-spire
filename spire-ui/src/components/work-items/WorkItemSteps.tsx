@@ -76,7 +76,7 @@ function Prepared({ item, part }: { item: Item; part: 'specification' | 'plan' }
  * A recorded subject as the person it names: an operator by the name they signed in with, a forge person by handle,
  * otherwise the id itself, so the record stays readable for an operator never seen on this dashboard.
  */
-function personName(item: Item, subject: string | null | undefined) {
+export function personName(item: Item, subject: string | null | undefined) {
   if (!subject) return 'an unknown actor';
   const operator = item.operators?.find(candidate => candidate.subject === subject);
   if (operator) return operator.displayName || operator.username || subject;

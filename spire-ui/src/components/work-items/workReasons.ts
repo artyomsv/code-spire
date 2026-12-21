@@ -1,3 +1,4 @@
+import { WORK_COMMAND_REASONS } from './workCommandReasons';
 import { TOKEN_TYPE_LABEL } from '../../llmPricing';
 import { AGENT_INTERNET_REASONS } from './agentInternetReasons';
 import { VERIFY_ACCEPT_REASONS } from './verifyReasons';
@@ -12,16 +13,12 @@ import { REVIEW_FIX_REASONS } from './reviewFixReasons';
  * on, and the operator needs a sentence. Refusals that name a rule carry a detail as well — one
  * reason covers five plan rules, so "single_step_plan_required" alone cannot say what to change.
  */
-const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS, ...REVIEW_FIX_REASONS,
+const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS, ...REVIEW_FIX_REASONS, ...WORK_COMMAND_REASONS,
   ticket_body_empty: 'This ticket has no description, so there is nothing to build from. Write what the task must achieve, then prepare it again.',
   ticket_body_too_large: 'This ticket is too long to use as a specification. Shorten it, or link the detail from a shorter description.',
   build_defaults_missing: 'This repository has no build setup yet, so the factory does not know which branch, harness or model to use. Set it on the repository Factory tab, step 5.',
   preparation_failed: 'The factory could not prepare this task. The log names what failed; it will try again shortly.',
   already_prepared: 'This task is already prepared.',
-  work_item_stopped_by_operator: 'An operator stopped this work item.',
-  work_item_changed: 'The work item changed. Refresh the workflow and review it again.',
-  work_item_stop_unavailable: 'This work item has already completed or stopped.',
-  work_item_unknown: 'That work item no longer exists.',
   specification_required: 'A specification is required before work can continue.',
   // Generated preparation (M4 slice 3): the factory writes these itself, so nobody is asked to prepare the task.
   specification_to_write: 'The factory will write the specification with the build model, from this ticket and the repository.',

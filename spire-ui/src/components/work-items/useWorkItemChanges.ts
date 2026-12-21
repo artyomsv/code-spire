@@ -1,4 +1,4 @@
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient, type QueryFunctionContext } from '@tanstack/react-query';
 import { useLiveSocket, type LiveSocketState } from '../../hooks/useLiveSocket';
 import { invalidateLive, noticeLive } from '../../liveCache';
 import { workKeys } from './workQueries';
@@ -11,6 +11,28 @@ function changedIds(frame: unknown): readonly string[] | '*' | null {
   return Array.isArray(changed) && changed.every(id => typeof id === 'string') ? changed : null;
 }
 
+// Keep the first snapshot out of the cache if a notice arrived while it was being read.
+// During the one follow-up, subsequent notices use the ordinary coalescing path.
+const initial = new WeakMap<object, { changed: boolean }>();
+
+export function workRead<T>(read: () => Promise<T>) {
+  return async ({ client, queryKey }: QueryFunctionContext): Promise<T> => {
+    const query = client.getQueryCache().find({ queryKey, exact: true });
+    if (!query || query.state.data !== undefined) return read();
+    const pending = { changed: false };
+    initial.set(query, pending);
+    try {
+      const result = await read();
+      if (!pending.changed) return result;
+    } catch (error) {
+      if (!pending.changed) throw error;
+    } finally {
+      if (initial.get(query) === pending) initial.delete(query);
+    }
+    return read();
+  };
+}
+
 /** Reads that ask the forge, not the database: no notice covers them, and re-reading them spends its rate limit. */
 const FORGE_READS = new Set<unknown>(['tracker', 'evidence']);
 
@@ -18,7 +40,7 @@ const FORGE_READS = new Set<unknown>(['tracker', 'evidence']);
  * Counts travel with every page. A change can move rows between filters and close
  * a decision in both the global and per-item views.
  */
-function refresh(client: QueryClient, ids: readonly string[] | '*', immediate: boolean) {
+function refresh(client: QueryClient, ids: readonly string[] | '*', mode: 'replace' | 'notice') {
   const cache = client.getQueryCache();
   const queries = cache.findAll({
     queryKey: workKeys.all,
@@ -30,16 +52,17 @@ function refresh(client: QueryClient, ids: readonly string[] | '*', immediate: b
     const key = query.queryKey;
     // An inactive page could otherwise flash its old actions on the next visit.
     if (!query.getObserversCount()) cache.remove(query);
-    // Supersede outstanding reads on command success and reconnect. Also discard
-    // initial snapshots that could present an already closed gate for the first time.
-    else if (immediate || query.state.data === undefined) void invalidateLive(client, key);
+    else if (mode === 'replace') {
+      initial.delete(query);
+      void invalidateLive(client, key);
+    } else if (initial.has(query)) initial.get(query)!.changed = true;
     else noticeLive(client, { queryKey: key, exact: true });
   }
 }
 
 /** A committed command refreshes its reads even if this screen has paused its socket. */
 export function refreshWorkItem(client: QueryClient, id: string) {
-  refresh(client, [id], true);
+  refresh(client, [id], 'replace');
 }
 
 export function useWorkItemChanges({ enabled = true }: { enabled?: boolean } = {}): LiveSocketState {
@@ -47,10 +70,10 @@ export function useWorkItemChanges({ enabled = true }: { enabled?: boolean } = {
   return useLiveSocket({
     path: '/api/ws/work-items',
     enabled,
-    onOpen: () => refresh(client, '*', true),
+    onOpen: () => refresh(client, '*', 'replace'),
     onFrame: frame => {
       const changed = changedIds(frame);
-      if (changed !== null) refresh(client, changed, false);
+      if (changed !== null) refresh(client, changed, 'notice');
     },
   });
 }

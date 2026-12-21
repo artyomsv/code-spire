@@ -165,8 +165,9 @@ function merger(item: LandItem, mergedBy: string): string {
 export function landProgress(item: LandItem): string | null {
   const land = item.land ?? null;
   const landing = item.progress?.execution?.landing;
-  if (item.workflowStatus === 'completed' && landing) {
-    return `Merged ${landing.mergeCommit.slice(0, 7)} by ${merger(item, landing.mergedBy)}${branchWords(land?.branchDeleted)}`;
+  if (landing) {
+    const branch = item.workflowStatus === 'stopped' ? ', branch kept' : branchWords(land?.branchDeleted);
+    return `Merged ${landing.mergeCommit.slice(0, 7)} by ${merger(item, landing.mergedBy)}${branch}`;
   }
   if (land?.fixInProgress) {
     const what = FIXING[land.reason ?? ''] ?? workReason(land.reason ?? '');

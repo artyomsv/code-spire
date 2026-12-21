@@ -12,7 +12,7 @@ import { fetchWorkSources, rescanWorkSource } from './workSourcesApi';
 import { workReason } from './workReasons';
 import { FILTERS, filterById, nextAction } from './workJourney';
 import { useTicketTitles } from './useTicketTitles';
-import { useWorkItemChanges } from './useWorkItemChanges';
+import { useWorkItemChanges, workRead } from './useWorkItemChanges';
 import { workKeys } from './workQueries';
 import WorkItemTable from './WorkItemTable';
 import DecisionPanel from './DecisionPanel';
@@ -58,7 +58,7 @@ export default function WorkItems() {
   const client = useQueryClient();
   // A page is keyed on the filter and offset it answers, so a new filter never shows the old rows, and a read for
   // another filter can never land here.
-  const query = useQuery({ queryKey: workKeys.list(filter.id, offset), queryFn: () => getWorkItems(offset, PAGE_SIZE, filter.statuses) });
+  const query = useQuery({ queryKey: workKeys.list(filter.id, offset), queryFn: workRead(() => getWorkItems(offset, PAGE_SIZE, filter.statuses)) });
   const feed = useWorkItemChanges();
   const page = query.data ?? null;
   const total = page?.total;

@@ -1,3 +1,4 @@
+import { stoppedByOperator } from './workCommandReasons';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { resumeWorkItem, retryLand, type WorkItemDetail } from '../../api';
@@ -76,7 +77,7 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   // Readmit is refused at land whenever the item waits, handed or not: its delivered pull request is still open (A8).
   const missingBranch = item.workflowStatus === 'suspended' && !coordinates;
   const stoppable = item.workflowStatus !== 'completed' && item.workflowStatus !== 'stopped';
-  const landed = item.workflowStatus === 'completed' && item.progress?.execution?.landing != null;
+  const landed = item.progress?.execution?.landing != null;
   const retired = retiredSource(item);
   const handedAtLand = stoppable && !retired && item.land?.handedOver === true;
   const waitingAtLand = item.phase === 'land' && ['awaiting_input', 'capability_unavailable', 'not_eligible'].includes(item.workflowStatus);
@@ -99,7 +100,7 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   // button the server might have allowed rather than offering one it must refuse.
   const attempted = (item.builds ?? []).some(build => build.generation === item.generation);
   // A generated item's specification and plan are written by the factory; the server refuses to copy its ticket.
-  const canCompose = !retired && !attempted && item.generated !== true
+  const canCompose = !stoppedByOperator(item) && !retired && !attempted && item.generated !== true
     && ['awaiting_input', 'capability_unavailable', 'not_eligible', 'stopped', 'waiting_approval'].includes(item.workflowStatus);
   if (!canResume && !canReadmit && !canCompose && !stoppable) return null;
   const landHint = handedAtLand && !landNote.trim() ? 'Write a land note to unlock Retry land.' : null;
