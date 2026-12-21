@@ -71,6 +71,22 @@ class WorkItemCostChangeTriggersTest extends WorkCostFixture {
     }
 
     @Test
+    void payerAndOutcomeChangesRefreshMissingPricesWithoutLedgerWrites() throws Exception {
+        String run = finished(itemId, "BUILD", 1);
+        publisher.publish();
+        try (NoticeTap tap = NoticeTap.listen()) {
+            executeWith("UPDATE factory_run SET paid_by='SUBSCRIPTION' WHERE run_id=?", run);
+            assertEquals(List.of(itemId), publishAndDrain(tap));
+            executeWith("UPDATE factory_run SET status='running', ended_at=NULL WHERE run_id=?", run);
+            assertEquals(List.of(itemId), publishAndDrain(tap));
+            executeWith("UPDATE factory_run SET status='failed', ended_at=now(), failure_cause='CLONE_FAILED' WHERE run_id=?", run);
+            assertEquals(List.of(itemId), publishAndDrain(tap));
+            executeWith("UPDATE factory_run SET failure_cause='AGENT_FAILED' WHERE run_id=?", run);
+            assertEquals(List.of(itemId), publishAndDrain(tap));
+        }
+    }
+
+    @Test
     void latePriceCommitReachesTheNewOwnerEvenAfterPublicationRollback() throws Exception {
         String run = finished(itemId, "PLAN", 1);
         String other = copyItem(itemId);
@@ -78,16 +94,15 @@ class WorkItemCostChangeTriggersTest extends WorkCostFixture {
         publisher.publish();
         try (NoticeTap tap = NoticeTap.listen(); Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
-            try (var price = c.prepareStatement("UPDATE llm_charge SET list_cost_millicents=42 WHERE id=?")) {
+            try (var price = c.prepareStatement("UPDATE llm_charge SET list_cost_millicents=42 WHERE id=?");
+                 var attempt = c.createStatement()) {
                 price.setObject(1, charge);
                 assertEquals(1, price.executeUpdate());
                 executeWith("UPDATE factory_run SET work_item_id=? WHERE run_id=?", other, run);
                 assertEquals(Set.of(itemId, other), Set.copyOf(publishAndDrain(tap)));
                 c.commit();
                 assertEquals(List.of(), tap.drain(QUIET));
-                try (var attempt = c.createStatement()) {
-                    attempt.execute(WorkCostPublisher.PUBLISH);
-                }
+                attempt.execute(WorkCostPublisher.PUBLISH);
             } finally {
                 c.rollback();
                 c.setAutoCommit(true);
