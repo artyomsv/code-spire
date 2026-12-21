@@ -84,7 +84,7 @@ public class WorkReviewFixes {
             // Checked before the fix is requested, so the operator hears which limit, not policy_cap_reached deeper in build.
             String limit = item.progress().limitReachedKeepingExecution(item.policy().limits());
             rows.insert(c, new WorkReviewFixRows.Row(fixId, item, request.reviewId(), head, limit == null ? "fixing" : "handed",
-                    limit == null ? null : "review_fix_item_limit_reached", limit, targets, sameModel));
+                    limit == null ? null : "review_fix_item_limit_reached", limit, targets, sameModel, "findings"));
             if (limit != null) {
                 WorkItemEvent next = WorkReviewFixLifecycle.handed(item, "review_fix_item_limit_reached", item.progress().execution());
                 store.appendDecision(c, history, next, "review-fix-limit:" + fixId);

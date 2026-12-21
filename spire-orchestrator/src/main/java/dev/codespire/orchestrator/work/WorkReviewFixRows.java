@@ -34,11 +34,11 @@ public class WorkReviewFixRows {
     /** One batch as the item's journey shows it. */
     public record Batch(UUID id, int round, long pullRequest, String reviewedHead, String fixedHead, String state, String reason,
                         String note, List<WorkReviewFixPrompt.Target> targets, List<WorkReviewFixPrompt.Left> left, Integer stillOpen,
-                        boolean sameModel, Instant createdAt) {}
+                        boolean sameModel, Instant createdAt, String targetKind) {}
 
     /** One row to insert: the batch, the item it belongs to and what it is asked to fix. */
     record Row(UUID fixId, WorkItemEvent item, String reviewId, String head, String state, String reason, String note,
-               List<WorkReviewFixPrompt.Target> targets, boolean sameModel) {}
+               List<WorkReviewFixPrompt.Target> targets, boolean sameModel, String targetKind) {}
 
     /** A batch's reviewed head and targets. */
     record Stored(String reviewedHead, List<WorkReviewFixPrompt.Target> targets) {}
@@ -188,8 +188,8 @@ public class WorkReviewFixRows {
 
     void insert(Connection c, Row row) throws SQLException, IOException {
         try (PreparedStatement ps = c.prepareStatement("""
-                INSERT INTO work_review_fix(fix_id,work_item_id,generation,pr_number,review_id,reviewed_head,state,reason,note,target_count,targets,same_model)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                INSERT INTO work_review_fix(fix_id,work_item_id,generation,pr_number,review_id,reviewed_head,state,reason,note,target_count,targets,same_model,target_kind)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """)) {
             ps.setObject(1, row.fixId());
             ps.setString(2, row.item().workItemId());
@@ -203,6 +203,7 @@ public class WorkReviewFixRows {
             ps.setInt(10, row.targets().size());
             ps.setBytes(11, encryption.encrypt(mapper.writeValueAsBytes(row.targets()), "work-review-fix:" + row.fixId()));
             ps.setBoolean(12, row.sameModel());
+            ps.setString(13, row.targetKind());
             ps.executeUpdate();
         }
     }
@@ -259,7 +260,7 @@ public class WorkReviewFixRows {
         List<Batch> batches = new ArrayList<>();
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
-                     SELECT fix_id,pr_number,reviewed_head,fixed_head,state,reason,note,targets,left_targets,still_open,same_model,created_at
+                     SELECT fix_id,pr_number,reviewed_head,fixed_head,state,reason,note,targets,left_targets,still_open,same_model,created_at,target_kind
                        FROM work_review_fix WHERE work_item_id=? AND generation=? ORDER BY created_at, fix_id
                      """)) {
             ps.setString(1, itemId);
@@ -272,7 +273,7 @@ public class WorkReviewFixRows {
                             rs.getString(6), rs.getString(7), decodeTargets(id, rs.getBytes(8)),
                             leftStored == null ? List.of() : decode(leftStored, "work-review-fix-left:" + id,
                                     new TypeReference<List<WorkReviewFixPrompt.Left>>() {}),
-                            rs.getObject(10, Integer.class), rs.getBoolean(11), rs.getTimestamp(12).toInstant()));
+                            rs.getObject(10, Integer.class), rs.getBoolean(11), rs.getTimestamp(12).toInstant(), rs.getString(13)));
                 }
             }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }

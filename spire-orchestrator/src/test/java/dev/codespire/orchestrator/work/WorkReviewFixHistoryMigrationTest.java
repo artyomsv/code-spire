@@ -1,0 +1,64 @@
+package dev.codespire.orchestrator.work;
+
+import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.UUID;
+import javax.sql.DataSource;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+@QuarkusTest
+class WorkReviewFixHistoryMigrationTest {
+    @Inject DataSource dataSource;
+
+    @Test
+    void upgradePreservesFindingsAndHeadUniquenessAcrossKinds() throws SQLException {
+        String schema = "test_rounds_" + UUID.randomUUID().toString().replace("-", "");
+        migrate(schema, "152");
+        try (Connection c = dataSource.getConnection(); Statement st = c.createStatement()) {
+            String previous = c.getSchema();
+            try {
+                c.setSchema(schema);
+                st.executeUpdate("""
+                        INSERT INTO work_review_fix(fix_id,work_item_id,generation,pr_number,review_id,reviewed_head,
+                                                    state,target_count,targets,left_targets,fixed_head,still_open)
+                        VALUES (gen_random_uuid(),'TEST-item',1,901,'TEST-review','TEST-base',
+                                'done',2,'TEST-cipher','TEST-left','TEST-push',1)
+                        """);
+                migrate(schema, "153");
+                verifyHistory(st);
+                SQLException duplicate = assertThrows(SQLException.class, () -> st.executeUpdate("""
+                        INSERT INTO work_review_fix(fix_id,work_item_id,generation,pr_number,review_id,reviewed_head,
+                                                    state,target_count,targets,target_kind)
+                        VALUES (gen_random_uuid(),'TEST-item',1,901,'TEST-review','TEST-base','fixing',1,'TEST-cipher','checks')
+                        """));
+                assertEquals("23505", duplicate.getSQLState());
+            } finally {
+                c.setSchema(previous);
+                st.execute("DROP SCHEMA " + schema + " CASCADE");
+            }
+        }
+    }
+
+    private void verifyHistory(Statement st) throws SQLException {
+        try (ResultSet rs = st.executeQuery("""
+                SELECT target_kind, still_open, target_count FROM work_review_fix
+                 WHERE state='done' AND fixed_head='TEST-push' AND targets='TEST-cipher' AND left_targets='TEST-left'
+                """)) {
+            assertTrue(rs.next());
+            assertEquals("findings", rs.getString(1));
+            assertEquals(1, rs.getInt(2));
+            assertEquals(2, rs.getInt(3));
+            assertFalse(rs.next());
+        }
+    }
+
+    private void migrate(String schema, String target) {
+        Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema).target(target).load().migrate();
+    }
+}
