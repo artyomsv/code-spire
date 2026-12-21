@@ -249,4 +249,16 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals("build",store.load(id).phase(),store.load(id).reason());
         assertEquals("failed",runs.find(fixRun).orElseThrow().status());
     }
+
+    /** A confirmed push stays evidence after its delivery is refused: a stop then keeps the pushed head. */
+    @Test void aPushStaysPushedAfterItsDeliveryIsRefused() throws Exception {
+        String id=delivered(61);RunCommand.ExecuteWorkRun fix=firstBatch(id);UUID attempt=built(id,fix,FIXED);
+        WorkExecution built=store.load(id).progress().execution();
+        try(var c=dataSource.getConnection()){assertFalse(WorkReviewFixRows.pushed(c,built),"held, not pushed");}
+        pushed(id,fix,attempt);
+        try(var c=dataSource.getConnection();var ps=c.prepareStatement("UPDATE work_delivery_effect SET state='refused',reason='TEST-refused' WHERE attempt_id=?")) {
+            ps.setObject(1,attempt);ps.executeUpdate();
+            assertTrue(WorkReviewFixRows.pushed(c,built),"the run's own push is the evidence");
+        }
+    }
 }

@@ -93,10 +93,14 @@ public class WorkReviewFixRows {
         }
     }
 
-    /** Whether delivery confirmed the push of {@code execution}'s run: its head is then on the pull request. */
+    /**
+     * Whether {@code execution}'s run pushed: it succeeded with its own branch as the pushed ref, the evidence delivery
+     * moves its effect to pushed on. Read from the run, not the effect: a refused delivery rewrites the effect's state
+     * before the stop is decided, and the push stays on the pull request all the same.
+     */
     static boolean pushed(Connection c, WorkExecution execution) {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM work_delivery_effect WHERE run_id = ? AND state IN ('pushed', 'proposing', 'delivered')")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM factory_run WHERE run_id = ? AND status = 'succeeded'"
+                + " AND pushed_ref = 'refs/heads/' || branch")) {
             ps.setString(1, execution.runId());
             try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
