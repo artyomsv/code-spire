@@ -316,6 +316,28 @@ the other; (5) on the first real 429 record its status, pairs and Codex's exit h
 `SeatLimitReset`. Until step 5, this entry stands. Narrowed:
 `techdebt/spire-orchestrator/4-2-no-harness-reports-a-rate-limit-so-the-pool-only-heals-by-hand.md`.
 
+## Work item repository choices (2026-12-21)
+
+- Pending deployment checks for both roles. Open **Repository** on Work items and verify that
+  same-named repositories show their forge, two on one forge type show their hosts, and repositories without sources are absent.
+  From page two, select a repository with only a disabled source and no items. Check that the
+  status stays selected on the empty first page. From another repository's second page, choose
+  **All repositories**. Check that `repo` disappears from the address and request, the page
+  resets and the counts cover all repositories. Use Back and Forward to revisit both views.
+- The HTTP tests use simulated roles. Through the deployed gateway, compare
+  `GET /api/work-items/repositories` as a viewer and an administrator. Both should see the same
+  five fields per repository, including one with only a disabled source and no items. Confirm
+  that the viewer gets HTTP 403 from `GET /api/work-sources`.
+- With active items in two repositories, request `GET /api/work-items?repo=<key>&status=active&limit=1`
+  through the gateway. Step through offsets and check that only the selected repository appears.
+  Check that `total` covers all its active items and that choosing a status with no matches leaves
+  its workflow counts intact. Compare `repo=` with omitting the parameter for the combined results.
+- Open `#/work-items?repo=<key>&filter=running` as a viewer in a repository with pending decisions
+  and no running items. Check the empty page, All count and Needs you banner. Follow Show them,
+  reload and use Back and Forward. Switch between two repository links on a slow connection.
+  Confirm that Refresh and a live status change update only the displayed repository and that
+  the viewer makes no request to `/api/work-sources`.
+
 ## Server pages (2026-12-02)
 
 - **The claim:** a page of 50 reads fast over a real table. **Why nothing catches it:** CI holds a few dozen rows, and
@@ -2652,7 +2674,7 @@ Check the latest bundle publishes the earlier head, the acceptance remains visib
 the pull request identifies every unbuilt step. Remove a held bundle before publication
 in a separate run and confirm the worker fails closed without pushing or rebuilding.
 
-### Review fix history after a failed push (V155, unverified live)
+### Review fix history after a failed push (V156, unverified live)
 
 On an authorized upgrade, compare existing findings, leftovers, counts and run links before and
 after migration. Observe a review fix push that fails CI.

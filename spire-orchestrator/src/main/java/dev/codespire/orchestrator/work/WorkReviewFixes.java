@@ -85,7 +85,7 @@ public class WorkReviewFixes {
     /** A skip whose checks failed: the review it ended, why the checks failed, and whether the fix shares the review's model. */
     record CheckRepair(String reviewId, WorkReviewChecks.Evidence evidence, boolean sameModel) {}
 
-    /** What one batch is asked to fix. @param kind {@code findings} or {@code checks} (V155) */
+    /** What one batch is asked to fix. @param kind {@code findings} or {@code checks} (V156) */
     private record Batch(String reviewId, List<WorkReviewFixPrompt.Target> targets, boolean sameModel, String kind) {}
 
     /** Caller has revalidated the skip and excluded manual fixes under both locks. No provider calls here. */

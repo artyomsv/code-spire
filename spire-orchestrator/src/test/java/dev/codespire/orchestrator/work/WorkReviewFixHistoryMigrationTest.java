@@ -19,7 +19,7 @@ class WorkReviewFixHistoryMigrationTest {
     @Test
     void upgradePreservesFindingsAndHeadUniquenessAcrossKinds() throws SQLException {
         String schema = "test_rounds_" + UUID.randomUUID().toString().replace("-", "");
-        migrate(schema, "154");
+        migrate(schema, "155");
         try (Connection c = dataSource.getConnection(); Statement st = c.createStatement()) {
             String previous = c.getSchema();
             try {
@@ -30,7 +30,7 @@ class WorkReviewFixHistoryMigrationTest {
                         VALUES (gen_random_uuid(),'TEST-item',1,901,'TEST-review','TEST-base',
                                 'done',2,'TEST-cipher','TEST-left','TEST-push',1)
                         """);
-                migrate(schema, "155");
+                migrate(schema, "156");
                 verifyHistory(st);
                 SQLException duplicate = assertThrows(SQLException.class, () -> st.executeUpdate("""
                         INSERT INTO work_review_fix(fix_id,work_item_id,generation,pr_number,review_id,reviewed_head,

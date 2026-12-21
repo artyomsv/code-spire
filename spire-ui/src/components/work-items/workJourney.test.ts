@@ -44,6 +44,8 @@ it('draws a retired item as stopped where it was, not as done', () => {
 it('opens an open decision beside the list', () => {
   const gate = { id: 'TEST-gate', version: 1, state: 'OPEN' as const, phase: 'plan', generation: 1, itemRevision: 1, policyRevision: 1, artifact: null,
     openedAt: '2026-09-15T17:42:46Z', expiresAt: '2026-09-16T17:42:00Z', resolver: null, channel: null, note: null };
+  expect(nextAction(row({ workflowStatus: 'waiting_approval', gate }), 'TEST-repo')?.to)
+    .toBe('/work-items?filter=needs-you&decide=TEST-item&repo=TEST-repo');
   expect(nextAction(row({ workflowStatus: 'waiting_approval', gate }))).toEqual({ label: 'Review the plan decision', to: '/work-items?filter=needs-you&decide=TEST-item' });
   // A decision that is no longer open offers nothing to answer.
   expect(nextAction(row({ workflowStatus: 'waiting_approval', gate: { ...gate, state: 'SUPERSEDED' } }))).toBeNull();

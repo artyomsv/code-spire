@@ -44,12 +44,7 @@ class WorkReviewCheckRaceIT extends WorkReviewChecksFixture {
                 Evidence evidence = provider.read(item, red);
                 assertEquals(Outcome.READY, evidence.outcome());
                 arrived.countDown();
-                try {
-                    assertTrue(release.await(30, TimeUnit.SECONDS), "decision barrier timed out");
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    throw new AssertionError(interrupted);
-                }
+                assertTrue(assertDoesNotThrow(() -> release.await(30, TimeUnit.SECONDS)), "decision barrier timed out");
                 return evidence;
             }
         });
