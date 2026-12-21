@@ -319,7 +319,9 @@ and reconcile at most ten per sweep.
 
 New issues, outstanding work, changed authority or location, uncertain labels and any
 mapped name still require verification. Even a previously rejected label can have a new
-applier. The scanner and signed deliveries still use two matching issue reads around the
+applier. If the latest decision cannot be read, the scanner stages that candidate for
+normal verification. Earlier candidates can commit before the failed stream is retried.
+The scanner and signed deliveries still use two matching issue reads around the
 paginated label audit for admission. List data alone cannot authorize work.
 
 **Tracker activity.** `WorkActivityPoller` skips retired and completed items and removes idle

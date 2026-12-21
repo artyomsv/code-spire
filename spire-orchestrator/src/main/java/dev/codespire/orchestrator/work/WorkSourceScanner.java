@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.WorkItemIds;
 import dev.codespire.contract.work.WorkControl;
+import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkPolicy;
 import dev.codespire.worksource.*;
@@ -130,6 +131,12 @@ public class WorkSourceScanner {
         return true;
     }
 
+    private record Scope(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy) {
+        String id(WorkIssueLocation issue) {
+            return WorkItemIds.of(source.scm(), source.forgeOrigin(), source.repository(), issue.ref());
+        }
+    }
+
     private enum Stage { STALE, ADVANCED, PENDING }
 
     private Stage stage(WorkSourceRegistry.Source source, long policyRevision, WorkPage<ListedIssue> page) {
@@ -142,25 +149,35 @@ public class WorkSourceScanner {
                         rs.next(); if (rs.getObject(1) != null) return Stage.STALE;
                     }
                 }
-                List<WorkIssueLocation> pending = new ArrayList<>();
-                for (ListedIssue candidate : page.items()) {
-                    var issue = candidate.issue();
-                    if (issue.ref().type() != source.type() || !issue.ref().origin().equals(source.origin())
-                            || !issue.ref().projectId().equals(source.projectId())) throw new WorkSourceException("Candidate is outside the source.");
-                    if (!unchangedIdle(c, source, policy, candidate)) pending.add(issue);
-                }
+                var pending = toVerify(c, new Scope(source, policy), page);
                 if (pending.isEmpty()) {
                     advance(c, source.id(), page.nextCursor());
                     return Stage.ADVANCED;
                 }
-                writeBatch(c, source.id(), page.nextCursor(), pending);
+                writeBatch(c, new Batch(source.id(), page.nextCursor()), pending);
                 return Stage.PENDING;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
     }
 
-    private static void writeBatch(Connection c, UUID sourceId, String nextCursor,
-                                   List<WorkIssueLocation> pending) throws SQLException {
+    private List<WorkIssueLocation> toVerify(Connection c, Scope scope, WorkPage<ListedIssue> page) throws SQLException {
+        var source = scope.source();
+        List<WorkIssueLocation> pending = new ArrayList<>();
+        for (ListedIssue candidate : page.items()) {
+            var issue = candidate.issue();
+            var ref = issue.ref();
+            if (ref.type() != source.type() || !ref.origin().equals(source.origin())
+                    || !ref.projectId().equals(source.projectId())) throw new WorkSourceException("Candidate is outside the source.");
+            if (!unchangedIdle(c, scope, candidate)) pending.add(issue);
+        }
+        return pending;
+    }
+
+    private record Batch(UUID sourceId, String nextCursor) {}
+
+    private static void writeBatch(Connection c, Batch page, List<WorkIssueLocation> pending) throws SQLException {
+        UUID sourceId = page.sourceId();
+        String nextCursor = page.nextCursor();
         UUID batch = UUID.randomUUID();
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_source SET scan_batch=?,scan_next_cursor=?,scan_requested=true WHERE id=?")) {
             ps.setObject(1,batch); ps.setString(2,nextCursor); ps.setObject(3,sourceId); ps.executeUpdate();
@@ -174,33 +191,40 @@ public class WorkSourceScanner {
         }
     }
 
-    private static boolean matchesIdleProjection(Connection c, WorkSourceRegistry.Source source, long revision,
-                                                 WorkIssueLocation issue, String id) throws SQLException {
+    private static boolean matchesIdleProjection(Connection c, Scope scope, WorkIssueLocation issue) throws SQLException {
+        var source = scope.source();
         try (var ps = c.prepareStatement("""
                 SELECT 1 FROM work_item w WHERE w.id=? AND w.source_id=? AND w.repository_id=?
                     AND w.issue_id=? AND w.issue_key=? AND w.tracker_url=? AND w.profile_id IS NULL
-                    AND w.policy_revision=? AND NOT
+                    AND w.policy_revision=? AND w.workflow_status='not_eligible' AND NOT
                 """ + WorkActivityPoller.NEEDS_ACTIVITY)) {
-            ps.setString(1, id);
+            ps.setString(1, scope.id(issue));
             ps.setObject(2, source.id());
             ps.setObject(3, source.repositoryId());
             ps.setString(4, issue.ref().issueId());
             ps.setString(5, issue.issueKey());
             ps.setString(6, issue.link().toString());
-            ps.setLong(7, revision);
+            ps.setLong(7, scope.policy().revision());
             try (var rows = ps.executeQuery()) { return rows.next(); }
         }
     }
 
     // Only a negative list result is useful. A mapped name can have a new applier on every scan.
-    private boolean unchangedIdle(Connection c, WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy,
-                                  ListedIssue candidate) throws SQLException {
+    private boolean unchangedIdle(Connection c, Scope scope, ListedIssue candidate) throws SQLException {
+        var policy = scope.policy();
         if (!candidate.completeLabels().map(labels -> Collections.disjoint(labels, policy.mappings().keySet()))
                 .orElse(false)) return false;
         var issue = candidate.issue();
-        String id = WorkItemIds.of(source.scm(), source.forgeOrigin(), source.repository(), issue.ref());
-        if (!matchesIdleProjection(c, source, policy.revision(), issue, id)) return false;
-        var item = store.latest(id);
+        if (!matchesIdleProjection(c, scope, issue)) return false;
+        var source = scope.source();
+        String id = scope.id(issue);
+        WorkItemEvent item;
+        try {
+            item = store.latest(id);
+        } catch (RuntimeException unreadable) {
+            // Reconciliation reads the stream again after earlier candidates have committed.
+            return false;
+        }
         if (item == null) return false;
         // Require the entire decision to match a never-admitted item under today's authority.
         // This also rules out ignored labels, earlier admissions, gates and execution progress.

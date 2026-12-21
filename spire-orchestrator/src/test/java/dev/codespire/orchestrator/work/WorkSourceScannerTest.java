@@ -43,6 +43,32 @@ class WorkSourceScannerTest extends WorkFixture {
         scanAndCount(idle, 0);
     }
 
+    @Test void unreadableLatestDecisionLeavesOnlyThatCandidatePending() throws Exception {
+        var idle = discoverIdle();
+        execute("UPDATE event_log SET payload=decode('00','hex') WHERE stream_id=?", itemId);
+        String firstPath = "/repos/" + scope + "/issues/41";
+        var first = idle.deepCopy().put("id", 50000).put("number", 41)
+                .put("html_url", forge.baseUrl() + "/" + scope + "/issues/41");
+        var registered = sources.get(source).orElseThrow();
+        var ref = new WorkIssueRef(registered.type(), registered.origin(), registered.projectId(), "50000");
+        String healthy = WorkItemIds.of(registered.scm(), registered.forgeOrigin(), registered.repository(), ref);
+        extraItems.add(healthy);
+        String list = "/repos/" + scope + "/issues?state=open&sort=created&direction=asc&per_page=100&page=1";
+        forge.stubFor(get(urlEqualTo(list)).willReturn(okJson(mapper.createArrayNode().add(first).add(idle).toString())));
+        forge.stubFor(get(urlEqualTo(firstPath)).willReturn(okJson(first.toString())));
+        forge.stubFor(get(urlEqualTo(firstPath + "/timeline?per_page=100&page=1")).willReturn(okJson("[]")));
+        forge.resetRequests();
+
+        for (int retry = 0; retry < 2; retry++) {
+            assertThrows(RuntimeException.class, () -> scanner.scan(source));
+            assertNotNull(store.load(healthy));
+            assertEquals(1, count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source));
+            assertEquals(1, count("SELECT position FROM work_scan_candidate WHERE source_id=? AND issue_id='50001'", source));
+            assertEquals(2, forge.findAll(getRequestedFor(urlEqualTo(firstPath))).size());
+            assertEquals(2 * (retry + 1), forge.findAll(getRequestedFor(urlEqualTo(path))).size());
+        }
+    }
+
     @Test void completeUnmappedLabelsSkipOnlyWhilePolicyAndAuthorityMatch() throws Exception {
         var idle = discoverIdle();
         idle.withArray("labels").addObject().put("name", "TEST-unmapped");
