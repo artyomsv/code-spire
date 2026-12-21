@@ -86,6 +86,29 @@ class GitHubWorkSourceTest {
         return "/repos/" + scope + "/issues?state=open&sort=created&direction=asc&per_page=100&page=" + page;
     }
 
+    @Test void listEvidenceDistinguishesEmptyAndCompleteFromUnknownWithoutReadingIssues() {
+        var empty = ticket();
+        empty.putArray("labels");
+        var missing = ticket();
+        missing.remove("labels");
+        var malformed = ticket();
+        malformed.withArray("labels").addObject().put("name", 42);
+        var blank = ticket();
+        blank.putArray("labels").add(" ");
+        var values = mapper.createArrayNode().add(empty).add(ticket()).add(missing).add(malformed)
+                .add(blank).add(ticket().putNull("labels")).add(ticket().put("labels", "TEST-label"));
+        api.stubFor(get(urlEqualTo(listing(1))).willReturn(okJson(values.toString())));
+
+        var items = source.listedIssues(null).items();
+        assertEquals(7, items.size());
+        assertEquals(issue, items.getFirst().issue());
+        assertEquals(Set.of(), items.getFirst().completeLabels().orElseThrow());
+        assertEquals(Set.of("TEST-suggest"), items.get(1).completeLabels().orElseThrow());
+        for (var item : items.subList(2, items.size())) assertTrue(item.completeLabels().isEmpty());
+        api.verify(1, getRequestedFor(urlEqualTo(listing(1))));
+        api.verify(0, getRequestedFor(urlEqualTo(path)));
+    }
+
     private void pullRequestPage(String linkedPath) {
         ObjectNode pr = ticket().put("id", 50002).put("number", 43);
         pr.putObject("pull_request");

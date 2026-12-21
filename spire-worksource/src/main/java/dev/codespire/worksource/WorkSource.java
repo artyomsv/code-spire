@@ -1,5 +1,6 @@
 package dev.codespire.worksource;
 
+import java.util.Optional;
 import java.util.Set;
 
 /** A source instance is bound to one registered scope and explicit account by composition. */
@@ -9,6 +10,18 @@ public interface WorkSource {
     Set<Capability> capabilities();
     default String capabilityDetail() { return "Consult the selected source's supported operations."; }
     WorkPage<WorkIssueLocation> candidates(String cursor);
+
+    /** Only a complete list can rule labels out. Names never establish who applied a label. */
+    record ListedIssue(WorkIssueLocation issue, Optional<Set<String>> completeLabels) {
+        public ListedIssue { completeLabels = completeLabels.map(Set::copyOf); }
+    }
+
+    default WorkPage<ListedIssue> listedIssues(String cursor) {
+        var page = candidates(cursor);
+        return new WorkPage<>(page.items().stream().map(issue -> new ListedIssue(issue, Optional.empty())).toList(),
+                page.nextCursor());
+    }
+
     Fetch fetch(WorkIssueLocation issue);
     /** Resolve an operator-entered key inside this source, then use the stable identity for later reads. */
     default WorkIssueLocation resolve(String issueKey) {
