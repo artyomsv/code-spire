@@ -2651,3 +2651,11 @@ Repeat with an earlier refusal after an accepted unverified change and an empty 
 Check the latest bundle publishes the earlier head, the acceptance remains visible and
 the pull request identifies every unbuilt step. Remove a held bundle before publication
 in a separate run and confirm the worker fails closed without pushing or rebuilding.
+
+## Work-item subscription prices
+
+After upgrading the orchestrator through V153, compare both work-item GETs for an existing seat-paid
+item with the stored prices of its specification and build runs. Check that the item total agrees with
+the individual runs without rerunning them. On a mixed item, confirm the API subtotal and budget usage
+exclude subscription prices. Watch the work-item feed during a new run and confirm its item refreshes
+when the charge commits without a workflow event.

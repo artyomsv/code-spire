@@ -3,7 +3,8 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.*;
 import dev.codespire.orchestrator.web.ListPage;
-import dev.codespire.orchestrator.web.PageParams;
+import dev.codespire.orchestrator.factory.WorkItemCostReader;
+import dev.codespire.orchestrator.factory.WorkItemCostReader.Costs;
 import dev.codespire.worksource.*;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
@@ -111,7 +112,25 @@ public class WorkItemResource {
                         */
                        List<dev.codespire.orchestrator.operator.OperatorDirectory.Operator> operators,
                        /** The factory writes this item's specification and plan (M4 slice 3), so readmit may regenerate them. */
-                       boolean generated, WorkRefusalAnswers.RefusalDecision refusalDecision) {}
+                       boolean generated, WorkRefusalAnswers.RefusalDecision refusalDecision, Costs costs) {
+        public View(String id, UUID sourceId, UUID repositoryId, String repository, String issueKey, String trackerUrl,
+                       long generation, String phase, String workflowStatus, String reason, Profile profile, long revision,
+                       Instant updatedAt, List<WorkPolicy.IgnoredLabel> ignoredLabels, List<Milestone> events,
+                       Map<WorkPolicy.Phase,String> effectiveModes, Map<WorkPolicy.Phase,String> admittedModes,
+                       String policyReason, Profile ceiling, List<WorkPolicy.AppliedLabel> appliedLabels,
+                       WorkPolicyLimits effectiveLimits,WorkPolicyLimits admittedLimits,WorkGate gate,WorkProgress progress,
+                       WorkPreparation preparation,List<Build> builds,WorkControl control,
+                       List<WorkSourceRegistry.Person> people,
+                       WorkPreparationSweep.Health preparationHealth,
+                       LandView land,
+                       List<dev.codespire.orchestrator.operator.OperatorDirectory.Operator> operators,
+                       boolean generated, WorkRefusalAnswers.RefusalDecision refusalDecision) {
+            this(id,sourceId,repositoryId,repository,issueKey,trackerUrl,generation,phase,workflowStatus,reason,
+                    profile,revision,updatedAt,ignoredLabels,events,effectiveModes,admittedModes,policyReason,ceiling,
+                    appliedLabels,effectiveLimits,admittedLimits,gate,progress,preparation,builds,control,people,
+                    preparationHealth,land,operators,generated,refusalDecision,Costs.EMPTY);
+        }
+    }
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code
@@ -137,11 +156,6 @@ public class WorkItemResource {
         return allowed.stream().filter(person->referenced.contains(person.providerUserId())).toList();
     }
     /**
-     * @param composedSha256 the digest a specification composed from THIS ticket text would carry. The
-     *     screen compares it with the pinned one to say "the ticket changed after it was prepared"
-     *     without re-hashing anything in a browser, and without changing the bytes that were approved.
-     */
-    /**
      * @param composedSha256 what a specification composed from THIS ticket text would hash to, or null
      *     when the ticket could not be one at all
      * @param composedRefusal why it could not, when {@code composedSha256} is null. Without this an
@@ -158,36 +172,21 @@ public class WorkItemResource {
     @GET
     public ListPage<View> list(@QueryParam("offset") String offset, @QueryParam("limit") String limit,
                                @QueryParam("status") String status) {
-        // counts: items per workflow status across every page, so a filter can say how many rows it holds before it is
-        // chosen, and a band can say how many items need a person.
-        PageParams page = PageParams.parse(offset, limit);
-        // A screen groups several statuses under one filter ("needs you" is approval, input and
-        // suspension), so the filter accepts a comma-separated set rather than one status.
-        String[] statuses = status == null || status.isBlank() ? null
-                : Arrays.stream(status.split(",")).map(String::trim).filter(value -> !value.isEmpty()).distinct().toArray(String[]::new);
-        if (statuses != null && (statuses.length == 0 || statuses.length > 10)) throw new BadRequestException("Name between one and ten workflow statuses");
-        try (Connection c = dataSource.getConnection()) {
-            long total;
-            try (PreparedStatement ps = c.prepareStatement("SELECT count(*) FROM work_item WHERE (?::text[] IS NULL OR workflow_status = ANY(?::text[]))")) {
-                var array = statuses == null ? null : c.createArrayOf("text", statuses);
-                ps.setArray(1,array);ps.setArray(2,array);try(ResultSet rs=ps.executeQuery()){rs.next();total=rs.getLong(1);}
-            }
-            Map<String,Long> counts = new TreeMap<>();
-            try (PreparedStatement ps = c.prepareStatement("SELECT workflow_status,count(*) FROM work_item GROUP BY workflow_status");ResultSet rs=ps.executeQuery()) {
-                while (rs.next()) counts.put(rs.getString(1), rs.getLong(2));
-            }
-            List<View> items = new ArrayList<>();
-            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM work_item WHERE (?::text[] IS NULL OR workflow_status = ANY(?::text[])) ORDER BY updated_at DESC,id LIMIT ? OFFSET ?")) {
-                var array = statuses == null ? null : c.createArrayOf("text", statuses);
-                ps.setArray(1,array);ps.setArray(2,array);ps.setInt(3, page.limit()); ps.setInt(4, page.offset());
-                try (ResultSet rs = ps.executeQuery()) { while (rs.next()) items.add(get(rs.getString(1))); }
-            }
-            return new ListPage<>(items, total, page.offset(), page.limit(), counts);
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+        ListPage<String> page = pages.ids(offset, limit, status);
+        Map<String, Costs> prices = costs.read(page.items());
+        List<View> items = page.items().stream().map(id -> get(id, prices.getOrDefault(id, Costs.EMPTY))).toList();
+        return new ListPage<>(items, page.total(), page.offset(), page.limit(), page.counts());
     }
+
+    @Inject WorkItemCostReader costs;
+    @Inject WorkItemPage pages;
 
     @GET @Path("/{id}")
     public View get(@PathParam("id") String id) {
+        return get(id, costs.read(List.of(id)).getOrDefault(id, Costs.EMPTY));
+    }
+
+    private View get(String id, Costs prices) {
         List<EventEnvelope> events;
         try { events = store.history(id); }
         catch (IllegalArgumentException invalid) { throw new NotFoundException(); }
@@ -203,7 +202,7 @@ public class WorkItemResource {
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),builds(id),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 sweep.health(id,item.generation()).orElse(null),land(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,refusals.decisionOf(item));
+                item.draft()!=null,refusals.decisionOf(item),prices);
     }
 
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;

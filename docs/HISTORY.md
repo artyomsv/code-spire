@@ -4260,3 +4260,12 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   found a race between `/fix` and a batch, a waiting batch that a pushed `/fix` stranded, batch rows that outlived
   their item, and no way to stop a handed-over item; each is fixed with a test. Review `approve` waits as before. The work item page lists the rounds.
   Upgrade: roll the orchestrator (V152) with the dashboard.
+
+## Work-item subscription prices
+
+Both work-item GETs return a display-only `costs` object. Its `costMillicents` is the known API subtotal,
+`seatCost` carries the Reviews payer counts, missing-price counts and subscription subtotal, and `runs`
+lists each associated run by start time and ID with its kind, cost and list price. The orchestrator reads
+one page of run charges together, including specification, plan and retry runs across generations.
+Archived and review charges are excluded. Workflow progress and limits still use recorded usage.
+V153 refreshes affected items on committed changes to runs and charges through the existing change feed.
