@@ -26,7 +26,7 @@ it('offers Stop with a note, and no readmit, when a review fix handed the item o
   expect(button).toBeDisabled();
   expect(screen.getByText('Write a stop note to unlock Stop.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull();
-  fireEvent.change(screen.getByLabelText('Stop note'), { target: { value: 'TEST-stop note' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Stop note' }), { target: { value: 'TEST-stop note' } });
   fireEvent.click(button);
   await waitFor(() => expect(stop).toHaveBeenCalledWith(handed, 'TEST-stop note'));
 });

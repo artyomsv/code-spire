@@ -80,7 +80,7 @@ class WorkReviewFixIT extends WorkLandFixture {
         return dispatchedFix();
     }
     /** The first batch's run fails, which hands the item over at review on the head the review held. */
-    String handedAfterAFailedRun() {
+    String handedAfterAFailedRun() throws Exception {
         String id=delivered(61);RunCommand.ExecuteWorkRun fix=firstBatch(id);
         saga.on(new RunResult.RunFailed(fix.runId(),"AGENT_FAILED","TEST-agent failure",false,Map.of("INPUT",1L),List.of()));
         handedAtReview(id,"review_fix_run_failed",HEAD);
