@@ -164,13 +164,7 @@ export interface WorkItemTracker {
   trackerStatus: string;
 }
 
-/** `statuses` narrows the page to any of those workflow statuses; empty means every status. */
-export async function getWorkItems(offset = 0, limit = 50, statuses: readonly string[] = []): Promise<WorkItemPage> {
-  const filter = statuses.length ? `&status=${encodeURIComponent(statuses.join(','))}` : '';
-  const response = await apiFetch(`/api/work-items?offset=${offset}&limit=${limit}${filter}`);
-  if (!response.ok) return throwResponse(response, 'Failed to load work items');
-  return response.json();
-}
+export { getWorkItemRepositories, getWorkItems, type WorkItemListOptions } from './components/work-items/workItemListApi';
 
 export async function getWorkItem(id: string): Promise<WorkItemDetail> {
   const response = await apiFetch(`/api/work-items/${encodeURIComponent(id)}`);

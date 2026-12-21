@@ -4261,6 +4261,18 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   their item, and no way to stop a handed-over item; each is fixed with a test. Review `approve` waits as before. The work item page lists the rounds.
   Upgrade: roll the orchestrator (V152) with the dashboard.
 
+- **Work item repository choices (2026-12-21).** Viewers and administrators can read
+  `GET /api/work-items/repositories`. Checking for a configured source includes repositories
+  with no items and keeps multiple sources from duplicating a choice. The read exposes only the
+  repository UUID, workspace, slug, forge type and forge host. Source administration stays restricted to admins.
+  The same UUID now scopes `GET /api/work-items?repo=<key>`. Pages and totals honor the selected
+  statuses while counts cover every status in that repository.
+  Both roles can choose a repository on Work items, including one with only disabled sources.
+  Choosing or clearing it keeps the status and starts at page one. Shared links and browser
+  history restore the selection, status and page.
+  Refresh and live updates keep rows, totals and the Needs you banner in that repository.
+  Refresh also reads the menu again. V155 adds the index the repository reads use.
+
 - **Factory activity polling (2026-12-21).** Twenty idle `not_eligible` items could fill
   the entire comment batch ahead of a gate answer. The poller now excludes idle items
   before the limit and rechecks before client creation. Open gates, outstanding execution

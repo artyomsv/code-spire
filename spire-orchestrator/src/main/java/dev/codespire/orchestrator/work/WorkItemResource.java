@@ -20,6 +20,7 @@ import javax.sql.DataSource;
 @Produces(MediaType.APPLICATION_JSON)
 public class WorkItemResource {
     @Inject DataSource dataSource;
+    @Inject WorkItemListQuery listQuery;
     @Inject WorkItemStore store;
     @Inject WorkRefusalAnswers refusals;
     @Inject WorkSourceRegistry sources;
@@ -155,35 +156,29 @@ public class WorkItemResource {
         }
     }
 
+    public static class WorkItemListParams {
+        @QueryParam("offset") String offset;
+        @QueryParam("limit") String limit;
+        @QueryParam("status") String status;
+        @QueryParam("repo") String repo;
+
+        // Grouped filters such as "Needs you" name several workflow statuses.
+        String[] statuses() {
+            if (status == null || status.isBlank()) return null;
+            String[] values = Arrays.stream(status.split(",")).map(String::trim)
+                    .filter(value -> !value.isEmpty()).distinct().toArray(String[]::new);
+            if (values.length == 0 || values.length > 10)
+                throw new BadRequestException("Name between one and ten workflow statuses");
+            return values;
+        }
+    }
+
     @GET
-    public ListPage<View> list(@QueryParam("offset") String offset, @QueryParam("limit") String limit,
-                               @QueryParam("status") String status) {
-        // counts: items per workflow status across every page, so a filter can say how many rows it holds before it is
-        // chosen, and a band can say how many items need a person.
-        PageParams page = PageParams.parse(offset, limit);
-        // A screen groups several statuses under one filter ("needs you" is approval, input and
-        // suspension), so the filter accepts a comma-separated set rather than one status.
-        String[] statuses = status == null || status.isBlank() ? null
-                : Arrays.stream(status.split(",")).map(String::trim).filter(value -> !value.isEmpty()).distinct().toArray(String[]::new);
-        if (statuses != null && (statuses.length == 0 || statuses.length > 10)) throw new BadRequestException("Name between one and ten workflow statuses");
-        try (Connection c = dataSource.getConnection()) {
-            long total;
-            try (PreparedStatement ps = c.prepareStatement("SELECT count(*) FROM work_item WHERE (?::text[] IS NULL OR workflow_status = ANY(?::text[]))")) {
-                var array = statuses == null ? null : c.createArrayOf("text", statuses);
-                ps.setArray(1,array);ps.setArray(2,array);try(ResultSet rs=ps.executeQuery()){rs.next();total=rs.getLong(1);}
-            }
-            Map<String,Long> counts = new TreeMap<>();
-            try (PreparedStatement ps = c.prepareStatement("SELECT workflow_status,count(*) FROM work_item GROUP BY workflow_status");ResultSet rs=ps.executeQuery()) {
-                while (rs.next()) counts.put(rs.getString(1), rs.getLong(2));
-            }
-            List<View> items = new ArrayList<>();
-            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM work_item WHERE (?::text[] IS NULL OR workflow_status = ANY(?::text[])) ORDER BY updated_at DESC,id LIMIT ? OFFSET ?")) {
-                var array = statuses == null ? null : c.createArrayOf("text", statuses);
-                ps.setArray(1,array);ps.setArray(2,array);ps.setInt(3, page.limit()); ps.setInt(4, page.offset());
-                try (ResultSet rs = ps.executeQuery()) { while (rs.next()) items.add(get(rs.getString(1))); }
-            }
-            return new ListPage<>(items, total, page.offset(), page.limit(), counts);
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    public ListPage<View> list(@BeanParam WorkItemListParams params) {
+        PageParams page = PageParams.parse(params.offset, params.limit);
+        ListPage<String> ids = listQuery.list(page, params.statuses(), params.repo);
+        return new ListPage<>(ids.items().stream().map(this::get).toList(), ids.total(),
+                ids.offset(), ids.limit(), ids.counts());
     }
 
     @GET @Path("/{id}")
