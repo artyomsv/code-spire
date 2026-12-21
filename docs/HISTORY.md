@@ -4266,3 +4266,10 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   `fixed_head` with `still_open` unknown because the review was skipped. The dashboard shows both
   heads, the run and verify outcome. The migration preserves encrypted targets, leftovers, the
   per-head unique key and change notifications. Automatic handling of the skip is a separate step.
+
+- **Check evidence for review fixes (2026-12-21).** A skipped review has no current findings.
+  The new reader uses the delivered commit's checks and statuses, rejects incomplete inventories
+  and keeps a bounded diagnostic from each failed job when available. One actionable error can
+  support a mixed batch. The dispatcher reads the encrypted targets and selects check instructions
+  by the round's stored kind. Findings keep their existing prompt. This adds the evidence and
+  dispatch path only. Automatic requests after a skip remain separate.

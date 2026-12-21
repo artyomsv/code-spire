@@ -369,6 +369,32 @@ skipped. Either kind of batch can end this way. `stillOpen` is null when unknown
 the remaining count is known to be zero.
 `land_fix_review_blocked` is now written only when Review is not `auto`.
 
+**Check repair evidence.** `WorkReviewChecks.read(item)` uses the repository's bound reviewer
+and the delivered SHA. It reads check runs and commit statuses independently, retaining the
+latest result per job or status context before selecting failures. It numbers jobs by name,
+then statuses by context. A complete inventory with no failures returns `PENDING` while a
+rerun is in flight and `SUPERSEDED` otherwise. Missing, empty, malformed or truncated inventories
+return `INSUFFICIENT`. Revalidate the skipped run and delivery under the decision locks after
+reading evidence. The reader itself neither requests a run nor changes the item.
+
+The proposed fallback accepts a mixed batch when at least one failed job supplies a concrete
+error or failing test. Each other failure still has a blocking target marked “Diagnostics
+unavailable for this job.” An alternative diagnostic would have to come from a trusted provider
+endpoint for that exact job and head and would still be quoted as untrusted data. The current
+`CheckRun` name, conclusion and log handle alone cannot qualify. A generic exit code, an
+incomplete log read or no useful error across the whole batch cannot justify a repair.
+
+Provider reads have a 20-second budget, with at most 10 seconds for the inventories. At most
+12 failures fit. Each gets its own 16 KiB log tail request when a handle exists. From the
+last 100 lines the reader keeps up to four diagnostic lines and 1,024 characters per job.
+Display names are limited to 160 characters. An unrepresentable failure set or a check section
+over 18,000 characters including instructions and fences returns `INSUFFICIENT` without targets.
+The reader strips terminal sequences and timestamps and masks known credentials, sensitive
+assignments and common personal identifiers. This filtering is best effort. Only sanitized
+targets belong in the encrypted batch payload. Provider text stays inside data fences in the
+build command. The instructions and `LEFT T<n>:` reporting format are outside. Raw output and
+provider exceptions stay out of events, notes, logs and hand-off reasons.
+
 
 `cs.registry-integration` carries `RepositoryRegistration`, keyed by registration UUID (not a
 review id). Its `type` discriminator is `RepositoryRegistration`; fields are `registrationId`,

@@ -2659,3 +2659,18 @@ after migration. Once automatic handling is connected, observe a review fix push
 Record the pull request and both SHAs. Confirm the round updates without a reload, shows
 `ci_failed` with the pushed SHA and an unknown remaining count, and keeps its verify result.
 Check that the next round names checks and exposes no job logs in the API or dashboard.
+
+### Check repair evidence and fallback (unverified live)
+
+Once skip handling is connected, use an authorized factory pull request with Review `auto`
+and “After checks finish”. Record the pull request, heads and round outcomes. Confirm the
+bound reviewer can read the job logs. Check that two failed jobs retain their distinct test
+or compiler details, a failed status without a log stays visible, and a passing rerun replaces
+its earlier failure. Confirm the same batch reaches the build once, the repair passes CI and
+review runs on the next head without intervention. Check that no sensitive values appear in
+history, events, logs or hand-off reasons. Use synthetic markers only.
+
+The proposed fallback still needs live validation with missing log access and real log formats.
+Confirm that a mixed batch can proceed with one useful error and that no useful diagnostics
+or an incomplete inventory leads to hand-off. Pattern-based filtering may miss unfamiliar
+secrets or discard useful errors. Do not record log contents in the acceptance report.
