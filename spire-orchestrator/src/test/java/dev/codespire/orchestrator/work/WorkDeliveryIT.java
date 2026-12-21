@@ -270,6 +270,26 @@ class WorkDeliveryIT extends WorkPreparedFixture {
         forge.verify(0, postRequestedFor(urlPathEqualTo(pulls())));
     }
 
+    @Test void anExpiredPermitCannotHideALatePublicationFailure() throws Exception {
+        String id = buildForVerification("autonomous");
+        UUID attempt = verify(id);
+        publicationOutcome = new RunLaunch.Uncertain(new IllegalStateException("TEST-missing reply"));
+        delivery.advance(attempt);
+        assertEquals(200, control.stopLand(new WorkItemControl.LandRequest(id,store.history(id).size(),"TEST-admin","TEST-stop")).status());
+        var permit = permits.getFirst();
+        QuarkusMock.installMockForType(new WorkClock() {
+            @Override public Instant now() { return permit.permit().expiresAt().plusSeconds(1); }
+        }, WorkClock.class);
+        delivery.drain();
+        assertEquals("readmission_publication_unconfirmed", transitions.resume(id,store.history(id).size(),true).reason());
+        saga.on(new RunResult.RunFailed(permit.runId(),"AGENT_FAILED","TEST-failed",false,Map.of("INPUT",1L),List.of()));
+        delivery.drain();
+        assertEquals(1, count("SELECT count(*) FROM work_delivery_effect WHERE attempt_id=? AND state='refused' AND reason='publication_failed'", attempt));
+        assertEquals("work_item_stopped_by_operator", store.load(id).reason());
+        assertEquals(1, permits.size());
+        forge.verify(0, postRequestedFor(urlPathEqualTo(pulls())));
+    }
+
     @Test void aLostProposalAnswerAfterStopIsObservedOnceAndBlocksReadmissionUntilKnown() throws Exception {
         String id = buildForVerification("autonomous");
         UUID attempt = verify(id);

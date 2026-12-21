@@ -4,6 +4,7 @@ import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.WorkDraftBinding;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
+import dev.codespire.contract.work.WorkItemStop;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.orchestrator.factory.BuildDefaults;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
@@ -57,10 +58,7 @@ public class WorkPrepareDispatcher {
 
     @Scheduled(every = "${spire.work-prepare-interval:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void drain() {
-        execute("""
-                UPDATE work_prepare_effect e SET state='pending',reason='dispatch_resolved_never_ran',updated_at=now() FROM factory_run r
-                 WHERE e.run_id=r.run_id AND e.state='uncertain' AND e.result_payload IS NULL AND r.status='failed' AND r.failure_cause='DISPATCH_FAILED' AND EXISTS (SELECT 1 FROM work_item i WHERE i.id=e.work_item_id AND i.generation=e.generation AND i.workflow_status='active')
-                """);
+        sends.recoverResolved(WorkDispatch.Kind.DRAFT);
         List<UUID> pending = new ArrayList<>();
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("SELECT attempt_id FROM work_prepare_effect WHERE state='pending'"
@@ -75,6 +73,7 @@ public class WorkPrepareDispatcher {
         WorkPrepareReads.Effect effect = reads.effect(attempt);
         if (effect == null) return;
         WorkItemEvent read = store.load(effect.itemId());
+        if (WorkItemStop.byOperator(read)) return;
         WorkItemTransitions.Observation observed = transitions.observe(read.sourceId(), read.issue());
         WorkPrepareReads.Reads remote = reads.read(read, observed);
         WorkDraftAssembly.Prepared prepared = QuarkusTransaction.requiringNew().call(() -> claim(new Claim(effect, observed, remote)));
@@ -258,10 +257,5 @@ public class WorkPrepareDispatcher {
             ps.setString(1, reason); ps.setObject(2, attempt);
             ps.executeUpdate();
         }
-    }
-
-    private void execute(String sql) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) { ps.executeUpdate(); }
-        catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 }

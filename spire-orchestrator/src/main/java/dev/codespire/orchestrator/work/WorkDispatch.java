@@ -6,7 +6,10 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
 
@@ -69,26 +72,54 @@ class WorkDispatch {
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
+    /** A broker miss proved by dispatch resolution is subject to the same lock as a direct miss. */
+    void recoverResolved(Kind kind) {
+        record Resolved(String item, long generation, UUID attempt) {}
+        List<Resolved> resolved = new ArrayList<>();
+        String sql = "SELECT work_item_id,generation,attempt_id FROM " + kind.table + " WHERE state='uncertain' AND "
+                + NEVER_RAN + " ORDER BY created_at LIMIT 20";
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) resolved.add(new Resolved(rs.getString(1), rs.getLong(2), rs.getObject(3, UUID.class)));
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+        for (Resolved row : resolved) change(kind, row.item(), row.generation(), row.attempt(), Action.RESOLVED);
+    }
+
+    private static final String NEVER_RAN = """
+            result_payload IS NULL AND run_id IN
+            (SELECT run_id FROM factory_run WHERE status='failed' AND failure_cause='DISPATCH_FAILED')
+            """;
+    private enum Action { AUTHORIZE, MISSED, RESOLVED }
+
     boolean authorize(Kind kind, String id, long generation, UUID attempt) {
-        return change(kind, id, generation, attempt, true);
+        return change(kind, id, generation, attempt, Action.AUTHORIZE);
     }
 
     /** Only a definite miss on the still-running attempt can become pending again. */
     void missed(Kind kind, String id, long generation, UUID attempt) {
-        change(kind, id, generation, attempt, false);
+        change(kind, id, generation, attempt, Action.MISSED);
     }
 
-    private boolean change(Kind kind, String id, long generation, UUID attempt, boolean sending) {
+    private boolean change(Kind kind, String id, long generation, UUID attempt, Action action) {
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
                 WorkItemTransitions.lockItem(c, id);
                 WorkItemEvent item = (WorkItemEvent) store.history(id).getLast().payload();
                 boolean current = generation == item.generation() && "active".equals(item.workflowStatus())
                         && kind.matches(item.phase()) && attempt.equals(item.progress().attemptId());
-                String sql = kind.update() + (sending ? " AND reason='awaiting_send'" : "");
+                String sql = kind.update() + switch (action) {
+                    case AUTHORIZE -> " AND reason='awaiting_send'";
+                    case MISSED -> " AND reason IS DISTINCT FROM 'awaiting_send'";
+                    case RESOLVED -> " AND " + NEVER_RAN;
+                };
                 try (PreparedStatement ps = c.prepareStatement(sql)) {
-                    ps.setString(1, !current ? "refused" : sending ? kind.state : "pending");
-                    String reason = !sending && kind == Kind.PUSH ? "publication_dispatch_missed" : null;
+                    String state = action == Action.AUTHORIZE ? kind.state : "pending";
+                    String reason = switch (action) {
+                        case AUTHORIZE -> null;
+                        case MISSED -> kind == Kind.PUSH ? "publication_dispatch_missed" : null;
+                        case RESOLVED -> "dispatch_resolved_never_ran";
+                    };
+                    ps.setString(1, current ? state : "refused");
                     ps.setString(2, current ? reason : "work_item_invalidated");
                     ps.setObject(3, attempt);
                     ps.setString(4, id);

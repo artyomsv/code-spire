@@ -171,7 +171,7 @@ class WorkRunDispatchTest extends WorkPreparedFixture {
         dispatcher.drain();
         assertEquals(1, dispatched.size());
         assertEquals("stopped", store.load(id).workflowStatus());
-        assertEquals(0, count("SELECT count(*) FROM work_run_effect WHERE work_item_id=? AND state='pending'", id));
+        assertEquals(1, count("SELECT count(*) FROM work_run_effect WHERE work_item_id=? AND state='refused'", id));
     }
 
     @Test void aDefiniteBrokerMissReusesTheDurableAttempt() throws Exception {

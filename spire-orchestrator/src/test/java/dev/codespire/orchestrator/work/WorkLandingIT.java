@@ -303,7 +303,10 @@ class WorkLandingIT extends WorkLandFixture {
     }
 
     @Test void stopAfterSendRecordsTheMergeWithoutCompletingOrCleaning() throws Exception {
+        factoryIdentity(FACTORY_ID);
         String id=approved();openAt(HEAD,"clean",null);merge(aResponse().withStatus(502));
+        Instant start = Instant.now();
+        clockAt(start);
         land.drain();assertEquals("uncertain",effect(id,"state"));
         assertTrue(resource.get(id).land().stoppable());
         WorkItemTransitions.Outcome stop=control.stopLand(new WorkItemControl.LandRequest(id,store.history(id).size(),"TEST-land-admin","TEST-stop after the merge"));
@@ -311,14 +314,21 @@ class WorkLandingIT extends WorkLandFixture {
         assertEquals("uncertain", effect(id, "state"));
         assertEquals("stopped", store.load(id).workflowStatus());
         assertEquals("readmission_merge_unconfirmed", transitions.resume(id, store.history(id).size(), true).reason());
-        mergedBy("900777");
+        land.drain();
+        now.set(start.plusSeconds(7 * 3600));
+        land.drain();
+        assertEquals("uncertain", effect(id, "state"));
+        assertEquals(1, merges());
+        mergedBy(FACTORY_ID);
+        now.set(now.get().plusSeconds(120));
         land.drain();
         land.drain();
         var stopped = store.load(id);
         assertEquals("stopped", stopped.workflowStatus());
         assertEquals("land_stopped_by_operator", stopped.reason());
         assertEquals("TEST-stop after the merge", stopped.control().note());
-        assertEquals(MERGED, stopped.progress().execution().landing().mergeCommit());
+        assertEquals(MERGED, resource.get(id).progress().execution().landing().mergeCommit());
+        assertEquals(WorkLanding.FACTORY, stopped.progress().execution().landing().mergedBy());
         assertEquals("readmission_landed", transitions.resume(id, store.history(id).size(), true).reason());
         assertEquals(1, landings(id));
         assertEquals(1, merges());

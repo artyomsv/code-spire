@@ -76,7 +76,8 @@ public class WorkDelivery {
                 if (run.endedAt() != null) {
                     boolean pushed = "succeeded".equals(run.status()) && Objects.equals("refs/heads/"+run.branch(), run.pushedRef());
                     state(effect, "refused", pushed ? "push_observed_after_stop" : "publication_failed");
-                } else if (!clock.now().isBefore(effect.expires())) state(effect, "refused", "publication_permit_expired");
+                }
+                // Expiry prevents a new push but cannot disprove one already in progress.
                 return;
             }
             if(run.endedAt()!=null) {
@@ -174,23 +175,20 @@ public class WorkDelivery {
     }
 
     private void recordHeldProposal(Effect effect, PullRequestRef pr) {
-        WorkItemEvent item = store.load(effect.item());
-        QuarkusTransaction.requiringNew().run(()->{
-                try(var c=dataSource.getConnection()) {
-                    sources.get(c,item.sourceId(),true);policies.get(c,item.repositoryId(),true);WorkItemTransitions.lockItem(c,item.workItemId());
-                    var claimed=read(c,effect.attempt(),true);
-                    if(claimed==null || !"proposing".equals(claimed.state()))return;
-                    var history=store.history(item.workItemId());var current=(WorkItemEvent)history.getLast().payload();
-                    if(current.generation()!=effect.generation() || !HELD.contains(current.workflowStatus()))return;
-                    var execution=current.progress().execution();
-                    if(execution!=null && effect.run().equals(execution.runId()))
-                        store.appendDecision(c,history,WorkItemLifecycle.state(current,current.workflowStatus(),current.reason(),"PUBLICATION_OBSERVED",
-                                current.gate(),current.progress().withExecution(execution.delivered(pr))),"held-proposal:"+effect.attempt());
-                    state(effect,"delivered","stopped".equals(current.workflowStatus()) ? "publication_observed_after_stop" : "publication_observed_after_takeover");
-                }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-                catch(java.io.IOException failure){throw new IllegalStateException("Cannot record publication outcome",failure);}
-            });
-
+        transitions.underLock(effect.item(), (c, history, current) -> {
+            Effect claimed = read(c, effect.attempt(), true);
+            if (claimed == null || !"proposing".equals(claimed.state()) || current.generation() != effect.generation()
+                    || !HELD.contains(current.workflowStatus()))
+                return new WorkItemTransitions.Outcome(409, "work_item_changed", current);
+            var execution = current.progress().execution();
+            if (execution != null && effect.run().equals(execution.runId()))
+                store.appendDecision(c, history, WorkItemLifecycle.state(current, current.workflowStatus(), current.reason(),
+                        "PUBLICATION_OBSERVED", current.gate(), current.progress().withExecution(execution.delivered(pr))),
+                        "held-proposal:" + effect.attempt());
+            state(effect, "delivered", "stopped".equals(current.workflowStatus())
+                    ? "publication_observed_after_stop" : "publication_observed_after_takeover");
+            return new WorkItemTransitions.Outcome(200, "publication_observed", current);
+        });
     }
 
     private Claim claim(Effect expected,WorkItemTransitions.Observation observed) {
