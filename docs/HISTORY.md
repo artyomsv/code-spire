@@ -4261,6 +4261,46 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   their item, and no way to stop a handed-over item; each is fixed with a test. Review `approve` waits as before. The work item page lists the rounds.
   Upgrade: roll the orchestrator (V152) with the dashboard.
 
+- **Review fix round history (2026-12-21).** V156 adds `target_kind` to distinguish checks from
+  findings and keeps existing rounds as findings. A `ci_failed` round records the failed push in
+  `fixed_head` with `still_open` unknown because the review was skipped. The dashboard shows both
+  heads, the run and verify outcome. The migration preserves encrypted targets, leftovers, the
+  per-head unique key and change notifications. Automatic handling of the skip is a separate step.
+
+- **Check evidence for review fixes (2026-12-21).** A skipped review has no current findings.
+  The new reader uses the delivered commit's checks and statuses, rejects incomplete inventories
+  and keeps a bounded diagnostic from each failed job when available. One actionable error can
+  support a mixed batch. The dispatcher reads the encrypted targets and selects check instructions
+  by the round's stored kind. Findings keep their existing prompt. This adds the evidence and
+  dispatch path only. Automatic requests after a skip remain separate.
+
+- **Blocked check repairs (2026-12-21).** The review fix decision now hands insufficient
+  evidence to the operator before creating a batch. Checks share the cumulative findings
+  limits. An unresolved check, cancellation or failed repair keeps the delivered pull request
+  and offers Stop. A bare `LEFT T<n>` also blocks a check repair. The original findings syntax
+  still requires an explanation. Tests seed the decision independently of skip detection.
+
+- **Automatic repair after a CI skip (2026-12-21).** A findings fix on artyomsv/code-spire#648
+  pushed a head that failed CI. Review waited at `review_skipped` and the prior batch stayed
+  `fixing`. Review `auto` now checks the current cancellation and delivery under lock, records
+  the failed push and starts one check batch or hands over in the same transaction. The repair
+  follows the existing verify and delivery path back to review. A claimed revival wins, and
+  Review `approve` keeps waiting. Live acceptance remains pending.
+  The first review (mole) found that the repair disagreed with the review gate. It now asks the gate itself for the
+  live pull request and the checks the repository waits for, counts each workflow's job apart, treats every result
+  that is not passing or running as a failure, and starts nothing when the item's policy moved on. The check reads
+  left the review sweep for a bounded queue. Job logs give only positions, error codes and test names, never message
+  text, and the API shows check numbers instead of job names. A repair without a report is handed over
+  (`review_fix_checks_unreported`), and a checks round that a review ended has an unknown remaining count.
+  The second review found that the repair still listed the checks a second time and joined the two lists by name. It
+  now takes the failed checks, with their log handles, from the gate's own verdict, waits while any of them runs, and
+  tests the "Wait for" setting again under the locks. A gate read refused for good hands the item over. Deviations that
+  were not read whole hold the repair. Test display names and matrix values stay out of the prompt. The REST read of
+  check runs fails when a page boundary moved. The third review closed three more ways past those guards: a check list
+  longer than one read is told apart from running checks and hands over, a job is named only as far as the repository's
+  workflow files hold its name, and a report with a field written twice or an unclear `LEFT` is not published. Upgrading: roll the run worker too; an old one does not send
+  `deviationsIncomplete`, and its malformed report reads as an empty one.
+
 - **Work item repository choices (2026-12-21).** Viewers and administrators can read
   `GET /api/work-items/repositories`. Checking for a configured source includes repositories
   with no items and keeps multiple sources from duplicating a choice. The read exposes only the

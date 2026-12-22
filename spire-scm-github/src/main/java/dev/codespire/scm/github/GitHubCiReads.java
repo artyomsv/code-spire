@@ -142,7 +142,7 @@ final class GitHubCiReads {
      * The check run's own id is a Checks API id; GitHub does not promise it equals the job id the log endpoint takes
      * (review of PR #493). No such link, no log.
      */
-    private static String logRef(JsonNode run) {
+    static String logRef(JsonNode run) {
         if (!ACTIONS_APP.equals(run.path("app").path("slug").asText(""))) {
             return null;
         }

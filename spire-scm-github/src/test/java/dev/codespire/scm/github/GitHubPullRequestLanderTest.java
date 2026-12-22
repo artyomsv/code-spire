@@ -180,12 +180,12 @@ class GitHubPullRequestLanderTest {
     void aFullLastPageAtTheCapIsNotCode() {
         pull(openPull());
         statuses("[]");
-        ArrayNode full = rows();
-        for (int index = 0; index < 100; index++) addRun(full, 900600 + index, "success");
-        api.stubFor(get(urlPathMatching(REPO + "/commits/" + head + "/check-runs"))
-                .willReturn(okJson("{\"total_count\":2000,\"check_runs\":" + full + "}")));
-        LandState state = lander.read(repo, 42);
-        assertEquals(Checks.NOT_CODE, state.checks().state());
+        for (int page = 1; page <= 10; page++) {
+            ArrayNode full = rows();
+            for (int index = 0; index < 100; index++) addRun(full, page * 1000 + index, "success");
+            runs(page, full);
+        }
+        assertEquals(Checks.NOT_CODE, lander.read(repo, 42).checks().state());
         api.verify(10, getRequestedFor(urlPathMatching(REPO + "/commits/" + head + "/check-runs")));
     }
 

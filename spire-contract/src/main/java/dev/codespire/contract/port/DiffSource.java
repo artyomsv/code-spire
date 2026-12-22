@@ -123,6 +123,15 @@ public interface DiffSource {
     }
 
     /**
+     * The text of the files that define the repository's CI jobs at {@code commit}. A check's name is rendered text and
+     * can hold a computed value; a name that also stands in one of these files says nothing the repository does not.
+     * Empty by default, which verifies no name.
+     */
+    default List<String> fetchCiDefinitions(RepoRef repo, String commit) {
+        return List.of();
+    }
+
+    /**
      * The last {@code maxBytes} of a check's log, or null when it has none. Implementations bound what they read, in
      * bytes and in time: a log can be many megabytes, and its host can stall after the headers.
      */

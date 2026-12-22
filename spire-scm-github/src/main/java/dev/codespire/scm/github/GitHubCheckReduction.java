@@ -111,7 +111,7 @@ final class GitHubCheckReduction {
         }
         String conclusion = run.path("conclusion").isTextual() ? run.path("conclusion").asText() : run.path("status").asText("");
         return new FailedCheck(run.path("name").asText(""), conclusion, cap(output.path("title").asText(""), MAX_TEXT),
-                cap(output.path("summary").asText(""), MAX_TEXT), kept);
+                cap(output.path("summary").asText(""), MAX_TEXT), kept, GitHubCiReads.logRef(run));
     }
 
     static String cap(String text, int limit) {

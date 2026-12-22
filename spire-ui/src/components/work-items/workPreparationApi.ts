@@ -140,7 +140,8 @@ export interface ReviewFixView {
   pullRequest: number;
   reviewedHead: string;
   fixedHead: string | null;
-  state: 'fixing' | 'done' | 'handed' | 'ended';
+  state: 'fixing' | 'done' | 'handed' | 'ended' | 'ci_failed';
+  targetKind: 'findings' | 'checks';
   reason: string | null;
   note: string | null;
   targets: ReviewFixTarget[];

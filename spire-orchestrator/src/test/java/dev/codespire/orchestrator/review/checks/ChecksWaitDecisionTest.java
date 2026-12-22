@@ -106,6 +106,9 @@ class ChecksWaitDecisionTest {
         LandState incomplete = pullRequest(HEAD, new CheckSummary(Checks.NOT_CODE, 5, 5,
                 List.of(new FailedCheck("check history", ChecksVerdict.HISTORY_INCOMPLETE, "", "", List.of()))));
         assertEquals(ChecksVerdict.Kind.PENDING, ChecksVerdict.of(incomplete, HEAD).kind());
+        org.junit.jupiter.api.Assertions.assertTrue(ChecksVerdict.of(incomplete, HEAD).lasting());
+        LandState running = pullRequest(HEAD, checks(Checks.PENDING, 1, 2));
+        org.junit.jupiter.api.Assertions.assertFalse(ChecksVerdict.of(running, HEAD).lasting(), "a check that runs will end");
     }
 
     /** Counts only what one complete read of this head says; anything else is unknown, never zero. */

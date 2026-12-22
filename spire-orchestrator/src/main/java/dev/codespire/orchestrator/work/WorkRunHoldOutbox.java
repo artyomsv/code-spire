@@ -21,7 +21,8 @@ import java.util.Set;
 final class WorkRunHoldOutbox {
     private static final Set<String> OVER = Set.of("stopped", "failed", "not_eligible");
     /** A review fix handed over on the reviewed head leaves its fix's build unpublished (artyomsv/code-spire#623). */
-    private static final Set<String> UNPUBLISHED_HAND_OFFS = Set.of("review_fix_findings_left", "review_fix_run_failed", "review_fix_stopped");
+    private static final Set<String> UNPUBLISHED_HAND_OFFS = Set.of("review_fix_findings_left", "review_fix_checks_left",
+            "review_fix_checks_unreported", "review_fix_run_failed", "review_fix_stopped");
 
     private WorkRunHoldOutbox() {}
 

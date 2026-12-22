@@ -28,6 +28,15 @@ class WorkReadyProtocolTest {
         assertEquals(summary,read.stepSummary());
     }
 
+    @Test void aSummaryKeepsWhetherItsDeviationsWereReadWhole() throws Exception {
+        var json = new ObjectMapper();
+        var incomplete = new StepSummary(List.of(),List.of(),List.of(),true);
+        assertEquals(incomplete,json.readValue(json.writeValueAsString(incomplete),StepSummary.class));
+        // Stored before the field existed.
+        String older = "{\"decisions\":[],\"alternativesRejected\":[],\"deviations\":[\"TEST-deviation\"]}";
+        assertFalse(json.readValue(older,StepSummary.class).deviationsIncomplete());
+    }
+
     @Test void aReadyRoundTripsItsEmptyFlag() throws Exception {
         var ready = new RunResult.RunWorkReady("TEST-run",WORK,"b".repeat(40),List.of(),Map.of("INPUT",7L),12).withEmpty(true);
         var json = new ObjectMapper();

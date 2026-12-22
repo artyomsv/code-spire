@@ -124,6 +124,11 @@ public class RetryingDiffSource implements DiffSource {
     }
 
     @Override
+    public List<String> fetchCiDefinitions(RepoRef repo, String commit) {
+        return withRetry("fetchCiDefinitions", () -> delegate.fetchCiDefinitions(repo, commit));
+    }
+
+    @Override
     public LogTail fetchCheckLogTail(RepoRef repo, CheckRun check, int maxBytes) {
         return withRetry("fetchCheckLogTail", () -> delegate.fetchCheckLogTail(repo, check, maxBytes));
     }

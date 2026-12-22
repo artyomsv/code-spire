@@ -28,10 +28,19 @@ public interface PullRequestLander {
     /** The most failed checks a {@link CheckSummary} names; a summary with this many may have more. */
     int MAX_FAILED_CHECKS = 20;
 
-    /** One failed or not-code check. {@code annotations} are read for failed check runs only. */
-    record FailedCheck(String name, String conclusion, String title, String summary, List<String> annotations) {
+    /**
+     * One failed or not-code check. {@code annotations} are read for failed check runs only. {@code logRef} is the
+     * forge's handle on this very check's log ({@code DiffSource.fetchCheckLogTail}), so no reader has to find the check
+     * again by its name, which another app's check may share; null when it has no log to read.
+     */
+    record FailedCheck(String name, String conclusion, String title, String summary, List<String> annotations,
+                       String logRef) {
         public FailedCheck {
             annotations = List.copyOf(annotations);
+        }
+
+        public FailedCheck(String name, String conclusion, String title, String summary, List<String> annotations) {
+            this(name, conclusion, title, summary, annotations, null);
         }
     }
 

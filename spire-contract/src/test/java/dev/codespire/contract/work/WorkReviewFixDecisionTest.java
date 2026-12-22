@@ -185,4 +185,16 @@ class WorkReviewFixDecisionTest {
         assertSame(second,WorkReviewFixLifecycle.request(List.of(item,first,second)));
         assertNotEquals(first.progress().attemptId(),second.progress().attemptId(),"each batch answers its own review attempt");
     }
+
+    @Test void checkHandOffsKeepTheDeliveredExecutionAndAllowStop() {
+        WorkItemEvent item = atReview("auto");
+        for (String reason : List.of("review_fix_checks_insufficient", "review_fix_checks_left",
+                "review_fix_checks_unreported", "review_fix_already_made")) {
+            var hand = WorkReviewFixLifecycle.handed(item, reason, item.progress().execution());
+            assertTrue(WorkReviewFixLifecycle.handedOver(hand));
+            assertEquals(item.progress().execution(), hand.progress().execution());
+            assertEquals(item.progress().runs(), hand.progress().runs());
+            assertEquals("stopped", WorkReviewFixLifecycle.stoppedByOperator(hand, List.of(item, hand)).workflowStatus());
+        }
+    }
 }

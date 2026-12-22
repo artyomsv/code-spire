@@ -11,7 +11,7 @@ type Item = Parameters<typeof ReviewFixRounds>[0]['item'];
 const requested = { sequence: 9, type: 'REVIEW_FIX_REQUESTED', reason: 'review_fix_requested', occurredAt: '1970-01-01T00:00:00Z', generation: 1 };
 function item(events: Item['events']): Item { return { id: 'TEST-item', generation: 1, events }; }
 function round(overrides: Partial<ReviewFixView> = {}): ReviewFixView {
-  return { id: 'TEST-fix-1', round: 1, pullRequest: 901, reviewedHead: 'b'.repeat(40), fixedHead: null, state: 'fixing', reason: null, note: null,
+  return { id: 'TEST-fix-1', round: 1, pullRequest: 901, reviewedHead: 'b'.repeat(40), fixedHead: null, state: 'fixing', targetKind: 'findings', reason: null, note: null,
     targets: [{ number: 1, key: 't:TEST-thread-1', severity: 'BLOCKER', location: 'TEST-file:3', message: 'TEST unresolved blocker', threadRef: null, blocking: true },
       { number: 2, key: 'l:TEST-other-file:4', severity: 'MINOR', location: 'TEST-other-file:4', message: 'TEST lesser finding', threadRef: null, blocking: false }],
     left: [], stillOpen: null, sameModel: false, createdAt: '1970-01-01T00:00:00Z', runId: 'TEST-run-1', verification: null, ...overrides };
@@ -60,4 +60,60 @@ it('names the hand-off, the findings the fixer left and a shared model', async (
   expect(rounds).toHaveTextContent('T1: TEST <b>the reviewer misread the caller</b>');
   expect(rounds.querySelector('b')).toBeNull();
   expect(rounds).toHaveTextContent('same model');
+});
+
+it('identifies the push that failed CI without claiming the findings were resolved', async () => {
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ state: 'ci_failed', fixedHead: 'f'.repeat(40), verification: 'PASSED' }),
+  ));
+  show(item([requested]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent('CI failed on the push · from bbbbbbb to fffffff');
+  expect(rounds).toHaveTextContent('verify passed · review skipped · remaining count unknown');
+  expect(rounds).toHaveTextContent('2 findings to fix');
+  expect(rounds).not.toHaveTextContent('every target resolved');
+  expect(screen.getByRole('link', { name: 'Open run' })).toHaveAttribute('href', '/runs/TEST-run-1');
+});
+
+it('names failed checks and leftovers without rendering job diagnostics as findings', async () => {
+  const target = { number: 1, key: 'check:1', severity: 'BLOCKER', location: 'Check 1',
+    message: 'TEST-private-log', threadRef: null, blocking: true };
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ targetKind: 'checks', state: 'handed', targets: [target], left: [{ number: 1, reason: 'Check unresolved' }] }),
+  ));
+  show(item([requested]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent('handed to you');
+  expect(rounds).toHaveTextContent('1 check to fix');
+  expect(rounds).toHaveTextContent('T1 · failed check');
+  expect(rounds).toHaveTextContent('The fixer left one check');
+  expect(rounds).not.toHaveTextContent(/finding|TEST-private-log|blocks approval/);
+});
+
+it('does not claim that a reviewed check repair resolved every check', async () => {
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ targetKind: 'checks', state: 'done', fixedHead: 'f'.repeat(40), stillOpen: null }),
+  ));
+  show(item([requested]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent('remaining check count unknown');
+  expect(rounds).not.toHaveTextContent('every target resolved');
+});
+
+it.each([
+  ['review_fix_checks_unreported', 'did not report which failed checks'],
+  ['review_fix_checks_left', 'left a failed check unresolved'],
+  ['review_fix_run_failed', 'repair run failed'],
+  ['review_fix_stopped', 'repair stopped'],
+  ['review_fix_item_limit_reached', 'maxRunsPerItem'],
+])('explains %s in the check round', async (reason, message) => {
+  const limit = reason === 'review_fix_item_limit_reached';
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ targetKind: 'checks', state: 'handed', reason, note: limit ? 'maxRunsPerItem' : null, runId: limit ? null : 'TEST-run' }),
+  ));
+  show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason }]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent(message);
+  expect(rounds).not.toHaveTextContent(/finding/);
+  if (limit) expect(screen.queryByRole('link', { name: 'Open run' })).toBeNull();
 });

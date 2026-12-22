@@ -2674,6 +2674,50 @@ Check the latest bundle publishes the earlier head, the acceptance remains visib
 the pull request identifies every unbuilt step. Remove a held bundle before publication
 in a separate run and confirm the worker fails closed without pushing or rebuilding.
 
+### Review fix history after a failed push (V156, unverified live)
+
+On an authorized upgrade, compare existing findings, leftovers, counts and run links before and
+after migration. Observe a review fix push that fails CI.
+Record the pull request and both SHAs. Confirm the round updates without a reload, shows
+`ci_failed` with the pushed SHA and an unknown remaining count, and keeps its verify result.
+Check that the next round names checks and exposes no job logs in the API or dashboard.
+
+### Check repair evidence and fallback (unverified live)
+
+Use an authorized factory pull request with Review `auto`
+and “After checks finish”. Record the pull request, heads and round outcomes. Confirm the
+bound reviewer can read the job logs. Check that two failed jobs retain their distinct test
+or compiler details, a failed status without a log stays visible, and a passing rerun replaces
+its earlier failure. Confirm the same batch reaches the build once, the repair passes CI and
+review runs on the next head without intervention. Check that no sensitive values appear in
+history, events, logs or hand-off reasons. Use synthetic markers only.
+
+The proposed fallback still needs live validation with missing log access and real log formats.
+Confirm that a mixed batch can proceed with one useful error and that no useful diagnostics
+or an incomplete inventory leads to hand-off. Pattern-based filtering may miss unfamiliar
+secrets or discard useful errors. Do not record log contents in the acceptance report.
+The structured facts were written from the known output of javac, Gradle, Maven, tsc, Go, Rust, pytest and
+Vitest, not from collected CI logs: another tool's failure gives no fact and the item is handed over.
+The two queue workers, the one-minute interval, two checks with one name, a changed "Wait for" setting, a refused gate
+read, a check list over one page, a withheld job name and a moved page boundary are proven by tests only. A gate that is unreadable for another lasting reason, such as a
+branch rule that requires workflows, is not told apart from a passing fault: the item stays at `review_skipped`.
+
+### Blocked check repairs (unverified live)
+
+On an authorized repository, confirm that missing diagnostics
+and an exhausted run limit dispatch nothing. Check that the round names the limit. For a failed,
+cancelled or explicitly unresolved repair, confirm one charge for work performed, no push, no
+round still fixing and a visible reason at review awaiting input. Confirm Stop leaves the pull
+request open. Record the heads and outcomes without including diagnostics or fixer text.
+
+### Automatic review after a CI repair (unverified live)
+
+With Review `auto`, “After checks finish” and verdict labels off, observe a findings fix push
+that fails a repairable check on an authorized repository. Record the pull request, original,
+failed and repaired heads and round outcomes. Confirm one check batch, verification under the
+item policy, one push to the same branch and a green review run without manual intervention.
+Confirm a green rerun claimed before the decision starts no repair and Review `approve` waits.
+
 ## Factory activity polling and request volume (2026-12-21)
 
 Race a human takeover with a delivery claim and with a completed push. Check that

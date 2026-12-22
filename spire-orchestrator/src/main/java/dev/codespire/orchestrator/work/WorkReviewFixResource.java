@@ -30,7 +30,7 @@ public class WorkReviewFixResource {
      */
     public record Round(String id, int round, long pullRequest, String reviewedHead, String fixedHead, String state, String reason,
                         String note, List<WorkReviewFixPrompt.Target> targets, List<WorkReviewFixPrompt.Left> left, Integer stillOpen,
-                        boolean sameModel, Instant createdAt, String runId, String verification) {}
+                        boolean sameModel, Instant createdAt, String runId, String verification, String targetKind) {}
 
     /**
      * The item's review fix state and its rounds.
@@ -55,12 +55,24 @@ public class WorkReviewFixResource {
         for (WorkReviewFixRows.Batch batch : rows.list(id, item.generation())) {
             Span span = spanOf(facts, item.generation(), batch);
             rounds.add(new Round(batch.id().toString(), batch.round(), batch.pullRequest(), batch.reviewedHead(), batch.fixedHead(),
-                    batch.state(), batch.reason(), batch.note(), batch.targets(), batch.left(), batch.stillOpen(), batch.sameModel(),
-                    batch.createdAt(), span.runId(), span.verification()));
+                    batch.state(), batch.reason(), batch.note(), targets(batch), left(batch), batch.stillOpen(), batch.sameModel(),
+                    batch.createdAt(), span.runId(), span.verification(), batch.targetKind()));
         }
         boolean inProgress = WorkReviewFixLifecycle.inProgress(facts);
         return new View(inProgress, !inProgress && WorkReviewFixLifecycle.holdsPullRequest(facts),
                 WorkReviewFixLifecycle.stoppable(item, facts), rounds);
+    }
+
+    /** Only the target number is public for a check: CI wrote the job's name, and it can hold what a viewer may not read. */
+    private static List<WorkReviewFixPrompt.Target> targets(WorkReviewFixRows.Batch batch) {
+        if ("findings".equals(batch.targetKind())) return batch.targets();
+        return batch.targets().stream().map(target -> new WorkReviewFixPrompt.Target(target.number(),
+                "check:" + target.number(), "BLOCKER", "Check " + target.number(), "Check failed", null, true)).toList();
+    }
+
+    private static List<WorkReviewFixPrompt.Left> left(WorkReviewFixRows.Batch batch) {
+        if ("findings".equals(batch.targetKind())) return batch.left();
+        return batch.left().stream().map(target -> new WorkReviewFixPrompt.Left(target.number(), "Check unresolved")).toList();
     }
 
     /** From the batch's request to the event that ends it: a later batch's run or verify never shows on this one. */

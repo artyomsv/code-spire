@@ -37,6 +37,14 @@ public interface ScmApiException {
     }
 
     /**
+     * Asking again gives the same answer until a person changes the access: the credential was refused, it has no
+     * permission, or what was asked for is not there. A rate limit is not one, whatever its status.
+     */
+    default boolean isLastingRefusal() {
+        return !isRateLimited() && (isUnauthorized() || isNotFound() || status() == 403);
+    }
+
+    /**
      * The provider refused to produce the diff because it is too large — terminal, since
      * retrying cannot shrink the PR.
      *

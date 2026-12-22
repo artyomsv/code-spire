@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
@@ -58,6 +59,16 @@ class GitHubRollupChecksTest {
 
     private CheckSummary counted() {
         return lander.readForReview(new ReviewRead(repo, 42, RollupJson.HEAD, CheckScope.REQUIRED)).pullRequest().checks();
+    }
+
+    /** The failed check brings the handle on its own log, so nobody looks it up by its name. */
+    @Test
+    void aFailedRunCarriesItsOwnLog() {
+        rollup(RollupJson.run("build", "FAILURE").json().replace("\"databaseId\":1,",
+                "\"databaseId\":1,\"detailsUrl\":\"https://example.invalid/actions/runs/5/job/77\","),
+                RollupJson.status("external-ci", "FAILURE"));
+        assertEquals(java.util.Arrays.asList(null, "77"), counted().failed().stream().map(check -> check.logRef()).toList());
+        api.verify(postRequestedFor(urlEqualTo("/graphql")).withRequestBody(containing("detailsUrl")));
     }
 
     @Test

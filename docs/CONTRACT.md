@@ -34,14 +34,17 @@ independently of M1 cancellation. Ordinary `ExecuteRun` and standalone /fix reta
 publication path. Readiness and terminal results use `cs.run-results`; transcript facts remain
 on `cs.run-events` and do not become work-item domain events.
 
-`RunWorkReady.stepSummary` (M4 slice 8) is the `StepSummary(decisions, alternativesRejected, deviations)` a build's
+`RunWorkReady.stepSummary` (M4 slice 8) is the `StepSummary(decisions, alternativesRejected, deviations, deviationsIncomplete)` a build's
 agent wrote to `$SPIRE_STEP_SUMMARY`, reported by the publisher as a `step_summary` line. The step's prompt
 (`StepPrompts.SUMMARY_INSTRUCTIONS`) names the variable, this JSON shape and these limits. The run worker parses it
 leniently (unknown fields and non-text items skipped; a value that is not a JSON object is no summary), keeps at
 most 20 items per list, cuts an item over 500 characters on a character boundary with an ellipsis, strips control
 characters and scrubs every credential the run was given. The record refuses anything over those caps. Null means
 no summary, never an empty one, and a ready written before the field existed reads as null; the six-component
-constructor carries none, and `withStepSummary` rebuilds with it.
+constructor carries none, and `withStepSummary` rebuilds with it. `deviationsIncomplete` is true when the deviations
+were not read whole: no list, an item that is not text, more than 20 items, a field written twice, or text after the
+object. It is false in a summary written before
+the field existed. Only a check repair acts on it.
 
 A plan built step by step (M4 slice 3, §6.6, A2) adds three wire components. `ExecuteWorkRun.checkpointRequired`
 (`requiringCheckpoint()`, refused without `startFromRunId`) marks a later step's start: the run worker never replaces
@@ -332,13 +335,13 @@ and the methods GitHub allows at `GET …/land/options`.
 ## Review fix (artyomsv/code-spire#623)
 
 With Review `auto`, a completed review of the delivered head that the repository's `BlockingRule` holds starts one
-review fix batch instead of waiting with `review_blockers_open`. Every other Review mode waits as before. Three
+review fix batch instead of waiting with `review_blockers_open`. A review skipped for failed checks can also start a batch. Every other Review mode waits as before. Three
 milestones, decided in `WorkReviewFixLifecycle` and appended under `WorkItemTransitions.lockItem`:
 
 | Milestone | Item after it | When |
 |---|---|---|
-| `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review of the delivered head, Review `auto`, no batch made for this generation and head, and no item limit reached. The execution and its pull request are kept; a land fix in progress ends |
-| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it) |
+| `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review or a checks-failed skip of the delivered head, Review `auto`, no batch made for this generation and head, and no item limit reached. The execution and its pull request are kept; a land fix in progress ends |
+| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_already_made`, `review_fix_checks_insufficient`, `review_fix_checks_left`, `review_fix_checks_unreported` (a check repair ended without its step summary, or its deviations were not read whole), `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it) |
 | `REVIEW_FIX_STOPPED` | `stopped / review_fix_stopped_by_operator` | an operator's Stop (`POST …/stop-land`) on an item a batch handed over, or one a person took over while a batch ran. The pull request stays open |
 
 A batch is in progress from its request until the review phase completes, a land gate opens, or one of
@@ -352,7 +355,7 @@ waits with `review_blockers_open`. A person's `/fix` is refused while a batch is
 (`WorkReviewFixRows.lock`), and a `/fix` checks again after its run is queued. A `/fix` run
 left queued for 30 minutes without starting is marked failed and no longer waited for. The wait is read from the item's
 history, so a later wait reason does not lose it; a `/fix` that ended and moved the pull request hands the item over. A
-batch is made only from the posted review the observer saw: the review row is read under a share lock and its run token
+findings batch uses only the posted review the observer saw: the review row is read under a share lock and its run token
 must match (a re-run of the head refuses the request with `review_changed`). A batch owns the pull request while it is
 fixing or a build of its item started after it is still live. A human takeover or a retired issue marks every fixing batch
 `handed`; any other fact that ends a batch marks it `ended` (`WorkReviewFixRows.endedBy`, in the appending transaction).
@@ -361,8 +364,98 @@ takeover after it, until a later head's review clears it, land, a close, a merge
 `readmission_review_fix_pending` (readmit or resume while it holds); Stop ends such an item while it waits at review or
 is suspended. A stop whose fix push delivery confirmed keeps the pushed head. `GET /api/work-items/{id}/review-fixes` returns `inProgress`, `handedOver`, `stoppable` and the
 current generation's batches with their run and verify outcome.
+Each round's `targetKind` is `findings` (including pre-V156 rounds) or `checks`. A check target's
+`location` is `Check <number>`: CI wrote the job's name, so it stays out of the response. Their messages and leftover reasons are generic so diagnostics
+stay out of the response. `reviewedHead` is the starting SHA and `fixedHead` is the push seen by the
+next review or its checks. Terminal `state: ci_failed` means CI failed on that push and review was
+skipped. Either kind of batch can end this way. `stillOpen` is null when unknown and zero only when
+the remaining count is known to be zero. It is always null for `checks`: the review that ends such a round
+does not say which failed checks are left.
 `land_fix_review_blocked` is now written only when Review is not `auto`.
 
+**Automatic repair after a CI skip.** On the first delivery or a later push, Review `auto` can
+repair the delivered head of an open, unarchived pull request when the current review is
+`CANCELLED` with `CHECKS_FAILED`. Review `approve` keeps waiting at `review / active / review_skipped`.
+The skip costs no review charge, supplies no verdict and requires no label. Earlier findings
+do not become check targets.
+
+The review sweep only finds such a skip and offers it to `WorkReviewCheckQueue`, which reads at most two at once and
+one skip at most once a minute, so a slow check read never delays another item's posted review. The repair
+(`WorkReviewCheckRepairs`) first reads the item's policy, authority and tracker state again; a policy that moved on
+starts nothing, as in the dispatcher. It then asks the review gate (`ChecksReader`) for the live pull request and the
+checks of the repository's "Wait for" setting (V151), and goes on only when that pull request is open at this head and
+those checks are red. An optional check that failed beside green required ones is not repaired. While any check in that
+set still runs, the verdict is pending and the whole batch waits. A gate read the forge refuses for good
+(`ScmApiException.isLastingRefusal`: 401, 403 that is no rate limit, 404), a check list longer than one read returns
+(`history_incomplete`, which the review wait counts as pending) or a missing reviewer account hands the item over with `review_fix_checks_insufficient`, after the same checks under the locks; any other failed read is tried again.
+
+Evidence collection precedes the locks. The observer holds the review round lock across the
+item transaction and takes the same lock as a manual `/fix`. It checks the generation, attempt,
+effective policy, source, pull request and execution again. The review header must still have
+the same head, round and token, the aggregate must still end at that skip and the wait row must
+still be skipped. The repository must still have the "Wait for" setting the checks were read in, tested in the same
+statement as the wait row. A claimed revival takes precedence. Pending or green checks leave the next
+review to the check resolver.
+
+The same transaction records `ci_failed` on the matching delivered batch and requests the
+next batch or hands over. Findings and checks share one attempt per generation and head.
+A skip on a head already attempted hands over with `review_fix_already_made`. A check repair
+uses the bound build settings and verify policy, pushes to the original branch with the
+failed head as the lease and returns to review with a new attempt and reviewer request.
+Each new head remains subject to the cumulative item limits.
+
+**Check repair evidence.** `WorkReviewChecks.read(item, red)` gets the failed checks of the gate's own verdict
+(`ChecksVerdict.red`) and uses the repository's bound reviewer to read their logs. It lists no checks itself. Each
+`FailedCheck` carries `logRef`, the handle of that very check's log, so a check is never looked up by its name: an
+optional check of another app with the same name is not a target, and two workflows that both name a job `test` are two
+checks. Only a cancelled run that a newer run of its workflow replaced is left out. A result that is neither passing
+(`success`, `neutral`, `skipped`) nor running is a failure, so `cancelled` and `action_required` are targets. Targets
+are numbered by name. No failed check, or one without a name or a conclusion, returns `INSUFFICIENT`. The REST read of
+the check runs (`GitHubHeadChecks`, for the land path too) fails when GitHub sends one run twice or fewer runs than it
+reports, because rows that moved between two pages can hide a job. Revalidate the skipped run and delivery under the
+decision locks after reading evidence. The reader itself neither requests a run nor changes the item.
+
+The proposed fallback accepts a mixed batch when at least one failed job supplies a concrete
+error or failing test. Each other failure still has a blocking target marked “Diagnostics
+unavailable for this job.” An alternative diagnostic would have to come from a trusted provider
+endpoint for that exact job and head and would still be quoted as untrusted data. The current
+`CheckRun` name, conclusion and log handle alone cannot qualify. A generic exit code, an
+incomplete log read or no useful error across the whole batch cannot justify a repair.
+
+The log reads have a 20-second budget. At most 12 failures fit. Each gets its own 16 KiB log tail request when a handle exists. From the
+last 100 lines the reader keeps up to four facts per job, and only their structure: a source position
+with the tool's error code or a known phrase (`src/Main.ts:7 error TS2322`,
+`./main.go:10:2 error: undefined`), or the failing test (`PriceTest FAILED`, `PriceTest.roundsUp:12 FAILED`, `tests/test_a.py::test_b FAILED`). What
+Gradle prints after `PriceTest > ` is a display name and is dropped, even when it is one word.
+The rest of the line, an assertion's values among it, is dropped, since it can hold a credential no
+filter knows. A line without a position or a test, such as "Error: step failed", is not evidence.
+A job is named in the prompt only by the parts of its name that stand word for word in the repository's CI files at that
+head (`DiffSource.fetchCiDefinitions`; on GitHub `.github/workflows`, one GraphQL request): `test (customer)` is
+`test`, and `integration - customer` from a computed name is withheld. The fixer finds the job by that name. Names over
+160 characters, and every name when the files cannot be read, are withheld too. An unrepresentable failure set or a check section
+over 18,000 characters including instructions and fences returns `INSUFFICIENT` without targets.
+The reader strips terminal sequences and timestamps and masks known credentials, sensitive
+assignments and common personal identifiers. This filtering is best effort. Only sanitized
+targets belong in the encrypted batch payload. Provider text stays inside data fences in the
+build command. The instructions and `LEFT T<n>:` reporting format are outside. Raw output and
+provider exceptions stay out of events, notes, logs and hand-off reasons.
+
+**Blocked check repairs.** After validating a checks-failed skip, the locked decision closes
+the matching failed push before handing over or starting a new batch. Insufficient evidence
+produces `REVIEW_FIX_HANDED` with `review_fix_checks_insufficient` and no batch. Recheck can
+read fresh evidence. With targets, the same cumulative limits apply as for findings. The
+handed round names the exhausted policy limit in `note`. Only a limit hand-off can be removed
+on recheck. Neither outcome dispatches a run or charges the skipped review.
+
+Every check blocks publication. A check repair that ends without a step summary, or with
+`deviationsIncomplete` or an unclear `LEFT` (one that names no check of the batch) and no `LEFT` that could be read, did not say what it repaired, so it is handed over with
+`review_fix_checks_unreported`. A deviation beginning with a valid `LEFT T<n>` counts even
+without a reason or a commit. The round records `review_fix_checks_left` and keeps the
+explanation encrypted. The dashboard shows only the unresolved numbers.
+A failed run uses `review_fix_run_failed` and a cancelled check repair uses `review_fix_stopped`.
+These outcomes hold the unpublished build, account for its usage once (including unknown cost)
+and return to `review / awaiting_input` on the delivered execution. Recheck cannot dispatch
+another batch on that head. Stop ends the item and leaves the pull request open.
 
 `cs.registry-integration` carries `RepositoryRegistration`, keyed by registration UUID (not a
 review id). Its `type` discriminator is `RepositoryRegistration`; fields are `registrationId`,

@@ -1,6 +1,8 @@
 package dev.codespire.runworker;
 
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.work.StepSummary;
@@ -19,12 +21,18 @@ import java.util.Optional;
  * joined back by a later strip. It is scrubbed before it is cut: a credential straddling the cut would otherwise leave
  * its head behind. Lenient on shape and strict on size: unknown fields and non-text items
  * are skipped, a list over 20 items is truncated, and an item over 500 characters is cut on a character boundary and
- * ends with an ellipsis. Only a file that is not a JSON object is no summary at all. A backtick run is kept verbatim:
+ * ends with an ellipsis. Deviations that lost an item this way or were no list, and those of
+ * a file with a field written twice or text after the object, are marked incomplete: a check repair
+ * reports there what it left, and may not be published on half a report. Only a file that is not a JSON object is no summary at all. A backtick run is kept verbatim:
  * fencing it is the prompt's job, when a later step quotes it.
  */
 final class StepSummaries {
 
     private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** Refuses what {@link #JSON} reads by dropping a part: a field written twice, or text after the object. */
+    private static final ObjectMapper WHOLE = new ObjectMapper().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     private static final String ELLIPSIS = "…";
 
@@ -45,7 +53,26 @@ final class StepSummaries {
         }
         if (root == null || !root.isObject()) return Optional.empty();
         return Optional.of(new StepSummary(items(root.get("decisions"), scrub),
-                items(root.get("alternativesRejected"), scrub), items(root.get("deviations"), scrub)));
+                items(root.get("alternativesRejected"), scrub), items(root.get("deviations"), scrub),
+                incomplete(root.get("deviations")) || !whole(json)));
+    }
+
+    /** Whether the parsed tree holds everything the file does: of a field written twice it keeps only the last. */
+    private static boolean whole(String json) {
+        try {
+            WHOLE.readTree(json);
+            return true;
+        } catch (JsonProcessingException dropped) {
+            return false;
+        }
+    }
+
+    private static boolean incomplete(JsonNode list) {
+        if (list == null || !list.isArray() || list.size() > StepSummary.MAX_ITEMS) return true;
+        for (JsonNode element : list) {
+            if (!element.isTextual()) return true;
+        }
+        return false;
     }
 
     private static List<String> items(JsonNode list, SecretScrub scrub) {

@@ -147,7 +147,7 @@ Authority(accountId: java.util.UUID, sourceRevision: long, accountRevision: long
 WorkDraft(mode: java.lang.String, specification: dev.codespire.contract.work.WorkPreparation$Artifact, plan: dev.codespire.contract.work.WorkPreparation$Artifact, specificationRevisions: int, planRevisions: int, specificationApproved: boolean, planApproved: boolean, baseCommit: java.lang.String, setupRevision: long)
 
 # StepSummary
-StepSummary(decisions: java.util.List<java.lang.String>, alternativesRejected: java.util.List<java.lang.String>, deviations: java.util.List<java.lang.String>)
+StepSummary(decisions: java.util.List<java.lang.String>, alternativesRejected: java.util.List<java.lang.String>, deviations: java.util.List<java.lang.String>, deviationsIncomplete: boolean)
 
 # WorkSteps
 WorkSteps(total: int, index: int, completed: java.util.List<dev.codespire.contract.work.WorkSteps$StepResult>, lost: java.util.Set<java.lang.String>)
