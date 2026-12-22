@@ -167,7 +167,8 @@ public class RunResource {
                 List.of(), config.wallClockSeconds(),
                 runCredentials.packScm(runId, account.botUsername(), account.secret()),
                 runCredentials.packHarness(runId, credential.apiKey()))
-                .withAgentInternet(internet.get(repository.id()).setting());
+                .withAgentInternet(internet.get(repository.id()).setting())
+                .paidWith(credential.payer());
 
         // Recorded BEFORE dispatch, so a run can never exist on the bus without a row. A retried
         // request for a run that failed to dispatch re-arms it; any other existing row is a run

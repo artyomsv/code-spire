@@ -184,7 +184,7 @@ public class ReviewRunDispatch {
                         : config.reviewWallClockSeconds(),
                 credentials.packScm(runId, login(reviewer), reviewer.secret()),
                 credentials.packHarness(runId, funded.handedOver()), false, target.targetBranch())
-                .atEffort(choice.effort());
+                .atEffort(choice.effort()).paidWith(funded.member().payer());
         RunCommand.ExecuteRun paid = choice.subscription() ? execution.paidBySignIn() : execution;
         RunCommand command = target.untrusted()
                 ? new RunCommand.ExecuteUntrustedReviewRun(runId, paid, binding, request.inputs(), target.pullRef())

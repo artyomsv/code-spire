@@ -34,6 +34,9 @@ final class RunLeaseKeeper implements RunObserver {
     /** Recorded with the run, because a steer arrives carrying only a run id. */
     private final String harness;
 
+    /** Returned with the start, so the run's row names the member of the command that really ran. */
+    private final dev.codespire.contract.work.HarnessPayer payer;
+
     private boolean unitExists;
 
     private boolean unitGone;
@@ -43,6 +46,7 @@ final class RunLeaseKeeper implements RunObserver {
         this.results = results;
         this.runId = execute.runId();
         this.harness = execute.harness();
+        this.payer = execute.payer();
     }
 
     @Override
@@ -73,7 +77,7 @@ final class RunLeaseKeeper implements RunObserver {
         lane.leases().recordUnit(runId, unitId);
         // RunStarted is emitted HERE rather than before the launch, because only here does a
         // unit id exist.
-        results.emit(new RunResult.RunStarted(runId, unitId));
+        results.emit(new RunResult.RunStarted(runId, unitId, payer));
         stopIfCancelledWhileCreating(unitId, notes);
     }
 

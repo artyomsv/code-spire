@@ -3,6 +3,8 @@ package dev.codespire.contract.event;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 
+import dev.codespire.contract.work.HarnessPayer;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -23,7 +25,16 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
 
     String runId();
 
-    record RunStarted(String runId, String providerRunId) implements RunResult {
+    /**
+     * @param payer the pool member the command this worker ran was sent with, null when it named none. A dispatch can be
+     *              sent twice with two members, so this is what settles which one pays.
+     */
+    record RunStarted(String runId, String providerRunId, HarnessPayer payer) implements RunResult {
+
+        /** A start that names no payer; absent on the wire, from an older worker, reads the same. */
+        public RunStarted(String runId, String providerRunId) {
+            this(runId, providerRunId, null);
+        }
 
         public RunStarted {
             Objects.requireNonNull(runId, "runId");

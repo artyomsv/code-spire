@@ -168,7 +168,10 @@ names its key. All three are null from an older service, and the orchestrator th
 (`review_key_use`), so the services roll in either order. The run travels the same way (`ModelUsage.run`): it is the
 review run that sent the call, it is stored with the outcome, and the charge's identity is built from it, so a result
 delivered again after a Re-run adds no second charge. It is null for a reply and from an older worker or an older stored
-outcome; then the run on the event counts (`ReviewGenerated.run`), and without that the current run. When a call finds only keys over their budget, a review
+outcome; then the run on the event counts (`ReviewGenerated.run`), and without that the current run. A harness run names its payer on `ExecuteRun.payer`
+(`HarnessPayer`: the pool member's id and the version of its secret), and the run worker returns it on
+`RunStarted.payer`. A dispatch that is sent again with the same pair keeps it on the run's row; with another pair the row
+names nobody until the start says which command ran. Both are null from an older service. When a call finds only keys over their budget, a review
 ends `refused` with `key_budget_reached` and the reset date, a manual run is refused with 409, and a work item stops
 with the reason `key_budget_reached:<yyyy-mm-dd>`. A provider with no usable key ends a review `refused` too.
 

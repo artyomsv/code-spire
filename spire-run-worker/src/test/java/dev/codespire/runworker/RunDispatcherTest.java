@@ -509,6 +509,17 @@ class RunDispatcherTest {
                 "the two fields answer different questions; filling one with the other says nothing");
     }
 
+    /** Two commands of one run can carry two members; only the start says which one was run. */
+    @Test
+    void theStartedEventReturnsThePayerOfItsCommand() {
+        dev.codespire.contract.work.HarnessPayer payer =
+                new dev.codespire.contract.work.HarnessPayer("TEST-member-id", 3);
+
+        dispatcher.onCommand(new Delivery(order).of(EXECUTE.paidWith(payer))).toCompletableFuture().join();
+
+        assertEquals(payer, ((RunResult.RunStarted) results.sent.getFirst()).payer());
+    }
+
     @Test
     void theLeaseRecordsTheUnitTheLauncherAnnounced() {
         dispatcher.onCommand(new Delivery(order).of(EXECUTE)).toCompletableFuture().join();

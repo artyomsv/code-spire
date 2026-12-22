@@ -74,9 +74,10 @@ them run; the page with real keys, in a browser.
   worker is upgraded and the old stored outcomes are of no more use. Proven by tests only: no live run had a late answer.
 - **An answer from a review worker of an older version names no key.** Its charge names the key its round uses at that
   moment, which can be another one. This ends when every review worker is upgraded.
-- **A run dispatched again after an unconfirmed send loses its key's id** (`FactoryRunProjection`, on purpose: either
-  send can be the one that runs). Its charge counts against no budget, so that key can go over its budget by the cost of
-  that run. No test covers it.
+- **A run dispatched again with another key can still lose its key's id.** With the same key the row keeps it. With
+  another key the row names nobody until `RunStarted` says which send ran. An older run worker does not say it, and a
+  start that is lost says nothing. Then the charge counts against no budget, and the key can go over its budget by the
+  cost of that run. Proven by tests only: no live dispatch went unconfirmed.
 - **An overrun is possible and unmeasured.** Charges are written after the call, and two calls can choose the same key
   at once.
 

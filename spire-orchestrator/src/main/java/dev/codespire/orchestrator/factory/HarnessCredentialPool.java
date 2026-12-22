@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.factory;
 
+import dev.codespire.contract.work.HarnessPayer;
 import dev.codespire.encryption.EncryptionService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -78,6 +79,11 @@ public class HarnessCredentialPool {
         /** A member whose secret's version is not known. */
         public PoolMember(UUID id, String label, String type, String baseUrl, String apiKey) {
             this(id, label, type, baseUrl, apiKey, null);
+        }
+
+        /** What a command says about who pays; null for a member that is no row of the pool. */
+        public HarnessPayer payer() {
+            return id == null ? null : new HarnessPayer(id.toString(), secretVersion);
         }
 
         @Override

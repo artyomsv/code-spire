@@ -214,7 +214,8 @@ public class FixRunDispatcher {
                 credentials.packScm(planned.runId(), account.get().botUsername(), account.get().secret()),
                 credentials.packHarness(planned.runId(), credential.apiKey()))
                 .onExistingBranch(planned.protectedBranch())
-                .withAgentInternet(internet.get(repositoryId.orElseThrow()).setting());
+                .withAgentInternet(internet.get(repositoryId.orElseThrow()).setting())
+                .paidWith(credential.payer());
 
         // Recorded BEFORE the launch, so a run can never exist on the bus without a row -- the same
         // ordering the REST endpoint keeps, and the reason RunLaunch may assume the row is there.

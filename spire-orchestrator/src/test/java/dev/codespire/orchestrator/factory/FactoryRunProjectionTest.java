@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.factory;
 
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.work.HarnessPayer;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
@@ -260,7 +261,7 @@ class FactoryRunProjectionTest {
     }
 
     /**
-     * A re-armed dispatch attributes to NOTHING, because it cannot attribute honestly.
+     * A dispatch re-armed with ANOTHER member attributes to nothing, because it cannot attribute honestly.
      *
      * <p>The re-arm exists because the FIRST command may be the one that runs — an unacknowledged
      * dispatch is retried while its original may already be on the topic. So the row can be asked
@@ -284,6 +285,89 @@ class FactoryRunProjectionTest {
 
         assertNull(column(runId, "harness_credential_id").getFirst(),
                 "two commands may be live and only one can be named, so the row names neither");
+    }
+
+    /**
+     * One key in the pool, an unconfirmed send, and the operator's retry with that key again: both commands are paid by
+     * it, so the row keeps it. Without it the run's cost counts against no budget, and the key can pay for another run
+     * after its limit.
+     */
+    @Test
+    void aDispatchReArmedWithTheSameSecretKeepsItsMember() {
+        UUID only = poolMember("only");
+        String runId = rearmRunId();
+        assertTrue(queueWith(runId, only, 3));
+        projection.dispatchFailed(runId, "TEST-no confirmation");
+
+        assertTrue(queueWith(runId, only, 3), "the identical retry re-arms");
+
+        assertEquals(Optional.of(only), projection.harnessCredentialOf(runId), "what the run's charge reads");
+        assertEquals("3", column(runId, "credential_version").getFirst());
+    }
+
+    /** The key was replaced between the two sends: which secret runs is not known, so neither is named. */
+    @Test
+    void aDispatchReArmedWithANewSecretOfTheMemberNamesNeither() {
+        UUID member = poolMember("replaced");
+        String runId = rearmRunId();
+        assertTrue(queueWith(runId, member, 3));
+        projection.dispatchFailed(runId, "TEST-no confirmation");
+
+        assertTrue(queueWith(runId, member, 4));
+
+        assertNull(column(runId, "harness_credential_id").getFirst());
+        assertNull(column(runId, "credential_version").getFirst());
+    }
+
+    /** The first command ran after all: its start names its member, and the charge that follows counts there. */
+    @Test
+    void theStartOfAReArmedRunNamesTheMemberThatPays() {
+        UUID first = poolMember("first");
+        String runId = rearmed(first, poolMember("second"));
+
+        projection.apply(new RunResult.RunStarted(runId, "TEST-unit", new HarnessPayer(first.toString(), 3)));
+
+        assertEquals(Optional.of(first), projection.harnessCredentialOf(runId));
+        assertEquals("3", column(runId, "credential_version").getFirst());
+        assertEquals(List.of("running"), column(runId, "status"));
+    }
+
+    /** An older worker names no payer, and a member can be removed meanwhile: the run starts all the same. */
+    @Test
+    void aStartThatNamesNoKnownMemberLeavesTheRowEmpty() {
+        String runId = rearmed(poolMember("first"), poolMember("second"));
+
+        projection.apply(new RunResult.RunStarted(runId, "TEST-unit"));
+        projection.apply(new RunResult.RunStarted(runId, "TEST-unit", new HarnessPayer(UUID.randomUUID().toString(), 3)));
+
+        assertNull(column(runId, "harness_credential_id").getFirst());
+        assertEquals(List.of("running"), column(runId, "status"));
+    }
+
+    @Test
+    void aStartNeverReplacesTheMemberTheRowNames() {
+        UUID member = poolMember("named");
+        String runId = rearmRunId();
+        assertTrue(queueWith(runId, member, 3));
+
+        projection.apply(new RunResult.RunStarted(runId, "TEST-unit",
+                new HarnessPayer(poolMember("other").toString(), 1)));
+
+        assertEquals(Optional.of(member), projection.harnessCredentialOf(runId));
+    }
+
+    private static String rearmRunId() {
+        return "run::github:TEST-acme/app:rearm-" + UUID.randomUUID() + ":1";
+    }
+
+    /** A run dispatched with one member and re-armed with another, so its row names neither. */
+    private String rearmed(UUID first, UUID second) {
+        String runId = rearmRunId();
+        assertTrue(queueWith(runId, first, 3));
+        projection.dispatchFailed(runId, "TEST-no confirmation");
+        assertTrue(queueWith(runId, second, 1));
+        assertNull(column(runId, "harness_credential_id").getFirst());
+        return runId;
     }
 
     /** A first dispatch DOES record its member — otherwise the rule above is vacuous. */
@@ -377,7 +461,7 @@ class FactoryRunProjectionTest {
     }
 
     /**
-     * A re-arm clears the credential on purpose, but not how the run paid: charging reads that, so a
+     * A re-arm can clear the credential, but not how the run paid: charging reads that, so a
      * subscription retry is never priced as an API-key run (review of PR #178).
      */
     @Test
@@ -447,6 +531,11 @@ class FactoryRunProjectionTest {
     private boolean queueWith(String runId, java.util.UUID credential) {
         return projection.queued(new FactoryRunProjection.QueuedRun(runId, "codex", "gpt-5.6", "main",
                 "abc1234", "spire/x", "spire-bot", credential), null, null);
+    }
+
+    private boolean queueWith(String runId, UUID credential, int version) {
+        return projection.queued(new FactoryRunProjection.QueuedRun(runId, "codex", "gpt-5.6", "main",
+                "abc1234", "spire/x", "spire-bot", credential).withCredentialVersion(version), null, null);
     }
 
     /**

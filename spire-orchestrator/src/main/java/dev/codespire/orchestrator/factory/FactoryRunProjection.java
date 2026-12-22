@@ -556,7 +556,7 @@ public class FactoryRunProjection {
      *                            rather than a different request.
      * @param paidBy              {@code API_KEY} or {@code SUBSCRIPTION}: how the run pays, which decides
      *                            how it is charged. Kept apart from the credential because a re-arm
-     *                            clears that and must not change this (M3.5 part F).
+     *                            can clear that and must not change this (M3.5 part F).
      * @param stepIndex           which plan step this run builds (0-based), or null for a run that is
      *                            not a plan step (A18). Part of the re-arm comparison, like the kind.
      * @param review              the review call a review run answers (harness reviews, step 4), or null
@@ -564,7 +564,8 @@ public class FactoryRunProjection {
      *                            a review row without its slot and pull request, and any other row with them.
      * @param credentialVersion   which secret of the credential the run was given ({@code PoolMember.secretVersion}),
      *                            so its refusal is never read as one of a secret entered since. Null when not known.
-     *                            Like the credential, not part of the re-arm comparison, and cleared with it.
+     *                            Like the credential, not part of the re-arm comparison: when either differs,
+     *                            both are cleared, until the run's start names the pair that ran.
      */
     public record QueuedRun(String runId, String harness, String model, String baseBranch,
                             String baseCommit, String branch, String pushedAs,
@@ -820,18 +821,17 @@ public class FactoryRunProjection {
                                          credential_version)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (run_id) DO UPDATE
-                   -- The credential is NULLED on a re-arm, not carried and not overwritten, and this
-                   -- is a correctness rule rather than tidiness. The re-arm exists because the FIRST
-                   -- command may be the one that runs: an unacknowledged dispatch is re-armed while
-                   -- its original may already be on the topic. So the row can be asked to name two
-                   -- different members and can hold only one.
+                   -- The credential stays on a re-arm when both commands carry the same member and the
+                   -- same secret of it, and is NULLED when they differ. The re-arm exists because the
+                   -- FIRST command may be the one that runs: an unacknowledged dispatch is re-armed
+                   -- while its original may already be on the topic. With one member there is nothing
+                   -- to choose, and dropping it would keep the run's cost out of that key's budget.
                    --
-                   -- Overwriting was worse than either. The run executing with member A would report
+                   -- With two, either name is a guess. The run executing with member A would report
                    -- its key refused, the row would name member B, and the pool would retire a HEALTHY
-                   -- key while leaving the dead one in rotation -- and charge A's spend to B. Keeping
-                   -- A instead is just the mirror-image guess. Empty is the only honest answer, and
-                   -- `harnessCredentialOf` already treats it as "mark nothing", which is the safe half
-                   -- the feedback class states as its own rule.
+                   -- key while leaving the dead one in rotation -- and charge A's spend to B. So the
+                   -- row names nobody until the worker's RunStarted says which command ran
+                   -- (`namePayer`), and `harnessCredentialOf` reads empty as "mark nothing".
                    -- The summary follows the retry, and is deliberately NOT part of the comparison
                    -- below. The PROMPT has never been compared, so a retry carrying a different one
                    -- is accepted and the run executes the new prompt; leaving the old summary in
@@ -843,7 +843,13 @@ public class FactoryRunProjection {
                    -- The wall clock keeps the larger of the two commands' (review quality 6c, review of PR #495):
                    -- either may be the one that runs, so REVIEW_STUCK waits for the longer.
                    SET status = EXCLUDED.status, failure_cause = NULL, failure_detail = NULL,
-                       ended_at = NULL, harness_credential_id = NULL, credential_version = NULL,
+                       ended_at = NULL,
+                       harness_credential_id = CASE WHEN factory_run.harness_credential_id IS NOT DISTINCT FROM EXCLUDED.harness_credential_id
+                                 AND factory_run.credential_version IS NOT DISTINCT FROM EXCLUDED.credential_version
+                            THEN factory_run.harness_credential_id END,
+                       credential_version = CASE WHEN factory_run.harness_credential_id IS NOT DISTINCT FROM EXCLUDED.harness_credential_id
+                                 AND factory_run.credential_version IS NOT DISTINCT FROM EXCLUDED.credential_version
+                            THEN factory_run.credential_version END,
                        task_summary = EXCLUDED.task_summary,
                        wall_clock_seconds = GREATEST(factory_run.wall_clock_seconds, EXCLUDED.wall_clock_seconds)
                  WHERE factory_run.status = ?
@@ -1087,7 +1093,10 @@ public class FactoryRunProjection {
 
     public void apply(RunResult result) {
         switch (result) {
-            case RunResult.RunStarted started -> started(started.runId(), started.providerRunId());
+            case RunResult.RunStarted started -> {
+                namePayer(started);
+                started(started.runId(), started.providerRunId());
+            }
             case RunResult.RunWorkReady ready -> workReady(ready);
             case RunWorkArtifact artifact -> answered(artifact.runId(), artifact.activeWallSeconds());
             // Over the cap or not: an over-cap answer is a degraded review, never a failed paid run.
@@ -1133,6 +1142,20 @@ public class FactoryRunProjection {
         update("UPDATE factory_run SET status = ?, pushed_ref = NULL, active_wall_seconds = ?, failure_cause = NULL,"
                         + " failure_detail = NULL, ended_at = now() WHERE run_id = ? AND " + LIVE,
                 runId, SUCCEEDED, activeWallSeconds, runId);
+    }
+
+    /**
+     * The member that pays, from the worker that ran the command. Only for a row that names none: a re-arm with another
+     * member left it empty because either command could be the one that runs. A member removed since stays unnamed.
+     */
+    private void namePayer(RunResult.RunStarted started) {
+        if (started.payer() == null) {
+            return;
+        }
+        update("UPDATE factory_run SET harness_credential_id = k.id, credential_version = ?"
+                        + " FROM harness_credential k WHERE k.id::text = ? AND factory_run.run_id = ?"
+                        + " AND factory_run.harness_credential_id IS NULL",
+                started.runId(), started.payer().secretVersion(), started.payer().credentialId(), started.runId());
     }
 
     private void started(String runId, String unitId) {

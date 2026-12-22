@@ -33,6 +33,8 @@ class ReviewRunDispatchTest extends ReviewRunDispatchFixture {
         assertEquals(1500, command.execution().maxWallClockSeconds());
         assertEquals(1500L, rows.getFirst().wallClockSeconds(), "the admitted row keeps the run's allowance");
         assertEquals(SECRET_VERSION, rows.getFirst().credentialVersion(), "the row names the secret the run was given");
+        assertEquals(new dev.codespire.contract.work.HarnessPayer(MEMBER.toString(), SECRET_VERSION),
+                command.execution().payer(), "and the command says the same, for the worker to return");
     }
 
     @Test

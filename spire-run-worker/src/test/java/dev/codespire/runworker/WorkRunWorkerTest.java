@@ -146,6 +146,13 @@ class WorkRunWorkerTest {
         assertEquals(1,deletions,"held volumes with no container are still owed a removal");
         assertTrue(events.indexOf("destroy")<events.indexOf("released"),"the removal is recorded only after it happened");
     }
+    /** A held build's start names its payer too, also when the build falls back to the base. */
+    @Test void aHeldBuildsStartReturnsThePayerOfItsCommand(){
+        var payer=new dev.codespire.contract.work.HarnessPayer("TEST-member-id",3);
+        var paid=new RunCommand.ExecuteWorkRun(command.execution().fromCheckpoint("TEST-gone",ready.head()).paidWith(payer),command.work());
+        worker.execute(Message.of((RunCommand)paid,()->CompletableFuture.completedFuture(null)),paid).toCompletableFuture().join();
+        assertEquals(payer,reported.stream().filter(RunResult.RunStarted.class::isInstance).map(RunResult.RunStarted.class::cast).findFirst().orElseThrow().payer());
+    }
     @Test void aRetryWhoseCheckpointUnitIsGoneStartsFromTheBase(){
         var retry=new RunCommand.ExecuteWorkRun(command.execution().fromCheckpoint("TEST-gone",ready.head()),command.work());
         worker.execute(Message.of((RunCommand)retry,()->CompletableFuture.completedFuture(null)),retry).toCompletableFuture().join();

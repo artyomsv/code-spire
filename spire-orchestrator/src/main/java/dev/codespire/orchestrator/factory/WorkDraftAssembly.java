@@ -57,7 +57,7 @@ public class WorkDraftAssembly {
                 FactoryCloneUrls.cloneUrl(source.scm(), account.baseUrl(), source.repository()), in.baseBranch(), in.baseCommit(), branch,
                 in.prompt(), in.harness(), in.model(), funded.image(), item.policy().limits().protectedPaths().stream().sorted().toList(), wall,
                 credentials.packScm(id, account.botUsername(), account.secret()), credentials.packHarness(id, funded.handedOver()))
-                .atEffort(setup.effort());
+                .atEffort(setup.effort()).paidWith(funded.member().payer());
         if (subscription) execution = execution.paidBySignIn();
         FactoryRunProjection.QueuedRun row = new FactoryRunProjection.QueuedRun(id, in.harness(), in.model(), in.baseBranch(), in.baseCommit(),
                 branch, account.botUsername(), funded.member().id()).withCredentialVersion(funded.member().secretVersion())
