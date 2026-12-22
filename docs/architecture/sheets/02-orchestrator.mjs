@@ -51,7 +51,7 @@ export default {
     n('sched', 'part', X[2], Y[3], PW, PH, 'Timers', ['about 30 jobs,', 'from every 2 s to every 24 h']),
 
     n('ui', 'service', 48, 632, 226, 56, 'spire-ui', ['the dashboard']),
-    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '156 migrations']),
+    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '157 migrations']),
     n('forge', 'ext', 1166, 600, 226, 84, 'Forges and trackers', ['pull requests, checks, merge,', 'labels, comments, permissions']),
     n('other', 'ext', 1166, 720, 226, 84, 'Vendors, catalog, identity', ['key checks, seat renewal,', 'model catalog, OIDC']),
 
@@ -98,7 +98,7 @@ export default {
       ['Review waits for CI', '`review/checks`', 'On GitHub, a review of a new head can wait as `waiting_for_checks`. `ChecksChanged` or a 5-minute sweep wakes it. Green starts it, red skips it (`skipped`), and checks still pending after 60 minutes start a review that never approves. A skipped head that turns green on a CI re-run is revived: `SkippedRunRevival` sends `ReviveReview`, and the next round starts (V135).'],
       ['Automatic restart', '`review/restart`', 'A review that failed for a cause that can go away is put in `review_restart` (V139). `ReviewRestartSweep` claims it when it is due, and `FailedReviewRestart` sends `RestartReview`. The next round starts on the same commit. Settings → General sets the switch, the interval, the window and the maximum.'],
       ['Review agents', '`review/agents`, `pipeline`', 'Reads the review depth of a repository. `AgentReviewEmitter` sends one `GenerateAgentReview` for each separate agent on `cs.agent-reviews`, then `MergeFindings`. `ResultSaga` sends `VerifyFindings` before a post.'],
-      ['Run dispatch', '`factory` (71 files)', '`RunCommandEmitter` sends run commands. `RunResultSaga` reads results. It also keeps the API keys that pay for reviews and runs, seats, and the model catalogue of each agent image.'],
+      ['Run dispatch', '`factory` (82 files)', '`RunCommandEmitter` sends run commands. `RunResultSaga` reads results. It also keeps the API keys that pay for reviews and runs, seats, and the model catalogue of each agent image.'],
       ['Read models', '`readmodel`, `view`, `dashboard`, `memory`', 'Projections built from `cs.events`. The dashboard reads these tables.'],
       ['Settings and accounts', '`provider`, `repository`, `settings`, `prompt`, `context`, `operator`', 'Forge accounts, repositories and their roles, prompts, context providers. Credentials are encrypted with Tink.'],
       ['Cost ledger and caps', '`llm`, `caps`, `usage`', 'Prices each model call, records one charge per call slot, and refuses a review when a cap is reached. `/usage` shows caps, spending and the usage of each seat.'],

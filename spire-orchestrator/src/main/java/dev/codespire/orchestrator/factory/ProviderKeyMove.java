@@ -42,6 +42,12 @@ public class ProviderKeyMove {
     /** Any constant shared by every orchestrator; it names this one piece of startup work. */
     static final long MOVE_LOCK = 0x4B45_594D_4F56_45L;
 
+    /**
+     * The {@code app_setting} that says the keys were compared with each other. Two build keys that V157 linked to two
+     * providers can be copies although no provider held a key, so the first start compares all of them, and only it.
+     */
+    static final String COMPARED = "provider-keys.copies-compared";
+
     @Inject
     DataSource dataSource;
 
@@ -60,6 +66,14 @@ public class ProviderKeyMove {
         @Override
         public String toString() {
             return "HeldKey[" + providerId + "]";
+        }
+    }
+
+    /** A held key that could be decrypted. {@code toString} leaves the secret out. */
+    private record ReadableKey(HeldKey held, String secret) {
+        @Override
+        public String toString() {
+            return "ReadableKey[" + held.providerId() + "]";
         }
     }
 
@@ -112,36 +126,60 @@ public class ProviderKeyMove {
             lock.setLong(1, MOVE_LOCK);
             lock.execute();
         }
-        List<HeldKey> heldKeys = heldKeys(c);
-        if (heldKeys.isEmpty()) {
-            return 0; // every start after the first: no key is decrypted
+        List<ReadableKey> toMove = readable(heldKeys(c));
+        boolean firstStart = !compared(c);
+        if (toMove.isEmpty() && !firstStart) {
+            return 0; // the pool is not decrypted at every start, also while a held key stays unreadable
         }
         List<PoolKey> pool = poolKeys(c);
-        int moved = 0;
-        for (HeldKey held : heldKeys) {
-            if (move(c, held, pool)) {
-                moved++;
-            }
+        List<PoolKey> moved = new ArrayList<>();
+        for (ReadableKey key : toMove) {
+            moved.add(move(c, key, pool));
         }
-        return moved;
+        warnAboutCopies(pool, firstStart ? pool : moved);
+        if (firstStart) {
+            rememberCompared(c);
+        }
+        return moved.size();
     }
 
-    /** @return false when the secret cannot be read, so it stays where it is */
-    private boolean move(Connection c, HeldKey held, List<PoolKey> pool) throws SQLException {
-        Optional<String> secret = secretOf(held);
-        if (secret.isEmpty()) {
-            return false;
+    /** Those that cannot be read stay where they are. */
+    private List<ReadableKey> readable(List<HeldKey> heldKeys) {
+        List<ReadableKey> readable = new ArrayList<>();
+        for (HeldKey held : heldKeys) {
+            secretOf(held).ifPresent(secret -> readable.add(new ReadableKey(held, secret)));
         }
-        PoolKey own = ownKey(pool, held, secret.orElseThrow());
+        return readable;
+    }
+
+    /** @return the key of the pool that has this secret for the provider now: the one it had, or a new one */
+    private PoolKey move(Connection c, ReadableKey key, List<PoolKey> pool) throws SQLException {
+        HeldKey held = key.held();
+        PoolKey own = ownKey(pool, held, key.secret());
         if (own == null) {
-            String label = keys.addNamedAfterProvider(c, held.providerId(), secret.orElseThrow());
-            own = new PoolKey(held.providerId(), held.providerName(), held.type(), label, false, secret.orElseThrow());
+            String label = keys.addNamedAfterProvider(c, held.providerId(), key.secret());
+            own = new PoolKey(held.providerId(), held.providerName(), held.type(), label, false, key.secret());
             pool.add(own); // the next provider may hold the same secret
         }
         warnAboutState(held, own);
-        warnAboutCopies(pool, own);
         ProviderKeys.dropHeldKey(c, held.providerId());
-        return true;
+        return own;
+    }
+
+    private static boolean compared(Connection c) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM app_setting WHERE key = ?")) {
+            ps.setString(1, COMPARED);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    private static void rememberCompared(Connection c) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("INSERT INTO app_setting (key, value) VALUES (?, 'true')")) {
+            ps.setString(1, COMPARED);
+            ps.executeUpdate();
+        }
     }
 
     /** The key with this secret that the provider has in the pool already, or null: it is never stored twice there. */
@@ -165,12 +203,19 @@ public class ProviderKeyMove {
     /**
      * Each provider keeps its own copy of a secret, because repositories name the provider that pays. A budget then
      * counts one copy alone, and a refused or replaced key leaves the other in use, which only the operator can settle.
+     * Each pair is named once, when one of the two is among {@code looked}.
      */
-    private static void warnAboutCopies(List<PoolKey> pool, PoolKey own) {
-        pool.stream().filter(own::isCopyOf).forEach(copy ->
-                LOG.warnf("One API key is stored twice: as \"%s\" of LLM provider \"%s\" and as \"%s\" of LLM provider"
-                        + " \"%s\"; a budget counts each copy alone, so split it between them, or remove one copy",
-                        own.label(), own.providerName(), copy.label(), copy.providerName()));
+    private static void warnAboutCopies(List<PoolKey> pool, List<PoolKey> looked) {
+        for (int i = 0; i < pool.size(); i++) {
+            for (PoolKey earlier : pool.subList(0, i)) {
+                PoolKey key = pool.get(i);
+                if (key.isCopyOf(earlier) && (looked.contains(key) || looked.contains(earlier))) {
+                    LOG.warnf("One API key is stored twice: as \"%s\" of LLM provider \"%s\" and as \"%s\" of LLM provider"
+                            + " \"%s\"; a budget counts each copy alone, so split it between them, or remove one copy",
+                            key.label(), key.providerName(), earlier.label(), earlier.providerName());
+                }
+            }
+        }
     }
 
     /** Locked, so an operator's save of the same provider waits instead of writing a key this would then erase. */
@@ -221,7 +266,7 @@ public class ProviderKeyMove {
                             encryption.decryptString(rs.getString("api_key"), HarnessCredentialPool.aad(id))));
                 } catch (RuntimeException undecryptable) {
                     // Unreadable, so it cannot be the same usable key. Dispatch retires it when it is picked.
-                    LOG.warnf("harness credential %s could not be decrypted to compare it with the keys to move", id);
+                    LOG.warnf("harness credential %s could not be decrypted to compare it with the other keys", id);
                 }
             }
             return poolKeys;

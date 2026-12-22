@@ -345,12 +345,15 @@ rests the seat once.
 
 - `provider_id` (UUID, `llm_provider`, set null when the provider goes): the provider an API key belongs to. The CHECK
   `harness_credential_key_has_provider` lets only a seat or an erased key have none.
-- `budget_millicents` (above zero; null is no budget) and `budget_reset_day` (1 to 31, default 1).
+- `budget_millicents` (above zero, and at most 2^53 - 1 through the API, so a browser reads it exactly; null is no budget) and `budget_reset_day` (1 to 31, default 1).
 - `key_changed_at`: when an operator last replaced the secret of an API key.
 - `secret_version` (1 for every row at first): counted up by a trigger each time `api_key` changes, a seat's renewed
   sign-in included. `factory_run.credential_version` is the version a run was given, so a run's 401 marks the key only
   while it still holds that secret. Null for a run from before V157, which is judged by `key_changed_at` and its start.
   The mark takes the run's claim `credential_feedback_at` in the same statement, so one run refuses a key once.
+
+The first orchestrator start after V157 compares all keys with each other, names copies in its log, and writes the app
+setting `provider-keys.copies-compared`. Later starts decrypt the keys only while a provider's old key is still to move.
 
 `review_key_use` (`review_id`, `slot`, `credential_id`, `chosen_at`; key `review_id` + `slot`) holds the key that one
 review round or one reply uses now, under the slot of `CallRefs`. It does not say who paid: each answer names the key of

@@ -244,6 +244,47 @@ class ProviderKeyMoveTest {
         assertEquals(List.of(), linesWith(logged, name));
     }
 
+    /**
+     * V157 linked two build keys with one secret to two providers, and no provider held a key of its own. Only the first
+     * start says so: a comparison decrypts every key, so it is not done at each restart.
+     */
+    @Test
+    void twoBuildKeysWithOneSecretAreNamedOnceEver() throws SQLException {
+        String secret = aSecret();
+        String name = aName();
+        String label = aName();
+        poolKey(provider(name, null), label, secret);
+        String otherName = aName();
+        String otherLabel = aName();
+        poolKey(provider(otherName, null), otherLabel, secret);
+        sql("DELETE FROM app_setting WHERE key = ?", ProviderKeyMove.COMPARED); // as V157 leaves an upgraded database
+        List<String> first = new ArrayList<>();
+
+        assertEquals(0, movedWhileLogging(first), "no provider held a key");
+
+        // Another suite's keys may be copies of each other too, so only ours are counted.
+        assertCopiesNamed(linesWith(first, label), List.of(name, label, otherName, otherLabel));
+        assertTrue(linesWith(first, secret).isEmpty(), "the secret must not be in the log");
+        List<String> second = new ArrayList<>();
+        assertEquals(0, movedWhileLogging(second));
+        assertEquals(List.of(), linesWith(second, "stored twice"));
+    }
+
+    /** A held key that cannot be read stays for good, and must not make every start decrypt the whole pool. */
+    @Test
+    void anUnreadableHeldKeyDoesNotMakeEveryStartReadThePool() throws SQLException {
+        move.moveAll(); // the comparison of the first start is done
+        UUID provider = provider(aName(), null);
+        leaveUnreadable(provider);
+        UUID witness = poolKey(provider, aName(), "TEST-secret");
+        sql("UPDATE harness_credential SET api_key = 'TEST-not-a-ciphertext' WHERE id = ?", witness);
+        List<String> logged = new ArrayList<>();
+
+        assertEquals(0, movedWhileLogging(logged));
+
+        assertEquals(List.of(), linesWith(logged, witness.toString()), "reading the pool would name this key");
+    }
+
     private static void assertCopiesNamed(List<String> logged, List<String> names) {
         List<String> copies = linesWith(logged, "stored twice");
         assertEquals(1, copies.size(), String.join("\n", logged));

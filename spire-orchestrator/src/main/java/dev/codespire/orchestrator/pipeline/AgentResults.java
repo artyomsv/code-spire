@@ -191,10 +191,11 @@ public class AgentResults {
         if (held.isEmpty()) {
             return;
         }
+        Held open = held.orElseThrow(() -> notOpen(key));
         for (Entry entry : calls.silent(key, silence)) {
             Dispatch dispatch = dispatchable(key);
             if (dispatch.refusal() == null) {
-                send(held.get(), entry, dispatch);
+                send(open, entry, dispatch);
                 calls.markResent(key, entry.agent(), silence.now());
             }
         }
@@ -206,16 +207,21 @@ public class AgentResults {
         if (held.isEmpty()) {
             return;
         }
+        Held open = held.orElseThrow(() -> notOpen(key));
         for (Entry entry : calls.undispatched(key, now)) {
             Dispatch dispatch = dispatchable(key);
             if (dispatch.refusal() != null) {
                 calls.fail(key, entry.agent(), dispatch.refusal());
                 continue;
             }
-            send(held.get(), entry, dispatch);
+            send(open, entry, dispatch);
             // Only after the send: a redelivered plan or the sweep never sends this entry again.
             calls.markDispatched(key, entry.agent(), now);
         }
+    }
+
+    private static IllegalStateException notOpen(FanOutKey key) {
+        return new IllegalStateException("The fan-out " + key + " is not open");
     }
 
     /** The key is recorded before the send, for the check after a failed call: a failure has no usage to name it. */

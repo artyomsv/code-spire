@@ -46,6 +46,12 @@ public class ProviderKeyResource {
     /** {@code harness_credential.label}'s length. */
     private static final int MAX_LABEL = 128;
 
+    /**
+     * The largest whole number a browser reads from JSON without rounding (2^53 - 1). A larger budget would come back
+     * changed the next time the page saves the key.
+     */
+    static final long MAX_BUDGET_MILLICENTS = 9_007_199_254_740_991L;
+
     private static final int LAST_RESET_DAY = 31;
 
     @Inject
@@ -136,6 +142,9 @@ public class ProviderKeyResource {
         }
         if (in.budgetMillicents() != null && in.budgetMillicents() <= 0) {
             throw badRequest("budgetMillicents must be more than 0; leave it out for no budget");
+        }
+        if (in.budgetMillicents() != null && in.budgetMillicents() > MAX_BUDGET_MILLICENTS) {
+            throw badRequest("budgetMillicents must be at most " + MAX_BUDGET_MILLICENTS);
         }
         if (in.resetDay() < 1 || in.resetDay() > LAST_RESET_DAY) {
             throw badRequest("budgetResetDay must be from 1 to " + LAST_RESET_DAY);

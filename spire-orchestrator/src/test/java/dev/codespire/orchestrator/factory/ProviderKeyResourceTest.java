@@ -218,11 +218,24 @@ class ProviderKeyResourceTest {
         String id = added();
         refusesValue(id, "budgetMillicents", 0);
         refusesValue(id, "budgetMillicents", -1);
+        refusesValue(id, "budgetMillicents", ProviderKeyResource.MAX_BUDGET_MILLICENTS + 1);
         refusesValue(id, "budgetResetDay", 0);
         refusesValue(id, "budgetResetDay", 32);
     }
 
-    private void refusesValue(String id, String field, int value) {
+    /** The page reads a budget as a JavaScript number, so one it cannot read exactly is not stored. */
+    @Test
+    void theLargestBudgetAPageCanReadIsStored() throws SQLException {
+        String id = added();
+        Map<String, Object> change = input(null);
+        change.put("budgetMillicents", ProviderKeyResource.MAX_BUDGET_MILLICENTS);
+
+        given().contentType("application/json").body(change).when().put(path() + "/" + id).then().statusCode(200);
+
+        assertEquals("9007199254740991", column(id, "budget_millicents"));
+    }
+
+    private void refusesValue(String id, String field, long value) {
         Map<String, Object> change = input(null);
         change.put(field, value);
         given().contentType("application/json").body(change).when().put(path() + "/" + id)

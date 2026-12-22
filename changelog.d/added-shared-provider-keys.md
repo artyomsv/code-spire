@@ -10,8 +10,8 @@ refs: artyomsv/code-spire#681
   last call or run can go over the budget, and the app does not see what the key spends elsewhere.
 - Each subscription seat shows how much of its limit is used and when the limit starts again.
 - **Before you upgrade:** back up the database and its encryption keyset, because you cannot go back without the backup. Stop
-  every orchestrator, start the new one, then update the run workers. If the log names a key that could not be read,
-  enter that key again. If it names one key stored twice, each copy has a budget of its own: split it, or remove one copy.
+  every orchestrator, start the new one, then update the review workers and the run workers. If the log names a key that
+  could not be read, enter that key again. If it names one key stored twice, each copy has a budget of its own: split it, or remove one copy.
 - Your keys are shared at once: a review key can now pay for builds, and a build key for reviews. A build key saved with an
   address other than the vendor's own no longer pays for builds.
 - A provider's keys are used in turn. Switch off a key whose account has no credit left: it stays available, and each review

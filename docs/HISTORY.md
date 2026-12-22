@@ -4377,11 +4377,13 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     is switched off later, its keys stop paying for builds too.
   - A build key saved with an address that is not the vendor's own stops paying for builds. A harness always calls the
     vendor, whatever the address says. The key still pays for reviews of its provider.
-  - A provider whose own key is the same as a build key that is switched off or rejected has no usable key, unless
-    it has another one, until that build key is switched on or passes a Check. The log names both. The upgrade does not
+  - A provider whose own key is the same as a build key it has, and that build key is switched off or rejected, has no
+    usable key, unless it has another one. Switch the key on when it is off. Press Check, or clear the rejection, when it
+    is rejected. A key that is off and rejected needs both. The log names the provider and the key. The upgrade does not
     switch it on: somebody switched it off.
-  - If two providers of one vendor hold the same key, or a build key and a provider do, each keeps its copy, because
-    repositories name the provider that pays. The log names both labels and both providers. **A budget counts each copy
+  - If a provider's own key is the same as a build key of that provider, one key stays. If two providers of one vendor
+    have the same key, each keeps its copy, because repositories name the provider that pays. The log of the first start
+    names both labels and both providers. **A budget counts each copy
     alone: split it between the copies, or remove one copy.** A copy that you replace, or that the vendor refuses, leaves
     the other in use.
   - A provider key that failed its last check before the upgrade is moved as a usable key, for builds too. The log names
