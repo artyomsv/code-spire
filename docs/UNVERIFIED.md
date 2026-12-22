@@ -56,6 +56,12 @@ them run; the page with real keys, in a browser.
 - **Older API reviews name no key,** so a key's spending starts too low in the month of the upgrade.
 - **A dead key that only a verify call or a reply meets is not checked.** The review is posted unverified, or the reply
   fails. The key stays in the pool until a review call or a separate agent's call fails on it.
+- **A failed agent call can have the wrong key checked.** A failure names no key, so the key of the agent's last send is
+  checked. When an agent was sent with key A, stayed silent, and was sent again with key B, A's late 401 checks B. A stays
+  in the pool until its next failure. No charge is wrong.
+- **A short database fault can end an API review.** When the review's run number cannot be read, the review ends `refused`
+  before a key is chosen, because a guess could charge another run's key. Neither the retry nor the automatic restart starts
+  it again: press Re-run. A harness review does the same.
 - **A vendor that answers 401 for a missing scope would mark a working key.** After a failed review the app asks the
   vendor for its model list with the key, and marks the key on a 401. A key that may call a model and not list models can
   leave the pool this way, for builds too, if its vendor says 401 and not 403. No vendor's answer was measured. A 403 marks
