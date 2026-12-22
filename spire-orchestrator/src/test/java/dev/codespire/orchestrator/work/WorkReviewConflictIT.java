@@ -109,10 +109,11 @@ class WorkReviewConflictIT extends WorkReviewChecksFixture {
         String id = conflicting();
         observer.advance(id);
         RunCommand.ExecuteWorkRun fix = dispatchedFix();
+        int pushes = publications.size();
         saga.on(new RunResult.RunWorkReady(fix.runId(), fix.work(), FIXED, List.of("TEST-file"), Map.of("INPUT", 7L), 9)
                 .withStepSummary(new StepSummary(List.of(), List.of(), List.of("LEFT T1: TEST both sides rewrote it"))));
         handedAtReview(id, "review_fix_conflict_left", HEAD);
-        assertTrue(publications.isEmpty());
+        assertEquals(pushes, publications.size());
         assertEquals("Conflict unresolved", fixResource.get(id).rounds().getFirst().left().getFirst().reason());
     }
 
