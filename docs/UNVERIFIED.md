@@ -72,19 +72,25 @@ plan keeps its model credential in the model proxy. A build or a fix that writes
 web proxy; a specification or a plan has no web proxy. A run on an API key
 that would have no model proxy is refused, `credential_proxy_required`, before a container exists.
 
-**Why nothing catches it today.**
-- **No build on an API key has run live under `ALL` on Docker.** The dev stack has no OpenAI key that works for Codex (the
-  vendor refuses the one it holds), so the run that would prove it cannot be made there. The builder, the refusal and the
-  containers are proven by tests with fakes and a stand-in agent only. A seat's build under `ALL` on Docker has not run
-  live either.
-- **A long build through the model proxy is unmeasured.** The model proxy bounds requests in number, size and time. Those
-  bounds were met by live reviews, which make fewer calls than a build.
-- **The refusal has not been seen on a screen.** The run page's sentence, the refused review and the refused reply are
-  proven by tests.
+**What ran live** (2026-12-22, dev stack on Docker, images of the pull request's head, the older dev orchestrator).
+Codex on a seat built a ticket and opened artyomsv/spire-test#176: it downloaded an npm package through the web proxy, and
+the seat's token was not in the agent. Claude Code reviewed that pull request on an API key, which was not in the agent. A
+Codex run on an API key reached OpenAI, which refused the key for Codex for a billing reason (400). `REVIEWS` and `OFF`
+refused a run on an API key with no container, and a seat's review ran under `OFF`. List and Open worked with a stand-in
+agent.
 
-**What evidence would settle it.** One item build on a working API key on Docker with the default settings: it downloads a
-package, passes its checks and opens its pull request, with no key in `docker inspect` of the agent. Then the same build
-with `SPIRE_RUN_CREDENTIAL_PROXY_MODE=REVIEWS`, refused with the sentence on its run page.
+**What is still not proven.**
+- **No model has finished a build on an API key under `ALL` on Docker.** The dev stack has no OpenAI key that works for
+  Codex. A `/fix`, a land fix, a retried build and a plan of several steps have not run in this mode either.
+- **A long build through the model proxy is unmeasured.** The model proxy bounds requests in number, size and time. The
+  live build made four model calls.
+- **A slow start of the model proxy is unexplained.** Two units waited 27 seconds for it, the others 4 to 8. The limit is
+  120 seconds.
+- **The refusal has not been seen on a screen.** The run page's sentence, the refused review and the refused reply are
+  proven by tests. The live orchestrator was older than the change.
+
+**What evidence would settle it.** One item build on a working API key on Docker with the default settings that opens its
+pull request, and a refused run read on its run page.
 
 ---
 

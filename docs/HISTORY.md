@@ -4335,7 +4335,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   `credential_proxy_required`, before a container exists; a review and a reply are then refused, not failed, and the
   run page says what to change. A subscription seat is not refused, and a fork keeps `fork_requires_credential_proxy`.
   Before that, the Docker arm got a web proxy beside the model proxy, so a build still downloads packages and the
-  List and Open internet settings work there. Not live-proven with an API key (docs/UNVERIFIED.md).
+  List and Open internet settings work there. Live-proven 2026-12-22 on the dev stack on Docker: a build by Codex on a
+  seat, a review by Claude Code on an API key, both refusals, and List and Open with a stand-in agent. No model has
+  finished a build on an API key (docs/UNVERIFIED.md).
 
   Upgrading (run worker on Docker; the Helm chart already sets `ALL`):
   - Roll the orchestrator before the run worker. An older orchestrator does not know `credential_proxy_required`: it
