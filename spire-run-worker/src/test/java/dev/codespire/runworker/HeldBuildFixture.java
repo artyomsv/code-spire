@@ -10,6 +10,7 @@ import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
@@ -77,10 +78,11 @@ final class HeldBuildFixture {
             @Override public RunResult launchHeld(RunCommand.ExecuteWorkRun build, RunObserver observer,
                     Consumer<RunUnitSpec> saved) {
                 saved.accept(unit(build.runId()));
-                events.add("launched with " + runtime.live.size() + " checks");
+                events.add("launched with " + HeldBuildFixture.this.runtime.live.size() + " checks");
                 return ready(build);
             }
         };
+        builds.staleAfterSeconds = 60;
         builds.results = new RunResultReporter() {
             @Override public boolean report(RunResult result) { return true; }
         };
@@ -91,9 +93,10 @@ final class HeldBuildFixture {
             @Override public VerifyUnitSpec verifyUnit(RunCommand.ExecuteWorkRun held, RunCommand.VerifyWork command) {
                 checkClaimed.countDown();
                 HeldBuildFixture.await(beforeTheFirstObject);
-                runtime.live.put(command.attemptId(), new CountDownLatch(1));
+                // Said before it is live: whoever sees it live may remove it at once.
                 events.add("check started");
-                return null; // The fake runtime reads no topology: it knows a check by what is live.
+                runtime.live.put(command.attemptId(), new CountDownLatch(1));
+                return verifyUnitOf(command);
             }
 
             @Override public RunUnitSpec publication(RunUnitSpec held, RunCommand.ExecuteWorkRun original,
@@ -101,6 +104,15 @@ final class HeldBuildFixture {
                 return held;
             }
         };
+    }
+
+    /** Only its attempt is read by the fake runtime; the rest is what a verify unit must have. */
+    private static VerifyUnitSpec verifyUnitOf(RunCommand.VerifyWork command) {
+        Mount tree = Mount.writable(VerifyUnitSpec.VOLUME_PREFIX + command.attemptId(), VerifyUnitSpec.WORKSPACE_PATH);
+        ContainerSpec prepare = new ContainerSpec("TEST-image", List.of("TEST-prepare"), Map.of(),
+                List.of(Mount.readOnly(VerifyUnitSpec.HANDOFF, "/handoff"), tree));
+        return new VerifyUnitSpec(command.runId(), command.attemptId(), prepare, List.of(), EnterpriseEnvironment.NONE,
+                64L << 20, 500_000_000L, 16L << 20, Duration.ofSeconds(60));
     }
 
     private static RunFailures failures() {
@@ -141,12 +153,14 @@ final class HeldBuildFixture {
         }
 
         @Override public VerifyRun verifyHeld(RunHandle run, PublicationKey key, VerifyUnitSpec spec, BooleanSupplier mayContinue) {
-            UUID attempt = live.keySet().stream().filter(id -> live.get(id).getCount() == 1).findFirst().orElse(null);
-            if (attempt != null && !passes.contains(attempt)) {
-                HeldBuildFixture.await(live.get(attempt));
-                return new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), false);
+            if (passes.contains(spec.attemptId())) {
+                return new VerifyRun(HEAD, VerifyRun.Prepare.PREPARED, List.of(new VerifyRun.Check(0, 5, List.of())), false);
             }
-            return new VerifyRun(HEAD, VerifyRun.Prepare.PREPARED, List.of(new VerifyRun.Check(0, 5, List.of())), false);
+            CountDownLatch check = live.get(spec.attemptId());
+            if (check != null) { // Null when it was removed before it could wait.
+                HeldBuildFixture.await(check);
+            }
+            return new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), false);
         }
 
         @Override public void removeVerify(RunHandle run, UUID attempt) {
