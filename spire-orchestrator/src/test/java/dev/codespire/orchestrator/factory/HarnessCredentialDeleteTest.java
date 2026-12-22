@@ -34,7 +34,7 @@ class HarnessCredentialDeleteTest {
     }
 
     private UUID switchedOffKey(String label) {
-        UUID id = pool.add(label, "openai", "https://api.openai.com", "TEST-key-to-delete").id();
+        UUID id = TestPoolKeys.add(label, "openai", "TEST-key-to-delete");
         pool.remove(id);
         return id;
     }
@@ -59,7 +59,7 @@ class HarnessCredentialDeleteTest {
         assertEquals(HarnessCredentialPool.Deletion.DELETED, pool.delete(id));
 
         assertEquals(0, rows("SELECT count(*) FROM harness_credential WHERE id = ?", id));
-        UUID again = pool.add(label, "openai", "https://api.openai.com", "TEST-key-again").id();
+        UUID again = TestPoolKeys.add(label, "openai", "TEST-key-again");
         pool.remove(again);
     }
 
@@ -84,7 +84,7 @@ class HarnessCredentialDeleteTest {
         HarnessSignIns.Started signIn = signIns.start(label, "codex", "TEST-operator");
         assertNull(signIn.refusal(), "an erased member's name is free for a new sign-in");
         signIns.cancel(signIn.view().id(), "TEST: only the name was checked");
-        UUID again = pool.add(label, "openai", "https://api.openai.com", "TEST-key-again").id();
+        UUID again = TestPoolKeys.add(label, "openai", "TEST-key-again");
         pool.remove(again);
     }
 
@@ -112,7 +112,7 @@ class HarnessCredentialDeleteTest {
      */
     @Test
     void aKeyErasedWhileAPickWaitsIsNotReturnedNorMarkedRefused() throws Exception {
-        UUID id = pool.add(label(), "openai", "https://api.openai.com", "TEST-key-erased-in-flight").id();
+        UUID id = TestPoolKeys.add(label(), "openai", "TEST-key-erased-in-flight");
         java.util.List<UUID> others = new java.util.ArrayList<>();
         try (Connection other = dataSource.getConnection()) {
             other.setAutoCommit(false);
@@ -152,7 +152,7 @@ class HarnessCredentialDeleteTest {
     /** A member still switched on could be picked by a build at this moment, so it must be switched off first. */
     @Test
     void aMemberStillSwitchedOnIsRefused() {
-        UUID id = pool.add(label(), "openai", "https://api.openai.com", "TEST-key-on").id();
+        UUID id = TestPoolKeys.add(label(), "openai", "TEST-key-on");
         try {
             assertEquals(HarnessCredentialPool.Deletion.STILL_ON, pool.delete(id));
             assertTrue(listed(id));
@@ -183,7 +183,7 @@ class HarnessCredentialDeleteTest {
     @Test
     @TestSecurity(user = "op", roles = "spire-admin")
     void theScreenIsToldToSwitchItOffFirst() {
-        UUID id = pool.add(label(), "openai", "https://api.openai.com", "TEST-key-rest").id();
+        UUID id = TestPoolKeys.add(label(), "openai", "TEST-key-rest");
         try {
             given().when().post("/api/harness-credentials/" + id + "/delete")
                     .then().statusCode(409).body(org.hamcrest.Matchers.containsString("harness_credential_still_on"));

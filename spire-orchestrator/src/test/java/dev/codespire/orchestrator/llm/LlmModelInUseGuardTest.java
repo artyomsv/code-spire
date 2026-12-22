@@ -45,7 +45,7 @@ class LlmModelInUseGuardTest {
         execute("DELETE FROM app_setting WHERE key=?", LlmDefaultModel.KEY);
         suffix = UUID.randomUUID().toString().substring(0, 8);
         provider = UUID.fromString(providers.create(new LlmProviderInput("TEST-miu-" + suffix, "openai",
-                "https://llm.example.invalid", "TEST-key", null, null, true, false, null)).id());
+                "https://llm.example.invalid", null, null, null, true, false, null)).id());
     }
 
     @AfterEach

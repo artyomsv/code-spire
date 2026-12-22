@@ -1,7 +1,5 @@
 package dev.codespire.orchestrator.factory;
 
-import dev.codespire.llmcatalog.Vendors;
-import dev.codespire.orchestrator.security.PublicHttpsGuard;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.ClientErrorException;
@@ -21,7 +19,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * The harness credential pool's operator surface (FR-F12).
+ * The harness credential pool's operator surface (FR-F12): what every key and seat has in common, and the seat
+ * sign-in. An API key is added and changed under its provider ({@link ProviderKeyResource}).
  *
  * <p>Admin only, and by ADR-022's third rule rather than its first: this is CONFIGURATION, so even
  * the listing is admin — a pool listing is an inventory of every model endpoint this deployment
@@ -39,56 +38,12 @@ public class HarnessCredentialResource {
 
     private static final Logger LOG = Logger.getLogger(HarnessCredentialResource.class);
 
-    /** The vendor types this deployment can speak to, as the LLM registry lists them. */
-    private static final java.util.Set<String> TYPES = Vendors.TYPES;
-
     @Inject
     HarnessCredentialPool pool;
-
-    /**
-     * Relaxes the https/public-host guard in dev and test only, exactly as every sibling registry
-     * reads it. The same property name, so one setting governs every operator-entered base URL.
-     */
-    @org.eclipse.microprofile.config.inject.ConfigProperty(
-            name = "spire.security.allow-insecure-provider-urls", defaultValue = "false")
-    boolean allowInsecureProviderUrls;
-
-    /** What an operator sends to add a member. The key is write-only and never read back. */
-    public record NewCredential(String label, String type, String baseUrl, String apiKey) {
-    }
 
     @GET
     public List<HarnessCredentialPool.MemberView> list() {
         return pool.list();
-    }
-
-    @POST
-    @Consumes(MediaType.APPLICATION_JSON)
-    public Response add(NewCredential in) {
-        if (in == null || blank(in.label()) || blank(in.type()) || blank(in.baseUrl()) || blank(in.apiKey())) {
-            throw badRequest("label, type, baseUrl and apiKey are all required. The key is stored "
-                    + "encrypted and is never returned by this API.");
-        }
-        if (!TYPES.contains(in.type().trim())) {
-            throw badRequest("type must be one of " + TYPES + ", was: " + in.type().trim());
-        }
-        // The SSRF/https guard every other registry applies, and it matters MORE here: this is the
-        // endpoint an agent container would be pointed at, so an http:// entry ships the key in
-        // cleartext off the sandbox network and a private address aims the agent at internal
-        // infrastructure. This was the one registry without it.
-        PublicHttpsGuard.validate(in.baseUrl().trim(), allowInsecureProviderUrls);
-        HarnessCredentialPool.MemberView added;
-        try {
-            added = pool.add(in.label().trim(), in.type().trim(), in.baseUrl().trim(), in.apiKey());
-        } catch (HarnessCredentialPool.DuplicateLabelException e) {
-            // 409 rather than the bare 500 a unique violation used to produce. The label is
-            // load-bearing: the migration says outright that "which key is dead" is unanswerable
-            // when two are called the same.
-            throw new ClientErrorException(Response.status(Response.Status.CONFLICT)
-                    .entity(e.getMessage()).build(), e);
-        }
-        LOG.infof("harness credential %s added to the pool", added.id());
-        return Response.status(Response.Status.CREATED).entity(added).build();
     }
 
     /**
@@ -154,9 +109,9 @@ public class HarnessCredentialResource {
     /**
      * The operator says a refused key works again — a rotated secret, or restored credit.
      *
-     * <p>This is the ONLY way a rejection clears. Nothing expires it, because a key the provider
-     * refused will be refused again, and a pool that retried it would spend one paid run per attempt
-     * to rediscover that.
+     * <p>An API key's rejection also clears when a check of it passes and when its secret is replaced
+     * ({@link ProviderKeyResource}). Nothing expires one, because a key the provider refused will be
+     * refused again, and a pool that retried it would spend one paid run per attempt to rediscover that.
      */
     @POST
     @Path("/{id}/clear-rejection")

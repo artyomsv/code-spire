@@ -58,7 +58,12 @@ public class LlmKeyValidator {
     }
 
     /** The per-type authenticated {@code /models} request. Key travels in a header, never the URL. */
-    private HttpRequest authenticated(String type, String baseUrl, String apiKey) {
+    private HttpRequest authenticated(String type, String baseUrl, String enteredKey) {
+        String apiKey = enteredKey.strip();
+        // The HTTP client refuses such a header value with an exception that quotes it, so the key would reach a log.
+        if (apiKey.chars().anyMatch(c -> c <= ' ' || c > '~')) {
+            throw badRequest("The API key has a space or another character that a key cannot have. Copy it again.");
+        }
         URI uri = URI.create(trimTrailingSlash(baseUrl) + "/models");
         HttpRequest.Builder req = HttpRequest.newBuilder(uri).timeout(TIMEOUT).GET();
         switch (type == null ? "" : type) {
@@ -79,9 +84,8 @@ public class LlmKeyValidator {
         /**
          * True only for a genuine credential rejection (401/403) — deliberately excludes 0
          * (unreachable) and any other non-2xx status (5xx, ...), which are inconclusive rather
-         * than proof the key is bad. The resource uses this to decide whether persisting the
-         * outcome as {@code last_check_ok = FALSE} is warranted, instead of re-deriving the
-         * status comparison itself.
+         * than proof the key is bad. The resource uses this to decide whether the key is marked
+         * refused, instead of re-deriving the status comparison itself.
          */
         public boolean isRejected() {
             return status == 401 || status == 403;

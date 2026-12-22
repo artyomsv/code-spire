@@ -36,8 +36,7 @@ class FactoryRunProjectionTest {
      * exists.
      */
     private java.util.UUID poolMember(String suffix) {
-        return pool.add("TEST-pool-frp-" + suffix + "-" + java.util.UUID.randomUUID(), "openai",
-                "https://api.openai.com", "TEST-agent-key").id();
+        return TestPoolKeys.add("TEST-pool-frp-" + suffix + "-" + UUID.randomUUID(), "openai", "TEST-agent-key");
     }
 
     @Test
@@ -366,12 +365,13 @@ class FactoryRunProjectionTest {
      */
     @Test
     void aRunNamesTheCredentialThatPaidForIt() {
-        var member = pool.add("TEST-pool-frp-named-" + UUID.randomUUID(), "openai", "https://api.openai.com", "TEST-agent-key");
+        String label = "TEST-pool-frp-named-" + UUID.randomUUID();
+        UUID member = TestPoolKeys.add(label, "openai", "TEST-agent-key");
         String runId = "run::github:TEST-acme/app:subject-" + UUID.randomUUID() + ":1";
-        assertTrue(queueWith(runId, member.id()));
+        assertTrue(queueWith(runId, member));
 
         FactoryRunProjection.RunView view = projection.find(runId).orElseThrow();
-        assertEquals(member.label(), view.credentialLabel());
+        assertEquals(label, view.credentialLabel());
         assertEquals("openai", view.credentialType());
         assertEquals("API_KEY", view.credentialAuthMode());
     }

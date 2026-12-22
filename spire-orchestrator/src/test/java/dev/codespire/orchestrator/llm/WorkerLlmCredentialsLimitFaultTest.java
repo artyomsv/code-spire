@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.llm.ModelParamProfile;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.factory.HarnessCredentialPool;
 import dev.codespire.orchestrator.settings.AppSettingRepository;
 import dev.codespire.orchestrator.settings.ReviewDiffLimit;
 import dev.codespire.orchestrator.settings.ReviewDiffLimitFixture;
@@ -68,7 +69,18 @@ class WorkerLlmCredentialsLimitFaultTest {
         credentials.encryption = recordingEncryption();
         credentials.mapper = mapper;
         credentials.inputLimits = knownWindowOver(settings);
+        credentials.pool = oneKey();
         return credentials;
+    }
+
+    private static HarnessCredentialPool oneKey() {
+        return new HarnessCredentialPool() {
+            @Override
+            public Selection selectForProvider(UUID providerId) {
+                return new Selection.Chosen(new PoolMember(UUID.randomUUID(), "TEST-key-label", "openai",
+                        "https://llm.example.invalid", "TEST-key"));
+            }
+        };
     }
 
     private static LlmProviderRegistry oneDefaultProvider() {
@@ -76,7 +88,7 @@ class WorkerLlmCredentialsLimitFaultTest {
             @Override
             public Optional<ResolvedDefault> resolveDefaultWithModel() {
                 return Optional.of(new ResolvedDefault(new LlmProviderConfig(UUID.randomUUID(), "TEST-provider",
-                        "openai", "https://llm.example.invalid", "TEST-key", 0.2, null, true, true), "TEST-model"));
+                        "openai", "https://llm.example.invalid", 0.2, null, true, true), "TEST-model"));
             }
         };
     }

@@ -22,17 +22,8 @@ class HarnessCredentialResourceTest {
 
     private static final String SECRET = "TEST-agent-key-never-returned";
 
-    private static String body(String label) {
-        return """
-                {"label":"%s","type":"openai","baseUrl":"https://api.openai.com","apiKey":"%s"}
-                """.formatted(label, SECRET);
-    }
-
     private static String added() {
-        return given().contentType("application/json").body(body("TEST-pool-res-" + UUID.randomUUID()))
-                .when().post("/api/harness-credentials")
-                .then().statusCode(201)
-                .extract().path("id");
+        return TestPoolKeys.add("TEST-pool-res-" + UUID.randomUUID(), "openai", SECRET).toString();
     }
 
     /**
@@ -42,20 +33,20 @@ class HarnessCredentialResourceTest {
     @Test
     @TestSecurity(user = "op", roles = "spire-admin")
     void aKeyIsWriteOnly() {
-        added();
+        String id = added();
 
         given().when().get("/api/harness-credentials")
                 .then().statusCode(200)
+                .body(containsString(id))
                 .body(not(containsString(SECRET)));
     }
 
+    /** A key is added under its provider, which holds the URL: this path has no provider to give it. */
     @Test
     @TestSecurity(user = "op", roles = "spire-admin")
-    void aMemberWithoutAKeyIsRefused() {
-        given().contentType("application/json")
-                .body("{\"label\":\"TEST-pool-nokey\",\"type\":\"openai\",\"baseUrl\":\"https://x.invalid\"}")
-                .when().post("/api/harness-credentials")
-                .then().statusCode(400).body(containsString("apiKey"));
+    void aKeyIsNotAddedHere() {
+        given().contentType("application/json").body("{\"label\":\"TEST-pool-nowhere\",\"type\":\"openai\"}")
+                .when().post("/api/harness-credentials").then().statusCode(405);
     }
 
     /**

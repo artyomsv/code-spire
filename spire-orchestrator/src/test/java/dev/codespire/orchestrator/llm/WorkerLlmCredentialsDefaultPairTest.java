@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.llm.LlmCredential;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.orchestrator.attention.AttentionBroadcaster;
+import dev.codespire.orchestrator.factory.HarnessCredentialPool;
+import dev.codespire.orchestrator.factory.TestPoolKeys;
 import dev.codespire.orchestrator.settings.AppSettingRepository;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -42,10 +44,12 @@ class WorkerLlmCredentialsDefaultPairTest {
     @Inject AttentionBroadcaster attention;
     @Inject AppSettingRepository appSettings;
     @Inject ReviewInputLimits inputLimits;
+    @Inject HarnessCredentialPool pool;
     @Inject DataSource dataSource;
 
     private String openaiModel;
     private String anthropicModel;
+    private UUID openai;
     private UUID anthropic;
 
     @BeforeEach
@@ -54,13 +58,15 @@ class WorkerLlmCredentialsDefaultPairTest {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         openaiModel = catalogued("openai", "TEST-pair-openai-" + suffix);
         anthropicModel = catalogued("anthropic", "TEST-pair-anthropic-" + suffix);
-        UUID openai = provider("TEST-pair-openai", "openai");
+        openai = provider("TEST-pair-openai", "openai");
         anthropic = provider("TEST-pair-anthropic", "anthropic");
         defaultModels.setDefaultProvider(openai, openaiModel);
     }
 
     @AfterEach
     void removeFixture() throws SQLException {
+        TestPoolKeys.eraseOf(dataSource, openai);
+        TestPoolKeys.eraseOf(dataSource, anthropic);
         execute("DELETE FROM llm_provider WHERE name LIKE ?", "TEST-pair-%");
         execute("DELETE FROM app_setting WHERE key=?", LlmDefaultModel.KEY);
         execute("DELETE FROM llm_model WHERE name LIKE ?", "TEST-pair-%");
@@ -74,6 +80,7 @@ class WorkerLlmCredentialsDefaultPairTest {
         credentials.encryption = encryption;
         credentials.mapper = mapper;
         credentials.inputLimits = inputLimits; // pack reads the input limits: an unset field would NPE there
+        credentials.pool = pool;
 
         DefaultLlm llm = credentials.resolveDefault(WORKSPACE);
 
@@ -102,7 +109,6 @@ class WorkerLlmCredentialsDefaultPairTest {
             }
         };
         hooked.dataSource = dataSource;
-        hooked.encryption = encryption;
         hooked.attention = attention;
         hooked.appSettings = appSettings;
         return hooked;

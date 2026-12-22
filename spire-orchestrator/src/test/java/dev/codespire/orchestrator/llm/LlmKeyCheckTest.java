@@ -40,10 +40,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * What a failed LLM key check tells the operator, and what it never repeats (review of PR #393).
  *
- * <p>The reason reaches the save dialog, the Check button, a warning log and the stored last check
- * error, so it is always one of {@link KeyCheckReason}'s fixed sentences. Provider text is recognised
- * only for Anthropic's own workspace refusal; a body is read only when that recognition needs it, and
- * the whole call has one deadline.
+ * <p>The reason reaches the save dialog, the Check button and a warning log, so it is always one of
+ * {@link KeyCheckReason}'s fixed sentences. Provider text is recognised only for Anthropic's own workspace
+ * refusal; a body is read only when that recognition needs it, and the whole call has one deadline.
  */
 @QuarkusTest
 @TestSecurity(user = "test-admin", roles = {"spire-viewer", "spire-admin"})
@@ -180,22 +179,34 @@ class LlmKeyCheckTest {
         }
     }
 
-    /** The Check button, its log line and the stored last error carry the same fixed sentence. */
+    /** The HTTP client's own refusal of such a header value quotes it, and so would the log and the answer. */
     @Test
-    void theCheckButtonStoresTheSameFixedReason() {
+    void aKeyThatNoHeaderCanHoldIsRefusedWithoutRepeatingIt() {
+        Map<String, Object> pastedTwice = body("openai", llm.baseUrl());
+        pastedTwice.put("apiKey", "TEST-first-line\nTEST-second-line");
+
+        String said = post(pastedTwice);
+
+        assertTrue(said.contains("Copy it again"), said);
+        assertFalse(said.contains("TEST-"), said);
+        assertEquals(0, llm.getAllServeEvents().size(), "nothing was sent");
+    }
+
+    /** A key's Check button gives the same fixed sentence. */
+    @Test
+    void theCheckButtonGivesTheSameFixedReason() {
         llm.stubFor(get(urlEqualTo("/models")).willReturn(answer(200, "application/json", "{\"data\":[]}")));
         String id = given().contentType("application/json").body(body("openai", llm.baseUrl()))
                 .when().post("/api/llm-providers").then().statusCode(201).extract().path("id");
         llm.stubFor(get(urlEqualTo("/models")).willReturn(
                 answer(403, "application/json", "{\"error\":{\"message\":\"TEST-access disabled\"}}")));
 
-        given().when().post("/api/llm-providers/" + id + "/check")
+        String key = given().when().get("/api/llm-providers/" + id + "/keys")
+                .then().statusCode(200).extract().path("[0].id");
+        given().when().post("/api/llm-providers/" + id + "/keys/" + key + "/check")
                 .then().statusCode(200)
                 .body("ok", org.hamcrest.Matchers.is(false))
                 .body("detail", org.hamcrest.Matchers.equalTo(KeyCheckReason.REJECTED.message(403)));
-
-        assertEquals(KeyCheckReason.REJECTED.message(403),
-                registry.get(UUID.fromString(id)).orElseThrow().lastCheckError());
     }
 
     private String says(String type, ResponseDefinitionBuilder answer) {

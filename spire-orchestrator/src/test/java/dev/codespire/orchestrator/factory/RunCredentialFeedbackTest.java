@@ -59,8 +59,7 @@ class RunCredentialFeedbackTest {
     }
 
     private UUID member(String suffix) {
-        return pool.add("TEST-pool-" + suffix + "-" + UUID.randomUUID(), "openai",
-                "https://api.openai.com", "TEST-agent-key").id();
+        return TestPoolKeys.add("TEST-pool-" + suffix + "-" + UUID.randomUUID(), "openai", "TEST-agent-key");
     }
 
     private String runOn(UUID credential) {
@@ -89,6 +88,27 @@ class RunCredentialFeedbackTest {
         assertEquals(healthy, assertChosen(), "the refused member is out; its neighbour still serves");
         assertTrue(view(refused).rejectedAt() != null);
         assertNull(view(healthy).rejectedAt());
+    }
+
+    /** A run's refusal can arrive after an operator replaced the secret, and is then about the old one. */
+    @Test
+    void aRefusalOfAReplacedSecretDoesNotMarkTheNewOne() {
+        UUID key = member("replaced");
+        String onTheOldSecret = runOn(key);
+        sql("UPDATE factory_run SET started_at = now() - interval '1 hour' WHERE run_id = '" + onTheOldSecret + "'");
+        sql("UPDATE harness_credential SET key_changed_at = now() - interval '1 minute' WHERE id = '" + key + "'");
+
+        feedback.reactTo(refused(onTheOldSecret));
+        assertNull(view(key).rejectedAt());
+
+        String onTheNewSecret = runOn(key);
+        feedback.reactTo(refused(onTheNewSecret));
+        assertTrue(view(key).rejectedAt() != null, "a run that started on the new secret still marks it");
+    }
+
+    private static RunResult refused(String runId) {
+        return new RunResult.RunFailed(runId, "CREDENTIAL_REJECTED", "the provider refused the key", false, null,
+                java.util.List.of());
     }
 
     /**

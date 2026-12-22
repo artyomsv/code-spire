@@ -1679,20 +1679,14 @@ against a forge, authenticated as a machine account.
    Select that account in the registered repository's FACTORY slot. The REVIEWER and FACTORY
    bindings are independent, so neither dispatch path can be handed the other's token.
 
-5. **The harness credential pool.** The run's model key comes from the factory's OWN pool, never
-   from the LLM provider registry the reviewer uses. There is no fallback: with an empty pool the
-   dispatch is refused, naming what to configure.
-
-   That separation is the point rather than an inconvenience. This key goes into a container
-   running an untrusted model on an untrusted work item at full shell access, where a
-   prompt-injected agent can read its own environment — so one exfiltration must not disable
-   reviews as well, and a spend spike from a leaked key must be distinguishable in the ledger.
+5. **The API keys.** A run is paid by a key of an AI provider, the same keys that pay for reviews.
+   The provider must be of the harness's vendor, switched on, and at the vendor's own URL: a gateway's
+   key pays for reviews only. With no usable key the dispatch is refused, naming what to configure.
+   The key stays outside the agent's container, in the model proxy.
 
    ```bash
-   curl -sS -X POST http://localhost:34080/api/harness-credentials \
-     -H 'content-type: application/json' -d '{
-       "label":"codex-primary","type":"openai",
-       "baseUrl":"https://api.openai.com","apiKey":"<sk-...>"}'
+   curl -sS -X POST http://localhost:34080/api/llm-providers/<providerId>/keys \
+     -H 'content-type: application/json' -d '{"label":"codex-primary","apiKey":"<sk-...>"}'
    ```
 
    Register two or more to see the rotation: the pool hands out the member that has rested
@@ -1700,7 +1694,8 @@ against a forge, authenticated as a machine account.
 
    `GET /api/harness-credentials` lists the pool — never the keys. A member can be rested
    (`POST /{id}/rest`), disabled (`DELETE /{id}`), brought back (`POST /{id}/enable`), or returned
-   after a refusal (`POST /{id}/clear-rejection`).
+   after a refusal (`POST /{id}/clear-rejection`). A key's secret is replaced in place with
+   `PUT /api/llm-providers/<providerId>/keys/<keyId>`.
 
    **`llmProviderId` on a dispatch is now a `400`.** The pool rotates, so a request that pinned a
    key would defeat it; refusing is deliberate, because honouring it silently would be worse.
@@ -1774,7 +1769,7 @@ against a forge, authenticated as a machine account.
 | Symptom | Likely cause |
 |---|---|
 | `409` naming `FACTORY` | No FACTORY-role provider for that workspace; a REVIEWER row does not count and is never used as a fallback |
-| `409` naming `No harness credential is configured`, or ``No usable `<kind>` API key is configured`` | The pool is empty, or holds no key of the harness's vendor (`codex` is paid by `openai`, `claude_code` by `anthropic`). Add one at `POST /api/harness-credentials`; the reviewer's LLM provider is deliberately not used as a fallback |
+| `409` naming `No harness credential is configured`, or ``No usable `<kind>` API key is configured`` | The pool is empty, or holds no key of the harness's vendor (`codex` is paid by `openai`, `claude_code` by `anthropic`). Add one at `POST /api/llm-providers/{providerId}/keys`, to a switched-on provider at the vendor's own URL |
 | `409` naming `Capacity returns at ...` | Every member is exhausted. The message says when the earliest rate limit lifts, and how many were refused outright and will NOT come back without a new key |
 | `409` naming `were refused by their provider` | Every member was refused. Nothing recovers on its own — replace the keys, or `POST /{id}/clear-rejection` on one you have fixed |
 | `400` naming `llmProviderId is no longer accepted` | The request pinned a credential. The pool chooses now; drop the field |

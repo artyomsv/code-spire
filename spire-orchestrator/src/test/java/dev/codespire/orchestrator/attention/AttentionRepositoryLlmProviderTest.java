@@ -140,7 +140,7 @@ class AttentionRepositoryLlmProviderTest {
 
     private UUID provider(String name, String type, boolean enabled) {
         UUID id = UUID.fromString(providers.create(new LlmProviderInput(name, type,
-                "https://llm.example.invalid", "TEST-key", null, null, enabled, false, null)).id());
+                "https://llm.example.invalid", null, null, null, enabled, false, null)).id());
         createdProviders.add(id);
         return id;
     }

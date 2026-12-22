@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.attention;
 import io.quarkus.test.security.TestSecurity;
 import dev.codespire.contract.attention.AttentionView;
 import dev.codespire.orchestrator.factory.TestPoolKeys;
+import dev.codespire.orchestrator.llm.LlmProviderRegistry;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +33,9 @@ class AttentionQueriesTest {
 
     @Inject
     AttentionQueries queries;
+
+    @Inject
+    LlmProviderRegistry providers;
 
     @Inject
     DataSource dataSource;
@@ -447,17 +451,47 @@ class AttentionQueriesTest {
         assertTrue(row.message().contains("401"), row.message());
     }
 
-    /** A rejected LLM key routes the operator to the LLM page, not the SCM page. */
+    /** This run's own name: a key an earlier test erased keeps its label. */
+    private final String refusedKey = "TEST-refused-key-" + UUID.randomUUID();
+
+    /** A refused API key is a row named after the key, and its link opens the key's provider. */
     @Test
-    void aRejectedLlmCredentialLinksToTheLlmSettingsPage() {
-        insertLlmProvider(TestLlmProvider.enabledDefault("TEST-llm"));
-        insertScmProvider("TEST-scm", "acct-1", "test-bot");
-        sql("UPDATE llm_provider SET last_check_at = now(), last_check_ok = FALSE, "
-                + "last_check_error = 'The LLM provider rejected the API key' WHERE name = 'TEST-llm'");
+    void aRefusedApiKeyNamesTheKeyAndLinksToItsProvider() {
+        UUID provider = keyedProvider(refusedKey);
+        sql("UPDATE harness_credential SET rejected_at = now() WHERE label = '" + refusedKey + "'");
+
         AttentionView row = queries.collect().stream()
                 .filter(v -> "CREDENTIAL_REJECTED".equals(v.code()))
                 .findFirst().orElseThrow();
-        assertTrue(row.action().startsWith("/settings/llm?edit="), row.action());
+
+        assertEquals(refusedKey, row.subject());
+        assertEquals(AttentionView.Severity.WARNING, row.severity());
+        assertEquals("/settings/llm?edit=" + provider, row.action());
+        assertTrue(row.message().contains("TEST-llm"), row.message());
+    }
+
+    /** Only a key that something could pick is worth a row: off, or under a switched-off provider, it is not. */
+    @Test
+    void aRefusedKeyThatIsOutOfUseIsNotReported() {
+        UUID provider = keyedProvider(refusedKey);
+        assertFalse(codes().contains("CREDENTIAL_REJECTED"), "a key that was not refused");
+
+        sql("UPDATE harness_credential SET rejected_at = now(), enabled = FALSE WHERE label = '" + refusedKey + "'");
+        assertFalse(codes().contains("CREDENTIAL_REJECTED"), "a switched-off key");
+
+        sql("UPDATE harness_credential SET enabled = TRUE WHERE label = '" + refusedKey + "'");
+        sql("UPDATE llm_provider SET enabled = FALSE WHERE id = '" + provider + "'");
+        assertFalse(codes().contains("CREDENTIAL_REJECTED"), "a key of a switched-off provider");
+    }
+
+    /** The configured default provider with one key of this label. */
+    private UUID keyedProvider(String label) {
+        insertLlmProvider(TestLlmProvider.enabledDefault("TEST-llm"));
+        insertScmProvider("TEST-scm", "acct-1", "test-bot");
+        UUID provider = providers.list().stream().filter(p -> p.name().equals("TEST-llm"))
+                .map(p -> UUID.fromString(p.id())).findFirst().orElseThrow();
+        TestPoolKeys.addTo(provider, label, "TEST-key");
+        return provider;
     }
 
     /**

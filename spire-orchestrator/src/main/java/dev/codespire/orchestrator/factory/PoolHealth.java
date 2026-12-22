@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * How much of the harness credential pool can serve a run right now.
@@ -37,38 +38,51 @@ public record PoolHealth(int members, int rejected, int resting, Instant returns
      * every reader from disagreeing about what "exhausted" means.
      */
     private static final String COUNTS = """
-            SELECT count(*) FILTER (WHERE enabled)                                   AS members,
-                   count(*) FILTER (WHERE enabled AND rejected_at IS NOT NULL)       AS rejected,
-                   count(*) FILTER (WHERE enabled AND rejected_at IS NULL
-                                      AND rate_limited_until > now())                AS resting,
-                   min(rate_limited_until) FILTER (WHERE enabled AND rejected_at IS NULL
-                                      AND rate_limited_until > now())                AS returns_at
-              FROM harness_credential
+            SELECT count(*) FILTER (WHERE k.enabled)                                 AS members,
+                   count(*) FILTER (WHERE k.enabled AND k.rejected_at IS NOT NULL)   AS rejected,
+                   count(*) FILTER (WHERE k.enabled AND k.rejected_at IS NULL
+                                      AND k.rate_limited_until > now())              AS resting,
+                   min(k.rate_limited_until) FILTER (WHERE k.enabled AND k.rejected_at IS NULL
+                                      AND k.rate_limited_until > now())              AS returns_at
+              FROM harness_credential k
             """;
 
-    private static final String SQL = COUNTS + """
-             -- The same boundary the selector draws: this explains why a RUN found nothing, so it must
-             -- count exactly what a run could have been given.
-             WHERE auth_mode = 'API_KEY'
-               -- And the same kind: a run is paid only with a key of its harness's vendor.
-               AND (CAST(? AS VARCHAR) IS NULL OR type = CAST(? AS VARCHAR))
-            """;
+    /**
+     * The API keys a pick may read. The same boundary the picks draw: this explains why a call found nothing, so it
+     * must count exactly what the call could have been given.
+     */
+    private static final String KEYS = " JOIN llm_provider p ON p.id = k.provider_id WHERE "
+            + UsableKeys.OF_SWITCHED_ON_PROVIDER;
+
+    /** The boundary of a harness run's pick: keys at the vendor's own API, of the harness's vendor. */
+    private static final String KIND_SQL = COUNTS + KEYS + " AND " + UsableKeys.AT_VENDOR_HOST
+            + " AND (CAST(? AS text) IS NULL OR k.type = CAST(? AS text))";
+
+    private static final String PROVIDER_SQL = COUNTS + KEYS + " AND k.provider_id = ?";
 
     /** The same counts over the signed-in seats the selector may hand out for one harness. */
     private static final String SEATS_SQL = COUNTS + """
              -- The boundary of selectSubscription: a seat whose account is unknown is never handed out.
-             WHERE auth_mode = 'SUBSCRIPTION' AND type = ? AND account_ref IS NOT NULL
+             WHERE k.auth_mode = 'SUBSCRIPTION' AND k.type = ? AND k.account_ref IS NOT NULL
             """;
 
     /**
-     * The pool's health for one key kind ({@code harness_credential.type}), or for every API key when
-     * the kind is empty.
+     * What a harness run could be paid with, for one key kind ({@code harness_credential.type}) or for every kind
+     * when it is empty.
      */
     public static PoolHealth read(Connection c, Optional<String> kind) throws SQLException {
         String type = kind.orElse(null);
-        try (PreparedStatement ps = c.prepareStatement(SQL)) {
+        try (PreparedStatement ps = c.prepareStatement(KIND_SQL)) {
             ps.setString(1, type);
             ps.setString(2, type);
+            return counts(ps);
+        }
+    }
+
+    /** The health of one LLM provider's own keys. */
+    public static PoolHealth readProvider(Connection c, UUID providerId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(PROVIDER_SQL)) {
+            ps.setObject(1, providerId);
             return counts(ps);
         }
     }
@@ -92,13 +106,12 @@ public record PoolHealth(int members, int rejected, int resting, Instant returns
         }
     }
 
-    /** The key kinds of the enabled API keys, so each can be read on its own. */
+    /** The key kinds of the enabled API keys a harness run may use, so each can be read on its own. */
     public static List<String> kinds(Connection c) throws SQLException {
         List<String> kinds = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement("""
-                SELECT DISTINCT type FROM harness_credential
-                 WHERE enabled AND auth_mode = 'API_KEY' ORDER BY type
-                """); ResultSet rs = ps.executeQuery()) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT DISTINCT k.type FROM harness_credential k" + KEYS
+                + " AND " + UsableKeys.AT_VENDOR_HOST + " AND k.enabled ORDER BY k.type");
+             ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
                 kinds.add(rs.getString(1));
             }

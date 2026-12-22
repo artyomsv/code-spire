@@ -5,6 +5,7 @@ import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.llm.LlmCredential;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.orchestrator.factory.TestPoolKeys;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.repository.RepositoryInput;
 import dev.codespire.orchestrator.repository.RepositoryRegistry;
@@ -78,7 +79,10 @@ class WorkerLlmCredentialsTest {
         execute("DELETE FROM repository_registration_bridge WHERE target=?", workspace + "/TEST-repo");
         execute("DELETE FROM repository_account WHERE repository_id IN (SELECT id FROM repository WHERE workspace=?)", workspace);
         execute("DELETE FROM repository WHERE workspace=?", workspace);
-        for (UUID id : createdProviders) execute("DELETE FROM llm_provider WHERE id=?", id);
+        for (UUID id : createdProviders) {
+            TestPoolKeys.eraseOf(dataSource, id);
+            execute("DELETE FROM llm_provider WHERE id=?", id);
+        }
         execute("DELETE FROM app_setting WHERE key=?", LlmDefaultModel.KEY);
     }
 
@@ -91,6 +95,43 @@ class WorkerLlmCredentialsTest {
 
         assertTrue(llm.isSpendable(), "an enabled, priceable named choice is spendable: " + llm.detail());
         assertEquals(namedModel, llm.model(), "the review must spend the model its repository names");
+    }
+
+    /** The key that pays is one of the named provider's own, and the call goes to that provider's URL. */
+    @Test
+    void aReviewSpendsAKeyOfItsOwnProvider() throws Exception {
+        UUID named = provider("TEST-named", "openai", true);
+        TestPoolKeys.eraseOf(dataSource, named);
+        TestPoolKeys.addTo(named, "TEST-own-" + UUID.randomUUID(), "TEST-own-key");
+
+        DefaultLlm llm = credentials.resolveForReview(reviewOn(repository(named, namedModel)));
+
+        LlmCredential packed = mapper.readValue(
+                encryption.decryptString(llm.packed(), LlmCredential.aad(workspace)), LlmCredential.class);
+        assertEquals("TEST-own-key", packed.apiKey());
+        assertEquals("https://llm.example.invalid", packed.baseUrl());
+    }
+
+    /** Another provider's key never pays: the payer would change without the operator choosing it. */
+    @Test
+    void aProviderWithNoUsableKeyRefuses() throws Exception {
+        UUID named = provider("TEST-keyless", "openai", true);
+        TestPoolKeys.eraseOf(dataSource, named);
+        String reviewId = reviewOn(repository(named, namedModel));
+
+        DefaultLlm llm = credentials.resolveForReview(reviewId);
+
+        assertEquals(DefaultLlm.Refusal.REPOSITORY_PROVIDER_OFF, llm.refusal());
+        assertTrue(llm.note().contains("TEST-keyless"), llm.note());
+    }
+
+    @Test
+    void theDefaultProviderWithNoUsableKeyRefuses() throws Exception {
+        TestPoolKeys.eraseOf(dataSource, createdProviders.getFirst());
+
+        DefaultLlm llm = credentials.resolveForReview(reviewOn(repository(null, null)));
+
+        assertEquals(DefaultLlm.Refusal.NO_DEFAULT_PROVIDER, llm.refusal());
     }
 
     @Test

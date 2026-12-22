@@ -58,8 +58,7 @@ class HarnessCredentialPoolKindTest {
     }
 
     private UUID member(String kind) {
-        UUID id = pool.add("TEST-kind-" + kind + "-" + UUID.randomUUID(), kind,
-                "https://TEST-" + kind + ".invalid", "TEST-agent-key-" + kind).id();
+        UUID id = TestPoolKeys.add("TEST-kind-" + kind + "-" + UUID.randomUUID(), kind, "TEST-agent-key-" + kind);
         added.add(id);
         return id;
     }

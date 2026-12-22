@@ -1,0 +1,180 @@
+package dev.codespire.orchestrator.factory;
+
+import dev.codespire.orchestrator.factory.ProviderKeys.KeyInput;
+import dev.codespire.orchestrator.factory.ProviderKeys.KeyView;
+import dev.codespire.orchestrator.factory.ProviderKeys.StoredKey;
+import dev.codespire.orchestrator.llm.LlmKeyValidator;
+import dev.codespire.orchestrator.llm.LlmProviderConfig;
+import dev.codespire.orchestrator.llm.LlmProviderRegistry;
+import jakarta.annotation.security.RolesAllowed;
+import jakarta.inject.Inject;
+import jakarta.ws.rs.ClientErrorException;
+import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.PUT;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+import org.jboss.logging.Logger;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Supplier;
+
+/**
+ * The API keys of one LLM provider: list, add, change and check. Admin only, reads included, as every registry of
+ * credentials. Switching a key off or on, deleting it and clearing a refusal are on
+ * {@link HarnessCredentialResource}, which seats use too.
+ *
+ * <p>No response carries a secret: {@link KeyView} has no field for one. A new secret is sent to the vendor before
+ * anything is written, so a refused one changes nothing.
+ */
+@Path("/api/llm-providers/{providerId}/keys")
+@RolesAllowed("spire-admin")
+@Produces(MediaType.APPLICATION_JSON)
+@Consumes(MediaType.APPLICATION_JSON)
+public class ProviderKeyResource {
+
+    private static final Logger LOG = Logger.getLogger(ProviderKeyResource.class);
+
+    /** {@code harness_credential.label}'s length. */
+    private static final int MAX_LABEL = 128;
+
+    private static final int LAST_RESET_DAY = 31;
+
+    @Inject
+    ProviderKeys keys;
+
+    @Inject
+    LlmProviderRegistry providers;
+
+    @Inject
+    LlmKeyValidator validator;
+
+    /** Result of {@link #check}: a safe {@code detail} on failure, null on success. */
+    public record CheckResult(boolean ok, String detail) {
+    }
+
+    @GET
+    public List<KeyView> list(@PathParam("providerId") String providerId) {
+        return keys.list(provider(providerId).id());
+    }
+
+    @POST
+    public Response add(@PathParam("providerId") String providerId, KeyInput in) {
+        KeyInput wanted = valid(in);
+        if (!wanted.hasSecret()) {
+            throw badRequest("apiKey is required");
+        }
+        LlmProviderConfig provider = provider(providerId);
+        validator.ping(provider.type(), provider.baseUrl(), wanted.apiKey());
+        KeyView added = refusingDuplicates(() -> keys.add(provider.id(), wanted))
+                .orElseThrow(() -> notFound("No LLM provider " + providerId));
+        LOG.infof("API key %s was added to LLM provider %s", added.id(), provider.id());
+        return Response.status(Response.Status.CREATED).entity(added).build();
+    }
+
+    @PUT
+    @Path("/{keyId}")
+    public KeyView update(@PathParam("providerId") String providerId, @PathParam("keyId") String keyId, KeyInput in) {
+        KeyInput wanted = valid(in);
+        LlmProviderConfig provider = provider(providerId);
+        // Before the ping: a wrong id must not send the secret anywhere.
+        StoredKey stored = stored(provider, keyId);
+        if (wanted.hasSecret()) {
+            validator.ping(provider.type(), provider.baseUrl(), wanted.apiKey());
+        }
+        KeyView updated = refusingDuplicates(() -> keys.update(provider.id(), stored.id(), wanted))
+                .orElseThrow(() -> notFound("No key " + keyId + " under LLM provider " + providerId));
+        LOG.infof("API key %s was changed (%s)", updated.id(), wanted.hasSecret() ? "new secret" : "same secret");
+        return updated;
+    }
+
+    /**
+     * Asks the vendor about the stored key and records the answer. Only a 401 or a 403 is a refusal: an outage or an
+     * unexpected status says nothing about the key, so it changes nothing.
+     */
+    @POST
+    @Path("/{keyId}/check")
+    @Consumes(MediaType.WILDCARD) // no request body, so no JSON content type is asked for
+    public CheckResult check(@PathParam("providerId") String providerId, @PathParam("keyId") String keyId) {
+        LlmProviderConfig provider = provider(providerId);
+        StoredKey stored = stored(provider, keyId);
+        Optional<String> secret = keys.secretOf(stored);
+        if (secret.isEmpty()) {
+            LOG.warnf("API key %s cannot be decrypted, so it was not checked", stored.id());
+            return new CheckResult(false, "The stored key cannot be read. Enter the key again.");
+        }
+        LlmKeyValidator.CheckOutcome outcome =
+                validator.check(provider.type(), provider.baseUrl(), secret.orElseThrow());
+        if (outcome.ok()) {
+            keys.recordAccepted(stored);
+        } else {
+            LOG.warnf("API key %s (%s) check failed: %s", stored.id(), provider.type(), outcome.detail());
+            if (outcome.isRejected()) {
+                keys.recordRefused(stored);
+            }
+        }
+        return new CheckResult(outcome.ok(), outcome.detail());
+    }
+
+    /** The input with its text trimmed, or a 400 that names the wrong field. */
+    private static KeyInput valid(KeyInput in) {
+        if (in == null || in.label() == null || in.label().isBlank()) {
+            throw badRequest("label is required");
+        }
+        String label = in.label().strip();
+        if (label.length() > MAX_LABEL) {
+            throw badRequest("label must be at most " + MAX_LABEL + " characters");
+        }
+        if (in.budgetMillicents() != null && in.budgetMillicents() <= 0) {
+            throw badRequest("budgetMillicents must be more than 0; leave it out for no budget");
+        }
+        if (in.resetDay() < 1 || in.resetDay() > LAST_RESET_DAY) {
+            throw badRequest("budgetResetDay must be from 1 to " + LAST_RESET_DAY);
+        }
+        return new KeyInput(label, in.hasSecret() ? in.apiKey().strip() : null, in.budgetMillicents(), in.resetDay());
+    }
+
+    private LlmProviderConfig provider(String id) {
+        return providers.resolveById(uuid(id)).orElseThrow(() -> notFound("No LLM provider " + id));
+    }
+
+    private StoredKey stored(LlmProviderConfig provider, String keyId) {
+        return keys.stored(provider.id(), uuid(keyId))
+                .orElseThrow(() -> notFound("No key " + keyId + " under LLM provider " + provider.id()));
+    }
+
+    private static <T> T refusingDuplicates(Supplier<T> write) {
+        try {
+            return write.get();
+        } catch (HarnessCredentialPool.DuplicateLabelException taken) {
+            throw refusal(Response.Status.CONFLICT, taken.getMessage());
+        }
+    }
+
+    private static UUID uuid(String id) {
+        try {
+            return UUID.fromString(id);
+        } catch (IllegalArgumentException e) {
+            throw badRequest("not an id: " + id);
+        }
+    }
+
+    private static ClientErrorException badRequest(String message) {
+        return refusal(Response.Status.BAD_REQUEST, message);
+    }
+
+    private static ClientErrorException notFound(String message) {
+        return refusal(Response.Status.NOT_FOUND, message);
+    }
+
+    private static ClientErrorException refusal(Response.Status status, String message) {
+        return new ClientErrorException(
+                Response.status(status).type(MediaType.TEXT_PLAIN).entity(message).build());
+    }
+}

@@ -374,17 +374,11 @@ public class RunResource {
     }
 
     /**
-     * The key this run calls the model with, taken from the pool and never from the reviewer.
+     * The key this run calls the model with: any usable key of its harness's vendor, in the pool's rotation. The
+     * agent never sees it, because a model proxy holds it.
      *
-     * <p>This used to fall back to the deployment's DEFAULT LLM provider — the same key the review
-     * pipeline uses. That key then went into a container running an untrusted model on an untrusted
-     * work item at full shell access, where a prompt-injected agent can read its own environment. One
-     * exfiltration disabled reviews and runs together, and the resulting spend spike was
-     * indistinguishable in the ledger from legitimate factory use.
-     *
-     * <p>So there is no fallback. An unconfigured pool is a refusal naming what to configure, which is
-     * the same call {@link #machineAccount} already makes for the push identity: the factory never
-     * borrows the reviewer's identity, in either direction.
+     * <p>There is no fallback to another vendor's key or to a seat. A pool with nothing usable is a refusal that names
+     * what to configure.
      *
      * <p>Each refusal says which of the three states the pool is in, because they need three different actions —
      * wait, replace a key, or configure one at all. Package-private so {@code RunResourceKeyKindTest} can check
@@ -410,7 +404,7 @@ public class RunResource {
             case HarnessCredentialPool.Selection.Resting resting -> throw conflict(
                     "No harness credential is available. Capacity returns at "
                             + resting.capacityReturnsAt() + "; the pool recovers on its own, so retry"
-                            + " then or add another credential with POST /api/harness-credentials."
+                            + " then or add another key in Settings → AI providers."
                             + (resting.rejected() == 0 ? ""
                                     : " " + resting.rejected() + " of them were refused outright and"
                                             + " will NOT come back without a new key."));
@@ -418,10 +412,9 @@ public class RunResource {
                     "All " + rejected.count() + " harness credential(s) were refused by their provider. "
                             + "Nothing recovers on its own: rotating onto a refused key spends a request "
                             + "per run to rediscover it is dead. Replace the keys, or clear one you have "
-                            + "fixed, with POST /api/harness-credentials.");
-            case HarnessCredentialPool.Selection.Empty ignored -> throw conflict(HarnessKeys.noKeySentence(harness, "this run")
-                    + " Add one with POST /api/harness-credentials. The factory deliberately does NOT borrow the"
-                    + " reviewer's key: it goes into a sandbox that runs an untrusted work item at full access.");
+                            + "fixed, in Settings → AI providers.");
+            case HarnessCredentialPool.Selection.Empty ignored ->
+                    throw conflict(HarnessKeys.noKeySentence(harness, "this run"));
         };
     }
 
@@ -429,15 +422,15 @@ public class RunResource {
      * The request no longer chooses the key, so a request that tries to is refused rather than
      * quietly overruled.
      *
-     * <p>{@code llmProviderId} named an LLM provider whose key the harness would run with. The pool
-     * rotates now, and honouring a pin would defeat the rotation that exists to survive exhaustion.
+     * <p>{@code llmProviderId} named an LLM provider whose key the harness would run with. The keys
+     * rotate now, and honouring a pin would defeat the rotation that exists to survive exhaustion.
      * Ignoring the field silently would be worse: the caller would believe they had pinned a key.
      */
     private static void refusePinnedProvider(String llmProviderId) {
         if (llmProviderId != null && !llmProviderId.isBlank()) {
             throw DispatchRequestParser.badRequest("llmProviderId is no longer accepted: the harness "
-                    + "credential comes from the rotating pool at /api/harness-credentials, "
-                    + "never from an LLM provider the reviewer also uses.");
+                    + "credential is chosen in rotation from every usable key of the harness's vendor "
+                    + "in Settings → AI providers.");
         }
     }
 

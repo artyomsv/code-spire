@@ -48,11 +48,22 @@ public class ProviderKeyMove {
     @Inject
     EncryptionService encryption;
 
+    @Inject
+    ProviderKeys keys;
+
     /** A provider that still holds its own key. {@code toString} leaves the ciphertext out. */
     private record HeldKey(UUID providerId, String providerName, String ciphertext) {
         @Override
         public String toString() {
             return "HeldKey[" + providerId + "]";
+        }
+    }
+
+    /** A key the provider has in the pool already, decrypted to compare it. {@code toString} leaves the secret out. */
+    private record PoolKey(String label, boolean blocked, String secret) {
+        @Override
+        public String toString() {
+            return "PoolKey[" + label + "]";
         }
     }
 
@@ -96,8 +107,15 @@ public class ProviderKeyMove {
             if (secret.isEmpty()) {
                 continue;
             }
-            if (!poolSecrets(c, held.providerId()).contains(secret.orElseThrow())) {
-                addToPool(c, held.providerId(), secret.orElseThrow());
+            Optional<PoolKey> same = poolKeys(c, held.providerId()).stream()
+                    .filter(key -> key.secret().equals(secret.orElseThrow())).findFirst();
+            if (same.isEmpty()) {
+                keys.addNamedAfterProvider(c, held.providerId(), secret.orElseThrow());
+            } else if (same.orElseThrow().blocked()) {
+                // Not switched on here: an operator, or the vendor, took this key out of use.
+                LOG.warnf("LLM provider \"%s\" paid with a key that is switched off or refused in the key pool as"
+                        + " \"%s\"; switch that key on or check it, or the provider's reviews have no key",
+                        held.providerName(), same.orElseThrow().label());
             }
             emptyColumn(c, held.providerId());
             moved++;
@@ -130,53 +148,30 @@ public class ProviderKeyMove {
         }
     }
 
-    /** The secrets this provider's live keys hold, switched-off keys included: the same secret is never stored twice. */
-    private List<String> poolSecrets(Connection c, UUID providerId) throws SQLException {
+    /**
+     * This provider's live keys, switched-off keys included: the same secret is never stored twice. A usable key comes
+     * first, so a second key with the same secret that is switched off raises no warning.
+     */
+    private List<PoolKey> poolKeys(Connection c, UUID providerId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-                SELECT id, api_key FROM harness_credential
-                 WHERE provider_id = ? AND auth_mode = 'API_KEY' AND erased_at IS NULL
+                SELECT id, label, api_key, NOT enabled OR rejected_at IS NOT NULL AS blocked FROM harness_credential
+                 WHERE provider_id = ? AND auth_mode = 'API_KEY' AND erased_at IS NULL ORDER BY blocked, label
                 """)) {
             ps.setObject(1, providerId);
             try (ResultSet rs = ps.executeQuery()) {
-                List<String> secrets = new ArrayList<>();
+                List<PoolKey> poolKeys = new ArrayList<>();
                 while (rs.next()) {
                     UUID id = rs.getObject("id", UUID.class);
                     try {
-                        secrets.add(encryption.decryptString(rs.getString("api_key"), HarnessCredentialPool.aad(id)));
+                        poolKeys.add(new PoolKey(rs.getString("label"), rs.getBoolean("blocked"),
+                                encryption.decryptString(rs.getString("api_key"), HarnessCredentialPool.aad(id))));
                     } catch (RuntimeException undecryptable) {
                         // Unreadable, so it cannot be the same usable key. Dispatch retires it when it is picked.
                         LOG.warnf("harness credential %s could not be decrypted to compare it with its provider's key",
                                 id);
                     }
                 }
-                return secrets;
-            }
-        }
-    }
-
-    /**
-     * Adds the secret as a switched-on key named after its provider, also when the provider is switched off: the
-     * provider's own state blocks the key then, and switching the provider on brings it back as before.
-     *
-     * <p>The live-label index decides which names are taken, so the loop asks it by inserting. A provider's name may
-     * be longer than a label, and is cut to leave room for the number.
-     */
-    private void addToPool(Connection c, UUID providerId, String secret) throws SQLException {
-        UUID id = UUID.randomUUID();
-        try (PreparedStatement ps = c.prepareStatement("""
-                INSERT INTO harness_credential (id, label, type, base_url, api_key, provider_id)
-                SELECT CAST(? AS uuid), left(p.name, 128 - char_length(s.suffix)) || s.suffix, p.type, p.base_url,
-                       CAST(? AS text), p.id
-                  FROM llm_provider p CROSS JOIN (SELECT CAST(? AS text) AS suffix) s
-                 WHERE p.id = ?
-                ON CONFLICT (label) WHERE erased_at IS NULL DO NOTHING
-                """)) {
-            ps.setObject(1, id);
-            ps.setString(2, encryption.encryptString(secret, HarnessCredentialPool.aad(id)));
-            ps.setString(3, "");
-            ps.setObject(4, providerId);
-            for (int number = 2; ps.executeUpdate() == 0; number++) {
-                ps.setString(3, " (" + number + ")");
+                return poolKeys;
             }
         }
     }

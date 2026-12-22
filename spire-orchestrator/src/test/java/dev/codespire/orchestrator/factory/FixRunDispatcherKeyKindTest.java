@@ -24,6 +24,7 @@ class FixRunDispatcherKeyKindTest extends FixRunDispatcherFixture {
         FixRunDispatcher.Refused refused = assertInstanceOf(FixRunDispatcher.Refused.class, dispatch());
         // It names the vendor it looked for: keys of another vendor may well exist, and do not pay this harness.
         assertEquals("no usable `openai` API key is configured for the codex harness, so there is no key for a fix run"
-                + " to call the model with; a key of another vendor does not pay it", refused.why());
+                + " to call the model with; a key of another vendor does not pay it; add one in Settings →"
+                + " AI providers, to a provider at the vendor's own URL", refused.why());
     }
 }

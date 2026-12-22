@@ -46,8 +46,7 @@ class SeatRestStoreTest {
     }
 
     private UUID member(String suffix) {
-        return pool.add("TEST-pool-" + suffix + "-" + UUID.randomUUID(), "openai",
-                "https://api.openai.com", "TEST-agent-key-" + suffix).id();
+        return TestPoolKeys.add("TEST-pool-" + suffix + "-" + UUID.randomUUID(), "openai", "TEST-agent-key-" + suffix);
     }
 
     private HarnessCredentialPool.MemberView view(UUID id) {

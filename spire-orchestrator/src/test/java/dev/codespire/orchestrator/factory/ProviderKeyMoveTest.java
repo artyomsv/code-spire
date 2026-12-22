@@ -112,6 +112,42 @@ class ProviderKeyMoveTest {
         assertEquals(List.of(new Moved(label, "openai", URL, true, "TEST-secret")), keysOf(provider));
     }
 
+    /**
+     * An operator switched the pool's copy off, or the vendor refused it, while the provider's own copy still paid for
+     * reviews. The move respects that state, so the log must say why the reviews have no key now.
+     */
+    @Test
+    void aSecretWhosePoolKeyIsOutOfUseIsNamedInTheLogAndLeftAsItIs() throws SQLException {
+        for (String outOfUse : List.of("enabled = FALSE", "rejected_at = now()")) {
+            String name = aName();
+            UUID provider = provider(name, "TEST-secret");
+            String label = aName();
+            UUID key = poolKey(provider, label, "TEST-secret");
+            sql("UPDATE harness_credential SET " + outOfUse + " WHERE id = ?", key);
+            List<String> logged = new ArrayList<>();
+
+            assertEquals(1, movedWhileLogging(logged));
+
+            assertNull(columnOf(provider));
+            assertEquals(List.of(label), labelsOf(provider), outOfUse);
+            assertEquals(1, logged.stream().filter(line -> line.contains(name) && line.contains(label)).count(),
+                    outOfUse + ": " + String.join("\n", logged));
+            assertTrue(logged.stream().noneMatch(line -> line.contains("TEST-secret")), String.join("\n", logged));
+        }
+    }
+
+    @Test
+    void aSecretWhosePoolKeyIsUsableRaisesNoWarning() throws SQLException {
+        String name = aName();
+        UUID provider = provider(name, "TEST-secret");
+        poolKey(provider, aName(), "TEST-secret");
+        List<String> logged = new ArrayList<>();
+
+        assertEquals(1, movedWhileLogging(logged));
+
+        assertTrue(logged.stream().noneMatch(line -> line.contains(name)), String.join("\n", logged));
+    }
+
     /** Only the provider's own keys count: the same secret under another provider goes to another endpoint. */
     @Test
     void theSameSecretUnderAnotherProviderIsStillMoved() throws SQLException {

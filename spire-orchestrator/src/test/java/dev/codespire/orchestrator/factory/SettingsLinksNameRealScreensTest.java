@@ -48,9 +48,10 @@ class SettingsLinksNameRealScreensTest {
             for (Path file : sources.filter(p -> p.toString().endsWith(".java")).toList()) {
                 Matcher found = LINK.matcher(Files.readString(file));
                 while (found.find()) {
-                    // "Settings -> LLM -> Models" names the LLM screen; only the first hop is a route.
-                    String screen = found.group(1).trim().split("\\s+")[0].toLowerCase(Locale.ROOT);
-                    if (!screens.contains(screen)) {
+                    // "Settings -> LLM -> Models" names the LLM screen; only the first hop is a route. A screen may
+                    // have several words, and the sentence may go on after its name.
+                    String words = found.group(1).trim().replaceAll("\\s+", "-").toLowerCase(Locale.ROOT) + "-";
+                    if (screens.stream().noneMatch(screen -> words.startsWith(screen + "-"))) {
                         dangling.add(root.relativize(file) + ": Settings -> " + found.group(1).trim());
                     }
                 }

@@ -1,6 +1,5 @@
 package dev.codespire.orchestrator.llm;
 
-import dev.codespire.orchestrator.factory.HarnessCredentialPool;
 import dev.codespire.orchestrator.factory.TestPoolKeys;
 import io.quarkus.test.security.TestSecurity;
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -27,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 
@@ -46,9 +46,6 @@ class LlmProviderResourceTest {
 
     @Inject
     LlmModelRegistry models;
-
-    @Inject
-    HarnessCredentialPool pool;
 
     @Inject
     dev.codespire.orchestrator.repository.RepositoryRegistry repositories;
@@ -108,8 +105,8 @@ class LlmProviderResourceTest {
         given().contentType("application/json").body(body("sk-good"))
                 .when().post("/api/llm-providers")
                 .then().statusCode(201)
-                .body("hasApiKey", is(true))
-                .body("isDefault", is(true))     // first provider auto-defaults
+                .body("usableKeys", is(1))
+                .body("isDefault", is(true))     // no default yet, so it becomes one
                 .body("apiKey", nullValue())     // key never returned
                 .body("id", notNullValue());
         assertTrue(defaultModel().isEmpty(), "the first provider becomes the default with no model; the operator picks one");
@@ -160,8 +157,21 @@ class LlmProviderResourceTest {
                 .when().post("/api/llm-providers").then().statusCode(201);
         when().get("/api/llm-providers")
                 .then().statusCode(200)
-                .body("[0].hasApiKey", is(true))
-                .body("[0].apiKey", nullValue());
+                .body("[0].usableKeys", is(1))
+                .body("[0].apiKey", nullValue())
+                .body(not(containsString("sk-secret")));
+    }
+
+    /** The keys' migration makes providers that are not the default, so "the first row" is not "no default". */
+    @Test
+    void aProviderCreatedWhileNoneIsTheDefaultBecomesIt() throws Exception {
+        execute("INSERT INTO llm_provider (id, name, type, base_url, enabled, is_default)"
+                + " VALUES (?, 'TEST-made-by-migration', 'openai', ?, TRUE, FALSE)", UUID.randomUUID(), llm.baseUrl());
+
+        given().contentType("application/json").body(body("TEST-key"))
+                .when().post("/api/llm-providers").then().statusCode(201).body("isDefault", is(true));
+        given().contentType("application/json").body(body("TEST-key"))
+                .when().post("/api/llm-providers").then().statusCode(201).body("isDefault", is(false));
     }
 
     @Test
@@ -225,20 +235,66 @@ class LlmProviderResourceTest {
     }
 
     @Test
-    void updateWithoutAKeyKeepsTheStoredOne() {
+    void anUpdateKeepsTheProvidersKeys() {
         String id = given().contentType("application/json").body(body("sk-keep"))
                 .when().post("/api/llm-providers").then().statusCode(201).extract().path("id");
-        given().contentType("application/json").body(body(null)) // no apiKey -> no re-validation
+        given().contentType("application/json").body(body(null))
                 .when().put("/api/llm-providers/" + id)
-                .then().statusCode(200).body("hasApiKey", is(true));
+                .then().statusCode(200).body("usableKeys", is(1));
     }
 
+    /** Refused, not ignored: the caller would believe that the key was replaced. Nothing else is written either. */
     @Test
-    void deleteRemovesTheProvider() {
-        String id = given().contentType("application/json").body(body("sk-x"))
+    void anUpdateWithAKeyIsSentToTheKeysOwnPath() {
+        String id = given().contentType("application/json").body(body("TEST-key"))
                 .when().post("/api/llm-providers").then().statusCode(201).extract().path("id");
+        Map<String, Object> withKey = body("TEST-other-key");
+        withKey.put("name", "TEST-renamed");
+
+        given().contentType("application/json").body(withKey)
+                .when().put("/api/llm-providers/" + id)
+                .then().statusCode(400)
+                .body(equalTo("Update the key itself: PUT /api/llm-providers/" + id + "/keys/{keyId}"));
+
+        when().get("/api/llm-providers/" + id).then().body("name", is("OpenAI"));
+    }
+
+    /** A switched-off provider's keys are not usable, whatever state they are in themselves. */
+    @Test
+    void aSwitchedOffProviderHasNoUsableKeys() {
+        Map<String, Object> off = body("TEST-key");
+        off.put("enabled", false);
+
+        given().contentType("application/json").body(off)
+                .when().post("/api/llm-providers").then().statusCode(201).body("usableKeys", is(0));
+    }
+
+    /** Its keys go with it: one no run used is deleted, one picked lately is erased and keeps its name for history. */
+    @Test
+    void deletingAProviderDeletesOrErasesItsSwitchedOffKeys() throws Exception {
+        String id = given().contentType("application/json").body(body("TEST-key"))
+                .when().post("/api/llm-providers").then().statusCode(201).extract().path("id");
+        UUID provider = UUID.fromString(id);
+        UUID unused = TestPoolKeys.addTo(provider, "TEST-unused-" + UUID.randomUUID(), "TEST-key");
+        UUID used = TestPoolKeys.addTo(provider, "TEST-used-" + UUID.randomUUID(), "TEST-key");
+        execute("UPDATE harness_credential SET last_used_at = now() WHERE id = ?", used);
+        execute("UPDATE harness_credential SET enabled = FALSE WHERE provider_id = ?", provider);
+
         given().when().delete("/api/llm-providers/" + id).then().statusCode(204);
+
         when().get("/api/llm-providers/" + id).then().statusCode(404);
+        assertEquals("gone", keyState(unused));
+        assertEquals("erased", keyState(used));
+    }
+
+    private String keyState(UUID key) throws Exception {
+        try (java.sql.Connection c = dataSource.getConnection(); java.sql.PreparedStatement ps = c.prepareStatement(
+                "SELECT erased_at IS NOT NULL AND api_key IS NULL FROM harness_credential WHERE id=?")) {
+            ps.setObject(1, key);
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                return !rs.next() ? "gone" : rs.getBoolean(1) ? "erased" : "live";
+            }
+        }
     }
 
     /**
@@ -255,24 +311,27 @@ class LlmProviderResourceTest {
 
         given().when().delete("/api/llm-providers/" + id)
                 .then().statusCode(409).body(org.hamcrest.Matchers.containsString(NAMING_WORKSPACE + "/TEST-repo"));
-        when().get("/api/llm-providers/" + id).then().statusCode(200).body("hasApiKey", is(true));
+        when().get("/api/llm-providers/" + id).then().statusCode(200).body("usableKeys", is(1));
     }
 
-    /** A key with no provider has no endpoint, so the answer names the key; deleting the key frees the provider. */
+    /** A switched-on key may be picked at this moment. The refusal keeps every key, the switched-off ones included. */
     @Test
-    void deletingAProviderAKeyBelongsToIsRefusedAndNamesTheKey() {
-        String id = given().contentType("application/json").body(body("sk-TEST-keyed"))
+    void deletingAProviderWithASwitchedOnKeyIsRefusedAndKeepsEveryKey() throws Exception {
+        String id = given().contentType("application/json").body(body("TEST-key"))
                 .when().post("/api/llm-providers").then().statusCode(201).extract().path("id");
-        String label = "TEST-provider-key-" + UUID.randomUUID();
-        UUID key = pool.add(label, "openai", llm.baseUrl(), "TEST-agent-key").id();
+        UUID provider = UUID.fromString(id);
+        UUID off = TestPoolKeys.addTo(provider, "TEST-off-" + UUID.randomUUID(), "TEST-key");
+        // First in the order the delete takes them, so it is gone already when the switched-on key refuses.
+        UUID first = new UUID(0L, 1L);
+        execute("DELETE FROM harness_credential WHERE id = ?", first);
+        execute("UPDATE harness_credential SET enabled = FALSE, id = ? WHERE id = ?", first, off);
 
         given().when().delete("/api/llm-providers/" + id)
-                .then().statusCode(409).body(containsString(label));
-        when().get("/api/llm-providers/" + id).then().statusCode(200);
+                .then().statusCode(409).body(equalTo("provider_has_active_keys"));
 
-        pool.remove(key);
-        assertEquals(HarnessCredentialPool.Deletion.DELETED, pool.delete(key));
-        given().when().delete("/api/llm-providers/" + id).then().statusCode(204);
+        when().get("/api/llm-providers/" + id).then().statusCode(200).body("usableKeys", is(1));
+        assertEquals("live", keyState(first));
+        execute("DELETE FROM harness_credential WHERE id = ?", first);
     }
 
     /** The repository goes first: the next reset deletes every provider, and this one is still named. */

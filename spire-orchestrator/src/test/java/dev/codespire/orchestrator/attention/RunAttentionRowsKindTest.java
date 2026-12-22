@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.attention;
 
 import dev.codespire.contract.attention.AttentionView;
 import dev.codespire.orchestrator.factory.HarnessCredentialPool;
+import dev.codespire.orchestrator.factory.TestPoolKeys;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
@@ -59,8 +60,7 @@ class RunAttentionRowsKindTest {
     }
 
     private UUID member(String kind) {
-        UUID id = pool.add("TEST-attention-" + kind + "-" + UUID.randomUUID(), kind,
-                "https://TEST-" + kind + ".invalid", "TEST-agent-key-" + kind).id();
+        UUID id = TestPoolKeys.add("TEST-attention-" + kind + "-" + UUID.randomUUID(), kind, "TEST-agent-key-" + kind);
         added.add(id);
         return id;
     }

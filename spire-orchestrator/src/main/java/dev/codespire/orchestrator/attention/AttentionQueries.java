@@ -226,7 +226,7 @@ public class AttentionQueries {
             while (rs.next()) {
                 String detail = rs.getString("last_check_error");
                 rows.add(new AttentionView("CREDENTIAL_REJECTED", Severity.WARNING, rs.getString("name"),
-                        "The " + registry.kind + "'s credential was rejected"
+                        "The " + registry.credential + " was rejected"
                                 + (detail == null || detail.isBlank() ? "." : ": " + detail),
                         editLink(registry.settingsPath, rs.getObject("id", UUID.class)))
                         .withSince(StoredTime.of(rs, "last_check_at")));
@@ -250,28 +250,32 @@ public class AttentionQueries {
                 SELECT id, name, last_check_error, last_check_at FROM scm_provider
                  WHERE enabled = TRUE AND last_check_ok = FALSE
                  ORDER BY name""",
-                "/settings/accounts", "source-control provider"),
+                "/settings/accounts", "source-control provider's credential"),
 
+        // One row for each key, named after it; the link opens its provider. A check and a run both mark a refusal.
         LLM("""
-                SELECT id, name, last_check_error, last_check_at FROM llm_provider
-                 WHERE enabled = TRUE AND last_check_ok = FALSE
-                 ORDER BY name""",
-                "/settings/llm", "LLM provider"),
+                SELECT p.id, k.label AS name, 'check or replace it under provider ' || p.name AS last_check_error,
+                       k.rejected_at AS last_check_at
+                  FROM harness_credential k JOIN llm_provider p ON p.id = k.provider_id
+                 WHERE k.auth_mode = 'API_KEY' AND k.erased_at IS NULL AND k.enabled AND p.enabled
+                   AND k.rejected_at IS NOT NULL
+                 ORDER BY k.label""",
+                "/settings/llm", "API key"),
 
         CONTEXT("""
                 SELECT id, name, last_check_error, last_check_at FROM context_provider
                  WHERE enabled = TRUE AND last_check_ok = FALSE
                  ORDER BY name""",
-                "/settings/context", "context provider");
+                "/settings/context", "context provider's credential");
 
         private final String rejectedCredentials;
         private final String settingsPath;
-        private final String kind;
+        private final String credential;
 
-        Registry(String rejectedCredentials, String settingsPath, String kind) {
+        Registry(String rejectedCredentials, String settingsPath, String credential) {
             this.rejectedCredentials = rejectedCredentials;
             this.settingsPath = settingsPath;
-            this.kind = kind;
+            this.credential = credential;
         }
     }
 

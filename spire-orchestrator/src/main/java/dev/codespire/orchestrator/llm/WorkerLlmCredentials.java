@@ -6,6 +6,7 @@ import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.llm.LlmCredential;
 import dev.codespire.contract.llm.ModelParamProfile;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.factory.HarnessCredentialPool;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.repository.RepositoryRegistry;
 import dev.codespire.orchestrator.repository.RepositoryRegistry.ReviewLlmChoice;
@@ -45,6 +46,13 @@ public class WorkerLlmCredentials {
 
     @Inject
     ReviewInputLimits inputLimits;
+
+    @Inject
+    HarnessCredentialPool pool;
+
+    /** What a call spends: where it goes, the key that pays, and the model. The key masks itself in a log line. */
+    private record Spend(LlmProviderConfig provider, HarnessCredentialPool.PoolMember key, String model) {
+    }
 
     /**
      * The encrypted default LLM credential bound to a workspace, or the reason it must not be spent.
@@ -106,18 +114,28 @@ public class WorkerLlmCredentials {
     }
 
     /**
-     * An unpriceable model is refused BEFORE packing, so no credential is encrypted for a call not made. A switched-off
-     * or retired model still runs, as API reviews always have ({@code isPriceable} ignores {@code enabled}); attention
-     * asks the operator to choose another.
+     * An unpriceable model is refused BEFORE a key is picked, because a pick takes a place in the rotation. A
+     * switched-off or retired model still runs, as API reviews always have ({@code isPriceable} ignores
+     * {@code enabled}); attention asks the operator to choose another.
+     *
+     * <p>The key is one of the provider's own, in the pool's rotation. A provider with none usable is refused as one
+     * that cannot be used at all; the log says what state its keys are in.
      */
     private DefaultLlm priced(LlmProviderConfig cfg, String model, String workspace) {
         if (!models.isPriceable(model)) {
             return DefaultLlm.notPriceable(model);
         }
-        return DefaultLlm.spendable(pack(cfg, model, workspace), model);
+        HarnessCredentialPool.Selection selection = pool.selectForProvider(cfg.id());
+        if (selection instanceof HarnessCredentialPool.Selection.Chosen chosen) {
+            return DefaultLlm.spendable(pack(new Spend(cfg, chosen.member(), model), workspace), model);
+        }
+        LOG.warnf("LLM provider '%s' has no usable key (%s), so the call is refused", cfg.name(), selection);
+        return cfg.isDefault() ? DefaultLlm.noDefaultProvider() : DefaultLlm.repositoryProviderOff(cfg.name());
     }
 
-    private String pack(LlmProviderConfig cfg, String model, String workspace) {
+    private String pack(Spend spend, String workspace) {
+        LlmProviderConfig cfg = spend.provider();
+        String model = spend.model();
         // The parameter dialect lives on the model catalog, keyed by model name;
         // fall back to the classic Chat Completions dialect for uncatalogued models.
         Optional<ModelParamProfile> resolved = models.profileForName(model);
@@ -135,7 +153,7 @@ public class WorkerLlmCredentials {
         // Every pack site (review, reconcile, reply) carries the same limits; only REVIEW and RECONCILE size by them.
         // A failed read of the Review diff limit packs the lowest limit (24,000), never none (PR 456).
         ReviewInputLimits.Limits limits = inputLimits.forModel(model, cfg.maxTokens());
-        LlmCredential cred = new LlmCredential(cfg.type(), cfg.baseUrl(), cfg.apiKey(),
+        LlmCredential cred = new LlmCredential(cfg.type(), cfg.baseUrl(), spend.key().apiKey(),
                 model, cfg.temperature(), cfg.maxTokens(), profile, limits.maxInputTokens(), limits.diffTokenCap());
         try {
             return encryption.encryptString(mapper.writeValueAsString(cred), LlmCredential.aad(workspace));
