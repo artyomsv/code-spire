@@ -135,7 +135,7 @@ class HeldBuildClaimsTest extends HeldBuildCase {
         RunCommand.ExecuteWorkRun held = fixture.waiting();
         assertTrue(publications.claim(HeldBuildFixture.permitOf(held)));
         runs.terminal(new RunResult.RunFinished(held.runId(), "refs/heads/spire/TEST-build", List.of("TEST-file"),
-                List.of(), Map.of(), false, List.of()));
+                List.of(), Map.of("INPUT", 7L), false, List.of()));
         assertEquals("finished", rowOf(held).state());
         RunCommand.ExecuteWorkRun retry = fixture.retryOf(held);
 
