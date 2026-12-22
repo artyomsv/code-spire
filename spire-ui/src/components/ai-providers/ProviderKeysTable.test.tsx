@@ -12,11 +12,11 @@ import ProviderKeysTable from './ProviderKeysTable';
 const PASSED = '1970-01-01T00:00:00Z';
 const COMING = '2099-01-01T00:00:00Z';
 
-const onEdit = vi.fn(), onChecked = vi.fn();
+const onEdit = vi.fn(), onPassed = vi.fn();
 
 function show(keys: KeyView[], over: { providerOn?: boolean; current?: boolean } = {}) {
   return renderWithQuery(<ProviderKeysTable providerId="TEST-provider-1" providerOn={over.providerOn ?? true} keys={keys}
-    current={over.current ?? true} onEdit={onEdit} onChecked={onChecked} />);
+    current={over.current ?? true} onEdit={onEdit} onPassed={onPassed} />);
 }
 
 const row = (label: string) => screen.getByRole('rowheader', { name: label }).closest('tr') as HTMLElement;
@@ -24,16 +24,18 @@ const button = (name: string) => screen.getByRole('button', { name });
 
 beforeEach(() => {
   onEdit.mockReset();
-  onChecked.mockReset();
+  onPassed.mockReset();
 });
 
 describe('ProviderKeysTable — states', () => {
-  it.each<[string, Partial<KeyView>, string]>([
+  it.each<[string, Partial<KeyView>, string | RegExp]>([
     ['a usable key', {}, 'Available'],
     ['a key at its budget', { budget: keyBudget({ spentMillicents: 3000, reached: true }) }, 'Budget reached'],
     ['a refused key', { rejectedAt: PASSED }, 'Rejected'],
     ['a key switched off', { enabled: false }, 'Switched off'],
     ['a key whose rest is over', { rateLimitedUntil: PASSED }, 'Available'],
+    // A rest is said before a budget: it ends first, and the budget line still shows the amount.
+    ['a resting key at its budget', { rateLimitedUntil: COMING, budget: keyBudget({ reached: true }) }, /^Resting until /],
     // Rejected needs a person, so it is said before a budget that resets on its own.
     ['a refused key at its budget', { rejectedAt: PASSED, budget: keyBudget({ reached: true }) }, 'Rejected'],
     // A key that is off pays for nothing whatever its budget says.
@@ -89,14 +91,14 @@ describe('ProviderKeysTable — actions', () => {
     expect(button('Switch on TEST-key')).toBeEnabled();
   });
 
-  it('checks a rejected key, says it passed, and reports the check', async () => {
+  it('checks a rejected key, says it passed, and reports the pass', async () => {
     const check = vi.spyOn(keysApi, 'checkProviderKey').mockResolvedValue({ ok: true, detail: null });
     show([providerKey({ rejectedAt: PASSED })]);
     fireEvent.click(button('Check TEST-key'));
 
     expect(await screen.findByRole('status')).toHaveTextContent('TEST-key passed the check.');
     expect(check).toHaveBeenCalledWith('TEST-provider-1', 'TEST-key-1');
-    expect(onChecked).toHaveBeenCalledWith('TEST-key-1');
+    expect(onPassed).toHaveBeenCalledWith('TEST-key-1');
   });
 
   it('shows why a check failed as an error', async () => {
@@ -104,14 +106,15 @@ describe('ProviderKeysTable — actions', () => {
     show([providerKey()]);
     fireEvent.click(button('Check TEST-key'));
     expect(await screen.findByRole('alert')).toHaveTextContent('TEST-key did not pass the check: TEST-refused by the vendor');
+    expect(onPassed).not.toHaveBeenCalled();
   });
 
-  it('does not count a check that never reached the vendor', async () => {
+  it('does not count a check request that failed', async () => {
     vi.spyOn(keysApi, 'checkProviderKey').mockRejectedValue(new Error('TEST-server down'));
     show([providerKey()]);
     fireEvent.click(button('Check TEST-key'));
     expect(await screen.findByRole('alert')).toHaveTextContent('TEST-server down');
-    expect(onChecked).not.toHaveBeenCalled();
+    expect(onPassed).not.toHaveBeenCalled();
   });
 
   it('says that a check is running and locks the other actions', async () => {

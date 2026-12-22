@@ -14,8 +14,8 @@ interface ProviderKeysTableProps {
   /** This visit's read answered, so a row may be edited or deleted. */
   current: boolean;
   onEdit: (key: KeyView) => void;
-  /** The vendor answered a check of this key. */
-  onChecked: (keyId: string) => void;
+  /** A check of this key passed. */
+  onPassed: (keyId: string) => void;
 }
 
 function KeyState({ item, providerOn }: { item: KeyView; providerOn: boolean }) {
@@ -93,8 +93,8 @@ function RowActions({ item, current, actions, onEdit }: RowActionsProps) {
 }
 
 /** One provider's keys, each with its state, what it spent and its actions. */
-export default function ProviderKeysTable({ providerId, providerOn, keys, current, onEdit, onChecked }: ProviderKeysTableProps) {
-  const actions = useKeyActions(providerId, onChecked);
+export default function ProviderKeysTable({ providerId, providerOn, keys, current, onEdit, onPassed }: ProviderKeysTableProps) {
+  const actions = useKeyActions(providerId, onPassed);
   // A rest ends and a budget resets by the clock, with no new read to say so.
   useClockTick(keys.length > 0);
   const { outcome } = actions;

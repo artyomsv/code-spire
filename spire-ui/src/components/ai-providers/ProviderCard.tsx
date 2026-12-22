@@ -10,20 +10,20 @@ export interface ProviderCardActions {
   onSetDefault: (provider: LlmProviderView) => void;
   onAddKey: (provider: LlmProviderView) => void;
   onEditKey: (provider: LlmProviderView, key: KeyView) => void;
-  /** The vendor answered a check of this key, at the provider's current address. */
-  onKeyChecked: (provider: LlmProviderView, keyId: string) => void;
+  /** A check of this key passed, at the provider's current address. */
+  onKeyPassed: (provider: LlmProviderView, keyId: string) => void;
 }
 
 interface ProviderCardProps {
   provider: LlmProviderView;
   /** This visit's read of the providers answered, so the provider may be edited or deleted. */
   current: boolean;
-  /** Keys that were tested at an address this provider no longer has. */
-  keysToCheck: readonly string[];
+  /** The keys that passed a check since the address changed; null when it did not change. */
+  passedAtNewAddress: readonly string[] | null;
   actions: ProviderCardActions;
 }
 
-function CardHead({ provider, current, actions }: Omit<ProviderCardProps, 'keysToCheck'>) {
+function CardHead({ provider, current, actions }: Omit<ProviderCardProps, 'passedAtNewAddress'>) {
   const { name } = provider;
   return (
     <div className="prov-head ai-card-head">
@@ -52,10 +52,12 @@ function CardHead({ provider, current, actions }: Omit<ProviderCardProps, 'keysT
 }
 
 /** One provider with its keys. A failed read of the keys says so: it never looks like a provider that spent nothing. */
-export default function ProviderCard({ provider, current, keysToCheck, actions }: ProviderCardProps) {
+export default function ProviderCard({ provider, current, passedAtNewAddress, actions }: ProviderCardProps) {
   const read = useQuery({ queryKey: providerKeysKey(provider.id), queryFn: () => fetchProviderKeys(provider.id) });
   const keys = read.data;
-  const toCheck = keys?.filter(key => keysToCheck.includes(key.id)).map(key => key.label) ?? [];
+  const toCheck = passedAtNewAddress && keys
+    ? keys.filter(key => !passedAtNewAddress.includes(key.id)).map(key => key.label)
+    : [];
   return (
     <section className="card" aria-label={provider.name}>
       <CardHead provider={provider} current={current} actions={actions} />
@@ -76,7 +78,7 @@ export default function ProviderCard({ provider, current, keysToCheck, actions }
       {keys !== undefined && (
         <ProviderKeysTable providerId={provider.id} providerOn={provider.enabled} keys={keys}
           current={read.isFetchedAfterMount && read.isSuccess}
-          onEdit={key => actions.onEditKey(provider, key)} onChecked={keyId => actions.onKeyChecked(provider, keyId)} />
+          onEdit={key => actions.onEditKey(provider, key)} onPassed={keyId => actions.onKeyPassed(provider, keyId)} />
       )}
     </section>
   );

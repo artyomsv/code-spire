@@ -9,10 +9,11 @@ import ConfirmDialog from '../ConfirmDialog';
 import LlmMakeDefaultDialog from '../LlmMakeDefaultDialog';
 import { preparationKeys } from '../work-items/workQueries';
 import {
-  failureText, invalidateLlmSettings, providerKeysKey, type KeyView,
+  failureText, invalidateLlmSettings, type KeyView,
 } from './aiProvidersApi';
 import ProviderCard, { type ProviderCardActions } from './ProviderCard';
 import ProviderForm from './ProviderForm';
+import type { AddressChanges } from './useAddressChanges';
 
 /** One array each while nothing is read, so the deep link's effect does not re-run on every render. */
 const NO_PROVIDERS: LlmProviderView[] = [];
@@ -24,26 +25,8 @@ interface KeyTarget {
   initial: KeyView | null;
 }
 
-/** The keys that were tested at a provider's old address, until a check at the new one answers. */
-function useKeysToCheck() {
-  const client = useQueryClient();
-  const [byProvider, setByProvider] = useState<Record<string, string[]>>({});
-  return {
-    of: (providerId: string): readonly string[] => byProvider[providerId] ?? [],
-    addressChanged(providerId: string) {
-      const keys = client.getQueryData<KeyView[]>(providerKeysKey(providerId)) ?? [];
-      setByProvider(previous => ({ ...previous, [providerId]: keys.map(key => key.id) }));
-    },
-    checked(providerId: string, keyId: string) {
-      setByProvider(previous => ({
-        ...previous, [providerId]: (previous[providerId] ?? []).filter(id => id !== keyId),
-      }));
-    },
-  };
-}
-
 /** The providers, one card each with its keys, and the panels that change them. */
-export default function ProvidersTab() {
+export default function ProvidersTab({ addressChanges }: { addressChanges: AddressChanges }) {
   const client = useQueryClient();
   const providersRead = useQuery({ queryKey: llmProvidersKey, queryFn: () => fetchLlmProviders() });
   const modelsRead = useQuery({ queryKey: preparationKeys.llmModels(), queryFn: () => fetchLlmModels() });
@@ -59,7 +42,6 @@ export default function ProvidersTab() {
   const [defaultFor, setDefaultFor] = useState<LlmProviderView | null>(null);
   // The key panel mounts from this value.
   const [, setKeyTarget] = useState<KeyTarget | null>(null);
-  const keysToCheck = useKeysToCheck();
   // An attention row names one provider; land the operator on it, not just on this page.
   useEditDeepLink(current ? providers : NO_PROVIDERS, setForm);
 
@@ -69,11 +51,11 @@ export default function ProvidersTab() {
     onSetDefault: setDefaultFor,
     onAddKey: provider => setKeyTarget({ providerId: provider.id, initial: null }),
     onEditKey: (provider, key) => setKeyTarget({ providerId: provider.id, initial: key }),
-    onKeyChecked: (provider, keyId) => keysToCheck.checked(provider.id, keyId),
+    onKeyPassed: (provider, keyId) => addressChanges.keyPassed(provider.id, keyId),
   };
 
   async function providerSaved(saved: LlmProviderView) {
-    if (form !== null && form !== 'new' && form.baseUrl !== saved.baseUrl) keysToCheck.addressChanged(saved.id);
+    if (form !== null && form !== 'new' && form.baseUrl !== saved.baseUrl) addressChanges.addressChanged(saved.id);
     setForm(null);
     await invalidateLlmSettings(client);
   }
@@ -106,8 +88,8 @@ export default function ProvidersTab() {
         <div className="card"><p className="prov-note">No LLM providers yet. Add one so reviews have a model to run.</p></div>
       )}
       {providers.map(provider => (
-        <ProviderCard key={provider.id} provider={provider} current={current} keysToCheck={keysToCheck.of(provider.id)}
-          actions={actions} />
+        <ProviderCard key={provider.id} provider={provider} current={current}
+          passedAtNewAddress={addressChanges.passedAtNewAddress(provider.id)} actions={actions} />
       ))}
 
       {form && (

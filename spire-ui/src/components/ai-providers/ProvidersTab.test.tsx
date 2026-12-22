@@ -7,12 +7,18 @@ import { providerKey } from '../../test/providerKeyFixtures';
 import { queryWrapper } from '../../test/queryWrapper';
 import * as keysApi from './aiProvidersApi';
 import ProvidersTab from './ProvidersTab';
+import { useAddressChanges } from './useAddressChanges';
+
+/** The tab with the state its page holds for it. */
+function Tab() {
+  return <ProvidersTab addressChanges={useAddressChanges()} />;
+}
 
 const openaiModel = manualModel({ id: 'TEST-o-id', name: 'TEST-o', label: 'TEST openai' });
 const anthropicModel = manualModel({ id: 'TEST-a-id', type: 'anthropic', name: 'TEST-a', label: 'TEST anthropic' });
 
 const renderTab = (path = '/settings/ai-providers', wrapper = queryWrapper()) =>
-  render(<MemoryRouter initialEntries={[path]}><ProvidersTab /></MemoryRouter>, { wrapper });
+  render(<MemoryRouter initialEntries={[path]}><Tab /></MemoryRouter>, { wrapper });
 
 /** A button that waits for this visit's reads, once it may be used. */
 async function enabledButton(name: string): Promise<HTMLElement> {
@@ -73,6 +79,22 @@ describe('ProvidersTab — the list', () => {
     renderTab('/settings/ai-providers?edit=TEST-provider-2');
     const form = await screen.findByRole('dialog', { name: 'Edit LLM provider' });
     expect(within(form).getByLabelText('Name')).toHaveValue('TEST-other');
+  });
+
+  it('opens a named provider from this visit\'s read, never from the cached list', async () => {
+    const wrapper = queryWrapper();
+    const first = renderTab(undefined, wrapper);
+    await enabledButton('Edit provider TEST-provider');
+    first.unmount();
+    let answer: (rows: api.LlmProviderView[]) => void = () => {};
+    vi.mocked(api.fetchLlmProviders).mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    renderTab('/settings/ai-providers?edit=TEST-provider-1', wrapper);
+
+    expect(screen.getByRole('button', { name: 'Edit provider TEST-provider' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    answer([provider({ name: 'TEST-renamed' })]);
+    const form = await screen.findByRole('dialog', { name: 'Edit LLM provider' });
+    expect(within(form).getByLabelText('Name')).toHaveValue('TEST-renamed');
   });
 });
 
@@ -140,7 +162,6 @@ describe('ProvidersTab — an address change', () => {
   async function saveAddress(baseUrl: string) {
     vi.spyOn(api, 'updateLlmProvider').mockResolvedValue(provider({ baseUrl }));
     renderTab();
-    await screen.findByRole('rowheader', { name: 'TEST-key' });
     fireEvent.click(await enabledButton('Edit provider TEST-provider'));
     const form = await screen.findByRole('dialog', { name: 'Edit LLM provider' });
     fireEvent.change(within(form).getByLabelText('Base URL'), { target: { value: baseUrl } });
@@ -148,7 +169,7 @@ describe('ProvidersTab — an address change', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   }
 
-  it('asks for a check of the keys tested at the old address, until each has one', async () => {
+  it('asks for a check of the keys tested at the old address, until each passed one', async () => {
     vi.spyOn(keysApi, 'checkProviderKey').mockResolvedValue({ ok: true, detail: null });
     await saveAddress('https://new.example.test/v1');
 
@@ -157,8 +178,29 @@ describe('ProvidersTab — an address change', () => {
     await waitFor(() => expect(screen.queryByText(/tested at the old address/)).toBeNull());
   });
 
+  it('keeps asking after a check that did not pass: the vendor may never have been reached', async () => {
+    vi.spyOn(keysApi, 'checkProviderKey').mockResolvedValue({ ok: false, detail: 'TEST-timed out' });
+    await saveAddress('https://new.example.test/v1');
+    await screen.findByText(/tested at the old address: TEST-key\./);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check TEST-key' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('TEST-timed out');
+    expect(screen.getByText(/tested at the old address: TEST-key\./)).toBeInTheDocument();
+  });
+
+  it('names the keys once they load, when they were not read as the address was saved', async () => {
+    let answer: (keys: keysApi.KeyView[]) => void = () => {};
+    vi.mocked(keysApi.fetchProviderKeys).mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    await saveAddress('https://new.example.test/v1');
+    expect(screen.queryByText(/tested at the old address/)).toBeNull();
+
+    answer([providerKey()]);
+    expect(await screen.findByText(/tested at the old address: TEST-key\./)).toBeInTheDocument();
+  });
+
   it('asks for nothing when the address stayed the same', async () => {
     await saveAddress(provider().baseUrl);
+    await screen.findByRole('rowheader', { name: 'TEST-key' });
     expect(screen.queryByText(/tested at the old address/)).toBeNull();
   });
 });

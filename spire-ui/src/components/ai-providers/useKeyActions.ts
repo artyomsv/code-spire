@@ -16,9 +16,9 @@ const done = (text: string): Outcome => ({ text });
 /**
  * The actions of one provider's keys: one at a time, each with what happened as text.
  *
- * @param onChecked the vendor answered about this key, at the provider's current address
+ * @param onPassed the vendor accepted this key, at the provider's current address
  */
-export function useKeyActions(providerId: string, onChecked: (keyId: string) => void) {
+export function useKeyActions(providerId: string, onPassed: (keyId: string) => void) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   /** The key being checked: it waits for the vendor, so its button says so. */
@@ -43,10 +43,12 @@ export function useKeyActions(providerId: string, onChecked: (keyId: string) => 
     setChecking(key.id);
     return run(async () => {
       const answer = await checkProviderKey(providerId, key.id);
-      onChecked(key.id);
-      return answer.ok
-        ? done(`${key.label} passed the check.`)
-        : { text: `${key.label} did not pass the check: ${answer.detail ?? 'no reason was given'}`, bad: true };
+      if (!answer.ok) {
+        // Also the answer when the vendor was never reached, so it does not count as a test of the key.
+        return { text: `${key.label} did not pass the check: ${answer.detail ?? 'no reason was given'}`, bad: true };
+      }
+      onPassed(key.id);
+      return done(`${key.label} passed the check.`);
     });
   }
 
