@@ -17,9 +17,12 @@ final class CheckLogScan {
     /** How an Actions log ends a failed step. */
     private static final Pattern STEP_FAILED = Pattern.compile("^(?:\\S+Z )?##\\[error\\]Process completed with exit code \\d");
     private static final Pattern GROUP = Pattern.compile("^(?:\\S+Z )?##\\[group\\](?<command>Run )?");
-    /** What only the runner's own group has: the shell it runs a command in, or an action as its title. */
+    /**
+     * What only the runner's own group has: the shell it runs a command in, or an action as its title ("owner/action@ref",
+     * one in a dot directory of the repository, or an image as a URL).
+     */
     private static final Pattern SHELL = Pattern.compile("^(?:\\S+Z )?shell: \\S");
-    private static final Pattern ACTION = Pattern.compile("##\\[group\\]Run (?:[\\w.-]+/[\\w./-]+@\\S+|\\./\\.github/\\S+|docker://\\S+)$");
+    private static final Pattern ACTION = Pattern.compile("##\\[group\\]Run (?:[\\w.-]+/[\\w./-]+@\\S+|\\./\\.[\\w-]+/\\S+|\\w+://\\S+)$");
     private static final Pattern GROUP_END = Pattern.compile("^(?:\\S+Z )?##\\[endgroup\\]");
     /** Longer than a timestamp, a mark and an action's name. */
     private static final int MARK = 300;

@@ -145,8 +145,9 @@ class CheckDiagnosticsTest {
                 "src/a.ts:1 error TS1000: TEST", "##[group]Run tests", "FAIL src/a.test.ts", "##[endgroup]", failed)))));
         assertEquals("src/b.test.ts FAILED", said(actionsLog(Stream.concat(step("TEST-all"), Stream.of(
                 "##[group]FAIL src/b.test.ts", "TEST dump", "##[endgroup]", failed)))));
-        assertEquals(CheckDiagnostics.UNAVAILABLE, said(actionsLog(Stream.of("src/before.ts:1 error TS1000: TEST",
-                "##[group]Run TEST-owner/TEST-action@v1", "with:", "##[endgroup]", failed))), "an action opens a step too");
+        for (String action : List.of("TEST-owner/TEST-action@v1", "./.github/actions/TEST-action", "docker://TEST-image:1"))
+            assertEquals(CheckDiagnostics.UNAVAILABLE, said(actionsLog(Stream.of("src/before.ts:1 error TS1000: TEST",
+                    "##[group]Run " + action, "with:", "##[endgroup]", failed))), action + " opens a step too");
     }
 
     @Test void aGroupGivesNoMoreThanItsLastFourFacts() {
