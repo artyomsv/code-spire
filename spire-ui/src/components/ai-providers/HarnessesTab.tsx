@@ -4,6 +4,7 @@ import { KeyRound } from 'lucide-react';
 import { fetchHarnessCredentials, harnessCredentialsKey, type HarnessCredentialView } from '../../api';
 import { useClockTick } from '../../hooks/useClockTick';
 import { fetchUsage, usageKey, type UsageSeat } from '../../usageApi';
+import ConfirmDialog from '../ConfirmDialog';
 import HarnessSubscriptionSignIn from '../HarnessSubscriptionSignIn';
 import SidePanel from '../SidePanel';
 import { failureText } from './aiProvidersApi';
@@ -30,9 +31,10 @@ interface SeatsTableProps {
   current: boolean;
   actions: SeatActions;
   onSignInAgain: (seat: HarnessCredentialView) => void;
+  onDelete: (seat: HarnessCredentialView) => void;
 }
 
-function SeatsTable({ seats, usage, current, actions, onSignInAgain }: SeatsTableProps) {
+function SeatsTable({ seats, usage, current, actions, onSignInAgain, onDelete }: SeatsTableProps) {
   // A rest ends and a window resets by the clock, with no new read to say so.
   useClockTick(true);
   return (
@@ -51,7 +53,7 @@ function SeatsTable({ seats, usage, current, actions, onSignInAgain }: SeatsTabl
         <tbody>
           {seats.map(seat => (
             <SeatRow key={seat.id} seat={seat} report={usage?.find(reported => reported.id === seat.id)?.usage}
-              current={current} actions={actions} onSignInAgain={onSignInAgain} />
+              current={current} actions={actions} onSignInAgain={onSignInAgain} onDelete={onDelete} />
           ))}
         </tbody>
       </table>
@@ -73,6 +75,7 @@ export default function HarnessesTab() {
   const actions = useSeatActions();
   // The seat to sign in again, or 'new'; null while the panel is closed.
   const [signIn, setSignIn] = useState<'new' | HarnessCredentialView | null>(null);
+  const [deleting, setDeleting] = useState<HarnessCredentialView | null>(null);
   // The pool's API keys are on their provider's card.
   const seats = seatsRead.data?.filter(member => member.authMode === 'SUBSCRIPTION');
   // A cached list is shown at once but may be out of date, so Delete waits for this visit's read.
@@ -119,7 +122,7 @@ export default function HarnessesTab() {
             <p className="prov-note" role="status" aria-busy="true">Loading the usage…</p>
           )}
           <SeatsTable seats={seats} usage={usageRead.data?.seats} current={current} actions={actions}
-            onSignInAgain={setSignIn} />
+            onSignInAgain={setSignIn} onDelete={setDeleting} />
         </>
       )}
 
@@ -132,6 +135,12 @@ export default function HarnessesTab() {
             void actions.signedIn(label, seatId, seats);
           }} />
         </SidePanel>
+      )}
+      {deleting && (
+        // A refusal is said above the table, where every other action of a seat says what happened.
+        <ConfirmDialog title={`Delete “${deleting.label}”?`} danger confirmLabel="Delete" busyLabel="Deleting…"
+          message="This cannot be undone. Its stored sign-in is erased for good."
+          onConfirm={() => actions.remove(deleting)} onClose={() => setDeleting(null)} />
       )}
     </section>
   );

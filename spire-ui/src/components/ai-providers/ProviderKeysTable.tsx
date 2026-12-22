@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import { useClockTick } from '../../hooks/useClockTick';
+import ConfirmDialog from '../ConfirmDialog';
 import { memberState } from '../harnessCredentialState';
 import { isPastReset, type KeyView } from './aiProvidersApi';
-import DeleteInRow from './DeleteInRow';
 import KeyBudgetMeter, { SPENT_LABEL } from './KeyBudgetMeter';
 import { useKeyActions, type KeyActions } from './useKeyActions';
 
@@ -36,9 +37,10 @@ interface RowActionsProps {
   current: boolean;
   actions: KeyActions;
   onEdit: (key: KeyView) => void;
+  onDelete: (key: KeyView) => void;
 }
 
-function RowActions({ item, current, actions, onEdit }: RowActionsProps) {
+function RowActions({ item, current, actions, onEdit, onDelete }: RowActionsProps) {
   const { label } = item;
   const checking = actions.checking === item.id;
   return (
@@ -62,8 +64,8 @@ function RowActions({ item, current, actions, onEdit }: RowActionsProps) {
         <>
           <button className="btn-ghost sm" type="button" disabled={actions.busy}
             aria-label={`Switch on ${label}`} onClick={() => void actions.switchOn(item)}>Switch on</button>
-          <DeleteInRow label={label} warning="Its stored key is erased for good." busy={actions.busy} current={current}
-            onDelete={() => actions.remove(item)} />
+          <button className="btn-ghost sm danger" type="button" disabled={actions.busy || !current}
+            aria-label={`Delete ${label}`} onClick={() => onDelete(item)}>Delete</button>
         </>
       )}
     </div>
@@ -73,6 +75,7 @@ function RowActions({ item, current, actions, onEdit }: RowActionsProps) {
 /** One provider's keys, each with its state, what it spent and its actions. */
 export default function ProviderKeysTable({ providerId, providerOn, keys, current, onEdit, onPassed }: ProviderKeysTableProps) {
   const actions = useKeyActions(providerId, onPassed);
+  const [deleting, setDeleting] = useState<KeyView | null>(null);
   // A rest ends and a budget resets by the clock, with no new read to say so.
   useClockTick(keys.length > 0);
   const { outcome } = actions;
@@ -103,13 +106,19 @@ export default function ProviderKeysTable({ providerId, providerOn, keys, curren
                   <td><KeyBudgetMeter budget={item.budget} /></td>
                   <td className="nowrap">{when(item.lastUsedAt)}</td>
                   <td className="cell-r">
-                    <RowActions item={item} current={current} actions={actions} onEdit={onEdit} />
+                    <RowActions item={item} current={current} actions={actions} onEdit={onEdit} onDelete={setDeleting} />
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      )}
+      {deleting && (
+        // A refusal is said above the table, where every other action of a key says what happened.
+        <ConfirmDialog title={`Delete “${deleting.label}”?`} danger confirmLabel="Delete" busyLabel="Deleting…"
+          message="This cannot be undone. Its stored key is erased for good."
+          onConfirm={() => actions.remove(deleting)} onClose={() => setDeleting(null)} />
       )}
     </>
   );

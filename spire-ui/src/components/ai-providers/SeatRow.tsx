@@ -2,7 +2,6 @@ import type { HarnessCredentialView } from '../../api';
 import type { UsageSeatReport } from '../../usageApi';
 import { memberState, type MemberState } from '../harnessCredentialState';
 import { harnessLabel } from '../harnessLabels';
-import DeleteInRow from './DeleteInRow';
 import SeatUsageCell from './SeatUsageCell';
 import type { SeatActions } from './useSeatActions';
 
@@ -16,9 +15,12 @@ interface SeatRowProps {
   current: boolean;
   actions: SeatActions;
   onSignInAgain: (seat: HarnessCredentialView) => void;
+  onDelete: (seat: HarnessCredentialView) => void;
 }
 
-function SeatButtons({ seat, state, current, actions, onSignInAgain }: Omit<SeatRowProps, 'report'> & { state: MemberState }) {
+type SeatButtonsProps = Omit<SeatRowProps, 'report'> & { state: MemberState };
+
+function SeatButtons({ seat, state, current, actions, onSignInAgain, onDelete }: SeatButtonsProps) {
   const { label } = seat;
   const { busy } = actions;
   return (
@@ -43,8 +45,8 @@ function SeatButtons({ seat, state, current, actions, onSignInAgain }: Omit<Seat
         <>
           <button className="btn-ghost sm" type="button" disabled={busy} aria-label={`Switch on ${label}`}
             onClick={() => void actions.switchOn(seat)}>Switch on</button>
-          <DeleteInRow label={label} warning="Its stored sign-in is erased for good." busy={busy} current={current}
-            onDelete={() => actions.remove(seat)} />
+          <button className="btn-ghost sm danger" type="button" disabled={busy || !current} aria-label={`Delete ${label}`}
+            onClick={() => onDelete(seat)}>Delete</button>
         </>
       )}
     </div>

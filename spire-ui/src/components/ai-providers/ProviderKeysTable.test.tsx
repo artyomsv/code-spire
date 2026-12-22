@@ -169,20 +169,37 @@ describe('ProviderKeysTable — actions', () => {
 
     expect(screen.queryByRole('button', { name: 'Delete TEST-key' })).toBeNull();
     fireEvent.click(button('Delete TEST-off'));
-    expect(screen.getByText('Its stored key is erased for good.')).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Delete “TEST-off”?');
+    expect(dialog).toHaveTextContent('Its stored key is erased for good.');
     expect(remove).not.toHaveBeenCalled();
-    fireEvent.click(button('Delete it: TEST-off'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(remove).toHaveBeenCalledWith('TEST-key-2'));
     expect(await screen.findByRole('status'))
       .toHaveTextContent('TEST-off is deleted. Runs that used it still show its name; its secret is erased.');
   });
 
+  it('asks about one key at a time, so an earlier question cannot delete its key', async () => {
+    const remove = vi.spyOn(api, 'deleteHarnessCredential').mockResolvedValue('ERASED');
+    show([providerKey({ enabled: false }), providerKey({ id: 'TEST-key-2', label: 'TEST-off', enabled: false })]);
+    fireEvent.click(button('Delete TEST-key'));
+    fireEvent.click(button('Delete TEST-off'));
+
+    // getByRole fails when a second question is still open.
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Delete “TEST-off”?');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(remove.mock.calls).toEqual([['TEST-key-2']]);
+  });
+
   it('keeps the key when the operator changes their mind', () => {
     const remove = vi.spyOn(api, 'deleteHarnessCredential').mockResolvedValue('DELETED');
     show([providerKey({ enabled: false })]);
     fireEvent.click(button('Delete TEST-key'));
-    fireEvent.click(button('Keep TEST-key'));
+    fireEvent.click(button('Cancel'));
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(button('Delete TEST-key')).toBeInTheDocument();
     expect(remove).not.toHaveBeenCalled();
   });
@@ -191,7 +208,7 @@ describe('ProviderKeysTable — actions', () => {
     vi.spyOn(api, 'deleteHarnessCredential').mockRejectedValue(new Error('harness_credential_still_on'));
     show([providerKey({ enabled: false })]);
     fireEvent.click(button('Delete TEST-key'));
-    fireEvent.click(button('Delete it: TEST-key'));
+    fireEvent.click(button('Delete'));
     expect(await screen.findByRole('alert')).toHaveTextContent('Switch the key off before you delete it.');
   });
 });

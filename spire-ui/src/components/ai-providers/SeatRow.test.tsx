@@ -10,7 +10,7 @@ const PASSED = '1970-01-01T00:00:00Z';
 const COMING = '2099-01-01T00:00:00Z';
 const HOUR = 3600;
 
-const onSignInAgain = vi.fn();
+const onSignInAgain = vi.fn(), onDelete = vi.fn();
 let actions: SeatActions;
 
 const fakeActions = (): SeatActions => ({
@@ -20,7 +20,8 @@ const fakeActions = (): SeatActions => ({
 
 function show(over: Partial<HarnessCredentialView> = {}, report: UsageSeatReport | null | undefined = null, current = true) {
   render(<table><tbody>
-    <SeatRow seat={poolSeat(over)} report={report} current={current} actions={actions} onSignInAgain={onSignInAgain} />
+    <SeatRow seat={poolSeat(over)} report={report} current={current} actions={actions} onSignInAgain={onSignInAgain}
+      onDelete={onDelete} />
   </tbody></table>);
 }
 
@@ -35,6 +36,7 @@ const chip = (label: string | RegExp) => screen.getByText(label, { selector: '.c
 
 beforeEach(() => {
   onSignInAgain.mockReset();
+  onDelete.mockReset();
   actions = fakeActions();
 });
 
@@ -76,7 +78,8 @@ describe('SeatRow — reported usage', () => {
 
   it('does not say "nothing reported" of a usage that could not be read', () => {
     render(<table><tbody>
-      <SeatRow seat={poolSeat()} report={undefined} current actions={actions} onSignInAgain={onSignInAgain} />
+      <SeatRow seat={poolSeat()} report={undefined} current actions={actions} onSignInAgain={onSignInAgain}
+        onDelete={onDelete} />
     </tbody></table>);
     expect(screen.getByText('—')).toBeInTheDocument();
     expect(screen.queryByText('No limits reported yet')).toBeNull();
@@ -143,6 +146,13 @@ describe('SeatRow — states and actions', () => {
     show({ enabled: false });
     expect(screen.getAllByRole('button').map(item => item.getAttribute('aria-label')))
       .toEqual(['Switch on TEST-seat', 'Delete TEST-seat']);
+  });
+
+  it('asks its tab to delete the seat, and deletes nothing itself', () => {
+    show({ enabled: false });
+    fireEvent.click(button('Delete TEST-seat'));
+    expect(onDelete).toHaveBeenCalledWith(poolSeat({ enabled: false }));
+    expect(actions.remove).not.toHaveBeenCalled();
   });
 
   it('keeps Delete disabled until this visit\'s read answered, and nothing else', () => {

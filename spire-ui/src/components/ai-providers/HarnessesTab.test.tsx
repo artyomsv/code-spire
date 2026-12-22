@@ -183,9 +183,11 @@ describe('HarnessesTab — actions', () => {
 
     expect(screen.queryByRole('button', { name: 'Delete TEST-on' })).toBeNull();
     fireEvent.click(button('Delete TEST-off'));
-    expect(screen.getByText('Its stored sign-in is erased for good.')).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Delete “TEST-off”?');
+    expect(dialog).toHaveTextContent('Its stored sign-in is erased for good.');
     expect(remove).not.toHaveBeenCalled();
-    fireEvent.click(button('Delete it: TEST-off'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
     expect(await screen.findByText('TEST-off is deleted. Runs that used it still show its name; its secret is erased.'))
       .toBeInTheDocument();
@@ -198,7 +200,7 @@ describe('HarnessesTab — actions', () => {
     renderWithQuery(<HarnessesTab />);
     await row('TEST-seat');
     fireEvent.click(button('Delete TEST-seat'));
-    fireEvent.click(button('Delete it: TEST-seat'));
+    fireEvent.click(button('Delete'));
     expect(await screen.findByRole('alert')).toHaveTextContent('Switch the seat off before you delete it.');
   });
 });
