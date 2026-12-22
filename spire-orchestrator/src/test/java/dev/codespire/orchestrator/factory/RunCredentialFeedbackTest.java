@@ -106,6 +106,54 @@ class RunCredentialFeedbackTest {
         assertTrue(view(key).rejectedAt() != null, "a run that started on the new secret still marks it");
     }
 
+    /**
+     * A dispatch reads the key a moment before it writes its run. A secret replaced in between makes the run look
+     * younger than the new secret, although it carries the old one.
+     */
+    @Test
+    void aRunWrittenAfterItsSecretWasReplacedStillCarriesTheOldOne() {
+        UUID key = member("replaced-in-dispatch");
+        HarnessCredentialPool.PoolMember old = chosen();
+        sql("UPDATE harness_credential SET api_key = (SELECT api_key || 'TEST' FROM harness_credential WHERE id = '"
+                + key + "'), key_changed_at = now() - interval '1 second' WHERE id = '" + key + "'");
+        String onTheOldSecret = runOn(old);
+
+        feedback.reactTo(refused(onTheOldSecret));
+        assertNull(view(key).rejectedAt(), "the new secret was not refused");
+
+        String onTheNewSecret = runOn(new HarnessCredentialPool.PoolMember(key, "TEST", "openai", "", "TEST",
+                old.secretVersion() + 1));
+        feedback.reactTo(refused(onTheNewSecret));
+        assertTrue(view(key).rejectedAt() != null);
+    }
+
+    /** The key was restored since, so the same message again says nothing new. Another run's refusal does. */
+    @Test
+    void aRedeliveredRefusalDoesNotTakeARestoredKeyOutAgain() {
+        UUID key = member("restored");
+        String runId = runOn(chosen());
+        feedback.reactTo(refused(runId));
+        assertTrue(pool.clearRejection(key), "the first delivery marked it");
+
+        feedback.reactTo(refused(runId));
+        assertNull(view(key).rejectedAt());
+
+        feedback.reactTo(refused(runOn(chosen())));
+        assertTrue(view(key).rejectedAt() != null, "a later run's refusal is news");
+    }
+
+    private HarnessCredentialPool.PoolMember chosen() {
+        return ((HarnessCredentialPool.Selection.Chosen) AnyKeyKind.select(pool)).member();
+    }
+
+    /** A run recorded as every dispatch records it: with the version of the secret it was given. */
+    private String runOn(HarnessCredentialPool.PoolMember given) {
+        String runId = "run::github:TEST-acme/app:cred-" + UUID.randomUUID() + ":1";
+        assertTrue(projection.queued(new FactoryRunProjection.QueuedRun(runId, "codex", "TEST-RUN-MODEL", "main",
+                "abc1234", "spire/x", "spire-bot", given.id()).withCredentialVersion(given.secretVersion()), null, null));
+        return runId;
+    }
+
     private static RunResult refused(String runId) {
         return new RunResult.RunFailed(runId, "CREDENTIAL_REJECTED", "the provider refused the key", false, null,
                 java.util.List.of());
@@ -157,7 +205,7 @@ class RunCredentialFeedbackTest {
         // A run dispatched before the pool existed. Marking an arbitrary member on its behalf would
         // take a working key out of rotation on no evidence at all.
         UUID healthy = member("healthy");
-        String runId = runOn(null);
+        String runId = runOn((UUID) null);
 
         feedback.reactTo(new RunResult.RunFailed(runId, "CREDENTIAL_REJECTED", "refused", false, null, java.util.List.of()));
 
@@ -200,7 +248,7 @@ class RunCredentialFeedbackTest {
         // Renamed: this drives the RUN path with a null member, not ChargeCall.forReview. The old
         // name asserted coverage of a path this test never touches -- and a review charge genuinely
         // has no pool member, which is the reviewer/factory separation working.
-        String runId = runOn(null);
+        String runId = runOn((UUID) null);
 
         charges.record(new RunResult.RunFinished(runId, null, java.util.List.of(), java.util.List.of(),
                 Map.of("INPUT", 10L), false, java.util.List.of()));
@@ -285,7 +333,7 @@ class RunCredentialFeedbackTest {
     }
 
     private UUID assertChosen() {
-        return ((HarnessCredentialPool.Selection.Chosen) AnyKeyKind.select(pool)).member().id();
+        return chosen().id();
     }
 
     private HarnessCredentialPool.MemberView view(UUID id) {

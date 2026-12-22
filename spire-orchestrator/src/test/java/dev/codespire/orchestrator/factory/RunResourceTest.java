@@ -36,6 +36,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.Matchers.startsWith;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @QuarkusTest
 class RunResourceTest {
@@ -623,6 +624,21 @@ class RunResourceTest {
         given().when().get("/api/runs/" + runId)
                 .then().statusCode(200)
                 .body("status", org.hamcrest.Matchers.equalTo(FactoryRunProjection.QUEUED));
+        assertTrue(keepsItsSecretsVersion(runId), "a later refusal must be told from one of a secret entered since");
+    }
+
+    private boolean keepsItsSecretsVersion(String runId) {
+        try (Connection c = dataSource.getConnection(); java.sql.PreparedStatement ps = c.prepareStatement("""
+                SELECT 1 FROM factory_run r JOIN harness_credential k ON k.id = r.harness_credential_id
+                 WHERE r.run_id = ? AND r.credential_version = k.secret_version
+                """)) {
+            ps.setString(1, runId);
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("read failed for " + runId, e);
+        }
     }
 
     @Test

@@ -198,7 +198,7 @@ public class ReviewRunDispatch {
         FactoryRunProjection.QueuedRun row = new FactoryRunProjection.QueuedRun(built.command().runId(), execution.harness(),
                 execution.model(), execution.baseBranch(), execution.baseCommit(), execution.branch(),
                 login(target.reviewer()), funded.member().id()).asReviewFor(request.binding())
-                .withWallClock(execution.maxWallClockSeconds());
+                .withWallClock(execution.maxWallClockSeconds()).withCredentialVersion(funded.member().secretVersion());
         return request.choice().subscription() ? row.paidBySubscription() : row;
     }
 

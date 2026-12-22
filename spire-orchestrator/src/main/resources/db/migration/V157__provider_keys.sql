@@ -14,7 +14,23 @@ ALTER TABLE harness_credential
     ADD COLUMN budget_millicents BIGINT CHECK (budget_millicents > 0),
     ADD COLUMN budget_reset_day  INT NOT NULL DEFAULT 1 CHECK (budget_reset_day BETWEEN 1 AND 31),
     -- When the secret last changed under the same id, so an older charge can be told from a newer one.
-    ADD COLUMN key_changed_at    TIMESTAMPTZ;
+    ADD COLUMN key_changed_at    TIMESTAMPTZ,
+    -- Which secret the row holds. A run keeps the version it was given: a dispatch reads the key a moment before it
+    -- writes its run, so the time a run started cannot tell which secret it carries.
+    ADD COLUMN secret_version    INT NOT NULL DEFAULT 1;
+
+-- Counted here, so no writer of a secret can forget it: an operator's change, a new sign-in, a renewed seat.
+CREATE FUNCTION harness_credential_next_secret() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.secret_version := OLD.secret_version + 1;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER harness_credential_secret_changed BEFORE UPDATE OF api_key ON harness_credential
+    FOR EACH ROW WHEN (OLD.api_key IS DISTINCT FROM NEW.api_key) EXECUTE FUNCTION harness_credential_next_secret();
+
+-- The version of the secret the run was given. NULL for a run from before this, and for one that names no key.
+ALTER TABLE factory_run ADD COLUMN credential_version INT;
 
 ALTER TABLE llm_provider ALTER COLUMN api_key DROP NOT NULL;
 

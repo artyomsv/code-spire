@@ -86,7 +86,8 @@ Switch on, switch off and delete stay their own actions.
 - A new secret is checked first with `LlmKeyValidator.ping`, as the LLM page does on create and update. When the
   provider's address changes during that check, the answer is 409 and nothing is stored.
 - A new secret that passed, and a passing Check, clears `rejected_at` and `rate_limited_until`. Only a new secret sets
-  `key_changed_at`: a Check changes no secret, and that time decides whether a late refusal is about this secret.
+  `key_changed_at` and counts up `secret_version`: a Check changes no secret. A run keeps the version it was given, and
+  its refusal counts only while the key still has that version, and once for each run.
 - The id does not change, so `factory_run.harness_credential_id` and `llm_charge.credential_ref` keep pointing at
   it. `key_changed_at` tells which secret paid for an older charge.
 - A run already started keeps the secret it was given; the next run gets the new one.

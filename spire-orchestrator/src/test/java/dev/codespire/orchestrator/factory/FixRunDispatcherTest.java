@@ -88,6 +88,7 @@ class FixRunDispatcherTest extends FixRunDispatcherFixture {
         assertEquals(THREAD, row.findingRef());
         assertEquals(COMMENT, row.commentId());
         assertEquals(CREDENTIAL_ID, row.harnessCredentialId());
+        assertEquals(SECRET_VERSION, row.credentialVersion(), "the secret this run was given, not one entered since");
     }
 
     /** A fix run uses the exact image the worker read, so every worker runs the same one (review of PR #167). */

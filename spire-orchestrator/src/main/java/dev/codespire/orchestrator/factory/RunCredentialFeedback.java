@@ -105,7 +105,7 @@ public class RunCredentialFeedback {
             }
             if (!pool.markRejectedByRun(member.orElseThrow(), failed.runId())) {
                 LOG.infof("run %s reported that its credential %s was refused, and nothing was marked: the key was"
-                        + " refused already, or its secret was replaced after the run started", failed.runId(),
+                        + " refused already, this run marked it before, or its secret was replaced since", failed.runId(),
                         member.orElseThrow());
             }
         } catch (RuntimeException e) {

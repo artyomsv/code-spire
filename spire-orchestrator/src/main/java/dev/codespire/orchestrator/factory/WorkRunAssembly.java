@@ -107,7 +107,8 @@ public class WorkRunAssembly {
                 item.workItemId(),item.generation(),item.progress().attemptId(),item.preparation().binding()));
         // The base tip the land effect read, never the workspace's: the held gate excuses only what that base brought.
         if(fix!=null && fix.baseTip()!=null)held=held.withMergedBaseTip(fix.baseTip());
-        var row=new FactoryRunProjection.QueuedRun(id,in.harness(),in.model(),baseBranch,baseCommit,branch,account.botUsername(),funded.member().id());
+        var row=new FactoryRunProjection.QueuedRun(id,in.harness(),in.model(),baseBranch,baseCommit,branch,account.botUsername(),funded.member().id())
+                .withCredentialVersion(funded.member().secretVersion());
         if(step!=null) {
             // Every plan step may finish empty (decision 14); one after a step that holds a bundle never falls back to the base (A2).
             held=held.allowingEmpty();

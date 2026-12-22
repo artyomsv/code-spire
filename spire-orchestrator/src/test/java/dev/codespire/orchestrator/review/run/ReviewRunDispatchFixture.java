@@ -34,6 +34,7 @@ abstract class ReviewRunDispatchFixture {
 
     static final UUID REPOSITORY = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
     static final UUID MEMBER = UUID.fromString("00000000-0000-4000-8000-0000000000b2");
+    static final int SECRET_VERSION = 7;
     static final RepoRef REPO = new RepoRef("TEST-WS", "TEST-REPO");
     static final String HEAD = "0123456789abcdef0123456789abcdef01234567";
     static final ReviewRunBinding CALL =
@@ -81,7 +82,7 @@ abstract class ReviewRunDispatchFixture {
                     throw new KeyBudgetReachedException("TEST-vendor", fundingBudgetResets);
                 if (fundingCap != null) throw new CapReachedException(fundingCap);
                 return new Funded(new HarnessCredentialPool.PoolMember(MEMBER, "TEST-pool", "TEST-type",
-                        "https://example.invalid", "TEST-harness-key"), "TEST-harness-key", "TEST-image");
+                        "https://example.invalid", "TEST-harness-key", SECRET_VERSION), "TEST-harness-key", "TEST-image");
             }
 
             @Override

@@ -60,7 +60,8 @@ public class WorkDraftAssembly {
                 .atEffort(setup.effort());
         if (subscription) execution = execution.paidBySignIn();
         FactoryRunProjection.QueuedRun row = new FactoryRunProjection.QueuedRun(id, in.harness(), in.model(), in.baseBranch(), in.baseCommit(),
-                branch, account.botUsername(), funded.member().id()).ofKind(RunKind.valueOf(request.binding().kind().name()));
+                branch, account.botUsername(), funded.member().id()).withCredentialVersion(funded.member().secretVersion())
+                .ofKind(RunKind.valueOf(request.binding().kind().name()));
         return new Prepared(new RunCommand.ExecuteWorkDraftRun(id, execution, request.binding()), subscription ? row.paidBySubscription() : row);
     }
 }
