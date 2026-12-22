@@ -16,7 +16,7 @@ import java.util.UUID;
  * The {@code llm_provider} row's SQL and mapping, for {@link LlmProviderRegistry}: each helper works on the caller's
  * connection, inside the caller's transaction. Moved out so the registry keeps the decisions and this the statements.
  */
-final class LlmProviderRows {
+public final class LlmProviderRows {
 
     private static final double DEFAULT_TEMPERATURE = 0.2;
 
@@ -158,7 +158,8 @@ final class LlmProviderRows {
         return rs.wasNull() ? null : v;
     }
 
-    static String aad(UUID id) {
+    /** What binds a ciphertext to its provider row; public for the move of the keys out of this table. */
+    public static String aad(UUID id) {
         return "llm-provider:" + id;
     }
 }

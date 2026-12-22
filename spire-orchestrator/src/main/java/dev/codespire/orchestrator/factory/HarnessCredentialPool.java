@@ -815,7 +815,7 @@ public class HarnessCredentialPool {
         }
     }
 
-    private static String aad(UUID id) {
+    static String aad(UUID id) {
         return "harness-credential:" + id;
     }
 }
