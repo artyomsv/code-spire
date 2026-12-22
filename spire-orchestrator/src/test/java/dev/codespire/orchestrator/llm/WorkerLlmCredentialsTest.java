@@ -282,7 +282,8 @@ class WorkerLlmCredentialsTest {
 
         assertEquals(DefaultLlm.Refusal.NO_DEFAULT_MODEL, llm.refusal(),
                 "a default provider without a default model must refuse, not spend some other model");
-        assertEquals("No default review model is selected. Choose one in Settings → LLM.", llm.note());
+        assertEquals("No default review model is selected. Choose one in Settings → AI providers → Models.",
+                llm.note());
     }
 
     @Test

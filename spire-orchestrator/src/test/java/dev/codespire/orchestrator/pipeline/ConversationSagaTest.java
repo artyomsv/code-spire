@@ -701,7 +701,7 @@ class ConversationSagaTest {
 
         assertTrue(saga.planFollowUp(inlineReply(List.of())).isEmpty());
         assertTrue(types.contains("skipped:AnswerFollowUp"));
-        assertTrue(dashboardNotes.stream().anyMatch(n -> n.contains("Settings → LLM")),
+        assertTrue(dashboardNotes.stream().anyMatch(n -> n.contains("Settings → AI providers")),
                 "the operator has to be told which page fixes it: " + dashboardNotes);
     }
 

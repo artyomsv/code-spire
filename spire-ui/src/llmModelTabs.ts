@@ -2,7 +2,7 @@ import type { HarnessCredentialView, LlmProviderView, LlmType } from './api';
 
 const VENDORS: readonly string[] = ['openai', 'anthropic', 'gemini'];
 
-/** One tab of Settings → LLM → Models: a vendor type that has a registered API provider or harness key. */
+/** One tab of Settings → AI providers → Models: a vendor type that has a registered API provider or harness key. */
 export interface ModelTab {
   type: LlmType;
   /** The API providers of that type, by name, joined with " / "; "<type> (harness keys)" when it has only those. */

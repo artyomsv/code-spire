@@ -195,7 +195,7 @@ public class WorkerLlmCredentials {
             // Silent fallback here is exactly what makes "still sends max_tokens" baffling —
             // say so, and point at the fix.
             LOG.warnf("LLM model '%s' is not in the catalog — using the default max_tokens dialect. "
-                    + "If this is a reasoning model (o1/o3/gpt-5), register it in Settings → LLM → Models "
+                    + "If this is a reasoning model (o1/o3/gpt-5), register it in Settings → AI providers → Models "
                     + "with output token limit = max_completion_tokens.", model);
         } else {
             LOG.infof("LLM model '%s' resolved: outputTokenParam=%s, supportsTemperature=%s, reasoningEffort=%s",

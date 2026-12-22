@@ -54,7 +54,7 @@ class LlmProviderRegistryPricingGuardTest {
                 () -> defaultModels.setDefaultProvider(provider, rateless));
 
         assertEquals("model_not_priceable", refused.reason());
-        assertTrue(refused.getMessage().contains("Settings → LLM → Models"),
+        assertTrue(refused.getMessage().contains("Settings → AI providers → Models"),
                 "the refusal must name the fix, not merely refuse: " + refused.getMessage());
     }
 

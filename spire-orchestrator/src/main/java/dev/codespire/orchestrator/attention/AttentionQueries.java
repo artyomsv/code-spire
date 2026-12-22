@@ -145,7 +145,8 @@ public class AttentionQueries {
                             + ", which has no price for "
                             + unpriced.stream().map(Enum::name).collect(java.util.stream.Collectors.joining(", "))
                             + ". A build is refused before it starts until each type has a rate, or is marked"
-                            + " as one this vendor does not bill, in Settings → LLM → Models."), "/settings/llm"));
+                            + " as one this vendor does not bill, in Settings → AI providers → Models."),
+                    "/settings/ai-providers?tab=models"));
         }
     }
 
@@ -229,7 +230,7 @@ public class AttentionQueries {
                 rows.add(new AttentionView("CREDENTIAL_REJECTED", Severity.WARNING, rs.getString("name"),
                         "The " + registry.credential + " was rejected"
                                 + (detail == null || detail.isBlank() ? "." : ": " + detail),
-                        editLink(registry.settingsPath, rs.getObject("id", UUID.class)))
+                        registry.link(rs.getObject("id", UUID.class)))
                         .withSince(StoredTime.of(rs, "last_check_at")));
             }
         }
@@ -253,7 +254,7 @@ public class AttentionQueries {
                  ORDER BY name""",
                 "/settings/accounts", "source-control provider's credential"),
 
-        // One row for each key, named after it; the link opens its provider. A check and a run both mark a refusal.
+        // One row for each key, named after it; the message names its provider. A check and a run both mark a refusal.
         LLM("""
                 SELECT p.id, k.label AS name, 'check or replace it under provider ' || p.name AS last_check_error,
                        k.rejected_at AS last_check_at
@@ -261,7 +262,7 @@ public class AttentionQueries {
                  WHERE k.auth_mode = 'API_KEY' AND k.erased_at IS NULL AND k.enabled AND p.enabled
                    AND k.rejected_at IS NOT NULL
                  ORDER BY k.label""",
-                "/settings/llm", "API key"),
+                "/settings/ai-providers", "API key"),
 
         CONTEXT("""
                 SELECT id, name, last_check_error, last_check_at FROM context_provider
@@ -277,6 +278,11 @@ public class AttentionQueries {
             this.rejectedCredentials = rejectedCredentials;
             this.settingsPath = settingsPath;
             this.credential = credential;
+        }
+
+        /** An API key is replaced in its row, not in its provider's form, so that link opens the page alone. */
+        private String link(UUID id) {
+            return this == LLM ? settingsPath : editLink(settingsPath, id);
         }
     }
 

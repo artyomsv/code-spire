@@ -147,7 +147,7 @@ class AttentionQueriesTest {
         assertEquals(AttentionView.Severity.BLOCKING, row.severity(),
                 "no review can run at all, which is what BLOCKING means on this panel");
         assertEquals(MODEL, row.subject(), "the row must name the model an operator has to go fix");
-        assertEquals("/settings/llm", row.action());
+        assertEquals("/settings/ai-providers?tab=models", row.action());
         assertNull(row.dismiss(), "fixing the rates is what clears this — it must not be dismissable");
     }
 
@@ -471,10 +471,10 @@ class AttentionQueriesTest {
     /** This run's own name: a key an earlier test erased keeps its label. */
     private final String refusedKey = "TEST-refused-key-" + UUID.randomUUID();
 
-    /** A refused API key is a row named after the key, and its link opens the key's provider. */
+    /** A refused API key is a row named after the key. Its link opens the page alone: a provider's form has no key. */
     @Test
-    void aRefusedApiKeyNamesTheKeyAndLinksToItsProvider() {
-        UUID provider = keyedProvider(refusedKey);
+    void aRefusedApiKeyNamesTheKeyAndLinksToTheKeys() {
+        keyedProvider(refusedKey);
         sql("UPDATE harness_credential SET rejected_at = now() WHERE label = '" + refusedKey + "'");
 
         AttentionView row = queries.collect().stream()
@@ -483,7 +483,7 @@ class AttentionQueriesTest {
 
         assertEquals(refusedKey, row.subject());
         assertEquals(AttentionView.Severity.WARNING, row.severity());
-        assertEquals("/settings/llm?edit=" + provider, row.action());
+        assertEquals("/settings/ai-providers", row.action());
         assertTrue(row.message().contains("TEST-llm"), row.message());
     }
 

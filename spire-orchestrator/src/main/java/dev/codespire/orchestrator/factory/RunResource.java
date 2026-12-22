@@ -230,8 +230,9 @@ public class RunResource {
     private void refuseAnUnpriceableModel(String model, String harness) {
         try {
             if (models.isDisabled(model)) {
-                throw conflict("Run not dispatched: model '" + model + "' is switched off in Settings -> LLM ->"
-                        + " Models. Enable it, or dispatch with a model this deployment offers.");
+                throw conflict("Run not dispatched: model '" + model + "' is switched off in"
+                        + " Settings -> AI providers -> Models. Enable it, or dispatch with a model this"
+                        + " deployment offers.");
             }
         } catch (dev.codespire.orchestrator.llm.LlmModelRegistry.CatalogueUnavailable unreadable) {
             throw conflict("Run not dispatched: the model catalogue could not be read, so whether '" + model
@@ -244,7 +245,7 @@ public class RunResource {
         throw conflict("Run not dispatched: model '" + model + "' has no price for "
                 + unpriced.stream().map(Enum::name).collect(java.util.stream.Collectors.joining(", "))
                 + ", and the '" + harness + "' harness reports those. Enter each rate in"
-                + " Settings -> LLM -> Models, or mark the type as one this vendor does not bill."
+                + " Settings -> AI providers -> Models, or mark the type as one this vendor does not bill."
                 + " A run that cannot be priced cannot be counted against the spend cap.");
     }
 

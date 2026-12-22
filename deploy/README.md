@@ -533,7 +533,7 @@ to notice it + the shutdown budget + 60 s of stop grace is below the stale horiz
 default). The time to notice it is the larger of 60 s of probes and `SPIRE_RUN_LEASE_HEARTBEAT`, because under Compose
 the self-exit looks once per heartbeat: with a 150 s heartbeat the longest limit is 600 − 150 − 45 − 60 − 1 = 344 s.
 
-**Signing a Codex seat in on Kubernetes.** A harness review can be paid with a Codex seat (Settings → Harness credentials
+**Signing a Codex seat in on Kubernetes.** A harness review can be paid with a Codex seat (Settings → AI providers → Harnesses
 → sign in). Nothing new is installed: the run worker you deployed does it, with the same ServiceAccount and the same
 Role. **The Role does not grow.** What you do and see:
 
@@ -602,7 +602,7 @@ Two optional variables change that, in `deploy/.env` for Compose or `orchestrato
 | `SPIRE_LLM_CATALOG_URL` | the file on `master` through raw.githubusercontent.com | Another https copy (a fork, a tag, an internal server), or `none` to use only the copy built into the image. |
 | `SPIRE_LLM_CATALOG_REFRESH_INTERVAL` | `6h` | How often the URL is read; `off` reads it once at startup. |
 
-A file that fails validation, or a URL that does not answer, never replaces the catalog in use; Settings → LLM →
+A file that fails validation, or a URL that does not answer, never replaces the catalog in use; Settings → AI providers →
 Models shows the last error and the attention row `LLM_CATALOG_STALE` appears after three missed intervals. A
 manual model in Settings with the same name as a catalog model wins on that install. Claude Code offers every
 enabled Anthropic model the catalog and the manual models hold; its image carries no model list.

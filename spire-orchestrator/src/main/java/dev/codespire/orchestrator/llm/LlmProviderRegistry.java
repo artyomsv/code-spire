@@ -229,7 +229,7 @@ public class LlmProviderRegistry {
     public static final class ProviderInUse extends RuntimeException {
         public ProviderInUse(List<String> repositories) {
             super("This LLM provider is used by repositories: " + String.join(", ", repositories)
-                    + ". Choose another provider in their settings first, or switch this one off.");
+                    + ". Choose another provider in their settings first.");
         }
 
         private ProviderInUse(String message) {

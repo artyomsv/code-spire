@@ -24,7 +24,7 @@ on:
         options: [economy, standard, thorough]
         default: economy
       provider-type:
-        description: LLM provider type, as a provider's type in Settings -> LLM (openai, anthropic or gemini)
+        description: LLM provider type, as a provider's type in Settings -> AI providers (openai, anthropic or gemini)
         required: true
         type: string
       base-url:

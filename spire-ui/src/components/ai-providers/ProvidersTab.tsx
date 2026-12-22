@@ -42,7 +42,7 @@ export default function ProvidersTab({ addressChanges }: { addressChanges: Addre
   const [deleting, setDeleting] = useState<LlmProviderView | null>(null);
   const [defaultFor, setDefaultFor] = useState<LlmProviderView | null>(null);
   const [keyTarget, setKeyTarget] = useState<KeyTarget | null>(null);
-  // An attention row names one provider; land the operator on it, not just on this page.
+  // A link with ?edit=<id>, as an old bookmark or attention row has, opens that provider's form.
   useEditDeepLink(current ? providers : NO_PROVIDERS, setForm);
 
   const actions: ProviderCardActions = {

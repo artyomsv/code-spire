@@ -57,6 +57,9 @@ public record DefaultLlm(String packed, String model, String providerName, UUID 
         KEY_BUDGET_REACHED
     }
 
+    private static final String NO_DEFAULT_MODEL_TEXT =
+            "No default review model is selected. Choose one in Settings → AI providers → Models.";
+
     public DefaultLlm {
         if ((packed == null) == (refusal == null)) {
             throw new IllegalArgumentException(
@@ -128,7 +131,7 @@ public record DefaultLlm(String packed, String model, String providerName, UUID 
         }
         return switch (refusal) {
             case NO_DEFAULT_PROVIDER -> "no default LLM provider configured";
-            case NO_DEFAULT_MODEL -> "No default review model is selected. Choose one in Settings → LLM.";
+            case NO_DEFAULT_MODEL -> NO_DEFAULT_MODEL_TEXT;
             case MODEL_NOT_PRICEABLE -> "model '" + model + "' has no usable pricing";
             case REPOSITORY_PROVIDER_OFF -> "repository LLM provider '" + providerName + "' is switched off";
             case NO_USABLE_KEY -> "provider_key_unavailable: LLM provider '" + providerName
@@ -144,14 +147,13 @@ public record DefaultLlm(String packed, String model, String providerName, UUID 
         }
         return switch (refusal) {
             case NO_DEFAULT_PROVIDER ->
-                    "No default LLM provider configured — register one in Settings → LLM.";
-            case NO_DEFAULT_MODEL -> "No default review model is selected. Choose one in Settings → LLM.";
+                    "No default LLM provider configured — register one in Settings → AI providers.";
+            case NO_DEFAULT_MODEL -> NO_DEFAULT_MODEL_TEXT;
             case MODEL_NOT_PRICEABLE -> "Model '" + model + "' has no usable pricing — set input and"
-                    + " output rates in Settings → LLM → Models, or mark it UNMETERED if it is"
+                    + " output rates in Settings → AI providers → Models, or mark it UNMETERED if it is"
                     + " self-hosted.";
             case REPOSITORY_PROVIDER_OFF -> "This repository reviews with LLM provider '" + providerName
-                    + "', which is switched off — switch it on in Settings → LLM, or choose another"
-                    + " provider in the repository's settings.";
+                    + "', which is switched off — choose another provider in the repository's settings.";
             case NO_USABLE_KEY -> "LLM provider '" + providerName + "' has no API key that can pay now. Add a key, or"
                     + " switch on or check an existing one, in Settings → AI providers.";
             case KEY_BUDGET_REACHED -> budgetSentence() + " Budgets are in Settings → AI providers.";

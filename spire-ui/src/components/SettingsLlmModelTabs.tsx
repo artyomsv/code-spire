@@ -28,8 +28,8 @@ function KeysReadFailed({ keysRead }: { keysRead: HarnessKeysRead }) {
 }
 
 /**
- * Settings → LLM → Models, one tab per vendor that has a registered provider or harness key, in the side panel's tab
- * style. A model of a vendor nobody has registered is not listed: it could not be chosen anywhere.
+ * Settings → AI providers → Models, one tab per vendor that has a registered provider or harness key, in the side
+ * panel's tab style. A model of a vendor nobody has registered is not listed: it could not be chosen anywhere.
  */
 export default function SettingsLlmModelTabs({ tabs, tab, onTab, models, catalogRows, actions, keysRead }: SettingsLlmModelTabsProps) {
   if (!tab) {

@@ -50,7 +50,7 @@ enum CostAttentionRow {
              WHERE subject_kind = 'REVIEW' AND pricing_mode = 'UNKNOWN' AND token_type <> 'TOTAL'
                AND archived_at IS NULL AND priced_at > ?""",
             " LLM call(s) could not be priced, so the reported cost is lower than the real spend.",
-            "/settings/llm"),
+            "/settings/ai-providers?tab=models"),
 
     /**
      * A call whose reported token breakdown did not sum to its own total, recorded as one undivided
@@ -104,7 +104,7 @@ enum CostAttentionRow {
                     + " deployment's rolling window and only the call count bounds it. If the model is"
                     + " genuinely unbilled, marking it unmetered records the zero as asserted rather"
                     + " than unknown; otherwise its rates are what the ledger is missing.",
-            "/settings/llm");
+            "/settings/ai-providers?tab=models");
 
     /** Stable machine identifier, and the path segment the acknowledgement is addressed by. */
     private final String code;

@@ -85,7 +85,7 @@ spire:
   llm:
     # Mode flag only (NOT credentials): stub forces the canned dev/test LLM;
     # registry uses the per-command brokered credential from the LLM provider
-    # registry (Settings -> LLM, ADR-018). No SPIRE_LLM_BASE_URL/API_KEY/MODEL.
+    # registry (Settings -> AI providers, ADR-018). No SPIRE_LLM_BASE_URL/API_KEY/MODEL.
     provider: ${SPIRE_LLM_PROVIDER:registry}   # stub | registry
     # How long one model call may take. Not a credential, so unlike everything else under spire.llm
     # it defaults. Coupled to the commands-in ack threshold below and validated against it at

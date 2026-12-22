@@ -13,7 +13,7 @@ describe('workReason', () => {
   it('names the token types a stopped build could not price', () => {
     const sentence = workReason('model_pricing_incomplete:CACHED_INPUT,REASONING');
     expect(sentence).toContain('Cached input, Reasoning');
-    expect(sentence).toContain('Settings → LLM');
+    expect(sentence).toContain('Settings → AI providers → Models');
   });
 
   it('still answers for a reason that carries no payload', () => {

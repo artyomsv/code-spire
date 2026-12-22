@@ -133,8 +133,8 @@ export default function KeyForm({ providerId, initial, onClose, onSaved }: KeyFo
       {badBudget && <div className="modal-msg modal-error" role="alert">{BAD_BUDGET}</div>}
       {badDay && <div className="modal-msg modal-error" role="alert">{BAD_DAY}</div>}
       <small className="field-hint">
-        The key stops when spending through Code Spire reaches the budget. It starts again on the reset day, or when you
-        raise the budget.
+        The key stops when this app has spent the budget. It starts again on the reset day, or when you raise the
+        budget.
       </small>
       {initial?.keyChangedAt && (
         <small className="field-hint">

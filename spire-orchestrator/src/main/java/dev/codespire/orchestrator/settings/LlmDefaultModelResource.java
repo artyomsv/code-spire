@@ -14,9 +14,9 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
 /**
- * The global default review model (spire-ui Settings → LLM), beside the default provider. The PUT changes only the
- * model, for the current default provider; changing the provider goes through {@code PUT /api/llm-providers/{id}/default},
- * which writes both.
+ * The global default review model (spire-ui Settings → AI providers → Models), beside the default provider. The PUT
+ * changes only the model, for the current default provider; changing the provider goes through
+ * {@code PUT /api/llm-providers/{id}/default}, which writes both.
  */
 @Path("/api/settings/llm-default-model")
 // Admin-only, as GET /api/repositories is: the repository "Default" label reads this.
