@@ -37,11 +37,13 @@ evidence would settle it**.
 
 **The claim.** One run worker has as many factory runs in hand as `SPIRE_RUN_BUILD_CONCURRENCY` says, and a stop leaves
 each of them as a killed process would. Proven in CI with one and two slots on a real broker and a real database with a
-fake runtime, and by two held builds at once on kind.
+fake runtime, and by two held builds at once on kind. **Live-proven 2026-12-22 with three slots and a stand-in agent**
+(docs/factory/PARALLEL-BUILDS-ACCEPTANCE.md): on Docker, on a local kind cluster with the chart's worker at the quota the
+guide gives, and on the home cluster. A build waited for a slot, a cancel freed one, and a review started beside three builds.
 
 **What is open.**
-- **No live run.** No worker has had two real builds in hand, on Docker or on a cluster, and no worker was stopped under
-  one. More than two slots were not tried.
+- **No stop under a live build.** No worker was stopped or restarted while a build ran. More than three slots were not
+  tried.
 - **What a real arm does with the interrupt.** The fake runtime answers as a kill does. A real one acts inside its own
   wait before the worker's guard is asked: Docker stops an agent whose wait was interrupted and removes the container of an
   interrupted check, and the cluster arm removes a unit that was still being made. Only the worker's own steps after the
@@ -62,14 +64,19 @@ fake runtime, and by two held builds at once on kind.
   Without a stop the same loss exists when the broker is away.
 - **A record that arrives during the stop.** After the pools have closed, the library refuses to run a handler. A command
   read in those last seconds may go to the dead-letter topic instead of the next worker. It was so for reviews before.
-- **The load.** What two or more builds need of a host or a quota was not measured. The chart's quota check and the guide's
-  table (artyomsv/code-spire#669) are added up from the sizes in the code, and tests compare the two. No cluster has run a
-  full house of more than one build slot at the quota the guide gives.
+- **The load.** What two or more builds need of a host was not measured: the live agents were scripts. The chart's quota
+  check and the guide's table (artyomsv/code-spire#669) are added up from the sizes in the code, and tests compare the two.
+  Three builds ran on kind at the guide's quota, with no review beside them.
 - **An approved delivery beside a full house.** Its publisher pod runs on the control channel and takes no slot, and the
-  chart's quota check does not count it. By the sizes, the default quota and the guide's have room for one. A quota of
-  exactly the smallest values may refuse it, and several deliveries at once were not looked at.
+  chart's quota check does not count it. By the sizes, the default quota and the guide's have room for one. Two ran on kind
+  beside a build and a check, at the guide's quota for three slots. A quota of exactly the smallest values may refuse it, and more than two deliveries at once were not tried.
 
-**What would settle it.** Three tickets at once on a local stack with three slots, and a worker restart while they build.
+- **Checks and gates of many builds can meet on one node.** Only a unit's proxy pod prefers a node of its own. On the home
+  cluster three units ran on three nodes, and every later pod of all of them on one. What that does under load is not known.
+- **The log.** A slot that waits for its agent makes Quarkus log a blocked-thread warning with a stack every 2 seconds (4 MB
+  in 16 minutes with three slots). It was seen, not fixed.
+
+**What would settle it.** A worker restart while three builds run, and three real agents at once.
 
 ---
 
@@ -824,9 +831,10 @@ at the verify gate, and a worker restart during a check ended as "could not run"
 - **The factory on Kubernetes, step 7 (2026-12-19) is live-proven in part** (docs/factory/M5-K8S-FACTORY-ACCEPTANCE.md):
   the run worker from the chart's templates on a local kind cluster, and a ticket to a pull request with a host-run
   worker on the home cluster (Longhorn) and on DOKS staging (block storage), all with a stand-in agent. Not proven: a
-  chart install of the whole release, the self-check and the worker's Role as a pod on those two clusters, a volume
-  that moves between nodes (every pod of an item landed on one node), and the chart's agent image default outside its
-  render tests. The storage step of the
+  chart install of the whole release, the self-check and the worker's Role as a pod on those two clusters, and the chart's agent image default outside its render tests. A
+  volume that moves between nodes is live-proven since 2026-12-22 on the home cluster (Longhorn;
+  docs/factory/PARALLEL-BUILDS-ACCEPTANCE.md, step B): two builds' gates, prepare pods and one publisher ran on another node
+  than their unit, after one `Multi-Attach` warning each. Not on DOKS. The storage step of the
   self-check runs in CI on kind, whose default class it reads; a cluster with no default class, and a claim the API
   server refuses, are proven against the mock API server only. The step only logs: nobody is told at startup unless
   they read the run worker's log, and with two default classes that log line is the only sign of which one was picked. That no two pods need one claim on two nodes at once is
@@ -862,8 +870,11 @@ at the verify gate, and a worker restart during a check ended as "could not run"
 - **One user of a held build at a time** (artyomsv/code-spire#667, 2026-12-22): who is let in, and that a retry, a later
   step, a permit or a removal ends a check first, is proven on a real database with a fake runtime. On kind a build
   starts from a claim whose running check was removed by the arm, on one node: the test removes it, not the run worker.
-  No live run has met the case. Not seen: a claim that must leave another node first, two run workers, and a worker of
-  0.3.6 beside a newer one.
+  Live on Docker (2026-12-22, docs/factory/PARALLEL-BUILDS-ACCEPTANCE.md, step D) a retry ended a check that still ran and
+  started after its removal. CI alone proves the opposite order, a check that comes after its build's retry and is
+  refused: with one worker the topic gives the older check first, so the late check ran, alone, and its answer was
+  ignored. Not seen: a retry that must take a claim from another node, two run workers, and a worker of 0.3.6 beside a
+  newer one.
   - The 3 minutes and a permit's expiry end the wait, not a removal that has begun. On Kubernetes that removal can take
     60 s more. Nothing starts after the limit, but the answer comes later.
   - A plan step that changed nothing and whose row was not closed, because its worker died in that moment, still counts
@@ -1472,8 +1483,8 @@ run as `CREDENTIAL_REJECTED` and marks the pool member; a refused path fails it 
 - **The published images are proven on one review, on amd64.** On 2026-11-14/15 the dev stack reviewed spire-test
   #106 (RECONCILE on a Codex seat, approved, run `review-106-734b7396736b-3270b22e:1`) with `spire-agent-codex`,
   `spire-publisher`, `spire-model-proxy` and `spire-egress-proxy` pulled from GHCR at `sha-66dd409`. Not
-  live-proven: the published `spire-run-worker` image, the packaged run worker's
-  access to the Docker socket on Linux as uid 1001, the published `spire-agent-claude-code`, any arm64 image, and a
+  live-proven: the packaged run worker's
+  access to the Docker socket on Linux as uid 1001 (on Docker Desktop it needed `group_add: ["0"]`, 2026-12-22), the published `spire-agent-claude-code`, any arm64 image, and a
   versioned release (release.yml publishes these images since 2026-11-15; no tag has run it; the dry run 43657172281 built every image
   for both architectures and passed the gate). Only the Docker arm
   builds the topology (there is no Kubernetes arm).

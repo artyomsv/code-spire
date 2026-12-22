@@ -301,8 +301,8 @@ runWorker:
 
 - The requests are for the default `runWorker.runs.requests` (250m, 1Gi). If you raise those, add the difference for every
   slot and once for the sign-in.
-- A build slot can hold two disks at once. A build that starts from an earlier one (a later plan step, a retry or a land
-  fix) has its own disk and the earlier build's, each of `runWorker.runs.disk.size`. A check has the build's disk and one of
+- A build slot can hold two disks at once. A build that starts from an earlier one (a later plan step or a retry, a retry
+  inside a land fix too) has its own disk and the earlier build's, each of `runWorker.runs.disk.size`. A check has the build's disk and one of
   its own, always 2Gi. So with `disk.size: 5Gi` a slot needs 10Gi, and with `1Gi` it needs 3Gi. A build that waits needs one
   disk more.
 - One more review slot needs the first five rows, and no claim and no storage.
