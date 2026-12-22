@@ -27,6 +27,7 @@ class ProviderKeysMigrationTest {
     private static final String OLD = "2026-01-01T00:00:00Z";
     private static final String NEW = "2026-02-01T00:00:00Z";
     private static final String CHECK_VIOLATION = "23514";
+    private static final String UNIQUE_VIOLATION = "23505";
 
     @Inject DataSource dataSource;
 
@@ -55,6 +56,21 @@ class ProviderKeysMigrationTest {
             insert(c, new Provider(oldest, "openai", URL, "TRUE, FALSE", OLD));
             insert(c, new Key(key, "TEST-key", "openai", URL, OLD));
         }, c -> assertEquals(oldest.toString(), providerOf(c, key)));
+    }
+
+    /** Switched off is not erased: the row still holds its secret, so it needs an endpoint for when it is switched on. */
+    @Test
+    void aSwitchedOffKeyIsLinkedAndStaysOff() throws SQLException {
+        UUID provider = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+        inStagedSchema(c -> {
+            insert(c, new Provider(provider, "openai", URL, "TRUE, TRUE", OLD));
+            insert(c, new Key(key, "TEST-key", "openai", URL, OLD));
+            run(c, "UPDATE harness_credential SET enabled = FALSE WHERE id = '" + key + "'");
+        }, c -> {
+            assertEquals(provider.toString(), providerOf(c, key));
+            assertEquals("false", one(c, "SELECT CAST(enabled AS text) FROM harness_credential WHERE id = '" + key + "'"));
+        });
     }
 
     /** Joining a switched-off provider would switch the key off too. */
@@ -166,7 +182,7 @@ class ProviderKeysMigrationTest {
             String use = "INSERT INTO review_key_use (review_id, slot, credential_id) VALUES ('TEST-review', 'TEST-slot', '"
                     + key + "')";
             run(c, use);
-            assertThrows(SQLException.class, () -> run(c, use));
+            assertEquals(UNIQUE_VIOLATION, assertThrows(SQLException.class, () -> run(c, use)).getSQLState());
             assertNotNull(one(c, "SELECT CAST(chosen_at AS text) FROM review_key_use"));
             run(c, "DELETE FROM harness_credential");
             assertEquals("0", one(c, "SELECT count(*) FROM review_key_use"));
