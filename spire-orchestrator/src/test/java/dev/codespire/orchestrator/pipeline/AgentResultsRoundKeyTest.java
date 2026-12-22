@@ -230,6 +230,7 @@ class AgentResultsRoundKeyTest extends AgentResultsFixture {
     @Test
     void anAgentThatWasNeverSentChecksNoKey() {
         llm = keyed(ROUND_KEY);
+        keyUse.record(REVIEW_ID, COMMIT, ROUND_KEY); // as the pick does: the unsent agent would fall back to it
         allowedCalls = 1; // the second decision refuses
 
         results.planned(planned(List.of("security", "tests"), false));
