@@ -31,16 +31,22 @@ public interface PullRequestLander {
     /**
      * One failed or not-code check. {@code annotations} are read for failed check runs only. {@code logRef} is the
      * forge's handle on this very check's log ({@code DiffSource.fetchCheckLogTail}), so no reader has to find the check
-     * again by its name, which another app's check may share; null when it has no log to read.
+     * again by its name, which another app's check may share; null when it has no log to read. {@code runRef} is the
+     * handle on its annotations ({@code DiffSource.fetchCheckAnnotations}); null for a commit status, which has none.
      */
     record FailedCheck(String name, String conclusion, String title, String summary, List<String> annotations,
-                       String logRef) {
+                       String logRef, String runRef) {
         public FailedCheck {
             annotations = List.copyOf(annotations);
         }
 
         public FailedCheck(String name, String conclusion, String title, String summary, List<String> annotations) {
-            this(name, conclusion, title, summary, annotations, null);
+            this(name, conclusion, title, summary, annotations, null, null);
+        }
+
+        /** A check whose annotations no reader can ask for. */
+        public FailedCheck(String name, String conclusion, String title, String summary, List<String> annotations, String logRef) {
+            this(name, conclusion, title, summary, annotations, logRef, null);
         }
     }
 

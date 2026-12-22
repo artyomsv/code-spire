@@ -5,6 +5,7 @@ import * as api from '../api';
 import * as diffLimitApi from '../reviewDiffLimitApi';
 import * as restartApi from '../automaticRestartApi';
 import * as maxAgentsApi from '../reviewMaxAgentsApi';
+import * as checkLogApi from '../checkLogLimitApi';
 import { queryWrapper } from '../test/queryWrapper';
 import { INVALID_STORED_MESSAGE } from './ReviewDiffLimitField';
 
@@ -16,6 +17,7 @@ import { INVALID_STORED_MESSAGE } from './ReviewDiffLimitField';
 describe('SettingsGeneral — Review diff limit', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(checkLogApi, 'getCheckLogLimit').mockResolvedValue({ limitKib: null });
     vi.spyOn(restartApi, 'getAutomaticRestart').mockResolvedValue({
       skipped: true, failed: true, intervalMinutes: 15, windowHours: 24, maximum: 3,
     });

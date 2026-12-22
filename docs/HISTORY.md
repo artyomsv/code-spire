@@ -4349,6 +4349,16 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - `SPIRE_RUN_EGRESS_MODE=off` refuses every run on an API key. Use `report` or `enforce`. `deploy/compose.yml` and
     `deploy/compose.ghcr.yml` now pass this setting to the worker. They ignored it before, so check the value in `.env`.
 
+- **Check repair evidence (2026-12-22, artyomsv/code-spire#663).** The first two items the check repair woke by itself
+  were handed over although their logs name the error: the reader took the last 100 lines of 16 KiB, and the error stood
+  209 to 1351 lines from the end. It now takes 256 KiB, looks only at the steps that failed, and reads the check run's
+  annotations as a second source, their places without their messages. A hand-off tells a failed read
+  (`review_fix_checks_insufficient`) from checks that were read and name no place (`review_fix_checks_unlocated`).
+  The size is a setting (Settings → General, "CI log limit", 16 to 4096 KiB), and the item warns when a log is longer,
+  with the largest log's real size. The scan runs the scrub only on lines that have a fact: twelve 1.8 MB logs took 27 s
+  on two cores before that, over the 20-second budget.
+  Upgrading: V157 adds `work_check_log_notice`; roll the orchestrator. Recheck an item that was handed over before.
+
 - **One user of a held build at a time (2026-12-22, artyomsv/code-spire#667).** A held build keeps its commits on one
   disk. A check, a retry, a later plan step, a delivery and a removal all use it, and only the one build slot kept
   them apart. Now each claim takes one database lock for the held build and is refused when another user is there. A

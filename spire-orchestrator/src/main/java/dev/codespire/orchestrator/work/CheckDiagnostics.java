@@ -1,11 +1,14 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.scm.CheckAnnotation;
 import dev.codespire.contract.scm.LogTail;
 import dev.codespire.secrets.SecretScrub;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -17,17 +20,20 @@ import java.util.stream.Collectors;
  * line without a position or a test, such as "step failed" or an exit code, is not evidence.
  */
 final class CheckDiagnostics {
-    static final int TAIL_BYTES = 16_384;
     static final String UNAVAILABLE = "Diagnostics unavailable for this job.";
     static final String UNNAMED = "Job name withheld: it is not in the repository's CI files.";
     private static final int MAX_NAME = 160;
-    private static final int MAX_LINES = 4;
-    private static final int MAX_LINE = 240;
+    /** The most facts told of one job. */
+    static final int MAX_LINES = 4;
+    static final int MAX_LINE = 240;
+    static final int MAX_LINE_NUMBER = 999_999;
+    private static final String TEST_FAILED = " FAILED";
     private static final Pattern OSC = Pattern.compile("\\x1b\\][^\\x07\\x1b]*(?:\\x07|\\x1b\\\\|$)");
     private static final Pattern TIME = Pattern.compile("\\[?(?:\\d{4}-\\d{2}-\\d{2}[T ])?\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?(?:Z|[+-]\\d\\d:?\\d\\d)?\\]?");
     /** Source extensions only: a host and port ("db.example.com:443") has the same shape. */
     private static final String FILE = "/?(?:[\\w.+-]++/)*+[\\w+-][\\w.+-]*\\.(?:java|kts?|scala|groovy|gradle|[cm]?[jt]sx?|vue|svelte|css|scss|html"
             + "|go|rs|py|rb|php|cs|swift|dart|exs?|lua|cc?|cpp|cxx|hh?|hpp|mm?|sql|sh|ya?ml|json|xml|toml|proto|tf|md)";
+    private static final Pattern PATH = Pattern.compile(FILE);
     private static final Pattern POSITION = Pattern.compile(
             "(?<![\\w./-])(?<file>" + FILE + ")(?::\\[?|\\()(?<line>\\d{1,6})(?:[:,](?<column>\\d{1,5}))?[)\\]]?(?<colon>:)?");
     private static final Pattern PYTHON = Pattern.compile("\\bFile \"(?<file>" + FILE + ")\", line (?<line>\\d{1,6})");
@@ -51,9 +57,14 @@ final class CheckDiagnostics {
     private CheckDiagnostics() {}
 
     static String clean(SecretScrub scrub, String line) {
+        return scrub.cleanDiagnosticLine(plain(line)).strip();
+    }
+
+    /** The line without terminal sequences, controls and timestamps. It can still hold a secret. */
+    private static String plain(String line) {
         String text = UntrustedText.stripControls(OSC.matcher(line).replaceAll(""))
                 .replaceAll("[\\p{Cf}]", "").replaceAll("[\\p{Zl}\\p{Zp}\\n\\t]", " ").replaceAll("`{4,}", "```");
-        return scrub.cleanDiagnosticLine(TIME.matcher(text).replaceAll("")).strip();
+        return TIME.matcher(text).replaceAll("");
     }
 
     /**
@@ -85,24 +96,86 @@ final class CheckDiagnostics {
         return (open < 0 ? kept : kept.substring(0, open)).strip();
     }
 
-    static String message(SecretScrub scrub, LogTail tail) {
-        if (tail == null || !tail.reachedEnd() || tail.text() == null || tail.text().length() > TAIL_BYTES)
-            return UNAVAILABLE;
-        String[] lines = tail.text().split("\\R");
-        List<String> kept = new ArrayList<>();
-        for (int i = lines.length - 1; i >= Math.max(0, lines.length - 100) && kept.size() < MAX_LINES; i--) {
-            String fact = lines[i].length() > 768 ? null : fact(clean(scrub, lines[i]));
-            if (fact != null && fact.length() <= MAX_LINE && !kept.contains(fact)) kept.add(fact);
+    /** Whether the text is the end of the log: a cut from its middle says nothing about how the job ended. */
+    static boolean readable(LogTail tail) {
+        return tail != null && tail.reachedEnd() && tail.text() != null;
+    }
+
+    /** The last facts of a {@link #readable} log's whole lines, oldest first. */
+    static List<String> logFacts(SecretScrub scrub, String text) {
+        return new CheckLogScan(scrub, text).facts();
+    }
+
+    /** The scrub costs most of the scan, so it runs only on a line that has a fact; the fact comes from its result. */
+    static String scrubbedFact(SecretScrub scrub, String line) {
+        String plain = plain(line);
+        return fact(plain.strip()) == null ? null : fact(scrub.cleanDiagnosticLine(plain).strip());
+    }
+
+    /** The annotated places that are source files, each once, under the same rules as a log line. */
+    static List<String> places(SecretScrub scrub, List<CheckAnnotation> annotations) {
+        Set<String> places = new LinkedHashSet<>();
+        for (CheckAnnotation annotation : annotations) {
+            String place = place(clean(scrub, annotation.path()), annotation.line());
+            if (place != null) places.add(place);
         }
-        Collections.reverse(kept);
+        return List.copyOf(places);
+    }
+
+    private static String place(String path, int line) {
+        if (line <= 0 || line > MAX_LINE_NUMBER || !PATH.matcher(path).matches()) return null;
+        String place = path + ":" + line + " error";
+        return place.length() <= MAX_LINE ? place : null;
+    }
+
+    /** One job's facts: the log's first, for their error codes, then the places only the annotations name. */
+    static String message(List<String> logFacts, List<String> places) {
+        Set<String> logFiles = logFacts.stream().map(fact -> parts(fact)[0]).collect(Collectors.toSet());
+        Set<String> told = logFacts.stream().flatMap(fact -> placesOf(parts(fact)[0], places, logFiles).stream()
+                .filter(place -> parts(fact)[1].equals(parts(place)[1]))).collect(Collectors.toSet());
+        List<String> kept = new ArrayList<>();
+        for (String fact : logFacts) {
+            List<String> inFile = fact.endsWith(TEST_FAILED)
+                    ? placesOf(fact.substring(0, fact.length() - TEST_FAILED.length()), places, logFiles) : List.of();
+            if (inFile.isEmpty() || !told.containsAll(inFile)) kept.add(refined(fact, inFile, place -> !kept.contains(place) && !told.contains(place)));
+        }
+        for (String place : places) {
+            if (kept.size() < MAX_LINES && !kept.contains(place) && !told.contains(place)) kept.add(place);
+        }
         return kept.isEmpty() ? UNAVAILABLE : String.join("\n", kept);
+    }
+
+    /** "file FAILED" gives its own slot to a line annotated in that file, or stays when another failure has them all. */
+    private static String refined(String fact, List<String> inFile, Predicate<String> free) {
+        return inFile.stream().filter(free).findFirst().orElse(fact);
+    }
+
+    /**
+     * The places in the one annotated file the log's {@code file} names: that very path, else the only one that ends as it
+     * does and that the log does not name itself. "src/a.ts" names neither of "app/src/a.ts" and "web/src/a.ts".
+     */
+    private static List<String> placesOf(String file, List<String> places, Set<String> logFiles) {
+        List<String> exact = places.stream().filter(place -> file.equals(parts(place)[0])).toList();
+        if (!exact.isEmpty()) return exact;
+        List<String> alike = places.stream().filter(place -> sameEnd(file, parts(place)[0]) && !logFiles.contains(parts(place)[0])).toList();
+        return alike.stream().map(place -> parts(place)[0]).distinct().count() == 1 ? alike : List.of();
+    }
+
+    /** A fact's file, then its line when it has one. */
+    private static String[] parts(String fact) {
+        return fact.split("[: ]");
+    }
+
+    /** A tool names a file from its own directory, or in full; an annotation from the repository's root. */
+    private static boolean sameEnd(String one, String other) {
+        return one.endsWith("/" + other) || other.endsWith("/" + one);
     }
 
     /** The structured part of one cleaned line, or null when it has none. */
     static String fact(String line) {
         for (Pattern test : List.of(GO_TEST, TEST_FILE, JVM_TEST, SUREFIRE)) {
             Matcher failed = test.matcher(line);
-            if (failed.find()) return failed.group("test") + " FAILED";
+            if (failed.find()) return failed.group("test") + TEST_FAILED;
         }
         Matcher python = PYTHON.matcher(line);
         if (python.find()) return python.group("file") + ":" + python.group("line") + " error";

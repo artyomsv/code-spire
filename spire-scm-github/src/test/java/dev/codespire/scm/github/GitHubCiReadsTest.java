@@ -3,6 +3,7 @@ package dev.codespire.scm.github;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import dev.codespire.contract.scm.CheckAnnotation;
 import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.LogTail;
 import dev.codespire.contract.scm.RepoRef;
@@ -11,8 +12,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 
@@ -36,6 +35,7 @@ class GitHubCiReadsTest {
     private static final String CHECKS = "/repos/TEST-owner/TEST-repo/commits/abc123/check-runs?filter=latest&per_page=100&page=";
     private static final String STATUS = "/repos/TEST-owner/TEST-repo/commits/abc123/status?per_page=100";
     private static final String LOG = "/repos/TEST-owner/TEST-repo/actions/jobs/101/logs";
+    private static final String ANNOTATIONS = "/repos/TEST-owner/TEST-repo/check-runs/202/annotations?per_page=100";
     private static final String ALERTS = "/repos/TEST-owner/TEST-repo/code-scanning/alerts?ref=refs%2Fpull%2F7%2Fmerge"
             + "&state=open&per_page=100";
 
@@ -127,6 +127,20 @@ class GitHubCiReadsTest {
 
         assertEquals("x".repeat(85) + "TEST end of log", tail.text());
         assertTrue(tail.reachedEnd());
+        assertEquals(5_015, tail.totalBytes(), "the whole log, not the part kept");
+    }
+
+    /** Past the read cap nothing is counted to the end, so the size is what the log's host declares. */
+    @Test
+    void aLogPastTheReadCapHasTheSizeItsHostDeclares() {
+        byte[] body = new byte[(int) BodyTail.MAX_READ_BYTES + 10];
+        server.stubFor(get(urlEqualTo(LOG)).willReturn(aResponse().withStatus(200)
+                .withHeader("Content-Length", String.valueOf(body.length)).withBody(body)));
+
+        LogTail tail = source.fetchCheckLogTail(REPO, new CheckRun("TEST-build", "failure", "101"), 100);
+
+        assertFalse(tail.reachedEnd());
+        assertEquals(body.length, tail.totalBytes());
     }
 
     /** The handle is the forge's number; anything else never reaches a URL path. */
@@ -135,6 +149,56 @@ class GitHubCiReadsTest {
         assertNull(source.fetchCheckLogTail(REPO, new CheckRun("TEST", "failure", null), 100));
         assertNull(source.fetchCheckLogTail(REPO, new CheckRun("TEST", "failure", "../../secrets"), 100));
         server.verify(0, getRequestedFor(urlPathMatching(".*")));
+    }
+
+    /** The message never leaves the adapter: the record has no place for it. */
+    @Test
+    void onlyThePlacesOfFailuresAreReadFromTheAnnotations() {
+        stub(ANNOTATIONS, 200, """
+                [{"path":"src/TEST.ts","start_line":3,"annotation_level":"warning","message":"TEST-warning"},
+                 {"path":".github","start_line":11,"annotation_level":"failure","message":"TEST-exit"},
+                 {"path":"src/TEST.ts","start_line":52,"annotation_level":"failure","message":"TEST-private"}]""");
+
+        assertEquals(List.of(new CheckAnnotation(".github", 11), new CheckAnnotation("src/TEST.ts", 52)),
+                source.fetchCheckAnnotations(REPO, "202"));
+    }
+
+    @Test
+    void aRunWithoutANumericHandleHasNoAnnotations() {
+        assertEquals(List.of(), source.fetchCheckAnnotations(REPO, null));
+        assertEquals(List.of(), source.fetchCheckAnnotations(REPO, "../../secrets"));
+        server.verify(0, getRequestedFor(urlPathMatching(".*")));
+    }
+
+    /** An error object under a 200, as a proxy can send, is not "no annotations". */
+    @Test
+    void anAnswerThatIsNotAListIsARefusedRead() {
+        stub(ANNOTATIONS, 200, "{\"message\":\"TEST proxy error\"}");
+
+        assertThrows(IllegalStateException.class, () -> source.fetchCheckAnnotations(REPO, "202"));
+    }
+
+    /** The failure can stand behind the first page, so a full page without its place is not a complete read. */
+    @Test
+    void aFullPageWithoutAFailedPlaceIsNotACompleteRead() {
+        String warning = "{\"path\":\"src/TEST.ts\",\"start_line\":3,\"annotation_level\":\"warning\"}";
+        String exit = "{\"path\":\".github\",\"start_line\":11,\"annotation_level\":\"failure\"}";
+        String failure = "{\"path\":\"src/TEST.ts\",\"start_line\":52,\"annotation_level\":\"failure\"}";
+        String most = (warning + ",").repeat(98);
+
+        stub(ANNOTATIONS, 200, "[" + most + exit + "]");
+        assertEquals(1, source.fetchCheckAnnotations(REPO, "202").size(), "99 rows are all there are");
+        stub(ANNOTATIONS, 200, "[" + most + warning + "," + exit + "]");
+        assertThrows(IllegalStateException.class, () -> source.fetchCheckAnnotations(REPO, "202"));
+        stub(ANNOTATIONS, 200, "[" + most + warning + "," + failure + "]");
+        assertEquals(List.of(new CheckAnnotation("src/TEST.ts", 52)), source.fetchCheckAnnotations(REPO, "202"));
+    }
+
+    @Test
+    void refusedAnnotationsThrowWithTheirStatus() {
+        stub(ANNOTATIONS, 403, "{\"message\":\"Resource not accessible by integration\"}");
+
+        assertEquals(403, assertThrows(GitHubApiException.class, () -> source.fetchCheckAnnotations(REPO, "202")).status());
     }
 
     @Test
@@ -191,39 +255,6 @@ class GitHubCiReadsTest {
 
         GitHubApiException refused = assertThrows(GitHubApiException.class, () -> source.fetchScanningAlerts(REPO, 7));
         assertEquals(403, refused.status());
-    }
-
-    @Test
-    void aCutCharacterIsDropped() throws Exception {
-        byte[] body = ("ab" + "é".repeat(10)).getBytes(StandardCharsets.UTF_8);
-
-        // é is two bytes: a five-byte tail starts inside one, and that half is dropped.
-        GitHubClient.Tail tail = GitHubClient.tail(new ByteArrayInputStream(body), 5, Long.MAX_VALUE);
-        assertEquals("éé", tail.text());
-        assertTrue(tail.reachedEnd());
-    }
-
-    /**
-     * Past the read cap the tail is of what was read, and it says so: the text after the cap is never in it (review of
-     * PR #493, code-quality M-2).
-     */
-    @Test
-    void aBodyPastTheReadCapIsNotItsEnd() throws Exception {
-        byte[] body = "0123456789TEST-AFTER-THE-CAP".getBytes(StandardCharsets.UTF_8);
-
-        GitHubClient.Tail tail = GitHubClient.tail(new ByteArrayInputStream(body), 4, 10);
-
-        assertEquals("6789", tail.text());
-        assertFalse(tail.reachedEnd());
-    }
-
-    @Test
-    void aBodyExactlyAtTheReadCapReachedItsEnd() throws Exception {
-        GitHubClient.Tail tail = GitHubClient.tail(new ByteArrayInputStream(
-                "0123456789".getBytes(StandardCharsets.UTF_8)), 4, 10);
-
-        assertEquals("6789", tail.text());
-        assertTrue(tail.reachedEnd());
     }
 
     private void stub(String url, int status, String body) {
