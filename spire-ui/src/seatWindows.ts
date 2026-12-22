@@ -23,7 +23,7 @@ const windowKeys = (w: string): string[] =>
 const WEEK_MINUTES = 60 * 24 * 7;
 
 function windowLabel(w: string, minutes: number | undefined): string {
-  if (minutes === undefined) return `${w[0].toUpperCase()}${w.slice(1)} window`;
+  if (minutes === undefined || minutes === 0) return `${w[0].toUpperCase()}${w.slice(1)} window`;
   if (minutes === WEEK_MINUTES) return 'Weekly window';
   if (minutes % (60 * 24) === 0) return `${minutes / (60 * 24)} d window`;
   if (minutes % 60 === 0) return `${minutes / 60} h window`;
@@ -38,15 +38,16 @@ function resetOf(w: string, report: UsageSeatReport): Date | null {
 }
 
 /**
- * Each window whose percentage the vendor reported; a window without one is not shown at all. Nor is one 0 minutes
- * long: Codex sent the second set as zeroes (measured 2026-12-14, docs/UNVERIFIED.md), which describes no window.
+ * Each window whose percentage the vendor reported; a window without one is not shown at all. Nor is one of
+ * 0 minutes with nothing used: Codex sent the second set as zeroes (measured 2026-12-14, docs/UNVERIFIED.md). One with
+ * a use is shown whatever its length, so a reached limit is never hidden.
  */
 export function seatWindows(report: UsageSeatReport | null): SeatWindow[] {
   if (!report) return [];
   return WINDOWS.flatMap(w => {
     const usedPercent = report.numbers[key(w, 'used-percent')];
     const minutes = report.numbers[key(w, 'window-minutes')];
-    if (usedPercent === undefined || minutes === 0) return [];
+    if (usedPercent === undefined || (minutes === 0 && usedPercent === 0)) return [];
     return [{ name: w, label: windowLabel(w, minutes), usedPercent, resetsAt: resetOf(w, report) }];
   });
 }
@@ -70,4 +71,10 @@ export function resetsIn(at: Date, now: Date = new Date()): string {
   if (minutes >= 60 * 48) return `in ${Math.round(minutes / (60 * 24))} d`;
   if (minutes >= 60) return `in ${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} m`;
   return `in ${minutes} m`;
+}
+
+/** A window's reset in words. Beside "reset passed" no percentage is shown (`isResetPassed`). */
+export function resetText(limit: SeatWindow): string {
+  if (limit.resetsAt === null) return 'reset not reported';
+  return isResetPassed(limit) ? 'reset passed' : `resets ${resetsIn(limit.resetsAt)}`;
 }

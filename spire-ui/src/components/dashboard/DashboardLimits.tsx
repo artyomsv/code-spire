@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useClockTick } from '../../hooks/useClockTick';
 import { formatCost } from '../../money';
-import { resetsIn, seatWindows } from '../../seatWindows';
+import { isResetPassed, resetText, seatWindows } from '../../seatWindows';
 import type { UsageCap, UsageSeat, UsageView } from '../../usageApi';
 import { memberState } from '../harnessCredentialState';
 import SeatOtherValues from '../SeatOtherValues';
@@ -102,9 +102,10 @@ function SeatCards({ seat }: { seat: UsageSeat }) {
   return (
     <>
       {windows.map((w, i) => (
-        <LimitCard key={w.name} label={`Seat · ${w.label}`} fraction={w.usedPercent / 100} color="var(--series-7)">
+        <LimitCard key={w.name} label={`Seat · ${w.label}`} fraction={isResetPassed(w) ? null : w.usedPercent / 100}
+          color="var(--series-7)">
           <span className="db-limit-value" title={seat.harness}>{seat.label}</span>
-          <span className="prov-sub">{w.resetsAt ? `resets ${resetsIn(w.resetsAt)}` : 'reset not reported'}</span>
+          <span className="prov-sub">{resetText(w)}</span>
           {w.resetsAt && <span className="prov-sub db-limit-wrap">at {fullTime(w.resetsAt)}</span>}
           {seat.usage && <span className="prov-sub">reported {at(seat.usage.observedAt)}</span>}
           <SeatState seat={seat} />

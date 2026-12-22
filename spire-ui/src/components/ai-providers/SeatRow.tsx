@@ -29,11 +29,11 @@ function SeatButtons({ seat, state, current, actions, onSignInAgain }: Omit<Seat
           onClick={() => onSignInAgain(seat)}>Sign in again</button>
       )}
       {seat.rejectedAt && (
-        <button className="btn-ghost sm" type="button" disabled={busy} aria-label={`Try ${label} again`}
+        <button className="btn-ghost sm" type="button" disabled={busy} aria-label={`Try again: ${label}`}
           onClick={() => void actions.tryAgain(seat)}>Try again</button>
       )}
       {state.until && (
-        <button className="btn-ghost sm" type="button" disabled={busy} aria-label={`Rest ${label} longer`}
+        <button className="btn-ghost sm" type="button" disabled={busy} aria-label={`Rest longer: ${label}`}
           onClick={() => void actions.restLonger(seat)}>Rest longer</button>
       )}
       {seat.enabled ? (
@@ -61,6 +61,7 @@ export default function SeatRow({ seat, report, ...rest }: SeatRowProps) {
       <td>
         <span className={state.tone}>{state.until ? `${state.label} until ${when(state.until)}` : state.label}</span>
         {seat.rejectedAt && <div className="prov-sub">since {when(seat.rejectedAt)}</div>}
+        {seat.rejectedAt && !seat.enabled && <div className="prov-sub">Switch it on first</div>}
       </td>
       <td><SeatUsageCell report={report} /></td>
       <td className="nowrap">{when(seat.lastUsedAt)}</td>

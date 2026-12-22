@@ -1,12 +1,7 @@
-import { isResetPassed, resetsIn, seatWindows, type SeatWindow } from '../../seatWindows';
+import { isResetPassed, resetText, seatWindows, type SeatWindow } from '../../seatWindows';
 import type { UsageSeatReport } from '../../usageApi';
 import SeatOtherValues from '../SeatOtherValues';
 import Meter from './Meter';
-
-function resetText(limit: SeatWindow): string {
-  if (limit.resetsAt === null) return 'reset not reported';
-  return isResetPassed(limit) ? 'reset passed' : `resets ${resetsIn(limit.resetsAt)}`;
-}
 
 /** One window. Past its reset the old percentage says nothing about the new window, so it is not shown. */
 function SeatWindowUse({ limit }: { limit: SeatWindow }) {

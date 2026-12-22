@@ -124,9 +124,9 @@ export default function HarnessesTab() {
         <SidePanel title="Sign in with a Codex subscription" busy={false} onClose={() => setSignIn(null)}
           actions={<button className="btn-ghost" type="button" onClick={() => setSignIn(null)}>Close</button>}>
           {signIn !== 'new' && <p className="prov-note">{signInAgainNote(signIn)}</p>}
-          <HarnessSubscriptionSignIn harness={SUBSCRIPTION_HARNESS} done={label => {
+          <HarnessSubscriptionSignIn harness={SUBSCRIPTION_HARNESS} done={(label, seatId) => {
             setSignIn(null);
-            void actions.signedIn(label, signIn !== 'new');
+            void actions.signedIn(label, seatId, seats);
           }} />
         </SidePanel>
       )}

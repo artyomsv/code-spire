@@ -127,11 +127,17 @@ describe('seat windows', () => {
     expect(otherNumbers(r)).toEqual(['x-codex-primary-reset-at: 1', 'x-codex-TEST-other: 1']);
   });
 
-  it('shows no window that is 0 minutes long: the seat has none', () => {
+  it('shows no window of 0 minutes with nothing used: the seat has none', () => {
     const r = report({ 'x-codex-secondary-used-percent': 0, 'x-codex-secondary-window-minutes': 0,
       'x-codex-secondary-reset-after-seconds': 0 });
     expect(seatWindows(r)).toEqual([]);
     expect(otherNumbers(r)).toHaveLength(3);
+  });
+
+  it('shows a used-up window even when its length came as 0', () => {
+    const [w] = seatWindows(report({ 'x-codex-secondary-used-percent': 100, 'x-codex-secondary-window-minutes': 0 }));
+    expect(w.usedPercent).toBe(100);
+    expect(w.label).toBe('Secondary window');
   });
 
   it('knows when a window has started again since the report', () => {

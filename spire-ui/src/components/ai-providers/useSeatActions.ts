@@ -19,6 +19,13 @@ function seatFailureText(failure: unknown): string {
   return text;
 }
 
+/** Names the seat a sign-in reached. `before` is the list from before it; without one, old and new look the same. */
+function signedInText(label: string, seatId: string | null, before: HarnessCredentialView[] | undefined): string {
+  if (before === undefined || seatId === null) return 'The sign-in is saved.';
+  const renewed = before.find(seat => seat.id === seatId);
+  return renewed ? `${renewed.label} is renewed.` : `Saved ${label}.`;
+}
+
 /** The actions of the seats: one at a time, each with what happened as text. */
 export function useSeatActions() {
   const client = useQueryClient();
@@ -29,10 +36,9 @@ export function useSeatActions() {
   return {
     busy,
     outcome,
-    /** A finished sign-in. Which seat it reached depends on the account, which only the server knows. */
-    signedIn: (label: string, again: boolean) => run(async () => done(again
-      ? `The sign-in is saved. It renewed the seat of its account, or added ${label} if that account had no seat in use.`
-      : `Saved ${label}. Reviews and builds set to pay with a subscription can use it now.`)),
+    /** A finished sign-in. It renewed the seat its account already had, or added one under the typed name. */
+    signedIn: (label: string, seatId: string | null, before: HarnessCredentialView[] | undefined) =>
+      run(async () => done(`${signedInText(label, seatId, before)} Reviews and builds set to pay with a subscription can use it now.`)),
     switchOff: (seat: HarnessCredentialView) => run(async () => {
       await disableHarnessCredential(seat.id);
       return done(`${seat.label} is switched off.`);

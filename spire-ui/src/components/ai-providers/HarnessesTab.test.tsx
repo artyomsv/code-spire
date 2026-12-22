@@ -146,11 +146,11 @@ describe('HarnessesTab — actions', () => {
       poolSeat({ id: 'TEST-resting', label: 'TEST-resting', rateLimitedUntil: '2099-01-01T00:00:00Z' }));
     renderWithQuery(<HarnessesTab />);
     await row('TEST-refused');
-    fireEvent.click(button('Try TEST-refused again'));
+    fireEvent.click(button('Try again: TEST-refused'));
     expect(await screen.findByText(/^TEST-refused may be tried again\./)).toBeInTheDocument();
     expect(api.clearHarnessCredentialRejection).toHaveBeenCalledWith('TEST-refused');
 
-    fireEvent.click(button('Rest TEST-resting longer'));
+    fireEvent.click(button('Rest longer: TEST-resting'));
     expect(await screen.findByText('TEST-resting is resting.')).toBeInTheDocument();
     expect(api.restHarnessCredential).toHaveBeenCalledWith('TEST-resting');
   });
@@ -210,9 +210,9 @@ describe('HarnessesTab — sign-in', () => {
   });
 
   /** Types a name in the open panel, starts, and lets the next poll find the sign-in complete. */
-  async function complete() {
+  async function complete(seatId: string) {
     vi.spyOn(api, 'startHarnessSignIn').mockResolvedValue(signIn({}));
-    vi.spyOn(api, 'fetchHarnessSignIn').mockResolvedValue(signIn({ state: 'COMPLETE' }));
+    vi.spyOn(api, 'fetchHarnessSignIn').mockResolvedValue(signIn({ state: 'COMPLETE', credentialId: seatId }));
     const panel = within(await screen.findByRole('dialog', { name: 'Sign in with a Codex subscription' }));
     fireEvent.change(panel.getByRole('textbox'), { target: { value: 'TEST-new' } });
     fireEvent.click(panel.getByRole('button', { name: 'Start sign-in' }));
@@ -225,9 +225,9 @@ describe('HarnessesTab — sign-in', () => {
     serveSeats();
     renderWithQuery(<HarnessesTab />);
     await screen.findByText('No seat yet');
-    serveSeats(poolSeat({ label: 'TEST-new' }));
+    serveSeats(poolSeat({ id: 'TEST-seat-new', label: 'TEST-new' }));
     fireEvent.click(button('Sign in a seat'));
-    await complete();
+    await complete('TEST-seat-new');
 
     expect(await screen.findByText(/^Saved TEST-new\./)).toBeInTheDocument();
     expect(api.startHarnessSignIn).toHaveBeenCalledWith('TEST-new', 'codex');
@@ -235,16 +235,40 @@ describe('HarnessesTab — sign-in', () => {
     await row('TEST-new');
   });
 
-  it('says that a second sign-in renews the seat, and does not claim a new one was saved', async () => {
+  it('names the seat a second sign-in renewed, not the name typed for it', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     renderWithQuery(<HarnessesTab />);
     await row('TEST-seat');
     fireEvent.click(button('Sign in again: TEST-seat'));
     expect(screen.getByText(/^Sign in to the account of TEST-seat to renew that seat\./)).toBeInTheDocument();
-    await complete();
+    await complete('TEST-seat-1');
 
-    expect(await screen.findByText(/^The sign-in is saved\. It renewed the seat of its account/)).toBeInTheDocument();
+    expect(await screen.findByText(/^TEST-seat is renewed\./)).toBeInTheDocument();
     expect(screen.queryByText(/^Saved TEST-new/)).toBeNull();
+  });
+
+  // The account decides, not the button: either way in can reach either kind of seat.
+  it('says "renewed" of a known account signed in as a new seat, and "saved" of another account', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderWithQuery(<HarnessesTab />);
+    await row('TEST-seat');
+    fireEvent.click(button('Sign in a seat'));
+    await complete('TEST-seat-1');
+    expect(await screen.findByText(/^TEST-seat is renewed\./)).toBeInTheDocument();
+
+    fireEvent.click(button('Sign in again: TEST-seat'));
+    await complete('TEST-seat-other');
+    expect(await screen.findByText(/^Saved TEST-new\./)).toBeInTheDocument();
+  });
+
+  it('claims neither when the seats could not be read', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(api.fetchHarnessCredentials).mockRejectedValue(new Error('TEST-pool down'));
+    renderWithQuery(<HarnessesTab />);
+    await screen.findByRole('alert');
+    fireEvent.click(button('Sign in a seat'));
+    await complete('TEST-seat-1');
+    expect(await screen.findByText(/^The sign-in is saved\./)).toBeInTheDocument();
   });
 
   it('says that a seat of an unknown account is not renewed but replaced by a new one', async () => {

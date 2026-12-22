@@ -96,16 +96,16 @@ describe('SeatRow — states and actions', () => {
     expect(screen.getByRole('rowheader', { name: 'TEST-seat' })).toBeInTheDocument();
     expect(screen.getByText('Codex')).toBeInTheDocument();
     expect(chip('Ready · subscription')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Try TEST-seat again' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Rest TEST-seat longer' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again: TEST-seat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Rest longer: TEST-seat' })).toBeNull();
   });
 
   // A rate limit lifts by itself; a refusal needs a person. One word for both would hide which.
   it('says until when a resting seat rests, and offers a longer rest', () => {
     show({ rateLimitedUntil: COMING });
     expect(chip(`Resting until ${new Date(COMING).toLocaleString()}`)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Try TEST-seat again' })).toBeNull();
-    fireEvent.click(button('Rest TEST-seat longer'));
+    expect(screen.queryByRole('button', { name: 'Try again: TEST-seat' })).toBeNull();
+    fireEvent.click(button('Rest longer: TEST-seat'));
     expect(actions.restLonger).toHaveBeenCalledWith(poolSeat({ rateLimitedUntil: COMING }));
   });
 
@@ -113,9 +113,18 @@ describe('SeatRow — states and actions', () => {
     show({ rejectedAt: PASSED });
     expect(chip('Sign in again')).toBeInTheDocument();
     expect(screen.queryByText('Ready · subscription')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Rest TEST-seat longer' })).toBeNull();
-    fireEvent.click(button('Try TEST-seat again'));
+    expect(screen.queryByText('Switch it on first')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Rest longer: TEST-seat' })).toBeNull();
+    fireEvent.click(button('Try again: TEST-seat'));
     expect(actions.tryAgain).toHaveBeenCalledWith(poolSeat({ rejectedAt: PASSED }));
+  });
+
+  // Off, it has no sign-in button, so the chip alone would ask for something the row does not offer.
+  it('says to switch a refused seat on first when it is off', () => {
+    show({ rejectedAt: PASSED, enabled: false });
+    expect(chip('Sign in again')).toBeInTheDocument();
+    expect(screen.getByText('Switch it on first')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign in again: TEST-seat' })).toBeNull();
   });
 
   // A seat whose account is unknown could be a second seat on one account, so no run uses it.
