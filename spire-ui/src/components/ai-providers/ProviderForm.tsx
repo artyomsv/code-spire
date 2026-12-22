@@ -86,6 +86,8 @@ export default function ProviderForm({ initial, models, hasEnabledDefault, onClo
   const ids = useId();
   const [fields, setFields] = useState(() => fieldsOf(initial));
   const secret = useRef<HTMLInputElement>(null);
+  /** A change of vendor or address emptied the key field, so the form says why. */
+  const [keyCleared, setKeyCleared] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editing = initial !== null;
@@ -93,7 +95,15 @@ export default function ProviderForm({ initial, models, hasEnabledDefault, onClo
   const typeModels = vendorModelOptions(models, fields.type);
   const modelRequired = !editing && fields.isDefault && hasEnabledDefault;
 
+  /** A typed key belongs to the vendor and address it was typed for: the save would send it to the new one. */
+  function clearKey() {
+    if (!secret.current?.value) return;
+    secret.current.value = '';
+    setKeyCleared(true);
+  }
+
   function chooseType(type: LlmType) {
+    if (type !== fields.type) clearKey();
     const untouched = !fields.baseUrl.trim() || Object.values(DEFAULT_BASE_URLS).includes(fields.baseUrl);
     patch({ type, defaultModel: '', ...(untouched ? { baseUrl: defaultBaseUrl(type) } : {}) });
   }
@@ -132,13 +142,19 @@ export default function ProviderForm({ initial, models, hasEnabledDefault, onClo
       <SettingField label="Base URL" scope="provider" inputId={`${ids}-url`}
         hint="Required. The API address. After you change it, run Check on each key of this provider.">
         <input id={`${ids}-url`} className="mono" placeholder={defaultBaseUrl(fields.type)} value={fields.baseUrl}
-          onChange={e => patch({ baseUrl: e.target.value })} />
+          onChange={e => { clearKey(); patch({ baseUrl: e.target.value }); }} />
       </SettingField>
       {!editing && (
         <SettingField label="API key" scope="provider" inputId={`${ids}-key`}
           hint="Required. The provider's first key. It is tested before it is saved, stored encrypted, and never shown again.">
-          <input id={`${ids}-key`} type="password" autoComplete="new-password" ref={secret} />
+          <input id={`${ids}-key`} type="password" autoComplete="new-password" ref={secret}
+            onChange={() => setKeyCleared(false)} />
         </SettingField>
+      )}
+      {keyCleared && (
+        <small className="field-hint" role="status">
+          The key was cleared because the type or the address changed. Enter the key for the new one.
+        </small>
       )}
       <SettingField label="Temperature" scope="provider" inputId={`${ids}-temperature`} hint="From 0 to 2.">
         <input id={`${ids}-temperature`} className="mono" inputMode="decimal" value={fields.temperature}

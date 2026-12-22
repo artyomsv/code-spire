@@ -83,6 +83,43 @@ describe('ProviderForm', () => {
     expect(screen.getByLabelText('Base URL')).toHaveValue('https://llm.example.test');
   });
 
+  const chooseAnthropic = async () => {
+    fireEvent.click(screen.getByRole('combobox', { name: 'Type' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'anthropic' }));
+  };
+  const changeAddress = async () => {
+    fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: 'https://other.example.test/v1' } });
+  };
+
+  it.each([
+    ['vendor', chooseAnthropic],
+    ['address', changeAddress],
+  ])('never sends a key typed before the %s changed', async (_what, change) => {
+    const create = vi.spyOn(api, 'createLlmProvider').mockResolvedValue(llmProvider());
+    show(null);
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'TEST-first-key' } });
+    await change();
+
+    expect(screen.getByLabelText('API key')).toHaveValue('');
+    expect(screen.getByRole('status')).toHaveTextContent('The key was cleared');
+    fireEvent.click(screen.getByRole('button', { name: 'Add provider' }));
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    expect(create.mock.calls[0][0].apiKey).toBeUndefined();
+  });
+
+  it('takes the key entered again after the change', async () => {
+    const create = vi.spyOn(api, 'createLlmProvider').mockResolvedValue(llmProvider());
+    show(null);
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'TEST-first-key' } });
+    await chooseAnthropic();
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'TEST-second-key' } });
+
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add provider' }));
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    expect(create.mock.calls[0][0]).toMatchObject({ type: 'anthropic', apiKey: 'TEST-second-key' });
+  });
+
   it('keeps the panel open with the server\'s words when the save is refused', async () => {
     vi.spyOn(api, 'createLlmProvider').mockRejectedValue(new Error('TEST-the key was refused'));
     show(null);
