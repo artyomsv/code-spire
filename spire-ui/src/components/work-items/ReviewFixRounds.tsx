@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import type { WorkItemDetail } from '../../api';
 import { formatEventTime } from '../../format';
-import { workReviewFixes, type ReviewFixView } from './workPreparationApi';
+import { workReviewFixes, type ReviewFixTarget, type ReviewFixView } from './workPreparationApi';
 import { workKeys } from './workQueries';
 import { workReason } from './workReasons';
 import CheckLogWarning from './CheckLogWarning';
@@ -13,7 +13,16 @@ type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'events'>;
 export const REVIEW_FIX_EVENTS = ['REVIEW_FIX_REQUESTED', 'REVIEW_FIX_HANDED'];
 
 const STATE_WORDS: Record<ReviewFixView['state'], string> = { fixing: 'fixing', done: 'pushed and reviewed again', handed: 'handed to you',
-  ended: 'ended with the item', ci_failed: 'CI failed on the push' };
+  ended: 'ended with the item', ci_failed: 'CI failed on the push', conflicted: 'pushed, then the pull request conflicted again' };
+
+const isConflict = (target: ReviewFixTarget) => target.key === 'conflict';
+
+/** What the round counts: a round that repairs failed checks and a conflict in one run counts both. */
+function nounOf({ targetKind, targets }: ReviewFixView): string {
+  if (targetKind === 'findings') return 'finding';
+  if (targetKind === 'conflict') return 'conflict';
+  return targets.some(isConflict) ? 'problem' : 'check';
+}
 
 const short = (sha: string | null) => sha ? sha.slice(0, 7) : null;
 
@@ -38,7 +47,7 @@ export default function ReviewFixRounds({ item }: { item: Item }) {
 }
 
 function RoundDetails({ round }: { round: ReviewFixView }) {
-  const noun = round.targetKind === 'checks' ? 'check' : 'finding';
+  const noun = nounOf(round);
   const count = round.targets.length;
   return <div>
     <strong>Round {round.round}</strong> · {STATE_WORDS[round.state]} · from <code>{short(round.reviewedHead)}</code>
@@ -51,7 +60,7 @@ function RoundDetails({ round }: { round: ReviewFixView }) {
     {round.sameModel && <p className="prov-sub">The fix and the review use the same model, so the review may agree with the fix too easily.</p>}
     <details><summary>{count} {noun}{count !== 1 && 's'} to fix</summary>
       <ul>{round.targets.map(target => <li key={target.number}>
-        T{target.number} · {round.targetKind === 'checks' ? <>failed check</> : <>
+        T{target.number} · {round.targetKind !== 'findings' ? <>{isConflict(target) ? 'merge conflict' : 'failed check'}</> : <>
           {target.severity.toLowerCase()}{target.blocking && ' · blocks approval'} · <code>{target.location}</code>: {target.message}
         </>}
       </li>)}</ul>

@@ -48,6 +48,22 @@ it('shows each round with its heads, run, verify and what is still blocking', as
   expect(rounds).toHaveTextContent('T2 · minor · TEST-other-file:4');
 });
 
+it('tells a merge conflict from the failed checks repaired in the same run', async () => {
+  const conflict = { number: 1, key: 'conflict', severity: 'BLOCKER', location: 'main', message: 'Merge conflict', threadRef: null, blocking: true };
+  const check = { number: 1, key: 'check:1', severity: 'BLOCKER', location: 'Check 1', message: 'Check failed', threadRef: null, blocking: true };
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ state: 'conflicted', targetKind: 'conflict', targets: [conflict], fixedHead: 'f'.repeat(40) }),
+    round({ id: 'TEST-fix-2', round: 2, targetKind: 'checks', targets: [check, { ...conflict, number: 2 }] }),
+  ));
+  show(item([requested]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent('pushed, then the pull request conflicted again');
+  expect(rounds).toHaveTextContent('1 conflict to fix');
+  expect(rounds).toHaveTextContent('2 problems to fix');
+  expect(rounds).toHaveTextContent('T1 · failed check');
+  expect(rounds).toHaveTextContent('T2 · merge conflict');
+});
+
 it('names the hand-off, the findings the fixer left and a shared model', async () => {
   vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(round({ state: 'handed', reason: 'review_fix_findings_left', sameModel: true,
     left: [{ number: 1, reason: 'TEST <b>the reviewer misread the caller</b>' }] })));

@@ -1761,13 +1761,13 @@ public class ReviewProjection {
         VendorBadges badges = new VendorBadges(catalog);
         List<ReviewSummary> out = new ArrayList<>();
         for (UntypedSummary row : rows) {
-            out.add(row.row().toSummary(row.ledger().typedBy(badges), openCounts(row.row()), row.checks()));
+            out.add(row.row().toSummary(row.ledger().typedBy(badges), openCounts(row.row()), row));
         }
         return out;
     }
 
     /** A list row read before its vendor badge is resolved. */
-    private record UntypedSummary(ReviewRow row, LedgerSummary ledger, CheckCounts checks) {
+    private record UntypedSummary(ReviewRow row, LedgerSummary ledger, CheckCounts checks, boolean waitsOnConflict) {
     }
 
     /**
@@ -1805,7 +1805,7 @@ public class ReviewProjection {
             return Optional.of(toDetail(row, new DetailParts(
                     loadEvents(c, reviewId, row.createdAt, classifier, threadIndex.locByThread()),
                     new ChargeDetail(chargeLines(reviewId), costOf(reviewId).unpricedCalls()),
-                    attached.findings(), reconciliation, OpenFindingCounts.ruleOf(c, reviewId))));
+                    attached.findings(), reconciliation, OpenFindingCounts.ruleOf(c, reviewId), ConflictWait.of(c, reviewId))));
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to load review " + reviewId, e);
         }
@@ -2216,14 +2216,14 @@ public class ReviewProjection {
                              String note, String errorDetail, int attempt, Instant createdAt,
                              Instant updatedAt, String prState, Instant archivedAt,
                              boolean degraded, String postedVerdict, String postedReviewRef, String postedReviewUrl) {
-        ReviewSummary toSummary(LedgerSummary ledger, OpenFindingCounts openCounts, CheckCounts checks) {
+        private ReviewSummary toSummary(LedgerSummary ledger, OpenFindingCounts openCounts, UntypedSummary read) {
             return new ReviewSummary(id, workspace, slug, slug, pr, title, author, authorId, branch, base, sha,
                     htmlUrl, providerType, status, stage, openCounts.open(), openCounts.openBlockers(),
                     openCounts.carriedOver(), openCounts.bySeverity(), ledger.totalCostMillicents(),
                     ledger.model() == null ? "" : ledger.model(),
                     ledger.llmType() == null ? "" : ledger.llmType(), updatedAt, answering, prState,
                     ledger.unpricedCalls(), archivedAt, degraded, verdictSlug(postedVerdict), reviewUrl(this),
-                    ledger.seatCost(), ledger.payerModels(), checks);
+                    ledger.seatCost(), ledger.payerModels(), read.checks(), read.waitsOnConflict());
         }
     }
 
@@ -2257,7 +2257,7 @@ public class ReviewProjection {
         LedgerSummary ledger = new LedgerSummary(rs.getString("model"), null,
                 rs.getLong("total_cost_millicents"), rs.getInt("unpriced_calls"), SeatCost.read(rs),
                 PayerModels.read(rs));
-        return new UntypedSummary(readRow(rs), ledger, CheckCounts.read(rs));
+        return new UntypedSummary(readRow(rs), ledger, CheckCounts.read(rs), rs.getBoolean("waits_on_conflict"));
     }
 
     /** Count of blocker-severity (critical) findings on a row — drives the detail page's
@@ -2409,8 +2409,8 @@ public class ReviewProjection {
 
     /** What the detail page is built from besides the row, so toDetail keeps two parameters. */
     private record DetailParts(List<ReviewDetail.EventView> events, ChargeDetail charges,
-                               List<ReviewDetail.FindingView> findings,
-                               List<ReviewDetail.ReconciliationView> reconciliation, BlockingRule rule) {
+                               List<ReviewDetail.FindingView> findings, List<ReviewDetail.ReconciliationView> reconciliation,
+                               BlockingRule rule, boolean waitsOnConflict) {
     }
 
     private ReviewDetail toDetail(ReviewRow r, DetailParts parts) {
@@ -2420,12 +2420,12 @@ public class ReviewProjection {
         return new ReviewDetail(r.id, r.workspace, r.slug, r.slug, r.pr, r.title, r.author, r.authorId,
                 r.branch, r.base, r.sha, r.htmlUrl, r.providerType, r.status, r.answering, r.stage, r.findings,
                 blockerCount(r), openCounts.open(), openCounts.openBlockers(), r.updatedAt, r.attempt,
-                PipelineStages.of(r.status, r.stage),
-                List.of("", "", "", "", "", ""), parts.findings(), parts.reconciliation(),
+                PipelineStages.of(r.status, r.stage), List.of("", "", "", "", "", ""), parts.findings(), parts.reconciliation(),
                 parts.charges().lines(), parts.charges().unpricedCalls(), r.note, decryptError(r.errorDetail, r.id),
                 parts.events(), r.prState, r.archivedAt, r.degraded, verdictSlug(r.postedVerdict), reviewUrl(r),
                 openCounts.blocking(parts.rule()), parts.rule().level().name(),
-                restarts.viewOf(r.id, restartSettings.orDefault().maximum()).orElse(null), deferredFindings.viewsOf(r.id));
+                restarts.viewOf(r.id, restartSettings.orDefault().maximum()).orElse(null), deferredFindings.viewsOf(r.id),
+                parts.waitsOnConflict());
     }
 
     /** Decrypt the stored error detail (AAD = reviewId); tolerate a legacy plaintext value. */

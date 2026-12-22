@@ -69,13 +69,16 @@ public class WorkReviewFixResource {
     /** Only the target number is public for a check: CI wrote the job's name, and it can hold what a viewer may not read. */
     private static List<WorkReviewFixPrompt.Target> targets(WorkReviewFixRows.Batch batch) {
         if ("findings".equals(batch.targetKind())) return batch.targets();
-        return batch.targets().stream().map(target -> new WorkReviewFixPrompt.Target(target.number(),
+        return batch.targets().stream().map(target -> WorkReviewFixPrompt.isConflict(target) ? target
+                : new WorkReviewFixPrompt.Target(target.number(),
                 "check:" + target.number(), "BLOCKER", "Check " + target.number(), "Check failed", null, true)).toList();
     }
 
     private static List<WorkReviewFixPrompt.Left> left(WorkReviewFixRows.Batch batch) {
         if ("findings".equals(batch.targetKind())) return batch.left();
-        return batch.left().stream().map(target -> new WorkReviewFixPrompt.Left(target.number(), "Check unresolved")).toList();
+        return batch.left().stream().map(left -> new WorkReviewFixPrompt.Left(left.number(), batch.targets().stream()
+                .anyMatch(target -> target.number() == left.number() && WorkReviewFixPrompt.isConflict(target))
+                ? "Conflict unresolved" : "Check unresolved")).toList();
     }
 
     /** From the batch's request to the event that ends it: a later batch's run or verify never shows on this one. */

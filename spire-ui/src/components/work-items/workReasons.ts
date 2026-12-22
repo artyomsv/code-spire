@@ -90,6 +90,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   delivered_pr_required: 'Review is waiting for a delivered pull request.',
   review_result_pending: 'Waiting for a completed review of this build.',
   review_in_progress: 'The reviewer is reviewing this build now.',
+  review_waits_on_conflict: 'The pull request conflicts with its base branch, so its checks cannot start and the review waits. Merge the base branch into the pull request branch and resolve the conflict.',
   review_refused: 'The reviewer refused this review, for example at a spend cap. Open it under Code reviews to see why.',
   review_cancelled: 'The review of this build was cancelled. Run it again from Code reviews.',
   review_superseded: 'A newer review replaced the one for this build.',

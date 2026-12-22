@@ -1,6 +1,10 @@
 /** Why the review fix loop waits or handed an item over, in the operator's words (artyomsv/code-spire#623). */
 export const REVIEW_FIX_REASONS: Record<string, string> = {
-  review_fix_requested: 'The factory is repairing failed checks or review findings on this pull request. Review runs again after the push.',
+  review_fix_conflict_left: 'The pull request still conflicts with its base branch. The fixer left a problem open or did not report on its work, so nothing was pushed. See what it left under Review. Resolve the conflict and what is left by hand, or stop the item.',
+  review_fix_conflict_run_failed: 'The pull request conflicts with its base branch, and the run that had to resolve the conflict failed. Nothing was pushed. Inspect the run, then resolve the conflict by hand or stop the item.',
+  review_fix_conflict_already_tried: 'The pull request conflicts with its base branch, and the factory already attempted a repair on this commit. Resolve the conflict by hand, or stop the item.',
+  review_fix_conflict_limit_reached: 'The pull request conflicts with its base branch, and a repair would go over a limit of this item. See the limit under Review. Raise it and recheck, resolve the conflict by hand or stop the item.',
+  review_fix_requested: 'The factory is repairing a merge conflict, failed checks or review findings on this pull request. Review runs again after the push.',
   review_fix_findings_left: 'The fixer judged a finding that blocks approval wrong and left it, so nothing was pushed. Read its reasons under Review. Fix the finding by hand, or stop the item.',
   review_fix_already_made: 'The factory already attempted a repair on this commit. Repair the branch by hand or stop the item.',
   review_fix_checks_insufficient: 'CI failed, but the factory could not read every failed check: a read of the checks, logs or annotations was refused or did not finish, a check did not say how it ended, or more than 12 checks failed. Look at the checks on the pull request and at what the reviewer account may read, then recheck or stop the item.',
@@ -18,4 +22,5 @@ export const REVIEW_FIX_REASONS: Record<string, string> = {
 
 /** Why the review fix loop hands an item to the operator. workReasons.test.ts reads WorkReviewFixLifecycle.REVIEW_FIX_HANDOFF_REASONS. */
 export const REVIEW_FIX_HANDOFF_REASONS: readonly string[] = ['review_fix_findings_left', 'review_fix_run_failed', 'review_fix_stopped',
-  'review_fix_already_made', 'review_fix_checks_insufficient', 'review_fix_checks_unlocated', 'review_fix_checks_left', 'review_fix_checks_unreported', 'review_fix_item_limit_reached', 'review_fix_manual_fix_pushed'];
+  'review_fix_already_made', 'review_fix_checks_insufficient', 'review_fix_checks_unlocated', 'review_fix_checks_left', 'review_fix_checks_unreported', 'review_fix_item_limit_reached', 'review_fix_manual_fix_pushed',
+  'review_fix_conflict_left', 'review_fix_conflict_run_failed', 'review_fix_conflict_already_tried', 'review_fix_conflict_limit_reached'];

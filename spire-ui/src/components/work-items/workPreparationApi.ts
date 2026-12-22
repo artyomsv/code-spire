@@ -140,8 +140,9 @@ export interface ReviewFixView {
   pullRequest: number;
   reviewedHead: string;
   fixedHead: string | null;
-  state: 'fixing' | 'done' | 'handed' | 'ended' | 'ci_failed';
-  targetKind: 'findings' | 'checks';
+  state: 'fixing' | 'done' | 'handed' | 'ended' | 'ci_failed' | 'conflicted';
+  /** `checks` may hold a merge conflict too: the target whose key is `conflict`. */
+  targetKind: 'findings' | 'checks' | 'conflict';
   reason: string | null;
   note: string | null;
   targets: ReviewFixTarget[];
