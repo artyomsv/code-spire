@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.factory;
 
+import dev.codespire.orchestrator.attention.AttentionBroadcaster;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.ClientErrorException;
@@ -41,6 +42,10 @@ public class HarnessCredentialResource {
     @Inject
     HarnessCredentialPool pool;
 
+    /** A refused key is a row on the attention panel only while it is in use, so each change here can move one. */
+    @Inject
+    AttentionBroadcaster attention;
+
     @GET
     public List<HarnessCredentialPool.MemberView> list() {
         return pool.list();
@@ -66,6 +71,7 @@ public class HarnessCredentialResource {
         if (!pool.remove(uuid(id))) {
             throw new NotFoundException("no such harness credential: " + id);
         }
+        attention.refresh();
         return Response.noContent().build();
     }
 
@@ -85,6 +91,7 @@ public class HarnessCredentialResource {
                     .entity("harness_credential_still_on").type(MediaType.TEXT_PLAIN).build());
             case DELETED, ERASED -> LOG.warnf("harness credential %s was deleted by an operator (%s)", id, outcome);
         }
+        attention.refresh();
         return Response.ok(java.util.Map.of("outcome", outcome.name())).build();
     }
 
@@ -103,6 +110,7 @@ public class HarnessCredentialResource {
         if (!enabled) {
             throw new NotFoundException("no disabled harness credential with id: " + id);
         }
+        attention.refresh();
         return Response.noContent().build();
     }
 
@@ -121,6 +129,7 @@ public class HarnessCredentialResource {
             throw new NotFoundException("no such harness credential awaiting a cleared rejection: " + id);
         }
         LOG.warnf("harness credential %s was returned to the pool by an operator", id);
+        attention.refresh();
         return Response.noContent().build();
     }
 

@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -359,13 +360,24 @@ class HarnessCredentialPoolTest {
         sql("UPDATE harness_credential SET exhausted_at = now() WHERE id = '" + healthy + "'");
 
         // The broken one sorts first, so it is what select() reaches.
-        HarnessCredentialPool.Selection selection = AnyKeyKind.select(pool);
+        assertEquals(healthy, chosen(), "the same call is paid by the healthy member");
 
         assertTrue(view(broken).rejectedAt() != null,
                 "it must leave the pool; leaving it in makes one dispatch in N fail for ever");
-        assertInstanceOf(HarnessCredentialPool.Selection.Resting.class, selection,
-                "and the caller is told why nothing was handed out, not handed a broken member");
-        assertEquals(healthy, chosen(), "the healthy member still serves");
+    }
+
+    /** The retry ends when every key is unreadable, and a key asked for by its id is never replaced by another. */
+    @Test
+    void unreadableKeysAloneRefuseTheCall() {
+        UUID first = member("unreadable-1");
+        UUID second = member("unreadable-2");
+        UUID asked = member("unreadable-3");
+        sql("UPDATE harness_credential SET api_key = 'not-a-tink-ciphertext' WHERE id IN ('" + first + "', '"
+                + second + "', '" + asked + "')");
+
+        assertEquals(Optional.empty(), pool.reselect(asked));
+        assertNull(view(first).rejectedAt(), "the pick of one key reads no other");
+        assertEquals(new HarnessCredentialPool.Selection.AllRejected(3), AnyKeyKind.select(pool));
     }
 
     @Test

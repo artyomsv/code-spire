@@ -82,7 +82,8 @@ Switch on, switch off and delete stay their own actions.
 
 - A blank `apiKey` keeps the stored secret.
 - A new secret is checked first with `LlmKeyValidator.ping`, as the LLM page does on create and update.
-- A new secret that passed, and a passing Check, clears `rejected_at` and `rate_limited_until`, and sets `key_changed_at`.
+- A new secret that passed, and a passing Check, clears `rejected_at` and `rate_limited_until`. Only a new secret sets
+  `key_changed_at`: a Check changes no secret, and that time decides whether a late refusal is about this secret.
 - The id does not change, so `factory_run.harness_credential_id` and `llm_charge.credential_ref` keep pointing at
   it. `key_changed_at` tells which secret paid for an older charge.
 - A run already started keeps the secret it was given; the next run gets the new one.

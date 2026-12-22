@@ -179,7 +179,8 @@ public class HarnessCredentialPool {
 
     /**
      * The one pick of an API key, narrowed by {@code scope}: SQL on {@link UsableKeys}'s aliases, a constant of this
-     * class, with {@code params} for its placeholders.
+     * class, with {@code params} for its placeholders. A key that cannot be decrypted is marked refused and the next
+     * one is picked, so it does not refuse a call that another key can pay.
      */
     private Optional<PoolMember> pick(String scope, Object... params) {
         String sql = """
@@ -216,6 +217,9 @@ public class HarnessCredentialPool {
             // would send an operator to configure keys they already have.
             throw new IllegalStateException("The harness credential pool could not be read", e);
         } catch (RuntimeException e) {
+            if (chosen == null) {
+                throw e; // no key was picked, so none is unreadable
+            }
             // A key that cannot be DECRYPTED -- a rotated keyset, a row restored from a backup taken
             // under a different one, a broken AAD binding. EncryptionService throws
             // IllegalStateException, not SQLException, so this used to escape as a bare 500 with the
@@ -227,7 +231,8 @@ public class HarnessCredentialPool {
             LOG.errorf(e, "harness credential %s could not be decrypted; it leaves the pool until an"
                     + " operator replaces it", chosen);
             markRejected(chosen);
-            return Optional.empty();
+            // It ends: each unreadable key is out of the pool before the next pick.
+            return pick(scope, params);
         }
     }
 

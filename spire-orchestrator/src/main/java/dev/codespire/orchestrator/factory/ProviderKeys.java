@@ -237,11 +237,14 @@ public class ProviderKeys {
                 """, checked);
     }
 
-    /** The vendor accepted this secret, so an earlier refusal is over. A rest stays: a check says nothing about limits. */
+    /**
+     * The vendor accepted this secret, so an earlier refusal or rest is over. {@code key_changed_at} stays: the secret
+     * is the same, and a refusal of a run that is still under way is about it.
+     */
     public boolean recordAccepted(StoredKey checked) {
         return record("""
-                UPDATE harness_credential SET rejected_at = NULL, updated_at = now()
-                 WHERE id = ? AND api_key = ? AND rejected_at IS NOT NULL
+                UPDATE harness_credential SET rejected_at = NULL, rate_limited_until = NULL, updated_at = now()
+                 WHERE id = ? AND api_key = ? AND (rejected_at IS NOT NULL OR rate_limited_until IS NOT NULL)
                 """, checked);
     }
 

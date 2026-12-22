@@ -15,6 +15,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -251,6 +253,20 @@ class ProviderKeyResourceTest {
             answered(check(id)).body("ok", is(true)).body("detail", nullValue());
             assertNull(column(id, "rejected_at"), "status " + refusal);
         }
+    }
+
+    /** The vendor answers, so the rest is over. The secret is the same, so a late refusal of a run still counts. */
+    @Test
+    void aPassingCheckEndsARest() throws SQLException {
+        String id = added();
+        pool.markRateLimited(UUID.fromString(id), Instant.now().plus(1, ChronoUnit.HOURS));
+        assertFalse(pool.selectForProvider(provider) instanceof Selection.Chosen, "the key rests");
+
+        check(id).body("ok", is(true));
+
+        assertNull(column(id, "rate_limited_until"));
+        assertNull(column(id, "key_changed_at"));
+        assertEquals(UUID.fromString(id), picked().id());
     }
 
     /** An outage or an unexpected status says nothing about the key, whichever state it is in. */
