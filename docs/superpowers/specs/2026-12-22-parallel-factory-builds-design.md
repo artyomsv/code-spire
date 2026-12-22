@@ -94,10 +94,10 @@ For where work waits between pods:
 4. **The stop of the pool.** A named pool brings a stop of its own (SmallRye `WorkerPoolRegistry.terminate`): it waits for its
    threads, 60 s by default, then interrupts them. That is the whole stop grace, and an interrupted build thread could
    record a false result. The rule is today's: a stop leaves a held build's unit alone and records nothing for it, and
-   the read-only runs still get their 45 s. Set the pool's `shutdown-timeout` to fit, and make an interrupted build or check
-   write no result and remove nothing. The first task of the plan is a test of this, with N = 1 too.
-5. **One user of a held build at a time.** A check, a retry, a later step and a land fix read the same held disk. Today one
-   slot keeps them apart. With more slots a check that starts late, after the orchestrator gave up on it
+   the read-only runs still get their 45 s. Set the pool's `shutdown-timeout` (milliseconds) to fit, and make an interrupted
+   build or check write no result and remove nothing. The first task of the plan is a test of this, with N = 1 too.
+5. **One user of a held build at a time.** A check, a retry and a later step use the same held disk. A land fix does not: it
+   starts from the pull request's head and not from a checkpoint. Today one slot keeps them apart. With more slots a check that starts late, after the orchestrator gave up on it
    (`WorkVerifyDeadline`), can meet the retry of the same build. The worker therefore keeps them apart itself: a build that starts
    from run X first ends a live check of X and waits until its objects are gone; a check of X does not start while a
    build that starts from X is live, or once X is retired, and answers "could not run". `WorkVerifyWorker` and
@@ -169,7 +169,9 @@ ADR-050 and ADR-052 (amendments), `docs/factory/RUN-TOPOLOGY.md` §6B, `docs/fac
 
 ### Left to the builder
 
-Names of tests and private methods, exact log and error texts, and the per-slot quota numbers. One pull request.
+Names of tests and private methods, exact log and error texts, and the per-slot quota numbers. Part 1 is more than one
+pull request (epic artyomsv/code-spire#666): one user of a held build (artyomsv/code-spire#667), the slots and the stop
+(artyomsv/code-spire#668), the settings and their documents (artyomsv/code-spire#669).
 
 ### The author's calls
 

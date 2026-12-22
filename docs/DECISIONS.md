@@ -264,6 +264,12 @@ this arm.
   deletes its Secret.
 - Design: [the step 5 design](superpowers/specs/2026-12-18-factory-on-kubernetes-step-5-design.md).
 
+**Amended 2026-12-22 (artyomsv/code-spire#668, several factory runs at a time).** One run worker may have several held
+builds, checks and pushing runs in the run namespace at once (ADR-050, amended the same day). The arm needed no change:
+every object is named for its run, and one build has one user at a time (artyomsv/code-spire#667). The run namespace's
+quota does not grow by itself: raise it before the number of slots, or a run fails `quota_exceeded`. Two build-lane
+workers on one run namespace are still not supported.
+
 ---
 
 ## ADR-051 — Chat models and their prices come from a public catalog file
@@ -327,6 +333,17 @@ part below), merged to master with PR #394 on 2026-11-10 as `a36424c0`; its live
 Claude Code reviews on an API key (the "Step 3b" part below), is on PR #404; its live proof was made on 2026-11-12
 (docs/factory/HARNESS-REVIEWS-3B-ACCEPTANCE.md). Supersedes ADR-018's rule for a review that runs on a harness: such a review's call is not
 brokered to the review worker as an `LlmCredential`; it runs as a factory run.
+
+**Amended 2026-12-22 (artyomsv/code-spire#668, several factory runs at a time).** The build lane has a named pool too,
+`build-runs`, with `SPIRE_RUN_BUILD_CONCURRENCY` slots for each run worker (default 1). A specification, a plan, a build,
+a `/fix` and a check each take one slot, whatever their kind. The lane is unordered: each run has one execute command, and
+a check is sent after the result of its build, so no two commands need an order. The two lanes never share a slot, and
+control stays on the default executor, so it waits for neither. **A stop.** The library interrupts the threads of a named pool after `shutdown-timeout`
+(5000 ms here; its default of 60 s is the whole stop grace). An interrupted wait looks like a run that failed, so a build,
+a `/fix` or a check that a stop interrupts is left as a killed process would leave it (`WorkerStopped`): no result, no
+removal, no change of a row or a lease. The next worker reports it, as before. Rejected: a stop that lets running builds
+finish, because it needs a longer grace and a second worker (a later part of artyomsv/code-spire#666); and a number
+of slots for each kind of run, because the limit is the machine's and each kind takes the same room.
 
 **Amended 2026-12-22 (artyomsv/code-spire#662, no API key in an agent).** Replaces "Which units" of the "Step 3" part
 below where they differ. `spire.run.credential-proxy.mode` defaults to `ALL` on every arm. A run on an API key whose unit

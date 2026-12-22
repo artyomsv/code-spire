@@ -387,8 +387,17 @@ waits behind a build. The run worker reads two command topics:
 
 | Lane | Topic | Group | Concurrency |
 |---|---|---|---|
-| build | `cs.run-commands` | `spire-run-worker` | one run at a time, ordered |
+| build | `cs.run-commands` | `spire-run-worker` | `SPIRE_RUN_BUILD_CONCURRENCY` (default 1), its own pool |
 | review | `cs.review-runs` | `spire-run-worker-reviews` | `SPIRE_RUN_REVIEW_CONCURRENCY` (default 2), its own pool |
+
+On the build lane a specification, a plan, a build, a `/fix` and a check each take one slot until they end. A cancel, a
+hold and a publish permit ride `cs.run-control` and never wait for a slot. The worker's start logs both numbers.
+
+**When the worker stops,** it first claims nothing more, then ends and reports the read-only runs (within
+`SPIRE_RUN_SHUTDOWN_BUDGET`, default 45 s), then waits 5 s for the threads of both pools and interrupts them. A build, a
+`/fix` or a check that is interrupted is left as a killed process would leave it: its row, its lease and its unit stay,
+and it reports nothing. The next worker reports it when its lease is old. The worker refuses to start when the budget and
+that wait do not fit in the 60 s before the kill; the largest budget is 52 s.
 
 The review lane takes the same `execute` and `cancel` claims as the build lane, so a redelivered command
 starts no second unit and a cancel that arrives before the start stops it ever starting. It reads from `earliest`,
