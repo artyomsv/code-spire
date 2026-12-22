@@ -212,7 +212,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   thread. Every reply, API and harness, opens with the forge's own mention of the person it answers. Live on
   `spire-test` #97: two replies in one thread were each one `FOLLOWUP` run on a seat, charged once per turn at cost 0,
   `chatgpt.com` only. The lane is docs/factory/RUN-TOPOLOGY.md §6B. Step 3 (as of 2026-11-09) takes the credential out of a review
-  run's agent: under `SPIRE_RUN_CREDENTIAL_PROXY_MODE` `ALL` (default since 2026-12-22; `REVIEWS` and `OFF` refuse a run paid with an API key, `credential_proxy_required`) the agent gets
+  run's agent: under `SPIRE_RUN_CREDENTIAL_PROXY_MODE` `ALL` (default since 2026-12-22; `REVIEWS` refuses a build or a draft paid with an API key, `OFF` refuses an API-key review too, `credential_proxy_required`) the agent gets
   placeholders, no proxy variables and one reachable host, `spire-model:8080`, a per-run model proxy
   (`spire-model-proxy`) on its own internal network. The model proxy injects the API key, or only a seat's access
   token and account id, lets through only the harness's declared model paths, and reaches the vendor over a second
