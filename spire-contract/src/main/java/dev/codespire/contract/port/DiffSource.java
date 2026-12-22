@@ -1,5 +1,6 @@
 package dev.codespire.contract.port;
 
+import dev.codespire.contract.scm.CheckAnnotation;
 import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.LogTail;
@@ -137,6 +138,14 @@ public interface DiffSource {
      */
     default LogTail fetchCheckLogTail(RepoRef repo, CheckRun check, int maxBytes) {
         return null;
+    }
+
+    /**
+     * The places a check run reports as failures, by {@code PullRequestLander.FailedCheck.runRef}. Warnings and notices
+     * are left out. Empty by default, and empty when the forge has none.
+     */
+    default List<CheckAnnotation> fetchCheckAnnotations(RepoRef repo, String runRef) {
+        return List.of();
     }
 
     /**

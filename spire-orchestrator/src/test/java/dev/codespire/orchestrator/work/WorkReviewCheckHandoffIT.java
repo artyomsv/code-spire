@@ -29,6 +29,27 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
         });
     }
 
+    @Test void checksThatNameNoPlaceAreToldApartFromChecksThatCannotBeRead() throws Exception {
+        String id = delivered(61);
+        decide(id, new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.UNLOCATED));
+        handedAtReview(id, "review_fix_checks_unlocated", HEAD);
+        assertTrue(fixResource.get(id).stoppable());
+    }
+
+    @Test void aLogOverTheLimitIsShownOnTheItemUntilAReadFits() throws Exception {
+        String id = delivered(61);
+        var notice = new CheckLogNotice(HEAD, 256, 7, 2, 1_861_737L);
+        decide(id, new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.UNLOCATED, List.of(), notice));
+        assertEquals(notice, fixResource.get(id).logNotice());
+        var unknown = new CheckLogNotice(HEAD, 512, 7, 1, null);
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        decide(id, new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.UNLOCATED, List.of(), unknown));
+        assertEquals(unknown, fixResource.get(id).logNotice());
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        decide(id, new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.UNLOCATED));
+        assertNull(fixResource.get(id).logNotice());
+    }
+
     @Test void insufficientEvidenceKeepsTheDeliveryWithoutStartingABatch() throws Exception {
         String id = delivered(61);
         var before = store.load(id).progress();

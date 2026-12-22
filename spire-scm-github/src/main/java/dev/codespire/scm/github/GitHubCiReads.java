@@ -1,6 +1,7 @@
 package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.codespire.contract.scm.CheckAnnotation;
 import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.LogTail;
 import dev.codespire.contract.scm.RepoRef;
@@ -31,6 +32,9 @@ final class GitHubCiReads {
 
     /** An Actions job page; group 1 is the job id. */
     private static final Pattern JOB_PAGE = Pattern.compile("/actions/runs/[0-9]+/jobs?/([0-9]{1,20})(?:[/?#]|$)");
+
+    /** The forge's own number, the only thing that may reach a URL path from a handle. */
+    private static final Pattern ID = Pattern.compile("[0-9]{1,20}");
 
     private final GitHubClient client;
 
@@ -83,11 +87,29 @@ final class GitHubCiReads {
     /** The end of an Actions job's log: {@code GET /actions/jobs/{id}/logs}, a redirect to the log's storage. */
     LogTail logTail(RepoRef repo, CheckRun check, int maxBytes) {
         String ref = check.logRef();
-        if (ref == null || !ref.matches("[0-9]{1,20}")) {
+        if (ref == null || !ID.matcher(ref).matches()) {
             return null;
         }
         GitHubClient.Tail tail = client.getTail("/repos/" + repo.full() + "/actions/jobs/" + ref + "/logs", maxBytes);
-        return new LogTail(tail.text(), tail.reachedEnd());
+        return new LogTail(tail.text(), tail.reachedEnd(), tail.totalBytes());
+    }
+
+    /**
+     * {@code GET /check-runs/{id}/annotations}: the failures among the first {@value #PAGE_SIZE}. A warning, such as a
+     * linter's or the runner's own, is not why the check failed.
+     */
+    List<CheckAnnotation> annotations(RepoRef repo, String runRef) {
+        if (runRef == null || !ID.matcher(runRef).matches()) {
+            return List.of();
+        }
+        JsonNode rows = client.getJson("/repos/" + repo.full() + "/check-runs/" + runRef + "/annotations?per_page=" + PAGE_SIZE);
+        List<CheckAnnotation> places = new ArrayList<>();
+        for (JsonNode row : iterable(rows)) {
+            if ("failure".equals(row.path("annotation_level").asText(""))) {
+                places.add(new CheckAnnotation(row.path("path").asText(""), row.path("start_line").asInt(0)));
+            }
+        }
+        return places;
     }
 
     private static String commitPath(RepoRef repo, String commit) {

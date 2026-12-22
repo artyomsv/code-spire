@@ -37,7 +37,7 @@ it('asks nothing about a review fix for an item that never began one', () => {
   expect(read).not.toHaveBeenCalled();
 });
 
-it.each(['review_fix_already_made', 'review_fix_checks_insufficient', 'review_fix_checks_left', 'review_fix_checks_unreported', 'review_fix_run_failed',
+it.each(['review_fix_already_made', 'review_fix_checks_insufficient', 'review_fix_checks_unlocated', 'review_fix_checks_left', 'review_fix_checks_unreported', 'review_fix_run_failed',
   'review_fix_stopped', 'review_fix_item_limit_reached'])('keeps Stop available after %s', async reason => {
   vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({ inProgress: false, handedOver: true, stoppable: true, rounds: [] });
   show({ ...handed, reason, events: [{ ...requested, type: 'REVIEW_FIX_HANDED', reason }] });

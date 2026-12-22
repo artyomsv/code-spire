@@ -3,6 +3,7 @@ package dev.codespire.scm.github;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import dev.codespire.contract.scm.CheckAnnotation;
 import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.LogTail;
 import dev.codespire.contract.scm.RepoRef;
@@ -36,6 +37,7 @@ class GitHubCiReadsTest {
     private static final String CHECKS = "/repos/TEST-owner/TEST-repo/commits/abc123/check-runs?filter=latest&per_page=100&page=";
     private static final String STATUS = "/repos/TEST-owner/TEST-repo/commits/abc123/status?per_page=100";
     private static final String LOG = "/repos/TEST-owner/TEST-repo/actions/jobs/101/logs";
+    private static final String ANNOTATIONS = "/repos/TEST-owner/TEST-repo/check-runs/202/annotations?per_page=100";
     private static final String ALERTS = "/repos/TEST-owner/TEST-repo/code-scanning/alerts?ref=refs%2Fpull%2F7%2Fmerge"
             + "&state=open&per_page=100";
 
@@ -127,6 +129,20 @@ class GitHubCiReadsTest {
 
         assertEquals("x".repeat(85) + "TEST end of log", tail.text());
         assertTrue(tail.reachedEnd());
+        assertEquals(5_015, tail.totalBytes(), "the whole log, not the part kept");
+    }
+
+    /** Past the read cap nothing is counted to the end, so the size is what the log's host declares. */
+    @Test
+    void aLogPastTheReadCapHasTheSizeItsHostDeclares() {
+        byte[] body = new byte[(int) GitHubClient.MAX_TAIL_READ_BYTES + 10];
+        server.stubFor(get(urlEqualTo(LOG)).willReturn(aResponse().withStatus(200)
+                .withHeader("Content-Length", String.valueOf(body.length)).withBody(body)));
+
+        LogTail tail = source.fetchCheckLogTail(REPO, new CheckRun("TEST-build", "failure", "101"), 100);
+
+        assertFalse(tail.reachedEnd());
+        assertEquals(body.length, tail.totalBytes());
     }
 
     /** The handle is the forge's number; anything else never reaches a URL path. */
@@ -135,6 +151,32 @@ class GitHubCiReadsTest {
         assertNull(source.fetchCheckLogTail(REPO, new CheckRun("TEST", "failure", null), 100));
         assertNull(source.fetchCheckLogTail(REPO, new CheckRun("TEST", "failure", "../../secrets"), 100));
         server.verify(0, getRequestedFor(urlPathMatching(".*")));
+    }
+
+    /** The message never leaves the adapter: the record has no place for it. */
+    @Test
+    void onlyThePlacesOfFailuresAreReadFromTheAnnotations() {
+        stub(ANNOTATIONS, 200, """
+                [{"path":"src/TEST.ts","start_line":3,"annotation_level":"warning","message":"TEST-warning"},
+                 {"path":".github","start_line":11,"annotation_level":"failure","message":"TEST-exit"},
+                 {"path":"src/TEST.ts","start_line":52,"annotation_level":"failure","message":"TEST-private"}]""");
+
+        assertEquals(List.of(new CheckAnnotation(".github", 11), new CheckAnnotation("src/TEST.ts", 52)),
+                source.fetchCheckAnnotations(REPO, "202"));
+    }
+
+    @Test
+    void aRunWithoutANumericHandleHasNoAnnotations() {
+        assertEquals(List.of(), source.fetchCheckAnnotations(REPO, null));
+        assertEquals(List.of(), source.fetchCheckAnnotations(REPO, "../../secrets"));
+        server.verify(0, getRequestedFor(urlPathMatching(".*")));
+    }
+
+    @Test
+    void refusedAnnotationsThrowWithTheirStatus() {
+        stub(ANNOTATIONS, 403, "{\"message\":\"Resource not accessible by integration\"}");
+
+        assertEquals(403, assertThrows(GitHubApiException.class, () -> source.fetchCheckAnnotations(REPO, "202")).status());
     }
 
     @Test
@@ -215,6 +257,7 @@ class GitHubCiReadsTest {
 
         assertEquals("6789", tail.text());
         assertFalse(tail.reachedEnd());
+        assertNull(tail.totalBytes(), "what was read is not the size of the whole");
     }
 
     @Test

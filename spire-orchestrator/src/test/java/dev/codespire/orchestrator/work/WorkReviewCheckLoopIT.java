@@ -198,7 +198,7 @@ class WorkReviewCheckLoopIT extends WorkReviewChecksFixture {
         checks(FIXED, "failure");
         gateReads(FIXED);
         observer.advance(id);
-        handedAtReview(id, "review_fix_checks_insufficient", FIXED);
+        handedAtReview(id, "review_fix_checks_unlocated", FIXED);
         assertEquals("ci_failed", batchColumn(id, 1, "state"));
         assertEquals(1, fixResource.get(id).rounds().size());
         assertEquals(2, runCount(id));

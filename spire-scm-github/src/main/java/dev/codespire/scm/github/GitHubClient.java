@@ -18,6 +18,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -126,7 +127,10 @@ public class GitHubClient {
                 closeQuietly(response.body());
                 throw new GitHubApiException(status, "GET", path);
             }
-            return tailWithin(response.body(), maxBytes, end, path);
+            Tail tail = tailWithin(response.body(), maxBytes, end, path);
+            OptionalLong declared = response.headers().firstValueAsLong("Content-Length");
+            return tail.totalBytes() != null || declared.isEmpty() ? tail
+                    : new Tail(tail.text(), tail.reachedEnd(), declared.getAsLong());
         }
         throw new GitHubApiException(310, "GET", path); // too many redirects
     }
@@ -166,8 +170,9 @@ public class GitHubClient {
      *
      * @param text       the last bytes read, as UTF-8, a character the cut split dropped
      * @param reachedEnd true when the body ended within the read cap; false when the cap stopped the read first
+     * @param totalBytes the size of the whole body: counted at its end, else as its host declared it, else null
      */
-    public record Tail(String text, boolean reachedEnd) {
+    public record Tail(String text, boolean reachedEnd, Long totalBytes) {
     }
 
     /** The last {@code maxBytes} of the first {@code maxRead} bytes of a stream, and whether that was its end. */
@@ -205,7 +210,7 @@ public class GitHubClient {
                 skip++;
             }
         }
-        return new Tail(new String(out, skip, out.length - skip, StandardCharsets.UTF_8), ended);
+        return new Tail(new String(out, skip, out.length - skip, StandardCharsets.UTF_8), ended, ended ? total : null);
     }
 
     private static void closeQuietly(InputStream in) {
