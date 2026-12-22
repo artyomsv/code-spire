@@ -108,12 +108,20 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
     }
 
     @Test void aRepairWhoseReportWasNotReadWholeIsNeverPublished() throws Exception {
+        neverPublished(new StepSummary(List.of(), List.of(), List.of(), true));
+    }
+
+    @Test void aRepairThatLeftAnUnclearCheckIsNeverPublished() throws Exception {
+        neverPublished(new StepSummary(List.of(), List.of(), List.of("LEFT: TEST the only check")));
+    }
+
+    private void neverPublished(StepSummary report) throws Exception {
         String id = delivered(61);
         decide(id, READY);
         var fix = dispatchedFix();
         int checks = verifies.size(), pushes = publications.size();
         saga.on(new RunResult.RunWorkReady(fix.runId(), fix.work(), FIXED, List.of("TEST-file"), Map.of("INPUT", 1L), 9)
-                .withStepSummary(new StepSummary(List.of(), List.of(), List.of(), true)));
+                .withStepSummary(report));
         handedAtReview(id, "review_fix_checks_unreported", HEAD);
         assertEquals(checks, verifies.size());
         assertEquals(pushes, publications.size());

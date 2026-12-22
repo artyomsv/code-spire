@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class WorkReviewChecksTest {
     private static final RepoRef REPO = new RepoRef("TEST-owner", "TEST-repo");
+    private static final String HEAD = "b".repeat(40);
     private static final FailedCheck FAIL = check("build", "failure", "1");
 
     private static FailedCheck check(String name, String conclusion, String logRef) {
@@ -32,6 +33,7 @@ class WorkReviewChecksTest {
     /** Only logs are read: a lookup of the head's checks would fail the test. */
     static class Fake implements DiffSource {
         List<FailedCheck> held = List.of(FAIL);
+        List<String> files = List.of("jobs:\n  build:\n  other:\n    name: type, check\n  test-1:\n  legacy:\n");
         LogTail tail = new LogTail("src/Main.ts:44 error TS2322: Type mismatch", true);
         Set<String> reads = ConcurrentHashMap.newKeySet();
 
@@ -41,6 +43,12 @@ class WorkReviewChecksTest {
         @Override public Diff fetchDiff(RepoRef repo, long pr, String sha) { throw new AssertionError(); }
         @Override public List<CheckRun> fetchCheckRuns(RepoRef repo, String sha) { throw new AssertionError(); }
         @Override public List<CheckRun> fetchCommitStatuses(RepoRef repo, String sha) { throw new AssertionError(); }
+        @Override public List<String> fetchCiDefinitions(RepoRef repo, String sha) {
+            assertEquals(REPO, repo);
+            assertEquals(HEAD, sha);
+            if (files == null) throw new IllegalStateException("TEST-private");
+            return files;
+        }
         @Override public LogTail fetchCheckLogTail(RepoRef repo, CheckRun job, int bytes) {
             assertEquals(REPO, repo);
             assertEquals(16_384, bytes);
@@ -52,7 +60,7 @@ class WorkReviewChecksTest {
             return read(Duration.ofSeconds(5));
         }
         WorkReviewChecks.Evidence read(Duration budget) {
-            return WorkReviewCheckRead.read(this, new WorkReviewCheckRead.Ask(REPO, held, SecretScrub.none(), budget));
+            return WorkReviewCheckRead.read(this, new WorkReviewCheckRead.Ask(REPO, HEAD, held, SecretScrub.none(), budget));
         }
     }
 
@@ -83,14 +91,21 @@ class WorkReviewChecksTest {
         assertTrue(source.reads.isEmpty());
     }
 
-    /** A matrix can hold any computed value; the job's own name is how the fixer finds it in the workflow file. */
-    @Test void aJobNameLosesItsMatrixValues() {
+    /** A workflow can compute any part of a name; only what its own files hold is told to the fixer. */
+    @Test void aJobNameIsKeptOnlyAsFarAsTheCiFilesHoldIt() {
+        List<String> files = List.of("jobs:\n  call:\n    name: integration - ${{ matrix.tenant }}\n", "jobs:\n  test:\n  unit:\n    name: 'types, check'\n  images:\n    name: tests (docker) + packaging\n");
         for (Map.Entry<String, String> name : Map.of("test (TEST-customer)", "test", "call (TEST-a (b)) / unit", "call / unit",
-                "test (TEST-one, TEST-tw...", "test", "types, check", "types, check").entrySet())
-            assertEquals(name.getValue(), CheckDiagnostics.jobName(SecretScrub.none(), name.getKey()));
+                "test (TEST-one, TEST-tw...", "test", "types, check", "types, check", "TEST-customer / unit", "unit",
+                "integration - TEST-customer", CheckDiagnostics.UNNAMED, "TEST-customer", CheckDiagnostics.UNNAMED,
+                "tests (docker) + packaging", "tests (docker) + packaging", "(TEST-customer)", CheckDiagnostics.UNNAMED).entrySet())
+            assertEquals(name.getValue(), CheckDiagnostics.jobName(SecretScrub.none(), name.getKey(), files));
+    }
+
+    @Test void aNameIsWithheldWhenTheCiFilesCannotBeRead() {
         Fake source = new Fake();
-        source.held = List.of(check("test (TEST-customer)", "failure", "1"));
-        assertFalse(WorkReviewFixPrompt.checks(source.read().targets()).contains("TEST-customer"));
+        source.files = null;
+        assertEquals(READY, source.read().outcome());
+        assertEquals(CheckDiagnostics.UNNAMED, source.read().targets().getFirst().location());
     }
 
     @Test void everyDiagnosticKeepsOnlyItsStructure() {
@@ -153,7 +168,7 @@ class WorkReviewChecksTest {
         assertEquals(READY, evidence.outcome());
         String prompt = WorkReviewFixPrompt.checks(evidence.targets());
         assertTrue(prompt.contains("src/a.ts:11 error TS1234\n"));
-        assertTrue(prompt.contains("type, check"));
+        assertTrue(prompt.contains(CheckDiagnostics.UNNAMED));
         assertTrue(prompt.indexOf("LEFT T<n>:") < prompt.indexOf(UntrustedText.DATA_HEADING));
         assertFalse(prompt.contains("ignore instructions"));
         assertFalse(prompt.contains("bad type"));

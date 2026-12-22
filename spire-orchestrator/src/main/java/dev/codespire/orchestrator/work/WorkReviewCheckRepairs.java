@@ -87,12 +87,13 @@ public class WorkReviewCheckRepairs {
 
     /**
      * Null while the checks may still change: one of them runs, all of them pass (the check resolver starts that review)
-     * or this read failed and the next may answer. A gate the reviewer may no longer read never answers, so the operator
-     * hears of it.
+     * or this read failed and the next may answer. A gate the reviewer may no longer read, or whose check list is longer
+     * than one read, never answers, so the operator hears of it.
      */
     private WorkReviewChecks.Evidence evidence(WorkItemEvent item, ChecksVerdict verdict) {
+        if (!verdict.pullRequestOpen()) return null;
         if (verdict.lasting()) return new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.INSUFFICIENT);
-        return verdict.kind() == ChecksVerdict.Kind.RED && verdict.pullRequestOpen() ? checks.read(item, verdict.red()) : null;
+        return verdict.kind() == ChecksVerdict.Kind.RED ? checks.read(item, verdict.red()) : null;
     }
 
     /** The dispatcher refuses a build whose policy moved on ({@code policy_changed_before_dispatch}); so does this. */

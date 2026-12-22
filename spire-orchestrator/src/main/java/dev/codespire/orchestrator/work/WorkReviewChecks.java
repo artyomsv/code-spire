@@ -35,7 +35,7 @@ public class WorkReviewChecks {
             var reviewer = accounts.resolve(item.repositoryId(), ProviderRole.REVIEWER).orElseThrow();
             var scrub = SecretScrub.of(List.of(new SecretScrub.Credential(reviewer.authUsername(), reviewer.secret())));
             return WorkReviewCheckRead.read(clients.diffSource(reviewer),
-                    new WorkReviewCheckRead.Ask(source.repository(), red, scrub, BUDGET));
+                    new WorkReviewCheckRead.Ask(source.repository(), item.progress().execution().head(), red, scrub, BUDGET));
         } catch (RuntimeException unavailable) {
             // The type only: a forge error can quote its response.
             LOG.warnf("work item %s: the failed checks could not be read (%s)", item.workItemId(), unavailable.getClass().getSimpleName());

@@ -21,6 +21,8 @@ public final class WorkReviewFixPrompt {
     /** How the fixer names a finding it leaves, as one item of its step summary's deviations. */
     static final Pattern LEFT = Pattern.compile("^\\s*LEFT\\s+T(\\d+)\\s*:\\s*(.+)$", Pattern.DOTALL);
     private static final Pattern CHECK_LEFT = Pattern.compile("^\\s*LEFT\\s+T(\\d+)(?:\\s*:\\s*|\\s+|$)(.*)$", Pattern.DOTALL);
+    /** An item that starts as a report of a left check, in any spelling; "left over code" is not one. */
+    private static final Pattern ANY_LEFT = Pattern.compile("^\\W*(?:LEFT\\b|(?i:left\\W+T\\W?\\d))");
     static final String TARGETS_LABEL = "The findings to fix, as the reviewer wrote them";
 
     /**
@@ -81,8 +83,8 @@ public final class WorkReviewFixPrompt {
                 brief reason, for example LEFT T1: missing dependency. List these first. Always write the step summary,
                 also when you repaired every check: without it nothing is published. Do not copy diagnostics,
                 credentials or personal details into summaries or commit messages. A diagnostic names only the place
-                and the kind of an error: run the check or read the code to see the rest. A job name is given without its
-                matrix values, so two targets can have one name.
+                and the kind of an error: run the check or read the code to see the rest. A job name is given only as
+                far as the repository's CI files hold it, so a name can be missing and two targets can have one name.
 
                 """).append(StepPrompts.SUMMARY_INSTRUCTIONS);
         for (Target target : targets) {
@@ -100,6 +102,15 @@ public final class WorkReviewFixPrompt {
     /** As {@link #leftOf}, for a check repair: naming the check is enough, with or without a reason. */
     static List<Left> checksLeft(StepSummary summary, int targetCount) {
         return left(summary, targetCount, CHECK_LEFT);
+    }
+
+    /**
+     * Whether a check repair's deviations hold a LEFT that names no check of the batch, such as "LEFT T1, T2: reason" or
+     * a number outside it: the fixer left something, and nobody can say what.
+     */
+    static boolean leftUnclear(StepSummary summary, int targetCount) {
+        return summary.deviations().stream().filter(deviation -> ANY_LEFT.matcher(deviation).find())
+                .anyMatch(deviation -> checksLeft(new StepSummary(List.of(), List.of(), List.of(deviation)), targetCount).isEmpty());
     }
 
     private static List<Left> left(StepSummary summary, int targetCount, Pattern form) {

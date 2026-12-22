@@ -38,8 +38,9 @@ import java.util.List;
  * Null claims with no such guard.
  *
  * <p>{@code red} holds the checks behind {@code failed}, each with the handle on its own log: a check repair reads
- * exactly these and never looks one up by name. {@code lasting} marks an unreadable answer that a later read repeats
- * until a person changes the reviewer's access.
+ * exactly these and never looks one up by name. {@code lasting} marks an answer that a later read repeats:
+ * a read refused until a person changes the reviewer's access, or a check list longer than one read returns, which is
+ * {@code PENDING} for the wait but not a check that still runs.
  */
 public record ChecksVerdict(Kind kind, List<String> failed, String reason, boolean pullRequestOpen,
                             CheckCounts counts, List<String> missing, CheckScope asked, List<FailedCheck> red,
@@ -48,6 +49,9 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
     public enum Kind { PENDING, NO_CHECKS, GREEN, RED, UNREADABLE }
 
     public static final ChecksVerdict PENDING = new ChecksVerdict(Kind.PENDING, List.of());
+    /** {@link #PENDING} for a check list that was cut short: a head's list only grows, so the next read is cut too. */
+    private static final ChecksVerdict CUT_SHORT =
+            new ChecksVerdict(Kind.PENDING, List.of(), null, true, null, List.of(), null, List.of(), true);
     /** The land reader's mark for a check history it could not read in full (GitHubPullRequestLander). */
     static final String HISTORY_INCOMPLETE = "history_incomplete";
     /** The forge's state of an open pull request. */
@@ -124,7 +128,7 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
         CheckSummary checks = pullRequest.checks();
         if (!head.equals(pullRequest.headSha()) || checks == null) return PENDING;
         // Before the zero count: a list cut short that held nothing to count yet is not a head without checks.
-        if (incomplete(checks)) return PENDING;
+        if (incomplete(checks)) return CUT_SHORT;
         if (checks.total() == 0) return new ChecksVerdict(Kind.NO_CHECKS, List.of());
         CheckCounts counts = new CheckCounts(checks.done(), checks.failed().size(), checks.total(), counted);
         if (checks.done() < checks.total()) return PENDING.withCounts(counts);

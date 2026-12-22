@@ -12,7 +12,7 @@ import java.util.Objects;
  * worker: this module has no databind. Items are counted in characters (code points), the unit a reader sees.
  *
  * <p>{@code deviationsIncomplete} says the agent's deviations were not read whole: they were no list, held an item that
- * is not text, or were more than {@link #MAX_ITEMS}. What a reader must hear about may be among the lost ones. False in
+ * is not text, were more than {@link #MAX_ITEMS}, or stood in a file with a field written twice. What a reader must hear about may be among the lost ones. False in
  * a summary stored or sent before this component existed.
  */
 public record StepSummary(List<String> decisions, List<String> alternativesRejected, List<String> deviations,

@@ -199,6 +199,11 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
     }
 
     @Override
+    public List<String> fetchCiDefinitions(RepoRef repo, String commit) {
+        return GitHubWorkflowFiles.read(client, repo, commit);
+    }
+
+    @Override
     public LogTail fetchCheckLogTail(RepoRef repo, CheckRun check, int maxBytes) {
         return new GitHubCiReads(client).logTail(repo, check, maxBytes);
     }

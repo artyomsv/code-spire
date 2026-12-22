@@ -88,6 +88,10 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
     /** What the review gate reads beside the checks: the live pull request, its branch's rules and no annotations. */
     void gateReads(String head) {
         String repo = "/repos/" + scope;
+        // The rollup query stays unanswered, so the gate reads by REST; only the workflow files come from GraphQL.
+        forge.stubFor(post(urlEqualTo("/graphql")).withRequestBody(containing(head + ":.github/workflows")).willReturn(okJson("""
+                {"data":{"repository":{"object":{"entries":[{"object":{"text":"jobs:\\n  TEST-types:\\n  TEST-unit:\\n"}}]}}}}
+                """)));
         forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(pullJson("open", false, head, "blocked", null))));
         forge.stubFor(get(urlPathMatching(repo + "/check-runs/\\d+/annotations")).willReturn(okJson("[]")));
         forge.stubFor(get(urlPathEqualTo(repo + "/branches/main")).willReturn(okJson("{\"protected\":false}")));
@@ -112,6 +116,13 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
     void checkRuns(String head, String rows) {
         forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/commits/" + head + "/check-runs"))
                 .willReturn(okJson("{\"check_runs\":[" + rows + "]}")));
+    }
+
+    /** More statuses than the one page the REST read asks for. */
+    void moreStatusesThanOnePage(String head) {
+        forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/commits/" + head + "/status")).willReturn(okJson("""
+                {"total_count":101,"statuses":[{"context":"TEST-legacy","state":"error"}]}
+                """)));
     }
 
     void checkRunsAnswer(String head, int status) {

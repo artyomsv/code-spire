@@ -29,7 +29,7 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         String prompt = run.prompt();
         assertTrue(prompt.contains("TEST-types\nsrc/Main.ts:7 error TS9999\n"));
         assertTrue(prompt.contains("TEST-unit\nPriceTest FAILED"));
-        assertTrue(prompt.contains("TEST-legacy\n" + CheckDiagnostics.UNAVAILABLE));
+        assertTrue(prompt.contains(CheckDiagnostics.UNNAMED + "\n" + CheckDiagnostics.UNAVAILABLE));
         assertTrue(prompt.contains("LEFT T<n>:"));
         assertFalse(prompt.contains("TEST-private-value"));
         assertFalse(prompt.contains("TEST-passing"));
@@ -132,6 +132,17 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         assertEquals("ci_failed", batchColumn(id, 1, "state"));
         dispatcher.drain();
         assertEquals(2, heldCommands.size());
+    }
+
+    @Test void aCheckListLongerThanOneReadHandsTheItemOver() throws Exception {
+        String id = delivered(61);
+        var first = firstBatch(id);
+        pushed(id, first, built(id, first, FIXED));
+        failedChecks(id);
+        moreStatusesThanOnePage(FIXED);
+        observer.advance(id);
+        handedAtReview(id, "review_fix_checks_insufficient", FIXED);
+        assertEquals("ci_failed", batchColumn(id, 1, "state"));
     }
 
     @Test void aForgeFaultIsReadAgain() throws Exception {

@@ -42,7 +42,8 @@ most 20 items per list, cuts an item over 500 characters on a character boundary
 characters and scrubs every credential the run was given. The record refuses anything over those caps. Null means
 no summary, never an empty one, and a ready written before the field existed reads as null; the six-component
 constructor carries none, and `withStepSummary` rebuilds with it. `deviationsIncomplete` is true when the deviations
-were not read whole: no list, an item that is not text, or more than 20 items. It is false in a summary written before
+were not read whole: no list, an item that is not text, more than 20 items, a field written twice, or text after the
+object. It is false in a summary written before
 the field existed. Only a check repair acts on it.
 
 A plan built step by step (M4 slice 3, §6.6, A2) adds three wire components. `ExecuteWorkRun.checkpointRequired`
@@ -385,8 +386,8 @@ starts nothing, as in the dispatcher. It then asks the review gate (`ChecksReade
 checks of the repository's "Wait for" setting (V151), and goes on only when that pull request is open at this head and
 those checks are red. An optional check that failed beside green required ones is not repaired. While any check in that
 set still runs, the verdict is pending and the whole batch waits. A gate read the forge refuses for good
-(`ScmApiException.isLastingRefusal`: 401, 403 that is no rate limit, 404) or a missing reviewer account hands the item
-over with `review_fix_checks_insufficient`, after the same checks under the locks; any other failed read is tried again.
+(`ScmApiException.isLastingRefusal`: 401, 403 that is no rate limit, 404), a check list longer than one read returns
+(`history_incomplete`, which the review wait counts as pending) or a missing reviewer account hands the item over with `review_fix_checks_insufficient`, after the same checks under the locks; any other failed read is tried again.
 
 Evidence collection precedes the locks. The observer holds the review round lock across the
 item transaction and takes the same lock as a manual `/fix`. It checks the generation, attempt,
@@ -428,8 +429,10 @@ with the tool's error code or a known phrase (`src/Main.ts:7 error TS2322`,
 Gradle prints after `PriceTest > ` is a display name and is dropped, even when it is one word.
 The rest of the line, an assertion's values among it, is dropped, since it can hold a credential no
 filter knows. A line without a position or a test, such as "Error: step failed", is not evidence.
-A job is named in the prompt as its workflow file writes it, without its matrix values (`test (customer)` is `test`):
-the fixer finds the job by that name. Names are limited to 160 characters. An unrepresentable failure set or a check section
+A job is named in the prompt only by the parts of its name that stand word for word in the repository's CI files at that
+head (`DiffSource.fetchCiDefinitions`; on GitHub `.github/workflows`, one GraphQL request): `test (customer)` is
+`test`, and `integration - customer` from a computed name is withheld. The fixer finds the job by that name. Names over
+160 characters, and every name when the files cannot be read, are withheld too. An unrepresentable failure set or a check section
 over 18,000 characters including instructions and fences returns `INSUFFICIENT` without targets.
 The reader strips terminal sequences and timestamps and masks known credentials, sensitive
 assignments and common personal identifiers. This filtering is best effort. Only sanitized
@@ -445,7 +448,7 @@ handed round names the exhausted policy limit in `note`. Only a limit hand-off c
 on recheck. Neither outcome dispatches a run or charges the skipped review.
 
 Every check blocks publication. A check repair that ends without a step summary, or with
-`deviationsIncomplete` and no `LEFT` that could be read, did not say what it repaired, so it is handed over with
+`deviationsIncomplete` or an unclear `LEFT` (one that names no check of the batch) and no `LEFT` that could be read, did not say what it repaired, so it is handed over with
 `review_fix_checks_unreported`. A deviation beginning with a valid `LEFT T<n>` counts even
 without a reason or a commit. The round records `review_fix_checks_left` and keeps the
 explanation encrypted. The dashboard shows only the unresolved numbers.

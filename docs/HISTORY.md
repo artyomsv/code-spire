@@ -4296,7 +4296,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   now takes the failed checks, with their log handles, from the gate's own verdict, waits while any of them runs, and
   tests the "Wait for" setting again under the locks. A gate read refused for good hands the item over. Deviations that
   were not read whole hold the repair. Test display names and matrix values stay out of the prompt. The REST read of
-  check runs fails when a page boundary moved. Upgrading: roll the run worker too; an old one does not send
+  check runs fails when a page boundary moved. The third review closed three more ways past those guards: a check list
+  longer than one read is told apart from running checks and hands over, a job is named only as far as the repository's
+  workflow files hold its name, and a report with a field written twice or an unclear `LEFT` is not published. Upgrading: roll the run worker too; an old one does not send
   `deviationsIncomplete`, and its malformed report reads as an empty one.
 
 - **Work item repository choices (2026-12-21).** Viewers and administrators can read

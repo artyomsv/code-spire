@@ -29,11 +29,12 @@ final class WorkReviewCheckRead {
     private static final String NO_CONCLUSION = "completed";
 
     /**
+     * @param head the commit the checks ran on, whose CI files verify their names
      * @param failed the checks that hold the review, as the gate read them; it names at most
      *               {@link dev.codespire.contract.port.PullRequestLander#MAX_FAILED_CHECKS}, more than {@link #MAX_JOBS}
      * @param budget the time the whole read may take
      */
-    record Ask(RepoRef repo, List<FailedCheck> failed, SecretScrub scrub, Duration budget) {}
+    record Ask(RepoRef repo, String head, List<FailedCheck> failed, SecretScrub scrub, Duration budget) {}
 
     private final DiffSource source;
     private final Ask ask;
@@ -70,11 +71,12 @@ final class WorkReviewCheckRead {
     }
 
     private Evidence targets(List<FailedCheck> failed) throws InterruptedException {
+        Future<List<String>> files = reads.submit(() -> source.fetchCiDefinitions(ask.repo(), ask.head()));
         List<Future<String>> messages = failed.stream().map(job -> reads.submit(() -> message(job))).toList();
+        List<String> definitions = await(files, deadline - ask.budget().toNanos() / 2); // slow files never cost the logs
         List<WorkReviewFixPrompt.Target> targets = new ArrayList<>();
         for (int i = 0; i < failed.size(); i++) {
-            String name = CheckDiagnostics.jobName(ask.scrub(), failed.get(i).name());
-            if (name.isBlank() || name.length() > 160) return new Evidence(Outcome.INSUFFICIENT);
+            String name = CheckDiagnostics.jobName(ask.scrub(), failed.get(i).name(), definitions == null ? List.of() : definitions);
             String message = await(messages.get(i), deadline);
             targets.add(new WorkReviewFixPrompt.Target(i + 1, "check:" + (i + 1), "BLOCKER", name,
                     message == null ? CheckDiagnostics.UNAVAILABLE : message, null, true));

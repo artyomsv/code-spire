@@ -116,6 +116,13 @@ class WorkReviewFixPromptTest {
         assertEquals(List.of(), WorkReviewFixPrompt.leftOf(new StepSummary(List.of("LEFT T1: a decision, not a deviation"), List.of(), List.of()), 2));
     }
 
+    @Test void aLeftThatNamesNoCheckOfTheBatchIsUnclear() {
+        for (String unclear : List.of("LEFT T1, T2: TEST", "LEFT T3: TEST", "LEFT: T1", "- LEFT the first check", "left t1: TEST"))
+            assertTrue(WorkReviewFixPrompt.leftUnclear(new StepSummary(List.of(), List.of(), List.of(unclear)), 2), unclear);
+        for (String clear : List.of("LEFT T1", "LEFT T2: TEST", "Left over code was removed", "renamed a helper"))
+            assertFalse(WorkReviewFixPrompt.leftUnclear(new StepSummary(List.of(), List.of(), List.of(clear)), 2), clear);
+    }
+
     @Test void checksAcceptBareTargetNumbersButFindingsStillRequireReasons() {
         StepSummary summary = new StepSummary(List.of(), List.of(), List.of(
                 "LEFT T0", "LEFT T3", "LEFT T2x", "LEFT T9999999999999", "LEFT T1", "LEFT T1: duplicate", "LEFT T2:"));

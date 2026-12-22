@@ -74,7 +74,9 @@ class StepSummariesTest {
     @Test
     void deviationsThatWereNotReadWholeAreMarked() {
         for (String lost : List.of("{}", "{\"deviations\":null}", "{\"deviations\":\"LEFT T1: TEST-reason\"}",
-                "{\"deviations\":[{\"LEFT\":\"T1\"}]}", "{\"deviations\":[" + "\"TEST\",".repeat(20) + "\"LEFT T1\"]}")) {
+                "{\"deviations\":[{\"LEFT\":\"T1\"}]}", "{\"deviations\":[" + "\"TEST\",".repeat(20) + "\"LEFT T1\"]}",
+                "{\"deviations\":[\"LEFT T1: TEST-reason\"],\"deviations\":[]}",
+                "{\"deviations\":[]} {\"deviations\":[\"LEFT T1: TEST-reason\"]}")) {
             assertTrue(parsed(lost).deviationsIncomplete(), lost);
         }
         for (String whole : List.of("{\"deviations\":[]}", "{\"deviations\":[\"LEFT T1: TEST-reason\"]}")) {

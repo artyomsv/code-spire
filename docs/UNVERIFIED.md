@@ -2699,7 +2699,7 @@ secrets or discard useful errors. Do not record log contents in the acceptance r
 The structured facts were written from the known output of javac, Gradle, Maven, tsc, Go, Rust, pytest and
 Vitest, not from collected CI logs: another tool's failure gives no fact and the item is handed over.
 The two queue workers, the one-minute interval, two checks with one name, a changed "Wait for" setting, a refused gate
-read and a moved page boundary are proven by tests only. A gate that is unreadable for another lasting reason, such as a
+read, a check list over one page, a withheld job name and a moved page boundary are proven by tests only. A gate that is unreadable for another lasting reason, such as a
 branch rule that requires workflows, is not told apart from a passing fault: the item stays at `review_skipped`.
 
 ### Blocked check repairs (unverified live)

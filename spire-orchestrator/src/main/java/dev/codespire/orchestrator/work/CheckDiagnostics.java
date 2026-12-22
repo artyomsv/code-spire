@@ -3,10 +3,12 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.scm.LogTail;
 import dev.codespire.secrets.SecretScrub;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * What a failed job's log says, as structure only: a source position with the tool's error code or a known phrase, or
@@ -17,6 +19,8 @@ import java.util.regex.Pattern;
 final class CheckDiagnostics {
     static final int TAIL_BYTES = 16_384;
     static final String UNAVAILABLE = "Diagnostics unavailable for this job.";
+    static final String UNNAMED = "Job name withheld: it is not in the repository's CI files.";
+    private static final int MAX_NAME = 160;
     private static final int MAX_LINES = 4;
     private static final int MAX_LINE = 240;
     private static final Pattern OSC = Pattern.compile("\\x1b\\][^\\x07\\x1b]*(?:\\x07|\\x1b\\\\|$)");
@@ -52,9 +56,27 @@ final class CheckDiagnostics {
         return scrub.cleanDiagnosticLine(TIME.matcher(text).replaceAll("")).strip();
     }
 
-    /** The job's name as its workflow file writes it: the fixer finds the job by it. Its matrix values are dropped. */
-    static String jobName(SecretScrub scrub, String name) {
-        String kept = clean(scrub, name);
+    /**
+     * The parts of the job's name that stand word for word in the repository's own CI files, so the fixer can find the
+     * job. A forge renders the name, and a workflow can compute any part of it, in brackets or not: what the files do
+     * not hold is dropped, and a name of which nothing is left is {@link #UNNAMED}.
+     */
+    static String jobName(SecretScrub scrub, String name, List<String> definitions) {
+        String whole = clean(scrub, name); // a job can be called "tests (docker)" without any matrix
+        String kept = held(whole, definitions) ? whole : Arrays.stream(withoutMatrix(whole).split(" / ")).map(String::strip)
+                .filter(part -> held(part, definitions)).collect(Collectors.joining(" / "));
+        return kept.isEmpty() || kept.length() > MAX_NAME ? UNNAMED : kept;
+    }
+
+    /** {@code part} stands in a file as whole words: "a" inside "main" is not the name "a". */
+    private static boolean held(String part, List<String> definitions) {
+        Pattern words = Pattern.compile("(?<![\\w-])" + Pattern.quote(part) + "(?![\\w-])");
+        return !part.isBlank() && definitions.stream().anyMatch(file -> words.matcher(file).find());
+    }
+
+    /** GitHub writes a matrix job as "test (value, value)"; the file holds "test". */
+    private static String withoutMatrix(String name) {
+        String kept = name;
         for (String before = ""; !before.equals(kept); ) {
             before = kept;
             kept = MATRIX.matcher(kept).replaceAll("");
