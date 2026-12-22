@@ -39,6 +39,21 @@ describe('ProviderForm', () => {
     }));
   });
 
+  // React writes the value of a controlled input into its `value` attribute, so the attribute tells the two apart.
+  it('never holds the typed key in React, and empties the field after the save', async () => {
+    vi.spyOn(api, 'createLlmProvider').mockResolvedValue(llmProvider());
+    show(null);
+    const secret = screen.getByLabelText('API key');
+    fireEvent.change(secret, { target: { value: 'TEST-not-a-key' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'TEST-provider' } });
+    expect(secret).toHaveValue('TEST-not-a-key');
+    expect(secret).not.toHaveAttribute('value', 'TEST-not-a-key');
+    fireEvent.click(screen.getByRole('button', { name: 'Add provider' }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(secret).toHaveValue('');
+  });
+
   it('has no key field on an edit, and sends no key and no default', async () => {
     const provider = llmProvider({ enabled: false });
     const update = vi.spyOn(api, 'updateLlmProvider').mockResolvedValue(provider);
@@ -71,8 +86,10 @@ describe('ProviderForm', () => {
   it('keeps the panel open with the server\'s words when the save is refused', async () => {
     vi.spyOn(api, 'createLlmProvider').mockRejectedValue(new Error('TEST-the key was refused'));
     show(null);
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'TEST-not-a-key' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add provider' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('TEST-the key was refused');
+    expect(screen.getByLabelText('API key')).toHaveValue('TEST-not-a-key');
     expect(onSaved).not.toHaveBeenCalled();
   });
 });

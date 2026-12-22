@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import {
   createLlmProvider, updateLlmProvider, type LlmModelView, type LlmProviderInput, type LlmProviderView, type LlmType,
 } from '../../api';
@@ -24,7 +24,6 @@ interface ProviderFields {
   name: string;
   type: LlmType;
   baseUrl: string;
-  apiKey: string;
   temperature: string;
   maxTokens: string;
   isDefault: boolean;
@@ -36,7 +35,6 @@ function fieldsOf(provider: LlmProviderView | null): ProviderFields {
     name: provider?.name ?? '',
     type: provider?.type ?? 'openai',
     baseUrl: provider?.baseUrl ?? defaultBaseUrl('openai'),
-    apiKey: '',
     temperature: String(provider?.temperature ?? 0.2),
     maxTokens: provider?.maxTokens != null ? String(provider.maxTokens) : '',
     isDefault: provider?.isDefault ?? false,
@@ -45,7 +43,7 @@ function fieldsOf(provider: LlmProviderView | null): ProviderFields {
 }
 
 /** What the server gets. An edit carries no key and no default: both have actions of their own. */
-function inputOf(fields: ProviderFields, initial: LlmProviderView | null): LlmProviderInput {
+function inputOf(fields: ProviderFields, initial: LlmProviderView | null, apiKey: string): LlmProviderInput {
   const input: LlmProviderInput = {
     name: fields.name.trim(),
     type: fields.type,
@@ -57,7 +55,7 @@ function inputOf(fields: ProviderFields, initial: LlmProviderView | null): LlmPr
   if (initial) return input;
   return {
     ...input,
-    apiKey: fields.apiKey.trim() || undefined,
+    apiKey: apiKey.trim() || undefined,
     isDefault: fields.isDefault,
     defaultModel: fields.isDefault && fields.defaultModel ? fields.defaultModel : undefined,
   };
@@ -80,10 +78,14 @@ interface ProviderFormProps {
   onSaved: (saved: LlmProviderView) => Promise<void>;
 }
 
-/** Adds a provider or changes its connection. Its keys are changed in its card, so an edit has no key field. */
+/**
+ * Adds a provider or changes its connection. Its keys are changed in its card, so an edit has no key field. A typed key
+ * stays in its input and never enters React state.
+ */
 export default function ProviderForm({ initial, models, hasEnabledDefault, onClose, onSaved }: ProviderFormProps) {
   const ids = useId();
   const [fields, setFields] = useState(() => fieldsOf(initial));
+  const secret = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editing = initial !== null;
@@ -100,8 +102,10 @@ export default function ProviderForm({ initial, models, hasEnabledDefault, onClo
     setBusy(true);
     setError(null);
     try {
-      const input = inputOf(fields, initial);
-      await onSaved(initial ? await updateLlmProvider(initial.id, input) : await createLlmProvider(input));
+      const input = inputOf(fields, initial, secret.current?.value ?? '');
+      const saved = initial ? await updateLlmProvider(initial.id, input) : await createLlmProvider(input);
+      if (secret.current) secret.current.value = '';
+      await onSaved(saved);
     } catch (failure) {
       setError(failureText(failure));
     } finally {
@@ -133,8 +137,7 @@ export default function ProviderForm({ initial, models, hasEnabledDefault, onClo
       {!editing && (
         <SettingField label="API key" scope="provider" inputId={`${ids}-key`}
           hint="Required. The provider's first key. It is tested before it is saved, stored encrypted, and never shown again.">
-          <input id={`${ids}-key`} type="password" autoComplete="new-password" value={fields.apiKey}
-            onChange={e => patch({ apiKey: e.target.value })} />
+          <input id={`${ids}-key`} type="password" autoComplete="new-password" ref={secret} />
         </SettingField>
       )}
       <SettingField label="Temperature" scope="provider" inputId={`${ids}-temperature`} hint="From 0 to 2.">

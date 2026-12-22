@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import SettingField from '../SettingField';
 import SidePanel from '../SidePanel';
@@ -14,7 +14,6 @@ const BAD_DAY = 'Enter a day from 1 to 31.';
 
 interface KeyFields {
   label: string;
-  apiKey: string;
   budget: string;
   resetDay: string;
 }
@@ -44,16 +43,15 @@ function resetDayOf(text: string): number | undefined {
   return day >= 1 && day <= 31 ? day : undefined;
 }
 
-/** What the server gets, or null while a field cannot be sent. */
-function inputOf(fields: KeyFields, initial: KeyView | null): KeyInput | null {
+/** What the server gets beside the secret, or null while a field cannot be sent. */
+function settingsOf(fields: KeyFields, initial: KeyView | null, secretTyped: boolean): Omit<KeyInput, 'apiKey'> | null {
   const label = fields.label.trim();
-  const apiKey = fields.apiKey.trim() || null;
   const stored = initial?.budget.limitMillicents ?? null;
   // An amount nobody touched goes back as it was read, also one the field would refuse when typed.
   const budgetMillicents = fields.budget === budgetText(stored) ? stored : budgetOf(fields.budget);
   const budgetResetDay = resetDayOf(fields.resetDay);
-  if (!label || (!initial && !apiKey) || budgetMillicents === undefined || budgetResetDay === undefined) return null;
-  return { label, apiKey, budgetMillicents, budgetResetDay };
+  if (!label || (!initial && !secretTyped) || budgetMillicents === undefined || budgetResetDay === undefined) return null;
+  return { label, budgetMillicents, budgetResetDay };
 }
 
 interface KeyFormProps {
@@ -65,31 +63,35 @@ interface KeyFormProps {
   onSaved: (saved: KeyView, tested: boolean) => void;
 }
 
-/** Adds a key to a provider, or changes one in place. The typed secret lives in this component's state only. */
+/** Adds a key to a provider, or changes one in place. A typed secret stays in its input: state knows only that it is there. */
 export default function KeyForm({ providerId, initial, onClose, onSaved }: KeyFormProps) {
   const ids = useId();
   const client = useQueryClient();
   const [fields, setFields] = useState<KeyFields>(() => ({
     label: initial?.label ?? '',
-    apiKey: '',
     budget: budgetText(initial?.budget.limitMillicents ?? null),
     resetDay: String(initial?.budget.resetDay ?? 1),
   }));
+  const secret = useRef<HTMLInputElement>(null);
+  const [secretTyped, setSecretTyped] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const patch = (change: Partial<KeyFields>) => setFields(previous => ({ ...previous, ...change }));
-  const input = inputOf(fields, initial);
+  const settings = settingsOf(fields, initial, secretTyped);
   const badBudget = budgetOf(fields.budget) === undefined
     && fields.budget !== budgetText(initial?.budget.limitMillicents ?? null);
   const badDay = resetDayOf(fields.resetDay) === undefined;
 
-  async function save(wanted: KeyInput) {
+  async function save(wantedSettings: Omit<KeyInput, 'apiKey'>) {
+    const wanted: KeyInput = { ...wantedSettings, apiKey: secret.current?.value.trim() || null };
     setBusy(true);
     setError(null);
     try {
       const saved = initial
         ? await updateProviderKey(providerId, initial.id, wanted)
         : await addProviderKey(providerId, wanted);
+      if (secret.current) secret.current.value = '';
+      setSecretTyped(false);
       void invalidateProviderKeys(client, providerId);
       onSaved(saved, wanted.apiKey !== null);
     } catch (failure) {
@@ -98,10 +100,10 @@ export default function KeyForm({ providerId, initial, onClose, onSaved }: KeyFo
     }
   }
 
-  const saveLabel = fields.apiKey.trim() ? 'Test and save' : 'Save';
+  const saveLabel = secretTyped ? 'Test and save' : 'Save';
   const actions = <>
-    <button type="button" className="btn" disabled={busy || input === null}
-      onClick={() => { if (input) void save(input); }}>{busy ? 'Saving…' : saveLabel}</button>
+    <button type="button" className="btn" disabled={busy || settings === null}
+      onClick={() => { if (settings) void save(settings); }}>{busy ? 'Saving…' : saveLabel}</button>
     <button type="button" className="btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
   </>;
   const reached = initial !== null && initial.budget.reached && !isPastReset(initial.budget);
@@ -115,9 +117,9 @@ export default function KeyForm({ providerId, initial, onClose, onSaved }: KeyFo
         hint={initial
           ? 'Optional. A key can only be replaced, never read back. A new one is tested with the vendor before it is saved.'
           : 'Required. It is tested with the vendor before it is saved, stored encrypted, and never shown again.'}>
-        <input id={`${ids}-key`} type="password" autoComplete="new-password" value={fields.apiKey}
+        <input id={`${ids}-key`} type="password" autoComplete="new-password" ref={secret}
           placeholder={initial ? 'Leave empty to keep the current key' : ''}
-          onChange={e => patch({ apiKey: e.target.value })} />
+          onChange={e => setSecretTyped(e.target.value.trim() !== '')} />
       </SettingField>
       <div className="field-row-2">
         <SettingField label="Budget (USD)" scope="key" inputId={`${ids}-budget`} hint="Empty means no budget.">

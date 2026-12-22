@@ -53,6 +53,27 @@ describe('KeyForm — edit', () => {
     expect(update().mock.calls[0][2].apiKey).toBe('TEST-new-secret');
   });
 
+  // React writes the value of a controlled input into its `value` attribute, so the attribute tells the two apart.
+  it('never holds the typed key in React, and empties the field after the save', async () => {
+    const { onSaved } = renderForm(providerKey());
+    const secret = screen.getByLabelText('New key');
+    type('New key', 'TEST-new-secret');
+    type('Label', 'TEST-renamed');
+    expect(secret).toHaveValue('TEST-new-secret');
+    expect(secret).not.toHaveAttribute('value', 'TEST-new-secret');
+    fireEvent.click(button('Test and save'));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(update().mock.calls[0][2].apiKey).toBe('TEST-new-secret');
+    expect(secret).toHaveValue('');
+  });
+
+  it('takes a key of spaces for none', () => {
+    renderForm(providerKey());
+    type('New key', '  ');
+    expect(button('Save')).toBeEnabled();
+  });
+
   it.each([
     ['25.00', 2_500_000],
     ['0.29', 29_000],
