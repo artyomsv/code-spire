@@ -99,7 +99,8 @@ export default function ProvidersTab({ addressChanges }: { addressChanges: Addre
       ))}
 
       {form && (
-        <ProviderForm initial={form === 'new' ? null : form} models={models}
+        // Keyed, as the key panel is: a form kept for another provider would save this one's name and address to it.
+        <ProviderForm key={form === 'new' ? 'new' : form.id} initial={form === 'new' ? null : form} models={models}
           hasEnabledDefault={providers.some(p => p.isDefault && p.enabled)}
           onClose={() => setForm(null)} onSaved={providerSaved} />
       )}

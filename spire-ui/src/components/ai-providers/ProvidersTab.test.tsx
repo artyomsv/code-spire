@@ -245,6 +245,25 @@ describe('ProvidersTab — an address change', () => {
   });
 });
 
+describe('ProvidersTab — the provider panel', () => {
+  it('starts again for another provider, so one provider\'s address is never saved to another', async () => {
+    const other = provider({ id: 'TEST-provider-2', name: 'TEST-other', baseUrl: 'https://other.example.test/v1', isDefault: false });
+    vi.mocked(api.fetchLlmProviders).mockResolvedValue([provider(), other]);
+    const update = vi.spyOn(api, 'updateLlmProvider').mockResolvedValue(other);
+    renderTab();
+    fireEvent.click(await enabledButton('Edit provider TEST-provider'));
+    await screen.findByRole('dialog', { name: 'Edit LLM provider' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit provider TEST-other' }));
+
+    const form = screen.getByRole('dialog', { name: 'Edit LLM provider' });
+    expect(within(form).getByLabelText('Name')).toHaveValue('TEST-other');
+    fireEvent.click(within(form).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith('TEST-provider-2',
+      expect.objectContaining({ name: 'TEST-other', baseUrl: 'https://other.example.test/v1' })));
+  });
+});
+
 describe('ProvidersTab — the key panel', () => {
   it('starts again for another key, so what was typed for one is never saved to the other', async () => {
     vi.mocked(keysApi.fetchProviderKeys).mockResolvedValue([
