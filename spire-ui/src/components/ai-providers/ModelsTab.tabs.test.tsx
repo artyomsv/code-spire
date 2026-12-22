@@ -86,58 +86,28 @@ describe('ModelsTab — models by provider', () => {
   });
 });
 
-describe('ModelsTab — a vendor used only through harness keys', () => {
-  const harnessKey = (type: string): api.HarnessCredentialView => ({
-    id: `TEST-key-${type}`, label: 'TEST-key', type, baseUrl: 'https://example.invalid', enabled: true,
-    rateLimitedUntil: null, rejectedAt: null, lastUsedAt: null,
-  });
-
+describe('ModelsTab — which vendors have a tab', () => {
   beforeEach(() => {
-    vi.mocked(api.fetchLlmProviders).mockResolvedValue([PROVIDERS[0]]);
     vi.mocked(api.fetchLlmModels).mockResolvedValue([
       manualModel({ id: 'TEST-m4', name: 'TEST-anth', label: 'TEST anthropic manual', type: 'anthropic' }),
     ]);
   });
 
-  it('gets its own tab, where its manual model keeps Edit and Delete', async () => {
-    vi.spyOn(api, 'fetchHarnessCredentials').mockResolvedValue([harnessKey('anthropic')]);
+  it('a vendor with a provider has one, where its manual model keeps Edit and Delete', async () => {
     renderModelsTab();
 
-    fireEvent.click(within(await tabList()).getByRole('tab', { name: 'anthropic (harness keys)' }));
+    fireEvent.click(within(await tabList()).getByRole('tab', { name: 'TEST-anthropic' }));
 
     const row = (await screen.findByText('TEST-anth')).closest('tr') as HTMLElement;
     await waitFor(() => expect(within(row).getByRole('button', { name: 'Edit' })).toBeEnabled());
     expect(within(row).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /add model/i }));
-    const dialog = await screen.findByRole('dialog', { name: 'Add model' });
-    expect(within(dialog).getByRole('combobox', { name: 'Type' })).toHaveTextContent('anthropic');
   });
 
-  it('a vendor with neither an API provider nor a harness key stays hidden', async () => {
-    vi.spyOn(api, 'fetchHarnessCredentials').mockResolvedValue([]);
+  it('a vendor with no provider stays hidden', async () => {
+    vi.mocked(api.fetchLlmProviders).mockResolvedValue([PROVIDERS[0]]);
     renderModelsTab();
 
     const tabs = within(await tabList()).getAllByRole('tab');
     expect(tabs.map((tab) => tab.textContent)).toEqual(['TEST-openai-a']);
-  });
-
-  it('a failed read of the harness keys still shows the API-provider tabs, says so, and retries', async () => {
-    const keys = vi.spyOn(api, 'fetchHarnessCredentials').mockRejectedValue(new Error('TEST-keys down'));
-    renderModelsTab();
-
-    const tabs = within(await tabList()).getAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['TEST-openai-a']);
-    const notice = await screen.findByText(/Harness keys could not be loaded/);
-    expect(notice).toHaveTextContent('TEST-keys down');
-    expect(notice).toHaveTextContent('models of vendors used only through them are hidden');
-
-    keys.mockResolvedValue([harnessKey('anthropic')]);
-    fireEvent.click(screen.getByRole('button', { name: 'Retry loading the harness keys' }));
-
-    fireEvent.click(await within(await tabList()).findByRole('tab', { name: 'anthropic (harness keys)' }));
-    const row = (await screen.findByText('TEST-anth')).closest('tr') as HTMLElement;
-    await waitFor(() => expect(within(row).getByRole('button', { name: 'Edit' })).toBeEnabled());
-    expect(within(row).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
-    expect(screen.queryByText(/Harness keys could not be loaded/)).not.toBeInTheDocument();
   });
 });

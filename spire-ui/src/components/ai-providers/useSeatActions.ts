@@ -19,11 +19,16 @@ function seatFailureText(failure: unknown): string {
   return text;
 }
 
-/** Names the seat a sign-in reached. `before` is the list from before it; without one, old and new look the same. */
+/**
+ * Names the seat a sign-in reached. `before` is the list from before it; without one, old and new look the same. Only a
+ * new seat is said to be usable now: a renewed one may still rest until the vendor's reset.
+ */
 function signedInText(label: string, seatId: string | null, before: HarnessCredentialView[] | undefined): string {
   if (before === undefined || seatId === null) return 'The sign-in is saved.';
   const renewed = before.find(seat => seat.id === seatId);
-  return renewed ? `${renewed.label} is renewed.` : `Saved ${label}.`;
+  return renewed
+    ? `${renewed.label} is renewed.`
+    : `Saved ${label}. Reviews and builds set to pay with a subscription can use it now.`;
 }
 
 /** The actions of the seats: one at a time, each with what happened as text. */
@@ -38,7 +43,7 @@ export function useSeatActions() {
     outcome,
     /** A finished sign-in. It renewed the seat its account already had, or added one under the typed name. */
     signedIn: (label: string, seatId: string | null, before: HarnessCredentialView[] | undefined) =>
-      run(async () => done(`${signedInText(label, seatId, before)} Reviews and builds set to pay with a subscription can use it now.`)),
+      run(async () => done(signedInText(label, seatId, before))),
     switchOff: (seat: HarnessCredentialView) => run(async () => {
       await disableHarnessCredential(seat.id);
       return done(`${seat.label} is switched off.`);

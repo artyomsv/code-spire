@@ -93,7 +93,7 @@ export default function ModelsTab() {
           <p className="prov-note" role="status" aria-busy="true">Loading the models…</p>
         ) : (
           <SettingsLlmModelTabs tabs={modelTab.tabs} tab={modelTab.tab} onTab={modelTab.select} models={models}
-            catalogRows={catalogRows} actions={modelActions} keysRead={modelTab.keysRead} />
+            catalogRows={catalogRows} actions={modelActions} />
         )}
       </div>
 
