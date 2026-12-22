@@ -605,7 +605,7 @@ check_run_namespace() {   # check_run_namespace <rendered with the run worker on
             fail "the run namespace's quota lacks $key"
         fi
     done
-    # Two reviews, one specification or plan run, a seat sign-in and the self-check's pods at their limits.
+    # Two reviews, one factory run and a seat sign-in at their limits, with room left for the publisher of a delivery.
     for want in 'pods: "14"' 'requests.cpu: "2"' 'requests.memory: "5Gi"' 'limits.cpu: "17"' 'limits.memory: "18Gi"' \
         'persistentvolumeclaims: "13"' 'requests.storage: "26Gi"'; do
         if printf '%s\n' "$quota" | matches -Fx "    $want"; then
@@ -820,6 +820,135 @@ check_run_off() {
     fi
 }
 
+# --set-string arguments for keys of runWorker.runs.quota, in QUOTA_ARGS.
+quota() {   # quota <key>=<value>...
+    local pair key
+    QUOTA_ARGS=()
+    for pair in "$@"; do
+        key="${pair%%=*}"
+        QUOTA_ARGS+=(--set-string "runWorker.runs.quota.${key//./\\.}=${pair#*=}")
+    done
+}
+
+# The run worker renders with these values.
+fits() {   # fits <description> <helm args...>
+    local what="$1" out
+    shift
+    out="$(run_on "$@")"
+    if printf '%s' "$out" | matches '^Error'; then
+        fail "$what was refused: $(printf '%s' "$out" | grep Error | head -1)"
+    else
+        pass "$what is accepted"
+    fi
+}
+
+# The render fails, and says so in these words.
+too_small() {   # too_small <description> <message fragment> <helm args...>
+    local what="$1" needle="$2" out
+    shift 2
+    out="$(run_on "$@")"
+    if printf '%s' "$out" | matches '^Error' && printf '%s' "$out" | matches -F -- "$needle"; then
+        pass "$what is refused: $needle"
+    else
+        fail "$what is not refused with '$needle': $(printf '%s' "$out" | grep Error | head -1)"
+    fi
+}
+
+# The smallest quota for the default slots, 2 reviews and 1 build, and a sign-in: 3 units of 3 pods and one pod.
+SMALLEST_QUOTA=(pods=10 requests.cpu=1650m requests.memory=4768Mi limits.cpu=15000m limits.memory=16576Mi
+    persistentvolumeclaims=2 requests.storage=4096Mi)
+# The same quota with one key a step smaller, as "<key>=<too small>=<smallest>".
+ONE_STEP_SMALLER=(pods=9=10 requests.cpu=1649m=1650m requests.memory=4767Mi=4768Mi limits.cpu=14999m=15000m
+    limits.memory=16575Mi=16576Mi persistentvolumeclaims=1=2 requests.storage=4095Mi=4096Mi)
+# Room for any number of slots used below.
+WIDE_QUOTA=(pods=999 requests.cpu=999 requests.memory=999Gi limits.cpu=999 limits.memory=999Gi
+    persistentvolumeclaims=999 requests.storage=999Gi)
+
+# Each slot value reaches its own variable, and only a whole number of at least 1 is taken.
+check_run_slots() {
+    local got value
+    quota "${WIDE_QUOTA[@]}"
+    got="$(env_value "$(run_on)" spire-run-worker SPIRE_RUN_BUILD_CONCURRENCY)"
+    if [ "$got" = 1 ]; then
+        pass "SPIRE_RUN_BUILD_CONCURRENCY is 1 by default"
+    else
+        fail "SPIRE_RUN_BUILD_CONCURRENCY is '$got' by default, expected 1"
+    fi
+    value="$(run_on "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency=3 --set runWorker.reviewConcurrency=4)"
+    got="$(env_value "$value" spire-run-worker SPIRE_RUN_BUILD_CONCURRENCY)/$(env_value "$value" spire-run-worker SPIRE_RUN_REVIEW_CONCURRENCY)"
+    if [ "$got" = 3/4 ]; then
+        pass "buildConcurrency and reviewConcurrency reach the run worker"
+    else
+        fail "the slots of the run worker are '$got' (builds/reviews), expected the 3/4 that were set"
+    fi
+    for value in 0 -1 1.5 two; do
+        too_small "a build slot number of $value" \
+            "runWorker.buildConcurrency is \"$value\"; it must be a whole number of at least 1" \
+            "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency="$value"
+    done
+    too_small "a review slot number of 0" 'runWorker.reviewConcurrency is "0"; it must be a whole number of at least 1' \
+        --set runWorker.reviewConcurrency=0
+    too_small "a build slot number of 0 with the build lane off" 'runWorker.buildConcurrency is "0"' \
+        --set-string runWorker.buildLane=off --set runWorker.buildConcurrency=0
+}
+
+# Quotas that hold every slot: the smallest one for the default slots, and the guide's for two build slots.
+check_run_quota_fits() {
+    quota "${SMALLEST_QUOTA[@]}"
+    fits "the smallest quota for the default slots" "${QUOTA_ARGS[@]}"
+    quota pods=17 requests.cpu=2450m requests.memory=6496Mi limits.cpu=21500m limits.memory=23616Mi \
+        persistentvolumeclaims=15 requests.storage=30Gi
+    fits "the guide's quota for two build slots" "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency=2
+    # No build slot counts with the build lane off, however many are set: 2 units and a sign-in, and no claim.
+    quota pods=7 requests.cpu=1200m requests.memory=3392Mi limits.cpu=10500m limits.memory=11392Mi \
+        persistentvolumeclaims=0 requests.storage=0Gi
+    fits "a quota for the reviews alone with the build lane off" "${QUOTA_ARGS[@]}" \
+        --set-string runWorker.buildLane=off --set runWorker.buildConcurrency=9
+    # The clone sets the least a unit pod requests, and the agent's limits the most.
+    quota requests.cpu=1350m requests.memory=1632Mi
+    fits "the smallest requests for a small agent" "${QUOTA_ARGS[@]}" \
+        --set runWorker.runs.requests.cpu=100m --set runWorker.runs.requests.memory=64Mi
+    quota requests.cpu=7650m requests.memory=13984Mi
+    fits "the smallest requests for an agent that asks for more than its limits" "${QUOTA_ARGS[@]}" \
+        --set-string runWorker.runs.requests.cpu=4 --set runWorker.runs.requests.memory=8Gi
+    # A bigger run disk counts for the build's work; the disk of its checks stays 2Gi.
+    quota requests.storage=7Gi
+    fits "the smallest storage for a 5Gi run disk" "${QUOTA_ARGS[@]}" --set runWorker.runs.disk.size=5Gi
+    quota requests.cpu=0.5 limits.memory=1G
+    fits "a quota in a form the template does not read" "${QUOTA_ARGS[@]}"
+}
+
+# A quota one step too small is refused, and the message names the key and the smallest value that fits.
+check_run_quota_refuses() {
+    local step key rest
+    for step in "${ONE_STEP_SMALLER[@]}"; do
+        key="${step%%=*}"
+        rest="${step#*=}"
+        quota "$key=${rest%%=*}"
+        too_small "a quota with $key ${rest%%=*}" \
+            "runWorker.runs.quota.$key is ${rest%%=*} and must be at least ${rest#*=}" "${QUOTA_ARGS[@]}"
+    done
+    quota requests.cpu=1349m requests.memory=1631Mi
+    too_small "a quota under the clone's requests" 'requests.cpu is 1349m and must be at least 1350m; ' "${QUOTA_ARGS[@]}" \
+        --set runWorker.runs.requests.cpu=100m --set runWorker.runs.requests.memory=64Mi
+    too_small "a quota under the clone's memory" 'requests.memory is 1631Mi and must be at least 1632Mi' "${QUOTA_ARGS[@]}" \
+        --set runWorker.runs.requests.cpu=100m --set runWorker.runs.requests.memory=64Mi
+    # A build slot more counts one unit, two claims and two disks more.
+    quota "${WIDE_QUOTA[@]}" pods=12 persistentvolumeclaims=3 requests.storage=7Gi
+    too_small "the pods of two build slots" 'quota.pods is 12 and must be at least 13' \
+        "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency=2
+    too_small "the claims of two build slots" 'quota.persistentvolumeclaims is 3 and must be at least 4' \
+        "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency=2
+    too_small "the disks of two build slots" 'quota.requests.storage is 7Gi and must be at least 8192Mi' \
+        "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency=2
+    quota requests.storage=7167Mi
+    too_small "the storage for a 5Gi run disk" 'requests.storage is 7167Mi and must be at least 7168Mi' \
+        "${QUOTA_ARGS[@]}" --set runWorker.runs.disk.size=5Gi
+    quota pods=6
+    too_small "a quota too small for the reviews with the build lane off" 'quota.pods is 6 and must be at least 7' \
+        "${QUOTA_ARGS[@]}" --set-string runWorker.buildLane=off
+}
+
 check_run_images_edge() { check_run_images "$1" edge; }
 
 check_run_worker() {
@@ -834,6 +963,9 @@ check_run_worker() {
     check_run_rbac "$out"
     check_run_namespace "$out"
     check_run_worker_pod "$out"
+    check_run_slots
+    check_run_quota_fits
+    check_run_quota_refuses
     # A raised timeout with a startupSeconds raised to match passes: the check reads both from the render.
     check_run_worker_pod "$(run_on --set runWorker.extraEnv[0].name=SPIRE_RUN_K8S_UNIT_START_TIMEOUT \
         --set-string runWorker.extraEnv[0].value=10m --set runWorker.startupSeconds=780)"
@@ -913,14 +1045,6 @@ check_run_worker() {
         pass "an agent image that is set wins over the registry's"
     else
         fail "SPIRE_FACTORY_AGENT_IMAGE_CODEX is '$got', expected the image that was set"
-    fi
-    # The quota's room for a build is asked only of a worker that builds: with the build lane off no build makes a claim.
-    out="$(run_on --set-string runWorker.buildLane=off --set-string runWorker.runs.quota.persistentvolumeclaims=1 \
-        --set 'runWorker.runs.quota.requests\.storage=1Gi')"
-    if printf '%s' "$out" | matches '^Error'; then
-        fail "a quota with no room for a claim was refused with the build lane off: $(printf '%s' "$out" | grep Error | head -1)"
-    else
-        pass "with the build lane off the quota needs no room for a build's claims"
     fi
     out="$(render values-simple.yaml --namespace "$RELEASE_NS")"
     if printf '%s' "$out" | matches 'SPIRE_FACTORY_AGENT_IMAGE'; then
@@ -1152,14 +1276,6 @@ self_test() {
         --set runWorker.images.publisher=TEST-registry/spire-publisher:1 \
         --set runWorker.images.modelProxy=TEST-registry/spire-model-proxy:1 \
         --set runWorker.images.egressProxy=TEST-registry/spire-egress-proxy:1 || broken=1
-    refuses "a quota with room for one claim" \
-        'runWorker.runs.quota.persistentvolumeclaims is 1; a build needs 2 claims at once' \
-        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
-        --set-string runWorker.runs.quota.persistentvolumeclaims=1 || broken=1
-    refuses "a quota with room for one disk" \
-        'runWorker.runs.quota.requests.storage is 3Gi, under twice runWorker.runs.disk.size (2Gi)' \
-        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
-        --set 'runWorker.runs.quota.requests\.storage=3Gi' || broken=1
     refuses "an agent image key that is not a harness name" \
         'factory.agentImages has the key "1bad"' \
         --set factory.agentImages.1bad=TEST-registry/test-agent:1 || broken=1
@@ -1254,6 +1370,48 @@ self_test() {
         's/failureThreshold: {{ div .*/failureThreshold: 5/' || broken=1
     breaks "a startupSeconds below what the self-check needs" check_run_worker_pod 'less than the self-check needs' values.yaml \
         's/^  startupSeconds: 480$/  startupSeconds: 300/' || broken=1
+    # The slots and the quota's room for them. Each rule is broken once, and its own assertion must say so.
+    local rq=templates/_run-quota.tpl sizes=files/unit-sizes.yaml
+    breaks "a build slot number that ignores its value" check_run_slots "are '1/4'" "$rw" \
+        's/"value" \.Values\.runWorker\.buildConcurrency) | quote/"value" 1) | quote/' || broken=1
+    breaks "a review slot number that ignores its value" check_run_slots "are '3/2'" "$rw" \
+        's/"value" \.Values\.runWorker\.reviewConcurrency) | quote/"value" 2) | quote/' || broken=1
+    breaks "a default of two build slots" check_run_slots "is '2' by default" values.yaml \
+        's/^  buildConcurrency: 1$/  buildConcurrency: 2/; s/requests\.cpu: "2"/requests.cpu: "3"/; s/requests\.memory: 5Gi/requests.memory: 7Gi/; s/limits\.cpu: "17"/limits.cpu: "22"/; s/limits\.memory: 18Gi/limits.memory: 24Gi/' || broken=1
+    breaks "a slot number of 0" check_run_slots 'build slot number of 0 is not refused' "$rq" \
+        's/\^\[1-9\]\[0-9\]{0,5}\$/^[0-9]{1,6}$/' || broken=1
+    breaks "a negative slot number" check_run_slots 'build slot number of -1 is not refused' "$rq" \
+        's/\^\[1-9\]\[0-9\]{0,5}\$/^-?[1-9][0-9]{0,5}$/' || broken=1
+    breaks "a slot number that starts as a number" check_run_slots 'build slot number of 1\.5 is not refused' "$rq" \
+        's/\^\[1-9\]\[0-9\]{0,5}\$/^[1-9][0-9]{0,5}/' || broken=1
+    breaks "a slot number in words" check_run_slots 'build slot number of two is not refused' "$rq" \
+        's/\^\[1-9\]\[0-9\]{0,5}\$/^([1-9][0-9]{0,5}|two)$/' || broken=1
+    breaks "build slots counted with the build lane off" check_run_quota_fits 'with the build lane off was refused' "$rq" \
+        's/{{- \$builds = 0 -}}//' || broken=1
+    breaks "no slots counted with the build lane off" check_run_quota_refuses 'with the build lane off is not refused' "$rq" \
+        's/{{- \$builds = 0 -}}/{{- $builds = 0 -}}{{- $reviews = 0 -}}/' || broken=1
+    breaks "a quota check that asks for more than the smallest quota" check_run_quota_fits 'default slots was refused' "$sizes" \
+        's/limits: {cpuMillis: 2500, memoryMi: 4608}/limits: {cpuMillis: 2501, memoryMi: 4608}/' || broken=1
+    breaks "a quota check with no least request" check_run_quota_refuses "under the clone's requests is not refused" "$sizes" \
+        's/leastRequests: {cpuMillis: 250, memoryMi: 256}/leastRequests: {cpuMillis: 0, memoryMi: 0}/' || broken=1
+    breaks "a quota check that ignores the agent's limits" check_run_quota_fits 'more than its limits was refused' "$sizes" \
+        's/agentLimits: {cpuMillis: 2000, memoryMi: 4096}/agentLimits: {cpuMillis: 9999, memoryMi: 9999}/' || broken=1
+    breaks "a quota check with no pod for a sign-in" check_run_quota_refuses 'with pods 9 is not refused' "$rq" \
+        's/(add (mul 3 \$units) 1)/(mul 3 $units)/' || broken=1
+    breaks "a quota check that counts one claim for a build" check_run_quota_refuses 'persistentvolumeclaims 1 is not refused' "$rq" \
+        's/"need" (mul 2 \$builds))/"need" $builds)/' || broken=1
+    breaks "a quota check that counts one disk for a build" check_run_quota_refuses 'requests\.storage 4095Mi is not refused' "$rq" \
+        's/(add (atoi \$disk) \$sizes\.checkDiskMi)/(atoi $disk)/' || broken=1
+    breaks "a quota check that doubles the run disk" check_run_quota_fits 'storage for a 5Gi run disk was refused' "$rq" \
+        's/(add (atoi \$disk) \$sizes\.checkDiskMi)/(mul 2 (atoi $disk))/' || broken=1
+    breaks "a web pod that requests less CPU" check_run_quota_refuses 'requests\.cpu 1649m is not refused' "$sizes" \
+        's/requests: {cpuMillis: 50, memoryMi: 64}/requests: {cpuMillis: 49, memoryMi: 64}/' || broken=1
+    breaks "a web pod that requests less memory" check_run_quota_refuses 'requests\.memory 4767Mi is not refused' "$sizes" \
+        's/requests: {cpuMillis: 50, memoryMi: 64}/requests: {cpuMillis: 50, memoryMi: 63}/' || broken=1
+    breaks "a web pod with a lower CPU limit" check_run_quota_refuses 'limits\.cpu 14999m is not refused' "$sizes" \
+        's/limits: {cpuMillis: 500, memoryMi: 256}/limits: {cpuMillis: 499, memoryMi: 256}/' || broken=1
+    breaks "a web pod with a lower memory limit" check_run_quota_refuses 'limits\.memory 16575Mi is not refused' "$sizes" \
+        's/limits: {cpuMillis: 500, memoryMi: 256}/limits: {cpuMillis: 500, memoryMi: 255}/' || broken=1
     catches "a build lane switched off" check_run_worker_pod "SPIRE_RUN_BUILD_LANE is 'off'" \
         --set-string runWorker.buildLane=off || broken=1
     # The budget and the timeouts come from the render: inputs the old values.yaml read could not see.

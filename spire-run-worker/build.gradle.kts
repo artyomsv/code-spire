@@ -72,6 +72,11 @@ tasks.test {
     useJUnitPlatform {
         excludeTags("kind")
     }
+    // The chart counts its quota with this file, and a test compares it with the code. Undeclared, an edit to it would
+    // report a cached PASS.
+    inputs.file(rootProject.layout.projectDirectory.file("deploy/helm/spire/files/unit-sizes.yaml"))
+        .withPropertyName("chartUnitSizes")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     // Each stop of the worker needs an application of its own (WorkerStopCase), and the clients of a stopped
     // application outlive it. Gradle's 512 MB were full at the third application.
     maxHeapSize = "2g"

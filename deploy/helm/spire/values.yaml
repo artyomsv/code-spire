@@ -205,7 +205,12 @@ runWorker:
   # kept where it ran, so beside a Docker run worker set "off" here: a later step that the other arm takes
   # cannot read the build before it.
   buildLane: "on"
+  # How many reviews, and how many factory runs, the run worker does at once. A specification, a plan, a build, a /fix and
+  # a check each take one build slot until they end. Each is a whole number of at least 1. The render checks runs.quota
+  # against both and names each key that is too small; deploy/README.md, "Several builds at a time", has what to add for
+  # one more slot. With buildLane "off" there are no build slots.
   reviewConcurrency: 2
+  buildConcurrency: 1
   # The port the run worker listens on as the seal's canary: every unit pod must fail to reach it.
   sealCanaryPort: 34084
   # kubelet: each unit pod's seal also probes its own node's kubelet, a target that always listens. none:
@@ -241,12 +246,13 @@ runWorker:
       deniedCidrs: []
     requests: {cpu: 250m, memory: 1Gi}
     # The run namespace's hard limits (a ResourceQuota). Every key is required; an empty one fails the
-    # render. Sized for reviewConcurrency 2 and one specification or plan run: one unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
+    # render. Sized for reviewConcurrency 2 and buildConcurrency 1: one unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
     # 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check adds four small
     # pods (0.5 CPU / 256 MiB each at their limits) at every start. A seat sign-in adds one pod while it
     # runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). A run whose agent may open the web has one more
-    # pod (0.5 CPU / 256 MiB at its limits). Raise the quota with reviewConcurrency;
-    # a quota too tight for the sign-in pod fails its start with 403, named in the run worker's log.
+    # pod (0.5 CPU / 256 MiB at its limits). Raise the quota with reviewConcurrency and buildConcurrency: the render
+    # fails when a key is too small for the slots and one sign-in. It compares whole numbers (2, 500m, 5Gi, 512Mi) and
+    # skips any other form. A pod the quota has no room for fails its start with 403, named in the run worker's log.
     # Raise a key in a values file, or escape its dot: --set 'runWorker.runs.quota.limits\.cpu=24'. Any other
     # key fails the render (an unescaped --set of quota.limits.cpu makes a nested map "limits").
     quota:
@@ -259,7 +265,7 @@ runWorker:
       # and is smaller, so the numbers above stay. One claim too per work item's build, for longer: while the build
       # waits for a decision, and for heldRetention after a build that failed or was stopped. A full quota refuses
       # /fix and new builds. One more claim for the minutes that a build is checked (verify): the checks run on a
-      # disk of their own. requests.storage is the number of claims times disk.size.
+      # disk of their own. requests.storage is the number of claims times disk.size (a check's disk is always 2Gi).
       persistentvolumeclaims: "13"
       requests.storage: 26Gi
     # The disk a run that pushes (/fix, a manual run) keeps its work on between the agent's pod and the publisher's.

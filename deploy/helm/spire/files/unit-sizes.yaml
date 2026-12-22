@@ -1,0 +1,36 @@
+# What each pod of a run unit takes from the run namespace's quota, by Kubernetes' rule for init containers and native
+# sidecars. CPU in millicores, memory in Mi. templates/_run-quota.tpl counts with these numbers.
+#
+# The sizes are set in Java (ContainerResources, RunUnitBuilder, SignInSession), not here: this file only repeats them.
+# ChartUnitSizesTest (spire-runtime-k8s) builds the pods and compares them with this file, and ChartAgentLimitsTest
+# (spire-run-worker) compares agentLimits and checkDiskMi. Change both sides together.
+#
+# A pod with an agent requests max(leastRequests, min(runWorker.runs.requests, agentLimits) + besideAgent).
+
+# The agent, with a review's publisher beside it as a sidecar. leastRequests is the clone's init container.
+unitPod:
+  agentLimits: {cpuMillis: 2000, memoryMi: 4096}
+  besideAgent: {cpuMillis: 50, memoryMi: 128}
+  leastRequests: {cpuMillis: 250, memoryMi: 256}
+  limits: {cpuMillis: 2500, memoryMi: 4608}
+
+# The model proxy, the egress proxy and the fetch proxy.
+proxyPod:
+  requests: {cpuMillis: 100, memoryMi: 160}
+  limits: {cpuMillis: 1500, memoryMi: 320}
+
+# The web proxy. Its seal, an init container, is larger than the proxy.
+webPod:
+  requests: {cpuMillis: 50, memoryMi: 64}
+  limits: {cpuMillis: 500, memoryMi: 256}
+
+# A seat sign-in: the sign-in command requests what an agent does, up to its own limits, with a courier beside it.
+# leastRequests is the seal's init container.
+signInPod:
+  agentLimits: {cpuMillis: 1000, memoryMi: 512}
+  besideAgent: {cpuMillis: 50, memoryMi: 128}
+  leastRequests: {cpuMillis: 50, memoryMi: 64}
+  limits: {cpuMillis: 1500, memoryMi: 1024}
+
+# The disk a build's checks run on. It does not follow runWorker.runs.disk.size.
+checkDiskMi: 2048

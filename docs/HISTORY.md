@@ -4396,3 +4396,19 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     the worker when no build runs.
   - With the shipped pool settings `SPIRE_RUN_SHUTDOWN_BUDGET` must be below 53 seconds, or the worker refuses to start.
     Lower it before you upgrade.
+
+- **Build slots in the chart, Compose and the guide (2026-12-22, artyomsv/code-spire#669).** `runWorker.buildConcurrency`
+  is `SPIRE_RUN_BUILD_CONCURRENCY` in the chart, and both Compose files pass both slot numbers through. The render now
+  compares every quota key with the review slots, the build slots and one seat sign-in, and names each key that is too small
+  with the smallest value that fits. The pod sizes are repeated for the chart in `files/unit-sizes.yaml`, and two Java tests
+  compare that file with the code. Reading the code changed two numbers of the plan: the disk of a check is always 2Gi and
+  not `disk.size`, and a sign-in pod's request follows `runWorker.runs.requests` as an agent's does. An approved delivery's
+  publisher pod takes no slot and is not counted (docs/UNVERIFIED.md, "Several factory runs at a time").
+
+  Upgrading (chart installs with the run worker on; no migration, no message and no order):
+  - An install that raised `runWorker.reviewConcurrency`, or set a smaller `runWorker.runs.quota`, may fail to render. The
+    message has the values to set. Before, such an install could fail a run with `quota_exceeded` when every slot was in use.
+  - `runWorker.reviewConcurrency` must be a whole number of at least 1.
+  - An install that set `SPIRE_RUN_BUILD_CONCURRENCY` in `runWorker.extraEnv` fails to render: remove it there and set
+    `runWorker.buildConcurrency`. An `extraEnvFrom` Secret or ConfigMap that holds it does nothing now: the chart's value
+    wins.
