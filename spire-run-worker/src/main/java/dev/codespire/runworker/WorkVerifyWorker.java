@@ -14,6 +14,7 @@ import jakarta.inject.Inject;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.jboss.logging.Logger;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,6 +30,8 @@ import java.util.function.BooleanSupplier;
 @ApplicationScoped
 public class WorkVerifyWorker {
     private static final Logger LOG = Logger.getLogger(WorkVerifyWorker.class);
+    /** SIGKILL and SIGTERM. A list, because a check with no exit code asks it for null. */
+    private static final List<Integer> KILL_CODES = Arrays.asList(137, 143);
     private static final VerifyRun COULD_NOT_RUN = new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), false);
     private static final VerifyRun NOT_RUN = new VerifyRun(null, VerifyRun.Prepare.PREPARED, List.of(), false);
     private static final VerifyRun CHECKPOINT_MISSING = new VerifyRun(null, VerifyRun.Prepare.CHECKPOINT_MISSING, List.of(), false);
@@ -165,12 +168,15 @@ public class WorkVerifyWorker {
     }
 
     /**
-     * A check that did not exit 0 while it was removed, or while its build was stopped: the exit code can be the kill's,
-     * so it is not reported as a failure of the code.
+     * Whether a check ended by a kill, which is no failure of the code. After a removal began, only a code of a kill
+     * says so: a check that failed by itself keeps its failure. A check that ran out of memory then has the same code,
+     * and nothing tells the two apart. A stopped build is never published, so any failure of its check is the stop's.
      */
     private boolean isKilled(VerifyRun run, Kept kept, RunCommand.VerifyWork command) {
         boolean isAllPassed = run.checks().stream().allMatch(check -> Integer.valueOf(0).equals(check.exitCode()));
-        return !isAllPassed && (users.wasRemovedAlive(command.attemptId()) || isStopped(kept.build()));
+        if (isAllPassed) return false;
+        boolean isKillCode = run.checks().stream().anyMatch(check -> KILL_CODES.contains(check.exitCode()));
+        return isKillCode && users.hasBegunToRemove(command.attemptId()) || isStopped(kept.build());
     }
 
     @Scheduled(every = "${spire.run.work-recovery:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,

@@ -65,6 +65,7 @@ abstract class HeldBuildCase {
         users.pause = Duration.ofMillis(20);
         fixture = new HeldBuildFixture(runs, verifies, users);
         users.runtime = fixture.runtime;
+        users.registry = fixture.builds.registry;
         publications = new WorkPublicationClaims();
         publications.dataSource = dataSource;
         publications.store = runs;

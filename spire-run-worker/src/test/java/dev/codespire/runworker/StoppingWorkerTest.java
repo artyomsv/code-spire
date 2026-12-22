@@ -9,6 +9,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RunUnitSpec;
 import io.quarkus.test.junit.QuarkusTest;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Future;
@@ -188,17 +189,65 @@ class StoppingWorkerTest extends HeldBuildCase {
         assertLeftRunning(check);
     }
 
-    /** A permit ends the build's checks before it is claimed, and that can take minutes. */
+    /** The other slot leaves its check with a running row, so the wait for that row would remove it again and again. */
     @Test
-    void aPermitThatWaitedForACheckStartsNoPublisherAfterTheStop() {
+    void theWaitForARunningCheckEndsWithTheStop() throws Exception {
         RunCommand.ExecuteWorkRun held = fixture.waiting();
-        leavesSomethingBehind(held);
+        startsChecking(HeldBuildFixture.checkOf(held));
+        fixture.runtime.removalFails = true;
+        fixture.runtime.duringRemoval = attempt -> {
+            if (fixture.runtime.removals.size() == 2) {
+                stops();
+            }
+        };
+        limit = Duration.ofSeconds(2);
+
+        assertFalse(users.endChecks(held.runId(), limit));
+
+        assertEquals(2, fixture.runtime.removals.size());
+    }
+
+    @Test
+    void aStoppingWorkerRemovesNoCheck() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        verifies.claim(HeldBuildFixture.checkOf(held));
+        stops();
+
+        assertFalse(users.endChecks(held.runId(), Duration.ofSeconds(2)));
+
+        assertEquals(List.of(), fixture.runtime.removals);
+    }
+
+    /** An interrupted removal may have left something, so it is not recorded and the next worker does it again. */
+    @Test
+    void aRemovalThatTheStopReachedStaysOwed() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        RunCommand.VerifyWork check = leavesSomethingBehind(held);
         fixture.runtime.removalFails = false;
         fixture.runtime.duringRemoval = attempt -> stops();
 
         fixture.builds.publish(HeldBuildFixture.permitOf(held));
 
-        assertEquals(List.of("check started", "check removed"), fixture.events);
+        assertEquals(List.of(check.attemptId()), owedChecks(held));
+        assertEquals("ready", rowOf(held).state(), "the permit is not claimed");
+    }
+
+    /** Between the claim of a permit and its publisher are the wait for the checks and the read of the row. */
+    @Test
+    void aClaimedPermitStartsNoPublisherAfterTheStop() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        fixture.builds.successors = new HeldUnitSuccessors() {
+            @Override
+            public RunUnitSpec publication(RunUnitSpec unit, RunCommand.ExecuteWorkRun original,
+                    RunCommand.PublishWorkRun request) {
+                stops();
+                return unit;
+            }
+        };
+
+        fixture.builds.publish(HeldBuildFixture.permitOf(held));
+
+        assertEquals(List.of(), fixture.events);
         assertEquals("publishing", rowOf(held).state(), "the next worker observes the claimed publication");
     }
 
@@ -214,6 +263,18 @@ class StoppingWorkerTest extends HeldBuildCase {
         fixture.builds.recover();
 
         assertEquals(List.of("check started", "check removed"), fixture.events, "the removal stays owed");
+    }
+
+    /** With no check in its way there is no wait that a stop could end. */
+    @Test
+    void aReplacedBuildWithNoCheckIsNotRemovedByAStoppingWorker() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        assertTrue(runs.retire(held.runId(), superseded(held)));
+        stops();
+
+        fixture.builds.recover();
+
+        assertEquals(List.of(), fixture.events, "the removal stays owed");
     }
 
     @Test

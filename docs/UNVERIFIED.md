@@ -50,6 +50,12 @@ fake runtime, and by two held builds at once on kind.
   application ends the read-only runs first and the pools second was read in the sources of Quarkus 3.38.3, not measured.
   No test stops a whole worker: a test application that is closed takes its database and its beans with it, and a worker
   in a process of its own is not built by any test here.
+- **A check that was removed for the next user of its build.** Its exit code 137 or 143 counts as the kill's when a
+  removal had begun. A check that ran out of memory at that time has the same code, so its failure is reported as
+  `verify_could_not_run`. On Kubernetes the arm compares the check's end with the time of the pod's delete, in whole
+  seconds; a check that fails by itself in that same second is lost the same way. That comparison was tested on written
+  pod statuses only, not on a cluster. On Docker a check whose web proxy is removed a moment before the check itself can
+  still fail with a code of its own.
 - **A `/fix` that nothing names.** Two cases leave a run open with no report. The worker stops while the unit is still
   being made, and the runtime has made or left nothing: only a lease names the run, and the watchdog looks at units. A
   kill does the same. Or the unit is removed, the worker stops, and the broker takes no result in the time that is left.

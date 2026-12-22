@@ -60,6 +60,32 @@ class HeldBuildSlotsTest extends HeldBuildCase {
         return fixture.reported.stream().anyMatch(result -> result.runId().equals(build.runId()));
     }
 
+    /** It fails by itself while the removal still waits for the runtime, which on Kubernetes can take a minute. */
+    @Test
+    void aCheckThatFailsDuringItsRemovalKeepsItsOwnFailure() throws Exception {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(held);
+        fixture.runtime.exitCode = 1;
+        CountDownLatch removing = new CountDownLatch(1);
+        CountDownLatch answers = new CountDownLatch(1);
+        Future<?> checking = startsChecking(check);
+        CountDownLatch ends = fixture.runtime.live.get(check.attemptId());
+        fixture.runtime.duringRemoval = attempt -> {
+            removing.countDown();
+            HeldBuildFixture.await(answers);
+        };
+        Future<Boolean> ending = threads.submit(() -> users.endChecks(held.runId(), Duration.ofSeconds(30)));
+        HeldBuildFixture.await(removing);
+
+        fixture.runtime.duringRemoval = attempt -> { };
+        ends.countDown();
+        checking.get(30, TimeUnit.SECONDS);
+        answers.countDown();
+
+        assertEquals(FAILED, fixture.reasonOf(check));
+        assertTrue(ending.get(30, TimeUnit.SECONDS));
+    }
+
     /** The runtime refused every removal, so the check ended by itself and its code failed. */
     @Test
     void aCheckThatNobodyCouldRemoveKeepsItsOwnFailure() throws Exception {
@@ -76,9 +102,9 @@ class HeldBuildSlotsTest extends HeldBuildCase {
         assertEquals(FAILED, fixture.reasonOf(check));
     }
 
-    /** The removals succeeded and found nothing, because the check had made nothing yet; then the remover gave up. */
+    /** The removals succeeded and found nothing, because the check had made nothing yet. */
     @Test
-    void aCheckThatStartsAfterItsRemoverGaveUpKeepsItsOwnFailure() throws Exception {
+    void aCheckThatStartsAfterARemovalThatFoundNothingKeepsItsOwnFailure() throws Exception {
         RunCommand.ExecuteWorkRun held = fixture.waiting();
         RunCommand.VerifyWork check = HeldBuildFixture.checkOf(held);
         fixture.runtime.exitCode = 1;

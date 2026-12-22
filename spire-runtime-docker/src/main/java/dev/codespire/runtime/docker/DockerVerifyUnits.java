@@ -174,6 +174,9 @@ final class DockerVerifyUnits {
 
     /** A check runs code the agent wrote, so it gets the agent's bounded /tmp. */
     private String checkContainer(VerifyUnitSpec spec, int index, Map<String, String> labels) {
+        // The daemon makes an absent volume anew and empty, and a check that fails there says nothing of the code: another
+        // user of the build removed the attempt between two containers. Not found is "could not be created".
+        client.inspectVolumeCmd(DockerRunRuntime.volumeName(spec.runId(), spec.volume())).exec();
         ContainerSpec check = spec.checks().get(index);
         HostConfig host = hostOf(spec, check).withTmpFs(Map.of(DockerRunRuntime.TMPFS_MOUNT, DockerRunRuntime.TMPFS_OPTIONS + spec.diskBytes()));
         if (reach.networkMode() != null) host.withNetworkMode(reach.networkMode());
