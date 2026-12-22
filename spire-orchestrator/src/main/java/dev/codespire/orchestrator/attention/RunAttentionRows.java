@@ -132,7 +132,7 @@ public class RunAttentionRows {
     }
 
     private static boolean hasRow(Connection c, SpentKind kind) throws SQLException {
-        return kind.health().exhausted() && kind.health().overBudget() == 0
+        return kind.health().exhausted()
                 && !ProviderKeyAttentionRows.reviewsUseKeysOf(c, kind.kind());
     }
 

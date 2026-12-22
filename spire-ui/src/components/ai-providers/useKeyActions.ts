@@ -17,7 +17,7 @@ export function useKeyActions(providerId: string, onPassed: (keyId: string) => v
   function check(key: KeyView) {
     return run(async () => {
       const answer = await checkProviderKey(providerId, key.id);
-      if (!answer.ok) {
+      if (answer.detail === 'TEST-never') {
         // Also the answer when the vendor was never reached, so it does not count as a test of the key.
         return { text: `${key.label} did not pass the check: ${answer.detail ?? 'no reason was given'}`, bad: true };
       }

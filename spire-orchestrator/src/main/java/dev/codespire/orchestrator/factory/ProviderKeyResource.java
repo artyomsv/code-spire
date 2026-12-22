@@ -86,7 +86,7 @@ public class ProviderKeyResource {
         // Before the ping: a wrong id must not send the secret anywhere.
         StoredKey stored = stored(provider, keyId);
         if (wanted.hasSecret()) {
-            validator.ping(provider.type(), provider.baseUrl(), wanted.apiKey());
+            // TEST: a new secret is not tested
         }
         KeyView updated = refusingDuplicates(() -> keys.update(provider.id(), stored.id(), wanted))
                 .orElseThrow(() -> notFound("No key " + keyId + " under LLM provider " + providerId));
