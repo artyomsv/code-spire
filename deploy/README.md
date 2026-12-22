@@ -308,14 +308,18 @@ runWorker:
 - One more review slot needs the first five rows, and no claim and no storage.
 - The cluster itself must have that much free. The quota is a limit and reserves nothing.
 - The render refuses a quota that is too small for the slots and one seat sign-in. It names each key and the smallest value
-  that fits. It compares whole numbers only (`2`, `500m`, `5Gi`, `512Mi`) and skips a key in any other form.
+  that fits. It reads only these forms: pods and claims as `14`, CPU as `2` or `500m`, memory and storage as `5Gi` or
+  `512Mi`. A quota key in another form (`0.5`, `1.5Gi`, `18G`) is not checked. `requests.cpu` and `requests.memory` are
+  also not checked when that value of `runWorker.runs.requests` is in another form, and `requests.storage` is not checked
+  when `runWorker.runs.disk.size` is. The render says nothing about a key it did not check.
 - The smallest value leaves no room for more. An approved delivery makes a publisher pod that takes no slot (requests 100m
   and 256Mi, limits 1 CPU and 2Gi). The default quota has room for one beside a full house, and the table keeps it.
 - With `runWorker.buildLane: "off"` there are no build slots, so the render asks no room for them.
 - Set the slots only with the two chart values. The render refuses `SPIRE_RUN_BUILD_CONCURRENCY`,
   `SPIRE_RUN_REVIEW_CONCURRENCY`, `SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY` and
-  `SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY` in `runWorker.extraEnv`. It cannot read a Secret or ConfigMap of
-  `runWorker.extraEnvFrom`: never put the two `SMALLRYE_` names there, or the worker does another number of runs than the
+  `SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY` in `runWorker.extraEnv`, also with a profile in front
+  (`_PROD_SMALLRYE_...`). It cannot read a Secret or ConfigMap of
+  `runWorker.extraEnvFrom`: never put the two `SMALLRYE_` names, or one of the four with a profile in front, there, or the worker does another number of runs than the
   quota was checked for.
 
 **A build that waits or failed keeps its claim.** It keeps it while it waits for your decision, and for

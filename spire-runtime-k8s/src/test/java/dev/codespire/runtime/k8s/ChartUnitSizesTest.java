@@ -80,6 +80,21 @@ class ChartUnitSizesTest {
     @Test
     void theWebPodIsAsLargeAsTheChartCounts() {
         assertPod("webPod", WebPod.of(new UnitContext(unit(), PodFixtures.CONFIG, PodFixtures.ANCHOR)));
+        assertPod("webPod", VerifyPods.web(check(PodFixtures.CONFIG), CHECK_SECONDS));
+    }
+
+    /** The chart counts a review's pod for every slot; a build's has no sidecar, and may never be the larger one. */
+    @Test
+    void theUnitPodOfABuildIsNoLargerThanTheChartCounts() {
+        for (Size request : AGENT_REQUESTS) {
+            KubernetesRuntimeConfig config = config(request);
+            for (RunUnitSpec build : List.of(TestUnits.pushing(PodFixtures.RUN), TestUnits.held(PodFixtures.RUN),
+                    TestUnits.continued(PodFixtures.RUN, "TEST-run-previous"))) {
+                Pod pod = UnitPod.of(new UnitContext(sized(build), config, PodFixtures.ANCHOR), PodFixtures.PROXY_IP, disk(config));
+
+                assertFitsInTheUnitPod(pod, request);
+            }
+        }
     }
 
     @Test
@@ -97,23 +112,35 @@ class ChartUnitSizesTest {
     void thePodsThatComeAfterTheAgentAreNoLargerThanTheUnitPod() {
         for (Size request : AGENT_REQUESTS) {
             for (Pod pod : laterPods(config(request))) {
-                String name = pod.getMetadata().getName() + " with an agent of " + request;
-
-                assertTrue(requestsOf(pod).fitsIn(agentPodRequest("unitPod", request)), name + " requests " + requestsOf(pod));
-                assertTrue(limitsOf(pod).fitsIn(chart("unitPod", "limits")), name + " limits " + limitsOf(pod));
+                assertFitsInTheUnitPod(pod, request);
             }
         }
     }
 
+    private static void assertFitsInTheUnitPod(Pod pod, Size request) {
+        String name = pod.getMetadata().getName() + " with an agent of " + request;
+
+        assertTrue(requestsOf(pod).fitsIn(agentPodRequest("unitPod", request)), name + " requests " + requestsOf(pod));
+        assertTrue(limitsOf(pod).fitsIn(chart("unitPod", "limits")), name + " limits " + limitsOf(pod));
+    }
+
     /** The gate of a held build, the publisher of a run that pushes, and the two pods of a check. */
     private static List<Pod> laterPods(KubernetesRuntimeConfig config) {
-        DiskHandoff disk = new DiskHandoff(null, config.namespace(), config.publish());
+        DiskHandoff disk = disk(config);
         UnitContext held = new UnitContext(TestUnits.held(PodFixtures.RUN), config, PodFixtures.ANCHOR);
         UnitContext pushing = new UnitContext(TestUnits.pushing(PodFixtures.RUN), config, PodFixtures.ANCHOR);
-        VerifyUnit check = new VerifyUnit(VerifyMocks.spec("TEST-first", "TEST-second"), config, PodFixtures.ANCHOR);
+        VerifyUnit check = check(config);
         VerifyPods verify = new VerifyPods(disk);
         return List.of(PublisherPod.of(held, disk, LatePublisher.GATE), PublisherPod.of(pushing, disk),
                 verify.prepare(check, CHECK_SECONDS), verify.checks(check, CHECK_SECONDS));
+    }
+
+    private static DiskHandoff disk(KubernetesRuntimeConfig config) {
+        return new DiskHandoff(null, config.namespace(), config.publish());
+    }
+
+    private static VerifyUnit check(KubernetesRuntimeConfig config) {
+        return new VerifyUnit(VerifyMocks.spec("TEST-first", "TEST-second"), config, PodFixtures.ANCHOR);
     }
 
     private static void assertPod(String name, Pod pod) {
@@ -162,7 +189,11 @@ class ChartUnitSizesTest {
     }
 
     private static RunUnitSpec unit() {
-        RunUnitSpec base = PodFixtures.spec();
+        return sized(PodFixtures.spec());
+    }
+
+    /** With the agent limits the chart counts. */
+    private static RunUnitSpec sized(RunUnitSpec base) {
         Size limits = chart("unitPod", "agentLimits");
         return new RunUnitSpec(base.runId(), base.init(), base.agent(), base.publisher(), base.enterprise(),
                 base.egress(), base.modelProxy(), limits.memoryMi() << 20, limits.cpuMillis() * 1_000_000L,

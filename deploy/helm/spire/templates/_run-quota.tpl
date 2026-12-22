@@ -29,7 +29,9 @@ older chart, and they have no buildConcurrency. A values file's number arrives a
 {{- /*
 Refuses a slot number in runWorker.extraEnv. The worker's thread pools read the smallrye names, and an environment
 variable wins over the worker's own file: the worker would do another number of runs than the quota was checked for. The
-name is compared as the worker reads it, so a spelling with dots is found too. An extraEnvFrom Secret or ConfigMap cannot
+name is compared as the worker reads it, so a spelling with dots is found too. So is one with a profile in front
+(_PROD_SMALLRYE_... is %prod.smallrye...), which wins over the plain name; every profile is refused, not only the
+chart's prod. An extraEnvFrom Secret or ConfigMap cannot
 be read at render time (values.yaml says so).
 */ -}}
 {{- define "spire.runWorker.slotGuards" -}}
@@ -40,6 +42,7 @@ be read at render time (values.yaml says so).
     "SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY" "buildConcurrency" -}}
 {{- range $i, $e := .Values.runWorker.extraEnv -}}
 {{- $name := regexReplaceAll "[^A-Za-z0-9]" (toString $e.name) "_" | upper -}}
+{{- $name = regexReplaceAll "^_.*_(SMALLRYE_MESSAGING|SPIRE_RUN)_" $name "${1}_" -}}
 {{- if hasKey $owned $name -}}
 {{- fail (printf "runWorker.extraEnv[%d] sets %s. Set runWorker.%s instead: the chart checks the quota against that number." $i $e.name (index $owned $name)) -}}
 {{- end -}}
@@ -74,6 +77,9 @@ resource (cpuMillis or memoryMi) and agent, the agent's request as a whole numbe
 {{- /*
 Refuses a run namespace's quota that cannot hold every slot at work, and names each key that is too small with the
 smallest value that fits. It renders nothing.
+
+A quota key is compared only in a form that spire.quantity.* reads. requests.cpu and requests.memory also need a readable
+runWorker.runs.requests value, and requests.storage a readable disk.size. Without it the key is not compared.
 
 What is counted: one unit for each review slot and each build slot, and one seat sign-in. Every unit counts as a unit pod
 with a publisher sidecar, a proxy pod and a web pod. Only a run that writes code may have a web pod, and that run has no

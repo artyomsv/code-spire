@@ -4399,8 +4399,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
 - **Build slots in the chart, Compose and the guide (2026-12-22, artyomsv/code-spire#669).** `runWorker.buildConcurrency`
   is `SPIRE_RUN_BUILD_CONCURRENCY` in the chart, and both Compose files pass both slot numbers through. The render now
-  compares every quota key with the review slots, the build slots and one seat sign-in, and names each key that is too small
-  with the smallest value that fits. The pod sizes are repeated for the chart in `files/unit-sizes.yaml`, and two Java tests
+  compares the quota with the review slots, the build slots and one seat sign-in, and names each key that is too small with
+  the smallest value that fits. It reads whole numbers only (`14`, `500m`, `5Gi`, `512Mi`). A key in another form is not
+  checked, and neither is one whose agent request or disk size is in another form (deploy/README.md). The pod sizes are repeated for the chart in `files/unit-sizes.yaml`, and two Java tests
   compare that file with the code. Reading the code changed two numbers of the plan. A slot needs `disk.size` and
   once more the larger of it and 2Gi: a check's disk is always 2Gi, and a build that starts from an earlier one keeps that
   build's disk beside its own. A sign-in pod's request follows `runWorker.runs.requests` as an agent's does. An approved delivery's
@@ -4413,6 +4414,6 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - An install that set `SPIRE_RUN_BUILD_CONCURRENCY` in `runWorker.extraEnv` fails to render: remove it there and set
     `runWorker.buildConcurrency`. An `extraEnvFrom` Secret or ConfigMap that holds it does nothing now: the chart's value
     wins. The names of the thread pools behind the slots (`SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY` and the
-    one for `REVIEW_RUNS`) are refused in `extraEnv` too, and must not be in an `extraEnvFrom` Secret or ConfigMap: there they
+    one for `REVIEW_RUNS`) are refused in `extraEnv` too, also with a profile in front (`_PROD_...`), and must not be in an `extraEnvFrom` Secret or ConfigMap: there they
     would win, and the render cannot see them.
   - `helm upgrade --reuse-values` works: the older values have no `buildConcurrency`, and that means 1.

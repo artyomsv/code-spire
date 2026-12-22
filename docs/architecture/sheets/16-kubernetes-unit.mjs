@@ -125,7 +125,7 @@ export default {
     ] },
     { h: 'Slots and the quota', items: [
       'The run worker does `runWorker.reviewConcurrency` reviews (2) and `runWorker.buildConcurrency` factory runs (1) at once. A specification, a plan, a build, a `/fix` and a check each take one build slot until they end.',
-      'The chart puts a ResourceQuota on the run namespace (`runWorker.runs.quota`). It refuses to render when a key is too small for every slot at work and one seat sign-in. Each slot counts as a pod U, a pod P and a pod W.',
+      'The chart puts a ResourceQuota on the run namespace (`runWorker.runs.quota`). It refuses to render when a key is too small for every slot at work and one seat sign-in. Each slot counts as a pod U, a pod P and a pod W. It reads whole numbers only (`14`, `500m`, `5Gi`, `512Mi`) and does not check a key in another form.',
       'A build slot counts two claims. A build that starts from an earlier one has its own disk and that build\'s, each of `runWorker.runs.disk.size`. A check has the build\'s disk and one of its own, always 2Gi.',
       'A parked build keeps one claim more, outside the slots. The publisher pod of a permit takes no slot. The chart counts neither.',
     ] },

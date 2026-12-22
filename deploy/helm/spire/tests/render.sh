@@ -910,11 +910,13 @@ check_run_slots() {
     too_small "a build slot number of 1.5 in a values file" 'runWorker.buildConcurrency is "1.5"' -f "$file"
     rm -f "$file"
     for name in SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY smallrye.messaging.worker.build-runs.max-concurrency \
-        SPIRE_RUN_BUILD_CONCURRENCY; do
+        _PROD_SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY SPIRE_RUN_BUILD_CONCURRENCY \
+        _PROD_SPIRE_RUN_BUILD_CONCURRENCY %prod.smallrye.messaging.worker.build-runs.max-concurrency; do
         too_small "$name in extraEnv" "sets $name. Set runWorker.buildConcurrency instead" \
             --set-string "runWorker.extraEnv[0].name=$name" --set-string runWorker.extraEnv[0].value=9
     done
-    for name in SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY SPIRE_RUN_REVIEW_CONCURRENCY; do
+    for name in SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY SPIRE_RUN_REVIEW_CONCURRENCY \
+        _PROD_SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY _PROD_SPIRE_RUN_REVIEW_CONCURRENCY; do
         too_small "$name in extraEnv" "sets $name. Set runWorker.reviewConcurrency instead" \
             --set-string "runWorker.extraEnv[0].name=$name" --set-string runWorker.extraEnv[0].value=9
     done
@@ -930,13 +932,62 @@ check_run_slots() {
         --set-string runWorker.buildLane=off --set runWorker.buildConcurrency=0
 }
 
-# Quotas that hold every slot: the smallest one for the default slots, and the guide's for two build slots.
+# The guide's part on several builds. The self-test names a copy of the guide in GUIDE.
+guide_part() {
+    tr -d '\r' < "${GUIDE:-$REPO/deploy/README.md}" | awk '/^### /{ on = ($0 == "### Several builds at a time") } on'
+}
+
+# A quantity as a whole number of pods, claims, millicores or Mi.
+amount() {   # amount <quota key> <quantity>
+    case "$1:$2" in
+        *:*Gi) echo $((${2%Gi} * 1024)) ;;
+        *:*Mi) echo "${2%Mi}" ;;
+        *cpu:*m) echo "${2%m}" ;;
+        *cpu:*) echo $(($2 * 1000)) ;;
+        *) echo "$2" ;;
+    esac
+}
+
+# The guide's table and example, held to the chart: the first number column is what one more build slot really needs, the
+# second is the chart's default quota, and the third is their sum and the quota of the example.
+check_run_quota_guide() {
+    local example default two pair key need more now then unit rows=0
+    local -a enough=() short=()
+    example="$(mktemp)"
+    guide_part | awk '/^```yaml$/ { on = 1; next } /^```$/ { on = 0 } on' > "$example"
+    default="$(object "$(run_on)" ResourceQuota spire-run-units)"
+    two="$(object "$(run_on -f "$example")" ResourceQuota spire-run-units)"
+    for pair in "${SMALLEST_QUOTA[@]}"; do
+        key="${pair%%=*}"
+        need="$(amount "$key" "${pair#*=}")"
+        unit="$(printf '%s' "${pair#*=}" | tr -d '0-9')"
+        read -r more now then < <(guide_part | awk -F'|' -v key=" \`$key\` " '$2 == key { split($3, a, " "); print a[1], $4, $5 }')
+        [ -n "$then" ] || { fail "the guide's table has no row for $key"; continue; }
+        rows=$((rows + 1))
+        if printf '%s\n' "$default" | matches -Fx "    $key: \"$now\"" && printf '%s\n' "$two" | matches -Fx "    $key: \"$then\"" \
+            && [ $(($(amount "$key" "$now") + $(amount "$key" "$more"))) = "$(amount "$key" "$then")" ]; then
+            pass "the guide's $key is $now by default and $then in its example for two builds, $more more"
+        else
+            fail "the guide's $key ($more more, $now by default, $then for two builds) is not the chart's default, its example and their sum"
+        fi
+        enough+=("$key=$((need + $(amount "$key" "$more")))$unit")
+        short+=("$key=$((need + $(amount "$key" "$more") - 1))$unit")
+    done
+    rm -f "$example"
+    [ "$rows" = "${#SMALLEST_QUOTA[@]}" ] || return
+    quota "${enough[@]}"
+    fits "the smallest quota and the guide's room for one more build slot" "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency=2
+    for pair in "${short[@]}"; do
+        quota "${enough[@]}" "$pair"
+        too_small "the guide's room for one more build slot less one step of ${pair%%=*}" "quota.${pair%%=*} is" \
+            "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency=2
+    done
+}
+
+# Quotas that hold every slot, each as small as it can be.
 check_run_quota_fits() {
     quota "${SMALLEST_QUOTA[@]}"
     fits "the smallest quota for the default slots" "${QUOTA_ARGS[@]}"
-    quota pods=17 requests.cpu=2450m requests.memory=6496Mi limits.cpu=21500m limits.memory=23616Mi \
-        persistentvolumeclaims=15 requests.storage=30Gi
-    fits "the guide's quota for two build slots" "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency=2
     # No build slot counts with the build lane off, however many are set: 2 units and a sign-in, and no claim.
     quota pods=7 requests.cpu=1200m requests.memory=3392Mi limits.cpu=10500m limits.memory=11392Mi \
         persistentvolumeclaims=0 requests.storage=0Gi
@@ -1016,6 +1067,7 @@ check_run_worker() {
     check_run_slots
     check_run_quota_fits
     check_run_quota_refuses
+    check_run_quota_guide
     # A raised timeout with a startupSeconds raised to match passes: the check reads both from the render.
     check_run_worker_pod "$(run_on --set runWorker.extraEnv[0].name=SPIRE_RUN_K8S_UNIT_START_TIMEOUT \
         --set-string runWorker.extraEnv[0].value=10m --set runWorker.startupSeconds=780)"
@@ -1450,6 +1502,22 @@ self_test() {
         's/"SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY"/"TEST_OTHER"/' || broken=1
     breaks "a review pool set in extraEnv" check_run_slots 'REVIEW_RUNS_MAX_CONCURRENCY in extraEnv is not refused' "$rq" \
         's/"SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY"/"TEST_OTHER"/' || broken=1
+    breaks "a build pool set in extraEnv for a profile" check_run_slots \
+        '_PROD_SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY in extraEnv is not refused' "$rq" \
+        's/^{{- \$name = regexReplaceAll .*$//' || broken=1
+    breaks "a review pool set in extraEnv for a profile" check_run_slots \
+        '_PROD_SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY in extraEnv is not refused' "$rq" \
+        's/^{{- \$name = regexReplaceAll .*$//' || broken=1
+    # The guide against the chart: a size that the chart changes and the guide does not, and each number column of the guide.
+    breaks "a unit that grew and a guide that did not" check_run_quota_guide "one more build slot was refused" "$sizes" \
+        's/limits: {cpuMillis: 2500, memoryMi: 4608}/limits: {cpuMillis: 2500, memoryMi: 4609}/' || broken=1
+    breaks "a unit that shrank and a guide that did not" check_run_quota_guide 'less one step of limits\.memory is not refused' "$sizes" \
+        's/limits: {cpuMillis: 2500, memoryMi: 4608}/limits: {cpuMillis: 2500, memoryMi: 4607}/' || broken=1
+    breaks "a default quota that the guide does not know" check_run_quota_guide "guide's pods \(3 more, 14 by default" values.yaml \
+        's/pods: "14"/pods: "15"/' || broken=1
+    misguides "a wrong room for one more slot" "guide's pods \(4 more" 's/^| `pods` | 3 |/| `pods` | 4 |/' || broken=1
+    misguides "an example that is not the table's" "guide's limits\.cpu \(4500m more" 's/limits\.cpu: 21500m/limits.cpu: 21501m/' || broken=1
+    misguides "a table with a row missing" "no row for requests\.storage" '/^| `requests\.storage`/d' || broken=1
     breaks "a pool set in extraEnv with dots" check_run_slots 'build-runs\.max-concurrency in extraEnv is not refused' "$rq" \
         's/regexReplaceAll "\[^A-Za-z0-9\]" (toString \$e\.name) "_" | upper/toString $e.name/' || broken=1
     breaks "build slots counted with the build lane off" check_run_quota_fits 'with the build lane off was refused' "$rq" \
@@ -1516,6 +1584,26 @@ refuses() {   # refuses <description> <message fragment> <helm args...>
         return 0
     fi
     fail "self-test: the chart did NOT refuse $what (exit $rc): $(printf '%s' "$out" | grep Error | head -1)"
+    return 1
+}
+
+# A changed copy of the guide must trip check_run_quota_guide, with that check's own message.
+misguides() {   # misguides <what> <message fragment> <sed script>
+    local copy res
+    copy="$(mktemp)"
+    sed -e "$3" "$REPO/deploy/README.md" > "$copy"
+    if cmp -s "$REPO/deploy/README.md" "$copy"; then
+        fail "self-test: the mutation for $1 changed nothing"
+        rm -f "$copy"
+        return 1
+    fi
+    res="$(GUIDE="$copy" check_run_quota_guide)"
+    rm -f "$copy"
+    if printf '%s\n' "$res" | matches -E "FAIL.*($2)"; then
+        pass "self-test: check_run_quota_guide catches $1"
+        return 0
+    fi
+    fail "self-test: check_run_quota_guide did NOT catch $1"
     return 1
 }
 
