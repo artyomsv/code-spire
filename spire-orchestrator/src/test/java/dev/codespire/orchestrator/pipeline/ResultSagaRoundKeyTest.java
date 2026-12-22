@@ -23,6 +23,7 @@ import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.llm.WorkerLlmCredentials;
 import dev.codespire.orchestrator.policy.ReviewPolicy;
 import dev.codespire.orchestrator.review.run.HarnessReviewStart;
+import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.COMMIT;
@@ -64,7 +66,10 @@ class ResultSagaRoundKeyTest {
     private final RecordingKeyFeedback feedback = new RecordingKeyFeedback();
     private final InMemoryKeyUse keyUse = new InMemoryKeyUse();
     private DefaultLlm llm = DefaultLlm.spendable("TEST-packed-llm", "TEST-model");
+    /** The ledger's count of the round, {@link ReviewRuns#UNKNOWN_RUN} when it cannot be read. */
     private int round = 2;
+    /** The round of the review's loaded history. */
+    private int loadedRound = 2;
     private ResultSaga saga;
 
     @BeforeEach
@@ -72,7 +77,7 @@ class ResultSagaRoundKeyTest {
         saga = new ResultSaga();
         saga.findings = HarnessSagaFakes.SILENT_FINDINGS;
         saga.preferenceFilter = HarnessSagaFakes.NO_PREFERENCES;
-        saga.lifecycle = HarnessSagaFakes.lifecycle(recorded);
+        saga.lifecycle = HarnessSagaFakes.lifecycle(recorded, () -> loadedRound);
         saga.commands = HarnessSagaFakes.commands(emitted);
         saga.timeline = HarnessSagaFakes.timeline(timelineLines);
         saga.threads = HarnessSagaFakes.silentThreads();
@@ -218,9 +223,98 @@ class ResultSagaRoundKeyTest {
         assertInstanceOf(ActionCommand.VerifyFindings.class, emitted.getFirst());
     }
 
-    /** With no run number to compare, a paid review is posted rather than lost. */
+    /**
+     * Run 2 is reviewing the same head when run 1's answers come again, and the count of the runs cannot be read. The
+     * loaded history knows the round, so run 1 is not taken for run 2.
+     */
     @Test
-    void anUnreadableRunDropsNoAnswer() {
+    void anUnreadableCountStillDropsAnEarlierRunsAnswers() {
+        round = ReviewRuns.UNKNOWN_RUN;
+        saga.verifyPending.hold(generated(null), 1, Instant.now().plusSeconds(1800));
+
+        saga.on(generated(null).withRun(1));
+        saga.on(new FindingsVerified(REVIEW_ID, PR, COMMIT, 1, generated(null).result(), List.of(), null));
+
+        assertTrue(emitted.isEmpty(), emitted.toString());
+        assertTrue(timelineLines.containsAll(List.of("dropped:ReviewGenerated", "dropped:FindingsVerified")),
+                timelineLines.toString());
+    }
+
+    /**
+     * A forced re-run on the same head is asked for right after the answer passed its check. It waits for the round
+     * lock, so run 1's findings are sent for verification under run 1 and never under run 2.
+     */
+    @Test
+    void aReRunWaitsUntilAnAcceptedAnswerIsSentForVerification() {
+        reRunAfterEachStateRead();
+
+        saga.on(generated(null).withRun(1));
+
+        assertEquals(1, assertInstanceOf(ActionCommand.VerifyFindings.class, emitted.getFirst()).run());
+        assertEquals(List.of(1), roundsAtEmit);
+        assertEquals(2, loadedRound, "the re-run starts once the answer's work is done");
+    }
+
+    /** The same for the verified answer: a post inside run 2 would carry run 2's token. */
+    @Test
+    void aReRunWaitsUntilAVerifiedAnswerIsPosted() {
+        reRunAfterEachStateRead();
+        saga.verifyPending.hold(generated(null), 1, Instant.now().plusSeconds(1800));
+
+        saga.on(new FindingsVerified(REVIEW_ID, PR, COMMIT, 1, generated(null).result(), List.of(), null));
+
+        assertInstanceOf(ActionCommand.PostComments.class, emitted.getFirst());
+        assertEquals(List.of(1), roundsAtEmit);
+        assertEquals(2, loadedRound, "the re-run starts once the answer's work is done");
+    }
+
+    private final List<Integer> roundsAtEmit = new ArrayList<>();
+    private boolean roundLockHeld;
+    private boolean reRunWaits;
+
+    /** Run 1 is current, and a forced re-run is asked for after every read of the review's state. */
+    private void reRunAfterEachStateRead() {
+        round = 1;
+        loadedRound = 1;
+        saga.commands = new CommandsEmitter() {
+            @Override
+            public void emit(ActionCommand command) {
+                roundsAtEmit.add(loadedRound);
+                ResultSagaRoundKeyTest.this.emitted.add(command);
+            }
+        };
+        saga.lifecycle = HarnessSagaFakes.lifecycle(recorded, () -> {
+            int read = loadedRound;
+            askForReRun();
+            return read;
+        });
+        saga.earlierRuns = HarnessSagaFakes.earlierRuns(saga, new ReviewRoundLock() {
+            @Override
+            public <T> T holding(String reviewId, Supplier<T> work) {
+                roundLockHeld = true;
+                T done = work.get();
+                roundLockHeld = false;
+                if (reRunWaits) {
+                    askForReRun();
+                }
+                return done;
+            }
+        });
+    }
+
+    /** As the real one: it takes the round lock before it starts the next round. */
+    private void askForReRun() {
+        if (roundLockHeld) {
+            reRunWaits = true;
+            return;
+        }
+        round = 2;
+        loadedRound = 2;
+    }
+
+    /** The current run's own answer needs no count to be accepted: a paid review is posted rather than lost. */
+    @Test
+    void anUnreadableCountDropsNothingOfTheCurrentRun() {
         round = ReviewRuns.UNKNOWN_RUN;
 
         saga.on(generated(null).withRun(2));

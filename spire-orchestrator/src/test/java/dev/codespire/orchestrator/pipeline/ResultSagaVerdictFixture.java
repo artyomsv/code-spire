@@ -264,6 +264,7 @@ class ResultSagaVerdictFixture {
                 return round;
             }
         };
+        saga.earlierRuns = HarnessSagaFakes.earlierRuns(saga);
         return saga;
     }
 

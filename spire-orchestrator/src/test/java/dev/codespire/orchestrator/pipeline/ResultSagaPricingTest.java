@@ -509,6 +509,7 @@ class ResultSagaPricingTest {
                 return new NotHarness();
             }
         };
+        saga.earlierRuns = HarnessSagaFakes.earlierRuns(saga);
         return saga;
     }
 

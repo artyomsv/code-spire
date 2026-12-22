@@ -593,6 +593,7 @@ class ResultSagaRetryTest {
                 return FIRST_RUN;
             }
         };
+        saga.earlierRuns = HarnessSagaFakes.earlierRuns(saga);
         return saga;
     }
 

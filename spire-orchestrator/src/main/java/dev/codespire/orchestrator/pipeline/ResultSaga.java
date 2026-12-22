@@ -127,6 +127,7 @@ public class ResultSaga {
     @Inject dev.codespire.orchestrator.readmodel.DeferredFindings deferredFindings; // null in a test that defers none
     @Inject TerminalFailures terminalFailures; // the note of a failed run, and its restart later (V139)
     @Inject dev.codespire.orchestrator.review.agents.ReviewAgentSettings agentSettings; // the depth (V130)
+    @Inject EarlierRunAnswers earlierRuns; // an earlier run's answer on the same head, dropped under the round lock
     @Inject AgentResults agentResults; // separate agents' fan-out (review agents 2b); a CDI cycle, as harness results
 
     /** Max pipeline runs before a retryable failure fails terminally (C8), read on each failure (no restart). */
@@ -374,18 +375,13 @@ public class ResultSaga {
                 charges().generated(e, () -> runs.currentRun(e.reviewId()));
                 // Review quality 7c: an API review's findings are verified before they are posted. A harness review
                 // never comes this way (acceptHarnessOutcome); its run checks its own findings (7b).
-                ifCurrentRun(e.reviewId(), e.commit(), "ReviewGenerated",
-                        () -> new EarlierRunAnswers(runs, timeline).unlessEarlier(e, () -> verifyThenPost(e)));
+                earlierRuns.unlessEarlier(e, () -> ifCurrentRun(e.reviewId(), e.commit(), "ReviewGenerated",
+                        () -> verifyThenPost(e)));
             }
             case FindingsVerified e -> {
                 // Charged first and outside the staleness guard, for the reason ReviewGenerated's charge is.
                 charges().verified(e);
-                ifCurrentRun(e.reviewId(), e.commit(), "FindingsVerified", () -> {
-                    if (e.run() != runs.currentRun(e.reviewId())) {
-                        // A re-run on the same commit: the earlier run's answer is charged above, never posted.
-                        timeline.record("result", "dropped:FindingsVerified", e.reviewId(), "an earlier run's answer");
-                        return;
-                    }
+                earlierRuns.unlessEarlier(e, () -> ifCurrentRun(e.reviewId(), e.commit(), "FindingsVerified", () -> {
                     ReviewGenerated verified = e.asGenerated();
                     if (!verifyPending.claimForAnswer(verified, e.run(),
                             java.time.Instant.now().plusSeconds(VERIFY_POST_LEASE_SECONDS))) {
@@ -399,7 +395,7 @@ public class ResultSaga {
                     onReviewGenerated(verified);
                     // Only after the post was sent: a failure above leaves the obligation for the sweep.
                     verifyPending.done(e.reviewId(), e.commit(), e.run());
-                });
+                }));
             }
             case CommentsPosted e -> {
                 projection.appendEvent(e.reviewId(), "result", "CommentsPosted", e.inline().size() + " inline comments");
@@ -606,7 +602,7 @@ public class ResultSaga {
     public void acceptVerifyPost(VerifyPendingStore.Due due) {
         ReviewGenerated post = due.post();
         ifCurrentRun(post.reviewId(), post.commit(), "VerifyPost", () -> {
-            if (due.run() != runs.currentRun(post.reviewId())) {
+            if (earlierRuns.isEarlier(post.reviewId(), due.run())) {
                 timeline.record("result", "dropped:VerifyPost", post.reviewId(), "an earlier run's post");
                 return;
             }
