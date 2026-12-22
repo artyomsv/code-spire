@@ -341,7 +341,7 @@ milestones, decided in `WorkReviewFixLifecycle` and appended under `WorkItemTran
 | Milestone | Item after it | When |
 |---|---|---|
 | `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review or a checks-failed skip of the delivered head, Review `auto`, no batch made for this generation and head, and no item limit reached. The execution and its pull request are kept; a land fix in progress ends |
-| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_already_made`, `review_fix_checks_insufficient`, `review_fix_checks_left`, `review_fix_checks_unreported` (a check repair ended without its step summary, or its deviations were not read whole), `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it) |
+| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_already_made`, `review_fix_checks_insufficient` (a failed check could not be read), `review_fix_checks_unlocated` (every failed check was read and none names a place), `review_fix_checks_left`, `review_fix_checks_unreported` (a check repair ended without its step summary, or its deviations were not read whole), `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it) |
 | `REVIEW_FIX_STOPPED` | `stopped / review_fix_stopped_by_operator` | an operator's Stop (`POST …/stop-land`) on an item a batch handed over, or one a person took over while a batch ran. The pull request stays open |
 
 A batch is in progress from its request until the review phase completes, a land gate opens, or one of
@@ -420,20 +420,31 @@ error or failing test. Each other failure still has a blocking target marked “
 unavailable for this job.” An alternative diagnostic would have to come from a trusted provider
 endpoint for that exact job and head and would still be quoted as untrusted data. The current
 `CheckRun` name, conclusion and log handle alone cannot qualify. A generic exit code, an
-incomplete log read or no useful error across the whole batch cannot justify a repair.
+incomplete log read or no useful error across the whole batch cannot justify a repair. Without a useful error the
+outcome is `UNLOCATED` when every log and annotation list was read, and `INSUFFICIENT` when one was not.
 
-The log reads have a 20-second budget. At most 12 failures fit. Each gets its own 16 KiB log tail request when a handle exists. From the
-last 100 lines the reader keeps up to four facts per job, and only their structure: a source position
+The log reads have a 20-second budget. At most 12 failures fit. Each gets its own log tail request when a handle exists
+(256 KiB, or the CI log limit: `GET`/`PUT /api/settings/check-log-limit`, app setting `factory.check-log-limit-kib`, 16 to 4096), and one read
+of its check run's annotations (`FailedCheck.runRef`, `DiffSource.fetchCheckAnnotations`; failures among the first 100).
+Of the log only the steps that failed count: from `##[group]Run ` to `##[error]Process completed with exit code`; a log
+without that mark is read whole. From the end the reader keeps up to four facts per job, and only their structure: a source position
 with the tool's error code or a known phrase (`src/Main.ts:7 error TS2322`,
 `./main.go:10:2 error: undefined`), or the failing test (`PriceTest FAILED`, `PriceTest.roundsUp:12 FAILED`, `tests/test_a.py::test_b FAILED`). What
 Gradle prints after `PriceTest > ` is a display name and is dropped, even when it is one word.
 The rest of the line, an assertion's values among it, is dropped, since it can hold a credential no
 filter knows. A line without a position or a test, such as "Error: step failed", is not evidence.
+An annotation adds only `file:line error`, never its message, and only when its path has the shape of a source file. Log
+facts come first, a place both name is told once, and `file FAILED` gives way to the lines annotated in that file.
 A job is named in the prompt only by the parts of its name that stand word for word in the repository's CI files at that
 head (`DiffSource.fetchCiDefinitions`; on GitHub `.github/workflows`, one GraphQL request): `test (customer)` is
 `test`, and `integration - customer` from a computed name is withheld. The fixer finds the job by that name. Names over
 160 characters, and every name when the files cannot be read, are withheld too. An unrepresentable failure set or a check section
 over 18,000 characters including instructions and fences returns `INSUFFICIENT` without targets.
+A log longer than the limit is reported on the item, whatever the outcome: `logNotice` of `GET …/review-fixes` holds the
+head, the limit, how many logs were read and how many are longer, and the largest one's real size. The size is null when
+the log is over the 16 MiB one read takes and its host sends no `Content-Length`; such a log is not used at all. The
+notice is the latest read's (V157, `work_check_log_notice`), and a read that fetched every log and found that they fit removes it.
+Annotations that do not answer with a list, or that fill the one page without a failed place, count as not read.
 The reader strips terminal sequences and timestamps and masks known credentials, sensitive
 assignments and common personal identifiers. This filtering is best effort. Only sanitized
 targets belong in the encrypted batch payload. Provider text stays inside data fences in the
@@ -442,7 +453,7 @@ provider exceptions stay out of events, notes, logs and hand-off reasons.
 
 **Blocked check repairs.** After validating a checks-failed skip, the locked decision closes
 the matching failed push before handing over or starting a new batch. Insufficient evidence
-produces `REVIEW_FIX_HANDED` with `review_fix_checks_insufficient` and no batch. Recheck can
+produces `REVIEW_FIX_HANDED` with `review_fix_checks_insufficient`, or `review_fix_checks_unlocated` for `UNLOCATED`, and no batch. Recheck can
 read fresh evidence. With targets, the same cumulative limits apply as for findings. The
 handed round names the exhausted policy limit in `note`. Only a limit hand-off can be removed
 on recheck. Neither outcome dispatches a run or charges the skipped review.

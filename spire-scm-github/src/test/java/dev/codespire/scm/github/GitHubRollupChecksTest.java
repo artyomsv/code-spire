@@ -68,6 +68,7 @@ class GitHubRollupChecksTest {
                 "\"databaseId\":1,\"detailsUrl\":\"https://example.invalid/actions/runs/5/job/77\","),
                 RollupJson.status("external-ci", "FAILURE"));
         assertEquals(java.util.Arrays.asList(null, "77"), counted().failed().stream().map(check -> check.logRef()).toList());
+        assertEquals(java.util.Arrays.asList(null, "1"), counted().failed().stream().map(check -> check.runRef()).toList());
         api.verify(postRequestedFor(urlEqualTo("/graphql")).withRequestBody(containing("detailsUrl")));
     }
 

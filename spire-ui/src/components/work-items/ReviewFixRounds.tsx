@@ -5,6 +5,7 @@ import { formatEventTime } from '../../format';
 import { workReviewFixes, type ReviewFixView } from './workPreparationApi';
 import { workKeys } from './workQueries';
 import { workReason } from './workReasons';
+import CheckLogWarning from './CheckLogWarning';
 
 type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'events'>;
 
@@ -27,10 +28,13 @@ export default function ReviewFixRounds({ item }: { item: Item }) {
   if (!any) return null;
   if (rounds.error) return <p className="prov-error" role="alert">Review fix rounds unavailable: {String(rounds.error)}</p>;
   if (!rounds.data) return <p className="prov-note" role="status" aria-busy="true">Loading review fix rounds…</p>;
-  if (rounds.data.rounds.length === 0) return null;
-  return <ol className="factory-runs" aria-label="Review fix rounds">
-    {rounds.data.rounds.map(round => <li key={round.id}><RoundDetails round={round} /></li>)}
-  </ol>;
+  const { rounds: made, logNotice } = rounds.data;
+  return <>
+    {logNotice && <CheckLogWarning notice={logNotice} />}
+    {made.length > 0 && <ol className="factory-runs" aria-label="Review fix rounds">
+      {made.map(round => <li key={round.id}><RoundDetails round={round} /></li>)}
+    </ol>}
+  </>;
 }
 
 function RoundDetails({ round }: { round: ReviewFixView }) {

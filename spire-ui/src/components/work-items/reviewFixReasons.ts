@@ -3,7 +3,8 @@ export const REVIEW_FIX_REASONS: Record<string, string> = {
   review_fix_requested: 'The factory is repairing failed checks or review findings on this pull request. Review runs again after the push.',
   review_fix_findings_left: 'The fixer judged a finding that blocks approval wrong and left it, so nothing was pushed. Read its reasons under Review. Fix the finding by hand, or stop the item.',
   review_fix_already_made: 'The factory already attempted a repair on this commit. Repair the branch by hand or stop the item.',
-  review_fix_checks_insufficient: 'CI failed, but the factory could not get enough diagnostics to start a repair. Check access to jobs, statuses and logs, then recheck or stop the item.',
+  review_fix_checks_insufficient: 'CI failed, but the factory could not read every failed check: a read of the checks, logs or annotations was refused or did not finish, a check did not say how it ended, or more than 12 checks failed. Look at the checks on the pull request and at what the reviewer account may read, then recheck or stop the item.',
+  review_fix_checks_unlocated: 'CI failed. The factory read the end of the log and the annotations of every failed check that has them, but none names a file and line or a test. Access is not the problem. If a warning under Review says a log is over a limit below 4096 KiB, raise the limit and recheck. Open the failed jobs, then repair the branch by hand or stop the item.',
   review_fix_checks_left: 'The fixer left a failed check unresolved. Nothing was pushed. See the check numbers under Review, then repair the branch by hand or stop the item.',
   review_fix_checks_unreported: 'The fixer did not report which failed checks it repaired. Nothing was pushed. Inspect the run, then repair the branch by hand or stop the item.',
   review_fix_run_failed: 'The repair run failed. Nothing was pushed. Inspect the run, then repair the branch by hand or stop the item.',
@@ -17,4 +18,4 @@ export const REVIEW_FIX_REASONS: Record<string, string> = {
 
 /** Why the review fix loop hands an item to the operator. workReasons.test.ts reads WorkReviewFixLifecycle.REVIEW_FIX_HANDOFF_REASONS. */
 export const REVIEW_FIX_HANDOFF_REASONS: readonly string[] = ['review_fix_findings_left', 'review_fix_run_failed', 'review_fix_stopped',
-  'review_fix_already_made', 'review_fix_checks_insufficient', 'review_fix_checks_left', 'review_fix_checks_unreported', 'review_fix_item_limit_reached', 'review_fix_manual_fix_pushed'];
+  'review_fix_already_made', 'review_fix_checks_insufficient', 'review_fix_checks_unlocated', 'review_fix_checks_left', 'review_fix_checks_unreported', 'review_fix_item_limit_reached', 'review_fix_manual_fix_pushed'];

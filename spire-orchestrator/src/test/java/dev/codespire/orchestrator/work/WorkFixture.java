@@ -154,6 +154,7 @@ abstract class WorkFixture {
         execute("DELETE FROM work_run_hold_outbox WHERE work_item_id=?",owned);
         execute("DELETE FROM work_land_effect WHERE work_item_id=?",owned);
         execute("DELETE FROM work_review_fix WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_check_log_notice WHERE work_item_id=?",owned);
         execute("DELETE FROM work_land_observation WHERE work_item_id=?",owned);
         execute("DELETE FROM work_verify_effect WHERE work_item_id=?",owned);
         execute("DELETE FROM work_prepare_effect WHERE work_item_id=?",owned);
