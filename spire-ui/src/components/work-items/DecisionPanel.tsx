@@ -94,7 +94,8 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
   // list the change feed re-reads both while the panel is open; Approve follows the binding checks below, so a newer
   // read can only take Approve away, never offer it for something the operator did not see.
   // This item's open decision is asked for by its id: the whole list stops at 100, so a missing row would prove nothing.
-  const approval = useQuery({ queryKey: workKeys.openApproval(itemId), queryFn: workRead(() => approvalsApi.approvals(false, itemId)),
+  const approval = useQuery<approvalsApi.Approval[], Error, Loaded['approval']>({
+    queryKey: workKeys.openApproval(itemId), queryFn: workRead(() => approvalsApi.approvals(false, itemId)),
     select: open => open.find(row => row.workItemId === itemId) ?? null });
   const itemRead = useQuery({ queryKey: workKeys.item(itemId), queryFn: workRead(() => getWorkItem(itemId)) });
   // The two are read at different moments, and the item may come from the cache: they can name different gates. The
