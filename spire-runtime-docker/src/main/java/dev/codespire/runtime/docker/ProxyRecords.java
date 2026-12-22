@@ -1,6 +1,7 @@
 package dev.codespire.runtime.docker;
 
 import com.github.dockerjava.api.DockerClient;
+import com.github.dockerjava.api.model.Container;
 import dev.codespire.runtime.EgressAttempt;
 import dev.codespire.runtime.ModelProxyReport;
 import dev.codespire.runtime.ProxyLogParser;
@@ -8,6 +9,7 @@ import dev.codespire.runtime.ProxyLogParser;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /** What a unit's proxies saw, read from their logs after the agent has gone. Each proxy is found by its role label. */
 final class ProxyRecords {
@@ -48,24 +50,18 @@ final class ProxyRecords {
     }
 
     private List<EgressAttempt> recordOf(String runId, String role) {
-        var proxy = client.listContainersCmd().withShowAll(true)
-                .withLabelFilter(Map.of(DockerRunRuntime.RUN_ID_LABEL, runId, DockerRunRuntime.ROLE_LABEL, role))
-                .exec();
-        if (proxy.isEmpty()) {
-            return List.of();
-        }
-        return ProxyLogParser.parse(proxies.logOf(proxy.getFirst().getId()));
+        return containerOf(runId, role).map(proxies::logOf).map(ProxyLogParser::parse).orElse(List.of());
     }
 
     /** What the unit's model proxy saw, read once and never followed. {@link ModelProxyReport#NONE} without one. */
     ModelProxyReport modelProxyOf(String runId) {
-        var proxy = client.listContainersCmd().withShowAll(true)
-                .withLabelFilter(Map.of(DockerRunRuntime.RUN_ID_LABEL, runId,
-                        DockerRunRuntime.ROLE_LABEL, ModelProxyContainer.ROLE))
-                .exec();
-        if (proxy.isEmpty()) {
-            return ModelProxyReport.NONE;
-        }
-        return modelProxies.reportOf(proxy.getFirst().getId());
+        return containerOf(runId, ModelProxyContainer.ROLE).map(modelProxies::reportOf).orElse(ModelProxyReport.NONE);
+    }
+
+    /** The id of the run's container with this role, stopped or not. Empty when the unit has none. */
+    private Optional<String> containerOf(String runId, String role) {
+        return client.listContainersCmd().withShowAll(true)
+                .withLabelFilter(Map.of(DockerRunRuntime.RUN_ID_LABEL, runId, DockerRunRuntime.ROLE_LABEL, role))
+                .exec().stream().map(Container::getId).findFirst();
     }
 }

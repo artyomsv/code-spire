@@ -4,6 +4,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.work.AgentInternet;
+import dev.codespire.contract.work.WorkRunBinding;
 import dev.codespire.harness.codex.CodexAdapter;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.ModelProxyReport;
@@ -14,6 +15,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 import static dev.codespire.runtime.EgressPolicy.Mode.ENFORCE;
 import static dev.codespire.runtime.EgressPolicy.Mode.REPORT;
@@ -95,6 +97,18 @@ class RunUnitBuilderInternetTest extends ModelProxyUnitFixture {
         assertEquals(new EgressPolicy(REPORT, Set.of()), webOfABuild("docker", REPORT, null));
         assertNull(webOfABuild("docker", ENFORCE, null), "an enforcing deployment never opened more than the model");
         assertNull(webOfABuild("kubernetes", REPORT, null), "a build there never had any");
+    }
+
+    /** A work item's build downloads packages too, and its unit is built on a path of its own. */
+    @Test
+    void aHeldDockerBuildWithNoSettingKeepsTheInternetItHad() {
+        RunCommand.ExecuteWorkRun held = new RunCommand.ExecuteWorkRun(command(null),
+                new WorkRunBinding("TEST-item", 1, new UUID(0, 1), "a".repeat(64)));
+
+        RunUnitSpec unit = on("docker", REPORT).builtHeld(held, new CodexAdapter()).unit();
+
+        assertNotNull(unit.modelProxy(), "guards the guard: a model proxy holds the credential");
+        assertEquals(new EgressPolicy(REPORT, Set.of()), unit.web());
     }
 
     @Test

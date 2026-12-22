@@ -409,6 +409,10 @@ save, a plan the factory wrote and that still waits is refused; a task copied fr
 - **Open lets a steered agent send the repository's code to any site.** On Kubernetes no model or write credential is in its pod.
   On Docker's default the agent holds the model credential and could send that too, and Open there also lets it ask for private
   addresses that the host can reach: the Docker proxy filters by host name only.
+- **What an open web proxy reaches on Docker.** Beside a model proxy, the agent's way to the web is a proxy container of its
+  own, which holds no credential. When it is open it takes `CONNECT` (HTTPS) to ports 80 and 443, and plain HTTP to **any** port.
+  It checks no address, so private addresses that the host can reach are included. A Docker build had the same reach through
+  its one egress proxy in `report`. On Kubernetes a policy blocks the private addresses.
 - **A list makes that harder, not impossible.** The proxy sees a host name only. A host that takes uploads or serves anyone's
   content is open for both directions, and one on a shared CDN may lead to others behind it.
 - On Kubernetes the way out is a pod of its own (`unit-<d>-web`), which holds no credential and never shares a pod with one.
