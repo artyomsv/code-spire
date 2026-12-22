@@ -2,9 +2,9 @@ package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.contract.review.FailedAgent;
-import dev.codespire.orchestrator.factory.ProviderKeys;
-import dev.codespire.orchestrator.factory.ProviderKeys.KeyProvider;
-import dev.codespire.orchestrator.factory.ProviderKeys.StoredKey;
+import dev.codespire.orchestrator.factory.ProviderKeyChecks;
+import dev.codespire.orchestrator.factory.ProviderKeyChecks.KeyProvider;
+import dev.codespire.orchestrator.factory.ProviderKeyChecks.StoredKey;
 import dev.codespire.orchestrator.llm.CallRefs;
 import dev.codespire.orchestrator.llm.LlmKeyValidator;
 import dev.codespire.orchestrator.llm.ReviewKeyUse;
@@ -45,7 +45,7 @@ public class ReviewKeyFeedback {
     ReviewKeyUse keyUse;
 
     @Inject
-    ProviderKeys keys;
+    ProviderKeyChecks keys;
 
     @Inject
     LlmKeyValidator validator;

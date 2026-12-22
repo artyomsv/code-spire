@@ -1,9 +1,9 @@
 package dev.codespire.orchestrator.factory;
 
+import dev.codespire.orchestrator.factory.ProviderKeyChecks.KeyProvider;
+import dev.codespire.orchestrator.factory.ProviderKeyChecks.StoredKey;
 import dev.codespire.orchestrator.factory.ProviderKeys.KeyInput;
-import dev.codespire.orchestrator.factory.ProviderKeys.KeyProvider;
 import dev.codespire.orchestrator.factory.ProviderKeys.KeyView;
-import dev.codespire.orchestrator.factory.ProviderKeys.StoredKey;
 import dev.codespire.orchestrator.factory.ProviderKeys.TestedAt;
 import dev.codespire.orchestrator.llm.LlmKeyValidator;
 import dev.codespire.orchestrator.llm.LlmProviderConfig;
@@ -56,6 +56,9 @@ public class ProviderKeyResource {
 
     @Inject
     ProviderKeys keys;
+
+    @Inject
+    ProviderKeyChecks checks;
 
     @Inject
     LlmProviderRegistry providers;
@@ -113,7 +116,7 @@ public class ProviderKeyResource {
     public CheckResult check(@PathParam("providerId") String providerId, @PathParam("keyId") String keyId) {
         StoredKey stored = stored(providerId, keyId);
         KeyProvider provider = stored.provider();
-        Optional<String> secret = keys.secretOf(stored);
+        Optional<String> secret = checks.secretOf(stored);
         if (secret.isEmpty()) {
             LOG.warnf("API key %s cannot be decrypted, so it was not checked", stored.id());
             return new CheckResult(false, "The stored key cannot be read. Enter the key again.");
@@ -121,11 +124,11 @@ public class ProviderKeyResource {
         LlmKeyValidator.CheckOutcome outcome =
                 validator.check(provider.type(), provider.baseUrl(), secret.orElseThrow());
         if (outcome.ok()) {
-            keys.recordAccepted(stored);
+            checks.recordAccepted(stored);
         } else {
             LOG.warnf("API key %s (%s) check failed: %s", stored.id(), provider.type(), outcome.detail());
             if (outcome.isRejected()) {
-                keys.recordRefused(stored);
+                checks.recordRefused(stored);
             }
         }
         return new CheckResult(outcome.ok(), outcome.detail());
@@ -157,7 +160,7 @@ public class ProviderKeyResource {
     }
 
     private StoredKey stored(String providerId, String keyId) {
-        return keys.stored(uuid(providerId), uuid(keyId))
+        return checks.stored(uuid(providerId), uuid(keyId))
                 .orElseThrow(() -> notFound("No key " + keyId + " under LLM provider " + providerId));
     }
 

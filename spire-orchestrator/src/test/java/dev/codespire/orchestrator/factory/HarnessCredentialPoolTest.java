@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class HarnessCredentialPoolTest extends HarnessPoolFixture {
 
     @Inject
-    ProviderKeys keys;
+    ProviderKeyChecks checks;
 
     @Inject
     SeatRestStore rests;
@@ -263,7 +263,7 @@ class HarnessCredentialPoolTest extends HarnessPoolFixture {
         UUID id = member("both");
         TestPoolKeys.markRateLimited(id, Instant.now().plus(1, ChronoUnit.HOURS));
 
-        assertTrue(keys.recordRefused(keys.stored(id).orElseThrow()));
+        assertTrue(checks.recordRefused(checks.stored(id).orElseThrow()));
 
         HarnessCredentialPool.MemberView view = pool.list().stream()
                 .filter(m -> m.id().equals(id)).findFirst().orElseThrow();

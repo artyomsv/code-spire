@@ -5,6 +5,7 @@ import dev.codespire.orchestrator.factory.HarnessCredentialPool.Selection;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import io.restassured.response.ValidatableResponse;
+import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -37,6 +38,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ProviderKeyCheckResourceTest extends ProviderKeyResourceFixture {
 
     private static final String ELSEWHERE = "https://moved.example.invalid";
+
+    @Inject
+    ProviderKeyChecks checks;
 
     /** 401 and 403 are both a refusal here, and a passing check takes it back. */
     @Test
@@ -86,11 +90,11 @@ class ProviderKeyCheckResourceTest extends ProviderKeyResourceFixture {
     @Test
     void anAnswerAboutAReplacedSecretIsNotRecorded() throws SQLException {
         String id = added();
-        ProviderKeys.StoredKey checked = keys.stored(provider, UUID.fromString(id)).orElseThrow();
+        ProviderKeyChecks.StoredKey checked = checks.stored(provider, UUID.fromString(id)).orElseThrow();
         given().contentType("application/json").body(input(NEW_SECRET)).when().put(path() + "/" + id)
                 .then().statusCode(200);
 
-        assertFalse(keys.recordRefused(checked));
+        assertFalse(checks.recordRefused(checked));
 
         assertNull(column(id, "rejected_at"));
     }
@@ -99,15 +103,15 @@ class ProviderKeyCheckResourceTest extends ProviderKeyResourceFixture {
     @Test
     void anAnswerFromAnOldAddressIsNotRecorded() throws SQLException {
         String id = added();
-        ProviderKeys.StoredKey checked = keys.stored(provider, UUID.fromString(id)).orElseThrow();
+        ProviderKeyChecks.StoredKey checked = checks.stored(provider, UUID.fromString(id)).orElseThrow();
         moveTheProvider();
 
-        assertFalse(keys.recordRefused(checked));
+        assertFalse(checks.recordRefused(checked));
         assertNull(column(id, "rejected_at"));
 
-        ProviderKeys.StoredKey again = keys.stored(provider, UUID.fromString(id)).orElseThrow();
+        ProviderKeyChecks.StoredKey again = checks.stored(provider, UUID.fromString(id)).orElseThrow();
         assertEquals(ELSEWHERE, again.provider().baseUrl(), "the next check goes to the new address");
-        assertTrue(keys.recordRefused(again));
+        assertTrue(checks.recordRefused(again));
     }
 
     /** The secret was accepted at the old address only, so it is not stored for the new one. */

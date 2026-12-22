@@ -3,7 +3,7 @@ package dev.codespire.orchestrator.pipeline;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import dev.codespire.orchestrator.factory.HarnessCredentialPool;
 import dev.codespire.orchestrator.factory.HarnessCredentialPool.Selection;
-import dev.codespire.orchestrator.factory.ProviderKeys;
+import dev.codespire.orchestrator.factory.ProviderKeyChecks;
 import dev.codespire.orchestrator.factory.TestPoolKeys;
 import dev.codespire.orchestrator.llm.InMemoryKeyUse;
 import dev.codespire.orchestrator.llm.LlmKeyValidator;
@@ -56,7 +56,7 @@ class ReviewKeyFeedbackTest {
     private static final String PROVIDER_NAME = "TEST-key-feedback";
 
     @Inject HarnessCredentialPool pool;
-    @Inject ProviderKeys keys;
+    @Inject ProviderKeyChecks keys;
     @Inject LlmKeyValidator validator;
     @Inject DataSource dataSource;
 
