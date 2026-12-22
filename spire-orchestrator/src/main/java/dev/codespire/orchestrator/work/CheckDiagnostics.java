@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -129,35 +130,34 @@ final class CheckDiagnostics {
 
     /** One job's facts: the log's first, for their error codes, then the places only the annotations name. */
     static String message(List<String> logFacts, List<String> places) {
-        Set<String> told = logFacts.stream().flatMap(fact -> placesOf(parts(fact)[0], places).stream()
+        Set<String> logFiles = logFacts.stream().map(fact -> parts(fact)[0]).collect(Collectors.toSet());
+        Set<String> told = logFacts.stream().flatMap(fact -> placesOf(parts(fact)[0], places, logFiles).stream()
                 .filter(place -> parts(fact)[1].equals(parts(place)[1]))).collect(Collectors.toSet());
-        List<String> kept = refined(logFacts, places, told);
+        List<String> kept = new ArrayList<>();
+        for (String fact : logFacts) {
+            List<String> inFile = fact.endsWith(TEST_FAILED)
+                    ? placesOf(fact.substring(0, fact.length() - TEST_FAILED.length()), places, logFiles) : List.of();
+            if (inFile.isEmpty() || !told.containsAll(inFile)) kept.add(refined(fact, inFile, place -> !kept.contains(place) && !told.contains(place)));
+        }
         for (String place : places) {
             if (kept.size() < MAX_LINES && !kept.contains(place) && !told.contains(place)) kept.add(place);
         }
         return kept.isEmpty() ? UNAVAILABLE : String.join("\n", kept);
     }
 
-    /** "file FAILED" gives its own slot to a line annotated in that file, so no other place can take it. */
-    private static List<String> refined(List<String> logFacts, List<String> places, Set<String> told) {
-        List<String> kept = new ArrayList<>();
-        for (String fact : logFacts) {
-            List<String> inFile = fact.endsWith(TEST_FAILED)
-                    ? placesOf(fact.substring(0, fact.length() - TEST_FAILED.length()), places) : List.of();
-            if (inFile.isEmpty()) kept.add(fact);
-            else inFile.stream().filter(place -> !kept.contains(place) && !told.contains(place)).findFirst().ifPresent(kept::add);
-        }
-        return kept;
+    /** "file FAILED" gives its own slot to a line annotated in that file, or stays when another failure has them all. */
+    private static String refined(String fact, List<String> inFile, Predicate<String> free) {
+        return inFile.stream().filter(free).findFirst().orElse(fact);
     }
 
     /**
      * The places in the one annotated file the log's {@code file} names: that very path, else the only one that ends as it
-     * does. "src/a.ts" names neither of "app/src/a.ts" and "web/src/a.ts".
+     * does and that the log does not name itself. "src/a.ts" names neither of "app/src/a.ts" and "web/src/a.ts".
      */
-    private static List<String> placesOf(String file, List<String> places) {
+    private static List<String> placesOf(String file, List<String> places, Set<String> logFiles) {
         List<String> exact = places.stream().filter(place -> file.equals(parts(place)[0])).toList();
         if (!exact.isEmpty()) return exact;
-        List<String> alike = places.stream().filter(place -> sameEnd(file, parts(place)[0])).toList();
+        List<String> alike = places.stream().filter(place -> sameEnd(file, parts(place)[0]) && !logFiles.contains(parts(place)[0])).toList();
         return alike.stream().map(place -> parts(place)[0]).distinct().count() == 1 ? alike : List.of();
     }
 

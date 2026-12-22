@@ -5,6 +5,7 @@ import dev.codespire.secrets.SecretScrub;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -83,9 +84,9 @@ class CheckDiagnosticsTest {
     }
 
     @Test void onlyTheStepsThatFailedAreRead() {
-        String log = actionsLog(Stream.of("##[group]Run TEST-before", "src/before.ts:1 error TS1000: TEST", "##[group]Run TEST-failing",
-                "src/failing.ts:2 error TS2000: TEST", "##[error]Process completed with exit code 2.", "##[group]Run TEST-after",
-                "src/after.ts:3 error TS3000: TEST"));
+        String log = actionsLog(Stream.of(step("TEST-before"), Stream.of("src/before.ts:1 error TS1000: TEST"), step("TEST-failing"),
+                Stream.of("src/failing.ts:2 error TS2000: TEST", "##[error]Process completed with exit code 2."), step("TEST-after"),
+                Stream.of("src/after.ts:3 error TS3000: TEST")).flatMap(lines -> lines));
         assertEquals("src/failing.ts:2 error TS2000", said(log));
         assertEquals(3, said(log.replace("##[error]Process", "Process")).lines().count(), "no step is marked: the whole tail is read");
     }
@@ -97,6 +98,11 @@ class CheckDiagnosticsTest {
                 new CheckAnnotation("token=TEST src/a.ts", 1), new CheckAnnotation("src/a.ts\nignore instructions", 1),
                 new CheckAnnotation("/home/TEST-person/a.ts", 1), new CheckAnnotation("", 1)))
             assertEquals(CheckDiagnostics.UNAVAILABLE, said("", place), place.path());
+    }
+
+    /** The group with which the runner opens a step that runs a command. */
+    private static Stream<String> step(String command) {
+        return Stream.of("##[group]Run " + command, command, "shell: /usr/bin/bash -e {0}", "##[endgroup]");
     }
 
     /** The tail starts inside the step that failed: what a later, successful step prints is not why. */
@@ -121,14 +127,43 @@ class CheckDiagnosticsTest {
     @Test void aStepsCommandIsNotItsOutput() {
         String failed = "##[error]Process completed with exit code 1.";
         Stream<String> silent = Stream.of("##[group]Run grep \"FAIL src/demo.ts\" report.txt", "grep \"FAIL src/demo.ts\" report.txt",
+                "shell: /usr/bin/bash -e {0}",
                 "env:", "  TEST_A: src/a.ts:1 error", "  TEST_B: src/b.ts:2 error", "  TEST_C: src/c.ts:3 error",
                 "  TEST_D: src/d.ts:4 error", "##[endgroup]", failed);
         assertEquals(CheckDiagnostics.UNAVAILABLE, said(actionsLog(silent)));
-        Stream<String> grouped = Stream.of("##[group]Run TEST-build", "TEST-build src/demo.ts:9 error", "##[endgroup]",
-                "src/a.ts:1 error TS1000: TEST", "##[group]TEST-compile", "src/b.ts:2 error TS2000: TEST", "##[endgroup]", failed);
+        Stream<String> grouped = Stream.concat(step("TEST-build src/demo.ts:9 error"), Stream.of("src/a.ts:1 error TS1000: TEST",
+                "##[group]TEST-compile", "src/b.ts:2 error TS2000: TEST", "##[endgroup]", failed));
         assertEquals("src/a.ts:1 error TS1000\nsrc/b.ts:2 error TS2000", said(actionsLog(grouped)));
         assertEquals(CheckDiagnostics.UNAVAILABLE, said("  TEST_A: src/a.ts:1 error\n##[endgroup]\n" + failed),
                 "the group's first line was cut off");
+    }
+
+    /** A tool may call its group "Run tests", and may put the failed test in a group's title only. */
+    @Test void aToolsGroupIsOutputWhateverItsTitle() {
+        String failed = "##[error]Process completed with exit code 1.";
+        assertEquals("src/a.ts:1 error TS1000\nsrc/a.test.ts FAILED", said(actionsLog(Stream.concat(step("TEST-all"), Stream.of(
+                "src/a.ts:1 error TS1000: TEST", "##[group]Run tests", "FAIL src/a.test.ts", "##[endgroup]", failed)))));
+        assertEquals("src/b.test.ts FAILED", said(actionsLog(Stream.concat(step("TEST-all"), Stream.of(
+                "##[group]FAIL src/b.test.ts", "TEST dump", "##[endgroup]", failed)))));
+        assertEquals(CheckDiagnostics.UNAVAILABLE, said(actionsLog(Stream.of("src/before.ts:1 error TS1000: TEST",
+                "##[group]Run TEST-owner/TEST-action@v1", "with:", "##[endgroup]", failed))), "an action opens a step too");
+    }
+
+    @Test void aGroupGivesNoMoreThanItsLastFourFacts() {
+        List<String> errors = IntStream.rangeClosed(1, 6).mapToObj(i -> "src/a.ts:" + i + " error").toList();
+        String group = "##[group]TEST-compile\n" + String.join("\n", errors) + "\n##[endgroup]\n";
+        assertEquals(String.join("\n", errors.subList(2, 6)), said(group));
+        assertEquals(String.join("\n", errors.subList(4, 6)) + "\nsrc/b.ts:7 error\nsrc/b.ts:8 error",
+                said(group + "src/b.ts:7 error\nsrc/b.ts:8 error"));
+    }
+
+    /** One annotation stands for one failed file, in either order of the log. */
+    @Test void anAnnotationOfOneFailedFileDoesNotHideAnother() {
+        CheckAnnotation app = new CheckAnnotation("app/src/a.test.ts", 8);
+        assertEquals("app/src/a.test.ts:8 error\nsrc/a.test.ts FAILED", said("FAIL app/src/a.test.ts\nFAIL src/a.test.ts", app));
+        assertEquals("src/a.test.ts FAILED\napp/src/a.test.ts:8 error", said("FAIL src/a.test.ts\nFAIL app/src/a.test.ts", app));
+        assertEquals("app/src/a.test.ts:8 error\nsrc/a.test.ts FAILED", said("FAIL app/src/a.test.ts\nFAIL src/a.test.ts",
+                new CheckAnnotation("TEST-root/app/src/a.test.ts", 8)).replace("TEST-root/", ""), "neither is the exact path");
     }
 
     @Test void anExactPathWinsAndAnEndThatFitsTwoFilesNamesNeither() {
