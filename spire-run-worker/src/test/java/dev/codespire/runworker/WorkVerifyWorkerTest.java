@@ -27,7 +27,8 @@ class WorkVerifyWorkerTest {
     /** The attempts whose removal is not owed any more. */
     final List<UUID> cleaned = new ArrayList<>();
     boolean removalFails;
-    boolean heldPresent = true, unitPresent = true, revoked, reportAccepted = true, verifyThrows;
+    BooleanSupplier mayGoOn;
+    boolean heldPresent = true, unitPresent = true, revoked, cancelled, reportAccepted = true, verifyThrows;
     int verifies;
     /** Older checks of the same build, and whether they could be ended. The rule itself is proven by HeldBuildUsersTest. */
     List<UUID> others = List.of();
@@ -64,6 +65,7 @@ class WorkVerifyWorkerTest {
         @Override public void destroyHeld(RunHandle run, PublicationKey key) { throw new AssertionError("verify keeps the held build"); }
         @Override public VerifyRun verifyHeld(RunHandle run, PublicationKey key, VerifyUnitSpec spec, BooleanSupplier mayContinue) {
             verifies++;
+            mayGoOn = mayContinue;
             assertEquals(held.work().publicationKey(), key.value());
             if (verifyThrows) throw new IllegalStateException("TEST daemon refused");
             return observation;
@@ -90,6 +92,9 @@ class WorkVerifyWorkerTest {
                 assertFalse(running.containsKey(id), "a check is cleaned only once its row says that it is over");
                 cleaned.add(id);
             }
+        };
+        worker.claims = new RunClaimStore() {
+            @Override public boolean taken(String runId, String slot) { return cancelled && slot.equals(RunDispatcher.CANCEL_SLOT); }
         };
         worker.registry = new RunRegistry();
         worker.successors = new HeldUnitSuccessors() {
@@ -163,6 +168,21 @@ class WorkVerifyWorkerTest {
         assertEquals("verify_could_not_run", only().reason());
         assertEquals(0, verifies);
         assertEquals(List.of(attempt), cleaned, "it made nothing, so nobody waits for it");
+    }
+    @Test void aCancelledHeldBuildCouldNotRun() {
+        cancelled = true;
+        execute(command);
+        assertEquals("verify_could_not_run", only().reason());
+        assertEquals(0, verifies);
+    }
+    @Test void aCancelOrARevocationDuringACheckStopsIt() {
+        execute(command);
+        assertTrue(mayGoOn.getAsBoolean());
+        cancelled = true;
+        assertFalse(mayGoOn.getAsBoolean());
+        cancelled = false;
+        revoked = true;
+        assertFalse(mayGoOn.getAsBoolean());
     }
     @Test void aRevokedHeldBuildCouldNotRun() {
         revoked = true;

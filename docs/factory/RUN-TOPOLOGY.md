@@ -822,7 +822,7 @@ Whoever is let in then ends the checks in its way: those that run, and those tha
 (`runworker.work_verify.cleaned_at` is null). It removes each check until a removal succeeds that began after the row
 said that the check is over: the row is written before the check's first object, so objects alone prove nothing. A
 permit claims again after that. A build that waited asks again whether it was cancelled or revoked, and a check asks
-again whether its build was revoked. A build that could
+again the same of the build it checks. A build that could
 not end the check creates nothing and fails with `held_build_in_use`.
 
 The wait gives up after 3 minutes, a permit's at its expiry if that is sooner, and nothing starts after that. A removal

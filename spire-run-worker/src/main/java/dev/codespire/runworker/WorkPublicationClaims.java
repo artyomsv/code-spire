@@ -71,7 +71,7 @@ public class WorkPublicationClaims {
     /**
      * One claim: claimed, refused, or busy with the checks that must end first.
      *
-     * @param wait the time of the whole claim, both of its locks included; when it is over the permit is refused
+     * @param wait the time of the whole claim, every lock included; when it is over the permit is refused
      */
     HeldClaim attempt(RunCommand.PublishWorkRun request, WaitLimit wait) {
         try (Connection c = dataSource.getConnection()) {
@@ -102,14 +102,14 @@ public class WorkPublicationClaims {
             HeldBuildRows.lock(c, request.runId());
             // Again for the row's lock: the database counts the time of each lock from zero.
             HeldBuildRows.limitLockWaits(c, wait.left());
-            return decided(c, request);
+            return decided(c, request, wait);
         } catch (SQLException failure) {
             c.rollback();
             throw failure;
         }
     }
 
-    private HeldClaim decided(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
+    private HeldClaim decided(Connection c, RunCommand.PublishWorkRun request, WaitLimit wait) throws SQLException {
         Optional<WorkRunStore.Held> held = locked(c, request.runId());
         if (held.isEmpty() || !isFor(held.orElseThrow(), request.permit()) || !isAllowedNow(c, request)
                 || HeldBuildRows.hasSuccessor(c, request.runId())) {
@@ -119,9 +119,11 @@ public class WorkPublicationClaims {
         if (!checks.isEmpty()) {
             return HeldClaim.busy(checks);
         }
-        if (!publishing(c, request)) {
+        if (wait.isOver() || !publishing(c, request)) {
             return HeldClaim.REFUSED;
         }
+        // The lease's row may be locked too, and this claim keeps two locks while it waits.
+        HeldBuildRows.limitLockWaits(c, wait.left());
         lease(c, held.orElseThrow());
         return HeldClaim.claimed(List.of());
     }

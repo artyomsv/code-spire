@@ -72,6 +72,7 @@ abstract class HeldBuildCase {
         publications.users = users;
         fixture.builds.publications = publications;
         fixture.builds.claims = claims;
+        fixture.checks.claims = claims;
         fixture.builds.leases = leases;
     }
 

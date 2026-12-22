@@ -217,8 +217,20 @@ class HeldBuildUsersTest extends HeldBuildCase {
     @Test
     void aCheckOfABuildThatIsRevokedWhileItWaitsMakesNothing() throws Exception {
         RunCommand.ExecuteWorkRun held = fixture.waiting();
+
+        makesNothing(held, () -> runs.revoke(new RunCommand.HoldWorkRun(held.runId(), held.work())));
+    }
+
+    @Test
+    void aCheckOfABuildThatIsCancelledWhileItWaitsMakesNothing() throws Exception {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+
+        makesNothing(held, () -> claims.claim(held.runId(), RunDispatcher.CANCEL_SLOT));
+    }
+
+    private void makesNothing(RunCommand.ExecuteWorkRun held, Runnable stop) throws Exception {
         Future<?> checking = startsChecking(HeldBuildFixture.checkOf(held));
-        fixture.runtime.duringRemoval = attempt -> runs.revoke(new RunCommand.HoldWorkRun(held.runId(), held.work()));
+        fixture.runtime.duringRemoval = attempt -> stop.run();
         RunCommand.VerifyWork newer = HeldBuildFixture.checkOf(held);
 
         fixture.check(newer);

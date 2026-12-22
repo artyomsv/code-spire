@@ -39,6 +39,7 @@ public class WorkVerifyWorker {
     @Inject WorkRunStore runs;
     @Inject HeldUnitSuccessors successors;
     @Inject HeldBuildUsers users;
+    @Inject RunClaimStore claims;
     @Inject RunRuntime runtime;
     @Inject RunVerificationReporter reporter;
     @Inject RunRegistry registry;
@@ -95,13 +96,18 @@ public class WorkVerifyWorker {
         Optional<WorkRunStore.Held> held = runs.find(command.runId()).filter(row -> row.execution().work().equals(command.work()));
         if (held.isEmpty()) return Observed.untouched(CHECKPOINT_MISSING);
         RunCommand.ExecuteWorkRun build = held.orElseThrow().execution();
-        if (runs.revoked(build)) return Observed.untouched(COULD_NOT_RUN);
+        if (isStopped(build)) return Observed.untouched(COULD_NOT_RUN);
         Optional<RunHandle> unit = localUnit(command.runId());
         if (unit.isEmpty()) return Observed.untouched(CHECKPOINT_MISSING);
         if (!users.end(command.runId(), older, HeldBuildUsers.LIMIT)) return Observed.untouched(COULD_NOT_RUN);
         // Asked again: the wait can be minutes, and an arm prepares, with a credential, before it asks for itself.
-        if (runs.revoked(build)) return Observed.untouched(COULD_NOT_RUN);
+        if (isStopped(build)) return Observed.untouched(COULD_NOT_RUN);
         return check(publication, new Kept(unit.orElseThrow(), build), command);
+    }
+
+    /** A hold or a cancel: the build can no longer be published, so its check may not touch a credential. */
+    private boolean isStopped(RunCommand.ExecuteWorkRun build) {
+        return runs.revoked(build) || claims.taken(build.runId(), RunDispatcher.CANCEL_SLOT);
     }
 
     private Observed check(PublicationRuntime publication, Kept kept, RunCommand.VerifyWork command) {
@@ -123,7 +129,7 @@ public class WorkVerifyWorker {
     private VerifyRun verified(PublicationRuntime publication, Kept kept, RunCommand.VerifyWork command) {
         try {
             return publication.verifyHeld(kept.unit(), new PublicationKey(command.work().publicationKey()),
-                    successors.verifyUnit(kept.build(), command), () -> !runs.revoked(kept.build()));
+                    successors.verifyUnit(kept.build(), command), () -> !isStopped(kept.build()));
         } catch (UnitRefusedException refused) {
             // The gate shows only "could not run". A refusal's detail is a short name the code chose, never a value.
             LOG.warnf("verify %s for %s was refused: %s", command.attemptId(), command.runId(), refused.detail());

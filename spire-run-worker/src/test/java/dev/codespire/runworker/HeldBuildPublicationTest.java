@@ -175,8 +175,35 @@ class HeldBuildPublicationTest extends HeldBuildCase {
         }
     }
 
+    /** The lease is written last, while the claim holds the build's lock and its row. */
+    @Test
+    void theTimeOfAPermitCoversTheLeaseToo() throws Exception {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        leases.take(held.runId());
+        try (Connection row = dataSource.getConnection(); Connection lease = dataSource.getConnection()) {
+            row.setAutoCommit(false);
+            lease.setAutoCommit(false);
+            lockTheRowOf(held, row);
+            lock("SELECT 1 FROM runworker.run_lease WHERE run_id=? FOR UPDATE", held, lease);
+            long start = System.nanoTime();
+            Future<HeldClaim> publishing = threads.submit(() -> publications.attempt(
+                    HeldBuildFixture.permitOf(held), WaitLimit.of(Duration.ofSeconds(4))));
+            until(() -> System.nanoTime() - start > TimeUnit.SECONDS.toNanos(3));
+            row.rollback();
+
+            assertEquals(HeldClaim.REFUSED, publishing.get(30, TimeUnit.SECONDS));
+            assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(6), "the lease got a time of its own");
+            lease.rollback();
+        }
+        assertEquals("ready", rowOf(held).state());
+    }
+
     private static void lockTheRowOf(RunCommand.ExecuteWorkRun held, Connection c) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM runworker.work_run WHERE run_id=? FOR UPDATE")) {
+        lock("SELECT 1 FROM runworker.work_run WHERE run_id=? FOR UPDATE", held, c);
+    }
+
+    private static void lock(String query, RunCommand.ExecuteWorkRun held, Connection c) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(query)) {
             ps.setString(1, held.runId());
             ps.executeQuery().close();
         }
