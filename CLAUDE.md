@@ -381,10 +381,12 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 
   **Step 5, verify** (branch `feat/k8s-verify`, ADR-052 amended 2026-12-18; built, in CI on kind; live-proven the same day
   on a local kind cluster with a stand-in agent, ticket to pull request, in docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md):
-  a parked build is checked on Kubernetes (`VerifyUnits`). One attempt is a claim `unit-<d>-verify-<a>` and two pods, one
+  a parked build is checked on Kubernetes (`VerifyUnits`). A held build has one user at a time (artyomsv/code-spire#667,
+  2026-12-22): every claim that uses its kept work takes `HeldBuildRows.lock` first, and ends the checks it was told of
+  through `HeldBuildUsers`. Never use a held build's work, or write `cleaned_at` without a removal that succeeded. One attempt is a claim `unit-<d>-verify-<a>` and two pods, one
   after the other: the prepare pod holds the forge credential and rebuilds the checkpoint; the checks pod runs the
   operator's commands as init containers, with no Secret, no token, no handoff and a policy that opens DNS only. Never make
-  the checks pod while the Secret `unit-<d>-env-verify` may exist: that token can push. A timeout or a stop reads the
+  the checks pod while the Secret `unit-<d>-env-verify-<a>` may exist: that token can push. A timeout or a stop reads the
   statuses and the tails before it deletes the pod. A permit removes a verify's leftovers before its mark.
   **Step 6, a build that continues** (branch `feat/k8s-continued-builds`, ADR-052 amended 2026-12-19; in CI on kind;
   live-proven the same day on a local kind cluster for Retry build to a pull request, with a stand-in agent, in

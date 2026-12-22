@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 class WorkRunStoreTest {
     @Inject WorkRunStore store;
+    @Inject WorkPublicationClaims publications;
     @Inject RunClaimStore claims;
     @Inject DataSource dataSource;
     @Inject com.fasterxml.jackson.databind.ObjectMapper mapper;
@@ -39,21 +40,21 @@ class WorkRunStoreTest {
         var command=command();var hold=new RunCommand.HoldWorkRun(command.runId(),command.work());
         store.revoke(hold);store.revoke(hold);assertTrue(store.find(command.runId()).isEmpty());
         assertTrue(store.revoked(command));assertFalse(claims.taken(command.runId(),RunDispatcher.CANCEL_SLOT));
-        assertTrue(store.claim(command));assertTrue(store.revoked(store.find(command.runId()).orElseThrow().execution()));
+        assertTrue(store.claim(command).isClaimed());assertTrue(store.revoked(store.find(command.runId()).orElseThrow().execution()));
     }
     @Test void anotherBuildBindingCannotRevokeThisRun() {
         var command=command();var original=command.work();
         var other=new WorkRunBinding(original.workItemId(),original.generation()+1,original.buildAttemptId(),original.preparationBinding());
         store.revoke(new RunCommand.HoldWorkRun(command.runId(),other));assertFalse(store.revoked(command));
         store.claim(command);store.saveUnit(command.runId(),unit(command.runId()));store.buildResult(ready(command));
-        assertTrue(store.claimPublication(permit(command,command.work(),"b".repeat(40),Instant.now().minusSeconds(1),Instant.now().plusSeconds(60))));
+        assertTrue(publications.claim(permit(command,command.work(),"b".repeat(40),Instant.now().minusSeconds(1),Instant.now().plusSeconds(60))));
     }
 
     @Test void claimAndEncryptedExecutionAreOneDurableDecision() throws Exception {
         var command=command();
-        assertTrue(store.claim(command));
+        assertTrue(store.claim(command).isClaimed());
         assertTrue(claims.taken(command.runId(),RunDispatcher.EXECUTE_SLOT));
-        assertFalse(store.claim(command));
+        assertEquals(HeldClaim.Answer.REDELIVERED,store.claim(command).answer());
         assertEquals(command,store.find(command.runId()).orElseThrow().execution());
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT execution FROM runworker.work_run WHERE run_id=?")) {
             ps.setString(1,command.runId());
@@ -64,7 +65,7 @@ class WorkRunStoreTest {
     @Test void anExistingStandaloneClaimCannotBecomeAHeldBuild() {
         var command=command();
         assertTrue(claims.claim(command.runId(),RunDispatcher.EXECUTE_SLOT));
-        assertFalse(store.claim(command));
+        assertEquals(HeldClaim.Answer.REDELIVERED,store.claim(command).answer());
         assertTrue(store.find(command.runId()).isEmpty());
     }
 
@@ -136,10 +137,10 @@ class WorkRunStoreTest {
     @Test void publicationClaimCommitsThePermitBeforeAnyIo() {
         var command=prepared();store.buildResult(ready(command));
         var request=permit(command,command.work(),"b".repeat(40),Instant.now().minusSeconds(5),Instant.now().plusSeconds(60));
-        assertTrue(store.claimPublication(request));
+        assertTrue(publications.claim(request));
         var persisted=store.find(command.runId()).orElseThrow();
         assertEquals("publishing",persisted.state());assertEquals(request,persisted.permit());
-        assertFalse(store.claimPublication(request),"a duplicate observes the claimed publisher; it cannot claim a second one");
+        assertFalse(publications.claim(request),"a duplicate observes the claimed publisher; it cannot claim a second one");
     }
 
     @Test void aPermitNeedsTheMatchingGenerationBuildAndHead() {
@@ -149,16 +150,16 @@ class WorkRunStoreTest {
                 new WorkRunBinding(command.work().workItemId(),2,command.work().buildAttemptId(),command.work().preparationBinding()),
                 new WorkRunBinding(command.work().workItemId(),1,UUID.randomUUID(),command.work().preparationBinding()),
                 new WorkRunBinding(command.work().workItemId(),1,command.work().buildAttemptId(),"c".repeat(64)));
-        for(var binding:wrong)assertFalse(store.claimPublication(permit(command,binding,"b".repeat(40),Instant.now().minusSeconds(5),Instant.now().plusSeconds(60))));
-        assertFalse(store.claimPublication(permit(command,command.work(),"c".repeat(40),Instant.now().minusSeconds(5),Instant.now().plusSeconds(60))));
+        for(var binding:wrong)assertFalse(publications.claim(permit(command,binding,"b".repeat(40),Instant.now().minusSeconds(5),Instant.now().plusSeconds(60))));
+        assertFalse(publications.claim(permit(command,command.work(),"c".repeat(40),Instant.now().minusSeconds(5),Instant.now().plusSeconds(60))));
         assertEquals("ready",store.find(command.runId()).orElseThrow().state());
         assertNull(store.find(command.runId()).orElseThrow().permit());
     }
 
     @Test void expiredOrFuturePermitsCannotClaimPublication() {
         var command=prepared();store.buildResult(ready(command));
-        assertFalse(store.claimPublication(permit(command,command.work(),"b".repeat(40),Instant.now().minusSeconds(60),Instant.now().minusSeconds(1))));
-        assertFalse(store.claimPublication(permit(command,command.work(),"b".repeat(40),Instant.now().plusSeconds(60),Instant.now().plusSeconds(120))));
+        assertFalse(publications.claim(permit(command,command.work(),"b".repeat(40),Instant.now().minusSeconds(60),Instant.now().minusSeconds(1))));
+        assertFalse(publications.claim(permit(command,command.work(),"b".repeat(40),Instant.now().plusSeconds(60),Instant.now().plusSeconds(120))));
         assertEquals("ready",store.find(command.runId()).orElseThrow().state());
         assertNull(store.find(command.runId()).orElseThrow().permit());
     }
@@ -166,14 +167,14 @@ class WorkRunStoreTest {
     @Test void aDurableCancellationBlocksAnOtherwiseValidPermit() {
         var command=prepared();store.buildResult(ready(command));
         claims.claim(command.runId(),RunDispatcher.CANCEL_SLOT);
-        assertFalse(store.claimPublication(permit(command,command.work(),"b".repeat(40),Instant.now().minusSeconds(5),Instant.now().plusSeconds(60))));
+        assertFalse(publications.claim(permit(command,command.work(),"b".repeat(40),Instant.now().minusSeconds(5),Instant.now().plusSeconds(60))));
         assertEquals("ready",store.find(command.runId()).orElseThrow().state());
         assertNull(store.find(command.runId()).orElseThrow().permit());
     }
 
     @Test void recoveryCannotTakeAFreshPublicationOwner() throws Exception {
         var command=prepared();store.buildResult(ready(command));
-        assertTrue(store.claimPublication(permit(command,command.work(),"b".repeat(40),Instant.now().minusSeconds(1),Instant.now().plusSeconds(60))));
+        assertTrue(publications.claim(permit(command,command.work(),"b".repeat(40),Instant.now().minusSeconds(1),Instant.now().plusSeconds(60))));
         assertFalse(store.claimPublicationRecovery(command.runId(),Instant.now().minusSeconds(60)));
         try(var c=dataSource.getConnection();var ps=c.prepareStatement("UPDATE runworker.run_lease SET preserved_at=now() WHERE run_id=?")) {
             ps.setString(1,command.runId());assertEquals(1,ps.executeUpdate());
@@ -183,7 +184,7 @@ class WorkRunStoreTest {
     }
     @Test void recoveryCanTakeADeadPublicationOwner() throws Exception {
         var command=prepared();store.buildResult(ready(command));
-        assertTrue(store.claimPublication(permit(command,command.work(),"b".repeat(40),Instant.now().minusSeconds(1),Instant.now().plusSeconds(60))));
+        assertTrue(publications.claim(permit(command,command.work(),"b".repeat(40),Instant.now().minusSeconds(1),Instant.now().plusSeconds(60))));
         try(var c=dataSource.getConnection();var ps=c.prepareStatement("UPDATE runworker.run_lease SET heartbeat_at=now()-interval '2 minutes' WHERE run_id=?")) {
             ps.setString(1,command.runId());assertEquals(1,ps.executeUpdate());
         }

@@ -4358,3 +4358,20 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   with the largest log's real size. The scan runs the scrub only on lines that have a fact: twelve 1.8 MB logs took 27 s
   on two cores before that, over the 20-second budget.
   Upgrading: V157 adds `work_check_log_notice`; roll the orchestrator. Recheck an item that was handed over before.
+
+- **One user of a held build at a time (2026-12-22, artyomsv/code-spire#667).** A held build keeps its commits on one
+  disk. A check, a retry, a later plan step, a delivery and a removal all use it, and only the one build slot kept
+  them apart. Now each claim takes one database lock for the held build and is refused when another user is there. A
+  permit is judged whole before it ends a check. A check whose removal failed is remembered, in
+  `work_verify.cleaned_at`, and the next user removes it. On Kubernetes each verify attempt has Secrets of its own:
+  one shared name let a late removal of one attempt delete the credential of the next. Not live-proven
+  (docs/UNVERIFIED.md, "The factory on Kubernetes, step 5").
+
+  Upgrading (run worker only; no setting, no message and no orchestrator change):
+  - Migration run worker V7 adds `runworker.work_verify.cleaned_at` and an index, and makes the index
+    `work_run_started_from` again. It runs when the new worker starts. A finished check of a build whose work is still
+    kept is removed once more by the next user, because an older worker did not record a removal that failed.
+  - Stop the old run worker before the new one starts when you can: an old worker takes no part in the new refusals, so
+    the two can still use one held build at the same time. A check that an old worker finishes after the migration is
+    removed once more by the next user, which does no harm.
+  - Going back needs no database change: an older worker ignores the new column.
