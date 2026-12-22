@@ -16,6 +16,7 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import org.jboss.logging.Logger;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -41,6 +42,9 @@ public class HarnessCredentialResource {
 
     @Inject
     HarnessCredentialPool pool;
+
+    @Inject
+    SeatRestStore rests;
 
     /** A refused key is a row on the attention panel only while it is in use, so each change here can move one. */
     @Inject
@@ -133,8 +137,13 @@ public class HarnessCredentialResource {
         return Response.noContent().build();
     }
 
+    /** When a rested member comes back. */
+    public record Rested(Instant restingUntil) {
+    }
+
     /**
-     * Rest a member by hand.
+     * Rest a member by hand: for the default time, and never for less than it already rests. The answer says until
+     * when, because the two can differ by days.
      *
      * <p>Here because <b>no harness reports a rate limit distinctly</b>, so nothing marks one
      * automatically. The run path deliberately does not infer it: {@code MODEL_UNAVAILABLE} covers a
@@ -149,15 +158,13 @@ public class HarnessCredentialResource {
     @POST
     @Path("/{id}/rest")
     @Consumes(MediaType.WILDCARD)
-    public Response rest(@PathParam("id") String id) {
+    public Rested rest(@PathParam("id") String id) {
         // 404 like its two siblings. It used to answer 204 whatever happened, so an operator who
         // mistyped an id -- or rested an already-refused member, whose CHECK makes the write a
         // no-op -- got a success AND a log line asserting a rest that was never written.
-        if (!pool.markRateLimited(uuid(id), null)) {
-            throw new NotFoundException("no harness credential to rest: " + id
-                    + " (an already-refused member cannot rest -- clear its rejection first)");
-        }
-        return Response.noContent().build();
+        return rests.restKeepingLonger(uuid(id)).map(Rested::new)
+                .orElseThrow(() -> new NotFoundException("no harness credential to rest: " + id
+                        + " (an already-refused member cannot rest -- clear its rejection first)"));
     }
 
     @Inject HarnessSignIns signIns;

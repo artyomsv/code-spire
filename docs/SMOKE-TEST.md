@@ -1695,7 +1695,7 @@ against a forge, authenticated as a machine account.
    longest, so repeated dispatches alternate. For the codex arm the key must be an OpenAI API key.
 
    `GET /api/harness-credentials` lists the pool — never the keys. A member can be rested
-   (`POST /{id}/rest`), disabled (`DELETE /{id}`), brought back (`POST /{id}/enable`), or returned
+   (`POST /{id}/rest`, which answers until when and never shortens a rest), disabled (`DELETE /{id}`), brought back (`POST /{id}/enable`), or returned
    after a refusal (`POST /{id}/clear-rejection`). A key's secret is replaced in place with
    `PUT /api/llm-providers/<providerId>/keys/<keyId>`.
 

@@ -16,8 +16,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * A seat's rest on its vendor's limit: written by a run's 429 without ever shortening a longer rest, and read back as
- * the seat's return time and as the health of one harness's seats. The pool's own rest is
+ * A seat's rest on its vendor's limit: written by a run's 429 and by an operator without ever shortening a longer rest,
+ * and read back as the seat's return time and as the health of one harness's seats. The pool's own rest is
  * {@link HarnessCredentialPool#markRateLimited}; this class adds the seat-limit writes and reads beside it.
  */
 @ApplicationScoped
@@ -33,6 +33,7 @@ public class SeatRestStore {
                        COALESCE(?, now() + make_interval(secs => ?))),
                    exhausted_at = now(), updated_at = now()
              WHERE id = ? AND rejected_at IS NULL
+            RETURNING rate_limited_until
             """;
 
     @Inject
@@ -67,15 +68,34 @@ public class SeatRestStore {
      * back with the caller's own write ({@link SeatRestClaims}: a run's claim on its rest).
      */
     public boolean markRateLimitedKeepingLonger(Connection c, UUID id, Instant until) throws SQLException {
+        return rest(c, id, until).isPresent();
+    }
+
+    /**
+     * An operator rests a member for the default time, or longer when it already rests longer.
+     *
+     * @return when it comes back; empty when nothing was rested, as {@link HarnessCredentialPool#markRateLimited}
+     */
+    public Optional<Instant> restKeepingLonger(UUID id) {
+        try (Connection c = dataSource.getConnection()) {
+            return rest(c, id, null);
+        } catch (SQLException e) {
+            throw new IllegalStateException("The harness credential " + id + " could not be updated", e);
+        }
+    }
+
+    private Optional<Instant> rest(Connection c, UUID id, Instant until) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(REST_KEEPING_LONGER)) {
             ps.setObject(1, until == null ? null : Timestamp.from(until));
             ps.setObject(2, (double) defaultRateLimitSeconds);
             ps.setObject(3, id);
-            boolean marked = ps.executeUpdate() == 1;
-            if (marked) {
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return Optional.empty();
+                }
                 LOG.warnf("harness credential %s is rate limited; the pool will rotate past it", id);
+                return Optional.of(rs.getTimestamp("rate_limited_until").toInstant());
             }
-            return marked;
         }
     }
 

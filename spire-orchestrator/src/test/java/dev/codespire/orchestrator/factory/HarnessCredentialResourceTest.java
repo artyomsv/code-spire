@@ -2,13 +2,18 @@ package dev.codespire.orchestrator.factory;
 
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The pool's operator surface (FR-F12).
@@ -21,6 +26,9 @@ import static org.hamcrest.Matchers.not;
 class HarnessCredentialResourceTest {
 
     private static final String SECRET = "TEST-agent-key-never-returned";
+
+    @Inject
+    HarnessCredentialPool pool;
 
     private static String added() {
         return TestPoolKeys.add("TEST-pool-res-" + UUID.randomUUID(), "openai", SECRET).toString();
@@ -85,6 +93,37 @@ class HarnessCredentialResourceTest {
 
         given().when().post("/api/harness-credentials/" + id + "/clear-rejection")
                 .then().statusCode(404);
+    }
+
+    /** "Rest longer" on a seat that rests for three days once brought it back after the default 15 minutes. */
+    @Test
+    @TestSecurity(user = "op", roles = "spire-admin")
+    void aRestByHandNeverShortensALongerOne() {
+        String id = added();
+        Instant inThreeDays = Instant.now().plus(3, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        assertTrue(pool.markRateLimited(UUID.fromString(id), inThreeDays));
+
+        assertEquals(inThreeDays, restedUntil(id));
+
+        assertEquals(inThreeDays, pool.list().stream().filter(member -> member.id().toString().equals(id))
+                .findFirst().orElseThrow().rateLimitedUntil(), "the stored rest is the one that was answered");
+    }
+
+    @Test
+    @TestSecurity(user = "op", roles = "spire-admin")
+    void aRestByHandAnswersWhenTheMemberComesBack() {
+        String id = added();
+
+        assertTrue(restedUntil(id).isAfter(Instant.now()));
+
+        pool.markRejected(UUID.fromString(id));
+        given().when().post("/api/harness-credentials/" + id + "/rest").then().statusCode(404);
+    }
+
+    private static Instant restedUntil(String id) {
+        String until = given().when().post("/api/harness-credentials/" + id + "/rest")
+                .then().statusCode(200).extract().path("restingUntil");
+        return Instant.parse(until);
     }
 
     @Test
