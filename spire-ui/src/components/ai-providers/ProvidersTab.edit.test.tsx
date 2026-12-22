@@ -31,7 +31,7 @@ describe('ProvidersTab — an address change', () => {
     fireEvent.click(await enabledButton('Check TEST-key'));
 
     expect(await screen.findByText('Available')).toBeInTheDocument();
-    expect(check).toHaveBeenCalledWith('TEST-provider-1', 'TEST-key-1', MOVED);
+    expect(check).toHaveBeenCalledWith('TEST-provider-1', providerKey({ waitsForCheck: true }), MOVED);
     expect(screen.queryByText('Address changed')).toBeNull();
   });
 });

@@ -22,4 +22,4 @@ refs: artyomsv/code-spire#681
   that gets it fails.
 - Spending from API reviews before the upgrade is not counted for a key, so a first budget can allow too much in that month.
 - A script that called `POST /api/harness-credentials` must use `POST /api/llm-providers/{id}/keys`, and send
-  the provider's address with the key as `baseUrl`. A script that checks a key must send `baseUrl` too.
+  the provider's address with the key as `baseUrl`. A script that checks a key must send `baseUrl` and the key's `secretVersion`.

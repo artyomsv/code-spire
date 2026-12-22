@@ -84,8 +84,12 @@ public class ProviderKeyResource {
         }
     }
 
-    /** The provider's address as the operator saw it: a check sends the stored secret there, and nowhere else. */
-    public record CheckRequest(String baseUrl) {
+    /**
+     * What the operator saw: a check sends the secret of this version to this address, and nothing else.
+     *
+     * @param secretVersion {@link KeyView#secretVersion}. A replaced key keeps its id, so the id does not name a secret
+     */
+    public record CheckRequest(String baseUrl, Integer secretVersion) {
     }
 
     /** Result of {@link #check}: a safe {@code detail} on failure, null on success. */
@@ -135,8 +139,9 @@ public class ProviderKeyResource {
      * Asks the vendor about the stored key and records the answer. Only a 401 or a 403 is a refusal: an outage or an
      * unexpected status says nothing about the key, so it changes nothing.
      *
-     * <p>A check is also how an operator accepts a new address of the provider for this key. So it takes the address the
-     * operator saw, and with another one it is refused before the secret is even decrypted.
+     * <p>A check is also how an operator accepts a new address of the provider for this key. So it takes the address and
+     * the version of the secret that the operator saw, and with another one it is refused before the secret is even
+     * decrypted.
      */
     @POST
     @Path("/{keyId}/check")
@@ -145,6 +150,7 @@ public class ProviderKeyResource {
         StoredKey stored = stored(providerId, keyId);
         KeyProvider provider = stored.provider();
         requireShownAddress(in == null ? null : in.baseUrl(), provider.baseUrl());
+        requireShownSecret(in.secretVersion(), stored.secretVersion());
         Optional<String> secret = checks.secretOf(stored);
         if (secret.isEmpty()) {
             LOG.warnf("API key %s cannot be decrypted, so it was not checked", stored.id());
@@ -197,6 +203,17 @@ public class ProviderKeyResource {
         if (!shown.equals(current)) {
             throw refusal(Response.Status.CONFLICT, "The address of this provider is not the one you saw, so the key"
                     + " was not sent and nothing was saved. Reload the page and check the address.");
+        }
+    }
+
+    /** Refuses to send a secret that replaced the one the operator saw: it may belong to another host. */
+    private static void requireShownSecret(Integer shown, int current) {
+        if (shown == null) {
+            throw badRequest("secretVersion is required: send the one that the list of keys shows for this key");
+        }
+        if (shown != current) {
+            throw refusal(Response.Status.CONFLICT, "This key was replaced since the page was read, so it was not sent."
+                    + " Reload the page and check again.");
         }
     }
 

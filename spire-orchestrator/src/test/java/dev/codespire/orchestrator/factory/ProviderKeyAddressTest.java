@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.factory;
 
+import dev.codespire.orchestrator.factory.HarnessCredentialPool.Selection;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import org.junit.jupiter.api.Test;
@@ -50,6 +51,40 @@ class ProviderKeyAddressTest extends TwoHostsFixture {
         for (String missing : new String[] {null, " "}) {
             checkAt(missing, id).statusCode(400).body(containsString("baseUrl"));
         }
+
+        nobodyWasAsked();
+    }
+
+    /**
+     * An operator leaves a card open that shows a gateway and its gateway key. During a switch to the vendor, another
+     * operator replaces that key in place with a vendor key, then restores the gateway's address. Check on the old card
+     * still names the right key and address, and must not send the vendor's key to the gateway.
+     */
+    @Test
+    void aCheckOnAStaleCardDoesNotSendTheSecretThatReplacedTheOneShown() throws SQLException {
+        moveToTheOtherHost();
+        String id = given().contentType("application/json").body(inputAt(otherHost.baseUrl(), SECRET))
+                .when().post(path()).then().statusCode(201).extract().path("id");
+        int shown = shownVersion(id);
+        TestPoolKeys.moveTo(provider, vendor.baseUrl());
+        given().contentType("application/json").body(input(NEW_SECRET))
+                .when().put(path() + "/" + id).then().statusCode(200);
+        moveToTheOtherHost();
+        otherHost.resetRequests();
+
+        checkAt(otherHost.baseUrl(), id, shown).statusCode(409).body(containsString("check again"));
+
+        nobodyWasAsked();
+        assertEquals(new Selection.AddressChanged(1), pool.selectForProvider(provider), "the key still waits");
+        assertEquals(vendor.baseUrl(), column(id, "base_url"));
+    }
+
+    @Test
+    void aCheckWithoutTheVersionOfTheSecretIsRefused() {
+        String id = added();
+        vendor.resetRequests();
+
+        checkAt(vendor.baseUrl(), id, null).statusCode(400).body(containsString("secretVersion"));
 
         nobodyWasAsked();
     }

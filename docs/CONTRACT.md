@@ -188,8 +188,9 @@ nowhere.
 **A stored key belongs to the address it was accepted at.** Its secret goes to an address only while that is the
 provider's address now, compared with `provider_base_url(type, url)`, so a trailing slash is no new one. After the
 provider's address changes, its keys wait (`waitsForCheck` on the key). They come back when the address is set back, when
-`POST …/keys/{keyId}/check` passes at the new address, or with a new secret. That check takes `{"baseUrl": …}`, the address
-as the caller saw it: 400 without it, and 409 before any call when it is not the provider's address. A refusal, an outage
+`POST …/keys/{keyId}/check` passes at the new address, or with a new secret. That check takes
+`{"baseUrl": …, "secretVersion": …}`, the address and the key's `secretVersion` as the caller saw them: 400 without one of
+them, and 409 before any call when the provider has another address or the key was replaced since. A refusal, an outage
 or an unknown answer accepts nothing.
 
 An API review's answer (`ReviewGenerated`, `FindingsVerified`) is charged first. The check that it is not an earlier run's,

@@ -49,10 +49,16 @@ abstract class TwoHostsFixture extends ProviderKeyResourceFixture {
         vendor.verify(0, anyRequestedFor(anyUrl()));
     }
 
-    /** Presses Check on a card that shows {@code shown}; null sends no address. */
+    /** Presses Check on a card that shows {@code shown} and the key's secret of now; null sends no address. */
     ValidatableResponse checkAt(String shown, String keyId) {
+        return checkAt(shown, keyId, shownVersion(keyId));
+    }
+
+    /** The same on a card that shows this version; null sends none. */
+    ValidatableResponse checkAt(String shown, String keyId, Integer version) {
         Map<String, Object> body = new HashMap<>();
         body.put("baseUrl", shown);
+        body.put("secretVersion", version);
         return answered(given().contentType("application/json").body(body)
                 .when().post(path() + "/" + keyId + "/check").then());
     }

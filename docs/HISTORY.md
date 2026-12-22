@@ -4479,7 +4479,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     moment. When you change a provider's address later, its keys wait and its reviews are refused with
     `key_address_changed` until you press Check on a key or enter a new one. Set the address back and they work again.
     A trailing slash is no change.
-  - A script that checks a key must send `{"baseUrl": …}` too. Without it the answer is 400.
+  - A script that checks a key must send `{"baseUrl": …, "secretVersion": …}` too: the address of the provider and
+    the `secretVersion` that `GET …/keys` shows for the key. Without one of them the answer is 400. When the provider
+    has another address by now, or the key was replaced, it is 409 and the key is sent nowhere.
   - A script that sends an `apiKey` to one of the two `keys` addresses must also send `baseUrl`, the address of the
     provider as `GET /api/llm-providers` shows it. Without it the answer is 400. When the provider has another address by
     now it is 409, and the key is sent nowhere. A change of the label or the budget alone needs no `baseUrl`.

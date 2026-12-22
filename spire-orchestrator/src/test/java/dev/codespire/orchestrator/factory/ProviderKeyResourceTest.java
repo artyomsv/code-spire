@@ -42,7 +42,8 @@ class ProviderKeyResourceTest extends ProviderKeyResourceFixture {
                 .extract().path("id");
 
         vendor.verify(getRequestedFor(urlEqualTo("/models")).withHeader("Authorization", equalTo("Bearer " + SECRET)));
-        answered(given().when().get(path()).then().statusCode(200)).body("$", hasSize(1)).body("[0].id", is(id));
+        answered(given().when().get(path()).then().statusCode(200)).body("$", hasSize(1)).body("[0].id", is(id))
+                .body("[0].secretVersion", is(1));
         assertEquals(SECRET, picked().apiKey());
     }
 

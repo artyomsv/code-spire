@@ -77,6 +77,12 @@ abstract class ProviderKeyResourceFixture {
         return input;
     }
 
+    /** The version of a key's secret, as a card that is read now shows it. */
+    int shownVersion(String keyId) {
+        return given().when().get(path()).then().statusCode(200)
+                .extract().path("find { it.id == '" + keyId + "' }.secretVersion");
+    }
+
     String added() {
         return given().contentType("application/json").body(input(SECRET))
                 .when().post(path()).then().statusCode(201).extract().path("id");

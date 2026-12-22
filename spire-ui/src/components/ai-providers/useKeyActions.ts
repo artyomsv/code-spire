@@ -9,9 +9,9 @@ import { done, useActionRunner, type Outcome } from './useActionRunner';
 /** The provider as its card shows it. */
 export type ShownProvider = Pick<LlmProviderView, 'id' | 'baseUrl'>;
 
-/** Asks the vendor about one key, at the address on the card. */
+/** Asks the vendor about one key as its row shows it, at the address on the card. */
 async function checkKey(provider: ShownProvider, key: KeyView): Promise<Outcome> {
-  const answer = await checkProviderKey(provider.id, key.id, provider.baseUrl);
+  const answer = await checkProviderKey(provider.id, key, provider.baseUrl);
   if (!answer.ok) {
     return { text: `${key.label} did not pass the check: ${answer.detail ?? 'no reason was given'}`, bad: true };
   }

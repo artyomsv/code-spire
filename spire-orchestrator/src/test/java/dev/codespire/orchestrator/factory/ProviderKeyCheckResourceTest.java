@@ -190,9 +190,11 @@ class ProviderKeyCheckResourceTest extends ProviderKeyResourceFixture {
         TestPoolKeys.moveTo(provider, ELSEWHERE);
     }
 
-    /** Check on a card that shows the provider's address of now. */
+    /** Check on a card that shows the provider's address and the key's secret of now. */
     private ValidatableResponse check(String id) {
-        return given().contentType("application/json").body(Map.of("baseUrl", TestPoolKeys.at(provider).baseUrl()))
+        Map<String, Object> shown = Map.of("baseUrl", TestPoolKeys.at(provider).baseUrl(),
+                "secretVersion", shownVersion(id));
+        return given().contentType("application/json").body(shown)
                 .when().post(path() + "/" + id + "/check").then().statusCode(200);
     }
 }

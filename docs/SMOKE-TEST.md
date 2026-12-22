@@ -2069,6 +2069,8 @@ SELECT subject_kind, subject_id, kind, cost_millicents FROM llm_charge
 6. Press Check on one key. **Expected:** only now one request arrives there. When it passes, the key is Available. When it
    does not, the key still reads "Address changed". Set the address back. **Expected:** the keys that you did not check are
    Available at once, with no action. A key that passed at the new address now waits: press Check on it.
+7. Leave the page open and replace a key in a second browser window. Press Check on that key in the first one.
+   **Expected:** refused with "This key was replaced since the page was read", and no request is made.
 
 ### 4. The budget
 

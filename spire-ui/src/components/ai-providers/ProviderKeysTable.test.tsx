@@ -105,13 +105,14 @@ describe('ProviderKeysTable — actions', () => {
     expect(button('Switch on TEST-key')).toBeEnabled();
   });
 
-  it('checks a rejected key at the address on the card, and says it passed', async () => {
+  it('checks a rejected key with the secret of its row at the address on the card, and says it passed', async () => {
     const check = vi.spyOn(keysApi, 'checkProviderKey').mockResolvedValue({ ok: true, detail: null });
-    show([providerKey({ rejectedAt: PASSED })]);
+    const shown = providerKey({ rejectedAt: PASSED, secretVersion: 4 });
+    show([shown]);
     fireEvent.click(button('Check TEST-key'));
 
     expect(await screen.findByRole('status')).toHaveTextContent('TEST-key passed the check.');
-    expect(check).toHaveBeenCalledWith('TEST-provider-1', 'TEST-key-1', llmProvider().baseUrl);
+    expect(check).toHaveBeenCalledWith('TEST-provider-1', shown, llmProvider().baseUrl);
   });
 
   it('shows why a check failed as an error', async () => {

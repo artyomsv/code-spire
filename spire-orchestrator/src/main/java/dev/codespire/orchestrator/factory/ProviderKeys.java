@@ -33,8 +33,8 @@ public class ProviderKeys {
     private static final String LIVE_KEY = "k.provider_id = ? AND k.auth_mode = 'API_KEY' AND k.erased_at IS NULL";
 
     private static final String VIEW = "SELECT k.id, k.provider_id, k.label, k.enabled, k.rejected_at,"
-            + " k.rate_limited_until, k.last_used_at, k.key_changed_at, NOT (" + UsableKeys.AT_ACCEPTED_ADDRESS
-            + ") AS waits_for_check, " + KeyBudgets.COLUMNS + " FROM harness_credential k"
+            + " k.rate_limited_until, k.last_used_at, k.key_changed_at, k.secret_version, NOT ("
+            + UsableKeys.AT_ACCEPTED_ADDRESS + ") AS waits_for_check, " + KeyBudgets.COLUMNS + " FROM harness_credential k"
             + " JOIN llm_provider p ON p.id = k.provider_id " + KeyBudgets.SPENT + " WHERE " + LIVE_KEY;
 
     private static final String UNIQUE_VIOLATION = "23505";
@@ -75,12 +75,14 @@ public class ProviderKeys {
     /**
      * A key as the API returns it. It has no field for the secret.
      *
+     * @param secretVersion which secret the key holds, a plain counter: a check names it, so a secret that replaced the
+     *                      one on the screen is not sent
      * @param waitsForCheck the provider has another address than the key was accepted at, so the key pays for nothing
      *                      until a check there passes or the provider moves back
      */
     public record KeyView(UUID id, UUID providerId, String label, boolean enabled, Instant rejectedAt,
-                          Instant rateLimitedUntil, Instant lastUsedAt, Instant keyChangedAt, boolean waitsForCheck,
-                          KeyBudget budget) {
+                          Instant rateLimitedUntil, Instant lastUsedAt, Instant keyChangedAt, int secretVersion,
+                          boolean waitsForCheck, KeyBudget budget) {
     }
 
     /** A secret the vendor accepted, and where. {@code toString} leaves the secret out. */
@@ -262,7 +264,7 @@ public class ProviderKeys {
                 rs.getString("label"), rs.getBoolean("enabled"), HarnessCredentialPool.instant(rs, "rejected_at"),
                 HarnessCredentialPool.instant(rs, "rate_limited_until"),
                 HarnessCredentialPool.instant(rs, "last_used_at"),
-                HarnessCredentialPool.instant(rs, "key_changed_at"), rs.getBoolean("waits_for_check"),
-                KeyBudgets.read(rs));
+                HarnessCredentialPool.instant(rs, "key_changed_at"), rs.getInt("secret_version"),
+                rs.getBoolean("waits_for_check"), KeyBudgets.read(rs));
     }
 }

@@ -3581,7 +3581,8 @@ day). `llm_provider.api_key` is emptied at the first start and a later release d
   predicate, `UsableKeys`, in every statement that picks or counts a key, so it holds for reviews, a round's own key,
   harness runs and builds. After an address change the keys wait. Setting the address back frees them. A passing Check at
   the address on the operator's card, or a new secret, accepts the new address; a label or a budget does not. The Check
-  is refused with 409 when the card is out of date. A refused Check at a new address does not mark the key rejected: the
+  is refused with 409 when the card is out of date: the provider has another address, or the key was replaced and has
+  another `secret_version`. A replaced key keeps its id, so the id does not say which secret the operator meant. A refused Check at a new address does not mark the key rejected: the
   key may still be good at the old one. The background check of a failed review asks nobody about a key that is
   switched off, erased or waiting. Rejected: a hint on the card that asks for a Check. The next review could still send
   the vendor's key to a gateway before anybody read it.

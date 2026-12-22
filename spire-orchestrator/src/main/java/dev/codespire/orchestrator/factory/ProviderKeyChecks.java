@@ -21,8 +21,8 @@ import java.util.UUID;
 public class ProviderKeyChecks {
 
     /** A live key with its provider's address, from one row version of each: a secret is never paired with another URL. */
-    private static final String STORED = "SELECT k.id, k.label, k.api_key, k.enabled, p.id AS provider_id, p.name, p.type,"
-            + " p.base_url, " + UsableKeys.AT_ACCEPTED_ADDRESS + " AS accepted"
+    private static final String STORED = "SELECT k.id, k.label, k.api_key, k.secret_version, k.enabled, p.id AS provider_id,"
+            + " p.name, p.type, p.base_url, " + UsableKeys.AT_ACCEPTED_ADDRESS + " AS accepted"
             + " FROM harness_credential k JOIN llm_provider p ON p.id = k.provider_id"
             + " WHERE k.id = ? AND k.auth_mode = 'API_KEY' AND k.erased_at IS NULL"
             + " AND (CAST(? AS uuid) IS NULL OR k.provider_id = CAST(? AS uuid))";
@@ -69,10 +69,11 @@ public class ProviderKeyChecks {
      * What a check needs: the secret, still encrypted, and the provider it is sent to. The outcome is recorded only
      * while the key holds this ciphertext and its provider has this address.
      *
+     * @param secretVersion which secret the ciphertext holds: a replaced one has the next number
      * @param accepted whether the key was accepted at the address its provider has now
      */
-    public record StoredKey(UUID id, String label, String ciphertext, boolean enabled, boolean accepted,
-                            KeyProvider provider) {
+    public record StoredKey(UUID id, String label, String ciphertext, int secretVersion, boolean enabled,
+                            boolean accepted, KeyProvider provider) {
 
         /** Whether the secret may be sent to its provider when nobody asked for it, as after a failed review. */
         public boolean mayBeProbed() {
@@ -107,7 +108,7 @@ public class ProviderKeyChecks {
                 KeyProvider provider = new KeyProvider(rs.getObject("provider_id", UUID.class), rs.getString("name"),
                         rs.getString("type"), rs.getString("base_url"));
                 return Optional.of(new StoredKey(keyId, rs.getString("label"), rs.getString("api_key"),
-                        rs.getBoolean("enabled"), rs.getBoolean("accepted"), provider));
+                        rs.getInt("secret_version"), rs.getBoolean("enabled"), rs.getBoolean("accepted"), provider));
             }
         } catch (SQLException e) {
             throw new IllegalStateException("The key " + keyId + " could not be read", e);
