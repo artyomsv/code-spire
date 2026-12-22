@@ -285,8 +285,10 @@ public class ProviderKeys {
      * <p>The live-label index decides which names are taken, so the loop asks it by inserting. A provider's name may
      * be longer than a label, and is cut to leave room for the number. The provider must exist and be locked, or
      * inserted, by the caller's transaction: with no provider no name is ever free.
+     *
+     * @return the label the key got
      */
-    public void addNamedAfterProvider(Connection c, UUID providerId, String secret) throws SQLException {
+    public String addNamedAfterProvider(Connection c, UUID providerId, String secret) throws SQLException {
         UUID id = UUID.randomUUID();
         try (PreparedStatement ps = c.prepareStatement("""
                 INSERT INTO harness_credential (id, label, type, base_url, api_key, provider_id)
@@ -295,12 +297,18 @@ public class ProviderKeys {
                   FROM llm_provider p CROSS JOIN (SELECT CAST(? AS text) AS suffix) s
                  WHERE p.id = ?
                 ON CONFLICT (label) WHERE erased_at IS NULL DO NOTHING
+                RETURNING label
                 """)) {
             ps.setObject(1, id);
             ps.setString(2, encryption.encryptString(secret, HarnessCredentialPool.aad(id)));
             ps.setString(3, "");
             ps.setObject(4, providerId);
-            for (int number = 2; ps.executeUpdate() == 0; number++) {
+            for (int number = 2; ; number++) {
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        return rs.getString("label");
+                    }
+                }
                 ps.setString(3, " (" + number + ")");
             }
         }

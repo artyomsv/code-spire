@@ -51,16 +51,27 @@ public class ProviderKeyMove {
     @Inject
     ProviderKeys keys;
 
-    /** A provider that still holds its own key. {@code toString} leaves the ciphertext out. */
-    private record HeldKey(UUID providerId, String providerName, String ciphertext) {
+    /**
+     * A provider that still holds its own key. {@code toString} leaves the ciphertext out.
+     *
+     * @param refused whether the vendor refused the key at the provider's last check
+     */
+    private record HeldKey(UUID providerId, String providerName, String type, String ciphertext, boolean refused) {
         @Override
         public String toString() {
             return "HeldKey[" + providerId + "]";
         }
     }
 
-    /** A key the provider has in the pool already, decrypted to compare it. {@code toString} leaves the secret out. */
-    private record PoolKey(String label, boolean blocked, String secret) {
+    /** A live key of the pool, decrypted to compare it. {@code toString} leaves the secret out. */
+    private record PoolKey(UUID providerId, String providerName, String type, String label, boolean blocked,
+                           String secret) {
+
+        /** The same secret at the same vendor, under another provider: one account that two budgets count apart. */
+        boolean isCopyOf(PoolKey other) {
+            return !providerId.equals(other.providerId()) && type.equals(other.type()) && secret.equals(other.secret());
+        }
+
         @Override
         public String toString() {
             return "PoolKey[" + label + "]";
@@ -101,37 +112,77 @@ public class ProviderKeyMove {
             lock.setLong(1, MOVE_LOCK);
             lock.execute();
         }
+        List<HeldKey> heldKeys = heldKeys(c);
+        if (heldKeys.isEmpty()) {
+            return 0; // every start after the first: no key is decrypted
+        }
+        List<PoolKey> pool = poolKeys(c);
         int moved = 0;
-        for (HeldKey held : heldKeys(c)) {
-            Optional<String> secret = secretOf(held);
-            if (secret.isEmpty()) {
-                continue;
+        for (HeldKey held : heldKeys) {
+            if (move(c, held, pool)) {
+                moved++;
             }
-            Optional<PoolKey> same = poolKeys(c, held.providerId()).stream()
-                    .filter(key -> key.secret().equals(secret.orElseThrow())).findFirst();
-            if (same.isEmpty()) {
-                keys.addNamedAfterProvider(c, held.providerId(), secret.orElseThrow());
-            } else if (same.orElseThrow().blocked()) {
-                // Not switched on here: an operator, or the vendor, took this key out of use.
-                LOG.warnf("LLM provider \"%s\" paid with a key that is switched off or refused in the key pool as"
-                        + " \"%s\"; switch that key on or check it, or the provider's reviews have no key",
-                        held.providerName(), same.orElseThrow().label());
-            }
-            ProviderKeys.dropHeldKey(c, held.providerId());
-            moved++;
         }
         return moved;
+    }
+
+    /** @return false when the secret cannot be read, so it stays where it is */
+    private boolean move(Connection c, HeldKey held, List<PoolKey> pool) throws SQLException {
+        Optional<String> secret = secretOf(held);
+        if (secret.isEmpty()) {
+            return false;
+        }
+        PoolKey own = ownKey(pool, held, secret.orElseThrow());
+        if (own == null) {
+            String label = keys.addNamedAfterProvider(c, held.providerId(), secret.orElseThrow());
+            own = new PoolKey(held.providerId(), held.providerName(), held.type(), label, false, secret.orElseThrow());
+            pool.add(own); // the next provider may hold the same secret
+        }
+        warnAboutState(held, own);
+        warnAboutCopies(pool, own);
+        ProviderKeys.dropHeldKey(c, held.providerId());
+        return true;
+    }
+
+    /** The key with this secret that the provider has in the pool already, or null: it is never stored twice there. */
+    private static PoolKey ownKey(List<PoolKey> pool, HeldKey held, String secret) {
+        return pool.stream().filter(key -> key.providerId().equals(held.providerId()) && key.secret().equals(secret))
+                .findFirst().orElse(null);
+    }
+
+    /** Nothing is switched on or marked here: an operator or the vendor decides that, and the log says what to look at. */
+    private static void warnAboutState(HeldKey held, PoolKey own) {
+        if (own.blocked()) {
+            LOG.warnf("LLM provider \"%s\" paid with a key that is switched off or refused in the key pool as"
+                    + " \"%s\"; switch that key on or check it, or the provider's reviews have no key",
+                    held.providerName(), own.label());
+        } else if (held.refused()) {
+            LOG.warnf("The vendor refused the key of LLM provider \"%s\" at its last check before the upgrade; the key"
+                    + " is in use in the key pool as \"%s\", so check it or replace it", held.providerName(), own.label());
+        }
+    }
+
+    /**
+     * Each provider keeps its own copy of a secret, because repositories name the provider that pays. A budget then
+     * counts one copy alone, and a refused or replaced key leaves the other in use, which only the operator can settle.
+     */
+    private static void warnAboutCopies(List<PoolKey> pool, PoolKey own) {
+        pool.stream().filter(own::isCopyOf).forEach(copy ->
+                LOG.warnf("One API key is stored twice: as \"%s\" of LLM provider \"%s\" and as \"%s\" of LLM provider"
+                        + " \"%s\"; a budget counts each copy alone, so split it between them, or remove one copy",
+                        own.label(), own.providerName(), copy.label(), copy.providerName()));
     }
 
     /** Locked, so an operator's save of the same provider waits instead of writing a key this would then erase. */
     private static List<HeldKey> heldKeys(Connection c) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-                SELECT id, name, api_key FROM llm_provider
+                SELECT id, name, type, api_key, last_check_ok IS FALSE AS refused FROM llm_provider
                  WHERE api_key IS NOT NULL ORDER BY created_at, id FOR UPDATE
                 """); ResultSet rs = ps.executeQuery()) {
             List<HeldKey> held = new ArrayList<>();
             while (rs.next()) {
-                held.add(new HeldKey(rs.getObject("id", UUID.class), rs.getString("name"), rs.getString("api_key")));
+                held.add(new HeldKey(rs.getObject("id", UUID.class), rs.getString("name"), rs.getString("type"),
+                        rs.getString("api_key"), rs.getBoolean("refused")));
             }
             return held;
         }
@@ -150,30 +201,30 @@ public class ProviderKeyMove {
     }
 
     /**
-     * This provider's live keys, switched-off keys included: the same secret is never stored twice. A usable key comes
-     * first, so a second key with the same secret that is switched off raises no warning.
+     * Every live key, switched-off keys and keys of switched-off providers included: a copy that is off today can be
+     * switched on. A usable key comes first, so a second key of one provider with the same secret that is switched off
+     * raises no warning.
      */
-    private List<PoolKey> poolKeys(Connection c, UUID providerId) throws SQLException {
+    private List<PoolKey> poolKeys(Connection c) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-                SELECT id, label, api_key, NOT enabled OR rejected_at IS NOT NULL AS blocked FROM harness_credential
-                 WHERE provider_id = ? AND auth_mode = 'API_KEY' AND erased_at IS NULL ORDER BY blocked, label
-                """)) {
-            ps.setObject(1, providerId);
-            try (ResultSet rs = ps.executeQuery()) {
-                List<PoolKey> poolKeys = new ArrayList<>();
-                while (rs.next()) {
-                    UUID id = rs.getObject("id", UUID.class);
-                    try {
-                        poolKeys.add(new PoolKey(rs.getString("label"), rs.getBoolean("blocked"),
-                                encryption.decryptString(rs.getString("api_key"), HarnessCredentialPool.aad(id))));
-                    } catch (RuntimeException undecryptable) {
-                        // Unreadable, so it cannot be the same usable key. Dispatch retires it when it is picked.
-                        LOG.warnf("harness credential %s could not be decrypted to compare it with its provider's key",
-                                id);
-                    }
+                SELECT k.id, k.provider_id, p.name, k.type, k.label, k.api_key,
+                       NOT k.enabled OR k.rejected_at IS NOT NULL AS blocked
+                  FROM harness_credential k JOIN llm_provider p ON p.id = k.provider_id
+                 WHERE k.auth_mode = 'API_KEY' AND k.erased_at IS NULL ORDER BY blocked, k.label
+                """); ResultSet rs = ps.executeQuery()) {
+            List<PoolKey> poolKeys = new ArrayList<>();
+            while (rs.next()) {
+                UUID id = rs.getObject("id", UUID.class);
+                try {
+                    poolKeys.add(new PoolKey(rs.getObject("provider_id", UUID.class), rs.getString("name"),
+                            rs.getString("type"), rs.getString("label"), rs.getBoolean("blocked"),
+                            encryption.decryptString(rs.getString("api_key"), HarnessCredentialPool.aad(id))));
+                } catch (RuntimeException undecryptable) {
+                    // Unreadable, so it cannot be the same usable key. Dispatch retires it when it is picked.
+                    LOG.warnf("harness credential %s could not be decrypted to compare it with the keys to move", id);
                 }
-                return poolKeys;
             }
+            return poolKeys;
         }
     }
 }
