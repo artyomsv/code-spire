@@ -33,6 +33,29 @@ evidence would settle it**.
 
 ---
 
+## No API key in an agent (2026-12-22, artyomsv/code-spire#662)
+
+**The claim.** `SPIRE_RUN_CREDENTIAL_PROXY_MODE` is `ALL` by default, so on Docker every build, `/fix`, specification and
+plan keeps its model credential in the model proxy. A build or a fix that writes code still downloads packages, through the
+web proxy; a specification or a plan has no web proxy. A run on an API key
+that would have no model proxy is refused, `credential_proxy_required`, before a container exists.
+
+**Why nothing catches it today.**
+- **No build on an API key has run live under `ALL` on Docker.** The dev stack has no OpenAI key that works for Codex (the
+  vendor refuses the one it holds), so the run that would prove it cannot be made there. The builder, the refusal and the
+  containers are proven by tests with fakes and a stand-in agent only. A seat's build under `ALL` on Docker has not run
+  live either.
+- **A long build through the model proxy is unmeasured.** The model proxy bounds requests in number, size and time. Those
+  bounds were met by live reviews, which make fewer calls than a build.
+- **The refusal has not been seen on a screen.** The run page's sentence, the refused review and the refused reply are
+  proven by tests.
+
+**What evidence would settle it.** One item build on a working API key on Docker with the default settings: it downloads a
+package, passes its checks and opens its pull request, with no key in `docker inspect` of the agent. Then the same build
+with `SPIRE_RUN_CREDENTIAL_PROXY_MODE=REVIEWS`, refused with the sentence on its run page.
+
+---
+
 ## GitHub work source pagination (2026-12-20)
 
 **Fake-only coverage.** WireMock supplies the numeric repository link with both `page` and `after`.
@@ -1299,9 +1322,9 @@ subscription is refused `subscription_not_allowed` at every door.
 - **Rate-limit headers are not passed back.** The model proxy's response allowlist (`ResponseHeaders.java:39-43`)
   keeps `retry-after` and `x-ratelimit-*` but not Anthropic's `anthropic-ratelimit-*`, so Claude Code cannot pace
   itself by them. No rate limit was seen live (#104 showed no retry).
-- **`OFF` mode funds a review that cannot run.** With `SPIRE_RUN_CREDENTIAL_PROXY_MODE=OFF`, or egress `off`, a Claude
-  Code review is funded and then fails `BAD_COMMAND` at the worker (`credential_proxy_required`); the orchestrator does
-  not refuse it first.
+- **`OFF` mode funds a review that cannot run.** With `SPIRE_RUN_CREDENTIAL_PROXY_MODE=OFF`, or egress `off`, a
+  review on an API key (Claude Code, and since 2026-12-22 Codex) is funded and then refused at the worker
+  (`credential_proxy_required`); the orchestrator does not refuse it first.
 - **Review refusals show the raw reason in attention** (`HarnessRefusalAttentionRows.java:38`): "Harness review
   refused: subscription_not_allowed", not a label.
 - **A repository save refusal's reason is proven by tests only.** Live check 5 saw an empty 400 body
@@ -1323,9 +1346,10 @@ upgrade.
 
 ## Model proxy for run credentials (harness reviews step 3, PR #394, 2026-11-09)
 
-**The claim.** In a model-proxied unit (review-lane units under the default `SPIRE_RUN_CREDENTIAL_PROXY_MODE=REVIEWS`,
-every unit under `ALL`) the agent holds only placeholder credentials and reaches only the model proxy; the model
-proxy holds the real API key, or a seat's access token and account id, injects it, lets through only the harness's
+**The claim.** In a model-proxied unit (review-lane units under `SPIRE_RUN_CREDENTIAL_PROXY_MODE=REVIEWS`,
+every unit under `ALL`, the default since 2026-12-22) the agent holds only placeholder credentials and, in a unit without
+web access, reaches only the model proxy (a unit with web access has a web proxy too); the model proxy
+holds the real API key, or a seat's access token and account id, injects it, lets through only the harness's
 declared model paths, and reaches the vendor through an egress proxy that enforces. A 401 on a model call fails the
 run as `CREDENTIAL_REJECTED` and marks the pool member; a refused path fails it as `BLOCKED_EGRESS`
 (docs/factory/RUN-TOPOLOGY.md §6B.1).
@@ -1361,8 +1385,8 @@ run as `CREDENTIAL_REJECTED` and marks the pool member; a refused path fails it 
   reads `aborted` as a cause.
 - **`ALL` mode is not proven live**, and in `ALL` mode a held factory unit's retained spec (Tink-encrypted) would
   carry `SPIRE_MODEL_SECRET`, the real credential, for as long as the unit is held.
-- **A harness with no route runs unproxied silently.** Under `REVIEWS` a review on a harness that declares no
-  credential route gets the real credential in its agent, with no log line saying so. Codex and Claude Code (3b)
+- **A seat on a harness with no route runs unproxied silently.** The agent of such a run holds the seat's sign-in file,
+  in every mode, with no log line saying so. A run on an API key there is refused (`credential_proxy_required`). Codex and Claude Code (3b)
   declare one, and Claude Code refuses to run without it; opencode arrives in a later PR.
 - **A 403 names no path.** A run that failed after a 403 keeps the adapter's own cause and detail, so the failure
   does not say which model path was forbidden.
@@ -2247,7 +2271,7 @@ starting to resolve, which no source scan can see.
 rejection that needs an operator. Both were described as implemented.
 
 **Why nothing catches it (in an unproxied unit).** In a unit whose agent holds the real credential
-(factory builds by default, and any harness that declares no credential route), nothing emits
+(a seat's, where the deployment leaves it without a model proxy), nothing emits
 `CREDENTIAL_REJECTED`. The harness tier's failure vocabulary has no credential value, the publisher's
 has none, and nothing aliases onto it. A refused key arrives as `MODEL_UNAVAILABLE`, which the feedback rule deliberately ignores — so the
 pool hands the dead key back out on its next turn. V52's own header calls this *"how a pool quietly
@@ -2261,7 +2285,7 @@ guess and retire nothing in production.
 
 **Guarded by** nothing any more: `spire-arch`'s `CredentialRefusalHasNoProducerTest` failed the build when a
 producer appeared, and was deleted with the first one (harness reviews step 3). **Narrowed:** a unit whose
-credential sits in a model proxy (harness review units by default) now reports `CREDENTIAL_REJECTED` when
+credential sits in a model proxy (every unit by default) now reports `CREDENTIAL_REJECTED` when
 the model proxy saw a 401 on a model call path and the agent failed (`ModelProxyResults`). The worker
 half is proven by `RunLauncherModelProxyTest`, the orchestrator half (marking the run's pool member) by
 `RunResultSagaTest`. **Proven live once, for an API key** (2026-11-09,

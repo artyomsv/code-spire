@@ -448,9 +448,17 @@ the admission refuses the run when the pull request is no longer `OPEN` or its r
 
 ### 6B.1 The model proxy (harness reviews step 3)
 
-Since step 3 a review unit's agent holds no model credential. `spire.run.credential-proxy.mode`
-(`SPIRE_RUN_CREDENTIAL_PROXY_MODE`) is `OFF`, `REVIEWS` (the default: review-lane units only) or `ALL` (factory builds
-too); with the egress mode `off` no unit is proxied. A proxied unit gets one more container, the model proxy
+`spire.run.credential-proxy.mode` (`SPIRE_RUN_CREDENTIAL_PROXY_MODE`) is `OFF`, `REVIEWS` (review-lane units only) or
+`ALL` (the default since 2026-12-22: factory builds too); with the egress mode `off` no unit is proxied.
+
+**An API key is never in an agent.** A run on an API key whose unit would have no model proxy is refused: the mode does not
+proxy its kind, the egress mode is `off`, or the harness declares no route. The run fails `BAD_COMMAND` with the detail
+`credential_proxy_required` before a container or a secret exists (`AgentCredential.direct`, where every unproxied unit
+passes). A review is then `refused` with an attention row, a reply is `FollowUpRefused`, and the run page says what to
+change. A run on a subscription seat is not refused: without a model proxy its agent holds the sign-in file, which has no
+refresh token. A fork keeps its own refusal (§6B.2).
+
+A proxied unit without web access gets one more container, the model proxy
 (`spire-model-proxy`, image `SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`, default `spire-model-proxy:latest`), and a second
 internal network:
 
@@ -459,9 +467,12 @@ agent network (internal):   agent ── model proxy ("spire-model:8080")
 model network (internal):            model proxy ── egress proxy ("spire-egress") ── vendor
 ```
 
-- The **agent** is on the agent network only. It is handed placeholder credential values and no proxy variables, only
-  the deployment's trust; its harness calls `http://spire-model:8080` in plain HTTP. It cannot reach the egress proxy:
-  the egress proxy is not on its network.
+A unit with web access gets a web proxy too, `spire-web:8891` on the agent network (below, "On Docker the web proxy").
+
+- The **agent** is on the agent network only. It is handed placeholder credential values and the deployment's trust. It
+  gets no proxy variables, unless the unit has a web proxy: then `HTTPS_PROXY=http://spire-web:8891` and
+  `NO_PROXY=spire-model,localhost,127.0.0.1,::1`; its harness calls `http://spire-model:8080` in plain HTTP. It
+  cannot reach the egress proxy: the egress proxy is not on its network.
 - The **model proxy** is on both. It drops every credential header the agent sends (`Authorization`, `x-api-key`,
   `chatgpt-account-id`, `Cookie`, `Proxy-Authorization`), injects the real one (a bearer API key, an `x-api-key`, or a
   seat's access token with its account id), and forwards only the route's paths: exact paths for an API key
@@ -489,7 +500,7 @@ model network (internal):            model proxy ── egress proxy ("spire-egr
   60 minutes for one response (a stalled or endless body breaks the agent's response). The run's wall clock, which
   kills the whole unit, stays the outer bound.
 - The **egress proxy** is on the model network only, and for a proxied unit it **enforces** the harness's declared
-  hosts whatever the global egress mode, so `report` does not open a proxied unit.
+  hosts whatever the global egress mode, so `report` does not open the way to the model.
 
 Since PR #485 (2026-12-02) it also writes `spire-limit <route> <status> at=<epochSeconds> [<name>=<number> ...]` for every 429 and for a changed set of `x-codex-*` numbers: plain numbers only, at most 16 pairs, never a token, an account id or a body (docs/CONTRACT.md). An old run worker ignores the line.
 
@@ -507,7 +518,7 @@ failed anyway: a 401 on a model call path (`/v1/responses`, `/backend-api/codex/
 `CREDENTIAL_REJECTED`, which marks the pool member; a refused request fails it as `BLOCKED_EGRESS`, the detail
 saying the model proxy refused a request the harness does not declare (`<refused>`, never the path); a 403 keeps the adapter's own cause (and names no path). Before the unit is created the
 worker looks the image up; a missing one fails a proxied run as `IMAGE_UNAVAILABLE`, naming
-`SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`, and leaves unproxied runs alone. The worker also logs a missing image at startup.
+`SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`. Under `ALL` that is every run, builds included. The worker also logs a missing image at startup.
 
 The runtime starts the model proxy and waits up to 120 s for it to listen before the agent starts (the egress proxy
 waits 20 s). It listened in about 2 s in the live acceptance; once it was running and not seen listening within the
@@ -515,8 +526,8 @@ earlier 30 s, cause unknown, and the run failed `RUNTIME_UNAVAILABLE` with nothi
 first or never listens now fails the run with its state, exit code and OOMKilled flag, and the last 20 lines (at most
 2 KiB) of its own log: for the model proxy, request lines and start-up refusals that name a variable, never a value.
 
-The adapter declares the route (`HarnessAdapter.credentialRoute`); a harness that declares none runs unproxied with
-the real credential, as before. Two declare one:
+The adapter declares the route (`HarnessAdapter.credentialRoute`); a harness that declares none cannot
+run on an API key. Two declare one:
 
 - **Codex:** a custom model provider at `http://spire-model:8080` and, on a seat, a generated placeholder
   `auth.json`.
@@ -552,8 +563,8 @@ before step 8 drops it), carrying the forge's own ref for the head: `refs/pull/<
   `spire/review-<prId>`. The fork's own branch name never reaches the unit. Absent after the third try, init fails
   `CLONE_FAILED` naming the commit and the ref. The target branch is still kept as `refs/spire-base/<target>`, so the
   rules still come from it.
-- The unit must have a model proxy (§6B.1). The run worker refuses an untrusted unit before asking the harness when
-  the mode does not proxy reviews or egress is off, and after the build when the arm has no route, with
+- The unit must have a model proxy (§6B.1). The run worker refuses an untrusted unit before it builds one, when
+  the mode does not proxy reviews, egress is off or the arm has no route, however the run is paid, with
   `BAD_COMMAND` and the detail `fork_requires_credential_proxy`, before a container exists. That holds for Codex and
   Claude Code. The review is `refused` with an attention row; a reply is `FollowUpRefused`. With
   `SPIRE_RUN_CREDENTIAL_PROXY_MODE=OFF` every fork review is refused this way.
@@ -724,8 +735,22 @@ to pod P (measured with codex-cli 0.156.1: with an empty `NO_PROXY` it goes to t
 `unit-<d>-to-web-policy` lets U reach W, and `unit-<d>-web-policy` lets W reach DNS and 443 and 80 on public addresses, plus
 `runWorker.runs.egress.agentCidrs` for a list. It is a pod of its own so that traffic the agent chooses never meets the
 pod that holds the model credential. W's log joins `egressOf` as source `web`; a refused or unreached web host is never the run's
-failure cause. Off adds no pod. On Docker the setting replaces the mode and the hosts of the unit's one egress proxy; a Docker unit
-behind a model proxy (`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`) refuses List and Open, `agent_internet_needs_unproxied_docker`.
+failure cause. Off adds no pod.
+
+**On Docker** the web proxy is one more container of the unit, label role `web`, from the egress proxy's image, with the same
+address `http://spire-web:8891`. It is on the default bridge and the agent's network, never on the model proxy's second network,
+and holds no model or forge credential. Its configuration can hold the corporate proxy's authentication.
+It stops with the run. What it lets through, for a run that writes code:
+
+| Repository setting | Egress mode `report` | Egress mode `enforce` |
+|---|---|---|
+| none | every host: a Docker build had that before its credential left the agent | no web proxy |
+| Off | no web proxy | no web proxy |
+| List | the listed hosts | the listed hosts |
+| Open | every host | every host |
+
+A unit with no model proxy (a seat's, when the mode does not proxy it) has one egress proxy, and there the setting replaces that
+proxy's mode and hosts. Without an egress proxy (`off`) any setting is refused, `agent_internet_needs_egress_proxy`.
 
 **A held build (step 4 of the factory on Kubernetes).** A work item's first build is a unit that writes to the claim, as a
 run that pushes does, and its late pod is a gate:
@@ -939,7 +964,7 @@ Two tokens, different scopes, different containers — **the design. Not what sh
 | Credential | Container | Scope | Notes |
 |---|---|---|---|
 | clone token | `fetch` init | read-only **by design; today the write token** | the AGENT never holds anything that can write; the init container currently does |
-| model credential | `agent`, or the model proxy in a proxied unit | model API only | subscription `auth.json` or API key (ADR-031); in a proxied unit (§6B.1, review units by default) the agent holds a placeholder and the model proxy holds the key, or only a seat's access token and account id |
+| model credential | `agent`, or the model proxy in a proxied unit | model API only | subscription `auth.json` or API key (ADR-031); in a proxied unit (§6B.1, every unit by default) the agent holds a placeholder and the model proxy holds the key, or only a seat's access token and account id |
 | push token | `publish` | write, **machine account** (ADR-038) | never the review bot's |
 
 The residual risk, stated rather than hidden: **a write credential lives in the run pod.** For a

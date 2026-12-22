@@ -38,7 +38,7 @@ class RunLauncherUntrustedTest {
      */
     @Test
     void anUnproxiedForkFailsBadCommandBeforeAnyContainer() {
-        RunLauncherModelProxyTest.building(launcher, RunLauncherModelProxyTest.directUnit());
+        LauncherBuilderFakes.building(launcher, RunLauncherModelProxyTest.directUnit());
 
         RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class,
                 launcher.launchUntrustedReview(fork(), RunObserver.IGNORING));
@@ -54,7 +54,7 @@ class RunLauncherUntrustedTest {
     @Test
     void aProxiedForkIsCreated() {
         runtime.images.add(RunLauncherModelProxyTest.PROXY_IMAGE);
-        RunLauncherModelProxyTest.building(launcher, RunLauncherModelProxyTest.proxiedUnit());
+        LauncherBuilderFakes.building(launcher, RunLauncherModelProxyTest.proxiedUnit());
 
         RunResult result = launcher.launchUntrustedReview(fork(), RunObserver.IGNORING);
 

@@ -166,6 +166,15 @@ class HarnessReviewResultsTest {
         assertTrue(fixture.outcomes.isEmpty(), "never a ReviewFailed: " + fixture.outcomes);
     }
 
+    /** The run worker never puts an API key in an agent; an operator must change a setting, so a retry is no use. */
+    @Test
+    void anUnproxiedApiKeyIsARefusalWithAttention() {
+        fixture.results().accept(failed("BAD_COMMAND", "IllegalStateException: credential_proxy_required"), ROUND_ONE);
+
+        assertEquals(List.of(REVIEW_ID + "@" + HEAD + ": TEST-harness: credential_proxy_required"), fixture.refusals);
+        assertTrue(fixture.outcomes.isEmpty(), "never a ReviewFailed: " + fixture.outcomes);
+    }
+
     @Test
     void aLimitedSeatRefusesTheReviewWithTheTime() {
         fixture.seatLimit = Optional.of("the Codex seat TEST-seat-1 reached its usage limit.");

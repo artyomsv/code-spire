@@ -345,7 +345,7 @@ A run is an init clone, an agent, and a publisher sidecar. The split IS the cont
 | Container | Holds | Cannot reach |
 |---|---|---|
 | init | the SCM credential | the handoff; it exits before the agent starts |
-| agent | the model key, or a placeholder in a model-proxied unit (review runs by default) | any git credential — it physically cannot push |
+| agent | a placeholder in a model-proxied unit (every run by default); without a model proxy, a seat's sign-in file at most, never an API key | any git credential — it physically cannot push |
 | publisher | the SCM write credential | the workspace; `/handoff` is mounted read-only |
 
 Work leaves the agent only as a git bundle on `/handoff`. The publisher gates it
@@ -359,7 +359,7 @@ reaches all three containers — until it was written, nothing anywhere did.
 
 ### The agent's egress goes through a per-run proxy (Docker arm)
 
-The agent container holds the model credential and runs model output with a shell, so it is the one
+The agent container runs model output with a shell, and may hold a seat's credential (below), so it is the one
 container whose network is closed. With `spire.run.egress.mode` at `report` (the default) or `enforce`,
 each unit gets its own `--internal` Docker network, created with the bridge option
 `com.docker.network.bridge.gateway_mode_ipv4=isolated`. `--internal` alone removes the route to other
@@ -407,8 +407,14 @@ save, a plan the factory wrote and that still waits is refused; a task copied fr
 
 - **As installed** changes nothing. On Docker that is `SPIRE_RUN_EGRESS_MODE`, whose default `report` lets every site through.
 - **Open lets a steered agent send the repository's code to any site.** On Kubernetes no model or write credential is in its pod.
-  On Docker's default the agent holds the model credential and could send that too, and Open there also lets it ask for private
-  addresses that the host can reach: the Docker proxy filters by host name only.
+  On Docker by default its container holds no API key either, but Open there also lets it ask for private
+  addresses that the host can reach: the Docker proxy filters by host name only. The agent of a run on a seat holds the
+  seat's sign-in file, and could send it, where the deployment left the run without a model proxy.
+- **What an open web proxy reaches on Docker.** Beside a model proxy, the agent's way to the web is a proxy container of its
+  own. It holds no model or forge credential, but its configuration can hold the corporate proxy's authentication. When it is
+  open it takes `CONNECT` (HTTPS) to ports 80 and 443, and plain HTTP to **any** port.
+  It checks no address, so private addresses that the host can reach are included. A Docker build had the same reach through
+  its one egress proxy in `report`. On Kubernetes a policy blocks the private addresses.
 - **A list makes that harder, not impossible.** The proxy sees a host name only. A host that takes uploads or serves anyone's
   content is open for both directions, and one on a shared CDN may lead to others behind it.
 - On Kubernetes the way out is a pod of its own (`unit-<d>-web`), which holds no credential and never shares a pod with one.
@@ -418,15 +424,17 @@ save, a plan the factory wrote and that still waits is refused; a task copied fr
   names exist.
 - A package's install script runs with the agent's rights. The push gate and the review still stand before the default branch.
 
-### On review runs the agent holds a placeholder (harness reviews step 3)
+### The agent holds a placeholder, never an API key
 
 The agent still runs model output with a shell, and the egress proxy keeps it from sending what it holds
 anywhere undeclared, but a declared model host is exactly where a stolen key works. So under
-`spire.run.credential-proxy.mode` `REVIEWS` (the default: review-lane units) or `ALL`, a unit's agent is
+`spire.run.credential-proxy.mode` `REVIEWS` (review-lane units) or `ALL` (the default: every unit), a unit's agent is
 handed **placeholder** credential values, and the real one goes to a per-run model proxy (`spire-model-proxy`)
 in its own container. The agent's network holds only the agent and the model proxy, and the model proxy reaches the
-egress proxy on a second internal network the agent is not on, so the agent has no way out but the model proxy. The
-model proxy drops every credential header the agent sends, injects the real one, forwards only the harness's declared
+egress proxy on a second internal network the agent is not on, so the agent has no way out but the model proxy. A unit
+with web access is the exception: a web proxy joins the agent's network and leads out to the sites it lets through, with
+no way to the model proxy's second network. The model proxy drops every
+credential header the agent sends, injects the real one, forwards only the harness's declared
 model paths (a path with `..`, `%` escapes or reserved characters is refused before matching), refuses methods
 other than GET and POST, absolute-form targets and upgrades, and replaces a 401 or 403 body (OpenAI's 401 echoes part
 of the refused key). Every other answer is passed on failing closed: response headers are an allowlist and a listed
@@ -445,9 +453,14 @@ harness's hosts, even when the global mode is `report`.
 
 What this does not remove: the agent can still spend the credential through the model proxy, on the declared paths,
 for as long as the run lasts; it just cannot carry it out. `docker inspect` of the model proxy prints the
-credential, as it printed the agent's before. A harness that declares no credential route (today every harness but
-Codex), and every factory build under `REVIEWS`, still hands the agent the real credential. None of it has a live
-proof yet (`docs/UNVERIFIED.md`, the step 3 entry).
+credential, as it printed the agent's before.
+
+**No setting puts an API key in an agent.** An API key is shared by every run it pays for, so a run on one whose unit
+would have no model proxy is refused before a container or a secret exists (`credential_proxy_required`): proxy mode
+`OFF`, a build under `REVIEWS`, egress `off`, or a harness that declares no credential route. A run on a subscription
+seat is not refused there, and its agent then holds the sign-in file with its access token and id token, never a refresh
+token. Reviews behind the model proxy are live-proven; a build on an API key behind it on Docker is not
+(`docs/UNVERIFIED.md`).
 
 ### Fork pull requests on a harness (harness reviews step 8)
 
@@ -634,8 +647,9 @@ live-proven (docs/UNVERIFIED.md).
   Docker arm cannot.
 - **Egress is only partly restricted on the Docker arm.** The agent is behind its proxy (above), but
   `report` is the default and lets every host through until enforce is switched on. Enforce is global,
-  with no per-repository extra hosts yet, so it is meant first for review runs and not for factory
-  builds that need package registries. A model-proxied unit enforces whatever the mode (above). The verify check
+  so a build that needs a package registry needs the repository's internet setting beside it. A model-proxied
+  unit enforces whatever the mode on the way to its model (above). A web proxy beside it follows the repository's setting, and
+  with no setting under `report` it lets every host through. The verify check
   containers of a repository with no internet setting, and the operator's sign-in container, are still on the default
   bridge. With the setting Off a check container has no network; with a list or Open it is on an internal network of its
   attempt, behind an egress proxy that filters by host name (Open filters nothing, private addresses included). On the Kubernetes arm a verify's

@@ -212,14 +212,14 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   thread. Every reply, API and harness, opens with the forge's own mention of the person it answers. Live on
   `spire-test` #97: two replies in one thread were each one `FOLLOWUP` run on a seat, charged once per turn at cost 0,
   `chatgpt.com` only. The lane is docs/factory/RUN-TOPOLOGY.md §6B. Step 3 (as of 2026-11-09) takes the credential out of a review
-  run's agent: under `SPIRE_RUN_CREDENTIAL_PROXY_MODE` `REVIEWS` (default; `OFF` and `ALL` too) the agent gets
+  run's agent: under `SPIRE_RUN_CREDENTIAL_PROXY_MODE` `ALL` (default since 2026-12-22; `REVIEWS` refuses a build or a draft paid with an API key, `OFF` refuses an API-key review too, `credential_proxy_required`) the agent gets
   placeholders, no proxy variables and one reachable host, `spire-model:8080`, a per-run model proxy
   (`spire-model-proxy`) on its own internal network. The model proxy injects the API key, or only a seat's access
   token and account id, lets through only the harness's declared model paths, and reaches the vendor over a second
   internal network through an egress proxy that always enforces. A 401 on a model call fails the run as
   `CREDENTIAL_REJECTED` (its first producer) and marks the pool member; a 403 does not; a refused path is
   `BLOCKED_EGRESS`; a missing image fails only proxied runs, as `IMAGE_UNAVAILABLE`. Codex and Claude Code declare a
-  route; any other harness runs unproxied. Tested in CI, seven guards mutation-checked (#395 to #401). Live on `spire-test` (Codex `gpt-6-astra`,
+  route; any other harness runs unproxied on a seat and is refused on an API key. Tested in CI, seven guards mutation-checked (#395 to #401). Live on `spire-test` (Codex `gpt-6-astra`,
   2026-11-09): #98 on a seat and #99 on an API key were reviewed with no credential in the agent and only the declared
   host in the egress record. The model proxy log was read for #99 and #100 and named only declared paths; #98's was
   not captured. #100 (40 files) on a seat did not compact (compaction is proven by the spike only); a key OpenAI

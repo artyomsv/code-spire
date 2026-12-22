@@ -40,7 +40,7 @@ public final class WorkRunRecoveryProcess {
         builder.publisherImage="spire-publisher:latest";builder.maxWallClockSeconds=60;builder.egressMode=dev.codespire.runtime.EgressPolicy.Mode.OFF;
         RunFailures failures=new RunFailures();failures.credentials=credentials;failures.enterprise=environment;
         AtomicInteger builds=new AtomicInteger();HarnessAdapter harness=WorkItemRunFixture.testHarness(builds);
-        DockerRunRuntime docker=new DockerRunRuntime();
+        DockerRunRuntime docker=new DockerRunRuntime();builder.runtime=docker;
         // Restrict discovery to this exact fixture so a TEST watchdog cannot inspect unrelated units.
         PublicationRuntime runtime=(PublicationRuntime)Proxy.newProxyInstance(WorkRunRecoveryProcess.class.getClassLoader(),
                 new Class<?>[]{PublicationRuntime.class},(proxy,method,arguments)->{

@@ -4329,6 +4329,26 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   caller, item and endpoint. Only the comparator ran on synthetic inputs here.
   The Java suites, controlled counts and both live windows remain pending.
 
+- **No API key in an agent (2026-12-22, artyomsv/code-spire#662).** A Docker build ran with its API key in the agent's
+  environment, where code the agent runs could read it. `SPIRE_RUN_CREDENTIAL_PROXY_MODE` now defaults to `ALL`, so
+  every run keeps its credential in the model proxy. A run on an API key with no model proxy is refused,
+  `credential_proxy_required`, before a container exists; a review and a reply are then refused, not failed, and the
+  run page says what to change. A subscription seat is not refused, and a fork keeps `fork_requires_credential_proxy`.
+  Before that, the Docker arm got a web proxy beside the model proxy, so a build still downloads packages and the
+  List and Open internet settings work there. Not live-proven with an API key (docs/UNVERIFIED.md).
+
+  Upgrading (run worker on Docker; the Helm chart already sets `ALL`):
+  - Roll the orchestrator before the run worker. An older orchestrator does not know `credential_proxy_required`: it
+    records such a review or reply as failed, with no attention row that names the reason. Nothing runs either way.
+  - The run worker's host needs the `spire-model-proxy` image. From GHCR the worker pulls it. For a local build run
+    `./gradlew :spire-model-proxy:installDist && docker build -t spire-model-proxy:latest spire-model-proxy`, and rebuild
+    the egress proxy image with `./deploy/egress/build.sh`. Without the image every run now fails `IMAGE_UNAVAILABLE`,
+    builds included.
+  - Remove `SPIRE_RUN_CREDENTIAL_PROXY_MODE` from `.env` if it is `REVIEWS` or `OFF`. Under `REVIEWS` every build on an
+    API key is refused, and under `OFF` every run on one.
+  - `SPIRE_RUN_EGRESS_MODE=off` refuses every run on an API key. Use `report` or `enforce`. `deploy/compose.yml` and
+    `deploy/compose.ghcr.yml` now pass this setting to the worker. They ignored it before, so check the value in `.env`.
+
 - **Check repair evidence (2026-12-22, artyomsv/code-spire#663).** The first two items the check repair woke by itself
   were handed over although their logs name the error: the reader took the last 100 lines of 16 KiB, and the error stood
   209 to 1351 lines from the end. It now takes 256 KiB, looks only at the steps that failed, and reads the check run's
