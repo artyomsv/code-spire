@@ -100,7 +100,8 @@ public class RunAttentionRows {
      * it does not use, and the dispatch refusal already names what to configure to whoever tried.
      *
      * <p>A kind with a key over its budget has no row here: {@link ProviderKeyAttentionRows} names that key's provider,
-     * and one cause is one row. Its runs are refused all the same, so it still counts when no factory run can start.
+     * and one cause is one row. A kind whose keys a provider of reviews holds has none either, for the same reason.
+     * Their runs are refused all the same, so both still count when no factory run can start.
      *
      * <p>The condition comes from {@link PoolHealth}, which is also what the selector's refusal
      * reads. It used to be a third copy of the same predicate here, and the copies had already
@@ -118,11 +119,21 @@ public class RunAttentionRows {
         }
         boolean nothingServes = spent.size() == kinds.size();
         for (SpentKind kind : spent) {
-            if (kind.health().overBudget() == 0) {
+            if (hasRow(c, kind)) {
                 rows.add(new AttentionView(POOL_CODE, Severity.BLOCKING, kind.kind(),
-                        poolMessage(kind, nothingServes), "/"));
+                        poolMessage(kind, nothingServes), "/settings/ai-providers"));
             }
         }
+    }
+
+    /** Whether this kind has a {@link #POOL_CODE} row, which then speaks for each refused key of the kind. */
+    static boolean hasPoolRow(Connection c, String kind) throws SQLException {
+        return hasRow(c, new SpentKind(kind, PoolHealth.read(c, Optional.of(kind))));
+    }
+
+    private static boolean hasRow(Connection c, SpentKind kind) throws SQLException {
+        return kind.health().exhausted() && kind.health().overBudget() == 0
+                && !ProviderKeyAttentionRows.reviewsUseKeysOf(c, kind.kind());
     }
 
     /**

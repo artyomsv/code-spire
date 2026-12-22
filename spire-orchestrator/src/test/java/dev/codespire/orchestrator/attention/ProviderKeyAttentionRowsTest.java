@@ -108,6 +108,32 @@ class ProviderKeyAttentionRowsTest {
         assertUnavailable("switched off");
     }
 
+    /** The provider's row already says that no key can pay, so the refused key has no row of its own. */
+    @Test
+    void theOnlyKeyOfAReviewProviderRefusedIsOneRow() throws SQLException {
+        reviewsUseIt();
+        String label = "TEST-attention-refused-" + UUID.randomUUID();
+        pool.markRejected(TestPoolKeys.addTo(provider, label, "TEST-key"));
+
+        assertUnavailable("refused");
+        assertEquals(List.of(), rowsAbout(label));
+
+        key(); // now reviews go on, and only the refused key is left to say
+        assertEquals(List.of(), rows());
+        assertEquals(List.of("CREDENTIAL_REJECTED"), rowsAbout(label));
+    }
+
+    /** Raising the budget brings a key back and leaves the refused one refused: two causes, two rows. */
+    @Test
+    void aRefusedKeyBesideASpentBudgetKeepsItsRow() {
+        String label = "TEST-attention-refused-" + UUID.randomUUID();
+        pool.markRejected(TestPoolKeys.addTo(provider, label, "TEST-key"));
+        TestPoolKeys.spendBudget(dataSource, key());
+
+        assertEquals("KEY_BUDGET_REACHED", onlyRow().code());
+        assertEquals(List.of("CREDENTIAL_REJECTED"), rowsAbout(label));
+    }
+
     /** A provider kept for later blocks nobody, so it is no reason to ring. */
     @Test
     void aProviderNoReviewUsesRaisesNothingForAnotherReason() {
@@ -160,6 +186,10 @@ class ProviderKeyAttentionRowsTest {
 
     private List<AttentionView> rows() {
         return queries.collect().stream().filter(row -> name.equals(row.subject())).toList();
+    }
+
+    private List<String> rowsAbout(String label) {
+        return queries.collect().stream().filter(row -> label.equals(row.subject())).map(AttentionView::code).toList();
     }
 
     private UUID key() {

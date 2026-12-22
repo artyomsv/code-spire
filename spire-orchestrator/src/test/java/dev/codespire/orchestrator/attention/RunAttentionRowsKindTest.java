@@ -38,6 +38,8 @@ class RunAttentionRowsKindTest {
     @Inject
     DataSource dataSource;
 
+    private static final List<String> OTHER_KEY_CODES = List.of("HARNESS_POOL_EXHAUSTED", "CREDENTIAL_REJECTED");
+
     private final List<UUID> added = new ArrayList<>();
 
     @BeforeEach
@@ -105,6 +107,75 @@ class RunAttentionRowsKindTest {
         assertEquals(1, rows.size(), rows.toString());
         assertEquals("anthropic", rows.getFirst().subject());
         assertTrue(rows.getFirst().message().contains("no factory run can start"), rows.getFirst().message());
+    }
+
+    /** The kind's row says that every key was refused, so no key has a row of its own beside it. */
+    @Test
+    void aSpentKindSpeaksForItsRefusedKeys() throws SQLException {
+        pool.markRejected(member("anthropic"));
+
+        assertEquals(1, poolRows().size());
+        assertEquals(List.of(), refusedKeyRows());
+
+        member("anthropic");
+        assertEquals(List.of(), poolRows());
+        assertEquals(1, refusedKeyRows().size(), "one key still serves, so only the refused one is left to say");
+    }
+
+    /** Reviews use the provider too, so its own row says that no key can pay: one refused key is one row. */
+    @Test
+    void aKindWhoseProviderReviewsUseHasOnlyItsProvidersRow() throws SQLException {
+        UUID dead = member("openai");
+        pool.markRejected(dead);
+        try (Connection c = dataSource.getConnection()) {
+            c.setAutoCommit(false);
+            try (Statement s = c.createStatement()) {
+                s.executeUpdate("UPDATE llm_provider SET is_default = FALSE WHERE is_default");
+                s.executeUpdate("UPDATE llm_provider SET is_default = TRUE WHERE id ="
+                        + " (SELECT provider_id FROM harness_credential WHERE id = '" + dead + "')");
+                List<AttentionView> rows = new ArrayList<>();
+                ProviderKeyAttentionRows.collect(c, rows);
+                attention.collect(c, rows);
+                RefusedKeyAttentionRows.collect(c, rows);
+                assertTrue(rows.stream().anyMatch(r -> "PROVIDER_KEYS_UNAVAILABLE".equals(r.code())
+                        && "TEST-pool-provider-openai".equals(r.subject())), rows.toString());
+                assertTrue(rows.stream().noneMatch(r -> OTHER_KEY_CODES.contains(r.code())), rows.toString());
+            } finally {
+                c.rollback(); // the default provider belongs to other suites
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
+    /** Reviews use a provider with no key at all: that is another cause than the refused key of a second provider. */
+    @Test
+    void aReviewProviderWithNoKeyDoesNotHideTheSpentKind() throws SQLException {
+        pool.markRejected(member("openai"));
+        try (Connection c = dataSource.getConnection()) {
+            c.setAutoCommit(false);
+            try (Statement s = c.createStatement()) {
+                s.executeUpdate("UPDATE llm_provider SET is_default = FALSE WHERE is_default");
+                s.executeUpdate("INSERT INTO llm_provider (id, name, type, base_url, enabled, is_default)"
+                        + " VALUES (gen_random_uuid(), 'TEST-attention-keyless', 'openai',"
+                        + " provider_base_url('openai', ''), TRUE, TRUE)");
+                List<AttentionView> rows = new ArrayList<>();
+                ProviderKeyAttentionRows.collect(c, rows);
+                attention.collect(c, rows);
+                assertTrue(rows.stream().anyMatch(r -> "TEST-attention-keyless".equals(r.subject())), rows.toString());
+                assertTrue(rows.stream().anyMatch(r -> RunAttentionRows.POOL_CODE.equals(r.code())), rows.toString());
+            } finally {
+                c.rollback();
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
+    private List<AttentionView> refusedKeyRows() throws SQLException {
+        List<AttentionView> rows = new ArrayList<>();
+        try (Connection c = dataSource.getConnection()) {
+            RefusedKeyAttentionRows.collect(c, rows);
+        }
+        return rows;
     }
 
     private List<AttentionView> budgetRows() throws SQLException {

@@ -99,6 +99,7 @@ public class AttentionQueries {
             ChecksUnreadableAttentionRows.collect(c, rows);
             runRows.collect(c, rows);
             credentialRows(c, rows);
+            RefusedKeyAttentionRows.collect(c, rows);
             costRows(c, rows);
             catalogAttention.staleRow(rows);
             diffLimitAttention.collect(rows);
@@ -210,7 +211,7 @@ public class AttentionQueries {
     }
 
     /**
-     * A credential the provider refused, across all three registries. Only an explicit FALSE
+     * A credential the provider refused, across both registries that check one. Only an explicit FALSE
      * qualifies: NULL means never checked, which is not a problem and would otherwise nag for
      * every provider whose Check button was never pressed. Disabled providers are excluded —
      * they cannot break a review.
@@ -237,7 +238,7 @@ public class AttentionQueries {
     }
 
     /**
-     * The three registries that hold a credential, each carrying the whole query that reads it.
+     * The registries whose own row holds a credential, each carrying the whole query that reads it.
      *
      * <p>One query per registry rather than one query with the table name concatenated in. A table
      * name cannot be a bind parameter — {@link PreparedStatement} binds values, not identifiers — so
@@ -253,16 +254,6 @@ public class AttentionQueries {
                  WHERE enabled = TRUE AND last_check_ok = FALSE
                  ORDER BY name""",
                 "/settings/accounts", "source-control provider's credential"),
-
-        // One row for each key, named after it; the message names its provider. A check and a run both mark a refusal.
-        LLM("""
-                SELECT p.id, k.label AS name, 'check or replace it under provider ' || p.name AS last_check_error,
-                       k.rejected_at AS last_check_at
-                  FROM harness_credential k JOIN llm_provider p ON p.id = k.provider_id
-                 WHERE k.auth_mode = 'API_KEY' AND k.erased_at IS NULL AND k.enabled AND p.enabled
-                   AND k.rejected_at IS NOT NULL
-                 ORDER BY k.label""",
-                "/settings/ai-providers", "API key"),
 
         CONTEXT("""
                 SELECT id, name, last_check_error, last_check_at FROM context_provider
@@ -280,9 +271,8 @@ public class AttentionQueries {
             this.credential = credential;
         }
 
-        /** An API key is replaced in its row, not in its provider's form, so that link opens the page alone. */
         private String link(UUID id) {
-            return this == LLM ? settingsPath : editLink(settingsPath, id);
+            return editLink(settingsPath, id);
         }
     }
 

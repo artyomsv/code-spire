@@ -474,7 +474,7 @@ class AttentionQueriesTest {
     /** A refused API key is a row named after the key. Its link opens the page alone: a provider's form has no key. */
     @Test
     void aRefusedApiKeyNamesTheKeyAndLinksToTheKeys() {
-        keyedProvider(refusedKey);
+        TestPoolKeys.addTo(keyedProvider(refusedKey), "TEST-good-key-" + UUID.randomUUID(), "TEST-key");
         sql("UPDATE harness_credential SET rejected_at = now() WHERE label = '" + refusedKey + "'");
 
         AttentionView row = queries.collect().stream()
