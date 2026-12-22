@@ -6,6 +6,32 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.3.5] - 2026-12-21
+
+### Added
+
+- **Viewers and administrators can filter Work items by repository and share the view**
+  - Choose **Repository** on Work items to see each repository with a work source, even if
+    its sources are disabled or it has no items. Choosing one or returning to **All repositories**
+    keeps the status and starts at page one. Repositories with the same name show their forge type,
+    and their forge host when the type is the same too. Only administrators can access work source settings.
+  - Pass the repository key as `repo` to `GET /api/work-items` to limit rows, totals and workflow
+    counts to that repository. Counts include every status even when the current filter matches nothing.
+  - Work items links preserve the repository, status and page. Refresh and live updates keep
+    the list and the Needs you banner focused on that repository.
+
+### Fixed
+
+- **Idle work items no longer delay tracker comment checks**
+  - The factory skips ineligible items with no outstanding work before filling each
+    polling batch. Items with pending approvals, ongoing work or open pull requests
+    still receive checks on supported trackers.
+  - GitHub scans skip individual issue and timeline checks for known idle items when
+    the issue list rules out all mapped labels and the stored decision still applies.
+    Scans still read each list page and verify new issues, possible matches and
+    uncertain labels. A later scan can pick up a qualifying label if delivery fails.
+  - Comments posted while an item was idle no longer interrupt a later approval.
+
 ## [0.3.4] - 2026-12-21
 
 ### Added
