@@ -10,9 +10,11 @@ import dev.codespire.orchestrator.llm.CallRefs;
 import dev.codespire.orchestrator.llm.ChargeCall;
 import dev.codespire.orchestrator.llm.ChargeKind;
 import dev.codespire.orchestrator.llm.DefaultLlm;
+import dev.codespire.orchestrator.repository.AgentFailurePolicy;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.COMMIT;
@@ -89,6 +91,7 @@ class AgentResultsRoundKeyTest extends AgentResultsFixture {
 
         assertTrue(sent.isEmpty(), sent.toString());
         assertRefused();
+        assertFanOutClosed();
     }
 
     @Test
@@ -99,16 +102,13 @@ class AgentResultsRoundKeyTest extends AgentResultsFixture {
 
         assertTrue(sent.isEmpty(), sent.toString());
         assertRefused();
+        assertFanOutClosed();
         assertTrue(projection.notes.getLast().contains("2027-01-01 00:00 UTC"), projection.notes.toString());
     }
 
     /** The key can pay again by the time the review ends: it is refused all the same, and the note names the provider. */
     @Test
     void aKeyThatComesBackDoesNotHideWhyTheAgentsWereNotSent() {
-        llm = DefaultLlm.noUsableKey("TEST-provider");
-        results.planned(planned(List.of("security"), true));
-        projection.statuses.clear();
-        projection.notes.clear();
         llm = keyed(NEXT_KEY);
 
         new AgentEndings(new AgentEndings.Sinks(results.saga, results.workerLlmCredentials)).end(key(),
@@ -123,7 +123,10 @@ class AgentResultsRoundKeyTest extends AgentResultsFixture {
         assertTrue(recorded.contains(new RecordCommand.RecordFailure(COMMIT, "agents", false)),
                 "the aggregate leaves REVIEWING: " + recorded);
         assertTrue(failures.isEmpty(), "refused, not failed: " + failures);
-        assertTrue(fanOut.rows.isEmpty(), "and the fan-out is closed");
+    }
+
+    private void assertFanOutClosed() {
+        assertTrue(fanOut.rows.isEmpty(), "the fan-out is closed");
     }
 
     /** One agent answered before the key stopped paying: its work is paid for, so it is merged and posted. */
@@ -141,40 +144,99 @@ class AgentResultsRoundKeyTest extends AgentResultsFixture {
         assertTrue(projection.statuses.isEmpty(), projection.statuses.toString());
     }
 
-    // ---- a failed call has the round's key checked ------------------------------
+    /** A repository that asks for every agent gets no partial review: the answer is not posted, and the note says why. */
+    @Test
+    void aPolicyThatNeedsEveryAgentRefusesTheReviewWhenOneHadNoKey() {
+        policy(AgentFailurePolicy.FAIL_REVIEW);
+        results.planned(planned(List.of("security", "tests"), false));
+        results.answered(failed("tests", 1, true));
+        llm = DefaultLlm.noUsableKey("TEST-provider");
+        results.dispatchDue(key(), NOW.plusSeconds(AgentResults.RETRY_DELAY_SECONDS));
+        assertTrue(projection.statuses.isEmpty(), "not before the last agent answered");
+
+        results.answered(answer("security", 1));
+
+        assertRefused();
+        assertTrue(merges().isEmpty(), merges().toString());
+        assertFanOutClosed();
+    }
+
+    // ---- a failed call has its own key checked ----------------------------------
 
     @Test
-    void agentsThatAllFailedHaveTheKeyCheckedOnce() {
+    void agentsThatAllFailedHaveTheirOneKeyCheckedOnce() {
+        llm = keyed(ROUND_KEY);
         results.planned(planned(List.of("security", "tests"), false));
 
         results.answered(failed("security", 1, false));
         results.answered(failed("tests", 1, false));
 
-        assertEquals(List.of(REVIEW_ID + "|" + COMMIT), keyFeedback.asked);
+        assertEquals(List.of(ROUND_KEY), keyFeedback.checked);
         assertEquals(1, failures.size(), "and the review fails as before");
+    }
+
+    /** The key the round goes on with did not fail: to check it instead leaves the dead one in the pool. */
+    @Test
+    void aFailedCallChecksTheKeyItWasSentWithAfterTheRoundChangedKey() {
+        llm = keyed(ROUND_KEY);
+        results.planned(planned(List.of("security"), true));
+        keyUse.record(REVIEW_ID, COMMIT, NEXT_KEY);
+
+        results.answered(failed("security", 1, false));
+        results.answered(failed(null, 1, false));
+
+        assertEquals(List.of(ROUND_KEY), keyFeedback.checked);
+    }
+
+    @Test
+    void callsSentWithDifferentKeysHaveEachKeyChecked() {
+        llm = keyed(ROUND_KEY);
+        results.planned(planned(List.of("security", "tests"), false));
+        results.answered(failed("security", 1, true));
+        llm = keyed(NEXT_KEY);
+        results.dispatchDue(key(), NOW.plusSeconds(AgentResults.RETRY_DELAY_SECONDS));
+
+        results.answered(failed("security", 2, false));
+        results.answered(failed("tests", 1, false));
+
+        assertEquals(Set.of(ROUND_KEY, NEXT_KEY), Set.copyOf(keyFeedback.checked));
+        assertEquals(2, keyFeedback.checked.size(), "each once");
+    }
+
+    /** A call in flight at the upgrade has no key of its own recorded. */
+    @Test
+    void aFailedCallWithNoKeyOfItsOwnChecksTheRounds() {
+        results.planned(planned(List.of("security"), false));
+        keyUse.record(REVIEW_ID, COMMIT, ROUND_KEY);
+
+        results.answered(failed("security", 1, false));
+
+        assertEquals(List.of(ROUND_KEY), keyFeedback.checked);
     }
 
     @Test
     void aFailedAgentHasTheKeyCheckedAlthoughAnotherAnswered() {
+        llm = keyed(ROUND_KEY);
         results.planned(planned(List.of("security", "tests"), false));
 
         results.answered(answer("security", 1));
         results.answered(failed("tests", 1, false));
 
-        assertEquals(List.of(REVIEW_ID + "|" + COMMIT), keyFeedback.asked);
+        assertEquals(List.of(ROUND_KEY), keyFeedback.checked);
         assertEquals(1, merges().size());
     }
 
     /** No call was made for a refused agent, so there is nothing to learn about the key. */
     @Test
     void anAgentThatWasNeverSentChecksNoKey() {
+        llm = keyed(ROUND_KEY);
         allowedCalls = 1; // the second decision refuses
 
         results.planned(planned(List.of("security", "tests"), false));
         results.answered(answer("security", 1));
 
         assertEquals(1, merges().size());
-        assertTrue(keyFeedback.asked.isEmpty(), keyFeedback.asked.toString());
+        assertTrue(keyFeedback.checked.isEmpty(), keyFeedback.checked.toString());
     }
 
     private static DefaultLlm keyed(UUID key) {

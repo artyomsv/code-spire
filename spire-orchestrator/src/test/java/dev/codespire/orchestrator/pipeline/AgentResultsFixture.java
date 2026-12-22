@@ -72,7 +72,7 @@ abstract class AgentResultsFixture {
     RuntimeException sendFailure;
     /** The round's key each charge names; none unless a test records one. */
     final InMemoryKeyUse keyUse = new InMemoryKeyUse();
-    /** The rounds whose key a failed agent call had checked. */
+    /** The keys that failed agent calls had checked. */
     final RecordingKeyFeedback keyFeedback = new RecordingKeyFeedback();
     /** The key slot each dispatch resolved its credential under. */
     final List<String> keySlots = new ArrayList<>();
@@ -117,6 +117,7 @@ abstract class AgentResultsFixture {
             }
         };
         results.keyUse = keyUse;
+        keyFeedback.keyUse = keyUse;
         results.keyFeedback = keyFeedback;
         results.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override

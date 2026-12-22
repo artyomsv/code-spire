@@ -55,9 +55,8 @@ final class AgentFailureReasons {
     }
 
     /** Whether a call was made and failed; a key its vendor refuses looks the same, so it is worth a check. */
-    static boolean anyCallFailed(List<FailedAgent> failed) {
-        return failed.stream().map(FailedAgent::reason)
-                .anyMatch(reason -> CALL_FAILED.equals(reason) || CALL_FAILED_TWICE.equals(reason));
+    static boolean callFailed(FailedAgent failed) {
+        return CALL_FAILED.equals(failed.reason()) || CALL_FAILED_TWICE.equals(failed.reason());
     }
 
     static boolean anyRefusedForKey(List<FailedAgent> failed) {

@@ -132,11 +132,11 @@ public class AgentResults {
 
     /** One agent answered or failed: charge its call, then mark its entry and merge when it was the last. */
     public void answered(AgentReviewGenerated e) {
+        FanOutKey key = new FanOutKey(e.reviewId(), e.commit(), e.run());
         if (e.usage() != null) {
             charge(new Charge(e.reviewId(), AgentCallSlots.of(e.commit(), e.run(), e.agent()), ChargeKind.REVIEW,
-                    keyThatPaid(e)), e.usage());
+                    AgentCallKeys.of(keyUse, key, e.agent())), e.usage());
         }
-        FanOutKey key = new FanOutKey(e.reviewId(), e.commit(), e.run());
         rounds.holding(e.reviewId(), () -> {
             if (current(key, "AgentReviewGenerated")) {
                 calls.answer(key, new Answer(AgentFanOut.stored(e.agent()), e.attempt(),
@@ -146,12 +146,6 @@ public class AgentResults {
             }
             return true;
         });
-    }
-
-    /** The key the agent's call was sent with; the round's for a call sent before each call's key was recorded. */
-    private Optional<UUID> keyThatPaid(AgentReviewGenerated e) {
-        return keyUse.keyOf(e.reviewId(), AgentCallSlots.sentWith(e.commit(), e.run(), e.agent()))
-                .or(() -> keyUse.keyOf(e.reviewId(), CallRefs.reviewSlot(e.commit(), e.run())));
     }
 
     /**
@@ -281,10 +275,8 @@ public class AgentResults {
         MergeReady merge = ready.get();
         List<FailedAgent> failed = merge.failed().stream()
                 .map(f -> new FailedAgent(f.agent().isEmpty() ? FailedAgent.COMBINED : f.agent(), f.reason())).toList();
-        if (AgentFailureReasons.anyCallFailed(failed)) {
-            // Also when others answered: a dead key fails every review it is picked for until it leaves the pool.
-            keyFeedback.generateFailed(key.reviewId(), CallRefs.reviewSlot(key.commit(), key.run()));
-        }
+        // Also when others answered: a dead key fails every review it is picked for until it leaves the pool.
+        keyFeedback.agentsFailed(key, failed);
         if (merge.answered().isEmpty() || (!failed.isEmpty() && merge.held().policy() == AgentFailurePolicy.FAIL_REVIEW)) {
             endings().end(key, failed);
             fanOut.close(key);

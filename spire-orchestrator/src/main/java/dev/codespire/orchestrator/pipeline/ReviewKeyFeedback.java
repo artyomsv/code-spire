@@ -1,23 +1,26 @@
 package dev.codespire.orchestrator.pipeline;
 
+import dev.codespire.contract.review.FailedAgent;
 import dev.codespire.orchestrator.factory.ProviderKeys;
 import dev.codespire.orchestrator.factory.ProviderKeys.StoredKey;
 import dev.codespire.orchestrator.llm.LlmKeyValidator;
 import dev.codespire.orchestrator.llm.LlmProviderConfig;
 import dev.codespire.orchestrator.llm.LlmProviderRegistry;
 import dev.codespire.orchestrator.llm.ReviewKeyUse;
+import dev.codespire.orchestrator.pipeline.AgentFanOut.FanOutKey;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 
 /**
  * Takes a refused API key out of the pool after a review failed on it. The review worker does not say that a vendor
- * refused an LLM key, so the vendor is asked about the round's key, with a call that costs nothing. Without this, a dead
- * key of a two-key provider would fail every second review.
+ * refused an LLM key, so the vendor is asked about the failed call's key, with a request that costs nothing. Without
+ * this, a dead key of a two-key provider would fail every second review.
  *
  * <p>Only the vendor's own refusal marks a key. An outage, and a check that fails itself, change nothing.
  */
@@ -47,28 +50,40 @@ public class ReviewKeyFeedback {
      */
     Executor checks = task -> Thread.ofVirtual().name("review-key-check").start(task);
 
-    /**
-     * A round failed in {@link #GENERATE}, or a separate agent's call of it failed: checks the round's key in the
-     * background. Never throws.
-     */
+    /** A round failed in {@link #GENERATE}: checks the round's key in the background. Never throws. */
     public void generateFailed(String reviewId, String slot) {
+        inBackground(reviewId, () -> keyUse.keyOf(reviewId, slot).ifPresent(this::check));
+    }
+
+    /**
+     * Every agent of a round answered or failed: checks the key of each call that failed, once for each key, in the
+     * background. An agent that was never sent says nothing about a key. Never throws.
+     */
+    void agentsFailed(FanOutKey round, List<FailedAgent> failed) {
+        List<String> agents = failed.stream().filter(AgentFailureReasons::callFailed).map(FailedAgent::agent).toList();
+        if (agents.isEmpty()) {
+            return;
+        }
+        inBackground(round.reviewId(), () -> agents.stream()
+                .flatMap(agent -> AgentCallKeys.of(keyUse, round, agent).stream())
+                .distinct()
+                .forEach(key -> guarded(round.reviewId(), () -> check(key)))); // one failed check never skips the next
+    }
+
+    private void inBackground(String reviewId, Runnable check) {
+        guarded(reviewId, () -> checks.execute(() -> guarded(reviewId, check)));
+    }
+
+    private static void guarded(String reviewId, Runnable work) {
         try {
-            checks.execute(() -> checkKeyOf(reviewId, slot));
+            work.run();
         } catch (RuntimeException e) {
             LOG.warnf(e, "The API key of %s could not be checked", reviewId);
         }
     }
 
     /** Each read takes its own connection, so none is held while the vendor answers. */
-    private void checkKeyOf(String reviewId, String slot) {
-        try {
-            keyUse.keyOf(reviewId, slot).ifPresent(this::check);
-        } catch (RuntimeException e) {
-            LOG.warnf(e, "The API key of %s could not be checked", reviewId);
-        }
-    }
-
-    private void check(UUID keyId) {
+    void check(UUID keyId) {
         Optional<LlmProviderConfig> found = keys.providerOf(keyId).flatMap(providers::resolveById);
         if (found.isEmpty()) {
             return; // erased, or its provider is gone: it pays for nothing any more
