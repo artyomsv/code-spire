@@ -30,11 +30,35 @@ class ChecksWaitConflictTest extends ChecksWaitFixture {
         assertEquals(1, fetches().size());
     }
 
+    /** GitHub works a merge out only once it is asked, so the first answer often says nothing. */
+    @Test
+    void aHeadWithoutChecksIsAskedAgainWhileItsConflictIsNotKnown() {
+        long grace = ChecksWaitDecision.GRACE.toSeconds();
+        verdict = new ChecksVerdict(ChecksVerdict.Kind.NO_CHECKS, List.of());
+        waits.startWaiting(waitOn(HEAD, 5));
+        mergeAskedAgain = true;
+        resolver().resolve(waitOn(HEAD, grace));
+        assertTrue(fetches().isEmpty());
+        mergeAskedAgain = false;
+        resolver().resolve(waitOn(HEAD, grace));
+        assertEquals(1, fetches().size(), "the answer never came");
+    }
+
+    @Test
+    void aHeadWithoutChecksThatCanMergeStartsAtOnce() {
+        verdict = new ChecksVerdict(ChecksVerdict.Kind.NO_CHECKS, List.of()).withMerge(new MergeState(false, "TEST-main", "c".repeat(40)));
+        waits.startWaiting(waitOn(HEAD, 5));
+        mergeAskedAgain = true;
+        resolver().resolve(waitOn(HEAD, ChecksWaitDecision.GRACE.toSeconds()));
+        assertEquals(1, fetches().size());
+    }
+
     @Test
     void greenChecksStartTheReviewOfAConflictingHead() {
         verdict = new ChecksVerdict(ChecksVerdict.Kind.GREEN, List.of()).withMerge(CONFLICT);
         waits.startWaiting(waitOn(HEAD, 5));
         conflictJustFound = true;
+        mergeAskedAgain = true;
         resolver().resolve(waitOn(HEAD, 5));
         assertEquals(1, fetches().size());
     }

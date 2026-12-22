@@ -32,7 +32,7 @@ starts a batch that merges the base through the land fix's path.
    conflicting, mergeable, unknown, tip preferred, REST tip.
 2. **Verdict and wait** (`review/checks`): `MergeState(boolean conflicts, String baseBranch, String baseTip)`,
    `ChecksVerdict.merge()` (null while unknown) and `.conflicting()` (false while unknown); V158
-   `review_checks_wait.conflicting`; `ChecksConflicts.record(Run, MergeState, Instant askedAt)` and `.justFound(Run)`,
+   `review_checks_wait.conflicting`; `ChecksConflicts.record(Run, MergeState, Instant askedAt)` and `.holdsStart(Run)`,
    which holds a start once per round; `ConflictRepairHold.unlessRepairing` refuses the start of a head under repair.
    Tests: resolver, store, hold.
 3. **Batch** (`work`, `spire-contract`): kind `conflict`, `base_branch`/`base_tip` on `work_review_fix`, state

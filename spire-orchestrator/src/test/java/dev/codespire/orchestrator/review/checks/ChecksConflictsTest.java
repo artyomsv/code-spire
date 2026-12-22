@@ -7,6 +7,7 @@ import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.readmodel.ReviewSummary;
 import dev.codespire.orchestrator.review.checks.ChecksWait.Stage;
 import dev.codespire.orchestrator.web.PageParams;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
@@ -16,12 +17,17 @@ import org.junit.jupiter.api.Test;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The conflict of a waiting review (V158), from the write to the list row and the detail page that name it. */
@@ -75,7 +81,7 @@ class ChecksConflictsTest {
         assertFalse(row().waitsOnConflict());
         conflicts.record(run(1).run(), CONFLICT, ASKED.plusSeconds(1));
         assertFalse(row().waitsOnConflict(), "an earlier run's late read changes nothing");
-        assertFalse(conflicts.justFound(run(2).run()));
+        assertFalse(conflicts.holdsStart(run(2).run()));
         conflicts.record(run(2).run(), CONFLICT, ASKED.minusSeconds(1));
         assertTrue(row().waitsOnConflict(), "the last round's reads do not count for this one");
     }
@@ -90,16 +96,58 @@ class ChecksConflictsTest {
     }
 
     @Test
-    void aConflictIsJustFoundOncePerRound() {
-        assertFalse(conflicts.justFound(run(1).run()));
+    void aConflictHoldsTheStartOncePerRound() {
+        assertFalse(conflicts.holdsStart(run(1).run()));
         conflicts.record(run(1).run(), CONFLICT, ASKED);
-        assertTrue(conflicts.justFound(run(1).run()));
+        assertTrue(conflicts.holdsStart(run(1).run()));
         execute("UPDATE review_checks_wait SET conflicting_since = now() - ?::interval WHERE review_id = ?",
                 ChecksWaitDecision.CONFLICT_GRACE.plusSeconds(1).toSeconds() + " seconds");
-        assertFalse(conflicts.justFound(run(1).run()));
+        assertFalse(conflicts.holdsStart(run(1).run()));
         conflicts.record(run(1).run(), MERGEABLE, ASKED.plusSeconds(1));
         conflicts.record(run(1).run(), CONFLICT, ASKED.plusSeconds(2));
-        assertFalse(conflicts.justFound(run(1).run()), "a conflict that comes back does not hold the start again");
+        assertFalse(conflicts.holdsStart(run(1).run()), "a conflict that comes back does not hold the start again");
+    }
+
+    /** The start asks and claims in one transaction, so no other read finds a conflict in between. */
+    @Test
+    void aConflictFoundWhileTheStartIsClaimedWaitsForTheClaim() throws Exception {
+        CompletableFuture<Void> found = QuarkusTransaction.requiringNew().call(() -> {
+            assertFalse(conflicts.holdsStart(run(1).run()));
+            CompletableFuture<Void> recording = CompletableFuture.runAsync(() -> conflicts.record(run(1).run(), CONFLICT, ASKED));
+            assertThrows(TimeoutException.class, () -> recording.get(500, TimeUnit.MILLISECONDS));
+            execute("UPDATE review_checks_wait SET state = ? WHERE review_id = ?", "starting");
+            return recording;
+        });
+        found.get(10, TimeUnit.SECONDS);
+        execute("UPDATE review_checks_wait SET state = ? WHERE review_id = ?", "waiting");
+        assertFalse(row().waitsOnConflict(), "a claimed start stores no conflict");
+    }
+
+    @Test
+    void anUnknownAnswerIsAskedForAgainForAShortTime() {
+        assertTrue(conflicts.askAgainSoon(run(1).run()));
+        assertEquals(1, dueWithin(ChecksWaitDecision.MERGE_RETRY.toSeconds()));
+        assertTrue(conflicts.askAgainSoon(run(1).run()));
+        execute("UPDATE review_checks_wait SET merge_unknown_since = now() - ?::interval WHERE review_id = ?",
+                ChecksWaitDecision.MERGE_GRACE.plusSeconds(1).toSeconds() + " seconds");
+        assertFalse(conflicts.askAgainSoon(run(1).run()));
+        waits.register(run(2));
+        assertTrue(conflicts.askAgainSoon(run(2).run()), "a new round asks for itself");
+        assertFalse(conflicts.askAgainSoon(run(1).run()), "an earlier run's late read changes nothing");
+    }
+
+    private int dueWithin(long seconds) {
+        try (Connection connection = dataSource.getConnection(); PreparedStatement statement = connection.prepareStatement(
+                "SELECT count(*) FROM review_checks_wait WHERE review_id = ? AND next_read_at <= now() + make_interval(secs => ?)")) {
+            statement.setString(1, reviewId);
+            statement.setDouble(2, seconds);
+            try (ResultSet rows = statement.executeQuery()) {
+                rows.next();
+                return rows.getInt(1);
+            }
+        } catch (SQLException failure) {
+            throw new IllegalStateException(failure);
+        }
     }
 
     @Test

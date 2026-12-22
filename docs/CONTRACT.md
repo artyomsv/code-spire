@@ -376,7 +376,9 @@ review, and land repairs the conflict. The hand-off reasons name the conflict: `
 of the batch left, or not reported: nothing was pushed, so the conflict stands), `review_fix_conflict_run_failed`, `review_fix_conflict_already_tried`, `review_fix_conflict_limit_reached`. A push
 that conflicts again ends its batch as `conflicted`. With another Review mode the item waits with
 `review_waits_on_conflict`; `waitsOnConflict` on the review's list row and detail says the same for every pull request. A
-conflict just found holds a start that is not green once per round, until the next read (`conflicting_since`). No review
+conflict just found holds a start that is not green once per round, until the next read (`conflicting_since`, asked for in
+the start's own claim). While GitHub has not worked out whether a head without checks conflicts, the head is read again
+for up to about a minute (`merge_unknown_since`), then its review starts. No review
 starts on the head a repair builds on, past the 60-minute timeout too: the start's claim and the repair take the same
 lock (`ConflictRepairHold`). The head the repair pushes is not held. Of two overlapping reads the one that asked the
 forge last wins (`conflict_read_at`).

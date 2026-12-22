@@ -4364,7 +4364,8 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   conflict it reads, and with Review `auto` the item gets one batch that merges the base branch's current commit,
   together with the checks that failed. GitHub's own `base.sha` was measured stale, so the branch itself is asked. The
   first review round found that the start guard trusted the latest forge answer, held the repair's own pushed head and
-  raced with the repair: the start's claim now takes the repair's lock and asks for a batch on that very head. Not
-  live-proven (docs/UNVERIFIED.md).
+  raced with the repair: the start's claim now takes the repair's lock and asks for a batch on that very head. The second
+  found that GitHub's first answer is often "not known yet", so a head without checks is asked again for about a minute.
+  Not live-proven (docs/UNVERIFIED.md).
   Upgrading: V158 adds columns to `review_checks_wait` and `work_review_fix`; roll the orchestrator. An item that already
   waits is picked up by itself. A conflicting pull request with no required check waits about 5 minutes longer.

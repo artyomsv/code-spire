@@ -58,6 +58,8 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
     final List<MergeState> merges = new java.util.ArrayList<>();
     /** Whether this round's conflict was found a moment ago. */
     boolean conflictJustFound;
+    /** Whether an unknown merge answer is still asked for again. */
+    boolean mergeAskedAgain;
     /** The head whose conflict the factory repairs now, or null. */
     String repairing;
     /** The repository's "Verdict labels" (V120), which a red skip reads. */
@@ -128,22 +130,31 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
                 readFailures.add(failure);
             }
         };
-        resolver.conflicts = new ChecksConflicts() {
+        resolver.conflicts = conflicts();
+        resolver.progress = recordingProgress();
+        resolver.revival = revival();
+        resolver.rechecks = rechecks;
+        resolver.settings = restartSettings();
+        return resolver;
+    }
+
+    private ChecksConflicts conflicts() {
+        return new ChecksConflicts() {
             @Override
             public void record(ChecksWait.Run run, MergeState merge, Instant askedAt) {
                 merges.add(merge);
             }
 
             @Override
-            public boolean justFound(ChecksWait.Run run) {
+            public boolean holdsStart(ChecksWait.Run run) {
                 return conflictJustFound;
             }
+
+            @Override
+            public boolean askAgainSoon(ChecksWait.Run run) {
+                return mergeAskedAgain;
+            }
         };
-        resolver.progress = recordingProgress();
-        resolver.revival = revival();
-        resolver.rechecks = rechecks;
-        resolver.settings = restartSettings();
-        return resolver;
     }
 
     SkippedRunRevival revival() {
@@ -190,6 +201,7 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
                 return !head.equals(repairing) && claim.getAsBoolean();
             }
         };
+        outcomes.conflicts = conflicts();
         outcomes.setting = startReviewSetting();
         // The real registry opens a database; a skip reaches only this read.
         outcomes.repositories = new RepositoryRegistry() {

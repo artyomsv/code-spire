@@ -104,9 +104,9 @@ public class ChecksWaitResolver {
         ChecksVerdict verdict = reader.read(wait);
         readFailures.record(wait.run(), verdict.kind() == ChecksVerdict.Kind.UNREADABLE ? verdict.reason() : null);
         conflicts.record(wait.run(), verdict.merge(), askedAt);
-        switch (actionOn(wait, verdict)) {
+        switch (ChecksWaitDecision.decide(wait, verdict, Instant.now())) {
             case KEEP_WAITING -> keepWaiting(wait, verdict);
-            case START -> outcomes.start(wait, verdict.asked());
+            case START -> start(wait, verdict);
             case START_UNFINISHED -> outcomes.startUnfinished(wait, verdict.missing(), verdict.asked());
             case SKIP -> {
                 boolean skipped = outcomes.skip(wait, verdict.failed(), verdict.asked());
@@ -115,12 +115,18 @@ public class ChecksWaitResolver {
         }
     }
 
-    /** A conflict just found gives the factory one chance to repair it before the review starts on the old head. */
-    private ChecksWaitDecision.Action actionOn(ChecksWait wait, ChecksVerdict verdict) {
-        ChecksWaitDecision.Action action = ChecksWaitDecision.decide(wait, verdict, Instant.now());
-        boolean starts = action == ChecksWaitDecision.Action.START || action == ChecksWaitDecision.Action.START_UNFINISHED;
-        return starts && verdict.kind() != ChecksVerdict.Kind.GREEN && conflicts.justFound(wait.run())
-                ? ChecksWaitDecision.Action.KEEP_WAITING : action;
+    /**
+     * A head without checks may have none because it conflicts, and GitHub works that out only once it is asked, so an
+     * unknown answer is asked again before the start, for a short time.
+     */
+    private void start(ChecksWait wait, ChecksVerdict verdict) {
+        if (verdict.kind() == ChecksVerdict.Kind.GREEN) {
+            outcomes.start(wait, verdict.asked());
+        } else if (verdict.merge() == null && conflicts.askAgainSoon(wait.run())) {
+            keepWaiting(wait, verdict);
+        } else {
+            outcomes.startWithoutChecks(wait, verdict.asked());
+        }
     }
 
     /** A read that failed says nothing about the checks, so the last counts stay. */

@@ -13,8 +13,10 @@ import java.time.Instant;
  *   and a repository without CI never waits long.</li>
  *   <li>Anything still pending, or unreadable, after {@link #TIMEOUT} starts a review that never approves.</li>
  *   <li>A conflict with the base that was just found holds a start that is not green for {@link #CONFLICT_GRACE}, once
- *   for each round, so the factory can take its own pull request for a repair (artyomsv/code-spire#664). The resolver
- *   applies it: when the conflict was found is on the wait's row.</li>
+ *   for each round, so the factory can take its own pull request for a repair (artyomsv/code-spire#664). The start's
+ *   claim applies it: when the conflict was found is on the wait's row.</li>
+ *   <li>A head with no checks whose conflict is not known yet is read again every {@link #MERGE_RETRY}, for {@link
+ *   #MERGE_GRACE} at most. The resolver applies it.</li>
  * </ul>
  */
 public final class ChecksWaitDecision {
@@ -31,6 +33,11 @@ public final class ChecksWaitDecision {
      * factory looks at its items every few seconds.
      */
     public static final Duration CONFLICT_GRACE = Duration.ofMinutes(4);
+
+    /** When a head without checks is read again because the forge has not worked out whether it conflicts. */
+    public static final Duration MERGE_RETRY = Duration.ofSeconds(20);
+    /** How long such reads go on, from the first one, before the review starts without the answer. */
+    public static final Duration MERGE_GRACE = Duration.ofSeconds(60);
 
     public enum Action { KEEP_WAITING, START, START_UNFINISHED, SKIP }
 

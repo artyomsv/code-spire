@@ -35,8 +35,15 @@ public class ChecksConflicts {
                      WHERE review_id = ? AND round = ? AND state = 'waiting' FOR UPDATE) old
              WHERE w.review_id = old.review_id AND (w.conflict_read_at IS NULL OR w.conflict_read_at < ?)
             RETURNING w.conflicting IS DISTINCT FROM old.conflicting""";
-    private static final String JUST_FOUND = "SELECT 1 FROM review_checks_wait WHERE review_id = ? AND round = ?"
-            + " AND state = 'waiting' AND conflicting AND conflicting_since > now() - make_interval(secs => ?)";
+    /** Locks the wait whatever it answers: a conflict another read finds now waits for the caller's claim. */
+    private static final String HOLDS_START = "SELECT COALESCE(conflicting AND conflicting_since > now()"
+            + " - make_interval(secs => ?), false) FROM review_checks_wait WHERE review_id = ? AND round = ?"
+            + " AND state = 'waiting' FOR UPDATE";
+    private static final String ASK_AGAIN = """
+            UPDATE review_checks_wait SET merge_unknown_since = COALESCE(merge_unknown_since, now()),
+                   next_read_at = LEAST(next_read_at, now() + make_interval(secs => ?))
+             WHERE review_id = ? AND round = ? AND state = 'waiting'
+               AND (merge_unknown_since IS NULL OR merge_unknown_since > now() - make_interval(secs => ?))""";
 
     @Inject
     DataSource dataSource;
@@ -66,20 +73,37 @@ public class ChecksConflicts {
     }
 
     /**
-     * Whether this round's first conflict was found within {@link ChecksWaitDecision#CONFLICT_GRACE}. A failed read
-     * answers false: the wait then ends as it would without a conflict.
+     * Whether this round's first conflict was found within {@link ChecksWaitDecision#CONFLICT_GRACE}. Called in the
+     * transaction that claims the start, which then holds the wait's row until the claim commits. A failed read fails
+     * the claim, and the sweep tries again.
      */
-    public boolean justFound(ChecksWait.Run run) {
+    public boolean holdsStart(ChecksWait.Run run) {
         try (Connection connection = dataSource.getConnection();
-             PreparedStatement statement = connection.prepareStatement(JUST_FOUND)) {
-            statement.setString(1, run.reviewId());
-            statement.setInt(2, run.round());
-            statement.setDouble(3, ChecksWaitDecision.CONFLICT_GRACE.toSeconds());
-            try (ResultSet rows = statement.executeQuery()) {
-                return rows.next();
-            }
+             PreparedStatement statement = connection.prepareStatement(HOLDS_START)) {
+            statement.setDouble(1, ChecksWaitDecision.CONFLICT_GRACE.toSeconds());
+            statement.setString(2, run.reviewId());
+            statement.setInt(3, run.round());
+            return answersTrue(statement);
         } catch (SQLException failure) {
-            LOG.warnf(failure, "review %s: when its conflict was found could not be read", run.reviewId());
+            throw new IllegalStateException("Check wait read failed", failure);
+        }
+    }
+
+    /**
+     * Brings the next read of a run forward because the forge does not know yet whether it conflicts; false once that
+     * has gone on for {@link ChecksWaitDecision#MERGE_GRACE}, or when it could not be stored: the review then starts
+     * without the answer.
+     */
+    public boolean askAgainSoon(ChecksWait.Run run) {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(ASK_AGAIN)) {
+            statement.setDouble(1, ChecksWaitDecision.MERGE_RETRY.toSeconds());
+            statement.setString(2, run.reviewId());
+            statement.setInt(3, run.round());
+            statement.setDouble(4, ChecksWaitDecision.MERGE_GRACE.toSeconds());
+            return statement.executeUpdate() == 1;
+        } catch (SQLException failure) {
+            LOG.warnf(failure, "review %s: its next read could not be brought forward", run.reviewId());
             return false;
         }
     }
