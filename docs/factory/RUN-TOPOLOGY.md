@@ -387,8 +387,19 @@ waits behind a build. The run worker reads two command topics:
 
 | Lane | Topic | Group | Concurrency |
 |---|---|---|---|
-| build | `cs.run-commands` | `spire-run-worker` | one run at a time, ordered |
+| build | `cs.run-commands` | `spire-run-worker` | `SPIRE_RUN_BUILD_CONCURRENCY` (default 1), its own pool |
 | review | `cs.review-runs` | `spire-run-worker-reviews` | `SPIRE_RUN_REVIEW_CONCURRENCY` (default 2), its own pool |
+
+On the build lane a specification, a plan, a build, a `/fix` and a check each take one slot until they end. A cancel, a
+hold and a publish permit ride `cs.run-control` and never wait for a slot. The worker's start logs both numbers.
+
+**When the worker stops,** it first claims nothing more, then ends and reports the read-only runs (within
+`SPIRE_RUN_SHUTDOWN_BUDGET`, default 45 s), then waits 5 s for the threads of both pools and interrupts them. A build, a
+`/fix` or a check that is interrupted is left as a killed process would leave it: its row, its lease and its unit stay,
+and it reports nothing. The next worker reports a check on its first recovery sweep, and a build or a `/fix` when its
+lease is old. One case is different: a `/fix` whose result is decided is waited for like a finished review, because its
+unit is removed next and nothing else names the run. The worker refuses to start when the budget and that wait do not
+fit in the 60 s before the kill: with the shipped pool settings the budget must be below 53 seconds.
 
 The review lane takes the same `execute` and `cancel` claims as the build lane, so a redelivered command
 starts no second unit and a cancel that arrives before the start stops it ever starting. It reads from `earliest`,
@@ -824,6 +835,10 @@ said that the check is over: the row is written before the check's first object,
 permit claims again after that. A build that waited asks again whether it was cancelled or revoked, and a check asks
 again the same of the build it checks. A build that could
 not end the check creates nothing and fails with `held_build_in_use`.
+
+A check that is ended this way, or by a stop of its build, is reported as "could not run" and never as a failed check:
+its exit code can be the kill's. A worker of another runtime arm cannot see the build's objects, so it leaves the
+removal owed.
 
 The wait gives up after 3 minutes, a permit's at its expiry if that is sooner, and nothing starts after that. A removal
 that has already begun is not interrupted: on Kubernetes one can take a minute, so the answer can come that much later.

@@ -110,7 +110,25 @@ final class RunExecution {
         // From here the run's credentials are in a container that may log them back; see LiveSecrets.
         LiveSecrets.register(execute.runId(), () -> lane.failures().scrubFor(execute));
         RunLeaseKeeper keeper = new RunLeaseKeeper(lane, results, execute);
-        RunResult result = launched(execute, launch, keeper);
+        try {
+            RunResult result = launched(execute, launch, keeper);
+            if (keeper.isAbandoned() && keeper.unitRemains()) {
+                left();
+                return;
+            }
+            // Without a unit nothing names the run to the next worker, so a result that exists is said, stop or not.
+            finish(execute, result, keeper);
+        } catch (WorkerStopped stopped) {
+            left();
+        }
+    }
+
+    /** A run that a stop leaves keeps its unit, its lease and its place in the registry: nothing here may touch it now. */
+    private static void left() {
+        LOG.info("the worker stops; this run is left to the next worker's watchdog");
+    }
+
+    private void finish(RunCommand.ExecuteRun execute, RunResult result, RunLeaseKeeper keeper) {
         // Read BEFORE the registry forgets the run, and applied before the result is published: a cancellation not
         // reflected here is a run an operator stopped being reported as one that broke.
         boolean answeredHere = lane.registry().answer(execute.runId());
@@ -122,7 +140,9 @@ final class RunExecution {
                 LOG.info("the stopping worker answered for this run already; its own result is dropped");
             }
         } finally {
-            if (answeredHere ? published || !keeper.unitIsKept() : !keeper.unitExisted()) {
+            if (!published && keeper.isAbandoned()) {
+                left();
+            } else if (answeredHere ? published || !keeper.unitIsKept() : !keeper.unitExisted()) {
                 closeSettled(keeper);
             } else {
                 closeUnsettled(keeper);

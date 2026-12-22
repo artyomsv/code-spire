@@ -1,0 +1,61 @@
+package dev.codespire.runworker;
+
+import io.quarkus.runtime.StartupEvent;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
+import java.time.Duration;
+import java.util.List;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+
+/**
+ * Refuses a worker whose stop would not fit in the time it gets before it is killed.
+ *
+ * <p>A stop has two parts, one after the other. First {@link ReadOnlyRunShutdown} ends the read-only runs, within
+ * {@code spire.run.shutdown-budget}. Then the messaging library waits for the threads of the two run pools, and after
+ * {@code shutdown-timeout} interrupts them. The interrupt must come before the kill: it is what lets a build's thread
+ * end while the database is still there, and it ends the wait of the whole stop.
+ */
+@ApplicationScoped
+public class StopTime {
+
+    @ConfigProperty(name = "spire.run.shutdown-budget")
+    Duration budget;
+
+    @ConfigProperty(name = "smallrye.messaging.worker.review-runs.shutdown-timeout")
+    long reviewTimeoutMs;
+
+    @ConfigProperty(name = "smallrye.messaging.worker.review-runs.shutdown-check-interval")
+    long reviewIntervalMs;
+
+    @ConfigProperty(name = "smallrye.messaging.worker.build-runs.shutdown-timeout")
+    long buildTimeoutMs;
+
+    @ConfigProperty(name = "smallrye.messaging.worker.build-runs.shutdown-check-interval")
+    long buildIntervalMs;
+
+    void check(@Observes StartupEvent event) {
+        verify(budget, List.of(new PoolStop(Duration.ofMillis(reviewTimeoutMs), Duration.ofMillis(reviewIntervalMs)),
+                new PoolStop(Duration.ofMillis(buildTimeoutMs), Duration.ofMillis(buildIntervalMs))));
+    }
+
+    /** How long the library waits for one pool, and how often it looks. */
+    record PoolStop(Duration timeout, Duration checkInterval) {
+    }
+
+    /**
+     * The pools share one clock, so the longest timeout counts once. The library looks at one pool after another and
+     * may notice each timeout one interval late, so every interval counts.
+     */
+    static void verify(Duration budget, List<PoolStop> pools) {
+        Duration waits = pools.stream().map(PoolStop::timeout).max(Duration::compareTo).orElse(Duration.ZERO);
+        Duration looks = pools.stream().map(PoolStop::checkInterval).reduce(Duration.ZERO, Duration::plus);
+        Duration needed = budget.plus(waits).plus(looks);
+        if (needed.compareTo(HeartbeatLiveness.STOP_GRACE) >= 0) {
+            throw new IllegalStateException("spire.run.shutdown-budget (SPIRE_RUN_SHUTDOWN_BUDGET, " + budget.toSeconds()
+                    + "s) + the wait for the run pools (" + waits.toSeconds() + "s) + their check intervals ("
+                    + looks.toSeconds() + "s) = " + needed.toSeconds() + "s, which is not below the stop grace ("
+                    + HeartbeatLiveness.STOP_GRACE.toSeconds() + "s): the process would be killed before its builds are"
+                    + " interrupted. Lower SPIRE_RUN_SHUTDOWN_BUDGET.");
+        }
+    }
+}

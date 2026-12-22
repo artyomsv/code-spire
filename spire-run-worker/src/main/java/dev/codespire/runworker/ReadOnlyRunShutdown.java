@@ -29,7 +29,9 @@ import org.jboss.logging.Logger;
  * half an hour, longer than a cluster lets a pod stay. Automatic restart runs it again; a person
  * readmits a specification or a plan. A run that pushes
  * ends here too on an arm that publishes after the agent, because nobody would publish its work; a person asks for it
- * again. Other build runs are left alone: their checkpoint may be held, or their publisher finishes by itself.
+ * again. Every other factory run is left as a killed process would leave it ({@link WorkerStopped}): the messaging
+ * library interrupts its thread after this stop, and the next worker reports the run. Except one whose result is decided
+ * ({@link RunRegistry#decided}): its unit is being removed, so the stop waits for its report as for a review's.
  *
  * <p>A run answers once ({@link RunRegistry#answerIfOpen}). One whose agent has ended keeps its own result, which is
  * paid for: the stop waits for that report instead of replacing it. Every step is guarded. A report the broker did not

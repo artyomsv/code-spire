@@ -4383,6 +4383,28 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   first review round found that the start guard trusted the latest forge answer, held the repair's own pushed head and
   raced with the repair: the start's claim now takes the repair's lock and asks for a batch on that very head. The second
   found that GitHub's first answer is often "not known yet", so a head without checks is asked again for about a minute.
-  Not live-proven (docs/UNVERIFIED.md).
+  Live-proven the same day on the dev stack for one conflict: `artyomsv/spire-test#184` was repaired and reviewed, and
+  `artyomsv/spire-test#185`, which the factory did not make, was named and left alone (docs/UNVERIFIED.md).
   Upgrading: V158 adds columns to `review_checks_wait` and `work_review_fix`; roll the orchestrator. An item that already
   waits is picked up by itself. A conflicting pull request with no required check waits about 5 minutes longer.
+
+- **Several factory runs at a time (2026-12-22, artyomsv/code-spire#668).** The build lane took one record at a time. It
+  has a named pool now, with `SPIRE_RUN_BUILD_CONCURRENCY` slots (default 1), and its start logs the slots of both lanes.
+  The trap was the stop. The messaging library interrupts a named pool's threads, after 60 s by default, which is the
+  whole stop grace. The builds were on the default executor before, so nothing interrupted them. An interrupted wait
+  looks like a failed agent, a failed check or a unit that did not start, and each of those would have been recorded,
+  reported and cleaned up. `WorkerStopped` ends such a thread as the kill would have done. A `/fix` whose result is
+  decided is the exception: its unit goes next, and without it nothing names the run, so the stop waits for its report.
+  The review found two faults of more than one slot: a repeated check command took away the mark of the check that ran,
+  and one slot sent the result of a build that another slot still cleaned up after. Not live-proven
+  (docs/UNVERIFIED.md, "Several factory runs at a time").
+
+  Upgrading (run worker only; no migration, no message and no orchestrator change):
+  - Nothing to set. Without `SPIRE_RUN_BUILD_CONCURRENCY` one factory run is in hand at a time, as before. The chart has no
+    value for it yet: use `runWorker.extraEnv`, and raise the run namespace's quota first.
+  - A stop is different even with one slot. Before, the kill ended a running build. Now the worker interrupts it about 5
+    to 7 seconds after the reviews have ended, and the process ends earlier. The build is lost as before, and the next
+    worker reports it about 10 minutes later as `SALVAGE_FAILED`. With more slots every running build is lost, so update
+    the worker when no build runs.
+  - With the shipped pool settings `SPIRE_RUN_SHUTDOWN_BUDGET` must be below 53 seconds, or the worker refuses to start.
+    Lower it before you upgrade.
