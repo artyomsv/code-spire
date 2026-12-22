@@ -239,7 +239,7 @@ services:
       SPIRE_RUN_CREDENTIAL_PROXY_MODE: ${SPIRE_RUN_CREDENTIAL_PROXY_MODE:-ALL}
       # What the agent may reach: off, report (every host, recorded) or enforce (the harness's hosts only). off also
       # leaves no unit with a model proxy, so a run on an API key is refused.
-      # SPIRE_RUN_EGRESS_MODE: ${SPIRE_RUN_EGRESS_MODE:-report}
+      SPIRE_RUN_EGRESS_MODE: ${SPIRE_RUN_EGRESS_MODE:-report}
       SPIRE_RUN_CREDENTIAL_PROXY_IMAGE: ${SPIRE_RUN_CREDENTIAL_PROXY_IMAGE:-spire-model-proxy:latest}
       SPIRE_RUN_EGRESS_IMAGE: ${SPIRE_RUN_EGRESS_IMAGE:-spire-egress-proxy:latest}
       # A private registry for unit images: all three or none (the worker refuses a partial set). Empty is

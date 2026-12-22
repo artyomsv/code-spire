@@ -30,7 +30,7 @@ record AgentCredential(HarnessInvocation invocation, CredentialRoute route, Map<
      * unproxied unit passes.
      */
     static AgentCredential direct(HarnessInvocation invocation) {
-        if (false && invocation.credentials().containsKey(HarnessInvocation.CREDENTIAL)) {
+        if (invocation.credentials().containsKey(HarnessInvocation.CREDENTIAL)) {
             throw new IllegalStateException(RunUnitBuilder.PROXY_REQUIRED);
         }
         return new AgentCredential(invocation, null, Map.of());

@@ -129,7 +129,7 @@ final class DockerRunNetworks {
         modelProxies.start(modelProxy);
         if (spec.web() != null) {
             startProxy(new EgressProxyContainer.Owner(webProxyName(spec.runId()), spec.enterprise()),
-                    new EgressOn(spec.web(), modelNetwork, EgressProxyContainer.Door.WEB), roleLabels(labels, WEB));
+                    new EgressOn(spec.web(), agentNetwork, EgressProxyContainer.Door.WEB), roleLabels(labels, WEB));
         }
     }
 

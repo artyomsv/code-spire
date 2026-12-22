@@ -61,7 +61,7 @@ record AgentInternetAccess(AgentInternet setting) {
      * still download its packages. One that enforces opened the harness's hosts alone, and those are the model proxy's.
      */
     RunUnitSpec attachWebKeepingInstalled(RunUnitSpec unit) {
-        if (setting != null || unit.egress().mode() != EgressPolicy.Mode.REPORT) {
+        if (setting != null || unit.modelProxy() == null || unit.egress().mode() != EgressPolicy.Mode.REPORT) {
             return attachWeb(unit);
         }
         return unit.withWeb(new EgressPolicy(EgressPolicy.Mode.REPORT, Set.of()));
