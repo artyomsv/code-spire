@@ -825,6 +825,10 @@ permit claims again after that. A build that waited asks again whether it was ca
 again the same of the build it checks. A build that could
 not end the check creates nothing and fails with `held_build_in_use`.
 
+A check that is ended this way, or by a stop of its build, is reported as "could not run" and never as a failed check:
+its exit code can be the kill's. A worker of another runtime arm cannot see the build's objects, so it leaves the
+removal owed.
+
 The wait gives up after 3 minutes, a permit's at its expiry if that is sooner, and nothing starts after that. A removal
 that has already begun is not interrupted: on Kubernetes one can take a minute, so the answer can come that much later.
 

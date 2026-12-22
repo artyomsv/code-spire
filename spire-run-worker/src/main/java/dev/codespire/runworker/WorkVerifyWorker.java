@@ -128,8 +128,9 @@ public class WorkVerifyWorker {
 
     private VerifyRun verified(PublicationRuntime publication, Kept kept, RunCommand.VerifyWork command) {
         try {
-            return publication.verifyHeld(kept.unit(), new PublicationKey(command.work().publicationKey()),
+            VerifyRun run = publication.verifyHeld(kept.unit(), new PublicationKey(command.work().publicationKey()),
                     successors.verifyUnit(kept.build(), command), () -> !isStopped(kept.build()));
+            return isKilled(run, kept, command) ? COULD_NOT_RUN : run;
         } catch (UnitRefusedException refused) {
             // The gate shows only "could not run". A refusal's detail is a short name the code chose, never a value.
             LOG.warnf("verify %s for %s was refused: %s", command.attemptId(), command.runId(), refused.detail());
@@ -138,6 +139,15 @@ public class WorkVerifyWorker {
             LOG.warnf("verify %s for %s could not run (%s)", command.attemptId(), command.runId(), failure.getClass().getSimpleName());
         }
         return COULD_NOT_RUN;
+    }
+
+    /**
+     * A check that did not exit 0 while it was removed, or while its build was stopped: the exit code can be the kill's,
+     * so it is not reported as a failure of the code.
+     */
+    private boolean isKilled(VerifyRun run, Kept kept, RunCommand.VerifyWork command) {
+        boolean isAllPassed = run.checks().stream().allMatch(check -> Integer.valueOf(0).equals(check.exitCode()));
+        return !isAllPassed && (users.wasRemovedAlive(command.attemptId()) || isStopped(kept.build()));
     }
 
     @Scheduled(every = "${spire.run.work-recovery:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,

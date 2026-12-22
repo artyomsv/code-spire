@@ -101,8 +101,11 @@ abstract class HeldBuildCase {
     }
 
     private void delete(String table, String runId) throws SQLException {
-        try (Connection c = dataSource.getConnection();
-                PreparedStatement ps = c.prepareStatement("DELETE FROM runworker." + table + " WHERE run_id=?")) {
+        execute("DELETE FROM runworker." + table + " WHERE run_id=?", runId);
+    }
+
+    void execute(String sql, String runId) throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, runId);
             ps.executeUpdate();
         }

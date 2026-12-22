@@ -15,6 +15,7 @@ import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.RuntimeType;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
 import java.time.Duration;
@@ -149,6 +150,9 @@ final class HeldBuildFixture {
         /** Runs inside each removal, before it takes effect. */
         volatile Consumer<UUID> duringRemoval = attempt -> { };
 
+        /** The arm that the test profile's stores write on a build. */
+        @Override public RuntimeType type() { return RuntimeType.DOCKER; }
+
         @Override public List<RunHandle> discoverUnits() {
             return ids.stream().map(id -> new RunHandle(id, "TEST-unit")).toList();
         }
@@ -161,7 +165,8 @@ final class HeldBuildFixture {
             if (check != null) { // Null when it was removed before it could wait.
                 HeldBuildFixture.await(check);
             }
-            return new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), false);
+            // As on Docker: a container that is removed while it runs exits with the code of a kill.
+            return new VerifyRun(HEAD, VerifyRun.Prepare.PREPARED, List.of(new VerifyRun.Check(137, 5, List.of())), false);
         }
 
         @Override public void removeVerify(RunHandle run, UUID attempt) {

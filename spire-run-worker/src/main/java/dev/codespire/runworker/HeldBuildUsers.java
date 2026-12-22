@@ -13,7 +13,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.sql.DataSource;
 import org.jboss.logging.Logger;
 
@@ -45,6 +47,9 @@ public class HeldBuildUsers {
 
     /** Between two looks at a check that is being ended. */
     Duration pause = Duration.ofSeconds(1);
+
+    /** The running checks that this worker removes: their containers are killed, and that says nothing of the code. */
+    private final Set<UUID> removedAlive = ConcurrentHashMap.newKeySet();
 
     /** The result of a build that started nothing, because the build it starts from has another user. */
     static RunResult.RunFailed inUse(String runId) {
@@ -107,7 +112,11 @@ public class HeldBuildUsers {
                 return false; // The look took the last of the time, and whoever waits may not use the build any more.
             }
             if (before == State.CLEANED) {
+                removedAlive.remove(check.attempt());
                 return true;
+            }
+            if (before == State.RUNNING) {
+                removedAlive.add(check.attempt()); // Before the removal: the check's own thread may see its end at once.
             }
             if (removed(publication, check) && before == State.OWES_A_REMOVAL) {
                 cleaned(check.attempt());
@@ -118,6 +127,11 @@ public class HeldBuildUsers {
             }
         }
         return false;
+    }
+
+    /** Whether this check was removed for the next user of its build while it ran. */
+    boolean wasRemovedAlive(UUID attempt) {
+        return removedAlive.contains(attempt);
     }
 
     /** A removal can fail because the check's own thread removes the same objects, so a failure is tried again. */
@@ -135,15 +149,19 @@ public class HeldBuildUsers {
 
     /**
      * Records that nothing of a finished check is left. Called only after a removal that succeeded, or for a check that
-     * made nothing. A failed write leaves the removal owed, and the next user of the build removes nothing once more.
+     * made nothing. A failed write leaves the removal owed, and the next user of the build removes nothing once more. So
+     * does a build that another runtime arm holds: this worker cannot see its objects, and finding none proves nothing.
      */
     void cleaned(UUID attempt) {
+        removedAlive.remove(attempt);
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                UPDATE runworker.work_verify SET cleaned_at=now()
-                WHERE attempt_id=? AND state='finished' AND cleaned_at IS NULL
+                UPDATE runworker.work_verify v SET cleaned_at=now()
+                WHERE v.attempt_id=? AND v.state='finished' AND v.cleaned_at IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM runworker.work_run r WHERE r.run_id=v.run_id AND r.held_by<>?)
                 """)) {
             ps.setQueryTimeout(STATEMENT_TIMEOUT_SECONDS);
             ps.setObject(1, attempt);
+            ps.setString(2, runtime.type().name());
             ps.executeUpdate();
         } catch (SQLException unrecorded) {
             LOG.warnf("the check %s was removed and that was not recorded (%s); its removal stays owed", attempt,
