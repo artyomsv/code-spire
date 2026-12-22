@@ -259,7 +259,7 @@ final class VerifyUnits {
         return ofAUnit.compareTo(ofAVerify) < 0 ? ofAVerify : ofAUnit;
     }
 
-    /** One attempt's pods, policies and claim, and the verify Secret. Idempotent. */
+    /** One attempt's pods, policies and claim, and its Secrets. Idempotent. */
     void remove(RunHandle handle, UUID attemptId) {
         objects.remove(handle.runId(), VerifyNames.attempt(attemptId));
     }

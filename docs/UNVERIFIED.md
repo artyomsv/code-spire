@@ -819,6 +819,15 @@ at the verify gate, and a worker restart during a check ended as "could not run"
 - **A storage class that binds at once** can place the handoff claim and the verify claim on two nodes, and the prepare
   pod then never starts; the verify ends as "could not run" after the start timeout. kind has one node's disk.
 - **Two build-lane workers on one run namespace** are not supported: a sibling's watchdog can cancel a live verify.
+- **One user of a held build at a time** (artyomsv/code-spire#667, 2026-12-22): who is let in, and that a retry, a later
+  step, a permit or a removal ends a check first, is proven on a real database with a fake runtime. On kind a build
+  starts from a claim whose running check was removed by the arm, on one node: the test removes it, not the run worker.
+  No live run has met the case. Not seen: a claim that must leave another node first, two run workers, and a worker of
+  0.3.6 beside a newer one.
+  - The 3 minutes and a permit's expiry end the wait, not a removal that has begun. On Kubernetes that removal can take
+    60 s more. Nothing starts after the limit, but the answer comes later.
+  - A plan step that changed nothing and whose row was not closed, because its worker died in that moment, still counts
+    as the user of the step before it. The next step is then refused, `held_build_in_use`.
 - **The ack budget.** The arm's hold is never under what a verify adds to its time limit (three removals of 60 s and
   10 s for the Secret). That a real slow removal fits was not measured.
 - **Durations** come from the kubelet's times, in whole seconds.

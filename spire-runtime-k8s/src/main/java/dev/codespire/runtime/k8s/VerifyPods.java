@@ -63,13 +63,13 @@ final class VerifyPods {
         Map<String, String> environment = new LinkedHashMap<>(unit.spec().prepare().environment());
         environment.putAll(unit.spec().enterprise().environment());
         return UnitSecrets.environment(
-                unit.metadata(VerifyNames.secret(unit.runId()), UnitSecrets.SECRET_ROLE), environment);
+                unit.metadata(VerifyNames.secret(unit.runId(), unit.attemptId()), UnitSecrets.SECRET_ROLE), environment);
     }
 
     /** The configuration of the attempt's web proxy: what its checks may open. No credential is in it. */
     static Secret webSecret(VerifyUnit unit) {
         return UnitSecrets.environment(
-                unit.metadata(VerifyNames.webSecret(unit.runId()), UnitSecrets.SECRET_ROLE),
+                unit.metadata(VerifyNames.webSecret(unit.runId(), unit.attemptId()), UnitSecrets.SECRET_ROLE),
                 UnitSecrets.proxyEnvironment(unit.spec().internet().proxy(), unit.spec().enterprise(),
                         UnitSecrets.WEB_LISTENER));
     }
@@ -84,7 +84,7 @@ final class VerifyPods {
     static Pod web(VerifyUnit unit, long deadlineSeconds) {
         Affinity placement = new AffinityBuilder().withNodeAffinity(NodePlacement.awayFromControlPlane()).build();
         return WebPod.of(new WebPod.Shape(unit.metadata(unit.webPod(), VerifyNames.WEB_ROLE),
-                VerifyNames.webSecret(unit.runId()), Math.max(1, deadlineSeconds) + WEB_MARGIN_SECONDS, placement),
+                VerifyNames.webSecret(unit.runId(), unit.attemptId()), Math.max(1, deadlineSeconds) + WEB_MARGIN_SECONDS, placement),
                 unit.config());
     }
 
@@ -123,7 +123,7 @@ final class VerifyPods {
         ContainerBuilder builder = PodSupport.fromSpec(VerifyNames.PREPARE, prepare, ContainerResources.pushingPublisher())
                 .withSecurityContext(PodSupport.restrictedWritable())
                 .withVolumeMounts(mounts);
-        return PodSupport.withEnvironmentSecret(builder, VerifyNames.secret(unit.runId())).build();
+        return PodSupport.withEnvironmentSecret(builder, VerifyNames.secret(unit.runId(), unit.attemptId())).build();
     }
 
     /**

@@ -1,0 +1,91 @@
+package dev.codespire.runworker;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Who uses a held build's kept work, read inside a claim's own transaction (artyomsv/code-spire#667). Every claim that
+ * starts such a use takes {@link #lock} first, so of two claims the later one sees the earlier one's row.
+ */
+final class HeldBuildRows {
+    private HeldBuildRows() {
+    }
+
+    /**
+     * Taken before a claim reads or writes a row, and its only advisory lock: two of them could wait for each other. The
+     * prefix keeps it apart from the orchestrator's own locks in the same database.
+     */
+    static void lock(Connection claim, String heldRunId) throws SQLException {
+        try (PreparedStatement ps = claim.prepareStatement(
+                "SELECT pg_advisory_xact_lock(hashtextextended('held-build:' || ?, 0))")) {
+            ps.setString(1, heldRunId);
+            ps.executeQuery().close();
+        }
+    }
+
+    /** Each lock that this transaction asks for from now on is waited for this long, then SQL state 55P03. */
+    static void limitLockWaits(Connection claim, Duration wait) throws SQLException {
+        try (PreparedStatement ps = claim.prepareStatement("SELECT set_config('lock_timeout', ?, true)")) {
+            ps.setString(1, Math.max(1, wait.toMillis()) + "ms"); // Zero would mean: no limit.
+            ps.executeQuery().close();
+        }
+    }
+
+    /** The checks of this held build that run, or that may have left something in the runtime. */
+    static List<UUID> owedChecks(Connection c, String heldRunId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT attempt_id FROM runworker.work_verify WHERE run_id=? AND cleaned_at IS NULL ORDER BY created_at")) {
+            ps.setString(1, heldRunId);
+            return attempts(ps);
+        }
+    }
+
+    private static List<UUID> attempts(PreparedStatement query) throws SQLException {
+        List<UUID> attempts = new ArrayList<>();
+        try (ResultSet rows = query.executeQuery()) {
+            while (rows.next()) {
+                attempts.add(rows.getObject(1, UUID.class));
+            }
+        }
+        return List.copyOf(attempts);
+    }
+
+    /**
+     * Whether a check may start: the build waits, and no other build starts from it. A run that this database does not
+     * know has nothing to protect, and the check itself answers that its checkpoint is missing.
+     */
+    static boolean mayBeChecked(Connection c, String heldRunId) throws SQLException {
+        return !exists(c, "SELECT 1 FROM runworker.work_run WHERE run_id=? AND state<>'ready'", heldRunId)
+                && !hasSuccessor(c, heldRunId);
+    }
+
+    /**
+     * Whether a new build may not start from this one: it is being pushed, its disk waits to be removed, or another build
+     * starts from it.
+     */
+    static boolean isTaken(Connection c, String heldRunId) throws SQLException {
+        return exists(c, "SELECT 1 FROM runworker.work_run WHERE run_id=? AND (state='publishing' OR release_pending)", heldRunId)
+                || hasSuccessor(c, heldRunId);
+    }
+
+    /** A successor counts when it is ready too: its row says so before the build it replaces is retired. */
+    static boolean hasSuccessor(Connection c, String heldRunId) throws SQLException {
+        return exists(c, "SELECT 1 FROM runworker.work_run WHERE start_from_run_id=? AND state IN ('building','ready')",
+                heldRunId);
+    }
+
+    private static boolean exists(Connection c, String query, String runId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(query)) {
+            ps.setString(1, runId);
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
+        }
+    }
+}
