@@ -136,8 +136,7 @@ public class ConversationSaga {
                 yield Optional.of(preparing.command());
             }
             case HarnessReplyStart.Refused refused -> {
-                timeline.record("integration", "refused:AnswerFollowUp", e.reviewId(), refused.detail());
-                projection.appendEvent(ReplyRefusals.line(e, thread, refused.detail()));
+                sayRefused(e, thread, refused.detail());
                 LOG.warnf("Follow-up refused for %s — %s", e.reviewId(), refused.detail());
                 yield Optional.empty();
             }
@@ -159,6 +158,12 @@ public class ConversationSaga {
         ThreadRef thread = answering.target().thread();
         DefaultLlm llm = workerLlmCredentials.resolveForReview(e.reviewId(),
                 CallRefs.followUpSlot(thread.value(), e.commentId()));
+        if (llm.isKeyRefusal()) {
+            // Not the review's note: it would stay on a finished review after a key can pay again.
+            sayRefused(e, thread, llm.detail());
+            LOG.warnf("Follow-up refused for %s — %s", e.reviewId(), llm.detail());
+            return Optional.empty();
+        }
         if (!llm.isSpendable()) {
             skipUnspendable(e, llm);
             return Optional.empty();
@@ -223,15 +228,20 @@ public class ConversationSaga {
      * the attention panel is where that belongs.
      */
     private void refuseFollowUp(AuthorReplied e, ThreadRef thread, CapRefusal refusal) {
-        timeline.record("integration", "refused:AnswerFollowUp", e.reviewId(), refusal.detail());
+        sayRefused(e, thread, refusal.detail());
+        LOG.warnf("Follow-up refused for %s — %s (workspace '%s')",
+                e.reviewId(), refusal.logDetail(), e.repo().workspace());
+    }
+
+    /** One refused reply, said where the operator looks and in the thread that waits for it. */
+    private void sayRefused(AuthorReplied e, ThreadRef thread, String detail) {
+        timeline.record("integration", "refused:AnswerFollowUp", e.reviewId(), detail);
         // AND a persisted event, filed under the conversation root with the refused reply's comment id, so it sits
         // with the thread that went unanswered. The timeline alone is an in-memory list capped at 500 entries
         // DEPLOYMENT-WIDE and lost on restart, so the only durable trace of a refusal would have been the
         // deployment-wide CAP_REACHED row — which never says which thread. Not setNote: CapRefusal.note() opens
         // "Not reviewed", false on a PR that was reviewed, and the review's own outcome is not being retracted.
-        projection.appendEvent(ReplyRefusals.line(e, thread, refusal.detail()));
-        LOG.warnf("Follow-up refused for %s — %s (workspace '%s')",
-                e.reviewId(), refusal.logDetail(), e.repo().workspace());
+        projection.appendEvent(ReplyRefusals.line(e, thread, detail));
     }
 
     /** The self-loop guard can't recognize the bot's own comments without a resolved id — fail closed. */

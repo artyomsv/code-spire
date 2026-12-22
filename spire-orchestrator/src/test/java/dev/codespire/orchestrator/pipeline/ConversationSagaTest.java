@@ -21,6 +21,7 @@ import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.llm.DefaultLlm;
 import dev.codespire.orchestrator.llm.WorkerLlmCredentials;
 import dev.codespire.orchestrator.prompt.WorkerPromptTemplates;
+import dev.codespire.orchestrator.readmodel.EventLine;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.readmodel.ReviewThreadView;
 import dev.codespire.orchestrator.view.TimelineBroadcaster;
@@ -733,25 +734,26 @@ class ConversationSagaTest {
                 "resolved once, for the thread's review and this turn");
     }
 
-    /** A provider with no key that can pay refuses the reply as every other cause does: on the timeline and the note. */
+    /** A provider with no key that can pay refuses the reply in its own thread, as a spend cap does. */
     @Test
     void aProviderWithNoUsableKeyRefusesTheReplyAndSaysWhy() {
-        String note = noteOfARefusedReply(DefaultLlm.noUsableKey("TEST-PROVIDER-KEYLESS"));
+        String note = threadLineOfARefusedReply(DefaultLlm.noUsableKey("TEST-PROVIDER-KEYLESS"));
 
         assertTrue(note.contains("TEST-PROVIDER-KEYLESS") && note.contains("API key"), note);
     }
 
     @Test
     void aSpentKeyBudgetRefusesTheReplyAndNamesTheDate() {
-        String note = noteOfARefusedReply(DefaultLlm.keyBudgetReached("TEST-PROVIDER-SPENT",
+        String note = threadLineOfARefusedReply(DefaultLlm.keyBudgetReached("TEST-PROVIDER-SPENT",
                 java.time.Instant.parse("2027-01-01T00:00:00Z")));
 
         assertTrue(note.contains("TEST-PROVIDER-SPENT") && note.contains("2027-01-01 00:00 UTC"), note);
     }
 
-    private String noteOfARefusedReply(DefaultLlm refused) {
+    /** The line names the thread and the comment. The review's note stays: it would outlive the refusal. */
+    private String threadLineOfARefusedReply(DefaultLlm refused) {
         List<String> types = new ArrayList<>();
-        List<String> dashboardNotes = new ArrayList<>();
+        List<EventLine> lines = new ArrayList<>();
         ConversationSaga saga = cappedThreadSaga(0, types);
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
@@ -768,13 +770,23 @@ class ConversationSagaTest {
 
             @Override
             public void setNote(String reviewId, String note) {
-                dashboardNotes.add(note);
+                throw new AssertionError("a refused reply must not change the note of its review: " + note);
+            }
+
+            @Override
+            public void appendEvent(EventLine line) {
+                lines.add(line);
             }
         };
 
         assertTrue(saga.planFollowUp(inlineReply(List.of())).isEmpty(), "no paid reply without a key");
-        assertTrue(types.contains("skipped:AnswerFollowUp"), types.toString());
-        return String.join("\n", dashboardNotes);
+        assertEquals(List.of("refused:AnswerFollowUp"), types);
+        assertEquals(1, lines.size(), lines.toString());
+        EventLine line = lines.getFirst();
+        assertEquals("FollowUpRefused", line.type());
+        assertEquals("finding-1", line.threadRef());
+        assertEquals("c-99", line.commentId());
+        return line.detail();
     }
 
     /** A switched-off named provider refuses the reply and names the provider; it never falls back. */
