@@ -30,6 +30,7 @@ class ModelUsageWireTest {
         ModelUsage back = mapper.readValue(old, ModelUsage.class);
 
         assertNull(back.paidBy());
+        assertNull(back.run());
         assertEquals(10, back.tokensOf(TokenType.INPUT));
     }
 
@@ -48,5 +49,18 @@ class ModelUsageWireTest {
 
         assertEquals("TEST-key-id", back.paidBy());
         assertEquals(ModelUsage.of("TEST-model", 10, 5), back.withPaidBy(null));
+    }
+
+    /** Each wither keeps what the other one set: both are added to one call's usage, one after the other. */
+    @Test
+    void theRunRoundTripsBesideThePayer() throws Exception {
+        ModelUsage paid = ModelUsage.of("TEST-model", 10, 5).withRun(2).withPaidBy("TEST-key-id").withRun(3);
+
+        ModelUsage back = mapper.readValue(mapper.writeValueAsString(paid), ModelUsage.class);
+
+        assertEquals(paid, back);
+        assertEquals(3, back.run());
+        assertEquals("TEST-key-id", back.paidBy());
+        assertEquals(3, back.withPaidBy("TEST-other-key").run());
     }
 }

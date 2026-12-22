@@ -178,6 +178,61 @@ class ResultSagaRoundKeyTest {
                 ChargeKind.VERIFY, FIRST_PAYER.toString(), ChargeKind.FOLLOWUP, FIRST_PAYER.toString()), keysByKind());
     }
 
+    // ---- which run ---------------------------------------------------------------
+
+    /**
+     * Run 1's answer arrives again after run 2 started on the same commit. Under run 2's slot the ledger would accept
+     * it as a second call, and the same key would pay twice.
+     */
+    @Test
+    void anEarlierRunsAnswerIsChargedToThatRunAndPostsNothing() {
+        ModelUsage paid = USAGE.withPaidBy(FIRST_PAYER.toString()).withRun(1);
+
+        saga.on(new ReviewGenerated(REVIEW_ID, PR, COMMIT, generated(null).result(), List.of(), paid).withRun(1));
+
+        assertEquals(List.of(CallRefs.of(REVIEW_ID, COMMIT, ChargeKind.REVIEW),
+                CallRefs.of(REVIEW_ID, COMMIT, ChargeKind.RECONCILE)), chargedRefs());
+        assertTrue(emitted.isEmpty(), emitted.toString());
+        assertTrue(timelineLines.contains("dropped:ReviewGenerated"), timelineLines.toString());
+    }
+
+    /** Run 2 was answered from the worker's store: it is this run's answer to post, and no new call to charge. */
+    @Test
+    void aStoredCallKeepsItsRunWhenALaterRunIsAnsweredWithIt() {
+        ReviewResult stored = new ReviewResult(generated(null).result().findings(), "TEST-summary", USAGE.withRun(1));
+
+        saga.on(new ReviewGenerated(REVIEW_ID, PR, COMMIT, stored, List.of(), USAGE.withRun(2)).withRun(2));
+        saga.on(new FindingsVerified(REVIEW_ID, PR, COMMIT, 2, stored, List.of(), USAGE.withRun(1)));
+
+        assertEquals(List.of(CallRefs.of(REVIEW_ID, COMMIT, ChargeKind.REVIEW),
+                CallRefs.of(REVIEW_ID, ROUND, ChargeKind.RECONCILE),
+                CallRefs.of(REVIEW_ID, COMMIT, ChargeKind.VERIFY)), chargedRefs());
+        assertInstanceOf(ActionCommand.VerifyFindings.class, emitted.getFirst());
+    }
+
+    @Test
+    void anAnswerThatNamesNoRunIsChargedToTheCurrentOneAndPosted() {
+        saga.on(generated(null));
+
+        assertEquals(List.of(CallRefs.of(REVIEW_ID, ROUND, ChargeKind.REVIEW)), chargedRefs());
+        assertInstanceOf(ActionCommand.VerifyFindings.class, emitted.getFirst());
+    }
+
+    /** With no run number to compare, a paid review is posted rather than lost. */
+    @Test
+    void anUnreadableRunDropsNoAnswer() {
+        round = ReviewRuns.UNKNOWN_RUN;
+
+        saga.on(generated(null).withRun(2));
+
+        assertInstanceOf(ActionCommand.PostComments.class, emitted.getFirst());
+        assertEquals(List.of(CallRefs.of(REVIEW_ID, ROUND, ChargeKind.REVIEW)), chargedRefs());
+    }
+
+    private List<String> chargedRefs() {
+        return projection.charges.stream().map(ChargeCall::callRef).toList();
+    }
+
     // ---- a round that cannot be read ---------------------------------------------
 
     /** Run 1 is only the guess: its slot can hold the key of a call that is still out. */

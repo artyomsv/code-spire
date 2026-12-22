@@ -144,6 +144,20 @@ class WorkerLlmProviderTest {
                 "a test whose fake budget matched the library default could not tell them apart");
     }
 
+    /** A run's calls name it; a reply is identified by its thread and comment. */
+    @Test
+    void aReviewCallsClientNamesItsRunAndAReplysDoesNot() {
+        WorkerLlmProvider provider = capturing(new java.util.ArrayList<>(), 42);
+
+        assertInstanceOf(RunNamingLlmProvider.class, provider.forCommand(new ActionCommand.GenerateReview(
+                "review::TEST-WS/TEST-REPO#1", new RepoRef("TEST-WS", "TEST-REPO"), 1,
+                "TESTSHA", null, 1, null, null, "TEST-CREDENTIAL")).provider());
+        assertInstanceOf(CircuitBreakingLlmProvider.class, provider.forCommand(new ActionCommand.AnswerFollowUp(
+                "review::TEST-WS/TEST-REPO#1", new RepoRef("TEST-WS", "TEST-REPO"), 1,
+                new ThreadRef("TEST-THREAD"), "TEST-COMMENT", "TEST question?", null,
+                "TEST-CREDENTIAL", false, 1, 0L, 1.0, null)).provider());
+    }
+
     /** A provider whose credential needs no decryption and whose built client is observable. */
     private static WorkerLlmProvider capturing(java.util.List<Duration> captured, int budgetSeconds) {
         var cred = new LlmCredential("openai", "https://llm.example.invalid", "sk-test", "TEST-MODEL", 0.2, 256);

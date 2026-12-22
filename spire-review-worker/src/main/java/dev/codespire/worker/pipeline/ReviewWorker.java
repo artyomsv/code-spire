@@ -218,10 +218,20 @@ public class ReviewWorker {
         // Persist-then-emit (finding M2): marking first makes the paid call unrepeatable; the serialized (bounded)
         // result keeps redelivery re-emittable when a crash lands between the mark and the emit.
         idempotency.markPosted(command.reviewId(), command.commit(), llmKey(command), writeResult(result));
-        results.emit(reconcile == null
+        results.emit(generated(command, result, reconcile));
+    }
+
+    /**
+     * The answer to {@code command}, which names the command's run. A stored outcome's usage keeps the run that paid for
+     * it, so a replay answers this run and is charged as the first one's call.
+     */
+    private static ReviewGenerated generated(GenerateReview command, ReviewResult result,
+                                             ReconcileCall.ReconcileOutcome reconcile) {
+        ReviewGenerated answer = reconcile == null
                 ? new ReviewGenerated(command.reviewId(), command.prId(), command.commit(), result)
                 : new ReviewGenerated(command.reviewId(), command.prId(), command.commit(),
-                        result, reconcile.verdicts(), reconcile.usage()));
+                        result, reconcile.verdicts(), reconcile.usage());
+        return answer.withRun(command.agents().run());
     }
 
     /**
@@ -240,10 +250,7 @@ public class ReviewWorker {
             return;
         }
         LOG.infof("Re-emitting ReviewGenerated for %s from the persisted LLM result", command.reviewId());
-        results.emit(reconcile == null
-                ? new ReviewGenerated(command.reviewId(), command.prId(), command.commit(), persisted)
-                : new ReviewGenerated(command.reviewId(), command.prId(), command.commit(),
-                        persisted, reconcile.verdicts(), reconcile.usage()));
+        results.emit(generated(command, persisted, reconcile));
     }
 
     private String writeResult(ReviewResult result) {

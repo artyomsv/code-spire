@@ -49,12 +49,12 @@ final class ReviewCharges {
 
     /**
      * The paid calls one {@code ReviewGenerated} stands for: the review call, and the ADR-019 reconcile
-     * call when a follow-up commit triggered one. Both share the run-discriminated slot, since both
-     * were made for this run of this commit.
+     * call when a follow-up commit triggered one. Each is charged to the run that sent it, so a result
+     * delivered again after the next run started is the call it always was.
      *
-     * @param run which run this is; not asked for when nothing was paid for
+     * @param currentRun read only for an answer that names no run, from an older worker
      */
-    void generated(ReviewGenerated e, IntSupplier run) {
+    void generated(ReviewGenerated e, IntSupplier currentRun) {
         ModelUsage reviewUsage = e.result().usage();
         if (reviewUsage == null && !ReviewResult.NO_CALL_SUMMARY.equals(e.result().summary())) {
             // A no-call Re-run (round-aware re-review, slice 3) paid for nothing and is not a defect.
@@ -65,16 +65,25 @@ final class ReviewCharges {
             LOG.warnf("No usage on ReviewGenerated for %s — no charge recorded; the worker"
                     + " emitted a result without token accounting", e.reviewId());
         }
-        if (reviewUsage == null && e.reconcileUsage() == null) {
-            return;
-        }
-        String slot = CallRefs.reviewSlot(e.commit(), run.getAsInt());
+        IntSupplier answered = () -> e.run() != null ? e.run() : currentRun.getAsInt();
         if (reviewUsage != null) {
+            String slot = CallRefs.reviewSlot(e.commit(), runOf(reviewUsage, answered));
             charge(new Call(e.reviewId(), slot, ChargeKind.REVIEW), reviewUsage);
         }
         if (e.reconcileUsage() != null) {
+            String slot = CallRefs.reviewSlot(e.commit(), runOf(e.reconcileUsage(), answered));
             charge(new Call(e.reviewId(), slot, ChargeKind.RECONCILE), e.reconcileUsage());
         }
+    }
+
+    /**
+     * The run that paid for a call. Its usage names it, because a worker answers a later run from its store: that answer
+     * holds an earlier run's call, and under the later run's slot it would be charged twice.
+     *
+     * @param answered the run the answer was sent for, when the usage names none (an older worker, or an older store)
+     */
+    static int runOf(ModelUsage usage, IntSupplier answered) {
+        return usage.run() != null ? usage.run() : answered.getAsInt();
     }
 
     /** The verify call one {@code FindingsVerified} stands for (7c), in the same run slot as its review call. */
@@ -83,7 +92,7 @@ final class ReviewCharges {
             return; // no call was paid for: nothing to check, or the call failed before it answered
         }
         // The run that sent the call, carried on the answer: a replay after the next run started keeps its slot.
-        String slot = CallRefs.reviewSlot(e.commit(), e.run());
+        String slot = CallRefs.reviewSlot(e.commit(), runOf(e.verifyUsage(), e::run));
         charge(new Call(e.reviewId(), slot, ChargeKind.VERIFY), e.verifyUsage());
     }
 

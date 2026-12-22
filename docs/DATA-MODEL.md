@@ -418,7 +418,7 @@ enum   Severity { BLOCKER, MAJOR, MINOR, INFO, NIT }
 record Finding(String path, LineRange range, Severity severity, String message,
                String suggestion)                                   // suggestion = proposed replacement, nullable
 record ModelUsage(String model, List<TokenCount> counts, int reportedTotal, boolean reconciled,
-                  String paidBy)  // paidBy: pool id of the API key, nullable. NO money: ADR-023 removed the cost field, pricing is the orchestrator's (ADR-018)
+                  String paidBy, Integer run)  // paidBy: pool id of the API key, run: the review run that sent the call; both nullable. NO money: ADR-023 removed the cost field, pricing is the orchestrator's (ADR-018)
 record ReviewResult(List<Finding> findings, String summary, ModelUsage usage)   // rides inline in events (ADR-011)
 ```
 
@@ -443,7 +443,8 @@ record Completion(String text, ModelUsage usage)
 **Event payloads are records too** — the envelope (CONTRACT.md §3) wraps a typed payload. Example:
 ```java
 record ReviewGenerated(String reviewId, long prId, String commit,
-                       List<Finding> findings, String summary, ModelUsage usage)  // findings INLINE (small), not a blob — ADR-011
+                       List<Finding> findings, String summary, ModelUsage usage,
+                       Integer run)  // findings INLINE (small), not a blob — ADR-011; run nullable: whose command it answers
 ```
 
 ## 3. Persistence — the event store (versioned source of truth)

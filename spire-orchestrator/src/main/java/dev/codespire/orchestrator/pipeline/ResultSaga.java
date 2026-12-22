@@ -370,11 +370,12 @@ public class ResultSaga {
                 // uncounted paid calls without bound. Safe against redelivery with no new mechanism:
                 // recordCharges is INSERT ... ON CONFLICT (call_ref, token_type) DO NOTHING, and a
                 // superseded run's call_ref differs from the new run's because CallRefs.reviewSlot keys
-                // on the commit. Everything AFTER this still belongs to the current run only.
+                // on the commit and the run that sent it. Everything AFTER this belongs to the current run only.
                 charges().generated(e, () -> runs.currentRun(e.reviewId()));
                 // Review quality 7c: an API review's findings are verified before they are posted. A harness review
                 // never comes this way (acceptHarnessOutcome); its run checks its own findings (7b).
-                ifCurrentRun(e.reviewId(), e.commit(), "ReviewGenerated", () -> verifyThenPost(e));
+                ifCurrentRun(e.reviewId(), e.commit(), "ReviewGenerated",
+                        () -> new EarlierRunAnswers(runs, timeline).unlessEarlier(e, () -> verifyThenPost(e)));
             }
             case FindingsVerified e -> {
                 // Charged first and outside the staleness guard, for the reason ReviewGenerated's charge is.
@@ -628,8 +629,7 @@ public class ResultSaga {
         LOG.warnf("Posting %s unverified — %s", e.reviewId(), detail);
         List<String> notes = new java.util.ArrayList<>(e.result().inputNotes());
         notes.add("The findings were not verified: " + reason + ".");
-        return onReviewGenerated(new ReviewGenerated(e.reviewId(), e.prId(), e.commit(), e.result().withInputNotes(notes),
-                e.verdicts(), e.reconcileUsage()));
+        return onReviewGenerated(e.withResult(e.result().withInputNotes(notes)));
     }
 
     /**
@@ -640,9 +640,8 @@ public class ResultSaga {
      */
     private boolean onReviewGenerated(ReviewGenerated generated) { // true when its PostComments was sent
         // Round-aware re-review, slice 3: a verdict on a thread declined since this review started is dropped first.
-        ReviewGenerated e = new ReviewGenerated(generated.reviewId(), generated.prId(), generated.commit(),
-                generated.result(), declines().withoutDeclined(generated.reviewId(), generated.verdicts()),
-                generated.reconcileUsage());
+        ReviewGenerated e = generated.withVerdicts(
+                declines().withoutDeclined(generated.reviewId(), generated.verdicts()));
         projection.appendEvent(e.reviewId(), "result", "ReviewGenerated",
                 e.result().findings().size() + " findings");
         int round = runs.roundOrUnknown(e.reviewId());

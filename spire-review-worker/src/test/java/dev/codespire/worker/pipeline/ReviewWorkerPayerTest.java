@@ -7,6 +7,8 @@ import dev.codespire.contract.llm.ModelParams;
 import dev.codespire.contract.llm.Prompt;
 import dev.codespire.contract.port.LlmProvider;
 import dev.codespire.contract.review.ModelUsage;
+import dev.codespire.contract.review.ReviewAgents;
+import dev.codespire.contract.review.ReviewDepth;
 import dev.codespire.llm.DiffBudget;
 import dev.codespire.worker.adapters.WorkerLlmProvider;
 import org.junit.jupiter.api.Test;
@@ -47,6 +49,34 @@ class ReviewWorkerPayerTest extends ReviewWorkerInputLimitFixture {
         assertEquals("TEST-first-key", lastReviewGenerated().reconcileUsage().paidBy());
     }
 
+    /** Run 3 is answered from the store of run 1: the answer is for run 3, and both calls are still run 1's. */
+    @Test
+    void aReplayInALaterRunAnswersThatRunAndKeepsTheRunThatPaid() {
+        worker.llm = llm(answering(ModelUsage.of("TEST-model", 1, 1).withRun(1)), DiffBudget.Limits.UNKNOWN);
+        worker.generateReview(inRun(1));
+        worker.llm = llm(answering(ModelUsage.of("TEST-model", 1, 1).withRun(3)), DiffBudget.Limits.UNKNOWN);
+
+        worker.generateReview(inRun(3));
+
+        assertEquals(3, lastReviewGenerated().run());
+        assertEquals(1, lastReviewGenerated().result().usage().run());
+        assertEquals(1, lastReviewGenerated().reconcileUsage().run());
+    }
+
+    @Test
+    void aFreshAnswerNamesTheRunOfItsCommand() {
+        worker.llm = llm(paidBy("TEST-first-key"), DiffBudget.Limits.UNKNOWN);
+
+        worker.generateReview(inRun(2));
+
+        assertEquals(2, lastReviewGenerated().run());
+    }
+
+    private static GenerateReview inRun(int run) {
+        return followUp(priorAtDemo5()).withAgents(
+                new ReviewAgents(run, ReviewDepth.ECONOMY, ReviewAgents.DEFAULT_MAX_REPO_AGENTS));
+    }
+
     /** A failed call has no usage, so the failure names the key itself. */
     @Test
     void aFailedReviewNamesTheKeyItWasSentWith() {
@@ -69,6 +99,10 @@ class ReviewWorkerPayerTest extends ReviewWorkerInputLimitFixture {
     }
 
     private LlmProvider paidBy(String keyId) {
+        return answering(ModelUsage.of("TEST-model", 1, 1).withPaidBy(keyId));
+    }
+
+    private LlmProvider answering(ModelUsage usage) {
         return new LlmProvider() {
             @Override
             public String id() {
@@ -79,8 +113,7 @@ class ReviewWorkerPayerTest extends ReviewWorkerInputLimitFixture {
             public CompletionStage<Completion> complete(Prompt prompt, ModelParams params) {
                 String text = prompt.user().contains("Prior findings")
                         ? reconcileResponse : "{\"summary\":\"s\",\"findings\":[]}";
-                return CompletableFuture.completedFuture(
-                        new Completion(text, ModelUsage.of("TEST-model", 1, 1).withPaidBy(keyId)));
+                return CompletableFuture.completedFuture(new Completion(text, usage));
             }
         };
     }

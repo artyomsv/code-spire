@@ -68,9 +68,10 @@ them run; the page with real keys, in a browser.
   nothing and is logged, so a key that its vendor refuses with 403 stays in use until a person presses Check.
 - **Two copies of one key are only named in the upgrade's log.** The page does not say later that two providers hold the
   same key, and each copy's budget counts alone.
-- **A late answer of an earlier run can lose its charge.** `ReviewGenerated` carries no run. When run 1's answer comes
-  after a Re-run on the same commit, it is charged under run 2's slot, to the key that paid it, and run 2's own answer is
-  then dropped as a repeat. The slot fault is older than the pool.
+- **A late answer from an older review worker can still be charged twice.** An answer and each stored outcome now name
+  their run, and the charge uses it. An answer that names none is charged under the run that is current when it arrives,
+  as before. An outcome that an older worker stored is charged under the run that reads it. This ends when every review
+  worker is upgraded and the old stored outcomes are of no more use. Proven by tests only: no live run had a late answer.
 - **An answer from a review worker of an older version names no key.** Its charge names the key its round uses at that
   moment, which can be another one. This ends when every review worker is upgraded.
 - **A run dispatched again after an unconfirmed send loses its key's id** (`FactoryRunProjection`, on purpose: either
@@ -81,7 +82,7 @@ them run; the page with real keys, in a browser.
 
 **What evidence would settle it.** On a copy of a real database: the upgrade, then the steps of SMOKE-TEST Mode T. For the
 first limit, a live reply on a key revoked at the vendor, then the next review, which must mark the key. For the late
-answer, `ReviewGenerated` with its run.
+answer, a Re-run while run 1's answer is still on the topic, and one charge for each call.
 
 ---
 

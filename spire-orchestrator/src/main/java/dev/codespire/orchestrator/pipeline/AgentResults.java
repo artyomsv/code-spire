@@ -94,7 +94,7 @@ public class AgentResults {
     public void planned(AgentsPlanned e) {
         if (e.reconcileUsage() != null) {
             // Outside the guard, as ReviewGenerated's charge is: the call was paid whatever happened since.
-            String slot = CallRefs.reviewSlot(e.commit(), e.run());
+            String slot = CallRefs.reviewSlot(e.commit(), ReviewCharges.runOf(e.reconcileUsage(), e::run));
             charges().charge(new ReviewCharges.Call(e.reviewId(), slot, ChargeKind.RECONCILE), e.reconcileUsage());
         }
         rounds.holding(e.reviewId(), () -> {
@@ -125,8 +125,9 @@ public class AgentResults {
     public void answered(AgentReviewGenerated e) {
         FanOutKey key = new FanOutKey(e.reviewId(), e.commit(), e.run());
         if (e.usage() != null) {
-            charges().charge(new ReviewCharges.Call(e.reviewId(), AgentCallSlots.of(e.commit(), e.run(), e.agent()),
-                    ChargeKind.REVIEW), e.usage(), () -> AgentCallKeys.of(keyUse, key, e.agent()));
+            String slot = AgentCallSlots.of(e.commit(), ReviewCharges.runOf(e.usage(), e::run), e.agent());
+            charges().charge(new ReviewCharges.Call(e.reviewId(), slot, ChargeKind.REVIEW), e.usage(),
+                    () -> AgentCallKeys.of(keyUse, key, e.agent()));
         }
         rounds.holding(e.reviewId(), () -> {
             if (current(key, "AgentReviewGenerated")) {

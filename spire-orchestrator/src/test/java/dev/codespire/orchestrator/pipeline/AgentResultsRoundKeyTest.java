@@ -73,6 +73,16 @@ class AgentResultsRoundKeyTest extends AgentResultsFixture {
         assertEquals(List.of(ROUND_KEY.toString()), chargedKeys());
     }
 
+    /** A stored outcome of an earlier run answers this one: its call was charged under that run already. */
+    @Test
+    void aStoredReconcileKeepsTheRunThatPaidForIt() {
+        results.planned(new AgentsPlanned(REVIEW_ID, PR, COMMIT, 3, List.of("security"), true, List.of(),
+                ModelUsage.of("TEST-model", 10, 5).withRun(1), "TEST-context",
+                new ReviewAgents(3, ReviewDepth.THOROUGH, 4)));
+
+        assertEquals(List.of(CallRefs.of(REVIEW_ID, COMMIT, ChargeKind.RECONCILE)), chargedRefs());
+    }
+
     @Test
     void aRetriedCallIsChargedToTheKeyOfItsSecondSend() {
         llm = keyed(ROUND_KEY);

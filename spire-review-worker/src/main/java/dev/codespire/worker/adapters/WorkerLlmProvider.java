@@ -51,6 +51,11 @@ public class WorkerLlmProvider {
         public LlmClient(LlmProvider provider, ModelParams params) {
             this(provider, params, DiffBudget.Limits.UNKNOWN);
         }
+
+        /** The same client, whose every answer names the review run its call was sent for. */
+        LlmClient inRun(int run) {
+            return new LlmClient(new RunNamingLlmProvider(provider, run), params, limits);
+        }
     }
 
     @ConfigProperty(name = "spire.llm.provider", defaultValue = "registry")
@@ -76,7 +81,7 @@ public class WorkerLlmProvider {
         if (cred == null) {
             return stub; // no credential brokered — safe fallback (shouldn't happen in active mode)
         }
-        return clientFor(cred, budget.timeout());
+        return clientFor(cred, budget.timeout()).inRun(command.agents().run());
     }
 
     /**
@@ -103,7 +108,7 @@ public class WorkerLlmProvider {
         if (cred == null) {
             return stub;
         }
-        return clientFor(cred, budget.timeout());
+        return clientFor(cred, budget.timeout()).inRun(command.run());
     }
 
     /** A separate review agent's call (review agents, increment 2) runs on the review's own provider and model. */
@@ -115,9 +120,10 @@ public class WorkerLlmProvider {
         if (cred == null) {
             return stub;
         }
-        return clientFor(cred, budget.timeout());
+        return clientFor(cred, budget.timeout()).inRun(command.run());
     }
 
+    /** A reply belongs to no run: its thread and comment identify its call. */
     public LlmClient forCommand(AnswerFollowUp command) {
         if ("stub".equals(mode)) {
             return stub;

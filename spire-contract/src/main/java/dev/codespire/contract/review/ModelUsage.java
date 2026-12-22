@@ -20,21 +20,31 @@ import java.util.List;
  * @param paidBy        the pool id of the API key the call was sent with, which is not a secret; null when the
  *                      command named none (an older orchestrator, a stub, a harness run). It is here because the
  *                      usage is what a worker stores with a call's outcome, so a replay names the first payer.
+ * @param run           the review run that sent the call, null from an older worker and for a call that belongs to no
+ *                      run. It is stored with the outcome for the same reason: a later run on the same commit can be
+ *                      answered from the store, and that answer is the first run's call and not a second one.
  */
 public record ModelUsage(String model, List<TokenCount> counts, int reportedTotal, boolean reconciled,
-                         String paidBy) {
+                         String paidBy, Integer run) {
 
     public ModelUsage {
         counts = counts == null ? List.of() : List.copyOf(counts);
     }
 
-    /** What an adapter measures. It does not know which key it was given; {@link #withPaidBy} adds that. */
+    /**
+     * What an adapter measures. It does not know which key it was given or which run asked; {@link #withPaidBy} and
+     * {@link #withRun} add that.
+     */
     public ModelUsage(String model, List<TokenCount> counts, int reportedTotal, boolean reconciled) {
-        this(model, counts, reportedTotal, reconciled, null);
+        this(model, counts, reportedTotal, reconciled, null, null);
     }
 
     public ModelUsage withPaidBy(String keyId) {
-        return new ModelUsage(model, counts, reportedTotal, reconciled, keyId);
+        return new ModelUsage(model, counts, reportedTotal, reconciled, keyId, run);
+    }
+
+    public ModelUsage withRun(Integer reviewRun) {
+        return new ModelUsage(model, counts, reportedTotal, reconciled, paidBy, reviewRun);
     }
 
     /** Tokens recorded for one dimension; 0 when the vendor did not report it. */
