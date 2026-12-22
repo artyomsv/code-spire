@@ -2284,3 +2284,6 @@
 .key-meter { max-width: 190px; height: 5px; margin-top: 5px; border-radius: 3px; background: var(--hover); overflow: hidden; }
 .key-meter span { display: block; height: 100%; border-radius: 3px; background: var(--good); }
 .key-meter.full span { background: var(--warn); }
+.seat-windows { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.seat-window { flex: 1 1 150px; max-width: 190px; }
+.seat-window-head { display: flex; justify-content: space-between; gap: 10px; }

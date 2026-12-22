@@ -5,6 +5,8 @@ import * as api from '../../api';
 import { llmProvider, stubLlmSettingsReads } from '../../test/llmSettingsFixtures';
 import { providerKey } from '../../test/providerKeyFixtures';
 import { queryWrapper } from '../../test/queryWrapper';
+import * as usageApi from '../../usageApi';
+import { usage } from '../dashboard/dashboardTestData';
 import AiProviders from './AiProviders';
 import * as keysApi from './aiProvidersApi';
 
@@ -23,6 +25,7 @@ beforeEach(() => {
   stubLlmSettingsReads();
   vi.spyOn(api, 'fetchLlmProviders').mockResolvedValue([]);
   vi.spyOn(api, 'fetchLlmModels').mockResolvedValue([]);
+  vi.spyOn(usageApi, 'fetchUsage').mockResolvedValue(usage({ seats: [] }));
 });
 
 describe('AiProviders', () => {

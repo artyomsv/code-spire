@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router';
-import SettingsHarnessCredentials from '../SettingsHarnessCredentials';
+import HarnessesTab from './HarnessesTab';
 import ModelsTab from './ModelsTab';
 import ProvidersTab from './ProvidersTab';
 import { useAddressChanges } from './useAddressChanges';
@@ -40,7 +40,7 @@ export default function AiProviders() {
       <div role="tabpanel" id="ai-tab-panel" aria-labelledby={`ai-tab-${tab}`}>
         {tab === 'keys' && <ProvidersTab addressChanges={addressChanges} />}
         {tab === 'models' && <ModelsTab />}
-        {tab === 'harnesses' && <SettingsHarnessCredentials />}
+        {tab === 'harnesses' && <HarnessesTab />}
       </div>
     </section>
   );

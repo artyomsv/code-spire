@@ -1,7 +1,7 @@
-import { useState } from 'react';
 import { useClockTick } from '../../hooks/useClockTick';
 import { memberState } from '../harnessCredentialState';
 import { isPastReset, type KeyView } from './aiProvidersApi';
+import DeleteInRow from './DeleteInRow';
 import KeyBudgetMeter, { SPENT_LABEL } from './KeyBudgetMeter';
 import { useKeyActions, type KeyActions } from './useKeyActions';
 
@@ -38,29 +38,6 @@ interface RowActionsProps {
   onEdit: (key: KeyView) => void;
 }
 
-/** Delete is for a switched-off key only, and asks in the row: it erases the stored key for good. */
-function DeleteKey({ item, current, actions }: Omit<RowActionsProps, 'onEdit'>) {
-  const [asking, setAsking] = useState(false);
-  const { label } = item;
-  if (!asking) {
-    return (
-      <button className="btn-ghost sm danger" type="button" disabled={actions.busy || !current}
-        aria-label={`Delete ${label}`} onClick={() => setAsking(true)}>Delete</button>
-    );
-  }
-  return (
-    <>
-      <span className="prov-sub">Its stored key is erased for good.</span>
-      <button className="btn-ghost sm danger" type="button" disabled={actions.busy || !current}
-        aria-label={`Delete it: ${label}`} onClick={() => void actions.remove(item).then(() => setAsking(false))}>
-        Delete it
-      </button>
-      <button className="btn-ghost sm" type="button" disabled={actions.busy} aria-label={`Keep ${label}`}
-        onClick={() => setAsking(false)}>Keep</button>
-    </>
-  );
-}
-
 function RowActions({ item, current, actions, onEdit }: RowActionsProps) {
   const { label } = item;
   const checking = actions.checking === item.id;
@@ -85,7 +62,8 @@ function RowActions({ item, current, actions, onEdit }: RowActionsProps) {
         <>
           <button className="btn-ghost sm" type="button" disabled={actions.busy}
             aria-label={`Switch on ${label}`} onClick={() => void actions.switchOn(item)}>Switch on</button>
-          <DeleteKey item={item} current={current} actions={actions} />
+          <DeleteInRow label={label} warning="Its stored key is erased for good." busy={actions.busy} current={current}
+            onDelete={() => actions.remove(item)} />
         </>
       )}
     </div>

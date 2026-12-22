@@ -1,16 +1,15 @@
 import type { ReactNode } from 'react';
 import { useClockTick } from '../../hooks/useClockTick';
 import { formatCost } from '../../money';
-import { otherNumbers, resetsIn, seatWindows } from '../../seatWindows';
+import { resetsIn, seatWindows } from '../../seatWindows';
 import type { UsageCap, UsageSeat, UsageView } from '../../usageApi';
 import { memberState } from '../harnessCredentialState';
-import Tooltip from '../Tooltip';
+import SeatOtherValues from '../SeatOtherValues';
 import Gauge from './Gauge';
 
 const at = (value: string | number | Date): string => new Date(value).toLocaleString();
 const fullTime = (value: Date): string =>
   value.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-const plural = (n: number, singular: string): string => `${n} ${singular}${n === 1 ? '' : 's'}`;
 
 /** "24 h", "7 d", "90 min": a rolling window in the largest whole unit. */
 export function spanWords(minutes: number): string {
@@ -82,16 +81,6 @@ function SeatState({ seat }: { seat: UsageSeat }) {
   return <span className={tone}>{resting ? `Resting until ${at(seat.restingUntil as string)}` : shown.label}</span>;
 }
 
-function OtherValues({ seat }: { seat: UsageSeat }) {
-  const others = otherNumbers(seat.usage);
-  if (others.length === 0) return null;
-  return (
-    <span className="prov-sub">
-      <Tooltip label={others.join(', ')}><span tabIndex={0}>{plural(others.length, 'other value')}</span></Tooltip>
-    </span>
-  );
-}
-
 /**
  * One card per reported window of a seat; a seat that reported nothing still gets one card that says so. A window shows
  * its reset as a countdown and as a time, and when the vendor reported it, so an old reading looks old. The countdown
@@ -106,7 +95,7 @@ function SeatCards({ seat }: { seat: UsageSeat }) {
         <span className="db-limit-value" title={seat.harness}>{seat.label}</span>
         <span className="prov-sub">{seat.usage ? `reported ${at(seat.usage.observedAt)}` : 'No limits reported yet'}</span>
         <SeatState seat={seat} />
-        <OtherValues seat={seat} />
+        <SeatOtherValues report={seat.usage} />
       </LimitCard>
     );
   }
@@ -119,7 +108,7 @@ function SeatCards({ seat }: { seat: UsageSeat }) {
           {w.resetsAt && <span className="prov-sub db-limit-wrap">at {fullTime(w.resetsAt)}</span>}
           {seat.usage && <span className="prov-sub">reported {at(seat.usage.observedAt)}</span>}
           <SeatState seat={seat} />
-          {i === 0 && <OtherValues seat={seat} />}
+          {i === 0 && <SeatOtherValues report={seat.usage} />}
         </LimitCard>
       ))}
     </>
@@ -156,7 +145,7 @@ export default function DashboardLimits({ usage, error }: DashboardLimitsProps) 
           <div className="wh-empty-title">No seats signed in</div>
           <div className="wh-empty-text">
             A signed-in subscription seat shows its reported limits here.{' '}
-            <a href="#/settings/harness-credentials">Sign in a seat</a>
+            <a href="#/settings/ai-providers?tab=harnesses">Sign in a seat</a>
           </div>
         </div>
       )}

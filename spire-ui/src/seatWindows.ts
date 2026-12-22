@@ -37,14 +37,23 @@ function resetOf(w: string, report: UsageSeatReport): Date | null {
   return absolute === undefined ? null : new Date(absolute * 1000);
 }
 
-/** Each window whose percentage the vendor reported; a window without one is not shown at all. */
+/**
+ * Each window whose percentage the vendor reported; a window without one is not shown at all. Nor is one 0 minutes
+ * long: Codex sent the second set as zeroes (measured 2026-12-14, docs/UNVERIFIED.md), which describes no window.
+ */
 export function seatWindows(report: UsageSeatReport | null): SeatWindow[] {
   if (!report) return [];
   return WINDOWS.flatMap(w => {
     const usedPercent = report.numbers[key(w, 'used-percent')];
-    if (usedPercent === undefined) return [];
-    return [{ name: w, label: windowLabel(w, report.numbers[key(w, 'window-minutes')]), usedPercent, resetsAt: resetOf(w, report) }];
+    const minutes = report.numbers[key(w, 'window-minutes')];
+    if (usedPercent === undefined || minutes === 0) return [];
+    return [{ name: w, label: windowLabel(w, minutes), usedPercent, resetsAt: resetOf(w, report) }];
   });
+}
+
+/** The window started again since the report, so its percentage is about a window that is over. */
+export function isResetPassed(limit: SeatWindow, now: Date = new Date()): boolean {
+  return limit.resetsAt !== null && limit.resetsAt <= now;
 }
 
 /** "name: value" for every reported number that no shown window explains. */

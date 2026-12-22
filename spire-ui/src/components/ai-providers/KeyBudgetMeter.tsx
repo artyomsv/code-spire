@@ -1,5 +1,6 @@
 import { formatCost } from '../../money';
 import { isPastReset, type KeyBudget } from './aiProvidersApi';
+import Meter from './Meter';
 
 /** The amount's name, on the column and on the meter: the vendor may have counted more than this app saw. */
 export const SPENT_LABEL = 'Spent by this app';
@@ -14,17 +15,6 @@ export function utcDay(iso: string): string {
 
 function unpricedText(calls: number): string {
   return calls === 1 ? '1 call without a price is not counted' : `${calls} calls without a price are not counted`;
-}
-
-/** The bar. The amount beside it says the same in numbers, so the colour is never the only sign. */
-function Meter({ spent, limit, text }: { spent: number; limit: number; text: string }) {
-  const shown = Math.min(spent, limit);
-  return (
-    <div className={spent >= limit ? 'key-meter full' : 'key-meter'} role="meter" aria-label={SPENT_LABEL}
-      aria-valuemin={0} aria-valuemax={limit} aria-valuenow={shown} aria-valuetext={text}>
-      <span style={{ width: `${(shown / limit) * 100}%` }} />
-    </div>
-  );
 }
 
 /** What a key spent in its current period, against its budget when it has one. */
@@ -43,7 +33,7 @@ export default function KeyBudgetMeter({ budget }: { budget: KeyBudget }) {
   return (
     <>
       <span>{text}</span>
-      {limit !== null && <Meter spent={budget.spentMillicents} limit={limit} text={text} />}
+      {limit !== null && <Meter label={SPENT_LABEL} value={budget.spentMillicents} max={limit} text={text} />}
       <div className="prov-sub">
         {limit === null ? `No budget. Counted since ${utcDay(budget.periodStart)}` : `Resets ${utcDay(budget.resetsAt)}`}
       </div>

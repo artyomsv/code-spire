@@ -4,7 +4,7 @@ import { level } from './components/dashboard/ReviewCalendar';
 import { bucketStarts } from './components/dashboard/TokenArea';
 import { dashboardKeys, parseScope, repositoryNamer, sameScope, scopeParam } from './dashboardApi';
 import { changeWord, compactTokens, largest, tokenColor } from './dashboardFormat';
-import { otherNumbers, resetsIn, seatWindows } from './seatWindows';
+import { isResetPassed, otherNumbers, resetsIn, seatWindows } from './seatWindows';
 
 describe('the repository in the address', () => {
   it('keeps a slash inside a GitLab workspace or slug on its own side of the boundary', () => {
@@ -125,6 +125,21 @@ describe('seat windows', () => {
     const r = report({ 'x-codex-primary-reset-at': 1, 'x-codex-TEST-other': 1 });
     expect(seatWindows(r)).toEqual([]);
     expect(otherNumbers(r)).toEqual(['x-codex-primary-reset-at: 1', 'x-codex-TEST-other: 1']);
+  });
+
+  it('shows no window that is 0 minutes long: the seat has none', () => {
+    const r = report({ 'x-codex-secondary-used-percent': 0, 'x-codex-secondary-window-minutes': 0,
+      'x-codex-secondary-reset-after-seconds': 0 });
+    expect(seatWindows(r)).toEqual([]);
+    expect(otherNumbers(r)).toHaveLength(3);
+  });
+
+  it('knows when a window has started again since the report', () => {
+    const [reported] = seatWindows(report({ 'x-codex-primary-used-percent': 1, 'x-codex-primary-reset-after-seconds': 60 }));
+    expect(isResetPassed(reported, new Date(59_999))).toBe(false);
+    expect(isResetPassed(reported, new Date(60_000))).toBe(true);
+    const [silent] = seatWindows(report({ 'x-codex-primary-used-percent': 1 }));
+    expect(isResetPassed(silent, new Date(60_000))).toBe(false);
   });
 
   it('says when a reset comes', () => {

@@ -103,7 +103,7 @@ it('offers sign-in when there is no seat', async () => {
   serveUsage(usage({ seats: [] }));
   show();
   const link = await screen.findByRole('link', { name: 'Sign in a seat' });
-  expect(link).toHaveAttribute('href', '#/settings/harness-credentials');
+  expect(link).toHaveAttribute('href', '#/settings/ai-providers?tab=harnesses');
 });
 
 it('lists repositories for the whole deployment and pull requests for one', async () => {

@@ -1,17 +1,9 @@
-import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   clearHarnessCredentialRejection, deleteHarnessCredential, disableHarnessCredential, enableHarnessCredential,
 } from '../../api';
 import { checkProviderKey, failureText, invalidateProviderKeys, type KeyView } from './aiProvidersApi';
-
-/** What an action says when the server answered. A check can answer and still be bad news. */
-interface Outcome {
-  text: string;
-  bad?: boolean;
-}
-
-const done = (text: string): Outcome => ({ text });
+import { done, useActionRunner } from './useActionRunner';
 
 /**
  * The actions of one provider's keys: one at a time, each with what happened as text.
@@ -20,27 +12,9 @@ const done = (text: string): Outcome => ({ text });
  */
 export function useKeyActions(providerId: string, onPassed: (keyId: string) => void) {
   const client = useQueryClient();
-  const [busy, setBusy] = useState(false);
-  /** The key being checked: it waits for the vendor, so its button says so. */
-  const [checking, setChecking] = useState<string | null>(null);
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
-
-  async function run(action: () => Promise<Outcome>) {
-    setBusy(true);
-    setOutcome(null);
-    try {
-      setOutcome(await action());
-      void invalidateProviderKeys(client, providerId);
-    } catch (failure) {
-      setOutcome({ text: failureText(failure), bad: true });
-    } finally {
-      setBusy(false);
-      setChecking(null);
-    }
-  }
+  const { busy, waitingFor, outcome, run } = useActionRunner(() => invalidateProviderKeys(client, providerId), failureText);
 
   function check(key: KeyView) {
-    setChecking(key.id);
     return run(async () => {
       const answer = await checkProviderKey(providerId, key.id);
       if (!answer.ok) {
@@ -49,12 +23,13 @@ export function useKeyActions(providerId: string, onPassed: (keyId: string) => v
       }
       onPassed(key.id);
       return done(`${key.label} passed the check.`);
-    });
+    }, key.id);
   }
 
   return {
     busy,
-    checking,
+    /** The key being checked: it waits for the vendor, so its button says so. */
+    checking: waitingFor,
     outcome,
     check,
     switchOff: (key: KeyView) => run(async () => {
