@@ -13,7 +13,7 @@ import ModelRateFields, {
   type EditablePricingMode,
 } from './SettingsLlmModelRateFields';
 
-// Duplicated from ai-providers/ProviderForm
+// Duplicated from ai-providers/ProviderFormFields
 // (which owns the provider form's identical Type select) rather than shared, to keep this file
 // self-contained after the extraction — both lists are a single line and change together anyway.
 const LLM_TYPES: LlmType[] = ['openai', 'anthropic', 'gemini'];

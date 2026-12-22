@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../api';
 import { llmProvider } from '../../test/llmSettingsFixtures';
-import ProviderForm, { defaultBaseUrl } from './ProviderForm';
+import { defaultBaseUrl } from './providerFields';
+import ProviderForm from './ProviderForm';
 
 const onSaved = vi.fn(async () => {});
 
