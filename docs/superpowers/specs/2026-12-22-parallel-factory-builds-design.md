@@ -1,6 +1,6 @@
 # Parallel factory builds: the path, and part 1 (more slots)
 
-Status: design, waits for the operator's approval. Not built. Extends ADR-050 (lanes), ADR-052 (Kubernetes).
+Status: design, approved by the operator 2026-12-22 (the safe stop stays in part 4). Not built. Extends ADR-050 (lanes), ADR-052 (Kubernetes).
 
 ## Intent
 
