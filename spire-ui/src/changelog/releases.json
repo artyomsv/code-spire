@@ -1,6 +1,17 @@
 {
   "releases": [
     {
+      "version": "0.3.6",
+      "date": "2026-12-22",
+      "entries": [
+        {
+          "type": "fixed",
+          "headline": "With Review on auto, the factory can repair failed checks that stopped the review",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "0.3.5",
       "date": "2026-12-21",
       "entries": [
