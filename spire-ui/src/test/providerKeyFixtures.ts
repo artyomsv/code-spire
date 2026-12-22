@@ -8,5 +8,5 @@ export const keyBudget = (over: Partial<KeyBudget> = {}): KeyBudget => ({
 
 export const providerKey = (over: Partial<KeyView> = {}): KeyView => ({
   id: 'TEST-key-1', providerId: 'TEST-provider-1', label: 'TEST-key', enabled: true, rejectedAt: null,
-  rateLimitedUntil: null, lastUsedAt: null, keyChangedAt: null, budget: keyBudget(), ...over,
+  rateLimitedUntil: null, lastUsedAt: null, keyChangedAt: null, waitsForCheck: false, budget: keyBudget(), ...over,
 });

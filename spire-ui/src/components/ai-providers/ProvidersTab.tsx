@@ -8,7 +8,6 @@ import { preparationKeys } from '../work-items/workQueries';
 import { failureText } from './aiProvidersApi';
 import ProviderCard, { type ProviderCardActions } from './ProviderCard';
 import ProviderDialogs, { useProviderDialogs, type OpenDialogs } from './ProviderDialogs';
-import type { AddressChanges } from './useAddressChanges';
 
 /** One array each while nothing is read, so the deep link's effect does not re-run on every render. */
 const NO_PROVIDERS: LlmProviderView[] = [];
@@ -47,25 +46,24 @@ function ListStatus({ reads }: { reads: ReturnType<typeof useProviderReads> }) {
   );
 }
 
-function cardActions(dialogs: OpenDialogs, addressChanges: AddressChanges): ProviderCardActions {
+function cardActions(dialogs: OpenDialogs): ProviderCardActions {
   return {
     onEdit: dialogs.setForm,
     onDelete: dialogs.setDeleting,
     onSetDefault: dialogs.setDefaultFor,
     onAddKey: provider => dialogs.setKeyTarget({ provider, initial: null }),
     onEditKey: (provider, key) => dialogs.setKeyTarget({ provider, initial: key }),
-    onKeyPassed: (provider, keyId) => addressChanges.keyPassed(provider.id, keyId),
   };
 }
 
 /** The providers, one card each with its keys, and the panels that change them. */
-export default function ProvidersTab({ addressChanges }: { addressChanges: AddressChanges }) {
+export default function ProvidersTab() {
   const reads = useProviderReads();
   const { providers, models, current } = reads;
   const dialogs = useProviderDialogs();
   // A link with ?edit=<id>, as an old bookmark or attention row has, opens that provider's form.
   useEditDeepLink(current ? providers : NO_PROVIDERS, dialogs.setForm);
-  const actions = cardActions(dialogs, addressChanges);
+  const actions = cardActions(dialogs);
   return (
     <>
       <div className="ai-head">
@@ -76,10 +74,9 @@ export default function ProvidersTab({ addressChanges }: { addressChanges: Addre
       </div>
       <ListStatus reads={reads} />
       {providers.map(provider => (
-        <ProviderCard key={provider.id} provider={provider} current={current}
-          passedAtNewAddress={addressChanges.passedAtNewAddress(provider.id)} actions={actions} />
+        <ProviderCard key={provider.id} provider={provider} current={current} actions={actions} />
       ))}
-      <ProviderDialogs open={dialogs} providers={providers} models={models} addressChanges={addressChanges} />
+      <ProviderDialogs open={dialogs} providers={providers} models={models} />
     </>
   );
 }

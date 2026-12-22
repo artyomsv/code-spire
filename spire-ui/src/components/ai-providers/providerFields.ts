@@ -18,6 +18,13 @@ export function isUntouchedAddress(baseUrl: string): boolean {
   return !baseUrl.trim() || Object.values(DEFAULT_BASE_URLS).includes(baseUrl);
 }
 
+const withoutTrailingSlash = (baseUrl: string) => baseUrl.trim().replace(/\/+$/, '');
+
+/** An edit gives the provider another address. The server compares in the same way: a trailing slash is no other one. */
+export function movesAddress(fields: ProviderFields, initial: LlmProviderView | null): boolean {
+  return initial !== null && withoutTrailingSlash(fields.baseUrl) !== withoutTrailingSlash(initial.baseUrl);
+}
+
 export interface ProviderFields {
   name: string;
   type: LlmType;

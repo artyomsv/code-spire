@@ -43,7 +43,7 @@ describe('KeyForm — edit', () => {
 
     fireEvent.click(button('Save'));
 
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(providerKey(), false));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(update()).toHaveBeenCalledWith('TEST-provider-1', 'TEST-key-1',
       { label: 'TEST-key', apiKey: null, baseUrl: null, budgetMillicents: 2_500_000, budgetResetDay: 15 });
     expect(keysApi.invalidateProviderKeys).toHaveBeenCalledWith(expect.anything(), 'TEST-provider-1');
@@ -54,7 +54,7 @@ describe('KeyForm — edit', () => {
     type('New key', 'TEST-new-secret');
     fireEvent.click(button('Test and save'));
 
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(providerKey(), true));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(update().mock.calls[0][2].apiKey).toBe('TEST-new-secret');
   });
 
@@ -221,7 +221,7 @@ describe('KeyForm — add', () => {
     type('Label', 'TEST-second');
     fireEvent.click(button('Test and save'));
 
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(providerKey({ id: 'TEST-key-new' }), true));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(add()).toHaveBeenCalledWith('TEST-provider-1',
       { label: 'TEST-second', apiKey: 'TEST-key', baseUrl: SHOWN, budgetMillicents: null, budgetResetDay: 1 });
     expect(screen.queryByText(/^Key last changed on/)).toBeNull();

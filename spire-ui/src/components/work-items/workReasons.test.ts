@@ -32,6 +32,10 @@ describe('workReason', () => {
     expect(workReason('subscription_resting')).toContain('Look at Dashboard for the time.');
   });
 
+  it('says what to press when a key waits at a new address', () => {
+    expect(workReason('key_address_changed')).toContain('Press Check on the key in Settings → AI providers.');
+  });
+
   it('names a spent key budget, the day it starts again and where to raise it', () => {
     expect(workReason('key_budget_reached')).toContain('can be used now, and at least one has reached its budget.');
     expect(workReason('key_budget_reached:2027-01-01')).toContain('The first budget starts again on 2027-01-01 (UTC).');

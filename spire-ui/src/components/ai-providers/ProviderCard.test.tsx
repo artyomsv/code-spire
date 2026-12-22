@@ -8,19 +8,18 @@ import * as keysApi from './aiProvidersApi';
 import ProviderCard, { type ProviderCardActions } from './ProviderCard';
 
 function actions(): ProviderCardActions {
-  return { onEdit: vi.fn(), onDelete: vi.fn(), onSetDefault: vi.fn(), onAddKey: vi.fn(), onEditKey: vi.fn(), onKeyPassed: vi.fn() };
+  return { onEdit: vi.fn(), onDelete: vi.fn(), onSetDefault: vi.fn(), onAddKey: vi.fn(), onEditKey: vi.fn() };
 }
 
 interface Shown {
   provider?: LlmProviderView;
   current?: boolean;
-  passedAtNewAddress?: string[] | null;
   on?: ProviderCardActions;
   wrapper?: ReturnType<typeof queryWrapper>;
 }
 
-const show = ({ provider = llmProvider(), current = true, passedAtNewAddress = null, on = actions(), wrapper = queryWrapper() }: Shown = {}) =>
-  render(<ProviderCard provider={provider} current={current} passedAtNewAddress={passedAtNewAddress} actions={on} />, { wrapper });
+const show = ({ provider = llmProvider(), current = true, on = actions(), wrapper = queryWrapper() }: Shown = {}) =>
+  render(<ProviderCard provider={provider} current={current} actions={on} />, { wrapper });
 
 beforeEach(() => {
   vi.spyOn(keysApi, 'fetchProviderKeys').mockResolvedValue([providerKey()]);
@@ -94,12 +93,5 @@ describe('ProviderCard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry loading the keys of TEST-provider' }));
     expect(await screen.findByRole('rowheader', { name: 'TEST-key' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  it('names the keys that did not pass since an address change, and no other', async () => {
-    vi.mocked(keysApi.fetchProviderKeys).mockResolvedValue([providerKey(), providerKey({ id: 'TEST-key-2', label: 'TEST-later' })]);
-    show({ passedAtNewAddress: ['TEST-key-2'] });
-    const hint = await screen.findByText(/The address of this provider changed/);
-    expect(hint).toHaveTextContent('tested at the old address: TEST-key. Run Check on each one.');
   });
 });

@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../api';
 import * as liveCache from '../../liveCache';
+import { llmProvider } from '../../test/llmSettingsFixtures';
 import { keyBudget, providerKey } from '../../test/providerKeyFixtures';
 import { renderWithQuery } from '../../test/queryWrapper';
 import { usageKey } from '../../usageApi';
@@ -12,11 +13,11 @@ import ProviderKeysTable from './ProviderKeysTable';
 const PASSED = '1970-01-01T00:00:00Z';
 const COMING = '2099-01-01T00:00:00Z';
 
-const onEdit = vi.fn(), onPassed = vi.fn();
+const onEdit = vi.fn();
 
 function show(keys: KeyView[], over: { providerOn?: boolean; current?: boolean } = {}) {
-  return renderWithQuery(<ProviderKeysTable providerId="TEST-provider-1" providerOn={over.providerOn ?? true} keys={keys}
-    current={over.current ?? true} onEdit={onEdit} onPassed={onPassed} />);
+  return renderWithQuery(<ProviderKeysTable provider={llmProvider({ enabled: over.providerOn ?? true })} keys={keys}
+    current={over.current ?? true} onEdit={onEdit} />);
 }
 
 const row = (label: string) => screen.getByRole('rowheader', { name: label }).closest('tr') as HTMLElement;
@@ -24,7 +25,6 @@ const button = (name: string) => screen.getByRole('button', { name });
 
 beforeEach(() => {
   onEdit.mockReset();
-  onPassed.mockReset();
 });
 
 describe('ProviderKeysTable — states', () => {
@@ -40,10 +40,24 @@ describe('ProviderKeysTable — states', () => {
     ['a refused key at its budget', { rejectedAt: PASSED, budget: keyBudget({ reached: true }) }, 'Rejected'],
     // A key that is off pays for nothing whatever its budget says.
     ['a key switched off at its budget', { enabled: false, budget: keyBudget({ reached: true }) }, 'Switched off'],
+    ['a key that waits at a new address', { waitsForCheck: true }, 'Address changed'],
+    // Both need a person. The refused one must be replaced, and a check alone may not help it.
+    ['a refused key that waits too', { waitsForCheck: true, rejectedAt: PASSED }, 'Rejected'],
+    // The others end alone, and a check is still needed after them.
+    ['a resting key that waits too', { waitsForCheck: true, rateLimitedUntil: COMING }, 'Address changed'],
+    ['a key at its budget that waits too', { waitsForCheck: true, budget: keyBudget({ reached: true }) }, 'Address changed'],
+    ['a key switched off that waits too', { waitsForCheck: true, enabled: false }, 'Switched off'],
     ['a key whose budget has reset since the read', { budget: keyBudget({ reached: true, resetsAt: PASSED }) }, 'Available'],
   ])('names the state of %s', (_what, over, label) => {
     show([providerKey(over)]);
     expect(within(row('TEST-key')).getByText(label)).toBeInTheDocument();
+  });
+
+  it('says what to press for a key that waits, and only for that one', () => {
+    show([providerKey({ waitsForCheck: true }), providerKey({ id: 'TEST-key-2', label: 'TEST-second' })]);
+    expect(within(row('TEST-key')).getByText("The provider's address changed. Press Check to use this key there."))
+      .toBeInTheDocument();
+    expect(within(row('TEST-second')).queryByText(/address changed/)).toBeNull();
   });
 
   it('says until when a resting key rests', () => {
@@ -91,14 +105,13 @@ describe('ProviderKeysTable — actions', () => {
     expect(button('Switch on TEST-key')).toBeEnabled();
   });
 
-  it('checks a rejected key, says it passed, and reports the pass', async () => {
+  it('checks a rejected key at the address on the card, and says it passed', async () => {
     const check = vi.spyOn(keysApi, 'checkProviderKey').mockResolvedValue({ ok: true, detail: null });
     show([providerKey({ rejectedAt: PASSED })]);
     fireEvent.click(button('Check TEST-key'));
 
     expect(await screen.findByRole('status')).toHaveTextContent('TEST-key passed the check.');
-    expect(check).toHaveBeenCalledWith('TEST-provider-1', 'TEST-key-1');
-    expect(onPassed).toHaveBeenCalledWith('TEST-key-1');
+    expect(check).toHaveBeenCalledWith('TEST-provider-1', 'TEST-key-1', llmProvider().baseUrl);
   });
 
   it('shows why a check failed as an error', async () => {
@@ -106,15 +119,13 @@ describe('ProviderKeysTable — actions', () => {
     show([providerKey()]);
     fireEvent.click(button('Check TEST-key'));
     expect(await screen.findByRole('alert')).toHaveTextContent('TEST-key did not pass the check: TEST-refused by the vendor');
-    expect(onPassed).not.toHaveBeenCalled();
   });
 
-  it('does not count a check request that failed', async () => {
+  it('shows why a check request failed', async () => {
     vi.spyOn(keysApi, 'checkProviderKey').mockRejectedValue(new Error('TEST-server down'));
     show([providerKey()]);
     fireEvent.click(button('Check TEST-key'));
     expect(await screen.findByRole('alert')).toHaveTextContent('TEST-server down');
-    expect(onPassed).not.toHaveBeenCalled();
   });
 
   it('says that a check is running and locks the other actions', async () => {

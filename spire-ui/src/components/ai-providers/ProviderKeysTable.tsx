@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import type { LlmProviderView } from '../../api';
 import { useClockTick } from '../../hooks/useClockTick';
 import { memberState } from '../harnessCredentialState';
 import ActionOutcome from './ActionOutcome';
@@ -10,25 +11,27 @@ import { useKeyActions, type KeyActions } from './useKeyActions';
 const when = (value: string | null) => (value ? new Date(value).toLocaleString() : '—');
 
 interface ProviderKeysTableProps {
-  providerId: string;
-  providerOn: boolean;
+  /** As the card shows it: a check sends the key to this address. */
+  provider: Pick<LlmProviderView, 'id' | 'baseUrl' | 'enabled'>;
   keys: KeyView[];
   /** This visit's read answered, so a row may be edited or deleted. */
   current: boolean;
   onEdit: (key: KeyView) => void;
-  /** A check of this key passed. */
-  onPassed: (keyId: string) => void;
 }
 
 function KeyState({ item, providerOn }: { item: KeyView; providerOn: boolean }) {
   const shown = memberState({
-    enabled: item.enabled, rateLimitedUntil: item.rateLimitedUntil, rejectedAt: item.rejectedAt,
+    enabled: item.enabled, waitsForCheck: item.waitsForCheck, rateLimitedUntil: item.rateLimitedUntil,
+    rejectedAt: item.rejectedAt,
     budgetReached: item.budget.reached && !isPastReset(item.budget), providerOff: !providerOn,
   });
   return (
     <>
       <span className={shown.tone}>{shown.until ? `${shown.label} until ${when(shown.until)}` : shown.label}</span>
       {item.rejectedAt && <div className="prov-sub">since {when(item.rejectedAt)}</div>}
+      {item.waitsForCheck && (
+        <small className="field-hint">The provider's address changed. Press Check to use this key there.</small>
+      )}
     </>
   );
 }
@@ -118,8 +121,8 @@ function KeysTable({ children }: { children: ReactNode }) {
 }
 
 /** One provider's keys, each with its state, what it spent and its actions. */
-export default function ProviderKeysTable({ providerId, providerOn, keys, current, onEdit, onPassed }: ProviderKeysTableProps) {
-  const actions = useKeyActions(providerId, onPassed);
+export default function ProviderKeysTable({ provider, keys, current, onEdit }: ProviderKeysTableProps) {
+  const actions = useKeyActions(provider);
   const [deleting, setDeleting] = useState<KeyView | null>(null);
   // A rest ends and a budget resets by the clock, with no new read to say so.
   useClockTick(keys.length > 0);
@@ -131,7 +134,7 @@ export default function ProviderKeysTable({ providerId, providerOn, keys, curren
       ) : (
         <KeysTable>
           {keys.map(item => (
-            <KeyRow key={item.id} item={item} providerOn={providerOn}>
+            <KeyRow key={item.id} item={item} providerOn={provider.enabled}>
               <RowActions item={item} current={current} actions={actions} onEdit={onEdit} onDelete={setDeleting} />
             </KeyRow>
           ))}

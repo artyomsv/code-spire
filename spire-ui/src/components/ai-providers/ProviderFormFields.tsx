@@ -38,7 +38,7 @@ export function ConnectionFields({ fields, editing, onPatch, onDestinationChange
           options={LLM_TYPES.map(type => ({ value: type, label: type }))} onChange={type => chooseType(type as LlmType)} />
       </SettingField>
       <SettingField label="Base URL" scope="provider" inputId={`${ids}-url`}
-        hint="Required. The API address. After you change it, run Check on each key of this provider.">
+        hint="Required. The API address. A key is only sent to the address it was accepted at.">
         <input id={`${ids}-url`} className="mono" placeholder={defaultBaseUrl(fields.type)} value={fields.baseUrl}
           onChange={e => { onDestinationChange(); onPatch({ baseUrl: e.target.value }); }} />
       </SettingField>

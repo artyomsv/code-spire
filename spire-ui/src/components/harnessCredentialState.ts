@@ -4,6 +4,8 @@ export interface MemberStateInput {
   identified?: boolean;
   rateLimitedUntil: string | null;
   rejectedAt: string | null;
+  /** The key's provider has an address the key was not accepted at. Never set for a seat. */
+  waitsForCheck?: boolean;
   /** The key spent its budget for this period. Never set for a seat. */
   budgetReached?: boolean;
   /** The key's provider is switched off, so the key pays for nothing. Never set for a seat. */
@@ -22,6 +24,8 @@ export function memberState(member: MemberStateInput): MemberState {
   // A refused seat cannot be renewed: only a new sign-in brings it back (seat renewal, 2026-10-08).
   if (member.rejectedAt && member.authMode === 'SUBSCRIPTION') return { label: 'Sign in again', tone: 'chip danger' };
   if (member.rejectedAt) return { label: 'Rejected', tone: 'chip danger' };
+  // Before a rest: a rest ends alone, and this needs a person.
+  if (member.enabled && member.waitsForCheck) return { label: 'Address changed', tone: 'chip warn' };
   if (member.rateLimitedUntil && new Date(member.rateLimitedUntil) > new Date()) {
     return { label: 'Resting', tone: 'chip warn', until: member.rateLimitedUntil };
   }

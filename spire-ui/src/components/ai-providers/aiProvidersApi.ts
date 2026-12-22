@@ -34,6 +34,8 @@ export interface KeyView {
   lastUsedAt: string | null;
   /** When the secret was last replaced; null when it never was. */
   keyChangedAt: string | null;
+  /** The provider has another address than the one this key was accepted at, so it pays for nothing until a check there passes. */
+  waitsForCheck: boolean;
   budget: KeyBudget;
 }
 
@@ -60,7 +62,7 @@ export const providerKeysKey = (providerId: string) => ['provider-keys', provide
 const keysPath = (providerId: string) => `/api/llm-providers/${encodeURIComponent(providerId)}/keys`;
 const keyPath = (providerId: string, keyId: string) => `${keysPath(providerId)}/${encodeURIComponent(keyId)}`;
 
-const jsonBody = (method: 'POST' | 'PUT', input: KeyInput): RequestInit => ({
+const jsonBody = (method: 'POST' | 'PUT', input: KeyInput | Pick<KeyInput, 'baseUrl'>): RequestInit => ({
   method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
 });
 
@@ -83,9 +85,12 @@ export async function updateProviderKey(providerId: string, keyId: string, input
   return res.json();
 }
 
-/** Asks the vendor about the stored key. The server records a pass or a refusal, so read the keys again after it. */
-export async function checkProviderKey(providerId: string, keyId: string): Promise<KeyCheck> {
-  const res = await apiFetch(`${keyPath(providerId, keyId)}/check`, { method: 'POST' });
+/**
+ * Asks the vendor at `baseUrl`, the address the operator saw, about the stored key. The server refuses another address
+ * than the provider's own. It records a pass or a refusal, so read the keys again after it.
+ */
+export async function checkProviderKey(providerId: string, keyId: string, baseUrl: string): Promise<KeyCheck> {
+  const res = await apiFetch(`${keyPath(providerId, keyId)}/check`, jsonBody('POST', { baseUrl }));
   if (!res.ok) return throwResponse(res, 'Failed to check the key');
   return res.json();
 }

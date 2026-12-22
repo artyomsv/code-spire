@@ -2,7 +2,7 @@ import { useRef, useState, type RefObject } from 'react';
 import { createLlmProvider, updateLlmProvider, type LlmModelView, type LlmProviderView } from '../../api';
 import SidePanel from '../SidePanel';
 import { failureText } from './aiProvidersApi';
-import { fieldsOf, inputOf, type ProviderFields } from './providerFields';
+import { fieldsOf, inputOf, movesAddress, type ProviderFields } from './providerFields';
 import { AnswerFields, ConnectionFields, DefaultModelFields, FirstKeyField } from './ProviderFormFields';
 import SaveActions from './SaveActions';
 
@@ -70,6 +70,11 @@ export default function ProviderForm({ initial, models, hasEnabledDefault, onClo
   return (
     <SidePanel title={editing ? 'Edit LLM provider' : 'Add LLM provider'} busy={busy} onClose={onClose} actions={actions}>
       <ConnectionFields fields={fields} editing={editing} onPatch={patch} onDestinationChange={typedKey.clear} />
+      {movesAddress(fields, initial) && (
+        <p className="field-hint" role="status">
+          After you save this address, no key of this provider is used until you press Check on it.
+        </p>
+      )}
       {!editing && <FirstKeyField inputRef={typedKey.input} cleared={typedKey.cleared} onTyped={typedKey.typed} />}
       <AnswerFields fields={fields} onPatch={patch} />
       {!editing && <DefaultModelFields fields={fields} models={models} modelRequired={modelRequired} onPatch={patch} />}

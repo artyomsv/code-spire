@@ -32,11 +32,12 @@ describe('the provider keys API', () => {
     expect(JSON.parse(String(init?.body))).toEqual(input);
   });
 
-  it('checks a key and returns what the vendor said', async () => {
+  it('checks a key at the address shown and returns what the vendor said', async () => {
     const fetchMock = answer({ ok: false, detail: 'TEST-refused' });
-    expect(await checkProviderKey('TEST-p', 'TEST-k')).toEqual({ ok: false, detail: 'TEST-refused' });
+    expect(await checkProviderKey('TEST-p', 'TEST-k', 'https://TEST-shown.example.test')).toEqual({ ok: false, detail: 'TEST-refused' });
     expect(fetchMock.mock.calls[0][0]).toBe('/api/llm-providers/TEST-p/keys/TEST-k/check');
     expect(fetchMock.mock.calls[0][1]?.method).toBe('POST');
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ baseUrl: 'https://TEST-shown.example.test' });
   });
 
   it('says the server\'s own words when a key is refused', async () => {

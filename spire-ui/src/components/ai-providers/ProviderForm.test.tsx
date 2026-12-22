@@ -72,6 +72,18 @@ describe('ProviderForm', () => {
     expect(input.enabled).toBe(false);
   });
 
+  it('says that the keys wait when an edit gives another address, and not for a trailing slash', () => {
+    const provider = llmProvider();
+    show(provider);
+    const address = screen.getByLabelText('Base URL');
+    expect(screen.queryByRole('status')).toBeNull();
+
+    fireEvent.change(address, { target: { value: `${provider.baseUrl}/` } });
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.change(address, { target: { value: 'https://other.example.test/v1' } });
+    expect(screen.getByRole('status')).toHaveTextContent('no key of this provider is used until you press Check on it.');
+  });
+
   it('follows the type with its address until the operator writes one', async () => {
     show(null);
     fireEvent.click(screen.getByRole('combobox', { name: 'Type' }));

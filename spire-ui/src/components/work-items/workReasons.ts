@@ -48,6 +48,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   subscription_not_signed_in: 'No subscription seat is signed in for this harness. Sign one in under Settings → AI providers → Harnesses, or pay with an API key.',
   subscription_unavailable: 'No signed-in subscription can be used: each is switched off, refused, resting, or needs to be signed in again. The build was not started.',
   subscription_resting: 'Every signed-in subscription rests after its usage limit. The run was not started. Look at Dashboard for the time.',
+  key_address_changed: 'No API key of this provider can be used now: the address of the provider changed, and a key is not sent to a new address before you check it. Press Check on the key in Settings → AI providers.',
   subscription_unreadable: 'The stored subscription sign-in could not be read. Sign in again under Settings → AI providers → Harnesses.',
   // The deployment caps bind API-paid runs only; a seat is never refused by them (2026-12-02).
   deployment_spend_cap_reached: 'The deployment has spent its spend cap in the current window, so this run, paid with an API key, was not started. Capacity returns as older usage ages out, or raise the Spend cap in Settings → General.',

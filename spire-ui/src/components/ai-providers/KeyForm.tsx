@@ -15,8 +15,7 @@ interface KeySaveProps {
   provider: Pick<LlmProviderView, 'id' | 'baseUrl'>;
   /** Null adds a key. */
   initial: KeyView | null;
-  /** `tested`: a secret went with the save, so the vendor accepted it at the provider's address. */
-  onSaved: (saved: KeyView, tested: boolean) => void;
+  onSaved: () => void;
 }
 
 interface KeyFormProps extends KeySaveProps {
@@ -42,11 +41,11 @@ function useKeySave({ provider, initial, onSaved }: KeySaveProps) {
     setBusy(true);
     setError(null);
     try {
-      const saved = await send(provider.id, initial, wanted);
+      await send(provider.id, initial, wanted);
       if (secret.current) secret.current.value = '';
       setSecretTyped(false);
       void invalidateProviderKeys(client, provider.id);
-      onSaved(saved, apiKey !== null);
+      onSaved();
     } catch (failure) {
       setError(failureText(failure));
       setBusy(false);
