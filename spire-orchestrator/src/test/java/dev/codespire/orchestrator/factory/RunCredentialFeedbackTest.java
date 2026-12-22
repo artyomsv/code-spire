@@ -4,10 +4,8 @@ import dev.codespire.contract.event.RunResult;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -33,41 +31,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @QuarkusTest
 @TestSecurity(user = "op", roles = {"spire-viewer", "spire-admin"})
-class RunCredentialFeedbackTest {
-
-    @Inject
-    HarnessCredentialPool pool;
-
-    @Inject
-    FactoryRunProjection projection;
-
-    @Inject
-    RunCredentialFeedback feedback;
+class RunCredentialFeedbackTest extends RunKeyFixture {
 
     @Inject
     RunCharges charges;
 
     @Inject
     RunResultSaga saga;
-
-    @Inject
-    DataSource dataSource;
-
-    @BeforeEach
-    void onlyOurMembers() {
-        sql("UPDATE harness_credential SET enabled = FALSE");
-    }
-
-    private UUID member(String suffix) {
-        return TestPoolKeys.add("TEST-pool-" + suffix + "-" + UUID.randomUUID(), "openai", "TEST-agent-key");
-    }
-
-    private String runOn(UUID credential) {
-        String runId = "run::github:TEST-acme/app:cred-" + UUID.randomUUID() + ":1";
-        projection.queued(new FactoryRunProjection.QueuedRun(runId, "codex", "TEST-RUN-MODEL", "main",
-                "abc1234", "spire/x", "spire-bot", credential), null, null);
-        return runId;
-    }
 
     /**
      * A refusal takes the key that was refused out of rotation — and only that one.
@@ -85,78 +55,9 @@ class RunCredentialFeedbackTest {
         feedback.reactTo(new RunResult.RunFailed(runId, "CREDENTIAL_REJECTED",
                 "the provider refused the key", false, null, java.util.List.of()));
 
-        assertEquals(healthy, assertChosen(), "the refused member is out; its neighbour still serves");
+        assertEquals(healthy, chosen(), "the refused member is out; its neighbour still serves");
         assertTrue(view(refused).rejectedAt() != null);
         assertNull(view(healthy).rejectedAt());
-    }
-
-    /** A run's refusal can arrive after an operator replaced the secret, and is then about the old one. */
-    @Test
-    void aRefusalOfAReplacedSecretDoesNotMarkTheNewOne() {
-        UUID key = member("replaced");
-        String onTheOldSecret = runOn(key);
-        sql("UPDATE factory_run SET started_at = now() - interval '1 hour' WHERE run_id = '" + onTheOldSecret + "'");
-        sql("UPDATE harness_credential SET key_changed_at = now() - interval '1 minute' WHERE id = '" + key + "'");
-
-        feedback.reactTo(refused(onTheOldSecret));
-        assertNull(view(key).rejectedAt());
-
-        String onTheNewSecret = runOn(key);
-        feedback.reactTo(refused(onTheNewSecret));
-        assertTrue(view(key).rejectedAt() != null, "a run that started on the new secret still marks it");
-    }
-
-    /**
-     * A dispatch reads the key a moment before it writes its run. A secret replaced in between makes the run look
-     * younger than the new secret, although it carries the old one.
-     */
-    @Test
-    void aRunWrittenAfterItsSecretWasReplacedStillCarriesTheOldOne() {
-        UUID key = member("replaced-in-dispatch");
-        HarnessCredentialPool.PoolMember old = chosen();
-        sql("UPDATE harness_credential SET api_key = (SELECT api_key || 'TEST' FROM harness_credential WHERE id = '"
-                + key + "'), key_changed_at = now() - interval '1 second' WHERE id = '" + key + "'");
-        String onTheOldSecret = runOn(old);
-
-        feedback.reactTo(refused(onTheOldSecret));
-        assertNull(view(key).rejectedAt(), "the new secret was not refused");
-
-        String onTheNewSecret = runOn(new HarnessCredentialPool.PoolMember(key, "TEST", "openai", "", "TEST",
-                old.secretVersion() + 1));
-        feedback.reactTo(refused(onTheNewSecret));
-        assertTrue(view(key).rejectedAt() != null);
-    }
-
-    /** The key was restored since, so the same message again says nothing new. Another run's refusal does. */
-    @Test
-    void aRedeliveredRefusalDoesNotTakeARestoredKeyOutAgain() {
-        UUID key = member("restored");
-        String runId = runOn(chosen());
-        feedback.reactTo(refused(runId));
-        assertTrue(pool.clearRejection(key), "the first delivery marked it");
-
-        feedback.reactTo(refused(runId));
-        assertNull(view(key).rejectedAt());
-
-        feedback.reactTo(refused(runOn(chosen())));
-        assertTrue(view(key).rejectedAt() != null, "a later run's refusal is news");
-    }
-
-    private HarnessCredentialPool.PoolMember chosen() {
-        return ((HarnessCredentialPool.Selection.Chosen) AnyKeyKind.select(pool)).member();
-    }
-
-    /** A run recorded as every dispatch records it: with the version of the secret it was given. */
-    private String runOn(HarnessCredentialPool.PoolMember given) {
-        String runId = "run::github:TEST-acme/app:cred-" + UUID.randomUUID() + ":1";
-        assertTrue(projection.queued(new FactoryRunProjection.QueuedRun(runId, "codex", "TEST-RUN-MODEL", "main",
-                "abc1234", "spire/x", "spire-bot", given.id()).withCredentialVersion(given.secretVersion()), null, null));
-        return runId;
-    }
-
-    private static RunResult refused(String runId) {
-        return new RunResult.RunFailed(runId, "CREDENTIAL_REJECTED", "the provider refused the key", false, null,
-                java.util.List.of());
     }
 
     /**
@@ -177,7 +78,7 @@ class RunCredentialFeedbackTest {
 
         assertNull(view(only).rejectedAt());
         assertNull(view(only).rateLimitedUntil());
-        assertEquals(only, assertChosen(), "the key is still handed out, because nothing proved it bad");
+        assertEquals(only, chosen(), "the key is still handed out, because nothing proved it bad");
     }
 
     /**
@@ -332,14 +233,6 @@ class RunCredentialFeedbackTest {
                 .body("code", not(hasItem("HARNESS_POOL_EXHAUSTED")));
     }
 
-    private UUID assertChosen() {
-        return chosen().id();
-    }
-
-    private HarnessCredentialPool.MemberView view(UUID id) {
-        return pool.list().stream().filter(m -> m.id().equals(id)).findFirst().orElseThrow();
-    }
-
     private String credentialRefOf(String runId) {
         return one("SELECT credential_ref FROM llm_charge WHERE subject_id = '" + runId + "' LIMIT 1");
     }
@@ -354,14 +247,6 @@ class RunCredentialFeedbackTest {
             return rs.next() ? rs.getString(1) : null;
         } catch (SQLException e) {
             throw new IllegalStateException("read failed: " + query, e);
-        }
-    }
-
-    private void sql(String statement) {
-        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
-            s.executeUpdate(statement);
-        } catch (SQLException e) {
-            throw new IllegalStateException("setup failed: " + statement, e);
         }
     }
 }

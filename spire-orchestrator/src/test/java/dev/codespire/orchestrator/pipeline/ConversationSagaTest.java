@@ -1,6 +1,5 @@
 package dev.codespire.orchestrator.pipeline;
 
-import io.quarkus.test.security.TestSecurity;
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.event.IntegrationEvent.AuthorReplied;
 import dev.codespire.contract.review.ConversationLevel;
@@ -21,7 +20,6 @@ import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.llm.DefaultLlm;
 import dev.codespire.orchestrator.llm.WorkerLlmCredentials;
 import dev.codespire.orchestrator.prompt.WorkerPromptTemplates;
-import dev.codespire.orchestrator.readmodel.EventLine;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.readmodel.ReviewThreadView;
 import dev.codespire.orchestrator.view.TimelineBroadcaster;
@@ -517,7 +515,7 @@ class ConversationSagaTest {
      * credential fake throws: a cap notice is fixed text, so needing one would mean the notice path
      * had drifted into the paid answer path.
      */
-    private static ConversationSaga cappedThreadSaga(int priorTurns, List<String> notes) {
+    static ConversationSaga cappedThreadSaga(int priorTurns, List<String> notes) {
         ConversationSaga saga = new ConversationSaga();
         saga.harnessReplies = new NoHarnessReplies();
         saga.reviewProviders = new ReviewProviderResolver() {
@@ -573,7 +571,7 @@ class ConversationSagaTest {
         return saga;
     }
 
-    private static AuthorReplied inlineReply(List<String> mentions) {
+    static AuthorReplied inlineReply(List<String> mentions) {
         return new AuthorReplied(new RepoRef("acme", "web"), 412L, "review::acme/web#412",
                 new ThreadRef("finding-1"), "c-99", "and this one?",
                 Author.of("human-1", "alice", "Alice"), false, mentions);
@@ -732,61 +730,6 @@ class ConversationSagaTest {
                 "the reply must carry the credential resolved for its own review");
         assertEquals(List.of("review::acme/web#412|finding-1:c-99"), resolvedFor,
                 "resolved once, for the thread's review and this turn");
-    }
-
-    /** A provider with no key that can pay refuses the reply in its own thread, as a spend cap does. */
-    @Test
-    void aProviderWithNoUsableKeyRefusesTheReplyAndSaysWhy() {
-        String note = threadLineOfARefusedReply(DefaultLlm.noUsableKey("TEST-PROVIDER-KEYLESS"));
-
-        assertTrue(note.contains("TEST-PROVIDER-KEYLESS") && note.contains("API key"), note);
-    }
-
-    @Test
-    void aSpentKeyBudgetRefusesTheReplyAndNamesTheDate() {
-        String note = threadLineOfARefusedReply(DefaultLlm.keyBudgetReached("TEST-PROVIDER-SPENT",
-                java.time.Instant.parse("2027-01-01T00:00:00Z")));
-
-        assertTrue(note.contains("TEST-PROVIDER-SPENT") && note.contains("2027-01-01 00:00 UTC"), note);
-    }
-
-    /** The line names the thread and the comment. The review's note stays: it would outlive the refusal. */
-    private String threadLineOfARefusedReply(DefaultLlm refused) {
-        List<String> types = new ArrayList<>();
-        List<EventLine> lines = new ArrayList<>();
-        ConversationSaga saga = cappedThreadSaga(0, types);
-        saga.workerLlmCredentials = new WorkerLlmCredentials() {
-            @Override
-            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
-                return refused;
-            }
-        };
-        saga.projection = new dev.codespire.orchestrator.TestRepositoryProjection() {
-            /** Read for the reply's off-limits list before the credential check (step 7); the real one opens a database. */
-            @Override
-            public Optional<PriorRun> priorRunFor(String reviewId) {
-                return Optional.empty();
-            }
-
-            @Override
-            public void setNote(String reviewId, String note) {
-                throw new AssertionError("a refused reply must not change the note of its review: " + note);
-            }
-
-            @Override
-            public void appendEvent(EventLine line) {
-                lines.add(line);
-            }
-        };
-
-        assertTrue(saga.planFollowUp(inlineReply(List.of())).isEmpty(), "no paid reply without a key");
-        assertEquals(List.of("refused:AnswerFollowUp"), types);
-        assertEquals(1, lines.size(), lines.toString());
-        EventLine line = lines.getFirst();
-        assertEquals("FollowUpRefused", line.type());
-        assertEquals("finding-1", line.threadRef());
-        assertEquals("c-99", line.commentId());
-        return line.detail();
     }
 
     /** A switched-off named provider refuses the reply and names the provider; it never falls back. */

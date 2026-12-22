@@ -2,26 +2,17 @@ package dev.codespire.orchestrator.factory;
 
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import javax.sql.DataSource;
-import java.sql.Connection;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.HashSet;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -34,55 +25,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * retrying a dead key for ever or treating a five-minute pause as permanent.
  */
 @QuarkusTest
-class HarnessCredentialPoolTest {
-
-    @Inject
-    HarnessCredentialPool pool;
+class HarnessCredentialPoolTest extends HarnessPoolFixture {
 
     @Inject
     ProviderKeys keys;
 
     @Inject
     SeatRestStore rests;
-
-    @Inject
-    DataSource dataSource;
-
-    /**
-     * Only this suite's members are enabled, so a selection assertion is about what this test put in
-     * the pool. Disabled rather than deleted: another suite's run rows hold their members by foreign
-     * key, and a DELETE here would fail — which is the schema keeping a finished run's attribution
-     * from vanishing with the key.
-     */
-    @BeforeEach
-    void onlyOurMembers() {
-        sql("UPDATE harness_credential SET enabled = FALSE");
-    }
-
-    /**
-     * Leave no exhausted pool behind.
-     *
-     * <p>A test ending with one enabled, rejected member raises a global
-     * {@code HARNESS_POOL_EXHAUSTED} row for every suite that runs afterwards. Nothing resets it,
-     * and today every attention assertion in this codebase is a {@code hasItem} — so the first
-     * strict-count assertion anyone adds goes flaky by class ordering.
-     */
-    @AfterEach
-    void leaveNoExhaustedPool() {
-        sql("UPDATE harness_credential SET enabled = FALSE");
-    }
-
-    private UUID member(String suffix) {
-        return TestPoolKeys.add("TEST-pool-" + suffix + "-" + UUID.randomUUID(), "openai", "TEST-agent-key-" + suffix);
-    }
-
-    private HarnessCredentialPool.MemberView view(UUID id) {
-        return pool.list().stream().filter(m -> m.id().equals(id)).findFirst().orElseThrow();
-    }
-
-    private UUID chosen() {
-        return assertInstanceOf(HarnessCredentialPool.Selection.Chosen.class, AnyKeyKind.select(pool)).member().id();
-    }
 
     /**
      * Rotation is by REST, not by recency of use.
@@ -372,20 +321,6 @@ class HarnessCredentialPoolTest {
                 "it must leave the pool; leaving it in makes one dispatch in N fail for ever");
     }
 
-    /** The retry ends when every key is unreadable, and a key asked for by its id is never replaced by another. */
-    @Test
-    void unreadableKeysAloneRefuseTheCall() {
-        UUID first = member("unreadable-1");
-        UUID second = member("unreadable-2");
-        UUID asked = member("unreadable-3");
-        sql("UPDATE harness_credential SET api_key = 'not-a-tink-ciphertext' WHERE id IN ('" + first + "', '"
-                + second + "', '" + asked + "')");
-
-        assertEquals(Optional.empty(), pool.reselect(providerOf(asked), asked));
-        assertNull(view(first).rejectedAt(), "the pick of one key reads no other");
-        assertEquals(new HarnessCredentialPool.Selection.AllRejected(3), AnyKeyKind.select(pool));
-    }
-
     @Test
     void theKeyIsEncryptedAtRestAndComesBackDecrypted() {
         // A raw read must not yield the key: every registry in this codebase stores it Tink-encrypted
@@ -397,143 +332,5 @@ class HarnessCredentialPoolTest {
                 HarnessCredentialPool.Selection.Chosen.class, AnyKeyKind.select(pool)).member().apiKey());
         assertFalse(column(id, "api_key").contains("TEST-agent-key-crypto"),
                 "the stored form is ciphertext, not the key");
-    }
-
-    /** Switching a provider off takes its keys from runs and reviews alike; no key of it needs to change. */
-    @Test
-    void aSwitchedOffProvidersKeyIsNeverHandedOut() {
-        UUID provider = provider("https://api.openai.com/v1");
-        UUID key = TestPoolKeys.addTo(provider, "TEST-pool-off-" + UUID.randomUUID(), "TEST-agent-key");
-        assertEquals(key, chosen(), "switched on, the provider's key serves");
-
-        sql("UPDATE llm_provider SET enabled = FALSE WHERE id = '" + provider + "'");
-
-        assertInstanceOf(HarnessCredentialPool.Selection.Empty.class, AnyKeyKind.select(pool));
-        assertInstanceOf(HarnessCredentialPool.Selection.Empty.class, pool.selectForProvider(provider));
-        assertEquals(Optional.empty(), pool.reselect(provider, key));
-    }
-
-    /**
-     * A harness calls its vendor's own host whatever the provider's URL says. A gateway's key sent there is refused,
-     * and would then be marked refused for the reviews it pays.
-     */
-    @Test
-    void aGatewaysKeyPaysReviewsAndNeverAHarnessRun() {
-        UUID provider = provider(GATEWAY);
-        UUID key = TestPoolKeys.addTo(provider, "TEST-pool-gateway-" + UUID.randomUUID(), "TEST-agent-key");
-
-        assertInstanceOf(HarnessCredentialPool.Selection.Empty.class, pool.select(Optional.of("openai")));
-        assertInstanceOf(HarnessCredentialPool.Selection.Empty.class, AnyKeyKind.select(pool));
-        HarnessCredentialPool.PoolMember member = assertInstanceOf(HarnessCredentialPool.Selection.Chosen.class,
-                pool.selectForProvider(provider)).member();
-        assertEquals(key, member.id());
-        assertEquals("TEST-agent-key", member.apiKey());
-    }
-
-    /** The vendor's host alone and a trailing slash are the vendor's own API too. */
-    @Test
-    void theVendorsHostAloneIsItsOwnApi() {
-        UUID provider = provider("https://api.openai.com/");
-        UUID key = TestPoolKeys.addTo(provider, "TEST-pool-host-" + UUID.randomUUID(), "TEST-agent-key");
-
-        assertEquals(key, chosen());
-    }
-
-    /** The provider holds the URL, so an edit of it reaches every key it has, in a pick and on the screen. */
-    @Test
-    void aKeysBaseUrlIsItsProvidersAlsoAfterAnEdit() {
-        UUID provider = provider(GATEWAY);
-        UUID key = TestPoolKeys.addTo(provider, "TEST-pool-url-" + UUID.randomUUID(), "TEST-agent-key");
-        String edited = "https://TEST-edited.example.test/v1";
-        sql("UPDATE llm_provider SET base_url = '" + edited + "' WHERE id = '" + provider + "'");
-
-        assertEquals(edited, assertInstanceOf(HarnessCredentialPool.Selection.Chosen.class,
-                pool.selectForProvider(provider)).member().baseUrl());
-        assertEquals(edited, view(key).baseUrl());
-    }
-
-    @Test
-    void aProvidersPickRotatesOverItsOwnKeysOnly() {
-        UUID provider = provider(GATEWAY);
-        UUID first = TestPoolKeys.addTo(provider, "TEST-pool-own-1-" + UUID.randomUUID(), "TEST-agent-key");
-        UUID second = TestPoolKeys.addTo(provider, "TEST-pool-own-2-" + UUID.randomUUID(), "TEST-agent-key");
-        TestPoolKeys.addTo(provider(GATEWAY), "TEST-pool-others-" + UUID.randomUUID(), "TEST-agent-key");
-
-        Set<UUID> picked = new HashSet<>();
-        for (int pick = 0; pick < 2; pick++) {
-            picked.add(assertInstanceOf(HarnessCredentialPool.Selection.Chosen.class,
-                    pool.selectForProvider(provider)).member().id());
-        }
-
-        assertEquals(Set.of(first, second), picked);
-    }
-
-    /** Why a provider has no key counts that provider's keys: another provider's resting key is no reason to wait. */
-    @Test
-    void aProviderWithNoUsableKeySaysWhy() {
-        UUID provider = provider(GATEWAY);
-        UUID key = TestPoolKeys.addTo(provider, "TEST-pool-why-" + UUID.randomUUID(), "TEST-agent-key");
-        UUID other = TestPoolKeys.addTo(provider(GATEWAY), "TEST-pool-rest-" + UUID.randomUUID(), "TEST-agent-key");
-        TestPoolKeys.markRateLimited(other, Instant.now().plus(1, ChronoUnit.HOURS));
-
-        TestPoolKeys.markRejected(key);
-
-        assertEquals(new HarnessCredentialPool.Selection.AllRejected(1), pool.selectForProvider(provider));
-    }
-
-    @Test
-    void oneKeyIsPickedAgainOnlyWhileItCanPay() {
-        UUID key = member("again");
-        member("another");
-        UUID provider = providerOf(key);
-
-        assertEquals(Optional.of(key), pool.reselect(provider, key).map(HarnessCredentialPool.PoolMember::id));
-
-        TestPoolKeys.markRejected(key);
-        assertEquals(Optional.empty(), pool.reselect(provider, key), "a refused key is not replaced by another one");
-        pool.clearRejection(key);
-        assertEquals(Optional.of(key), pool.reselect(provider, key).map(HarnessCredentialPool.PoolMember::id));
-        pool.remove(key);
-        assertEquals(Optional.empty(), pool.reselect(provider, key));
-        assertEquals(Optional.empty(), pool.reselect(provider, UUID.randomUUID()));
-    }
-
-    /** The caller sends the key to its provider's URL, so a usable key of another provider is no answer. */
-    @Test
-    void aKeyIsNotPickedAgainForAnotherProvider() {
-        UUID key = member("elsewhere");
-
-        assertEquals(Optional.empty(), pool.reselect(provider(GATEWAY), key));
-    }
-
-    private UUID providerOf(UUID key) {
-        return UUID.fromString(column(key, "provider_id"));
-    }
-
-    private static final String GATEWAY = "https://TEST-gateway.example.test/v1";
-
-    /** A provider of this test's own, with no key. The keys left on it are switched off after each test. */
-    private UUID provider(String baseUrl) {
-        UUID id = UUID.randomUUID();
-        sql("INSERT INTO llm_provider (id, name, type, base_url, enabled, is_default) VALUES ('" + id
-                + "', 'TEST-pool-own-provider', 'openai', '" + baseUrl + "', TRUE, FALSE)");
-        return id;
-    }
-
-    private String column(UUID id, String name) {
-        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement();
-             var rs = s.executeQuery("SELECT " + name + " FROM harness_credential WHERE id = '" + id + "'")) {
-            return rs.next() ? rs.getString(1) : "";
-        } catch (SQLException e) {
-            throw new IllegalStateException("read failed", e);
-        }
-    }
-
-    private void sql(String statement) {
-        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
-            s.executeUpdate(statement);
-        } catch (SQLException e) {
-            throw new IllegalStateException("setup failed: " + statement, e);
-        }
     }
 }

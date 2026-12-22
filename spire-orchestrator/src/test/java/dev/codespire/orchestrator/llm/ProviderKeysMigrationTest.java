@@ -1,18 +1,10 @@
 package dev.codespire.orchestrator.llm;
 
 import io.quarkus.test.junit.QuarkusTest;
-import jakarta.inject.Inject;
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 
-import javax.sql.DataSource;
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
-import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -23,14 +15,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** V158 on a populated database, in a private schema: migrate to V157, seed, migrate to V158. */
 @QuarkusTest
-class ProviderKeysMigrationTest {
+class ProviderKeysMigrationTest extends ProviderKeysMigrationFixture {
     private static final String URL = "https://TEST-llm.example.test/v1";
     private static final String OLD = "2026-01-01T00:00:00Z";
     private static final String NEW = "2026-02-01T00:00:00Z";
     private static final String CHECK_VIOLATION = "23514";
     private static final String UNIQUE_VIOLATION = "23505";
-
-    @Inject DataSource dataSource;
 
     /** The default wins over an older provider of the same URL, and a trailing slash is no difference. */
     @Test
@@ -200,44 +190,11 @@ class ProviderKeysMigrationTest {
         });
     }
 
-    /** Reset day 31 falls on the last day of a shorter month, and the reset instant opens the new period. */
-    @Test
-    void aBudgetPeriodRunsFromResetToReset() throws SQLException {
-        inStagedSchema(c -> { }, c -> {
-            assertPeriod(c, new Period(31, "2027-02-15T12:00:00Z", "2027-01-31T00:00:00Z", "2027-02-28T00:00:00Z"));
-            assertPeriod(c, new Period(31, "2027-02-27T23:59:59Z", "2027-01-31T00:00:00Z", "2027-02-28T00:00:00Z"));
-            assertPeriod(c, new Period(31, "2027-02-28T00:00:00Z", "2027-02-28T00:00:00Z", "2027-03-31T00:00:00Z"));
-            assertPeriod(c, new Period(31, "2027-03-30T12:00:00Z", "2027-02-28T00:00:00Z", "2027-03-31T00:00:00Z"));
-            assertPeriod(c, new Period(30, "2028-02-29T00:00:00Z", "2028-02-29T00:00:00Z", "2028-03-30T00:00:00Z"));
-            assertPeriod(c, new Period(15, "2027-01-10T00:00:00Z", "2026-12-15T00:00:00Z", "2027-01-15T00:00:00Z"));
-            assertPeriod(c, new Period(1, "2026-12-31T23:59:59Z", "2026-12-01T00:00:00Z", "2027-01-01T00:00:00Z"));
-            assertPeriod(c, new Period(1, "2027-01-01T00:00:00Z", "2027-01-01T00:00:00Z", "2027-02-01T00:00:00Z"));
-            assertPeriod(c, new Period(29, "2028-02-28T23:59:59Z", "2028-01-29T00:00:00Z", "2028-02-29T00:00:00Z"));
-            assertPeriod(c, new Period(29, "2028-02-29T12:00:00Z", "2028-02-29T00:00:00Z", "2028-03-29T00:00:00Z"));
-        });
-    }
-
-    /** 23:30 UTC on 31 January is already February in Auckland; the period is still the UTC one. */
-    @Test
-    void theSessionTimeZoneDoesNotMoveABudgetPeriod() throws SQLException {
-        inStagedSchema(c -> { }, c -> {
-            try {
-                run(c, "SET TIME ZONE 'Pacific/Auckland'");
-                assertPeriod(c, new Period(1, "2027-01-31T23:30:00Z", "2027-01-01T00:00:00Z", "2027-02-01T00:00:00Z"));
-            } finally {
-                run(c, "RESET TIME ZONE");
-            }
-        });
-    }
-
     /** {@code flags} is the SQL for enabled and is_default, in that order. */
     private record Provider(UUID id, String type, String url, String flags, String createdAt) {
     }
 
     private record Key(UUID id, String label, String type, String url, String createdAt) {
-    }
-
-    private record Period(int resetDay, String at, String start, String next) {
     }
 
     private static void insert(Connection c, Provider row) throws SQLException {
@@ -252,21 +209,6 @@ class ProviderKeysMigrationTest {
                 + row.createdAt() + "')");
     }
 
-    private static void assertPeriod(Connection c, Period expected) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT key_budget_start(?, CAST(? AS timestamptz)),"
-                + " key_budget_next(?, CAST(? AS timestamptz))")) {
-            ps.setInt(1, expected.resetDay());
-            ps.setString(2, expected.at());
-            ps.setInt(3, expected.resetDay());
-            ps.setString(4, expected.at());
-            try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                assertEquals(Instant.parse(expected.start()), rs.getObject(1, OffsetDateTime.class).toInstant(), "start of " + expected);
-                assertEquals(Instant.parse(expected.next()), rs.getObject(2, OffsetDateTime.class).toInstant(), "next of " + expected);
-            }
-        }
-    }
-
     private static String providerOf(Connection c, UUID key) throws SQLException {
         return one(c, "SELECT CAST(provider_id AS text) FROM harness_credential WHERE id = '" + key + "'");
     }
@@ -276,44 +218,5 @@ class ProviderKeysMigrationTest {
         return one(c, "SELECT p.name || '|' || p.type || '|' || p.base_url || '|' || p.enabled || '|' || p.is_default"
                 + " || '|' || coalesce(p.api_key, 'no key') FROM llm_provider p JOIN harness_credential k"
                 + " ON k.provider_id = p.id WHERE k.id = '" + key + "'");
-    }
-
-    private static String one(Connection c, String sql) throws SQLException {
-        try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery(sql)) {
-            return rs.next() ? rs.getString(1) : null;
-        }
-    }
-
-    private static void run(Connection c, String sql) throws SQLException {
-        try (Statement st = c.createStatement()) {
-            st.execute(sql);
-        }
-    }
-
-    private interface Step {
-        void run(Connection c) throws SQLException;
-    }
-
-    private void inStagedSchema(Step seed, Step check) throws SQLException {
-        String schema = "test_provider_keys_" + UUID.randomUUID().toString().replace("-", "");
-        migrate(schema, "157");
-        try (Connection c = dataSource.getConnection()) {
-            String previous = c.getSchema();
-            try {
-                c.setSchema(schema);
-                seed.run(c);
-                migrate(schema, "158");
-                check.run(c);
-            } finally {
-                c.setSchema(previous);
-                try (Statement st = c.createStatement()) {
-                    st.execute("DROP SCHEMA " + schema + " CASCADE");
-                }
-            }
-        }
-    }
-
-    private void migrate(String schema, String target) {
-        Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema).target(target).load().migrate();
     }
 }

@@ -3,13 +3,9 @@ package dev.codespire.orchestrator.attention;
 import io.quarkus.test.security.TestSecurity;
 import dev.codespire.contract.attention.AttentionView;
 import dev.codespire.orchestrator.factory.TestPoolKeys;
-import dev.codespire.orchestrator.llm.LlmProviderRegistry;
 import io.quarkus.test.junit.QuarkusTest;
-import jakarta.inject.Inject;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -30,55 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @QuarkusTest
 @TestSecurity(user = "test-admin", roles = {"spire-viewer", "spire-admin"})
-class AttentionQueriesTest {
-
-    @Inject
-    AttentionQueries queries;
-
-    @Inject
-    LlmProviderRegistry providers;
-
-    @Inject
-    DataSource dataSource;
-
-    private Set<String> codes() {
-        return queries.collect().stream().map(AttentionView::code).collect(java.util.stream.Collectors.toSet());
-    }
-
-    private void sql(String statement) {
-        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
-            s.executeUpdate(statement);
-        } catch (SQLException e) {
-            throw new IllegalStateException("setup failed: " + statement, e);
-        }
-    }
-
-    /**
-     * The default review model every fixture here chooses, deliberately NOT the repo-wide
-     * {@code TEST-MODEL}. Whether the default provider's model is priceable now decides a row, and
-     * priceability lives in {@code llm_model} — a table other suites also write. Sharing a name would
-     * make this class's outcome depend on which suite ran first.
-     */
-    private static final String MODEL = "TEST-ATTENTION-MODEL";
-
-    @BeforeEach
-    void reset() {
-        TestPoolKeys.eraseAll(dataSource);
-        sql("DELETE FROM llm_provider");
-        sql("DELETE FROM app_setting WHERE key = 'llm.default-model'");
-        // Providers before the catalog they reference, matching the in-use guard's own direction.
-        // Reset rather than tolerated: an uncatalogued model is unpriceable BY DESIGN, so a stray
-        // catalog row left by an earlier suite would silently decide MODEL_NOT_PRICEABLE here.
-        sql("DELETE FROM llm_model_rate");
-        sql("DELETE FROM llm_model");
-        sql("DELETE FROM provider_author");
-        sql("DELETE FROM repository_account");
-        sql("DELETE FROM scm_provider");
-        sql("DELETE FROM context_provider");
-        sql("DELETE FROM dlq_entry");
-        sql("DELETE FROM review_event");
-        sql("DELETE FROM review_status");
-    }
+class AttentionQueriesTest extends AttentionQueriesFixture {
 
     /** An operator with nothing configured is blocked on both registries at once. */
     @Test
@@ -468,49 +416,6 @@ class AttentionQueriesTest {
         assertTrue(row.message().contains("401"), row.message());
     }
 
-    /** This run's own name: a key an earlier test erased keeps its label. */
-    private final String refusedKey = "TEST-refused-key-" + UUID.randomUUID();
-
-    /** A refused API key is a row named after the key. Its link opens the page alone: a provider's form has no key. */
-    @Test
-    void aRefusedApiKeyNamesTheKeyAndLinksToTheKeys() {
-        TestPoolKeys.addTo(keyedProvider(refusedKey), "TEST-good-key-" + UUID.randomUUID(), "TEST-key");
-        sql("UPDATE harness_credential SET rejected_at = now() WHERE label = '" + refusedKey + "'");
-
-        AttentionView row = queries.collect().stream()
-                .filter(v -> "CREDENTIAL_REJECTED".equals(v.code()))
-                .findFirst().orElseThrow();
-
-        assertEquals(refusedKey, row.subject());
-        assertEquals(AttentionView.Severity.WARNING, row.severity());
-        assertEquals("/settings/ai-providers", row.action());
-        assertTrue(row.message().contains("TEST-llm"), row.message());
-    }
-
-    /** Only a key that something could pick is worth a row: off, or under a switched-off provider, it is not. */
-    @Test
-    void aRefusedKeyThatIsOutOfUseIsNotReported() {
-        UUID provider = keyedProvider(refusedKey);
-        assertFalse(codes().contains("CREDENTIAL_REJECTED"), "a key that was not refused");
-
-        sql("UPDATE harness_credential SET rejected_at = now(), enabled = FALSE WHERE label = '" + refusedKey + "'");
-        assertFalse(codes().contains("CREDENTIAL_REJECTED"), "a switched-off key");
-
-        sql("UPDATE harness_credential SET enabled = TRUE WHERE label = '" + refusedKey + "'");
-        sql("UPDATE llm_provider SET enabled = FALSE WHERE id = '" + provider + "'");
-        assertFalse(codes().contains("CREDENTIAL_REJECTED"), "a key of a switched-off provider");
-    }
-
-    /** The configured default provider with one key of this label. */
-    private UUID keyedProvider(String label) {
-        insertLlmProvider(TestLlmProvider.enabledDefault("TEST-llm"));
-        insertScmProvider("TEST-scm", "acct-1", "test-bot");
-        UUID provider = providers.list().stream().filter(p -> p.name().equals("TEST-llm"))
-                .map(p -> UUID.fromString(p.id())).findFirst().orElseThrow();
-        TestPoolKeys.addTo(provider, label, "TEST-key");
-        return provider;
-    }
-
     /**
      * NULL means never checked, which is not a problem. Only an explicit FALSE raises a row —
      * otherwise every provider whose Check button was never pressed would nag forever.
@@ -560,11 +465,6 @@ class AttentionQueriesTest {
     }
 
     // ---- fixtures: obviously-synthetic values only --------------------------
-
-    /** Writes the row; a default provider gets {@link #MODEL} as the default review model. */
-    private void insertLlmProvider(TestLlmProvider provider) {
-        provider.statements(MODEL).forEach(this::sql);
-    }
 
     /** Catalogue {@link #MODEL} in the given pricing mode, with no rates. */
     private void catalogueModel(String pricingMode) {
@@ -617,13 +517,6 @@ class AttentionQueriesTest {
                 + "bot_account_id, bot_username, enabled, role) VALUES ('" + UUID.randomUUID() + "', '" + name
                 + "', 'stub', 'https://scm.example.invalid', 'bearer', 'TEST-SECRET', '', NULL, TRUE, '"
                 + role + "')");
-    }
-
-    private void insertScmProvider(String name, String botAccountId, String botUsername) {
-        sql("INSERT INTO scm_provider (id, name, type, base_url, auth_kind, auth_secret, "
-                + "bot_account_id, bot_username, enabled) VALUES ('" + UUID.randomUUID() + "', '" + name
-                + "', 'stub', 'https://scm.example.invalid', 'bearer', 'TEST-SECRET', '"
-                + botAccountId + "', " + (botUsername == null ? "NULL" : "'" + botUsername + "'") + ", TRUE)");
     }
 
     private void insertContextProvider(String name) {
