@@ -8,12 +8,12 @@ import dev.codespire.contract.work.WorkRunBinding;
 import dev.codespire.harness.codex.CodexAdapter;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.ModelProxyReport;
+import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RunUnitSpec;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -83,14 +83,26 @@ class RunUnitBuilderInternetTest extends ModelProxyUnitFixture {
         assertEquals(new EgressPolicy(REPORT, Set.of()), built(CredentialProxyMode.ALL, OPEN).unit().web());
     }
 
-    /** A builder whose units keep the credential in a model proxy, on the named arm. */
-    private RunUnitBuilder on(String runtime, EgressPolicy.Mode egress) {
+    /** Answers as the Docker arm does (DockerRunRuntimeTest). */
+    private static final RunRuntime DOCKER = arm(true);
+
+    /** Answers as the Kubernetes arm does (ArmBoundaryTest). */
+    private static final RunRuntime KUBERNETES = arm(false);
+
+    private static RunRuntime arm(boolean keepsInstalledInternet) {
+        RunLauncherTest.FakeRuntime arm = new RunLauncherTest.FakeRuntime();
+        arm.keepsInstalledInternet = keepsInstalledInternet;
+        return arm;
+    }
+
+    /** A builder whose units keep the credential in a model proxy, on that arm. */
+    private RunUnitBuilder on(RunRuntime runtime, EgressPolicy.Mode egress) {
         RunUnitBuilder builder = proxying(CredentialProxyMode.ALL, egress);
-        builder.runtimeName = Optional.of(runtime);
+        builder.runtime = runtime;
         return builder;
     }
 
-    private EgressPolicy webOfABuild(String runtime, EgressPolicy.Mode egress, AgentInternet setting) {
+    private EgressPolicy webOfABuild(RunRuntime runtime, EgressPolicy.Mode egress, AgentInternet setting) {
         RunUnitSpec unit = on(runtime, egress).builtRun(command(setting), new CodexAdapter()).unit();
         assertNotNull(unit.modelProxy(), "guards the guard: a model proxy holds the credential");
         return unit.web();
@@ -99,9 +111,9 @@ class RunUnitBuilderInternetTest extends ModelProxyUnitFixture {
     /** A Docker build could download packages before its credential left the agent, and must still. */
     @Test
     void aDockerBuildWithNoSettingKeepsTheInternetItHad() {
-        assertEquals(new EgressPolicy(REPORT, Set.of()), webOfABuild("docker", REPORT, null));
-        assertNull(webOfABuild("docker", ENFORCE, null), "an enforcing deployment never opened more than the model");
-        assertNull(webOfABuild("kubernetes", REPORT, null), "a build there never had any");
+        assertEquals(new EgressPolicy(REPORT, Set.of()), webOfABuild(DOCKER, REPORT, null));
+        assertNull(webOfABuild(DOCKER, ENFORCE, null), "an enforcing deployment never opened more than the model");
+        assertNull(webOfABuild(KUBERNETES, REPORT, null), "a build there never had any");
     }
 
     /** A work item's build downloads packages too, and its unit is built on a path of its own. */
@@ -110,7 +122,7 @@ class RunUnitBuilderInternetTest extends ModelProxyUnitFixture {
         RunCommand.ExecuteWorkRun held = new RunCommand.ExecuteWorkRun(command(null),
                 new WorkRunBinding("TEST-item", 1, new UUID(0, 1), "a".repeat(64)));
 
-        RunUnitSpec unit = on("docker", REPORT).builtHeld(held, new CodexAdapter()).unit();
+        RunUnitSpec unit = on(DOCKER, REPORT).builtHeld(held, new CodexAdapter()).unit();
 
         assertNotNull(unit.modelProxy(), "guards the guard: a model proxy holds the credential");
         assertEquals(new EgressPolicy(REPORT, Set.of()), unit.web());
@@ -118,14 +130,14 @@ class RunUnitBuilderInternetTest extends ModelProxyUnitFixture {
 
     @Test
     void onDockerASettingStillDecides() {
-        assertNull(webOfABuild("docker", REPORT, OFF));
-        assertEquals(new EgressPolicy(ENFORCE, Set.of(REGISTRY)), webOfABuild("docker", REPORT, LISTED));
-        assertEquals(new EgressPolicy(REPORT, Set.of()), webOfABuild("docker", ENFORCE, OPEN));
+        assertNull(webOfABuild(DOCKER, REPORT, OFF));
+        assertEquals(new EgressPolicy(ENFORCE, Set.of(REGISTRY)), webOfABuild(DOCKER, REPORT, LISTED));
+        assertEquals(new EgressPolicy(REPORT, Set.of()), webOfABuild(DOCKER, ENFORCE, OPEN));
     }
 
     @Test
     void aDockerReviewAndADraftKeepNoInternet() {
-        RunUnitBuilder docker = on("docker", REPORT);
+        RunUnitBuilder docker = on(DOCKER, REPORT);
 
         RunUnitSpec review = docker.builtReview(review(reviewExecution(HARNESS_KEY)), new CodexAdapter()).unit();
         RunUnitSpec draft = docker.builtReadOnly(draft(draftCommand(null)), new CodexAdapter()).unit();

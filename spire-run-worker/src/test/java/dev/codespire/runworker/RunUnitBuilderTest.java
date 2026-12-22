@@ -59,6 +59,7 @@ class RunUnitBuilderTest {
         builder.maxWallClockSeconds = 3600;
         builder.enterprise = unconfigured();
         builder.egressMode = EgressPolicy.Mode.OFF;
+        builder.runtime = new RunLauncherTest.FakeRuntime();
         return builder;
     }
 

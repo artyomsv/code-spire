@@ -7,8 +7,8 @@ import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.Mount;
+import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RunUnitSpec;
-import dev.codespire.runtime.RuntimeType;
 import jakarta.enterprise.context.ApplicationScoped;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import jakarta.inject.Inject;
@@ -87,10 +87,6 @@ public class RunUnitBuilder {
     @ConfigProperty(name = "spire.run.credential-proxy.image")
     String modelProxyImage;
 
-    /** This worker's arm, which {@link WorkerRuntimes} refuses to start without. Empty in a builder made by hand. */
-    @ConfigProperty(name = "spire.run.runtime")
-    Optional<String> runtimeName = Optional.empty();
-
     /** An agent can write an object bomb; the publisher refuses one larger than this. */
     static final long BUNDLE_MAX_BYTES = 256L * 1024 * 1024;
 
@@ -122,6 +118,10 @@ public class RunUnitBuilder {
 
     @Inject
     Credentials credentials;
+
+    /** The arm that will place the unit, asked only what it gives an agent; nothing is created here. */
+    @Inject
+    RunRuntime runtime;
 
     /**
      * The deployment's corporate CA bundle and proxy, applied to all three containers.
@@ -248,12 +248,11 @@ public class RunUnitBuilder {
     }
 
     /**
-     * Whether a model proxy must not cost this unit's agent the internet it had without one. On Docker a build always had
-     * the deployment's; on Kubernetes a repository with no setting never had any, and a read-only run needs none.
+     * Whether a model proxy must not cost this unit's agent the internet it had without one: the arm says whether its
+     * builds had any, and a read-only run needs none.
      */
     private boolean keepsInstalledInternet(UnitTopology topology) {
-        return topology.writesCode()
-                && runtimeName.filter(name -> WorkerRuntimes.selected(name) == RuntimeType.DOCKER).isPresent();
+        return topology.writesCode() && runtime.keepsInstalledInternet();
     }
 
     /** Where the run's model credential goes: a model proxy when one can hold it, else the agent, which takes a seat only. */

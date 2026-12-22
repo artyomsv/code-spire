@@ -91,6 +91,15 @@ public interface RunRuntime {
     }
 
     /**
+     * Whether a run that writes code, in a repository with no internet setting, keeps the open web that a deployment
+     * whose egress mode is {@link EgressPolicy.Mode#REPORT} gives its agent, once a model proxy is the agent's only other
+     * way out. True for an arm whose builds always had it. The default opens nothing.
+     */
+    default boolean keepsInstalledInternet() {
+        return false;
+    }
+
+    /**
      * How much longer than the wall clock and {@link #drainWindow()} this arm may hold its caller for one run: the
      * bound on {@link #create} and any time the unit's own deadline adds before salvage gives up. The worker's ack
      * budget adds it. Zero for an arm whose wall clock already covers it.

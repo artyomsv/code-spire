@@ -212,6 +212,12 @@ public final class DockerRunRuntime implements PublicationRuntime {
         return RuntimeType.DOCKER;
     }
 
+    /** A build here could download packages before its credential moved to a model proxy, and must still. */
+    @Override
+    public boolean keepsInstalledInternet() {
+        return true;
+    }
+
     @Override
     public Duration drainWindow() {
         return PUBLISHER_DRAIN;
