@@ -33,7 +33,7 @@ import java.util.Map;
  * second internal network, the model network, holds the model proxy and the egress proxy. The agent's one reachable
  * peer is then {@code spire-model}, which holds the credential the agent does not; see {@link #open}. When the unit's
  * spec has a {@code web} policy, the agent's network holds one container more: the web proxy, which leads out and
- * holds no credential.
+ * holds no model or forge credential. Its configuration can hold the corporate proxy's authentication.
  *
  * <p><b>What the proxy is told</b> is {@link TinyproxyConfig}'s; <b>what it saw</b> is {@link ProxyLogParser}'s.
  *

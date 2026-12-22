@@ -30,27 +30,29 @@ final class ProxyRecords {
 
     /**
      * What the unit's proxy saw, then what its web proxy saw, read once and never followed, after the agent has gone.
-     * Empty for a unit with no proxy.
+     * Empty for a unit with no proxy. A log that cannot be read costs its own hosts only, never the other proxy's.
      */
     List<EgressAttempt> egressOf(String runId) {
         List<EgressAttempt> seen = new ArrayList<>(recordOf(runId, DockerRunNetworks.PROXY));
-        webOf(runId).forEach(attempt -> seen.add(attempt.from(EgressAttempt.Source.WEB)));
+        recordOf(runId, DockerRunNetworks.WEB).forEach(attempt -> seen.add(attempt.from(EgressAttempt.Source.WEB)));
         return List.copyOf(seen);
     }
 
-    /** A web log that cannot be read costs its own sites only: the model's record decides a failure's cause. */
-    private List<EgressAttempt> webOf(String runId) {
+    private List<EgressAttempt> recordOf(String runId, String role) {
         try {
-            return recordOf(runId, DockerRunNetworks.WEB);
+            return containerOf(runId, role).map(proxies::logOf).map(ProxyLogParser::parse).orElse(List.of());
         } catch (RuntimeException unread) {
-            LOG.log(System.Logger.Level.WARNING, "run " + runId + ": the web proxy's log could not be read ("
-                    + unread.getClass().getSimpleName() + "); the sites its agent opened are not recorded");
+            LOG.log(System.Logger.Level.WARNING, "run " + runId + ": the log of its " + role
+                    + " container could not be read; the hosts it saw are not recorded", withoutItsMessage(unread));
             return List.of();
         }
     }
 
-    private List<EgressAttempt> recordOf(String runId, String role) {
-        return containerOf(runId, role).map(proxies::logOf).map(ProxyLogParser::parse).orElse(List.of());
+    /** The failure's type and stack. Its message is dropped: it can hold the daemon's response, so text of the unit. */
+    private static RuntimeException withoutItsMessage(RuntimeException failure) {
+        RuntimeException named = new RuntimeException(failure.getClass().getName());
+        named.setStackTrace(failure.getStackTrace());
+        return named;
     }
 
     /** What the unit's model proxy saw, read once and never followed. {@link ModelProxyReport#NONE} without one. */

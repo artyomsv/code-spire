@@ -11,11 +11,11 @@ import dev.codespire.runtime.EgressAttempt;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -35,58 +35,77 @@ class ProxyRecordsTest {
 
     /** What each proxy logged, by role. A role that is absent has a container whose log cannot be read. */
     private static ProxyRecords reading(Map<String, String> hostByRole) {
-        DockerClient client = fake(DockerClient.class, (self, method, args) -> switch (method.getName()) {
-            case "listContainersCmd" -> listing();
-            case "logContainerCmd" -> logging(hostByRole.get((String) args[0]));
-            default -> throw new UnsupportedOperationException(method.getName());
-        });
+        DockerClient client = fake(DockerClient.class, new Daemon(hostByRole));
         return new ProxyRecords(client, new EgressProxyContainer(client, "TEST-egress"), new ModelProxyContainer(client));
-    }
-
-    /** One container for whatever role is asked for, its id the role. */
-    private static ListContainersCmd listing() {
-        AtomicReference<String> role = new AtomicReference<>();
-        return fake(ListContainersCmd.class, (self, method, args) -> {
-            if (method.getName().equals("exec")) {
-                return List.of(containerCalled(role.get()));
-            }
-            if (args[0] instanceof Map<?, ?> labels) {
-                role.set((String) labels.get(DockerRunRuntime.ROLE_LABEL));
-            }
-            return self;
-        });
-    }
-
-    private static Container containerCalled(String id) {
-        return new Container() {
-            @Override
-            public String getId() {
-                return id;
-            }
-        };
-    }
-
-    /** A log with one request that reached {@code host}, or for null one the daemon refuses to give. */
-    private static LogContainerCmd logging(String host) {
-        return fake(LogContainerCmd.class, (self, method, args) -> {
-            if (!method.getName().equals("exec")) {
-                return self;
-            }
-            if (host == null) {
-                throw new IllegalStateException("TEST the daemon cannot read this log");
-            }
-            @SuppressWarnings("unchecked")
-            ResultCallback<Frame> callback = (ResultCallback<Frame>) args[0];
-            String lines = "Request (file descriptor 7): CONNECT " + host + ":443 HTTP/1.1\n"
-                    + "Established connection to host \"" + host + "\" using file descriptor 8.\n";
-            callback.onNext(new Frame(StreamType.STDOUT, lines.getBytes(StandardCharsets.UTF_8)));
-            callback.onComplete();
-            return callback;
-        });
     }
 
     private static <T> T fake(Class<T> type, InvocationHandler handler) {
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler));
+    }
+
+    /** The two calls that read a proxy's log. */
+    private record Daemon(Map<String, String> hostByRole) implements InvocationHandler {
+
+        @Override
+        public Object invoke(Object self, Method method, Object[] args) {
+            return switch (method.getName()) {
+                case "listContainersCmd" -> fake(ListContainersCmd.class, new Listing());
+                case "logContainerCmd" -> fake(LogContainerCmd.class, new Log(hostByRole.get((String) args[0])));
+                default -> throw new UnsupportedOperationException(method.getName());
+            };
+        }
+    }
+
+    /** One container for whatever role is asked for, its id the role. */
+    private static final class Listing implements InvocationHandler {
+
+        private String role;
+
+        @Override
+        public Object invoke(Object self, Method method, Object[] args) {
+            if (method.getName().equals("exec")) {
+                return List.of(new RoleContainer(role));
+            }
+            if (args[0] instanceof Map<?, ?> labels) {
+                role = (String) labels.get(DockerRunRuntime.ROLE_LABEL);
+            }
+            return self;
+        }
+    }
+
+    private static final class RoleContainer extends Container {
+
+        private final String role;
+
+        private RoleContainer(String role) {
+            this.role = role;
+        }
+
+        @Override
+        public String getId() {
+            return role;
+        }
+    }
+
+    /** A log with one request that reached {@code host}, or for null one the daemon refuses to give. */
+    private record Log(String host) implements InvocationHandler {
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public Object invoke(Object self, Method method, Object[] args) {
+            return method.getName().equals("exec") ? deliveredTo((ResultCallback<Frame>) args[0]) : self;
+        }
+
+        private ResultCallback<Frame> deliveredTo(ResultCallback<Frame> reader) {
+            if (host == null) {
+                throw new IllegalStateException("TEST the daemon cannot read this log");
+            }
+            String lines = "Request (file descriptor 7): CONNECT " + host + ":443 HTTP/1.1\n"
+                    + "Established connection to host \"" + host + "\" using file descriptor 8.\n";
+            reader.onNext(new Frame(StreamType.STDOUT, lines.getBytes(StandardCharsets.UTF_8)));
+            reader.onComplete();
+            return reader;
+        }
     }
 
     @Test
@@ -103,5 +122,12 @@ class ProxyRecordsTest {
         ProxyRecords records = reading(Map.of(DockerRunNetworks.PROXY, MODEL_HOST.host()));
 
         assertEquals(List.of(MODEL_HOST), records.egressOf(RUN_ID));
+    }
+
+    @Test
+    void anUnreadableModelLogKeepsTheSitesTheAgentOpened() {
+        ProxyRecords records = reading(Map.of(DockerRunNetworks.WEB, WEB_HOST.host()));
+
+        assertEquals(List.of(WEB_HOST), records.egressOf(RUN_ID));
     }
 }
