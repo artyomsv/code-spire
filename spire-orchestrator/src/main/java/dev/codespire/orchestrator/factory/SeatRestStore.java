@@ -17,8 +17,8 @@ import java.util.UUID;
 
 /**
  * A seat's rest on its vendor's limit: written by a run's 429 and by an operator without ever shortening a longer rest,
- * and read back as the seat's return time and as the health of one harness's seats. The pool's own rest is
- * {@link HarnessCredentialPool#markRateLimited}; this class adds the seat-limit writes and reads beside it.
+ * and read back as the seat's return time and as the health of one harness's seats. Every
+ * rest is written here; {@link HarnessCredentialPool} only passes over a member that rests.
  */
 @ApplicationScoped
 public class SeatRestStore {
@@ -39,7 +39,10 @@ public class SeatRestStore {
     @Inject
     DataSource dataSource;
 
-    /** The pool's own default rest ({@link HarnessCredentialPool}), read from the same setting. */
+    /**
+     * How long a member rests when nobody said for how long. Bounded, because an unstated limit is still a promise that
+     * capacity returns. Added to the DATABASE's clock, like every other time on the row.
+     */
     @ConfigProperty(name = "spire.run.credential-rate-limit-default-seconds", defaultValue = "900")
     long defaultRateLimitSeconds;
 
@@ -48,12 +51,12 @@ public class SeatRestStore {
     }
 
     /**
-     * The provider's own 429 rested this member: the same write as {@link HarnessCredentialPool#markRateLimited},
-     * except that a rest still running is never shortened. Seats are shared by concurrent runs, and a later run's
+     * The provider's own 429 rests this member until {@code until}, or for the default time when that is null. A rest
+     * still running is never shortened. Seats are shared by concurrent runs, and a later run's
      * limit whose newest numbers name no believable reset must not cut a three-day rest to the default, nor an
      * operator's longer rest.
      *
-     * @return whether a member was marked, as {@link HarnessCredentialPool#markRateLimited}
+     * @return whether a member was marked: false for an unknown id, and for a refused member, which cannot also rest
      */
     public boolean markRateLimitedKeepingLonger(UUID id, Instant until) {
         try (Connection c = dataSource.getConnection()) {
@@ -74,7 +77,7 @@ public class SeatRestStore {
     /**
      * An operator rests a member for the default time, or longer when it already rests longer.
      *
-     * @return when it comes back; empty when nothing was rested, as {@link HarnessCredentialPool#markRateLimited}
+     * @return when it comes back; empty for an unknown id and for a refused member, which cannot also rest
      */
     public Optional<Instant> restKeepingLonger(UUID id) {
         try (Connection c = dataSource.getConnection()) {

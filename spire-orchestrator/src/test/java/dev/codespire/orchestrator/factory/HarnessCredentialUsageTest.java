@@ -129,7 +129,7 @@ class HarnessCredentialUsageTest {
         try {
             assertEquals(null, rests.seatRest(seat).orElseThrow().restingUntil());
 
-            pool.markRateLimited(seat, t);
+            TestPoolKeys.markRateLimited(seat, t);
 
             SeatRestStore.SeatRest rest = rests.seatRest(seat).orElseThrow();
             assertTrue(rest.label().startsWith("TEST-seat-1"));
@@ -146,7 +146,7 @@ class HarnessCredentialUsageTest {
         seat("TEST-seat-1");
         UUID second = seat("TEST-seat-2");
         Instant t = Instant.now().plus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MILLIS);
-        pool.markRateLimited(second, t);
+        TestPoolKeys.markRateLimited(second, t);
 
         PoolHealth health = rests.seatHealth("codex");
 

@@ -58,7 +58,7 @@ class ProviderKeyAttentionRowsTest {
     @Test
     void aProviderOverBudgetIsAWarningWithTheDate() {
         UUID spent = key();
-        pool.markRejected(key());
+        TestPoolKeys.markRejected(key());
         TestPoolKeys.spendBudget(dataSource, spent);
 
         AttentionView row = onlyRow();
@@ -100,9 +100,9 @@ class ProviderKeyAttentionRowsTest {
         UUID key = key();
         assertEquals(List.of(), rows());
 
-        pool.markRateLimited(key, Instant.now().plusSeconds(600));
+        TestPoolKeys.markRateLimited(key, Instant.now().plusSeconds(600));
         AttentionView resting = assertUnavailable("resting");
-        pool.markRejected(key);
+        TestPoolKeys.markRejected(key);
         assertEquals(resting, assertUnavailable("refused"));
         pool.remove(key);
         assertUnavailable("switched off");
@@ -113,7 +113,7 @@ class ProviderKeyAttentionRowsTest {
     void theOnlyKeyOfAReviewProviderRefusedIsOneRow() throws SQLException {
         reviewsUseIt();
         String label = "TEST-attention-refused-" + UUID.randomUUID();
-        pool.markRejected(TestPoolKeys.addTo(provider, label, "TEST-key"));
+        TestPoolKeys.markRejected(TestPoolKeys.addTo(provider, label, "TEST-key"));
 
         assertUnavailable("refused");
         assertEquals(List.of(), rowsAbout(label));
@@ -127,7 +127,7 @@ class ProviderKeyAttentionRowsTest {
     @Test
     void aRefusedKeyBesideASpentBudgetKeepsItsRow() {
         String label = "TEST-attention-refused-" + UUID.randomUUID();
-        pool.markRejected(TestPoolKeys.addTo(provider, label, "TEST-key"));
+        TestPoolKeys.markRejected(TestPoolKeys.addTo(provider, label, "TEST-key"));
         TestPoolKeys.spendBudget(dataSource, key());
 
         assertEquals("KEY_BUDGET_REACHED", onlyRow().code());
@@ -137,7 +137,7 @@ class ProviderKeyAttentionRowsTest {
     /** A provider kept for later blocks nobody, so it is no reason to ring. */
     @Test
     void aProviderNoReviewUsesRaisesNothingForAnotherReason() {
-        pool.markRejected(key());
+        TestPoolKeys.markRejected(key());
 
         assertEquals(List.of(), rows());
     }

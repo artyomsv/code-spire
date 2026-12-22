@@ -1,6 +1,5 @@
 package dev.codespire.orchestrator.llm;
 
-import dev.codespire.orchestrator.factory.HarnessCredentialPool;
 import dev.codespire.orchestrator.factory.TestPoolKeys;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -27,7 +26,6 @@ class ReviewKeyUseTest {
     private static final String PROVIDER_NAME = "TEST-key-use";
 
     @Inject ReviewKeyUse keyUse;
-    @Inject HarnessCredentialPool pool;
     @Inject DataSource dataSource;
 
     private String reviewId;
@@ -89,7 +87,7 @@ class ReviewKeyUseTest {
     @Test
     void aRefusedKeyIsReplaced() {
         keyUse.record(reviewId, SLOT, first);
-        pool.markRejected(first);
+        TestPoolKeys.markRejected(first);
 
         assertEquals(second, keyUse.record(reviewId, SLOT, second));
 
@@ -99,7 +97,7 @@ class ReviewKeyUseTest {
     @Test
     void aRestingKeyIsReplaced() {
         keyUse.record(reviewId, SLOT, first);
-        pool.markRateLimited(first, Instant.now().plus(1, ChronoUnit.HOURS));
+        TestPoolKeys.markRateLimited(first, Instant.now().plus(1, ChronoUnit.HOURS));
 
         keyUse.record(reviewId, SLOT, second);
 

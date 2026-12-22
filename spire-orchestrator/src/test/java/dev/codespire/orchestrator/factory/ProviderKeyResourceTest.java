@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.factory;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.sun.net.httpserver.HttpServer;
 import dev.codespire.orchestrator.factory.HarnessCredentialPool.Selection;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
@@ -11,6 +12,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import javax.sql.DataSource;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -21,8 +25,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
@@ -277,7 +280,7 @@ class ProviderKeyResourceTest {
     @Test
     void aPassingCheckEndsARest() throws SQLException {
         String id = added();
-        pool.markRateLimited(UUID.fromString(id), Instant.now().plus(1, ChronoUnit.HOURS));
+        TestPoolKeys.markRateLimited(UUID.fromString(id), Instant.now().plus(1, ChronoUnit.HOURS));
         assertFalse(pool.selectForProvider(provider) instanceof Selection.Chosen, "the key rests");
 
         check(id).body("ok", is(true));
@@ -372,23 +375,35 @@ class ProviderKeyResourceTest {
 
     // ---- fixture -------------------------------------------------------------
 
-    /** Runs a request whose vendor call answers slowly, and moves the provider once the vendor has that call. */
+    /**
+     * Runs a request against a vendor that moves the provider before it accepts the secret. The app read the address
+     * to make that call, and it stores nothing before the answer, so the move is always between the two.
+     */
     private void whileTheProviderMoves(Runnable request) throws Exception {
-        vendor.resetRequests();
-        vendor.stubFor(get(urlEqualTo("/models")).willReturn(aResponse().withStatus(200).withFixedDelay(3_000)
-                .withHeader("Content-Type", "application/json").withBody("{\"data\":[]}")));
-        CompletableFuture<Void> moving = CompletableFuture.runAsync(() -> {
+        AtomicInteger tried = new AtomicInteger();
+        HttpServer moving = HttpServer.create(new InetSocketAddress(0), 0);
+        moving.createContext("/", exchange -> {
+            tried.incrementAndGet();
             try {
-                // A request is in the journal only once it is answered, so the delay's start is all there is to wait for.
-                Thread.sleep(1_000);
                 moveTheProvider();
-            } catch (SQLException | InterruptedException e) {
-                throw new IllegalStateException(e);
+            } catch (SQLException e) {
+                throw new IOException(e); // no answer, so the test fails
             }
+            byte[] accepted = "{\"data\":[]}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, accepted.length);
+            exchange.getResponseBody().write(accepted);
+            exchange.close();
         });
-        request.run();
-        moving.get(10, TimeUnit.SECONDS);
-        assertEquals(1, vendor.getAllServeEvents().size(), "the secret was tried at the old address");
+        moving.start();
+        try {
+            sql("UPDATE llm_provider SET base_url = ? WHERE id = ?", "http://localhost:" + moving.getAddress().getPort(),
+                    provider);
+            request.run();
+        } finally {
+            moving.stop(0);
+        }
+        assertEquals(1, tried.get(), "the secret was tried at the old address");
     }
 
     private void moveTheProvider() throws SQLException {

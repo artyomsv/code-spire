@@ -5,7 +5,6 @@ import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.llm.LlmCredential;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.contract.scm.RepoRef;
-import dev.codespire.orchestrator.factory.HarnessCredentialPool;
 import dev.codespire.orchestrator.factory.SeatSentences;
 import dev.codespire.orchestrator.factory.TestPoolKeys;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
@@ -57,7 +56,6 @@ class WorkerLlmCredentialsTest {
     @Inject AppSettingRepository settings;
     @Inject EncryptionService encryption;
     @Inject ObjectMapper mapper;
-    @Inject HarnessCredentialPool pool;
     @Inject ReviewKeyUse keyUse;
 
     /** The slot of a review's first round. */
@@ -201,7 +199,7 @@ class WorkerLlmCredentialsTest {
     void aRoundWhoseKeyWasRefusedGoesOnWithAnotherOne() throws Exception {
         String reviewId = reviewOn(repository(providerWithKeys("TEST-key-a", "TEST-key-b"), namedModel));
         String first = keyPackedFor(reviewId, ROUND);
-        pool.markRejected(idOf(first));
+        TestPoolKeys.markRejected(idOf(first));
 
         String second = keyPackedFor(reviewId, ROUND);
 
@@ -213,7 +211,7 @@ class WorkerLlmCredentialsTest {
     @Test
     void aRoundWhoseOnlyKeyWasRefusedIsRefused() throws Exception {
         String reviewId = reviewOn(repository(providerWithKeys("TEST-key-only"), namedModel));
-        pool.markRejected(idOf(keyPackedFor(reviewId, ROUND)));
+        TestPoolKeys.markRejected(idOf(keyPackedFor(reviewId, ROUND)));
 
         assertEquals(DefaultLlm.Refusal.NO_USABLE_KEY, credentials.resolveForReview(reviewId, ROUND).refusal());
     }

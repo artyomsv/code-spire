@@ -68,11 +68,11 @@ class HarnessCredentialPoolBudgetTest {
         UUID key = overBudget();
         Instant reset = TestPoolKeys.resetOf(provider, key);
 
-        pool.markRateLimited(key, Instant.now().plusSeconds(1));
+        TestPoolKeys.markRateLimited(key, Instant.now().plusSeconds(1));
         assertEquals(new Selection.OverBudget(reset), pool.selectForProvider(provider));
 
         Instant afterTheReset = reset.plus(Duration.ofDays(1));
-        pool.markRateLimited(key, afterTheReset);
+        TestPoolKeys.markRateLimited(key, afterTheReset);
         assertEquals(new Selection.Resting(afterTheReset, 0), pool.selectForProvider(provider));
     }
 
@@ -81,14 +81,14 @@ class HarnessCredentialPoolBudgetTest {
     void aRestingKeyThatReturnsBeforeTheResetNamesTheReason() {
         Instant reset = TestPoolKeys.resetOf(provider, overBudget());
         Instant returns = reset.minusSeconds(1);
-        pool.markRateLimited(TestPoolKeys.addTo(provider, label(), "TEST-key"), returns);
+        TestPoolKeys.markRateLimited(TestPoolKeys.addTo(provider, label(), "TEST-key"), returns);
 
         assertEquals(new Selection.Resting(returns, 0), pool.selectForProvider(provider));
     }
 
     @Test
     void aRefusedKeyIsNeverOverBudget() {
-        pool.markRejected(overBudget());
+        TestPoolKeys.markRejected(overBudget());
 
         assertEquals(new Selection.AllRejected(1), pool.selectForProvider(provider));
     }

@@ -94,7 +94,7 @@ class HarnessCredentialPoolKindTest {
     void noKeyOfTheKindIsAnEmptyPool() {
         UUID resting = member("openai");
         member("openai");
-        pool.markRateLimited(resting, Instant.now().plus(30, ChronoUnit.MINUTES));
+        TestPoolKeys.markRateLimited(resting, Instant.now().plus(30, ChronoUnit.MINUTES));
 
         assertInstanceOf(HarnessCredentialPool.Selection.Empty.class, pool.select(Optional.of("anthropic")));
     }

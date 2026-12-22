@@ -58,7 +58,7 @@ class SeatRestStoreTest {
     void aLaterLimitNeverShortensALongerRest() {
         UUID id = member("long-rest");
         Instant longer = Instant.now().plus(3, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
-        pool.markRateLimited(id, longer);
+        TestPoolKeys.markRateLimited(id, longer);
 
         rests.markRateLimitedKeepingLonger(id, Instant.now().plus(1, ChronoUnit.HOURS));
         assertEquals(longer, view(id).rateLimitedUntil(), "an earlier reset leaves the longer rest");
@@ -70,7 +70,7 @@ class SeatRestStoreTest {
     @Test
     void aLaterLimitStillExtendsAShorterRestAndRestsAFreeMember() {
         UUID id = member("short-rest");
-        pool.markRateLimited(id, Instant.now().plus(1, ChronoUnit.HOURS));
+        TestPoolKeys.markRateLimited(id, Instant.now().plus(1, ChronoUnit.HOURS));
         Instant longer = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
 
         rests.markRateLimitedKeepingLonger(id, longer);
@@ -105,7 +105,7 @@ class SeatRestStoreTest {
             second = pool.addSubscription(c, "TEST-pool-seat-2-" + UUID.randomUUID(), "codex", seatFile());
         }
         try {
-            pool.markRateLimited(first, Instant.now().plus(1, ChronoUnit.HOURS));
+            TestPoolKeys.markRateLimited(first, Instant.now().plus(1, ChronoUnit.HOURS));
 
             assertEquals(second, pool.selectSubscription("codex").orElseThrow().id());
             assertEquals(second, pool.selectSubscription("codex").orElseThrow().id());

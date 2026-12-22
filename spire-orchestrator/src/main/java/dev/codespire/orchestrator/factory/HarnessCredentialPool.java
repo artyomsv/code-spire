@@ -3,7 +3,6 @@ package dev.codespire.orchestrator.factory;
 import dev.codespire.encryption.EncryptionService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 import javax.sql.DataSource;
@@ -57,17 +56,6 @@ public class HarnessCredentialPool {
 
     @Inject
     KeyPicks picks;
-
-    /**
-     * How long a member rests when the provider rate-limited it without saying for how long.
-     *
-     * <p>Bounded rather than indefinite: an unstated limit is still a promise that capacity returns,
-     * and leaving the member out for ever would turn the recoverable state into the permanent one —
-     * which is exactly the collapse the two states exist to prevent. An operator can shorten it by
-     * clearing the member by hand.
-     */
-    @ConfigProperty(name = "spire.run.credential-rate-limit-default-seconds", defaultValue = "900")
-    long defaultRateLimitSeconds;
 
     /**
      * One member with its key decrypted.
@@ -287,54 +275,6 @@ public class HarnessCredentialPool {
         } catch (SQLException e) {
             throw new IllegalStateException("The harness credential pool could not be read", e);
         }
-    }
-
-    /**
-     * The provider rate-limited this member; it comes back on its own.
-     *
-     * <p>{@code until} is the provider's own answer when it gave one. A null becomes a bounded
-     * default computed by the DATABASE's clock, not this process's: every other timestamp on the row
-     * comes from {@code now()}, and a feature whose promise is "capacity returns at a stated time"
-     * must not state it against a second clock.
-     *
-     * <p>{@code exhausted_at} is stamped whether or not the member is currently selectable, since it
-     * is the rotation order rather than the availability test.
-     *
-     * @return whether a member was actually marked. False for an unknown id AND for an
-     *         already-refused member, whose CHECK forbids carrying both states — a caller that
-     *         reported success for either would assert a rest that never happened.
-     */
-    public boolean markRateLimited(UUID id, Instant until) {
-        boolean marked = update("""
-                UPDATE harness_credential
-                   SET rate_limited_until = COALESCE(?, now() + make_interval(secs => ?)),
-                       exhausted_at = now(), updated_at = now()
-                 WHERE id = ? AND rejected_at IS NULL
-                """, id, until == null ? null : Timestamp.from(until), (double) defaultRateLimitSeconds) == 1;
-        if (marked) {
-            LOG.warnf("harness credential %s is rate limited; the pool will rotate past it", id);
-        }
-        return marked;
-    }
-
-    /**
-     * The provider refused this member. Nothing but an operator brings it back.
-     *
-     * <p>No expiry, on purpose. A key that was refused will be refused again, so a pool that retried
-     * it would spend one request per run rediscovering that — and the runs it burns are paid ones.
-     */
-    public boolean markRejected(UUID id) {
-        boolean marked = update("""
-                UPDATE harness_credential
-                   SET rejected_at = now(), rate_limited_until = NULL, exhausted_at = now(),
-                       updated_at = now()
-                 WHERE id = ? AND rejected_at IS NULL
-                """, id) == 1;
-        if (marked) {
-            LOG.errorf("harness credential %s was refused and is out of the pool until an operator"
-                    + " replaces or clears it", id);
-        }
-        return marked;
     }
 
     /**
@@ -673,7 +613,10 @@ public class HarnessCredentialPool {
     public enum Deletion {
         /** Nothing used it, so the row is gone. */
         DELETED,
-        /** A run or a charge names it: its secret is erased and it is hidden, but the row stays for the name. */
+        /**
+         * A run, a charge or a review round names it, or it was picked in the last hour: its secret is erased and it is
+         * hidden, but the row stays.
+         */
         ERASED,
         /** It is still switched on. Switch it off first, so no build is picking it while it goes. */
         STILL_ON,
@@ -684,10 +627,14 @@ public class HarnessCredentialPool {
      * Delete a switched-off member (operator feedback, 2026-09-27).
      *
      * <p>Switching off was the only way to remove one, and it kept the key or the person's sign-in file
-     * stored for ever. A member nothing used is now deleted outright. One a run used cannot be — the run's
-     * attribution points at it — and one a review was charged to must not be, or the charge loses the name of
-     * the key that paid. So its secret is erased and it leaves the pool screen, keeping only the name a finished
-     * run or a charge shows. Either way the secret is gone.
+     * stored for ever. A member that nothing names is now deleted outright. The row stays, with its secret
+     * erased and hidden from the pool screen, while something points at it:
+     * <ul>
+     *   <li>a run, or a pick of the last hour whose run may not be written yet;</li>
+     *   <li>a charge, which would lose the name of the key that paid;</li>
+     *   <li>a review round or reply that recorded it: its call may still answer, and is then charged to this key.</li>
+     * </ul>
+     * Either way the secret is gone.
      */
     public Deletion delete(UUID id) {
         try (Connection c = dataSource.getConnection()) {
@@ -715,9 +662,8 @@ public class HarnessCredentialPool {
                 if (rs.getBoolean("enabled")) return Deletion.STILL_ON;
             }
         }
-        // Used by a run, named by a charge, recorded for a review round whose call may still answer, or picked lately: a dispatch picks a member and registers its run a
-        // moment later, outside one transaction, so a member picked in the last hour may be about to be named by a run
-        // not written yet. Erasing keeps the row that run will point at; deleting would fail its insert.
+        // A pick of the last hour counts as used: a dispatch writes its run a moment after the pick, outside one
+        // transaction, and a deleted row would fail that insert.
         boolean used;
         try (PreparedStatement ps = c.prepareStatement("""
                 SELECT EXISTS (SELECT 1 FROM factory_run WHERE harness_credential_id = ?)

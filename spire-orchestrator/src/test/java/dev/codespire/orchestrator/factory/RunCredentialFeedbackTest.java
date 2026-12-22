@@ -272,7 +272,7 @@ class RunCredentialFeedbackTest {
                 Map.of("INPUT", 100L), false, java.util.List.of()));
         int firstRows = chargeRowsFor(firstRun);
 
-        pool.markRejected(first);
+        TestPoolKeys.markRejected(first);
         UUID second = member("second");
         String secondRun = runOn(second);
         charges.record(new RunResult.RunFinished(secondRun, null, java.util.List.of(), java.util.List.of(),
@@ -293,7 +293,7 @@ class RunCredentialFeedbackTest {
     @Test
     void anExhaustedPoolRaisesABlockingRowNamingWhyAndClearsOnRecovery() {
         UUID dead = member("dead");
-        pool.markRejected(dead);
+        TestPoolKeys.markRejected(dead);
 
         given().when().get("/api/attention")
                 .then().statusCode(200)
@@ -316,7 +316,7 @@ class RunCredentialFeedbackTest {
         // wallpaper this panel excludes.
         UUID dead = member("dead");
         member("alive");
-        pool.markRejected(dead);
+        TestPoolKeys.markRejected(dead);
 
         given().when().get("/api/attention")
                 .then().statusCode(200)

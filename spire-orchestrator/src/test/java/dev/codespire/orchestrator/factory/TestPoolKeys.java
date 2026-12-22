@@ -8,6 +8,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -48,6 +49,25 @@ public final class TestPoolKeys {
         }
     }
 
+    /** Puts a key or a seat in the state a vendor's refusal leaves. How a refusal gets there has its own tests. */
+    public static void markRejected(UUID member) {
+        mark("UPDATE harness_credential SET rejected_at = now(), rate_limited_until = NULL, exhausted_at = now(),"
+                + " updated_at = now() WHERE id = ? AND rejected_at IS NULL", member);
+    }
+
+    /** Puts a key or a seat at rest until exactly this time, also when it rested longer. */
+    public static void markRateLimited(UUID member, Instant until) {
+        mark("UPDATE harness_credential SET rate_limited_until = ?, exhausted_at = now(), updated_at = now()"
+                + " WHERE id = ? AND rejected_at IS NULL", Timestamp.from(until), member);
+    }
+
+    /** A state that was not set would let a test pass for another reason. */
+    private static void mark(String sql, Object... params) {
+        if (execute(bean(DataSource.class), sql, params) != 1) {
+            throw new IllegalStateException("setup failed: no such member, or it is refused already: " + sql);
+        }
+    }
+
     /** For a suite that needs a provider another suite may have left with no key. */
     public static void ensureUsable(UUID provider) {
         if (!(bean(HarnessCredentialPool.class).selectForProvider(provider)
@@ -75,12 +95,12 @@ public final class TestPoolKeys {
         return bean(ProviderKeys.class).get(provider, key).orElseThrow().budget().resetsAt();
     }
 
-    private static void execute(DataSource dataSource, String sql, Object... params) {
+    private static int execute(DataSource dataSource, String sql, Object... params) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             for (int i = 0; i < params.length; i++) {
                 ps.setObject(i + 1, params[i]);
             }
-            ps.executeUpdate();
+            return ps.executeUpdate();
         } catch (SQLException e) {
             throw new IllegalStateException("setup failed: " + sql, e);
         }

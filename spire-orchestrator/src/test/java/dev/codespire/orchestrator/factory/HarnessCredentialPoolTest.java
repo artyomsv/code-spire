@@ -40,6 +40,12 @@ class HarnessCredentialPoolTest {
     HarnessCredentialPool pool;
 
     @Inject
+    ProviderKeys keys;
+
+    @Inject
+    SeatRestStore rests;
+
+    @Inject
     DataSource dataSource;
 
     /**
@@ -124,13 +130,13 @@ class HarnessCredentialPoolTest {
     @Test
     void rateLimitedAndRejectedAreDifferentStates() {
         UUID rateLimited = member("limited");
-        pool.markRateLimited(rateLimited, Instant.now().plus(1, ChronoUnit.HOURS));
+        TestPoolKeys.markRateLimited(rateLimited, Instant.now().plus(1, ChronoUnit.HOURS));
         assertInstanceOf(HarnessCredentialPool.Selection.Resting.class, AnyKeyKind.select(pool),
                 "a rate limit is a promise: the pool says when capacity returns");
 
         sql("UPDATE harness_credential SET enabled = FALSE");
         UUID rejected = member("refused");
-        pool.markRejected(rejected);
+        TestPoolKeys.markRejected(rejected);
         assertInstanceOf(HarnessCredentialPool.Selection.AllRejected.class, AnyKeyKind.select(pool),
                 "a rejection is an answer: nothing returns, and the refusal must not quote a time");
     }
@@ -138,7 +144,7 @@ class HarnessCredentialPoolTest {
     @Test
     void aRateLimitedMemberReturnsWhenItsWindowPasses() {
         UUID id = member("returning");
-        pool.markRateLimited(id, Instant.now().plus(1, ChronoUnit.HOURS));
+        TestPoolKeys.markRateLimited(id, Instant.now().plus(1, ChronoUnit.HOURS));
         assertInstanceOf(HarnessCredentialPool.Selection.Resting.class, AnyKeyKind.select(pool));
 
         // The window passes. Nothing runs, nothing is cleared -- the pool heals itself, which is the
@@ -156,7 +162,7 @@ class HarnessCredentialPoolTest {
     @Test
     void aRejectedMemberIsNotRetriedUntilAnOperatorActs() {
         UUID id = member("dead");
-        pool.markRejected(id);
+        TestPoolKeys.markRejected(id);
 
         assertInstanceOf(HarnessCredentialPool.Selection.AllRejected.class, AnyKeyKind.select(pool));
         // No amount of time brings it back -- there is no expiry column to age out.
@@ -187,8 +193,8 @@ class HarnessCredentialPoolTest {
 
         UUID resting = member("resting");
         UUID dead = member("dead");
-        pool.markRateLimited(resting, Instant.now().plus(30, ChronoUnit.MINUTES));
-        pool.markRejected(dead);
+        TestPoolKeys.markRateLimited(resting, Instant.now().plus(30, ChronoUnit.MINUTES));
+        TestPoolKeys.markRejected(dead);
 
         HarnessCredentialPool.Selection selection = AnyKeyKind.select(pool);
         HarnessCredentialPool.Selection.Resting rest =
@@ -202,9 +208,9 @@ class HarnessCredentialPoolTest {
     void aRejectedMemberIsNeverHandedOutWhileAHealthyOneExists() {
         UUID dead = member("dead");
         UUID healthy = member("healthy");
-        pool.markRejected(dead);
+        TestPoolKeys.markRejected(dead);
         // The rejected member is made the one the ROTATION would otherwise prefer, so only the
-        // exclusion can produce the expected answer. A mutation proved this necessary: markRejected
+        // exclusion can produce the expected answer. A mutation proved this necessary: a refusal
         // stamps exhausted_at, so with both left as they were the rest ordering picked `healthy`
         // whether or not rejected members were filtered out, and the test held with the filter
         // deleted from select().
@@ -248,9 +254,9 @@ class HarnessCredentialPoolTest {
     @Test
     void anAlreadyRefusedMemberCannotBeRested() {
         UUID dead = member("dead");
-        pool.markRejected(dead);
+        TestPoolKeys.markRejected(dead);
 
-        assertFalse(pool.markRateLimited(dead, Instant.now().plus(1, ChronoUnit.HOURS)),
+        assertEquals(Optional.empty(), rests.restKeepingLonger(dead),
                 "reporting success here would assert a rest that the CHECK forbids and the write"
                         + " never performed");
         assertTrue(view(dead).rejectedAt() != null, "and the rejection stands");
@@ -259,7 +265,7 @@ class HarnessCredentialPoolTest {
 
     @Test
     void restingAnUnknownMemberReportsThatItFoundNothing() {
-        assertFalse(pool.markRateLimited(UUID.randomUUID(), null));
+        assertEquals(Optional.empty(), rests.restKeepingLonger(UUID.randomUUID()));
     }
 
     /** Disabling is not deletion, so it must not be one-way. */
@@ -286,8 +292,8 @@ class HarnessCredentialPoolTest {
     void aMixedPoolReportsThePermanentlyLostHalfAsWellAsTheWait() {
         UUID resting = member("resting");
         UUID dead = member("dead");
-        pool.markRateLimited(resting, Instant.now().plus(30, ChronoUnit.MINUTES));
-        pool.markRejected(dead);
+        TestPoolKeys.markRateLimited(resting, Instant.now().plus(30, ChronoUnit.MINUTES));
+        TestPoolKeys.markRejected(dead);
 
         HarnessCredentialPool.Selection.Resting rest = assertInstanceOf(
                 HarnessCredentialPool.Selection.Resting.class, AnyKeyKind.select(pool));
@@ -306,9 +312,9 @@ class HarnessCredentialPoolTest {
     @Test
     void rejectingAMemberClearsItsRateLimitRatherThanStackingBoth() {
         UUID id = member("both");
-        pool.markRateLimited(id, Instant.now().plus(1, ChronoUnit.HOURS));
+        TestPoolKeys.markRateLimited(id, Instant.now().plus(1, ChronoUnit.HOURS));
 
-        pool.markRejected(id);
+        assertTrue(keys.recordRefused(keys.stored(id).orElseThrow()));
 
         HarnessCredentialPool.MemberView view = pool.list().stream()
                 .filter(m -> m.id().equals(id)).findFirst().orElseThrow();
@@ -323,7 +329,7 @@ class HarnessCredentialPoolTest {
         // collapse the two states exist to prevent.
         UUID id = member("unstated");
 
-        pool.markRateLimited(id, null);
+        assertTrue(rests.restKeepingLonger(id).isPresent());
 
         HarnessCredentialPool.Selection.Resting rest = assertInstanceOf(
                 HarnessCredentialPool.Selection.Resting.class, AnyKeyKind.select(pool));
@@ -468,9 +474,9 @@ class HarnessCredentialPoolTest {
         UUID provider = provider(GATEWAY);
         UUID key = TestPoolKeys.addTo(provider, "TEST-pool-why-" + UUID.randomUUID(), "TEST-agent-key");
         UUID other = TestPoolKeys.addTo(provider(GATEWAY), "TEST-pool-rest-" + UUID.randomUUID(), "TEST-agent-key");
-        pool.markRateLimited(other, Instant.now().plus(1, ChronoUnit.HOURS));
+        TestPoolKeys.markRateLimited(other, Instant.now().plus(1, ChronoUnit.HOURS));
 
-        pool.markRejected(key);
+        TestPoolKeys.markRejected(key);
 
         assertEquals(new HarnessCredentialPool.Selection.AllRejected(1), pool.selectForProvider(provider));
     }
@@ -483,7 +489,7 @@ class HarnessCredentialPoolTest {
 
         assertEquals(Optional.of(key), pool.reselect(provider, key).map(HarnessCredentialPool.PoolMember::id));
 
-        pool.markRejected(key);
+        TestPoolKeys.markRejected(key);
         assertEquals(Optional.empty(), pool.reselect(provider, key), "a refused key is not replaced by another one");
         pool.clearRejection(key);
         assertEquals(Optional.of(key), pool.reselect(provider, key).map(HarnessCredentialPool.PoolMember::id));

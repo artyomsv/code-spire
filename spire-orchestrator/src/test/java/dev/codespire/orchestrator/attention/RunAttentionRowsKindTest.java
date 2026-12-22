@@ -1,7 +1,6 @@
 package dev.codespire.orchestrator.attention;
 
 import dev.codespire.contract.attention.AttentionView;
-import dev.codespire.orchestrator.factory.HarnessCredentialPool;
 import dev.codespire.orchestrator.factory.TestPoolKeys;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -31,9 +30,6 @@ class RunAttentionRowsKindTest {
 
     @Inject
     RunAttentionRows attention;
-
-    @Inject
-    HarnessCredentialPool pool;
 
     @Inject
     DataSource dataSource;
@@ -70,8 +66,8 @@ class RunAttentionRowsKindTest {
 
     @Test
     void aSpentKindRaisesAttentionBesideAHealthyOne() throws SQLException {
-        pool.markRejected(member("anthropic"));
-        pool.markRejected(member("anthropic"));
+        TestPoolKeys.markRejected(member("anthropic"));
+        TestPoolKeys.markRejected(member("anthropic"));
         member("openai");
 
         List<AttentionView> rows = poolRows();
@@ -88,7 +84,7 @@ class RunAttentionRowsKindTest {
     @Test
     void aKindOverItsBudgetHasOnlyItsProvidersRow() throws SQLException {
         TestPoolKeys.spendBudget(dataSource, member("openai"));
-        pool.markRejected(member("openai"));
+        TestPoolKeys.markRejected(member("openai"));
 
         assertEquals(List.of(), poolRows());
         List<AttentionView> budget = budgetRows();
@@ -100,7 +96,7 @@ class RunAttentionRowsKindTest {
     @Test
     void aKindOverItsBudgetStillCountsWhenNothingServes() throws SQLException {
         TestPoolKeys.spendBudget(dataSource, member("openai"));
-        pool.markRejected(member("anthropic"));
+        TestPoolKeys.markRejected(member("anthropic"));
 
         List<AttentionView> rows = poolRows();
 
@@ -112,7 +108,7 @@ class RunAttentionRowsKindTest {
     /** The kind's row says that every key was refused, so no key has a row of its own beside it. */
     @Test
     void aSpentKindSpeaksForItsRefusedKeys() throws SQLException {
-        pool.markRejected(member("anthropic"));
+        TestPoolKeys.markRejected(member("anthropic"));
 
         assertEquals(1, poolRows().size());
         assertEquals(List.of(), refusedKeyRows());
@@ -126,7 +122,7 @@ class RunAttentionRowsKindTest {
     @Test
     void aKindWhoseProviderReviewsUseHasOnlyItsProvidersRow() throws SQLException {
         UUID dead = member("openai");
-        pool.markRejected(dead);
+        TestPoolKeys.markRejected(dead);
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
             try (Statement s = c.createStatement()) {
@@ -150,7 +146,7 @@ class RunAttentionRowsKindTest {
     /** Reviews use a provider with no key at all: that is another cause than the refused key of a second provider. */
     @Test
     void aReviewProviderWithNoKeyDoesNotHideTheSpentKind() throws SQLException {
-        pool.markRejected(member("openai"));
+        TestPoolKeys.markRejected(member("openai"));
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
             try (Statement s = c.createStatement()) {

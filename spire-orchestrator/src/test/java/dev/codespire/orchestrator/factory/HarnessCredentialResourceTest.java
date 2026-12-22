@@ -101,7 +101,7 @@ class HarnessCredentialResourceTest {
     void aRestByHandNeverShortensALongerOne() {
         String id = added();
         Instant inThreeDays = Instant.now().plus(3, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
-        assertTrue(pool.markRateLimited(UUID.fromString(id), inThreeDays));
+        TestPoolKeys.markRateLimited(UUID.fromString(id), inThreeDays);
 
         assertEquals(inThreeDays, restedUntil(id));
 
@@ -116,7 +116,7 @@ class HarnessCredentialResourceTest {
 
         assertTrue(restedUntil(id).isAfter(Instant.now()));
 
-        pool.markRejected(UUID.fromString(id));
+        TestPoolKeys.markRejected(UUID.fromString(id));
         given().when().post("/api/harness-credentials/" + id + "/rest").then().statusCode(404);
     }
 
