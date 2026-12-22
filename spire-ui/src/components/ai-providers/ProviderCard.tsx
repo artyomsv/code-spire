@@ -10,7 +10,7 @@ export interface ProviderCardActions {
   onSetDefault: (provider: LlmProviderView) => void;
   onAddKey: (provider: LlmProviderView) => void;
   onEditKey: (provider: LlmProviderView, key: KeyView) => void;
-  /** A check of this key passed, at the provider's current address. */
+  /** A check of this key passed, at the address the provider had when the check started. */
   onKeyPassed: (provider: LlmProviderView, keyId: string) => void;
 }
 

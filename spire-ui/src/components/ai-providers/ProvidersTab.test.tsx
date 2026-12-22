@@ -158,10 +158,14 @@ describe('ProvidersTab — default provider and model', () => {
 });
 
 describe('ProvidersTab — an address change', () => {
-  /** Saves the provider with this address and waits for the panel to close. */
   async function saveAddress(baseUrl: string) {
-    vi.spyOn(api, 'updateLlmProvider').mockResolvedValue(provider({ baseUrl }));
     renderTab();
+    await changeAddress(baseUrl);
+  }
+
+  /** Saves the provider with this address and waits for the panel to close. */
+  async function changeAddress(baseUrl: string) {
+    vi.spyOn(api, 'updateLlmProvider').mockResolvedValue(provider({ baseUrl }));
     fireEvent.click(await enabledButton('Edit provider TEST-provider'));
     const form = await screen.findByRole('dialog', { name: 'Edit LLM provider' });
     fireEvent.change(within(form).getByLabelText('Base URL'), { target: { value: baseUrl } });
@@ -185,6 +189,19 @@ describe('ProvidersTab — an address change', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Check TEST-key' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('TEST-timed out');
+    expect(screen.getByText(/tested at the old address: TEST-key\./)).toBeInTheDocument();
+  });
+
+  it('does not count a check that started at the old address and passed after the change', async () => {
+    let answer: (check: keysApi.KeyCheck) => void = () => {};
+    vi.spyOn(keysApi, 'checkProviderKey').mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    renderTab();
+    fireEvent.click(await enabledButton('Check TEST-key'));
+    await changeAddress('https://new.example.test/v1');
+    await screen.findByText(/tested at the old address: TEST-key\./);
+
+    answer({ ok: true, detail: null });
+    expect(await screen.findByText('TEST-key passed the check.')).toBeInTheDocument();
     expect(screen.getByText(/tested at the old address: TEST-key\./)).toBeInTheDocument();
   });
 

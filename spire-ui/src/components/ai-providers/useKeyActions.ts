@@ -8,7 +8,7 @@ import { done, useActionRunner } from './useActionRunner';
 /**
  * The actions of one provider's keys: one at a time, each with what happened as text.
  *
- * @param onPassed the vendor accepted this key, at the provider's current address
+ * @param onPassed the vendor accepted this key. A check calls the one it started with, which knows the address it asked
  */
 export function useKeyActions(providerId: string, onPassed: (keyId: string) => void) {
   const client = useQueryClient();
