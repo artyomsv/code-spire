@@ -62,11 +62,11 @@ them run; the page with real keys, in a browser.
   nothing and is logged, so a key that its vendor refuses with 403 stays in use until a person presses Check.
 - **Two copies of one key are only named in the upgrade's log.** The page does not say later that two providers hold the
   same key, and each copy's budget counts alone.
-- **A late answer of an earlier run can name the wrong key.** `ReviewGenerated` carries no run. When run 1's answer comes
-  after a Re-run on the same commit, it is charged under run 2's slot and names run 2's key. The slot fault is older than
-  the pool.
-- **An agent's call sent a second time names the second key.** The sweep sends a silent call again near its deadline. If
-  the round changed its key since, and the worker answers from its stored result, the first key paid.
+- **A late answer of an earlier run can lose its charge.** `ReviewGenerated` carries no run. When run 1's answer comes
+  after a Re-run on the same commit, it is charged under run 2's slot, to the key that paid it, and run 2's own answer is
+  then dropped as a repeat. The slot fault is older than the pool.
+- **An answer from a review worker of an older version names no key.** Its charge names the key its round uses at that
+  moment, which can be another one. This ends when every review worker is upgraded.
 - **A run dispatched again after an unconfirmed send loses its key's id** (`FactoryRunProjection`, on purpose: either
   send can be the one that runs). Its charge counts against no budget, so that key can go over its budget by the cost of
   that run. No test covers it.
@@ -74,8 +74,8 @@ them run; the page with real keys, in a browser.
   at once.
 
 **What evidence would settle it.** On a copy of a real database: the upgrade, then the steps of SMOKE-TEST Mode T. For the
-first limit, a live reply on a key revoked at the vendor, then the next review, which must mark the key. For the second
-and third, `ReviewGenerated` with its run, and each answer with the key it was paid with.
+first limit, a live reply on a key revoked at the vendor, then the next review, which must mark the key. For the late
+answer, `ReviewGenerated` with its run.
 
 ---
 

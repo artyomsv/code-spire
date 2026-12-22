@@ -8,18 +8,15 @@ import dev.codespire.contract.event.IntegrationEvent.FindingsMerged;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.review.FailedAgent;
-import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.caps.SpendGate;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.llm.AgentCallSlots;
 import dev.codespire.orchestrator.llm.CallRefs;
-import dev.codespire.orchestrator.llm.ChargeCall;
 import dev.codespire.orchestrator.llm.ChargeKind;
 import dev.codespire.orchestrator.llm.DefaultLlm;
 import dev.codespire.orchestrator.llm.LlmModelRegistry;
 import dev.codespire.orchestrator.llm.ReviewKeyUse;
-import dev.codespire.orchestrator.llm.ReviewSpend;
 import dev.codespire.orchestrator.llm.WorkerLlmCredentials;
 import dev.codespire.orchestrator.pipeline.AgentFanOut.Answer;
 import dev.codespire.orchestrator.pipeline.AgentFanOut.Entry;
@@ -42,7 +39,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * The orchestrator's half of separate agent runs on the API (review agents, increment 2, Decisions 3, 5 and 7). A plan
@@ -90,10 +86,6 @@ public class AgentResults {
 
     Clock clock = Clock.systemUTC();
 
-    /** Which paid call a charge is for, and the key that paid when one is recorded. */
-    private record Charge(String reviewId, String slot, ChargeKind kind, Optional<UUID> key) {
-    }
-
     /** The credentials one dispatch carries, or why it may not be paid for. */
     private record Dispatch(String scmCredential, DefaultLlm llm, String refusal) {
     }
@@ -103,8 +95,7 @@ public class AgentResults {
         if (e.reconcileUsage() != null) {
             // Outside the guard, as ReviewGenerated's charge is: the call was paid whatever happened since.
             String slot = CallRefs.reviewSlot(e.commit(), e.run());
-            charge(new Charge(e.reviewId(), slot, ChargeKind.RECONCILE, keyUse.keyOf(e.reviewId(), slot)),
-                    e.reconcileUsage());
+            charges().charge(new ReviewCharges.Call(e.reviewId(), slot, ChargeKind.RECONCILE), e.reconcileUsage());
         }
         rounds.holding(e.reviewId(), () -> {
             if (current(new FanOutKey(e.reviewId(), e.commit(), e.run()), "AgentsPlanned")) {
@@ -134,8 +125,8 @@ public class AgentResults {
     public void answered(AgentReviewGenerated e) {
         FanOutKey key = new FanOutKey(e.reviewId(), e.commit(), e.run());
         if (e.usage() != null) {
-            charge(new Charge(e.reviewId(), AgentCallSlots.of(e.commit(), e.run(), e.agent()), ChargeKind.REVIEW,
-                    AgentCallKeys.of(keyUse, key, e.agent())), e.usage());
+            charges().charge(new ReviewCharges.Call(e.reviewId(), AgentCallSlots.of(e.commit(), e.run(), e.agent()),
+                    ChargeKind.REVIEW), e.usage(), () -> AgentCallKeys.of(keyUse, key, e.agent()));
         }
         rounds.holding(e.reviewId(), () -> {
             if (current(key, "AgentReviewGenerated")) {
@@ -227,7 +218,7 @@ public class AgentResults {
         }
     }
 
-    /** The key is recorded before the send: the answer, and its charge, can arrive at once. */
+    /** The key is recorded before the send, for the check after a failed call: a failure has no usage to name it. */
     private void send(Held held, Entry entry, Dispatch dispatch) {
         FanOutKey key = held.key();
         keyUse.recordSent(key.reviewId(), AgentCallSlots.sentWith(key.commit(), key.run(), entry.agent()),
@@ -312,10 +303,7 @@ public class AgentResults {
         return new AgentEndings(new AgentEndings.Sinks(saga, workerLlmCredentials));
     }
 
-    private void charge(Charge request, ModelUsage usage) {
-        String key = request.key().map(UUID::toString).orElse(null);
-        projection.recordCharges(ChargeCall.forReview(new ReviewSpend(request.reviewId(),
-                CallRefs.of(request.reviewId(), request.slot(), request.kind()), request.kind(), key), usage.model(),
-                llmModels.priceCall(usage.model(), usage)));
+    private ReviewCharges charges() {
+        return new ReviewCharges(new ReviewCharges.Sources(projection, llmModels, keyUse));
     }
 }

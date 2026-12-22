@@ -348,9 +348,11 @@ rests the seat once.
 - `budget_millicents` (above zero; null is no budget) and `budget_reset_day` (1 to 31, default 1).
 - `key_changed_at`: when the secret was last replaced. A refusal from before it is about the old secret.
 
-`review_key_use` (`review_id`, `slot`, `credential_id`, `chosen_at`; key `review_id` + `slot`) holds the key that pays
-for one review round or one reply, under the slot of `CallRefs`. A separate review agent has a slot of its own for the key
-its call was sent with. A row goes with its key.
+`review_key_use` (`review_id`, `slot`, `credential_id`, `chosen_at`; key `review_id` + `slot`) holds the key that one
+review round or one reply uses now, under the slot of `CallRefs`. It does not say who paid: each answer names the key of
+its call (`ModelUsage.paidBy`), and the row is the fallback for an older worker. A separate review agent has a slot of its
+own for the key its call was sent with, which is the key to check when that call fails. A key named here is erased and not
+deleted, so a late charge still has its name.
 
 `key_budget_start(day, at)` and `key_budget_next(day, at)` give the first instant of the period that holds `at` and of
 the next one. What a key spent is a sum over `llm_charge`, never a stored value; the index
@@ -408,7 +410,8 @@ Review output:
 enum   Severity { BLOCKER, MAJOR, MINOR, INFO, NIT }
 record Finding(String path, LineRange range, Severity severity, String message,
                String suggestion)                                   // suggestion = proposed replacement, nullable
-record ModelUsage(String model, List<TokenCount> counts, int reportedTotal, boolean reconciled)  // NO money: ADR-023 removed the cost field, pricing is the orchestrator's (ADR-018)
+record ModelUsage(String model, List<TokenCount> counts, int reportedTotal, boolean reconciled,
+                  String paidBy)  // paidBy: pool id of the API key, nullable. NO money: ADR-023 removed the cost field, pricing is the orchestrator's (ADR-018)
 record ReviewResult(List<Finding> findings, String summary, ModelUsage usage)   // rides inline in events (ADR-011)
 ```
 

@@ -36,6 +36,11 @@ final class ReviewRefusals {
     /** Why: for the timeline, for the review page, and for the log, the one surface no viewer reads. */
     record Reason(String detail, String note, String logDetail) {
 
+        /** A paid call is keyed by its review's run, so none is made for a run that is only guessed. */
+        static final Reason ROUND_UNKNOWN = new Reason("the review's run number could not be read",
+                "The database did not answer, so this review was not started. Press Re-run to try again.",
+                "the review's run number could not be read");
+
         static Reason of(CapRefusal refusal) {
             // logDetail, not detail: the log is where the configured limit belongs beside the measured figure.
             return new Reason(refusal.detail(), refusal.note(), refusal.logDetail());

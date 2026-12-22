@@ -19,6 +19,7 @@ import dev.codespire.orchestrator.llm.ChargeKind;
 import dev.codespire.orchestrator.llm.DefaultLlm;
 import dev.codespire.orchestrator.llm.InMemoryKeyUse;
 import dev.codespire.orchestrator.llm.NoRoundRuns;
+import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.llm.WorkerLlmCredentials;
 import dev.codespire.orchestrator.policy.ReviewPolicy;
 import dev.codespire.orchestrator.review.run.HarnessReviewStart;
@@ -42,7 +43,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * One key for each round, through {@link ResultSaga}: each paid call asks for its round's key and its charge names it;
+ * One key for each round, through {@link ResultSaga}: each paid call asks for its round's key, its charge names the key
+ * its answer names (the round's for an older worker), and no key is recorded for a round that cannot be read;
  * a provider with no key left ends the review {@code refused} at the review call, and posts it unverified at verify; and
  * a failure to generate has the round's key checked. The round is 2, so a slot without its run cannot pass.
  */
@@ -50,6 +52,7 @@ class ResultSagaRoundKeyTest {
 
     private static final UUID ROUND_KEY = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
     private static final UUID REPLY_KEY = UUID.fromString("00000000-0000-4000-8000-0000000000b2");
+    private static final UUID FIRST_PAYER = UUID.fromString("00000000-0000-4000-8000-0000000000b3");
     private static final String ROUND = CallRefs.reviewSlot(COMMIT, 2);
     private static final ModelUsage USAGE = ModelUsage.of("TEST-model", 10, 5);
 
@@ -61,6 +64,7 @@ class ResultSagaRoundKeyTest {
     private final RecordingKeyFeedback feedback = new RecordingKeyFeedback();
     private final InMemoryKeyUse keyUse = new InMemoryKeyUse();
     private DefaultLlm llm = DefaultLlm.spendable("TEST-packed-llm", "TEST-model");
+    private int round = 2;
     private ResultSaga saga;
 
     @BeforeEach
@@ -79,7 +83,7 @@ class ResultSagaRoundKeyTest {
         saga.keyUse = keyUse;
         saga.keyFeedback = feedback;
         saga.workerLlmCredentials = resolving();
-        saga.runs = secondRun();
+        saga.runs = theRound();
         saga.harnessStart = new HarnessReviewStart() {
             // These repositories review on the API; the real one reads the repository from a database.
             @Override
@@ -106,17 +110,17 @@ class ResultSagaRoundKeyTest {
         };
     }
 
-    private static NoRoundRuns secondRun() {
+    private NoRoundRuns theRound() {
         return new NoRoundRuns() {
             @Override
             public int currentRun(String reviewId) {
-                return 2;
+                return round == ReviewRuns.UNKNOWN_RUN ? ReviewRuns.FIRST_RUN : round; // the guess of the real one
             }
 
-            // Read when a review is posted; the real one opens a database.
+            // The real one opens a database.
             @Override
             public int roundOrUnknown(String reviewId) {
-                return 2;
+                return round;
             }
         };
     }
@@ -153,6 +157,52 @@ class ResultSagaRoundKeyTest {
         saga.on(new FollowUpGenerated(REVIEW_ID, new ThreadRef("TEST-thread"), "TEST-answer", USAGE, "TEST-comment"));
 
         assertEquals(Map.of(ChargeKind.FOLLOWUP, REPLY_KEY.toString()), keysByKind());
+    }
+
+    /**
+     * The round moved on to another key while the calls were out, or the worker answered from its store: the key each
+     * answer names is the one that paid, and the round's is not.
+     */
+    @Test
+    void aChargeNamesTheKeyItsAnswerNamesAndNotTheRounds() {
+        keyUse.record(REVIEW_ID, ROUND, ROUND_KEY);
+        keyUse.record(REVIEW_ID, CallRefs.followUpSlot("TEST-thread", "TEST-comment"), REPLY_KEY);
+        ModelUsage paid = USAGE.withPaidBy(FIRST_PAYER.toString());
+        ReviewResult result = new ReviewResult(List.of(), "TEST-summary", paid);
+
+        saga.on(new ReviewGenerated(REVIEW_ID, PR, COMMIT, result, List.of(), paid));
+        saga.on(new FindingsVerified(REVIEW_ID, PR, COMMIT, 2, result, List.of(), paid));
+        saga.on(new FollowUpGenerated(REVIEW_ID, new ThreadRef("TEST-thread"), "TEST-answer", paid, "TEST-comment"));
+
+        assertEquals(Map.of(ChargeKind.REVIEW, FIRST_PAYER.toString(), ChargeKind.RECONCILE, FIRST_PAYER.toString(),
+                ChargeKind.VERIFY, FIRST_PAYER.toString(), ChargeKind.FOLLOWUP, FIRST_PAYER.toString()), keysByKind());
+    }
+
+    // ---- a round that cannot be read ---------------------------------------------
+
+    /** Run 1 is only the guess: its slot can hold the key of a call that is still out. */
+    @Test
+    void anUnreadableRoundAsksForNoKeyAndEndsTheReviewRefused() {
+        round = ReviewRuns.UNKNOWN_RUN;
+
+        saga.on(contextAssembled());
+
+        assertTrue(resolved.isEmpty(), resolved.toString());
+        assertTrue(emitted.isEmpty(), emitted.toString());
+        assertEquals("refused", projection.statuses.getLast());
+        assertTrue(projection.notes.getLast().contains("Press Re-run"), projection.notes.toString());
+    }
+
+    @Test
+    void anUnreadableRoundAtVerifyPostsThePaidReviewUnverified() {
+        round = ReviewRuns.UNKNOWN_RUN;
+
+        saga.on(generated(null));
+
+        assertTrue(resolved.isEmpty(), resolved.toString());
+        ActionCommand.PostComments post = assertInstanceOf(ActionCommand.PostComments.class, emitted.getFirst());
+        assertEquals(List.of("The findings were not verified: the review's run number could not be read."),
+                post.findings().inputNotes());
     }
 
     /** A call sent before the pool paid for reviews has no recorded key; it was paid for all the same. */
@@ -249,6 +299,25 @@ class ResultSagaRoundKeyTest {
 
         assertEquals(List.of(REVIEW_ID + "|" + ROUND), feedback.asked);
         assertEquals(1, projection.terminalFailures.size(), "and the failure itself is recorded");
+    }
+
+    /** The round took another key since: that one did not fail, and to check it leaves the dead one in the pool. */
+    @Test
+    void aFailureThatNamesItsKeyHasThatKeyChecked() {
+        saga.on(failed("generate", COMMIT).withLlmKeyId(FIRST_PAYER.toString()));
+
+        assertEquals(List.of(FIRST_PAYER), feedback.checked);
+        assertTrue(feedback.asked.isEmpty(), "not the round's: " + feedback.asked);
+    }
+
+    @Test
+    void aFailureOfAnUnreadableRoundThatNamesNoKeyChecksNone() {
+        round = ReviewRuns.UNKNOWN_RUN;
+
+        saga.on(failed("generate", COMMIT));
+
+        assertTrue(feedback.asked.isEmpty(), feedback.asked.toString());
+        assertEquals(1, projection.terminalFailures.size(), "the failure itself is recorded");
     }
 
     @Test

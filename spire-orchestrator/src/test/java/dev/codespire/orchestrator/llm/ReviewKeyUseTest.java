@@ -65,12 +65,12 @@ class ReviewKeyUseTest {
         assertEquals(Optional.empty(), keyUse.keyOf(reviewId + "0", SLOT));
     }
 
-    /** Two calls that picked at the same moment: the first record stays, and the second call reads it back. */
+    /** Two calls that picked at the same moment: the first record stays, and the second call is told whose it is. */
     @Test
     void aKeyThatCanPayIsNotReplaced() {
-        keyUse.record(reviewId, SLOT, first);
+        assertEquals(first, keyUse.record(reviewId, SLOT, first));
 
-        keyUse.record(reviewId, SLOT, second);
+        assertEquals(first, keyUse.record(reviewId, SLOT, second));
 
         assertEquals(Optional.of(first), keyUse.keyOf(reviewId, SLOT));
     }
@@ -91,7 +91,7 @@ class ReviewKeyUseTest {
         keyUse.record(reviewId, SLOT, first);
         pool.markRejected(first);
 
-        keyUse.record(reviewId, SLOT, second);
+        assertEquals(second, keyUse.record(reviewId, SLOT, second));
 
         assertEquals(Optional.of(second), keyUse.keyOf(reviewId, SLOT));
     }

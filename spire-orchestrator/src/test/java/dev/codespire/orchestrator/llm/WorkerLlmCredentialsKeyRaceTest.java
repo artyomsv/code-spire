@@ -9,11 +9,14 @@ import dev.codespire.orchestrator.settings.ReviewDiffLimitFixture;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -27,47 +30,72 @@ class WorkerLlmCredentialsKeyRaceTest {
     private static final UUID PROVIDER = UUID.fromString("00000000-0000-4000-8000-0000000000a0");
     private static final UUID WINNER = UUID.fromString("00000000-0000-4000-8000-0000000000a1");
     private static final UUID PICKED = UUID.fromString("00000000-0000-4000-8000-0000000000a2");
+    private static final UUID THIRD = UUID.fromString("00000000-0000-4000-8000-0000000000a3");
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final List<String> encrypted = new ArrayList<>();
     private final List<UUID> records = new ArrayList<>();
-    private boolean winnerCanPay = true;
+    /** What the record holds after each write of this call; the last one repeats. */
+    private List<UUID> kept = List.of(WINNER);
+    private final Set<UUID> payable = new HashSet<>(Set.of(WINNER, PICKED, THIRD));
 
     @Test
     void theCallThatRecordsSecondIsPaidWithTheFirstOnesKey() throws Exception {
         assertEquals("TEST-key-" + WINNER, packedKey());
         assertEquals(List.of(PICKED), records, "this call's own record, which the winner's outlived");
+        assertEquals(WINNER.toString(), sent("keyId"), "and the call names that key as its payer");
     }
 
     /** The winner died in the same moment: the call goes on with the key it picked rather than fail. */
     @Test
     void aWinnerThatCanNoLongerPayLeavesThePickedKey() throws Exception {
-        winnerCanPay = false;
+        payable.remove(WINNER);
+        kept = List.of(WINNER, PICKED);
 
         assertEquals("TEST-key-" + PICKED, packedKey());
-        assertEquals(List.of(PICKED, PICKED), records, "recorded again, so the charge does not name the dead key");
+        assertEquals(List.of(PICKED, PICKED), records, "recorded again, so the round does not keep the dead key");
+    }
+
+    /** A third call recorded its key while this one replaced the dead winner: the round has one key, and it is that. */
+    @Test
+    void aThirdCallsRecordIsFollowedToo() throws Exception {
+        payable.remove(WINNER);
+        kept = List.of(WINNER, THIRD);
+
+        assertEquals("TEST-key-" + THIRD, packedKey());
+    }
+
+    /** Every recorded key dies at once: no call is sent with a key the record does not name. */
+    @Test
+    void aKeyThatNeverSettlesSendsNothing() {
+        payable.remove(WINNER);
+
+        assertThrows(IllegalStateException.class, () -> credentials().resolveDefault(ROUND));
+        assertTrue(encrypted.isEmpty());
     }
 
     private String packedKey() throws Exception {
         DefaultLlm llm = credentials().resolveDefault(ROUND);
         assertTrue(llm.isSpendable(), llm.detail());
-        return mapper.readTree(encrypted.getFirst()).path("apiKey").asText();
+        return sent("apiKey");
     }
 
-    /** Empty at the first read; then the other call's record, which this call's own does not replace. */
+    private String sent(String field) throws Exception {
+        return mapper.readTree(encrypted.getFirst()).path(field).asText();
+    }
+
+    /** Empty at the first read; then {@link #kept}, whatever this call writes. */
     private ReviewKeyUse recordedMeanwhile() {
         return new ReviewKeyUse() {
-            private boolean recorded;
-
             @Override
             public Optional<UUID> keyOf(String reviewId, String slot) {
-                return recorded ? Optional.of(WINNER) : Optional.empty();
+                return Optional.empty();
             }
 
             @Override
-            public void record(String reviewId, String slot, UUID keyId) {
-                recorded = true;
+            public UUID record(String reviewId, String slot, UUID keyId) {
                 records.add(keyId);
+                return kept.get(Math.min(records.size(), kept.size()) - 1);
             }
         };
     }
@@ -81,7 +109,8 @@ class WorkerLlmCredentialsKeyRaceTest {
 
             @Override
             public Optional<PoolMember> reselect(UUID providerId, UUID keyId) {
-                return winnerCanPay && PROVIDER.equals(providerId) ? Optional.of(member(keyId)) : Optional.empty();
+                return payable.contains(keyId) && PROVIDER.equals(providerId) ? Optional.of(member(keyId))
+                        : Optional.empty();
             }
         };
     }

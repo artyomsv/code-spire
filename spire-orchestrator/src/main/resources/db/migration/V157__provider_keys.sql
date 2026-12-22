@@ -65,9 +65,11 @@ UPDATE harness_credential k
 ALTER TABLE harness_credential ADD CONSTRAINT harness_credential_key_has_provider
     CHECK (auth_mode = 'SUBSCRIPTION' OR erased_at IS NOT NULL OR provider_id IS NOT NULL);
 
--- The key a review round or a reply is paid with, so every call of it uses the same one; slot is CallRefs' review or
--- follow-up slot. A separate agent's call also keeps the key it was sent with, under a slot of its own
--- (AgentCallSlots), because the round can go on with another key while that call is out.
+-- The key a review round or a reply uses now, so every call of it is sent with the same one; slot is CallRefs' review
+-- or follow-up slot. It does not say who paid: each answer names the key its call was sent with, and this row is the
+-- fallback for an older worker. A separate agent's call also keeps the key it was sent with, under a slot of its own
+-- (AgentCallSlots): when the call fails, that key is checked, and the round may use another one by then.
+-- The app never deletes a key named here, it only erases the secret, so the cascade is for a row removed by hand.
 CREATE TABLE review_key_use (
     review_id     TEXT        NOT NULL,
     slot          TEXT        NOT NULL,
@@ -75,6 +77,8 @@ CREATE TABLE review_key_use (
     chosen_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (review_id, slot)
 );
+-- Asked before a key is deleted.
+CREATE INDEX review_key_use_credential_idx ON review_key_use (credential_id);
 
 -- What a key spent since its last reset is read each time a key is chosen. The cost is in the index, so that sum needs
 -- no read of the table.

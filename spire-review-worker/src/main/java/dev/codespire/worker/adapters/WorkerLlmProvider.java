@@ -20,6 +20,7 @@ import dev.codespire.llm.LlmConfig;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.jboss.logging.Logger;
 
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
@@ -33,6 +34,8 @@ import java.util.concurrent.CompletionStage;
  */
 @ApplicationScoped
 public class WorkerLlmProvider {
+
+    private static final Logger LOG = Logger.getLogger(WorkerLlmProvider.class);
 
     /**
      * The provider, the per-call params (temperature/maxTokens) and the input limits resolved from the credential.
@@ -74,6 +77,21 @@ public class WorkerLlmProvider {
             return stub; // no credential brokered — safe fallback (shouldn't happen in active mode)
         }
         return clientFor(cred, budget.timeout());
+    }
+
+    /**
+     * The pool id of the key {@code command} was sent with, for a failure that has no usage to name it. Null when the
+     * command names none or cannot be read: the failure is reported all the same.
+     */
+    public String payerOf(GenerateReview command) {
+        try {
+            LlmCredential cred = unpack(command.reviewId(), command.llmCredential());
+            return cred == null ? null : cred.keyId();
+        } catch (RuntimeException e) {
+            LOG.warnf("The API key of a failed review call for %s could not be named (%s)", command.reviewId(),
+                    e.getClass().getSimpleName());
+            return null;
+        }
     }
 
     /** The verify call (review quality increment 7c) runs on the review's own provider and model. */
@@ -141,7 +159,8 @@ public class WorkerLlmProvider {
         };
         LlmProvider guarded = new CircuitBreakingLlmProvider(provider,
                 CircuitBreakingLlmProvider.hostFor(cred.baseUrl(), cred.type()), ProviderCircuits.shared());
-        return new LlmClient(guarded,
+        LlmProvider named = cred.keyId() == null ? guarded : new PayerNamingLlmProvider(guarded, cred.keyId());
+        return new LlmClient(named,
                 new ModelParams(cred.model(), cred.temperature(), cred.maxTokens(), cred.profile()),
                 new DiffBudget.Limits(cred.maxInputTokens(), cred.diffTokenCap()));
     }

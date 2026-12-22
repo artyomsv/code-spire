@@ -68,8 +68,9 @@ two providers. **The table stays `harness_credential`**, with a `provider_id`: `
   always calls the vendor's host. A key for an OpenAI-compatible gateway must not go to OpenAI, and must not be marked
   rejected because OpenAI refuses it. Such a key pays reviews on the API path only.
 - **One key for each review round.** The key is recorded in `review_key_use` under the review and the round's slot
-  (`CallRefs.reviewSlot`, or `followUpSlot` for a reply). The review, reconcile and verify calls of a round use it, and
-  their charges name it in `llm_charge.credential_ref`. If the key stops being usable, the next call takes another.
+  (`CallRefs.reviewSlot`, or `followUpSlot` for a reply). The review, reconcile and verify calls of a round use it. If the
+  key stops being usable, the next call takes another. So the record cannot say who paid: the command carries the key's
+  id, the answer names it, and that id goes to `llm_charge.credential_ref`.
 - **A refused key leaves the pool.** The review worker does not say that a vendor refused an LLM key. When a review
   fails in `generate`, the orchestrator checks the key it used with `LlmKeyValidator.check` and marks it rejected only
   when the vendor refuses it. Without this a dead key would fail every second review of a two-key provider.

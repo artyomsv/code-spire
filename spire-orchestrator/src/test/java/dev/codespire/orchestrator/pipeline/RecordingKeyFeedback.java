@@ -13,7 +13,7 @@ class RecordingKeyFeedback extends ReviewKeyFeedback {
 
     /** One {@code reviewId|slot} for each check asked for. */
     final List<String> asked = new ArrayList<>();
-    /** Each key of a failed agent call that the vendor would be asked about. */
+    /** Each key a failed call named, or was sent with, that the vendor would be asked about. */
     final List<UUID> checked = new ArrayList<>();
 
     RecordingKeyFeedback() {

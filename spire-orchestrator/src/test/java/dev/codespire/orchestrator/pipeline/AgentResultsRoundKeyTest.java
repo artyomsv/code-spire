@@ -1,11 +1,13 @@
 package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.command.RecordCommand;
+import dev.codespire.contract.event.IntegrationEvent.AgentReviewGenerated;
 import dev.codespire.contract.event.IntegrationEvent.AgentsPlanned;
 import dev.codespire.contract.review.FailedAgent;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.ReviewAgents;
 import dev.codespire.contract.review.ReviewDepth;
+import dev.codespire.orchestrator.llm.AgentCallSlots;
 import dev.codespire.orchestrator.llm.CallRefs;
 import dev.codespire.orchestrator.llm.ChargeCall;
 import dev.codespire.orchestrator.llm.ChargeKind;
@@ -25,7 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Separate agents are paid with their round's key, asked for under the round's slot, never the agent's. Each charge
- * names the key its call was sent with. With no key the review ends refused, and a failed call has the key checked.
+ * names the key its answer names, or for an older worker the key its call was sent with. With no key the review ends
+ * refused, and a failed call has the key checked.
  */
 class AgentResultsRoundKeyTest extends AgentResultsFixture {
 
@@ -50,6 +53,24 @@ class AgentResultsRoundKeyTest extends AgentResultsFixture {
         results.answered(answer(null, 1));
 
         assertEquals(List.of(ROUND_KEY.toString(), ROUND_KEY.toString()), chargedKeys());
+    }
+
+    /**
+     * The sweep sent a silent agent again with the round's next key, and the worker answered from its store: the first
+     * key paid, and the answer names it.
+     */
+    @Test
+    void anAnswerOfTheFirstSendIsChargedToItsKeyAfterASecondSend() {
+        llm = keyed(ROUND_KEY);
+        results.planned(planned(List.of("security"), true));
+        keyUse.recordSent(REVIEW_ID, AgentCallSlots.sentWith(COMMIT, 1, "security"), NEXT_KEY);
+        AgentReviewGenerated answer = answer("security", 1);
+
+        results.answered(new AgentReviewGenerated(answer.reviewId(), answer.prId(), answer.commit(), answer.run(),
+                answer.agent(), answer.attempt(), answer.findings(), answer.usage().withPaidBy(ROUND_KEY.toString()),
+                null, false));
+
+        assertEquals(List.of(ROUND_KEY.toString()), chargedKeys());
     }
 
     @Test

@@ -778,18 +778,20 @@ public class HarnessCredentialPool {
                 if (rs.getBoolean("enabled")) return Deletion.STILL_ON;
             }
         }
-        // Used by a run, named by a charge, or picked lately: a dispatch picks a member and registers its run a
+        // Used by a run, named by a charge, recorded for a review round whose call may still answer, or picked lately: a dispatch picks a member and registers its run a
         // moment later, outside one transaction, so a member picked in the last hour may be about to be named by a run
         // not written yet. Erasing keeps the row that run will point at; deleting would fail its insert.
         boolean used;
         try (PreparedStatement ps = c.prepareStatement("""
                 SELECT EXISTS (SELECT 1 FROM factory_run WHERE harness_credential_id = ?)
                     OR EXISTS (SELECT 1 FROM llm_charge WHERE credential_ref = CAST(CAST(? AS uuid) AS text))
+                    OR EXISTS (SELECT 1 FROM review_key_use WHERE credential_id = ?)
                     OR EXISTS (SELECT 1 FROM harness_credential WHERE id = ? AND last_used_at > now() - interval '1 hour')
                 """)) {
             ps.setObject(1, id);
             ps.setObject(2, id);
             ps.setObject(3, id);
+            ps.setObject(4, id);
             try (ResultSet rs = ps.executeQuery()) { rs.next(); used = rs.getBoolean(1); }
         }
         if (used) {

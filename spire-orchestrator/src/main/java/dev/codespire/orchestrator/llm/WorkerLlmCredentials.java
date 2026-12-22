@@ -28,6 +28,9 @@ public class WorkerLlmCredentials {
 
     private static final Logger LOG = Logger.getLogger(WorkerLlmCredentials.class);
 
+    /** How often a round's key is chosen again when each choice stops paying at once. One repeat is already rare. */
+    private static final int KEY_TRIES = 5;
+
     @Inject
     LlmProviderRegistry registry;
 
@@ -158,30 +161,26 @@ public class WorkerLlmCredentials {
      * since the round began, and a key must never go to another provider's URL.
      */
     private Selection keyFor(Round round, UUID provider) {
-        Optional<PoolMember> same = keyUse.keyOf(round.reviewId(), round.slot())
-                .flatMap(key -> pool.reselect(provider, key));
-        if (same.isPresent()) {
-            return new Selection.Chosen(same.orElseThrow());
+        Optional<UUID> recorded = keyUse.keyOf(round.reviewId(), round.slot());
+        for (int i = 0; i < KEY_TRIES; i++) {
+            Optional<PoolMember> same = recorded.flatMap(key -> pool.reselect(provider, key));
+            if (same.isPresent()) {
+                return new Selection.Chosen(same.orElseThrow());
+            }
+            Selection picked = pool.selectForProvider(provider);
+            if (!(picked instanceof Selection.Chosen chosen)) {
+                return picked;
+            }
+            // Another call of this round may have recorded its key since the read above. The record keeps that one while
+            // it can pay, so this call takes it too; when it stopped paying at once, the next try replaces it.
+            UUID kept = keyUse.record(round.reviewId(), round.slot(), chosen.member().id());
+            if (kept.equals(chosen.member().id())) {
+                return picked;
+            }
+            recorded = Optional.of(kept);
         }
-        Selection picked = pool.selectForProvider(provider);
-        if (!(picked instanceof Selection.Chosen chosen)) {
-            return picked;
-        }
-        UUID pickedKey = chosen.member().id();
-        keyUse.record(round.reviewId(), round.slot(), pickedKey);
-        // Another call of this round may have recorded its key between the read and the write above. The record kept
-        // that one, so this call is paid with it too, and the charges of both name the key that paid.
-        Optional<UUID> other = keyUse.keyOf(round.reviewId(), round.slot()).filter(kept -> !kept.equals(pickedKey));
-        if (other.isEmpty()) {
-            return picked;
-        }
-        Optional<PoolMember> winner = pool.reselect(provider, other.orElseThrow());
-        if (winner.isPresent()) {
-            return new Selection.Chosen(winner.orElseThrow());
-        }
-        // The winner's key stopped paying in that same moment, so the record gives way to the key that pays.
-        keyUse.record(round.reviewId(), round.slot(), pickedKey);
-        return picked;
+        throw new IllegalStateException("The API key of " + round.reviewId() + " changed at each of " + KEY_TRIES
+                + " tries to choose one");
     }
 
     private String pack(Spend spend, String workspace) {
@@ -205,7 +204,8 @@ public class WorkerLlmCredentials {
         // A failed read of the Review diff limit packs the lowest limit (24,000), never none (PR 456).
         ReviewInputLimits.Limits limits = inputLimits.forModel(model, cfg.maxTokens());
         LlmCredential cred = new LlmCredential(cfg.type(), cfg.baseUrl(), spend.key().apiKey(),
-                model, cfg.temperature(), cfg.maxTokens(), profile, limits.maxInputTokens(), limits.diffTokenCap());
+                model, cfg.temperature(), cfg.maxTokens(), profile, limits.maxInputTokens(), limits.diffTokenCap(),
+                spend.key().id().toString());
         try {
             return encryption.encryptString(mapper.writeValueAsString(cred), LlmCredential.aad(workspace));
         } catch (JsonProcessingException e) {

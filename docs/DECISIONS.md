@@ -3539,8 +3539,9 @@ unchanged: the orchestrator fills its `model` from the choice.
 rows of `harness_credential` with a `provider_id` (V157), the same rows that pay for runs (ADR-031, amended the same
 day). `llm_provider.api_key` is emptied at the first start and a later release drops it.
 - A review on the API path takes a key of **its** provider, in rotation. The key is chosen once for each review round or
-  reply (`review_key_use`), so a round's calls share one key, and each charge names it. If the key stops being usable,
-  the next call takes another.
+  reply (`review_key_use`), so a round's calls share one key. If the key stops being usable, the next call takes another.
+  Each command carries the key's id, and each answer names it (`ModelUsage.paidBy`), so a charge names the key that paid
+  and not the key the round uses by then.
 - A provider with no usable key ends the review `refused` (`NO_USABLE_KEY` or `KEY_BUDGET_REACHED`). It never falls back
   to another provider: the operator chose who reads the code. If the refusal comes at the verify step, the review is
   already paid for, so it is posted unverified with the reason.

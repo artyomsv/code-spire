@@ -150,7 +150,7 @@ public class ReviewWorker {
             LOG.warnf(cause, "GenerateReview failed for %s", command.reviewId());
             results.emit(new ReviewFailed(command.reviewId(), command.commit(), "generate",
                     cause.getMessage(), WorkerFailures.isRetryable(cause), command.attempt(),
-                    WorkerFailures.isCredentialRejected(cause)));
+                    WorkerFailures.isCredentialRejected(cause)).withLlmKeyId(llm.payerOf(command)));
         }
     }
 

@@ -17,11 +17,24 @@ import java.util.List;
  * @param reconciled    whether {@code counts} sums to {@code reportedTotal}. False means the
  *                      breakdown could not be trusted and {@code counts} holds a single
  *                      {@link TokenType#TOTAL} line instead.
+ * @param paidBy        the pool id of the API key the call was sent with, which is not a secret; null when the
+ *                      command named none (an older orchestrator, a stub, a harness run). It is here because the
+ *                      usage is what a worker stores with a call's outcome, so a replay names the first payer.
  */
-public record ModelUsage(String model, List<TokenCount> counts, int reportedTotal, boolean reconciled) {
+public record ModelUsage(String model, List<TokenCount> counts, int reportedTotal, boolean reconciled,
+                         String paidBy) {
 
     public ModelUsage {
         counts = counts == null ? List.of() : List.copyOf(counts);
+    }
+
+    /** What an adapter measures. It does not know which key it was given; {@link #withPaidBy} adds that. */
+    public ModelUsage(String model, List<TokenCount> counts, int reportedTotal, boolean reconciled) {
+        this(model, counts, reportedTotal, reconciled, null);
+    }
+
+    public ModelUsage withPaidBy(String keyId) {
+        return new ModelUsage(model, counts, reportedTotal, reconciled, keyId);
     }
 
     /** Tokens recorded for one dimension; 0 when the vendor did not report it. */

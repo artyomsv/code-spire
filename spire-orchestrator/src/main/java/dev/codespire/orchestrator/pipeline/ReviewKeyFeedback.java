@@ -1,12 +1,15 @@
 package dev.codespire.orchestrator.pipeline;
 
+import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.contract.review.FailedAgent;
 import dev.codespire.orchestrator.factory.ProviderKeys;
 import dev.codespire.orchestrator.factory.ProviderKeys.StoredKey;
+import dev.codespire.orchestrator.llm.CallRefs;
 import dev.codespire.orchestrator.llm.LlmKeyValidator;
 import dev.codespire.orchestrator.llm.LlmProviderConfig;
 import dev.codespire.orchestrator.llm.LlmProviderRegistry;
 import dev.codespire.orchestrator.llm.ReviewKeyUse;
+import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.pipeline.AgentFanOut.FanOutKey;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -16,6 +19,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.function.IntSupplier;
 
 /**
  * Takes a refused API key out of the pool after a review failed on it. The review worker does not say that a vendor
@@ -56,7 +60,24 @@ public class ReviewKeyFeedback {
      */
     Executor checks = task -> Thread.ofVirtual().name("review-key-check").start(task);
 
-    /** A round failed in {@link #GENERATE}: checks the round's key in the background. Never throws. */
+    /**
+     * A review failed in {@link #GENERATE}: checks the key its call was sent with. The round's key is checked only for
+     * an older worker that names none, and nothing for a run that cannot be read. Never throws.
+     *
+     * @param run the review's current run, or {@link ReviewRuns#UNKNOWN_RUN}
+     */
+    void generateFailed(ReviewFailed failed, IntSupplier run) {
+        if (failed.llmKeyId() != null) {
+            inBackground(failed.reviewId(), () -> check(UUID.fromString(failed.llmKeyId())));
+            return;
+        }
+        int current = run.getAsInt();
+        if (current != ReviewRuns.UNKNOWN_RUN) {
+            generateFailed(failed.reviewId(), CallRefs.reviewSlot(failed.commit(), current));
+        }
+    }
+
+    /** Checks the key recorded for a round, in the background. Never throws. */
     public void generateFailed(String reviewId, String slot) {
         inBackground(reviewId, () -> keyUse.keyOf(reviewId, slot).ifPresent(this::check));
     }

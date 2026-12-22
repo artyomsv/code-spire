@@ -24,7 +24,8 @@ public class InMemoryKeyUse extends ReviewKeyUse {
     }
 
     @Override
-    public void record(String reviewId, String slot, UUID keyId) {
+    public UUID record(String reviewId, String slot, UUID keyId) {
         keys.put(reviewId + "|" + slot, keyId);
+        return keyId;
     }
 }

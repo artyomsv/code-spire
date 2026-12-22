@@ -31,6 +31,7 @@ class HarnessCredentialDeleteTest {
 
     @Inject HarnessCredentialPool pool;
     @Inject SeatUsageStore usage;
+    @Inject dev.codespire.orchestrator.llm.ReviewKeyUse keyUse;
     @Inject FactoryRunProjection runs;
     @Inject dev.codespire.orchestrator.readmodel.ReviewProjection reviews;
     @Inject HarnessSignIns signIns;
@@ -112,6 +113,22 @@ class HarnessCredentialDeleteTest {
         } finally {
             rowsDeleted("DELETE FROM llm_charge WHERE credential_ref = CAST(CAST(? AS uuid) AS text)", id);
         }
+    }
+
+    /**
+     * A review round uses the key and its call has not answered yet. The answer names the key by its id, so the row must
+     * be there when the charge arrives.
+     */
+    @Test
+    void aMemberAReviewRoundUsesIsErasedAndKeptForItsCharge() throws SQLException {
+        UUID id = switchedOffKey(label());
+        keyUse.record("review::TEST-delete/TEST-repo#" + UUID.randomUUID(), "TEST-commit", id);
+
+        assertEquals(HarnessCredentialPool.Deletion.ERASED, pool.delete(id));
+
+        assertEquals(1, rows("SELECT count(*) FROM harness_credential WHERE id = ? AND api_key IS NULL"
+                + " AND erased_at IS NOT NULL", id));
+        assertEquals(1, rows("SELECT count(*) FROM review_key_use WHERE credential_id = ?", id));
     }
 
     private void rowsDeleted(String sql, UUID id) throws SQLException {

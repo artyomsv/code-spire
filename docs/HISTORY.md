@@ -4363,7 +4363,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   1. Back up the database, and keep the encryption keyset with it. **There is no rollback without this backup**: the new
      version moves the keys, and an older orchestrator then finds none.
   2. Stop every orchestrator. An old one that still runs reads the column that the new one empties.
-  3. Start the new orchestrator. It moves the keys before it does any other work. Then roll the run workers.
+  3. Start the new orchestrator. It moves the keys before it does any other work. Then roll the review workers and the run
+     workers. Until a review worker is rolled its answers do not name their key, and a charge names the key the review
+     uses at that moment.
   4. Read its log for keys it could not move, and open Settings → AI providers to check the result.
 
   What can be different after the upgrade:

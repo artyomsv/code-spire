@@ -126,6 +126,7 @@ class WorkerLlmCredentialsTest {
         assertEquals("https://llm.example.invalid", packed.baseUrl());
         assertEquals(keyUse.keyOf(ReviewIds.reviewId(new RepoRef(workspace, "TEST-repo"), 1), ROUND).orElseThrow(),
                 llm.keyId(), "it names the key it carries");
+        assertEquals(llm.keyId().toString(), packed.keyId(), "and tells the worker, which names it as the payer");
         assertEquals("TEST-named", llm.providerName());
     }
 
