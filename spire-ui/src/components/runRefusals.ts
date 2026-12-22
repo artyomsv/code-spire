@@ -5,7 +5,12 @@ const REFUSALS: Record<string, string> = {
   agent_internet_behind_corporate_proxy: 'This run worker reaches the internet through a corporate proxy, and on Kubernetes the agent’s web access cannot go through one yet. Choose As installed or Off for the repository.',
 };
 
-export function runRefusal(detail: string | null): string | null {
-  const name = Object.keys(REFUSALS).find(reason => detail?.includes(reason));
-  return name ? REFUSALS[name] : null;
+/** A refusal's whole detail: its name, alone from a runtime or after the exception's from the run worker's launcher. */
+const REFUSED = /^(?:Illegal(?:State|Argument)Exception: )?([a-z_]+)$/;
+
+/** The whole detail must match: a failure that only mentions a refusal's name failed for another reason. */
+export function runRefusal(cause: string | null, detail: string | null): string | null {
+  if (cause !== 'BAD_COMMAND') return null;
+  const name = REFUSED.exec(detail ?? '')?.[1];
+  return name ? REFUSALS[name] ?? null : null;
 }
