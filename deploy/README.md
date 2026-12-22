@@ -617,6 +617,8 @@ Settings → AI providers holds every vendor key. One key can pay for reviews an
 - A key can have a monthly budget in USD and a reset day. When this app has spent the budget, it stops using the key
   until the reset day (midnight UTC) or until you raise the budget. The last call or run can go over it. The app does not
   see what the same key spends elsewhere, so set a limit at the vendor too.
+- Enter one key once. If two providers hold the same key, which an upgrade can cause, the budget counts each copy alone:
+  split it, or remove one copy. The orchestrator's log names such keys at the upgrade.
 - To replace a key, edit it and enter the new one. The app tests it before it saves it.
 
 An upgrade to the release that adds this moves your keys and cannot be undone without a backup. Do the steps in

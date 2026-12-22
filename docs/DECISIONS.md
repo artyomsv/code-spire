@@ -3545,7 +3545,11 @@ day). `llm_provider.api_key` is emptied at the first start and a later release d
   to another provider: the operator chose who reads the code. If the refusal comes at the verify step, the review is
   already paid for, so it is posted unverified with the reason.
 - The review worker does not say that a vendor refused a key. When a review or a separate agent fails, the
-  orchestrator checks the key it used, in the background, and marks it rejected only when the vendor refuses it.
+  orchestrator checks the key it used, in the background, and marks it rejected only on a 401, the rule of a run. A 403 is
+  logged: it can be about the server's address, and the pool is shared. The Check an operator presses marks on both.
+- A reply refused for want of a key writes `FollowUpRefused` in its thread and leaves the review's note alone.
+- One refused key is one bell row. When no key of its provider can pay, that provider's row is the one; when no key of
+  its vendor can pay for a run, the vendor's.
 - A key is changed in place, `PUT /api/llm-providers/{providerId}/keys/{keyId}`. A new secret is tested first. The id
   stays, so older runs and charges keep their link. `PUT /api/llm-providers/{id}` refuses an `apiKey`.
 - A provider with a switched-on key cannot be deleted (409, `provider_has_active_keys`).

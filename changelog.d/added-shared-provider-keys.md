@@ -1,5 +1,6 @@
 ---
 headline: Enter an API key once for reviews and agent runs, and give it a monthly budget
+refs: artyomsv/code-spire#681
 ---
 - **Settings → AI providers** replaces the two pages for models and build keys. Each provider lists its keys. One key can
   pay for reviews and for agent runs, and the app uses the keys of a provider in turn. Old links still work.
@@ -10,7 +11,7 @@ headline: Enter an API key once for reviews and agent runs, and give it a monthl
 - Each subscription seat shows how much of its limit is used and when the limit starts again.
 - **Before you upgrade:** back up the database and its encryption keyset, because you cannot go back without the backup. Stop
   every orchestrator, start the new one, then update the run workers. If the log names a key that could not be read,
-  enter that key again.
+  enter that key again. If it names one key stored twice, each copy has a budget of its own: split it, or remove one copy.
 - Your keys are shared at once: a review key can now pay for builds, and a build key for reviews. A build key saved with an
   address other than the vendor's own no longer pays for builds.
 - A script that called `POST /api/harness-credentials` must use `POST /api/llm-providers/{id}/keys`.

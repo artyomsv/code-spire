@@ -4356,7 +4356,7 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   the two screens. Each provider has its keys, and one key can pay for reviews and for runs (ADR-031, amended). A key is
   replaced in place, is tested before it is saved, and can have a monthly budget with a reset day (ADR-023, amended). A
   subscription seat shows its usage and when each window starts again. The old addresses redirect. Built, not live-proven
-  (docs/UNVERIFIED.md).
+  (docs/UNVERIFIED.md; PR artyomsv/code-spire#681).
 
   **Upgrading (one pool of provider keys):**
   1. Back up the database, and keep the encryption keyset with it. **There is no rollback without this backup**: the new
@@ -4377,6 +4377,12 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - A provider whose own key is the same as a build key that is switched off or rejected has no usable key, unless
     it has another one, until that build key is switched on or passes a Check. The log names both. The upgrade does not
     switch it on: somebody switched it off.
+  - If two providers of one vendor hold the same key, or a build key and a provider do, each keeps its copy, because
+    repositories name the provider that pays. The log names both labels and both providers. **A budget counts each copy
+    alone: split it between the copies, or remove one copy.** A copy that you replace, or that the vendor refuses, leaves
+    the other in use.
+  - A provider key that failed its last check before the upgrade is moved as a usable key, for builds too. The log names
+    it. Press Check, or replace it.
   - Build keys at an address no switched-on provider had get a new provider, named after the first of them. It is not
     the default.
   - A script that called `POST /api/harness-credentials` must use `POST /api/llm-providers/{id}/keys`. A script that

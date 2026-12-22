@@ -2051,7 +2051,8 @@ SELECT subject_kind, subject_id, kind, cost_millicents FROM llm_charge
 
 1. Revoke the key at the vendor, then push a commit or use "Re-run as full review". (A plain Re-run of the same commit
    with no open finding makes no model call, so it does not meet the key.) **Expected:** the review fails, and shortly
-   after the key reads rejected and the bell has a `CREDENTIAL_REJECTED` row that opens this page.
+   after the key reads rejected and the bell has one row for it that opens this page: `PROVIDER_KEYS_UNAVAILABLE` when
+   the provider has no other usable key, or `CREDENTIAL_REJECTED` when it has one.
 2. Press Edit, enter a wrong key and press "Test and save". **Expected:** refused, and nothing changed.
 3. Enter a good key. **Expected:** the key is available again under the same label, and its spending is still there. Review
    again in the same way: it works.

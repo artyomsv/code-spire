@@ -48,6 +48,12 @@ starts again on its reset day. A refused key leaves the pool. The page shows eac
 **Known limits, each without a fix here.**
 - **A dead key that only a verify call or a reply meets is not checked.** The review is posted unverified, or the reply
   fails. The key stays in the pool until a review call or a separate agent's call fails on it.
+- **A vendor that answers 401 for a missing scope would mark a working key.** After a failed review the app asks the
+  vendor for its model list with the key, and marks the key on a 401. A key that may call a model and not list models can
+  leave the pool this way, for builds too, if its vendor says 401 and not 403. No vendor's answer was measured. A 403 marks
+  nothing and is logged, so a key that its vendor refuses with 403 stays in use until a person presses Check.
+- **Two copies of one key are only named in the upgrade's log.** The page does not say later that two providers hold the
+  same key, and each copy's budget counts alone.
 - **A late answer of an earlier run can name the wrong key.** `ReviewGenerated` carries no run. When run 1's answer comes
   after a Re-run on the same commit, it is charged under run 2's slot and names run 2's key. The slot fault is older than
   the pool.
