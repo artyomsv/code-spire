@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
 import io.quarkus.test.junit.QuarkusTest;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -190,6 +192,40 @@ class HeldBuildUsersTest extends HeldBuildCase {
 
         assertFalse(users.endChecks(held.runId(), Duration.ofSeconds(-1)));
         assertEquals(List.of(), fixture.runtime.removals);
+    }
+
+    /** A permit that ended during the look can publish nothing, so its check must live. */
+    @Test
+    void aCheckLivesWhenTheLookAtItTookTheLastOfTheTime() throws Exception {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(held);
+        verifies.claim(check);
+        Future<Boolean> ending;
+        try (Connection c = dataSource.getConnection(); Statement table = c.createStatement()) {
+            c.setAutoCommit(false);
+            table.execute("LOCK TABLE runworker.work_verify IN ACCESS EXCLUSIVE MODE");
+            ending = threads.submit(() -> users.end(held.runId(), List.of(check.attemptId()), Duration.ofMillis(500)));
+            sleep(Duration.ofSeconds(2));
+            c.rollback();
+        }
+
+        assertFalse(ending.get(30, TimeUnit.SECONDS));
+        assertEquals(List.of(), fixture.runtime.removals);
+    }
+
+    /** An arm makes the prepare pod, with the forge's credential, before it asks whether it may go on. */
+    @Test
+    void aCheckOfABuildThatIsRevokedWhileItWaitsMakesNothing() throws Exception {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        Future<?> checking = startsChecking(HeldBuildFixture.checkOf(held));
+        fixture.runtime.duringRemoval = attempt -> runs.revoke(new RunCommand.HoldWorkRun(held.runId(), held.work()));
+        RunCommand.VerifyWork newer = HeldBuildFixture.checkOf(held);
+
+        fixture.check(newer);
+
+        checking.get(30, TimeUnit.SECONDS);
+        assertEquals(List.of("check started", "check removed"), fixture.events);
+        assertEquals(COULD_NOT_RUN, fixture.reasonOf(newer));
     }
 
     @Test

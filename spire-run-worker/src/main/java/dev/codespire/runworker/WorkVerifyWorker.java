@@ -99,6 +99,8 @@ public class WorkVerifyWorker {
         Optional<RunHandle> unit = localUnit(command.runId());
         if (unit.isEmpty()) return Observed.untouched(CHECKPOINT_MISSING);
         if (!users.end(command.runId(), older, HeldBuildUsers.LIMIT)) return Observed.untouched(COULD_NOT_RUN);
+        // Asked again: the wait can be minutes, and an arm prepares, with a credential, before it asks for itself.
+        if (runs.revoked(build)) return Observed.untouched(COULD_NOT_RUN);
         return check(publication, new Kept(unit.orElseThrow(), build), command);
     }
 

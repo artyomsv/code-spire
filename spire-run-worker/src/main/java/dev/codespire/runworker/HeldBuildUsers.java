@@ -103,8 +103,11 @@ public class HeldBuildUsers {
     private boolean end(PublicationRuntime publication, Check check, WaitLimit wait) {
         while (!wait.isOver()) {
             State before = stateOf(check.attempt());
+            if (wait.isOver()) {
+                return false; // The look took the last of the time, and whoever waits may not use the build any more.
+            }
             if (before == State.CLEANED) {
-                return !wait.isOver();
+                return true;
             }
             if (removed(publication, check) && before == State.OWES_A_REMOVAL) {
                 cleaned(check.attempt());

@@ -10,6 +10,7 @@ import dev.codespire.contract.event.RunResult;
 import io.quarkus.test.junit.QuarkusTest;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -128,6 +129,23 @@ class HeldBuildClaimsTest extends HeldBuildCase {
         assertEquals("publishing", rowOf(held).state());
     }
 
+    /** It was pushed and its disk is about to go: a build let in now would lose the disk while it reads it. */
+    @Test
+    void aRetryOfABuildWhoseDiskWaitsToBeRemovedStartsNothing() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        assertTrue(publications.claim(HeldBuildFixture.permitOf(held)));
+        runs.terminal(new RunResult.RunFinished(held.runId(), "refs/heads/spire/TEST-build", List.of("TEST-file"),
+                List.of(), Map.of(), false, List.of()));
+        assertEquals("finished", rowOf(held).state());
+        RunCommand.ExecuteWorkRun retry = fixture.retryOf(held);
+
+        fixture.build(retry);
+
+        assertRefused(retry);
+        runs.released(held.runId());
+        assertTrue(runs.claim(fixture.retryOf(held)).isClaimed(), "nothing is left to protect; it starts from the base");
+    }
+
     @Test
     void aSecondRetryStartsNothingWhileTheFirstRunsOrWaits() {
         RunCommand.ExecuteWorkRun held = fixture.waiting();
@@ -178,7 +196,7 @@ class HeldBuildClaimsTest extends HeldBuildCase {
         try (LockHolder holder = new LockHolder(held)) {
             checking = threads.submit(() -> verifies.claim(check));
             building = threads.submit(() -> runs.claim(retry));
-            publishing = threads.submit(() -> publications.attempt(HeldBuildFixture.permitOf(held), Duration.ofSeconds(30)));
+            publishing = threads.submit(() -> publications.attempt(HeldBuildFixture.permitOf(held), WaitLimit.of(Duration.ofSeconds(30))));
             until(() -> holder.waiting() == 3);
             assertFalse(checking.isDone() || building.isDone() || publishing.isDone());
             assertTrue(runs.claim(fixture.retryOf(fixture.command())).isClaimed(), "a retry of another build waits for nobody");

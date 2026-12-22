@@ -7,6 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunVerification;
 import io.quarkus.test.junit.QuarkusTest;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -37,7 +40,7 @@ class HeldBuildPublicationTest extends HeldBuildCase {
         RunCommand.VerifyWork check = HeldBuildFixture.checkOf(held);
         verifies.claim(check);
 
-        HeldClaim claim = publications.attempt(HeldBuildFixture.permitOf(held), LONG);
+        HeldClaim claim = publications.attempt(HeldBuildFixture.permitOf(held), WaitLimit.of(LONG));
 
         assertEquals(HeldClaim.busy(List.of(check.attemptId())), claim);
         assertEquals("ready", rowOf(held).state());
@@ -93,11 +96,11 @@ class HeldBuildPublicationTest extends HeldBuildCase {
         RunCommand.ExecuteWorkRun held = fixture.waiting();
         RunCommand.ExecuteWorkRun retry = fixture.retryOf(held);
         runs.claim(retry);
-        assertEquals(HeldClaim.REFUSED, publications.attempt(HeldBuildFixture.permitOf(held), LONG));
+        assertEquals(HeldClaim.REFUSED, publications.attempt(HeldBuildFixture.permitOf(held), WaitLimit.of(LONG)));
 
         fixture.becomesReady(retry);
 
-        assertEquals(HeldClaim.REFUSED, publications.attempt(HeldBuildFixture.permitOf(held), LONG));
+        assertEquals(HeldClaim.REFUSED, publications.attempt(HeldBuildFixture.permitOf(held), WaitLimit.of(LONG)));
         publishesNothingAndEndsNoCheck(held, HeldBuildFixture.permitOf(held));
     }
 
@@ -128,7 +131,7 @@ class HeldBuildPublicationTest extends HeldBuildCase {
         Future<HeldClaim> publishing;
         try (LockHolder holder = new LockHolder(held)) {
             publishing = threads.submit(() -> publications.attempt(
-                    HeldBuildFixture.permitOf(held, HeldBuildFixture.HEAD, expires), LONG));
+                    HeldBuildFixture.permitOf(held, HeldBuildFixture.HEAD, expires), WaitLimit.of(LONG)));
             until(() -> holder.waiting() == 1);
             assertTrue(Instant.now().isBefore(expires), "it began while the permit was good");
             until(() -> Instant.now().isAfter(expires.plusMillis(200)));
@@ -143,11 +146,78 @@ class HeldBuildPublicationTest extends HeldBuildCase {
         RunCommand.ExecuteWorkRun held = fixture.waiting();
         try (LockHolder holder = new LockHolder(held)) {
             Future<HeldClaim> publishing = threads.submit(
-                    () -> publications.attempt(HeldBuildFixture.permitOf(held), Duration.ofMillis(300)));
+                    () -> publications.attempt(HeldBuildFixture.permitOf(held), WaitLimit.of(Duration.ofMillis(300))));
 
             assertEquals(HeldClaim.REFUSED, publishing.get(20, TimeUnit.SECONDS), "the lock is still held");
             assertEquals(0, holder.waiting());
         }
+    }
+
+    /** The database counts the wait for each lock from zero, so two locks could take twice the time. */
+    @Test
+    void theTimeOfAPermitCoversBothOfItsLocks() throws Exception {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        try (Connection row = dataSource.getConnection()) {
+            row.setAutoCommit(false);
+            lockTheRowOf(held, row);
+            long start = System.nanoTime();
+            Future<HeldClaim> publishing;
+            try (LockHolder holder = new LockHolder(held)) {
+                publishing = threads.submit(() -> publications.attempt(
+                        HeldBuildFixture.permitOf(held), WaitLimit.of(Duration.ofSeconds(4))));
+                until(() -> holder.waiting() == 1);
+                until(() -> System.nanoTime() - start > TimeUnit.SECONDS.toNanos(3));
+            }
+
+            assertEquals(HeldClaim.REFUSED, publishing.get(30, TimeUnit.SECONDS));
+            assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(6), "the second lock got a time of its own");
+            row.rollback();
+        }
+    }
+
+    private static void lockTheRowOf(RunCommand.ExecuteWorkRun held, Connection c) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM runworker.work_run WHERE run_id=? FOR UPDATE")) {
+            ps.setString(1, held.runId());
+            ps.executeQuery().close();
+        }
+    }
+
+    @Test
+    void aClaimWhoseTimeIsOverPublishesNothing() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+
+        assertEquals(HeldClaim.REFUSED,
+                publications.attempt(HeldBuildFixture.permitOf(held), WaitLimit.of(Duration.ZERO)));
+        assertEquals("ready", rowOf(held).state());
+    }
+
+    /** Between the first question and the update a query runs, and the permit can end in that time. */
+    @Test
+    void aPermitThatEndsAfterItWasJudgedIsRefusedByTheUpdate() {
+        RunCommand.ExecuteWorkRun expired = fixture.waiting();
+        RunCommand.ExecuteWorkRun cancelled = fixture.waiting();
+        RunCommand.ExecuteWorkRun revoked = fixture.waiting();
+        claims.claim(cancelled.runId(), RunDispatcher.CANCEL_SLOT);
+        runs.revoke(new RunCommand.HoldWorkRun(revoked.runId(), revoked.work()));
+
+        isRefusedByTheUpdate(expired, Instant.now().minusSeconds(1));
+        isRefusedByTheUpdate(cancelled, Instant.now().plusSeconds(60));
+        isRefusedByTheUpdate(revoked, Instant.now().plusSeconds(60));
+    }
+
+    private void isRefusedByTheUpdate(RunCommand.ExecuteWorkRun held, Instant expires) {
+        WorkPublicationClaims judgedBefore = new WorkPublicationClaims() {
+            @Override boolean isAllowedNow(Connection c, RunCommand.PublishWorkRun request) {
+                return true;
+            }
+        };
+        judgedBefore.dataSource = dataSource;
+        judgedBefore.store = runs;
+        judgedBefore.leases = leases;
+        RunCommand.PublishWorkRun permit = HeldBuildFixture.permitOf(held, HeldBuildFixture.HEAD, expires);
+
+        assertEquals(HeldClaim.REFUSED, judgedBefore.attempt(permit, WaitLimit.of(LONG)));
+        assertEquals("ready", rowOf(held).state());
     }
 
     @Test

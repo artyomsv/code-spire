@@ -26,6 +26,13 @@ final class VerifySecrets {
         return List.of(VerifyNames.secretOf(runId, attempt), VerifyNames.webSecretOf(runId, attempt));
     }
 
+    /** As {@link #of}, with the two names that all attempts shared up to 0.3.6: the attempt may be from that time. */
+    static List<String> ofOne(String runId, String attempt) {
+        List<String> names = new ArrayList<>(of(runId, attempt));
+        names.addAll(UnitNames.sharedVerifySecrets(runId));
+        return List.copyOf(names);
+    }
+
     /**
      * Every Secret the unit may have, its verify attempts' included.
      *

@@ -65,9 +65,12 @@ final class HeldBuildRows {
                 && !hasSuccessor(c, heldRunId);
     }
 
-    /** Whether a new build may not start from this one: it is being pushed, or another build starts from it. */
+    /**
+     * Whether a new build may not start from this one: it is being pushed, its disk waits to be removed, or another build
+     * starts from it.
+     */
     static boolean isTaken(Connection c, String heldRunId) throws SQLException {
-        return exists(c, "SELECT 1 FROM runworker.work_run WHERE run_id=? AND state='publishing'", heldRunId)
+        return exists(c, "SELECT 1 FROM runworker.work_run WHERE run_id=? AND (state='publishing' OR release_pending)", heldRunId)
                 || hasSuccessor(c, heldRunId);
     }
 

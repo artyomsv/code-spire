@@ -4369,7 +4369,8 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading (run worker only; no setting, no message and no orchestrator change):
   - Migration run worker V7 adds `runworker.work_verify.cleaned_at` and an index, and makes the index
-    `work_run_started_from` again. It runs when the new worker starts, and takes the checks that had finished as removed.
+    `work_run_started_from` again. It runs when the new worker starts. A finished check of a build whose work is still
+    kept is removed once more by the next user, because an older worker did not record a removal that failed.
   - Stop the old run worker before the new one starts when you can: an old worker takes no part in the new refusals, so
     the two can still use one held build at the same time. A check that an old worker finishes after the migration is
     removed once more by the next user, which does no harm.

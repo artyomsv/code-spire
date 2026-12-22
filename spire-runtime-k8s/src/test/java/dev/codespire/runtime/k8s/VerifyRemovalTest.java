@@ -100,10 +100,7 @@ class VerifyRemovalTest {
     /** Up to 0.3.6 every attempt of a run used one Secret; a worker replaced during a verify may have left it. */
     @Test
     void aNewAttemptRemovesTheSecretThatAnOlderVersionLeft() {
-        Secret shared = VerifyPods.secret(VerifyMocks.unit(THIS));
-        String name = UnitNames.sharedVerifySecrets(RUN).getFirst();
-        shared.getMetadata().setName(name);
-        client.secrets().inNamespace(NAMESPACE).resource(shared).create();
+        String name = seedSharedSecret();
         CompletableFuture<VerifyRun> verifying = verify.verifying(THIS, () -> true);
 
         verify.units.awaitPod(VerifyMocks.preparePod());
@@ -111,6 +108,25 @@ class VerifyRemovalTest {
         assertNull(client.secrets().inNamespace(NAMESPACE).withName(name).get());
         verify.prepareEnds(VerifyUnits.CHECKPOINT_MISSING);
         VerifyMocks.resultOf(verifying);
+    }
+
+    /** Recovery removes one attempt by its id, and then records that nothing of it is left. */
+    @Test
+    void removingAnAttemptOfAnOlderVersionTakesItsSharedSecret() {
+        verify.seedAttempt(THIS);
+        String name = seedSharedSecret();
+
+        verify.units.runtime().removeVerify(HANDLE, VerifyMocks.ATTEMPT);
+
+        assertNull(client.secrets().inNamespace(NAMESPACE).withName(name).get());
+    }
+
+    private String seedSharedSecret() {
+        Secret shared = VerifyPods.secret(VerifyMocks.unit(THIS));
+        String name = UnitNames.sharedVerifySecrets(RUN).getFirst();
+        shared.getMetadata().setName(name);
+        client.secrets().inNamespace(NAMESPACE).resource(shared).create();
+        return name;
     }
 
     /** An attempt never runs twice, so what a new attempt finds is another attempt's leftover. */

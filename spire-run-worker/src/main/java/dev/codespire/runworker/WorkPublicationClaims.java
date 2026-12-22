@@ -8,6 +8,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -23,6 +24,16 @@ import javax.sql.DataSource;
 public class WorkPublicationClaims {
     /** PostgreSQL's code for a lock that was not free within {@code lock_timeout}. */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
+
+    /**
+     * No cancel, no revocation, and the permit lives, by the clock and not by {@code now()}, which is when the
+     * transaction began: a permit can expire while its claim waits for a lock.
+     */
+    private static final String ALLOWED_NOW = """
+            clock_timestamp() >= ? AND clock_timestamp() < ?
+            AND NOT EXISTS (SELECT 1 FROM runworker.run_claim WHERE run_id=? AND slot='cancel')
+            AND NOT EXISTS (SELECT 1 FROM runworker.work_publication_revocation WHERE run_id=? AND binding=?)
+            """;
 
     @Inject
     DataSource dataSource;
@@ -47,7 +58,7 @@ public class WorkPublicationClaims {
         Duration life = Duration.between(Instant.now(), request.permit().expiresAt());
         WaitLimit wait = WaitLimit.of(life.compareTo(HeldBuildUsers.LIMIT) < 0 ? life : HeldBuildUsers.LIMIT);
         while (true) {
-            HeldClaim claim = attempt(request, wait.left());
+            HeldClaim claim = attempt(request, wait);
             if (claim.answer() != HeldClaim.Answer.BUSY) {
                 return claim.isClaimed();
             }
@@ -60,17 +71,21 @@ public class WorkPublicationClaims {
     /**
      * One claim: claimed, refused, or busy with the checks that must end first.
      *
-     * @param lockWait how long each lock is waited for; a lock that is not free by then refuses the permit
+     * @param wait the time of the whole claim, both of its locks included; when it is over the permit is refused
      */
-    HeldClaim attempt(RunCommand.PublishWorkRun request, Duration lockWait) {
+    HeldClaim attempt(RunCommand.PublishWorkRun request, WaitLimit wait) {
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
-            HeldClaim claim = decidedOrRolledBack(c, request, lockWait);
-            if (claim.isClaimed()) {
-                c.commit();
-            } else {
+            HeldClaim claim = decidedOrRolledBack(c, request, wait);
+            if (!claim.isClaimed()) {
                 c.rollback();
+                return claim;
             }
+            if (wait.isOver()) {
+                c.rollback();
+                return HeldClaim.REFUSED;
+            }
+            c.commit();
             return claim;
         } catch (SQLException failure) {
             if (LOCK_NOT_AVAILABLE.equals(failure.getSQLState())) {
@@ -80,11 +95,13 @@ public class WorkPublicationClaims {
         }
     }
 
-    private HeldClaim decidedOrRolledBack(Connection c, RunCommand.PublishWorkRun request, Duration lockWait)
+    private HeldClaim decidedOrRolledBack(Connection c, RunCommand.PublishWorkRun request, WaitLimit wait)
             throws SQLException {
         try {
-            HeldBuildRows.limitLockWaits(c, lockWait);
+            HeldBuildRows.limitLockWaits(c, wait.left());
             HeldBuildRows.lock(c, request.runId());
+            // Again for the row's lock: the database counts the time of each lock from zero.
+            HeldBuildRows.limitLockWaits(c, wait.left());
             return decided(c, request);
         } catch (SQLException failure) {
             c.rollback();
@@ -102,7 +119,9 @@ public class WorkPublicationClaims {
         if (!checks.isEmpty()) {
             return HeldClaim.busy(checks);
         }
-        publishing(c, request);
+        if (!publishing(c, request)) {
+            return HeldClaim.REFUSED;
+        }
         lease(c, held.orElseThrow());
         return HeldClaim.claimed(List.of());
     }
@@ -122,33 +141,35 @@ public class WorkPublicationClaims {
                 && held.ready().head().equals(permit.head());
     }
 
-    /**
-     * No cancel, no revocation, and the permit lives. Read after the locks, by the clock and not by {@code now()}, which
-     * is when the transaction began: a permit can expire while its claim waits for a lock.
-     */
-    private static boolean isAllowedNow(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("""
-                SELECT clock_timestamp(),
-                    EXISTS (SELECT 1 FROM runworker.run_claim WHERE run_id=? AND slot='cancel')
-                    OR EXISTS (SELECT 1 FROM runworker.work_publication_revocation WHERE run_id=? AND binding=?)
-                """)) {
-            ps.setString(1, request.runId());
-            ps.setString(2, request.runId());
-            ps.setString(3, request.permit().work().publicationKey());
+    /** Asked after the locks and before a check is named: a permit that is not good must end none. */
+    boolean isAllowedNow(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 WHERE " + ALLOWED_NOW)) {
+            bindAllowedNow(ps, 1, request);
             try (ResultSet row = ps.executeQuery()) {
-                return row.next() && !row.getBoolean(2) && request.permit().validAt(row.getTimestamp(1).toInstant());
+                return row.next();
             }
         }
     }
 
-    private void publishing(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
+    private static void bindAllowedNow(PreparedStatement ps, int first, RunCommand.PublishWorkRun request)
+            throws SQLException {
+        ps.setTimestamp(first, Timestamp.from(request.permit().issuedAt()));
+        ps.setTimestamp(first + 1, Timestamp.from(request.permit().expiresAt()));
+        ps.setString(first + 2, request.runId());
+        ps.setString(first + 3, request.runId());
+        ps.setString(first + 4, request.permit().work().publicationKey());
+    }
+
+    /** @return false when the permit ended, or was cancelled or revoked, since {@link #isAllowedNow} was asked */
+    private boolean publishing(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-                UPDATE runworker.work_run SET state='publishing',permit=?,permit_id=?,updated_at=now() WHERE run_id=?
-                """)) {
+                UPDATE runworker.work_run SET state='publishing',permit=?,permit_id=?,updated_at=now() WHERE run_id=? AND
+                """ + ALLOWED_NOW)) {
             ps.setBytes(1, store.encode(request.runId(), "permit", request));
             ps.setObject(2, request.permit().deliveryAttemptId());
             ps.setString(3, request.runId());
-            ps.executeUpdate();
+            bindAllowedNow(ps, 4, request);
+            return ps.executeUpdate() == 1;
         }
     }
 

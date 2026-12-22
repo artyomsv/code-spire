@@ -85,7 +85,7 @@ final class VerifyObjects {
     }
 
     private List<String> secretsOf(String runId, String attempt) {
-        return attempt == null ? new VerifySecrets(client, namespace).ofVerifies(runId) : VerifySecrets.of(runId, attempt);
+        return attempt == null ? new VerifySecrets(client, namespace).ofVerifies(runId) : VerifySecrets.ofOne(runId, attempt);
     }
 
     /**
