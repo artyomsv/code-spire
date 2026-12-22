@@ -142,7 +142,7 @@ class WorkReviewChecksTest {
         source.held = List.of(FAIL, check("legacy", "error", null), check("other", "failure", "denied"));
         source.tail = new LogTail("src/a.ts:1 error TS1000: TEST", true, LOG_KIB * 1024L);
         assertNull(source.read().logs(), "a log of exactly the limit is read whole, and another was not fetched");
-        source.tail = new LogTail("src/a.ts:1 error TS1000: TEST", true, 1_861_737L);
+        source.tail = new LogTail("TEST cut line\nsrc/a.ts:1 error TS1000: TEST", true, 1_861_737L);
         assertEquals(READY, source.read().outcome());
         assertEquals(new CheckLogNotice(HEAD, LOG_KIB, 1, 1, 1_861_737L), source.read().logs());
         source.tail = new LogTail("no place here", true, 1_861_737L);
@@ -150,6 +150,17 @@ class WorkReviewChecksTest {
         source.tail = new LogTail("a middle slice", false);
         assertEquals(INSUFFICIENT, source.read().outcome());
         assertEquals(new CheckLogNotice(HEAD, LOG_KIB, 1, 1, null), source.read().logs(), "its size is not known");
+    }
+
+    /** The cut can fall inside a path, and what is left of it names a file that did not fail. */
+    @Test void thePartialFirstLineOfACutLogIsNotRead() {
+        Fake source = new Fake();
+        source.tail = new LogTail("Main.java:42: error: TEST\nTEST noise", true, 1_861_737L);
+        assertEquals(UNLOCATED, source.read().outcome());
+        source.tail = new LogTail("Main.java:42: error: TEST\nTEST noise", true, 40L);
+        assertEquals(READY, source.read().outcome(), "a whole log has a whole first line");
+        source.tail = new LogTail("Main.java:42: error: TEST", true, 1_861_737L);
+        assertEquals(UNLOCATED, source.read().outcome(), "all of it is one partial line");
     }
 
     @Test void logsThatFitAreSaidToFitOnlyWhenEveryOneWasFetched() {

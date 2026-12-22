@@ -100,9 +100,9 @@ final class CheckDiagnostics {
         return tail != null && tail.reachedEnd() && tail.text() != null;
     }
 
-    /** The last facts of a {@link #readable} log, oldest first. */
-    static List<String> logFacts(SecretScrub scrub, LogTail tail) {
-        return new CheckLogScan(scrub, tail.text()).facts();
+    /** The last facts of a {@link #readable} log's whole lines, oldest first. */
+    static List<String> logFacts(SecretScrub scrub, String text) {
+        return new CheckLogScan(scrub, text).facts();
     }
 
     /** The scrub costs most of the scan, so it runs only on a line that has a fact; the fact comes from its result. */
@@ -129,34 +129,36 @@ final class CheckDiagnostics {
 
     /** One job's facts: the log's first, for their error codes, then the places only the annotations name. */
     static String message(List<String> logFacts, List<String> places) {
-        List<String> kept = refined(logFacts, places);
+        Set<String> told = logFacts.stream().flatMap(fact -> placesOf(parts(fact)[0], places).stream()
+                .filter(place -> parts(fact)[1].equals(parts(place)[1]))).collect(Collectors.toSet());
+        List<String> kept = refined(logFacts, places, told);
         for (String place : places) {
-            if (kept.size() < MAX_LINES && !kept.contains(place) && !told(logFacts, place)) kept.add(place);
+            if (kept.size() < MAX_LINES && !kept.contains(place) && !told.contains(place)) kept.add(place);
         }
         return kept.isEmpty() ? UNAVAILABLE : String.join("\n", kept);
     }
 
     /** "file FAILED" gives its own slot to a line annotated in that file, so no other place can take it. */
-    private static List<String> refined(List<String> logFacts, List<String> places) {
+    private static List<String> refined(List<String> logFacts, List<String> places, Set<String> told) {
         List<String> kept = new ArrayList<>();
         for (String fact : logFacts) {
-            List<String> inFile = placesOf(fact, places);
+            List<String> inFile = fact.endsWith(TEST_FAILED)
+                    ? placesOf(fact.substring(0, fact.length() - TEST_FAILED.length()), places) : List.of();
             if (inFile.isEmpty()) kept.add(fact);
-            else inFile.stream().filter(place -> !kept.contains(place) && !told(logFacts, place)).findFirst().ifPresent(kept::add);
+            else inFile.stream().filter(place -> !kept.contains(place) && !told.contains(place)).findFirst().ifPresent(kept::add);
         }
         return kept;
     }
 
-    /** The places in the test file a "file FAILED" fact names; none for any other fact. */
-    private static List<String> placesOf(String fact, List<String> places) {
-        if (!fact.endsWith(TEST_FAILED)) return List.of();
-        String file = fact.substring(0, fact.length() - TEST_FAILED.length());
-        return places.stream().filter(place -> sameFile(file, parts(place)[0])).toList();
-    }
-
-    /** The log already names this place. Two annotations are never compared so: "src/a.ts" and "app/src/a.ts" are two files. */
-    private static boolean told(List<String> logFacts, String place) {
-        return logFacts.stream().anyMatch(fact -> samePlace(parts(fact), parts(place)));
+    /**
+     * The places in the one annotated file the log's {@code file} names: that very path, else the only one that ends as it
+     * does. "src/a.ts" names neither of "app/src/a.ts" and "web/src/a.ts".
+     */
+    private static List<String> placesOf(String file, List<String> places) {
+        List<String> exact = places.stream().filter(place -> file.equals(parts(place)[0])).toList();
+        if (!exact.isEmpty()) return exact;
+        List<String> alike = places.stream().filter(place -> sameEnd(file, parts(place)[0])).toList();
+        return alike.stream().map(place -> parts(place)[0]).distinct().count() == 1 ? alike : List.of();
     }
 
     /** A fact's file, then its line when it has one. */
@@ -164,13 +166,9 @@ final class CheckDiagnostics {
         return fact.split("[: ]");
     }
 
-    private static boolean samePlace(String[] one, String[] other) {
-        return sameFile(one[0], other[0]) && one[1].equals(other[1]);
-    }
-
     /** A tool names a file from its own directory, or in full; an annotation from the repository's root. */
-    private static boolean sameFile(String one, String other) {
-        return one.equals(other) || one.endsWith("/" + other) || other.endsWith("/" + one);
+    private static boolean sameEnd(String one, String other) {
+        return one.endsWith("/" + other) || other.endsWith("/" + one);
     }
 
     /** The structured part of one cleaned line, or null when it has none. */

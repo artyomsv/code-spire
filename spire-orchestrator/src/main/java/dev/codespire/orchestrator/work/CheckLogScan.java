@@ -9,12 +9,15 @@ import java.util.regex.Pattern;
 /**
  * The last facts of one log, looked for from its end. It holds one line at a time, because twelve logs of several MiB
  * are searched at once. Only the steps that failed are read, so no other step's output takes their place; a log that
- * marks no failed step is read whole. An interrupt ends the search: its reader has gone.
+ * marks no failed step is read whole. The group that opens a step repeats its command and environment, which say nothing
+ * about the failure, so it is never read; a group the step itself printed is. An interrupt ends the search: its reader has gone.
  */
 final class CheckLogScan {
     /** How an Actions log starts a step and ends a failed one. */
     private static final Pattern STEP = Pattern.compile("^(?:\\S+Z )?##\\[group\\]Run ");
     private static final Pattern STEP_FAILED = Pattern.compile("^(?:\\S+Z )?##\\[error\\]Process completed with exit code \\d");
+    private static final Pattern GROUP = Pattern.compile("^(?:\\S+Z )?##\\[group\\]");
+    private static final Pattern GROUP_END = Pattern.compile("^(?:\\S+Z )?##\\[endgroup\\]");
     /** Longer than a timestamp and either mark. */
     private static final int MARK = 120;
     /** A longer line is a dump, not a diagnostic. */
@@ -23,12 +26,22 @@ final class CheckLogScan {
     private final SecretScrub scrub;
     private final String text;
     private final List<String> kept = new ArrayList<>();
+    /** Facts inside a group whose first line is not reached yet, so whose group it is, is not known. */
+    private final List<String> grouped = new ArrayList<>();
+    private boolean inGroup;
     private boolean failureMarked;
     private boolean reading;
 
     CheckLogScan(SecretScrub scrub, String text) {
         this.scrub = scrub;
         this.text = text;
+    }
+
+    /** The text of a tail that was cut, from its first whole line: "NotMain.java:42" cut in the name reads as another file. */
+    static String fromFirstWholeLine(String cut) {
+        int end = 0;
+        while (end < cut.length() && cut.charAt(end) != '\n' && cut.charAt(end) != '\r') end++;
+        return cut.substring(end);
     }
 
     /** Oldest first. A marked failure without a fact is no fact: the steps around it did not fail. */
@@ -42,7 +55,10 @@ final class CheckLogScan {
         return List.copyOf(kept);
     }
 
+    /** A group the text starts in has no first line to tell whose it is, so what it holds is left out. */
     private void walk() {
+        inGroup = false;
+        grouped.clear();
         int end = text.length();
         while (end >= 0 && kept.size() < CheckDiagnostics.MAX_LINES && !Thread.currentThread().isInterrupted()) {
             int start = lineStart(end);
@@ -64,11 +80,28 @@ final class CheckLogScan {
             reading = true;
             return;
         }
-        if (reading && end - start <= MAX_READ) keep(CheckDiagnostics.scrubbedFact(scrub, text.substring(start, end)));
-        if (failureMarked && STEP.matcher(mark).find()) reading = false; // Its first line: the step before it did not fail.
+        if (STEP.matcher(mark).find()) {
+            closeGroup(List.of());
+            if (failureMarked) reading = false; // The step before it did not fail.
+        } else if (GROUP.matcher(mark).find()) {
+            closeGroup(List.copyOf(grouped));
+        } else if (GROUP_END.matcher(mark).find()) {
+            closeGroup(List.copyOf(grouped)); // A second end without a first line: what was held is plain output.
+            inGroup = true;
+        } else if (reading && end - start <= MAX_READ) {
+            keep(CheckDiagnostics.scrubbedFact(scrub, text.substring(start, end)));
+        }
+    }
+
+    private void closeGroup(List<String> facts) {
+        facts.stream().filter(fact -> kept.size() < CheckDiagnostics.MAX_LINES).forEach(kept::add);
+        grouped.clear();
+        inGroup = false;
     }
 
     private void keep(String fact) {
-        if (fact != null && fact.length() <= CheckDiagnostics.MAX_LINE && !kept.contains(fact)) kept.add(fact);
+        if (fact == null || fact.length() > CheckDiagnostics.MAX_LINE || kept.contains(fact) || grouped.contains(fact)) return;
+        if (!inGroup) kept.add(fact);
+        else if (grouped.size() < CheckDiagnostics.MAX_LINES) grouped.add(fact);
     }
 }

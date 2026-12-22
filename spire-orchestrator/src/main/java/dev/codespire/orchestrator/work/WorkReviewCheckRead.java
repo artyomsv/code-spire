@@ -108,8 +108,11 @@ final class WorkReviewCheckRead {
         int limit = ask.logKib() * 1024;
         LogTail tail = source.fetchCheckLogTail(ask.repo(), new CheckRun(job.name(), job.conclusion(), job.logRef()), limit);
         if (tail == null) return null;
-        sizes.add(CheckLogNotice.Size.of(tail, limit));
-        return CheckDiagnostics.readable(tail) ? CheckDiagnostics.logFacts(ask.scrub(), tail) : null;
+        CheckLogNotice.Size size = CheckLogNotice.Size.of(tail, limit);
+        sizes.add(size);
+        if (!CheckDiagnostics.readable(tail)) return null;
+        String lines = size.oversized() ? CheckLogScan.fromFirstWholeLine(tail.text()) : tail.text();
+        return CheckDiagnostics.logFacts(ask.scrub(), lines);
     }
 
     /** Null when nothing is known: "every log fits" is said only when every log was fetched. */

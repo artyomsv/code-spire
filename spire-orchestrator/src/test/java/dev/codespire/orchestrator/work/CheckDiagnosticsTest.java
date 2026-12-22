@@ -1,7 +1,6 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.scm.CheckAnnotation;
-import dev.codespire.contract.scm.LogTail;
 import dev.codespire.secrets.SecretScrub;
 import java.util.List;
 import java.util.Map;
@@ -13,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** What one job's log and annotations say, as structure only. */
 class CheckDiagnosticsTest {
     private static String said(String log, CheckAnnotation... annotations) {
-        return CheckDiagnostics.message(CheckDiagnostics.logFacts(SecretScrub.none(), new LogTail(log, true)),
+        return CheckDiagnostics.message(CheckDiagnostics.logFacts(SecretScrub.none(), log),
                 CheckDiagnostics.places(SecretScrub.none(), List.of(annotations)));
     }
 
@@ -116,6 +115,30 @@ class CheckDiagnosticsTest {
         String log = "src/x.ts:1 error TS1\nsrc/y.ts:2 error TS2\nsrc/z.ts:3 error TS3\nFAIL src/a.test.ts";
         assertEquals("src/x.ts:1 error\nsrc/y.ts:2 error\nsrc/z.ts:3 error\nsrc/a.test.ts:52 error",
                 said(log, new CheckAnnotation("src/b.ts", 8), new CheckAnnotation("src/a.test.ts", 52)));
+    }
+
+    /** The runner repeats the command and its environment in the step's first group; a tool's own group is output. */
+    @Test void aStepsCommandIsNotItsOutput() {
+        String failed = "##[error]Process completed with exit code 1.";
+        Stream<String> silent = Stream.of("##[group]Run grep \"FAIL src/demo.ts\" report.txt", "grep \"FAIL src/demo.ts\" report.txt",
+                "env:", "  TEST_A: src/a.ts:1 error", "  TEST_B: src/b.ts:2 error", "  TEST_C: src/c.ts:3 error",
+                "  TEST_D: src/d.ts:4 error", "##[endgroup]", failed);
+        assertEquals(CheckDiagnostics.UNAVAILABLE, said(actionsLog(silent)));
+        Stream<String> grouped = Stream.of("##[group]Run TEST-build", "TEST-build src/demo.ts:9 error", "##[endgroup]",
+                "src/a.ts:1 error TS1000: TEST", "##[group]TEST-compile", "src/b.ts:2 error TS2000: TEST", "##[endgroup]", failed);
+        assertEquals("src/a.ts:1 error TS1000\nsrc/b.ts:2 error TS2000", said(actionsLog(grouped)));
+        assertEquals(CheckDiagnostics.UNAVAILABLE, said("  TEST_A: src/a.ts:1 error\n##[endgroup]\n" + failed),
+                "the group's first line was cut off");
+    }
+
+    @Test void anExactPathWinsAndAnEndThatFitsTwoFilesNamesNeither() {
+        String full = "src/x.ts:1 error TS1\nsrc/y.ts:2 error TS2\nsrc/z.ts:3 error TS3\nFAIL src/a.test.ts";
+        String errors = "src/x.ts:1 error\nsrc/y.ts:2 error\nsrc/z.ts:3 error\n";
+        CheckAnnotation app = new CheckAnnotation("app/src/a.test.ts", 8);
+        assertEquals(errors + "src/a.test.ts:52 error", said(full, app, new CheckAnnotation("src/a.test.ts", 52)));
+        assertEquals(errors + "src/a.test.ts FAILED", said(full, app, new CheckAnnotation("web/src/a.test.ts", 9)));
+        assertEquals("src/a.ts:7 error\napp/src/a.ts:7 error", said("src/a.ts:7 error",
+                new CheckAnnotation("app/src/a.ts", 7), new CheckAnnotation("src/a.ts", 7)));
     }
 
     @Test void twoFilesWithTheSameEndAreTwoPlaces() {
