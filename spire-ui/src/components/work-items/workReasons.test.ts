@@ -33,6 +33,7 @@ describe('workReason', () => {
   });
 
   it('names a spent key budget, the day it starts again and where to raise it', () => {
+    expect(workReason('key_budget_reached')).toContain('can be used now, and at least one has reached its budget.');
     expect(workReason('key_budget_reached:2027-01-01')).toContain('The first budget starts again on 2027-01-01 (UTC).');
     expect(workReason('key_budget_reached:2027-01-01')).toContain('Raise a budget in Settings → AI providers');
     expect(workReason('key_budget_reached')).not.toContain('starts again');

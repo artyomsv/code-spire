@@ -35,7 +35,8 @@ class FixRunDispatcherKeyKindTest extends FixRunDispatcherFixture {
 
         FixRunDispatcher.Refused refused = assertInstanceOf(FixRunDispatcher.Refused.class, dispatch());
 
-        assertEquals("Every openai key has reached its budget. The first budget starts again on 2027-01-01 00:00 UTC."
+        assertEquals("No openai key can be used now, and at least one has reached its budget."
+                + " The first budget starts again on 2027-01-01 00:00 UTC."
                 + " Raise a budget to continue.", refused.why());
         assertEquals(List.of(), launched);
         assertEquals(1, keyKindsAsked.size(), "no other vendor's key is tried");

@@ -207,7 +207,7 @@ function pricingSentence(types: string): string {
 
 /** "key_budget_reached:2027-01-01" carries the day the first budget starts again. */
 function budgetSentence(day: string): string {
-  return 'Every API key that could pay for this run has reached its budget, so the run was not started.'
+  return 'No API key that could pay for this run can be used now, and at least one has reached its budget.'
     + (day ? ` The first budget starts again on ${day} (UTC).` : '')
     + ' Raise a budget in Settings → AI providers to continue.';
 }

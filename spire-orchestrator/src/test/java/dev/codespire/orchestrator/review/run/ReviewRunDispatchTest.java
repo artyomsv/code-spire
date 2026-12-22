@@ -99,8 +99,8 @@ class ReviewRunDispatchTest extends ReviewRunDispatchFixture {
 
         ReviewRunDispatch.Outcome outcome = dispatch().dispatch(REQUEST);
 
-        assertEquals(new ReviewRunDispatch.Refused("Every TEST-vendor key has reached its budget. The first budget starts"
-                + " again on 2027-01-01 00:00 UTC. Raise a budget to continue."), outcome);
+        assertEquals(new ReviewRunDispatch.Refused("No TEST-vendor key can be used now, and at least one has reached"
+                + " its budget. The first budget starts again on 2027-01-01 00:00 UTC. Raise a budget to continue."), outcome);
         assertTrue(rows.isEmpty(), "a refusal writes no row");
         assertTrue(reviewLane.isEmpty() && buildLane.isEmpty(), "and sends nothing");
     }

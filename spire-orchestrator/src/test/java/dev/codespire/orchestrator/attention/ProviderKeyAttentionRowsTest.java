@@ -66,9 +66,9 @@ class ProviderKeyAttentionRowsTest {
         assertEquals("KEY_BUDGET_REACHED", row.code());
         assertEquals(Severity.WARNING, row.severity());
         assertEquals("/settings/ai-providers", row.action());
-        assertEquals("No API key of LLM provider " + name + " can pay now, and at least one has reached its budget. The"
-                + " first budget starts again on " + SeatSentences.utc(TestPoolKeys.resetOf(provider, spent))
-                + ". Raise a budget to continue.", row.message());
+        assertEquals("No API key of LLM provider '" + name + "' can be used now, and at least one has reached its budget."
+                + " The first budget starts again on " + SeatSentences.utc(TestPoolKeys.resetOf(provider, spent))
+                + ". Raise a budget to continue. Reviews and runs on these keys are refused.", row.message());
     }
 
     /** The bell pushes on every change of the list, so more spending must not change it. */

@@ -50,8 +50,8 @@ final class ProviderKeyAttentionRows {
             PoolHealth health = PoolHealth.readProvider(c, provider.id());
             if (health.exhausted() && health.overBudget() > 0) {
                 rows.add(new AttentionView(BUDGET_CODE, Severity.WARNING, provider.name(),
-                        "No API key of LLM provider " + provider.name() + " can pay now, and at least one has reached"
-                                + " its budget. " + KeyBudgets.startsAgain(health.resetsAt()), SETTINGS));
+                        KeyBudgets.noKeyUsable("API key of LLM provider '" + provider.name() + "'", health.resetsAt())
+                                + " Reviews and runs on these keys are refused.", SETTINGS));
             } else if (provider.paysReviews() && (health.members() == 0 || health.exhausted())) {
                 rows.add(new AttentionView(UNAVAILABLE_CODE, Severity.BLOCKING, provider.name(),
                         "LLM provider " + provider.name() + " has no API key that can pay now: each one is refused,"

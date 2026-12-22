@@ -3,7 +3,6 @@ package dev.codespire.orchestrator.attention;
 import dev.codespire.contract.attention.AttentionView;
 import dev.codespire.contract.attention.AttentionView.Severity;
 import dev.codespire.orchestrator.factory.BlockedChanges;
-import dev.codespire.orchestrator.factory.KeyBudgets;
 import dev.codespire.orchestrator.factory.PoolHealth;
 import dev.codespire.orchestrator.factory.SeatSentences;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -100,6 +99,9 @@ public class RunAttentionRows {
      * nothing either: a deployment that never runs the factory should not be nagged about a feature
      * it does not use, and the dispatch refusal already names what to configure to whoever tried.
      *
+     * <p>A kind with a key over its budget has no row here: {@link ProviderKeyAttentionRows} names that key's provider,
+     * and one cause is one row. Its runs are refused all the same, so it still counts when no factory run can start.
+     *
      * <p>The condition comes from {@link PoolHealth}, which is also what the selector's refusal
      * reads. It used to be a third copy of the same predicate here, and the copies had already
      * drifted: this row named the permanently-refused half of a mixed pool and the dispatch refusal
@@ -116,8 +118,10 @@ public class RunAttentionRows {
         }
         boolean nothingServes = spent.size() == kinds.size();
         for (SpentKind kind : spent) {
-            rows.add(new AttentionView(POOL_CODE, Severity.BLOCKING, kind.kind(),
-                    poolMessage(kind, nothingServes), "/"));
+            if (kind.health().overBudget() == 0) {
+                rows.add(new AttentionView(POOL_CODE, Severity.BLOCKING, kind.kind(),
+                        poolMessage(kind, nothingServes), "/"));
+            }
         }
     }
 
@@ -145,17 +149,14 @@ public class RunAttentionRows {
         PoolHealth health = spent.health();
         String consequence = nothingServes ? "so no factory run can start"
                 : "so no run paid with " + kind + " keys can start";
-        if (health.resting() == 0 && health.overBudget() == 0) {
+        if (health.resting() == 0) {
             return "All " + health.rejected() + " " + kind + " harness credential(s) were refused by their"
                     + " provider, " + consequence + ". Nothing recovers on its own — rotating onto a"
                     + " refused key spends a request per run to rediscover it is dead. Replace the keys,"
                     + " or clear one you have fixed.";
         }
-        String rest = health.resting() == 0 ? "" : " The earliest rate limit lifts at " + health.returnsAt() + ".";
-        String budget = health.overBudget() == 0 ? ""
-                : " At least one has reached its budget. " + KeyBudgets.startsAgain(health.resetsAt());
-        return "Every " + kind + " harness credential is exhausted, " + consequence + "." + rest + budget
-                + health.permanentlyLostHalf();
+        return "Every " + kind + " harness credential is exhausted, " + consequence + ". The earliest rate"
+                + " limit lifts at " + health.returnsAt() + "." + health.permanentlyLostHalf();
     }
 
     private void collectPushGateRefusals(Connection c, List<AttentionView> rows) throws SQLException {

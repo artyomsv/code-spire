@@ -2796,3 +2796,9 @@ authorized label to one idle item and withhold delivery for another until the li
 scan finds it. Replay each route and check for a single gate under an approval
 policy. Confirm a denied actor cannot admit either fresh control item. Record both
 account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-comparison).
+
+## Provider key budgets (2026-12-22)
+
+A run that is dispatched again after an unconfirmed send loses the id of its API key (`FactoryRunProjection`, on
+purpose: either of the two sends can be the one that runs). Its charge then names no key and counts against no budget,
+so that key can spend more than its budget by the cost of that run. This is rare, and no test covers it.

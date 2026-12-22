@@ -5,9 +5,9 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 
 /**
- * Every API key that could pay for a run has reached its budget. An {@link IllegalStateException} whose message is the
- * stable token {@link #REASON}, as {@link SeatsRestingException} has one; a caller that can show more reads
- * {@link #runRefusal()} or {@link #resetDay()}.
+ * No API key that could pay for a run can be used now, and the first to return is one that spent its budget. An
+ * {@link IllegalStateException} whose message is the stable token {@link #REASON}, as {@link SeatsRestingException} has
+ * one; a caller that can show more reads {@link #runRefusal()} or {@link #resetDay()}.
  */
 public final class KeyBudgetReachedException extends IllegalStateException {
 
@@ -30,6 +30,6 @@ public final class KeyBudgetReachedException extends IllegalStateException {
 
     /** The sentence a refused run carries. */
     public String runRefusal() {
-        return KeyBudgets.everyKeyReached(vendor + " key", resetsAt);
+        return KeyBudgets.noKeyUsable(vendor + " key", resetsAt);
     }
 }

@@ -20,7 +20,7 @@ final class HarnessKeys {
         return pool.select(HarnessPolicy.keyKind(harness));
     }
 
-    /** Every key that could pay this harness has reached its budget; it carries the sentence and the date. */
+    /** No key that could pay this harness can be used now, for a budget; it carries the sentence and the date. */
     static KeyBudgetReachedException budgetReached(String harness, Instant resetsAt) {
         return new KeyBudgetReachedException(HarnessPolicy.keyKind(harness).orElse("harness"), resetsAt);
     }

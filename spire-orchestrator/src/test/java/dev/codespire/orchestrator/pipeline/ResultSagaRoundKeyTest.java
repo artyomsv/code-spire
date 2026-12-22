@@ -189,8 +189,8 @@ class ResultSagaRoundKeyTest {
 
         assertTrue(emitted.isEmpty(), emitted.toString());
         assertEquals("refused", projection.statuses.getLast());
-        assertEquals("Every API key of LLM provider 'TEST-provider' has reached its budget. The first budget starts again"
-                + " on 2027-01-01 00:00 UTC. Raise a budget to continue. Budgets are in Settings → AI providers.",
+        assertEquals("No API key of LLM provider 'TEST-provider' can be used now, and at least one has reached its budget."
+                + " The first budget starts again on 2027-01-01 00:00 UTC. Raise a budget to continue. Budgets are in Settings → AI providers.",
                 projection.notes.getLast());
         assertTrue(projection.terminalFailures.isEmpty(), projection.terminalFailures.toString());
         assertEquals(List.of(new RecordCommand.RecordFailure(COMMIT, "GenerateReview", false)), recorded);
@@ -206,7 +206,9 @@ class ResultSagaRoundKeyTest {
         saga.on(generated(null));
 
         assertEquals(1, emitted.size(), emitted.toString());
-        assertInstanceOf(ActionCommand.PostComments.class, emitted.getFirst());
+        ActionCommand.PostComments post = assertInstanceOf(ActionCommand.PostComments.class, emitted.getFirst());
+        assertEquals(List.of("The findings were not verified: the review's provider has no API key that can pay now."),
+                post.findings().inputNotes());
         assertTrue(projection.statuses.isEmpty(), "not refused: " + projection.statuses);
     }
 

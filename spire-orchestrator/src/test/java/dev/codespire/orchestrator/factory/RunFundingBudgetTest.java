@@ -45,7 +45,8 @@ class RunFundingBudgetTest {
                 () -> funding(new HarnessCredentialPool.Selection.OverBudget(RESETS)).fund(keyChoice()));
 
         assertEquals("key_budget_reached", refused.getMessage());
-        assertEquals("Every openai key has reached its budget. The first budget starts again on 2027-01-01 00:00 UTC."
+        assertEquals("No openai key can be used now, and at least one has reached its budget."
+                + " The first budget starts again on 2027-01-01 00:00 UTC."
                 + " Raise a budget to continue.", refused.runRefusal());
         assertEquals("2027-01-01", refused.resetDay().toString());
         assertEquals(List.of(Optional.of("openai")), kindsAsked, "asked once, for its own vendor only");

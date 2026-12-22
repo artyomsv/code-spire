@@ -159,6 +159,6 @@ public record DefaultLlm(String packed, String model, String providerName, UUID 
     }
 
     private String budgetSentence() {
-        return KeyBudgets.everyKeyReached("API key of LLM provider '" + providerName + "'", resetsAt);
+        return KeyBudgets.noKeyUsable("API key of LLM provider '" + providerName + "'", resetsAt);
     }
 }

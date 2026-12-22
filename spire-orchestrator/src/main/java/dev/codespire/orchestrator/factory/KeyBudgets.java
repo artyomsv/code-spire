@@ -53,17 +53,14 @@ public final class KeyBudgets {
     }
 
     /**
-     * The one sentence of a call refused for its keys' budgets.
+     * The one text for keys that a budget keeps from paying. It does not say that every key spent its budget: another
+     * one can be refused or resting. A date and never a countdown, because the attention panel shows it too.
      *
-     * @param key whose keys, in the singular, such as {@code "key of LLM provider 'x'"}
+     * @param key whose keys, in the singular, such as {@code "API key of LLM provider 'x'"}
      */
-    public static String everyKeyReached(String key, Instant resetsAt) {
-        return "Every " + key + " has reached its budget. " + startsAgain(resetsAt);
-    }
-
-    /** When budget returns, and what to do before that. A date and never a countdown: the attention panel shows it. */
-    public static String startsAgain(Instant resetsAt) {
-        return "The first budget starts again on " + SeatSentences.utc(resetsAt) + ". Raise a budget to continue.";
+    public static String noKeyUsable(String key, Instant resetsAt) {
+        return "No " + key + " can be used now, and at least one has reached its budget. The first budget starts again on "
+                + SeatSentences.utc(resetsAt) + ". Raise a budget to continue.";
     }
 
     static KeyBudget read(ResultSet rs) throws SQLException {

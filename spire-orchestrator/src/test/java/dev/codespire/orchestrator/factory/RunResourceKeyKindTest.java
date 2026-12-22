@@ -77,7 +77,8 @@ class RunResourceKeyKindTest {
                 () -> resource().harnessCredential("codex"));
 
         assertEquals(409, refused.getResponse().getStatus());
-        assertEquals("Every openai key has reached its budget. The first budget starts again on 2027-01-01 00:00 UTC."
+        assertEquals("No openai key can be used now, and at least one has reached its budget."
+                + " The first budget starts again on 2027-01-01 00:00 UTC."
                 + " Raise a budget to continue.", String.valueOf(refused.getResponse().getEntity()));
         assertEquals(1, kindsAsked.size(), "no other vendor's key is tried");
     }

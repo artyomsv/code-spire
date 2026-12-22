@@ -82,20 +82,37 @@ class RunAttentionRowsKindTest {
                 "an OpenAI key still serves, so runs paid by it still start: " + row.message());
     }
 
-    /** The refused key is named as lost, and the budget as what brings the other one back. */
+    /** One cause is one row: the provider's own, a warning that links to where the budget is raised. */
     @Test
-    void aKindSpentForItsBudgetSaysWhenItStartsAgain() throws SQLException {
-        UUID spent = member("openai");
-        TestPoolKeys.spendBudget(dataSource, spent);
+    void aKindOverItsBudgetHasOnlyItsProvidersRow() throws SQLException {
+        TestPoolKeys.spendBudget(dataSource, member("openai"));
         pool.markRejected(member("openai"));
+
+        assertEquals(List.of(), poolRows());
+        List<AttentionView> budget = budgetRows();
+        assertEquals(1, budget.size(), budget.toString());
+        assertEquals(AttentionView.Severity.WARNING, budget.getFirst().severity());
+    }
+
+    /** It has no row, but it serves no run either, so the other kind's row still says that none can start. */
+    @Test
+    void aKindOverItsBudgetStillCountsWhenNothingServes() throws SQLException {
+        TestPoolKeys.spendBudget(dataSource, member("openai"));
+        pool.markRejected(member("anthropic"));
 
         List<AttentionView> rows = poolRows();
 
         assertEquals(1, rows.size(), rows.toString());
-        String message = rows.getFirst().message();
-        assertTrue(message.contains("The first budget starts again on "), message);
-        assertTrue(message.contains("1 of them were refused outright"), message);
-        assertFalse(message.contains("null"), message);
+        assertEquals("anthropic", rows.getFirst().subject());
+        assertTrue(rows.getFirst().message().contains("no factory run can start"), rows.getFirst().message());
+    }
+
+    private List<AttentionView> budgetRows() throws SQLException {
+        List<AttentionView> rows = new ArrayList<>();
+        try (Connection c = dataSource.getConnection()) {
+            ProviderKeyAttentionRows.collect(c, rows);
+        }
+        return rows.stream().filter(r -> ProviderKeyAttentionRows.BUDGET_CODE.equals(r.code())).toList();
     }
 
     private List<AttentionView> poolRows() throws SQLException {
