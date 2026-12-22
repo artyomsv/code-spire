@@ -72,6 +72,9 @@ them run; the page with real keys, in a browser.
   their run, and the charge uses it. An answer that names none is charged under the run that is current when it arrives,
   as before. An outcome that an older worker stored is charged under the run that reads it. This ends when every review
   worker is upgraded and the old stored outcomes are of no more use. Proven by tests only: no live run had a late answer.
+- **A review that is running during the upgrade can wait for a person.** An older orchestrator can send a second run's
+  request without its run number. The new version then reads the answer as one of the first run and drops it, and the
+  review stays "reviewing". Press Stop, then Re-run. No test covers it.
 - **An answer from a review worker of an older version names no key.** Its charge names the key its round uses at that
   moment, which can be another one. This ends when every review worker is upgraded.
 - **A run dispatched again with another key can still lose its key's id.** With the same key the row keeps it. With
