@@ -145,6 +145,20 @@ class StoppingWorkerTest extends HeldBuildCase {
         assertEquals(1, fixture.events.stream().filter("check started"::equals).count(), fixture.events.toString());
     }
 
+    /** The kept work of a replaced build is removed after its check, and that check's end can take minutes too. */
+    @Test
+    void aReplacedBuildIsNotRemovedAfterTheStop() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        leavesSomethingBehind(held);
+        assertTrue(runs.retire(held.runId(), superseded(held)));
+        fixture.runtime.removalFails = false;
+        fixture.runtime.duringRemoval = attempt -> stops();
+
+        fixture.builds.recover();
+
+        assertEquals(List.of("check started", "check removed"), fixture.events, "the removal stays owed");
+    }
+
     @Test
     void aPublicationThatEndsDuringTheStopIsLeftToBeObservedAgain() {
         RunCommand.ExecuteWorkRun held = fixture.waiting();
