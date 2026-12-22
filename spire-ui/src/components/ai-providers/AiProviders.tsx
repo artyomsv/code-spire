@@ -12,6 +12,20 @@ const TABS = [
 
 type TabId = (typeof TABS)[number]['id'];
 
+function TabBar({ tab, onSelect }: { tab: TabId; onSelect: (id: TabId) => void }) {
+  return (
+    <div className="panel-tabs ai-tabs" role="tablist" aria-label="AI providers">
+      {TABS.map(entry => (
+        <button key={entry.id} type="button" role="tab" id={`ai-tab-${entry.id}`} aria-selected={entry.id === tab}
+          aria-controls="ai-tab-panel" className={entry.id === tab ? 'panel-tab on' : 'panel-tab'}
+          onClick={() => onSelect(entry.id)}>
+          {entry.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Settings → AI providers. The tab is in the address (`?tab=`), so a link and a reload open the same one. */
 export default function AiProviders() {
   const [params, setParams] = useSearchParams();
@@ -28,15 +42,7 @@ export default function AiProviders() {
 
   return (
     <section className="content">
-      <div className="panel-tabs ai-tabs" role="tablist" aria-label="AI providers">
-        {TABS.map(entry => (
-          <button key={entry.id} type="button" role="tab" id={`ai-tab-${entry.id}`} aria-selected={entry.id === tab}
-            aria-controls="ai-tab-panel" className={entry.id === tab ? 'panel-tab on' : 'panel-tab'}
-            onClick={() => select(entry.id)}>
-            {entry.label}
-          </button>
-        ))}
-      </div>
+      <TabBar tab={tab} onSelect={select} />
       <div role="tabpanel" id="ai-tab-panel" aria-labelledby={`ai-tab-${tab}`}>
         {tab === 'keys' && <ProvidersTab addressChanges={addressChanges} />}
         {tab === 'models' && <ModelsTab />}
