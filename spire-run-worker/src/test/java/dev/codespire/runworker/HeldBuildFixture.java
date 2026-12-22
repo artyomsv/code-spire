@@ -151,6 +151,10 @@ final class HeldBuildFixture {
         volatile Consumer<UUID> duringRemoval = attempt -> { };
         /** Runs while the publisher of a permit works. */
         volatile Runnable duringPublication = () -> { };
+        /** Runs while the kept work of a build is removed. */
+        volatile Runnable duringDestroy = () -> { };
+        /** What a check that did not pass exits with: the code of a kill, as on Docker for a removed container. */
+        volatile int exitCode = 137;
 
         /** The arm that the test profile's stores write on a build. */
         @Override public RuntimeType type() { return RuntimeType.DOCKER; }
@@ -167,8 +171,7 @@ final class HeldBuildFixture {
             if (check != null) { // Null when it was removed before it could wait.
                 HeldBuildFixture.await(check);
             }
-            // As on Docker: a container that is removed while it runs exits with the code of a kill.
-            return new VerifyRun(HEAD, VerifyRun.Prepare.PREPARED, List.of(new VerifyRun.Check(137, 5, List.of())), false);
+            return new VerifyRun(HEAD, VerifyRun.Prepare.PREPARED, List.of(new VerifyRun.Check(exitCode, 5, List.of())), false);
         }
 
         @Override public void removeVerify(RunHandle run, UUID attempt) {
@@ -200,6 +203,7 @@ final class HeldBuildFixture {
 
         @Override public void destroyHeld(RunHandle run, PublicationKey key) {
             events.add("destroyed with " + live.size() + " checks");
+            duringDestroy.run();
         }
     }
 

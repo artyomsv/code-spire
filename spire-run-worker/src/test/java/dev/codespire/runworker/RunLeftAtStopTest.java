@@ -47,9 +47,10 @@ class RunLeftAtStopTest {
         assertEquals(List.of(), fixture.runtime.cancelled);
     }
 
-    /** Its result was decided before the stop, and the broker did not take it: only an untouched lease reports the run. */
+    /** The broker did not take its result and its unit is still there: the unit with an ageing lease reports the run. */
     @Test
     void aFixWhoseReportFailsDuringTheStopKeepsItsLease() {
+        fixture.launcher.releasesTheUnit = false;
         fixture.dispatcher.results = new RunDispatcherTest.FakeEmitter() {
             @Override
             public java.util.concurrent.CompletionStage<Void> send(Record<String, RunResult> record) {
@@ -66,6 +67,27 @@ class RunLeftAtStopTest {
         assertFalse(fixture.leases.released);
         assertFalse(fixture.leases.preserved);
         assertTrue(fixture.registry.isExecuting(RUN));
+    }
+
+    /** Nothing names this run to the next worker, so the result that exists is said. */
+    @Test
+    void aFixWithNoUnitIsReportedDuringTheStop() {
+        fixture.launcher.unitId = null;
+        fixture.launcher.onLaunch = fixture.registry::stop;
+
+        dispatch();
+
+        assertEquals(List.of(fixture.launcher.result), fixture.results.sent);
+    }
+
+    @Test
+    void aFixWhoseUnitWasRemovedIsReportedDuringTheStop() {
+        fixture.launcher.onLaunch = fixture.registry::stop;
+
+        dispatch();
+
+        assertEquals(List.of("RunStarted", fixture.launcher.result.getClass().getSimpleName()), sent());
+        assertTrue(fixture.leases.released);
     }
 
     /** The interrupt can reach a thread that waits for the broker: the broker refused nothing, so nothing says it did. */

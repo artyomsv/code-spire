@@ -396,8 +396,10 @@ hold and a publish permit ride `cs.run-control` and never wait for a slot. The w
 **When the worker stops,** it first claims nothing more, then ends and reports the read-only runs (within
 `SPIRE_RUN_SHUTDOWN_BUDGET`, default 45 s), then waits 5 s for the threads of both pools and interrupts them. A build, a
 `/fix` or a check that is interrupted is left as a killed process would leave it: its row, its lease and its unit stay,
-and it reports nothing. The next worker reports it when its lease is old. The worker refuses to start when the budget and
-that wait do not fit in the 60 s before the kill; the largest budget is 52 s.
+and it reports nothing. The next worker reports a check on its first recovery sweep, and a build or a `/fix` when its
+lease is old. One case is different: a `/fix` whose result is decided is waited for like a finished review, because its
+unit is removed next and nothing else names the run. The worker refuses to start when the budget and that wait do not
+fit in the 60 s before the kill: with the shipped pool settings the budget must be below 53 seconds.
 
 The review lane takes the same `execute` and `cancel` claims as the build lane, so a redelivered command
 starts no second unit and a cancel that arrives before the start stops it ever starting. It reads from `earliest`,

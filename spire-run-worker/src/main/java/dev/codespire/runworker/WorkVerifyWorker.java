@@ -16,11 +16,9 @@ import org.jboss.logging.Logger;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -44,7 +42,7 @@ public class WorkVerifyWorker {
     @Inject RunRuntime runtime;
     @Inject RunVerificationReporter reporter;
     @Inject RunRegistry registry;
-    private final Set<UUID> active = ConcurrentHashMap.newKeySet();
+    private final ActiveWork<UUID> active = new ActiveWork<>();
 
     public CompletionStage<Void> execute(Message<RunCommand> message, RunCommand.VerifyWork command) {
         if (registry.isStopping()) {
@@ -55,40 +53,39 @@ public class WorkVerifyWorker {
         }
         // Marked active BEFORE the claim commits, so the recovery sweep can never see this row 'running' with
         // no owner and report a live verify as could-not-run.
-        active.add(command.attemptId());
-        HeldClaim claim;
+        active.enter(command.attemptId());
+        boolean isLeft = false;
         try {
-            claim = store.claim(command); // The claim commits before the ack: a redelivery runs nothing.
-        } catch (RuntimeException unrecorded) {
-            active.remove(command.attemptId());
-            throw unrecorded;
+            isLeft = !delivered(message, command);
+        } finally {
+            if (!isLeft) active.leave(command.attemptId());
         }
-        message.ack().toCompletableFuture().join();
-        if (!claim.isClaimed()) {
-            active.remove(command.attemptId());
-            // A refused check is stored finished with its result, so all that is left is to send it.
-            LOG.infof("verify %s for %s was not started (%s)", command.attemptId(), command.runId(), claim.answer());
-            flush();
-            return CompletableFuture.completedFuture(null);
-        }
-        if (checked(command, claim.checks())) flush();
+        if (!isLeft) flush();
         return CompletableFuture.completedFuture(null);
+    }
+
+    /** @return as {@link #checked} */
+    private boolean delivered(Message<RunCommand> message, RunCommand.VerifyWork command) {
+        HeldClaim claim = store.claim(command); // The claim commits before the ack: a redelivery runs nothing.
+        message.ack().toCompletableFuture().join();
+        if (claim.isClaimed()) return checked(command, claim.checks());
+        // A refused check is stored finished with its result, so all that is left is to send it.
+        LOG.infof("verify %s for %s was not started (%s)", command.attemptId(), command.runId(), claim.answer());
+        return true;
     }
 
     /** @return false when the worker stops: the check is left as it is, and this process's recovery passes it by */
     private boolean checked(RunCommand.VerifyWork command, List<UUID> older) {
-        boolean isLeft = false;
         try {
-            finish(command, observe(command, older));
+            // Around the removal too: an interrupted one leaves the check to the next worker, whatever it answered.
+            finish(command, WorkerStopped.after(() -> registry.isAbandoned(command.runId()), () -> observe(command, older)));
+            return true;
         } catch (WorkerStopped | RuntimeException ended) {
             if (!registry.isAbandoned(command.runId())) throw ended;
-            isLeft = true;
             LOG.infof("verify %s for %s: the worker stops; the next worker reports this check", command.attemptId(),
                     command.runId());
-        } finally {
-            if (!isLeft) active.remove(command.attemptId());
+            return false;
         }
-        return !isLeft;
     }
 
     /** @param clean whether nothing of the attempt is left in the runtime */
@@ -123,6 +120,7 @@ public class WorkVerifyWorker {
         }
         // Asked again: the wait can be minutes, and an arm prepares, with a credential, before it asks for itself.
         if (isStopped(build)) return Observed.untouched(COULD_NOT_RUN);
+        WorkerStopped.check(isAbandoned);
         return check(publication, new Kept(unit.orElseThrow(), build), command);
     }
 

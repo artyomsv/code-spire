@@ -56,6 +56,9 @@ public class BlockingArm extends RunLauncherTest.FakeRuntime implements Publicat
     /** The threads that waited here, so a test can wait until each has ended. */
     final Map<String, Thread> threads = new ConcurrentHashMap<>();
 
+    /** Runs inside each removal of a unit, before it takes effect. */
+    volatile Runnable duringDestroy = () -> { };
+
     private final Set<String> held = ConcurrentHashMap.newKeySet();
 
     private final Map<String, CountDownLatch> ends = new ConcurrentHashMap<>();
@@ -73,6 +76,7 @@ public class BlockingArm extends RunLauncherTest.FakeRuntime implements Publicat
     void forgetEverything() {
         List.of(units, working, threads.keySet(), held, ends.keySet()).forEach(Set::clear);
         List.of(started, interrupted, touched).forEach(List::clear);
+        duringDestroy = () -> { };
         synchronized (this) {
             mostAtOnce = 0;
         }
@@ -142,6 +146,7 @@ public class BlockingArm extends RunLauncherTest.FakeRuntime implements Publicat
     @Override
     public void destroy(RunHandle handle) {
         touched.add("destroy " + handle.runId());
+        duringDestroy.run();
         units.remove(handle.runId());
     }
 

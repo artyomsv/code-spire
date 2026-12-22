@@ -13,9 +13,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import javax.sql.DataSource;
 import org.jboss.logging.Logger;
 
@@ -48,8 +46,7 @@ public class HeldBuildUsers {
     /** Between two looks at a check that is being ended. */
     Duration pause = Duration.ofSeconds(1);
 
-    /** The running checks that this worker removes: their containers are killed, and that says nothing of the code. */
-    private final Set<UUID> removedAlive = ConcurrentHashMap.newKeySet();
+    private final CheckRemovals removals = new CheckRemovals();
 
     /** The result of a build that started nothing, because the build it starts from has another user. */
     static RunResult.RunFailed inUse(String runId) {
@@ -86,13 +83,26 @@ public class HeldBuildUsers {
         }
         WaitLimit wait = WaitLimit.of(limit);
         for (UUID attempt : attempts) {
-            if (!end(publication, new Check(heldRunId, attempt), wait)) {
+            if (!endOrGiveUp(publication, new Check(heldRunId, attempt), wait)) {
                 LOG.warnf("the check %s of held build %s did not end in time; the build's kept work stays with it",
                         attempt, heldRunId);
                 return false;
             }
         }
         return true;
+    }
+
+    /** A check that is given up runs on, and its own answer counts again. */
+    private boolean endOrGiveUp(PublicationRuntime publication, Check check, WaitLimit wait) {
+        boolean isEnded = false;
+        try {
+            isEnded = end(publication, check, wait);
+            return isEnded;
+        } finally {
+            if (!isEnded) {
+                removals.forget(check.attempt());
+            }
+        }
     }
 
     private record Check(String runId, UUID attempt) {}
@@ -112,13 +122,12 @@ public class HeldBuildUsers {
                 return false; // The look took the last of the time, and whoever waits may not use the build any more.
             }
             if (before == State.CLEANED) {
-                removedAlive.remove(check.attempt());
+                removals.forget(check.attempt());
                 return true;
             }
-            if (before == State.RUNNING) {
-                removedAlive.add(check.attempt()); // Before the removal: the check's own thread may see its end at once.
-            }
-            if (removed(publication, check) && before == State.OWES_A_REMOVAL) {
+            boolean isRemoved = before == State.RUNNING
+                    ? removals.during(check.attempt(), () -> removed(publication, check)) : removed(publication, check);
+            if (isRemoved && before == State.OWES_A_REMOVAL) {
                 cleaned(check.attempt());
                 return !wait.isOver();
             }
@@ -129,9 +138,9 @@ public class HeldBuildUsers {
         return false;
     }
 
-    /** Whether this check was removed for the next user of its build while it ran. */
+    /** Whether this check was removed for the next user of its build while it ran: a removal that failed ended nothing. */
     boolean wasRemovedAlive(UUID attempt) {
-        return removedAlive.contains(attempt);
+        return removals.ended(attempt);
     }
 
     /** A removal can fail because the check's own thread removes the same objects, so a failure is tried again. */
@@ -153,7 +162,7 @@ public class HeldBuildUsers {
      * does a build that another runtime arm holds: this worker cannot see its objects, and finding none proves nothing.
      */
     void cleaned(UUID attempt) {
-        removedAlive.remove(attempt);
+        removals.forget(attempt);
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 UPDATE runworker.work_verify v SET cleaned_at=now()
                 WHERE v.attempt_id=? AND v.state='finished' AND v.cleaned_at IS NULL

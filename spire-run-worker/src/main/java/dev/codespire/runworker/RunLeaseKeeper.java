@@ -136,6 +136,11 @@ final class RunLeaseKeeper implements RunObserver {
     }
 
     @Override
+    public void resultDecided() {
+        lane.registry().decided(runId);
+    }
+
+    @Override
     public boolean mayPublish() {
         return lane.registry().answer(runId) && !lane.registry().wasCancelled(runId);
     }
@@ -180,6 +185,11 @@ final class RunLeaseKeeper implements RunObserver {
     /** Whether {@code create} returned a unit: false for a run that failed before its sandbox existed. */
     boolean unitExisted() {
         return unitExists;
+    }
+
+    /** Whether a unit is there that names the run to the next worker's watchdog. */
+    boolean unitRemains() {
+        return unitExists && !unitGone;
     }
 
     /**

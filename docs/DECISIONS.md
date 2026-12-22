@@ -341,7 +341,8 @@ a check is sent after the result of its build, so no two commands need an order.
 control stays on the default executor, so it waits for neither. **A stop.** The library interrupts the threads of a named pool after `shutdown-timeout`
 (5000 ms here; its default of 60 s is the whole stop grace). An interrupted wait looks like a run that failed, so a build,
 a `/fix` or a check that a stop interrupts is left as a killed process would leave it (`WorkerStopped`): no result, no
-removal, no change of a row or a lease. The next worker reports it, as before. Rejected: a stop that lets running builds
+removal, no change of a row or a lease. The next worker reports it, as before. A `/fix` whose result is decided is not
+left: its unit is removed next and nothing else names the run, so the stop waits for its report, as for a review's. Rejected: a stop that lets running builds
 finish, because it needs a longer grace and a second worker (a later part of artyomsv/code-spire#666); and a number
 of slots for each kind of run, because the limit is the machine's and each kind takes the same room.
 

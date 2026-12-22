@@ -187,6 +187,7 @@ public class RunLauncher {
             LOG.warnf("run %s: its unit could not be announced (%s); the sandbox is labelled either way",
                     command.runId(), e.getClass().getSimpleName());
         }
+        WorkerStopped.check(watchers.observer()::isAbandoned); // It waited for the broker.
     }
 
     /**

@@ -53,6 +53,14 @@ public interface RunObserver {
     }
 
     /**
+     * The run's result is decided, and the unit is stopped or removed next. A removed unit names no run any more, so a
+     * worker that stops from here on waits for the result.
+     */
+    default void resultDecided() {
+        // nothing
+    }
+
+    /**
      * Whether the agent's work may still be published, asked after {@link #agentEnded()} on an arm that publishes late:
      * false once somebody cancelled the run or a stopping worker answered for it.
      */

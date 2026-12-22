@@ -34,7 +34,7 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 abstract class WorkerStopCase extends BuildSlotsCase {
 
     /** The pools' 5 s and their two intervals, and room for a busy test host: far below the library's own 60 s. */
-    private static final Duration ON_TIME = Duration.ofSeconds(20);
+    static final Duration ON_TIME = Duration.ofSeconds(20);
 
     @Inject
     ReadOnlyRunShutdown shutdown;
@@ -60,8 +60,7 @@ abstract class WorkerStopCase extends BuildSlotsCase {
         List<String> before = rowsOf(factory);
 
         long begun = System.nanoTime();
-        shutdown.stop(null);
-        pools.terminate(new Object());
+        stops();
         Duration took = Duration.ofNanos(System.nanoTime() - begun);
 
         assertTrue(took.compareTo(ON_TIME) < 0, "the stop took " + took);
@@ -72,6 +71,11 @@ abstract class WorkerStopCase extends BuildSlotsCase {
         assertEquals(before, rowsOf(factory), "the stop changed a row of a factory run");
         assertNothingIsReportedOf(factory);
         assertTheReviewIsReported(review);
+    }
+
+    void stops() {
+        shutdown.stop(null);
+        pools.terminate(new Object());
     }
 
     /** A thread that went on after its interrupt has done all it would do once it has ended. */
@@ -110,19 +114,22 @@ abstract class WorkerStopCase extends BuildSlotsCase {
 
     private void assertNothingIsReportedOf(List<RunCommand> factory) throws Exception {
         for (RunCommand command : factory) {
-            List<String> results = sent("cs.run-results", command.runId()).stream()
-                    .map(result -> result.get("type").asText()).filter(type -> !"RunStarted".equals(type)).toList();
-            assertEquals(List.of(), results, "a result of " + command.runId());
+            assertEquals(List.of(), resultsOf(command), "a result of " + command.runId());
             assertEquals(List.of(), sent("cs.run-verifications", command.runId()));
         }
     }
 
     private void assertTheReviewIsReported(RunCommand.ExecuteReviewRun review) throws Exception {
-        List<JsonNode> ended = sent("cs.run-results", review.runId()).stream()
-                .filter(result -> !"RunStarted".equals(result.get("type").asText())).toList();
+        List<JsonNode> ended = resultsOf(review);
 
         assertEquals(1, ended.size(), ended.toString());
         assertEquals(ReadOnlyRunShutdown.DETAIL, ended.getFirst().get("detail").asText());
+    }
+
+    /** How the run ended, as the broker has it now. */
+    List<JsonNode> resultsOf(RunCommand command) throws Exception {
+        return sent("cs.run-results", command.runId()).stream()
+                .filter(result -> !"RunStarted".equals(result.get("type").asText())).toList();
     }
 
     /** All that the topic holds of one run now. */

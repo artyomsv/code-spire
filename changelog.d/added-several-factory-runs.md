@@ -6,5 +6,5 @@ refs: artyomsv/code-spire#668
   hand at once. The default is 1, as before. Reviews keep their own number and never wait behind a build. Give the
   Docker host or the cluster's quota room for the extra builds first.
 - A run worker that stops takes no new build and no new check. The next worker gets them.
-- A run worker refuses to start when `SPIRE_RUN_SHUTDOWN_BUDGET` is more than 52 seconds: the rest of the 60 seconds
-  before the kill is now used to interrupt the running builds.
+- With the shipped pool settings `SPIRE_RUN_SHUTDOWN_BUDGET` must now be below 53 seconds, or the run worker refuses to
+  start: the rest of the 60 seconds before the kill is used to interrupt the running builds.

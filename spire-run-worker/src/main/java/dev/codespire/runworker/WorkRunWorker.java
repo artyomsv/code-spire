@@ -13,9 +13,7 @@ import org.jboss.logging.Logger;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.ConcurrentHashMap;
 
 /** Held execution and publisher-only resumption, backed by durable claims and two independent result slots. */
 @ApplicationScoped
@@ -34,7 +32,7 @@ public class WorkRunWorker {
     @Inject RunResultReporter results;
     @Inject RunTranscript transcript;
     @ConfigProperty(name="spire.run.orphan-stale-after-seconds") long staleAfterSeconds;
-    private final Set<String> active=ConcurrentHashMap.newKeySet();
+    private final ActiveWork<String> active=new ActiveWork<>();
     /** Keys a publication's own credential apart from the build's, under the same run id. */
     static final String PUBLICATION_SECRETS=":publication";
 
@@ -48,7 +46,7 @@ public class WorkRunWorker {
         HeldClaim claim=store.claim(command); // No ack until the command and shared M2 execute slot commit together.
         message.ack().toCompletableFuture().join();
         if(claim.isClaimed()) {
-            active.add(id);
+            active.enter(id);
             build(command,claim);
         } else {
             // A refused build is stored finished with its result, so all that is left is to send it.
@@ -79,7 +77,7 @@ public class WorkRunWorker {
             if(isStored || !registry.isAbandoned(id)) {
                 registry.forget(id);
                 leases.preserve(id);
-                active.remove(id);
+                active.leave(id); // Last: from here any slot may send the result, and a check may use the build.
             }
         }
     }
@@ -106,14 +104,14 @@ public class WorkRunWorker {
         if(!(runtime instanceof PublicationRuntime publication))return;
         Optional<RunHandle> unit=localUnit(request.runId());
         if(unit.isEmpty() || !publication.publicationHeld(unit.orElseThrow()))return;
-        if(!active.add(request.runId()))return;
+        if(!active.enterAlone(request.runId()))return;
         try {
             if(!publications.claim(request)) {
                 LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
                 return;
             }
             new HeldPublication(this,publication).publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit.orElseThrow());
-        } finally {active.remove(request.runId());}
+        } finally {active.leave(request.runId());}
         flushResults();
     }
 
@@ -125,7 +123,7 @@ public class WorkRunWorker {
         if(horizon.isEmpty())return;
         for(var held:store.unfinished()) {
             String id=held.execution().runId();
-            if(registry.isExecuting(id) || !active.add(id))continue;
+            if(registry.isExecuting(id) || !active.enterAlone(id))continue;
             try {
                 var unit=localUnit(id);
                 if("publishing".equals(held.state())) {
@@ -146,7 +144,7 @@ public class WorkRunWorker {
                 }
             } catch(RuntimeException failure) {
                 LOG.warnf("run %s: retained work recovery deferred (%s)",id,failure.getClass().getSimpleName());
-            } finally {active.remove(id);}
+            } finally {active.leave(id);}
         }
         for(var held:store.awaitingRelease()) {
             // Only a retired build owes a removal with a failed result: every other owed removal is a publication.
@@ -199,9 +197,13 @@ public class WorkRunWorker {
         return new CheckpointStart(runtime).readable(command);
     }
 
+    /**
+     * Sends each stored result, but not one of work in hand: that thread still settles its registry entry and its lease,
+     * and a check or a permit that the result brings would lose its own. The thread sends it when it has left.
+     */
     public void flushResults() {
         for(RunResult result:store.pendingResults()) {
-            if(results.report(result))store.acknowledged(result);
+            if(!active.contains(result.runId()) && results.report(result))store.acknowledged(result);
         }
     }
 

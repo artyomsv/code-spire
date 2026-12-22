@@ -73,7 +73,9 @@ final class LatePublish {
         if (!late) {
             return;
         }
-        if (!observer.mayPublish()) {
+        boolean isAllowed = observer.mayPublish();
+        WorkerStopped.check(observer::isAbandoned); // The records were read and a report was sent since the last look.
+        if (!isAllowed) {
             end = PublishEnd.notStarted(STOPPED);
             return;
         }

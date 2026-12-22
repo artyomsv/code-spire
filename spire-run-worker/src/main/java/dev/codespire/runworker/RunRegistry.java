@@ -37,7 +37,8 @@ public class RunRegistry {
 
     /**
      * The runs that end with their worker and began here, and who took each one's terminal result: the read-only runs
-     * (reviews, specifications and plans), and a pushing run on an arm that publishes after the agent.
+     * (reviews, specifications and plans), a pushing run on an arm that publishes after the agent, and any run whose
+     * result is {@link #decided}.
      */
     private final Map<String, AtomicReference<Answer>> readOnlyRuns = new ConcurrentHashMap<>();
 
@@ -121,6 +122,14 @@ public class RunRegistry {
                 || answer.get() == Answer.OWN_THREAD;
     }
 
+    /**
+     * A run that did not begin here has its result, and its unit goes next. Its own thread keeps the answer from now on:
+     * a stop waits for it, leaves it alone, and keeps a unit that is not removed yet.
+     */
+    void decided(String runId) {
+        readOnlyRuns.putIfAbsent(runId, new AtomicReference<>(Answer.OWN_THREAD));
+    }
+
     /** Whether the stopping worker answers for this run. */
     boolean stopAnswers(String runId) {
         AtomicReference<Answer> answer = readOnlyRuns.get(runId);
@@ -128,15 +137,15 @@ public class RunRegistry {
     }
 
     /**
-     * Whether a read-only run's unit stays for the next worker: the stop answers for the run, or the worker stops and the
-     * run's own result is not out yet. A unit removed before its result is out leaves nothing that names the run.
+     * Whether the unit of a run that a stop waits for stays for the next worker: the stop answers for the run, or the
+     * worker stops and the run's own result is not out yet. A unit removed before its result is out leaves nothing that names the run.
      */
     boolean keepsUnit(String runId) {
         AtomicReference<Answer> answer = readOnlyRuns.get(runId);
         return answer != null && (stopping || answer.get() == Answer.STOP);
     }
 
-    /** Whether a read-only run's own thread took its answer and has not finished with it. */
+    /** Whether a run's own thread took its answer and has not finished with it. */
     boolean isReporting() {
         return readOnlyRuns.values().stream().anyMatch(answer -> answer.get() == Answer.OWN_THREAD);
     }
@@ -164,8 +173,8 @@ public class RunRegistry {
 
     /**
      * Whether a stop leaves this run as it is, for the next worker's recovery: a build, a check, or a pushing run whose
-     * publisher works beside its agent. The runs that {@link #begin} are not: the stop answers for them, or waits for
-     * their own answer ({@link ReadOnlyRunShutdown}).
+     * publisher works beside its agent. The runs that {@link #begin} are not, nor is one whose result is
+     * {@link #decided}: the stop answers for them, or waits for their own answer ({@link ReadOnlyRunShutdown}).
      */
     boolean isAbandoned(String runId) {
         return stopping && !readOnlyRuns.containsKey(runId);

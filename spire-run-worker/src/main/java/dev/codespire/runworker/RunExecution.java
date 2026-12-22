@@ -111,7 +111,13 @@ final class RunExecution {
         LiveSecrets.register(execute.runId(), () -> lane.failures().scrubFor(execute));
         RunLeaseKeeper keeper = new RunLeaseKeeper(lane, results, execute);
         try {
-            finish(execute, WorkerStopped.after(keeper::isAbandoned, () -> launched(execute, launch, keeper)), keeper);
+            RunResult result = launched(execute, launch, keeper);
+            if (keeper.isAbandoned() && keeper.unitRemains()) {
+                left();
+                return;
+            }
+            // Without a unit nothing names the run to the next worker, so a result that exists is said, stop or not.
+            finish(execute, result, keeper);
         } catch (WorkerStopped stopped) {
             left();
         }

@@ -24,6 +24,21 @@ class RunRegistryAbandonedTest {
         assertTrue(registry.isAbandoned(RUN));
     }
 
+    /** Its unit goes next, and without it nothing names the run: the stop waits for its report. */
+    @Test
+    void aRunWhoseResultIsDecidedIsWaitedForAndKeepsAUnitThatIsStillThere() {
+        registry.decided(RUN);
+        assertFalse(registry.keepsUnit(RUN), "a worker that does not stop removes the unit");
+
+        registry.stop();
+
+        assertFalse(registry.isAbandoned(RUN));
+        assertTrue(registry.isReporting());
+        assertTrue(registry.keepsUnit(RUN));
+        registry.forget(RUN);
+        assertFalse(registry.isReporting());
+    }
+
     @Test
     void aRunThatEndsWithTheWorkerIsNotLeft() {
         registry.begin(RUN);

@@ -75,6 +75,7 @@ final class HeldPublication {
         RunCommand.PublishWorkRun permit = held.permit();
         RunUnitSpec spec = worker.successors.publication(held.unit(), held.execution(), permit);
         PublisherOutcome outcome = new PublisherOutcome();
+        WorkerStopped.check(() -> worker.registry.isAbandoned(id)); // The claim may have waited minutes for a check.
         Finalization end = WorkerStopped.after(() -> worker.registry.isAbandoned(id), () -> publication.publishHeld(handle,
                 new PublicationKey(held.execution().work().publicationKey()), permit.permit().deliveryAttemptId(), spec,
                 outcome::accept, () -> worker.publicationAllowed(held.execution())));

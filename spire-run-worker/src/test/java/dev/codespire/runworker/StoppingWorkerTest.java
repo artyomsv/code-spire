@@ -111,11 +111,9 @@ class StoppingWorkerTest extends HeldBuildCase {
         stops();
         fixture.runtime.live.get(check.attemptId()).countDown();
         checking.get(30, TimeUnit.SECONDS);
-        fixture.checks.recover();
 
+        assertLeftRunning(check);
         assertEquals(List.of(), fixture.runtime.removals);
-        assertTrue(fixture.checked.isEmpty(), "the next worker reports this check");
-        assertTrue(verifies.running().stream().anyMatch(row -> row.attemptId().equals(check.attemptId())));
     }
 
     /** The wait for an older check of the same build can be minutes. */
@@ -140,9 +138,68 @@ class StoppingWorkerTest extends HeldBuildCase {
         fixture.runtime.removalFails = false;
         fixture.runtime.duringRemoval = attempt -> stops();
 
-        fixture.check(HeldBuildFixture.checkOf(held));
+        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(held);
+        fixture.check(check);
 
         assertEquals(1, fixture.events.stream().filter("check started"::equals).count(), fixture.events.toString());
+        assertLeftRunning(check);
+    }
+
+    /** Only the next worker may end it: this one still counts it as its own. */
+    private void assertLeftRunning(RunCommand.VerifyWork check) {
+        fixture.checks.recover();
+
+        assertNull(fixture.checked.get(check.attemptId()), "the next worker reports this check");
+        assertTrue(verifies.running().stream().anyMatch(row -> row.attemptId().equals(check.attemptId())));
+    }
+
+    /** The last look at the build's row and its cancel is a wait too, and the arm prepares with a credential next. */
+    @Test
+    void aCheckIsNotStartedWhenTheStopComesDuringItsLastLook() {
+        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(fixture.waiting());
+        fixture.checks.claims = new RunClaimStore() {
+            private int looks;
+
+            @Override
+            public boolean taken(String runId, String slot) {
+                if (++looks == 2) {
+                    stops();
+                }
+                return false;
+            }
+        };
+
+        fixture.check(check);
+
+        assertEquals(List.of(), fixture.events);
+        assertLeftRunning(check);
+    }
+
+    /** An interrupted removal says that it failed, so what it leaves is not this worker's to judge. */
+    @Test
+    void aCheckWhoseRemovalTheStopInterruptedIsNotRecorded() {
+        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(fixture.waiting());
+        fixture.runtime.passes.add(check.attemptId());
+        fixture.runtime.removalFails = true;
+        fixture.runtime.duringRemoval = attempt -> stops();
+
+        fixture.check(check);
+
+        assertLeftRunning(check);
+    }
+
+    /** A permit ends the build's checks before it is claimed, and that can take minutes. */
+    @Test
+    void aPermitThatWaitedForACheckStartsNoPublisherAfterTheStop() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        leavesSomethingBehind(held);
+        fixture.runtime.removalFails = false;
+        fixture.runtime.duringRemoval = attempt -> stops();
+
+        fixture.builds.publish(HeldBuildFixture.permitOf(held));
+
+        assertEquals(List.of("check started", "check removed"), fixture.events);
+        assertEquals("publishing", rowOf(held).state(), "the next worker observes the claimed publication");
     }
 
     /** The kept work of a replaced build is removed after its check, and that check's end can take minutes too. */

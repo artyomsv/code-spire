@@ -220,7 +220,7 @@ spire:
     # process is given: the chart's terminationGracePeriodSeconds and Compose's stop_grace_period
     # are both 60 s. Above it, the process is killed in the middle of the reports. The messaging library then
     # waits for the run pools (smallrye.messaging.worker below), and StopTime refuses to start when this budget
-    # and that wait do not fit in the 60 s together: 52s is the most.
+    # and that wait do not fit in the 60 s together: with the shipped pools it must be below 53s.
     shutdown-budget: ${SPIRE_RUN_SHUTDOWN_BUDGET:45s}
     # How long this worker may go without writing its lease heartbeat before it stops being live
     # (HeartbeatLiveness, artyomsv/code-spire#555). A sibling's watchdog reaps a lease older than

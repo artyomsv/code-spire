@@ -4381,7 +4381,10 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   The trap was the stop. The messaging library interrupts a named pool's threads, after 60 s by default, which is the
   whole stop grace. The builds were on the default executor before, so nothing interrupted them. An interrupted wait
   looks like a failed agent, a failed check or a unit that did not start, and each of those would have been recorded,
-  reported and cleaned up. `WorkerStopped` ends such a thread as the kill would have done. Not live-proven
+  reported and cleaned up. `WorkerStopped` ends such a thread as the kill would have done. A `/fix` whose result is
+  decided is the exception: its unit goes next, and without it nothing names the run, so the stop waits for its report.
+  The review found two faults of more than one slot: a repeated check command took away the mark of the check that ran,
+  and one slot sent the result of a build that another slot still cleaned up after. Not live-proven
   (docs/UNVERIFIED.md, "Several factory runs at a time").
 
   Upgrading (run worker only; no migration, no message and no orchestrator change):
@@ -4391,4 +4394,5 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     to 7 seconds after the reviews have ended, and the process ends earlier. The build is lost as before, and the next
     worker reports it about 10 minutes later as `SALVAGE_FAILED`. With more slots every running build is lost, so update
     the worker when no build runs.
-  - `SPIRE_RUN_SHUTDOWN_BUDGET` above 52 s now refuses the start. Lower it before you upgrade.
+  - With the shipped pool settings `SPIRE_RUN_SHUTDOWN_BUDGET` must be below 53 seconds, or the worker refuses to start.
+    Lower it before you upgrade.
