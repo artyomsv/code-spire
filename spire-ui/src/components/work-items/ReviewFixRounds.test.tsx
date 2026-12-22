@@ -137,3 +137,16 @@ it('says so when the real size is not known', async () => {
   expect(warning).toHaveTextContent('A log over 16 MiB is not used at any limit.');
   expect(screen.getByRole('list', { name: 'Review fix rounds' })).toBeInTheDocument();
 });
+
+it.each([
+  [256, 5_242_880, 'raise the limit in Settings → General', 'highest limit'],
+  [4096, 5_242_880, 'This is the highest limit. Open the job', 'raise the limit'],
+  [256, 20_971_520, 'could not use this log, because it is over 16 MiB', 'read only the end'],
+])('at %i KiB and %i bytes says what helps', async (limitKib, largestBytes, said, unsaid) => {
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue({ ...view(),
+    logNotice: { head: 'b'.repeat(40), limitKib, logs: 1, oversized: 1, largestBytes } });
+  show(item([requested]));
+  const warning = await screen.findByText(/longer than the CI log limit/);
+  expect(warning).toHaveTextContent(said);
+  expect(warning).not.toHaveTextContent(unsaid);
+});

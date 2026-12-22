@@ -15,14 +15,17 @@ import javax.sql.DataSource;
 public class CheckLogNotices {
     @Inject DataSource dataSource;
 
-    /** What the latest read of the checks found; null removes an older notice. In the transaction of its decision. */
+    /**
+     * What the latest read of the checks found, in the transaction of its decision. Logs that all fit remove an older
+     * notice. Null, when no log was fetched, removes only another head's: nothing new is known of this one.
+     */
     static void record(Connection c, WorkItemEvent item, CheckLogNotice notice) throws SQLException {
         if (notice == null) {
-            try (PreparedStatement ps = c.prepareStatement("DELETE FROM work_check_log_notice WHERE work_item_id=? AND generation=?")) {
-                ps.setString(1, item.workItemId());
-                ps.setLong(2, item.generation());
-                ps.executeUpdate();
-            }
+            forget(c, item, item.progress().execution().head());
+            return;
+        }
+        if (notice.oversized() == 0) {
+            forget(c, item, null);
             return;
         }
         try (PreparedStatement ps = c.prepareStatement("""
@@ -39,6 +42,17 @@ public class CheckLogNotices {
             ps.setInt(6, notice.oversized());
             if (notice.largestBytes() == null) ps.setNull(7, Types.BIGINT);
             else ps.setLong(7, notice.largestBytes());
+            ps.executeUpdate();
+        }
+    }
+
+    /** @param keptHead the head whose notice stays; null removes any */
+    private static void forget(Connection c, WorkItemEvent item, String keptHead) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("DELETE FROM work_check_log_notice"
+                + " WHERE work_item_id=? AND generation=? AND head_commit IS DISTINCT FROM ?")) {
+            ps.setString(1, item.workItemId());
+            ps.setLong(2, item.generation());
+            ps.setString(3, keptHead);
             ps.executeUpdate();
         }
     }

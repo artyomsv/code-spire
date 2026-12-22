@@ -16,8 +16,8 @@ export function checkLogLimitText(stored: CheckLogLimit): string {
 export function validateCheckLogLimit(text: string): string | null {
   const raw = text.trim();
   if (raw === '') return null;
-  const parsed = Number(raw);
-  return Number.isInteger(parsed) && parsed >= MIN_KIB && parsed <= MAX_KIB ? null : CHECK_LOG_LIMIT_REFUSED;
+  const parsed = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  return parsed >= MIN_KIB && parsed <= MAX_KIB ? null : CHECK_LOG_LIMIT_REFUSED;
 }
 
 /** Only call once {@link validateCheckLogLimit} has returned `null`. A blank field sends `null`, never `0`. */
@@ -38,7 +38,7 @@ interface Props {
   onChange: (value: string) => void;
 }
 
-/** The CI log limit. Controlled: {@link SettingsGeneral} owns the state and Save. */
+/** The CI log limit. A text input: a number input reports an unfinished "1e" as empty, which would clear the setting. Controlled: {@link SettingsGeneral} owns the state and Save. */
 export default function CheckLogLimitField({ value, disabled, invalidStored, onChange }: Props) {
   const inputId = useId();
   return (
@@ -46,10 +46,8 @@ export default function CheckLogLimitField({ value, disabled, invalidStored, onC
       <SettingField label="CI log limit (KiB)" scope="factory" hint={HINT} inputId={inputId}>
         <input
           id={inputId}
-          type="number"
-          min={MIN_KIB}
-          max={MAX_KIB}
-          step={1}
+          type="text"
+          inputMode="numeric"
           placeholder="256"
           value={value}
           disabled={disabled}

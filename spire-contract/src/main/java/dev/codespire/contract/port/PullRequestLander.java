@@ -43,6 +43,11 @@ public interface PullRequestLander {
         public FailedCheck(String name, String conclusion, String title, String summary, List<String> annotations) {
             this(name, conclusion, title, summary, annotations, null, null);
         }
+
+        /** A check whose annotations no reader can ask for. */
+        public FailedCheck(String name, String conclusion, String title, String summary, List<String> annotations, String logRef) {
+            this(name, conclusion, title, summary, annotations, logRef, null);
+        }
     }
 
     /** {@code failed} is capped in count ({@link #MAX_FAILED_CHECKS}) and size; {@code done} counts entries that are not pending. */

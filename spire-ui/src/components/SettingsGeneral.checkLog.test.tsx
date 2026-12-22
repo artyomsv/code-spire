@@ -29,7 +29,7 @@ async function open(stored: checkLogApi.StoredCheckLogLimit) {
   vi.spyOn(checkLogApi, 'getCheckLogLimit').mockResolvedValue(stored);
   const put = vi.spyOn(checkLogApi, 'putCheckLogLimit').mockImplementation(async value => value);
   render(<SettingsGeneral />, { wrapper: queryWrapper() });
-  const input = await screen.findByRole<HTMLInputElement>('spinbutton', { name: 'CI log limit (KiB)' });
+  const input = await screen.findByRole<HTMLInputElement>('textbox', { name: 'CI log limit (KiB)' });
   const save = (value?: string) => {
     if (value !== undefined) fireEvent.change(input, { target: { value } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -51,7 +51,7 @@ it('sends null, never 0, when a stored limit is cleared', async () => {
   await waitFor(() => expect(put).toHaveBeenCalledWith({ limitKib: null }));
 });
 
-it.each(['15', '4097', '300.5'])('refuses %s and sends nothing', async value => {
+it.each(['15', '4097', '300.5', '1e', '1e3'])('refuses %s and sends nothing', async value => {
   const { put, save } = await open({ limitKib: null });
   save(value);
   expect(await screen.findByText(CHECK_LOG_LIMIT_REFUSED)).toBeInTheDocument();

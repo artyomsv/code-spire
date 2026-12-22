@@ -12,6 +12,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -38,13 +40,12 @@ final class WorkReviewCheckRead {
      */
     record Ask(RepoRef repo, String head, List<FailedCheck> failed, SecretScrub scrub, Duration budget, int logKib) {}
 
-    /** One log. {@code facts} is null when its end was not read; {@code size} is null when the check has no log. */
-    private record Log(List<String> facts, CheckLogNotice.Size size) {}
-
     private final DiffSource source;
     private final Ask ask;
     private final long deadline;
     private final ExecutorService reads = Executors.newVirtualThreadPerTaskExecutor();
+    /** Known as soon as a log is fetched, so a search that runs out of time does not lose it. */
+    private final Queue<CheckLogNotice.Size> sizes = new ConcurrentLinkedQueue<>();
 
     private WorkReviewCheckRead(DiffSource source, Ask ask) {
         this.source = source;
@@ -77,37 +78,45 @@ final class WorkReviewCheckRead {
 
     private Evidence targets(List<FailedCheck> failed) throws InterruptedException {
         Future<List<String>> files = reads.submit(() -> source.fetchCiDefinitions(ask.repo(), ask.head()));
-        List<Future<Log>> logs = failed.stream().map(job -> reads.submit(() -> log(job))).toList();
+        List<Future<List<String>>> logs = failed.stream().map(job -> reads.submit(() -> logFacts(job))).toList();
         List<Future<List<String>>> annotated = failed.stream().map(job -> reads.submit(() -> places(job))).toList();
         List<String> definitions = await(files, deadline - ask.budget().toNanos() / 2); // slow files never cost the logs
         List<WorkReviewFixPrompt.Target> targets = new ArrayList<>();
-        List<CheckLogNotice.Size> sizes = new ArrayList<>();
         boolean allRead = true;
         for (int i = 0; i < failed.size(); i++) {
             String name = CheckDiagnostics.jobName(ask.scrub(), failed.get(i).name(), definitions == null ? List.of() : definitions);
-            Log log = await(logs.get(i), deadline);
-            if (log != null && log.size() != null) sizes.add(log.size());
-            List<String> facts = log == null ? null : log.facts();
+            List<String> facts = await(logs.get(i), deadline);
             List<String> places = await(annotated.get(i), deadline);
             allRead &= facts != null && places != null;
             targets.add(new WorkReviewFixPrompt.Target(i + 1, "check:" + (i + 1), "BLOCKER", name,
                     CheckDiagnostics.message(facts == null ? List.of() : facts, places == null ? List.of() : places), null, true));
         }
         boolean actionable = targets.stream().anyMatch(target -> !CheckDiagnostics.UNAVAILABLE.equals(target.message()));
-        CheckLogNotice notice = CheckLogNotice.of(ask.head(), ask.logKib(), sizes);
+        CheckLogNotice notice = notice(failed);
         if (!actionable) return new Evidence(allRead ? Outcome.UNLOCATED : Outcome.INSUFFICIENT, List.of(), notice);
         if (WorkReviewFixPrompt.checks(targets).length() > MAX_SECTION) return new Evidence(Outcome.INSUFFICIENT, List.of(), notice);
         return new Evidence(Outcome.READY, List.copyOf(targets), notice);
     }
 
-    private Log log(FailedCheck job) {
-        if (job.logRef() == null || job.logRef().isBlank()) return new Log(List.of(), null);
+    private static boolean hasLog(FailedCheck job) {
+        return job.logRef() != null && !job.logRef().isBlank();
+    }
+
+    /** Empty when the check has no log or its log names no place; null when the log was not read to its end. */
+    private List<String> logFacts(FailedCheck job) {
+        if (!hasLog(job)) return List.of();
         int limit = ask.logKib() * 1024;
         LogTail tail = source.fetchCheckLogTail(ask.repo(), new CheckRun(job.name(), job.conclusion(), job.logRef()), limit);
-        if (tail == null) return new Log(null, null);
-        boolean oversized = !tail.reachedEnd() || tail.totalBytes() != null && tail.totalBytes() > limit;
-        return new Log(CheckDiagnostics.readable(tail) ? CheckDiagnostics.logFacts(ask.scrub(), tail) : null,
-                new CheckLogNotice.Size(tail.totalBytes(), oversized));
+        if (tail == null) return null;
+        sizes.add(CheckLogNotice.Size.of(tail, limit));
+        return CheckDiagnostics.readable(tail) ? CheckDiagnostics.logFacts(ask.scrub(), tail) : null;
+    }
+
+    /** Null when nothing is known: "every log fits" is said only when every log was fetched. */
+    private CheckLogNotice notice(List<FailedCheck> failed) {
+        CheckLogNotice notice = CheckLogNotice.of(ask.head(), ask.logKib(), List.copyOf(sizes));
+        boolean allFetched = notice != null && notice.logs() == failed.stream().filter(WorkReviewCheckRead::hasLog).count();
+        return allFetched || notice != null && notice.oversized() > 0 ? notice : null;
     }
 
     private List<String> places(FailedCheck job) {

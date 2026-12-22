@@ -443,7 +443,8 @@ over 18,000 characters including instructions and fences returns `INSUFFICIENT` 
 A log longer than the limit is reported on the item, whatever the outcome: `logNotice` of `GET …/review-fixes` holds the
 head, the limit, how many logs were read and how many are longer, and the largest one's real size. The size is null when
 the log is over the 16 MiB one read takes and its host sends no `Content-Length`; such a log is not used at all. The
-notice is the latest read's (V157, `work_check_log_notice`), and a read whose logs fit removes it.
+notice is the latest read's (V157, `work_check_log_notice`), and a read that fetched every log and found that they fit removes it.
+Annotations that do not answer with a list, or that fill the one page without a failed place, count as not read.
 The reader strips terminal sequences and timestamps and masks known credentials, sensitive
 assignments and common personal identifiers. This filtering is best effort. Only sanitized
 targets belong in the encrypted batch payload. Provider text stays inside data fences in the

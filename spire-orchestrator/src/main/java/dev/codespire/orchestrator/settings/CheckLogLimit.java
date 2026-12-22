@@ -51,9 +51,9 @@ public class CheckLogLimit {
         }
         Integer parsed = parse(stored.orElseThrow());
         if (parsed == null) {
-            LOG.warnf("app_setting %s holds '%s', which is not a whole number from %d to %d; repairs read %d KiB of each log "
-                    + "until it is saved again in Settings -> General", KEY, ReviewDiffLimit.excerpt(stored.orElseThrow()),
-                    MIN_KIB, MAX_KIB, DEFAULT_KIB);
+            // Never the value: a wrong row can hold anything, a credential too.
+            LOG.warnf("app_setting %s is not a whole number from %d to %d; repairs read %d KiB of each log until it is saved "
+                    + "again in Settings -> General", KEY, MIN_KIB, MAX_KIB, DEFAULT_KIB);
             return DEFAULT_KIB;
         }
         return parsed;

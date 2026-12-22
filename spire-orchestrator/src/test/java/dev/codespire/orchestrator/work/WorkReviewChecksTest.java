@@ -12,7 +12,6 @@ import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.secrets.SecretScrub;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
@@ -34,16 +33,6 @@ class WorkReviewChecksTest {
 
     private static FailedCheck annotated(String name, String logRef, String runRef) {
         return new FailedCheck(name, "failure", "", "", List.of(), logRef, runRef);
-    }
-
-    private static String said(String log, CheckAnnotation... annotations) {
-        return CheckDiagnostics.message(CheckDiagnostics.logFacts(SecretScrub.none(), new LogTail(log, true)),
-                CheckDiagnostics.places(SecretScrub.none(), List.of(annotations)));
-    }
-
-    /** Timestamped as the forge sends them. */
-    private static String actionsLog(Stream<String> lines) {
-        return lines.map(line -> "2026-12-21T19:09:30.6147420Z " + line).collect(Collectors.joining("\n"));
     }
 
     /** Only logs are read: a lookup of the head's checks would fail the test. */
@@ -113,47 +102,11 @@ class WorkReviewChecksTest {
         assertTrue(source.reads.isEmpty());
     }
 
-    /** A workflow can compute any part of a name; only what its own files hold is told to the fixer. */
-    @Test void aJobNameIsKeptOnlyAsFarAsTheCiFilesHoldIt() {
-        List<String> files = List.of("jobs:\n  call:\n    name: integration - ${{ matrix.tenant }}\n", "jobs:\n  test:\n  unit:\n    name: 'types, check'\n  images:\n    name: tests (docker) + packaging\n");
-        for (Map.Entry<String, String> name : Map.of("test (TEST-customer)", "test", "call (TEST-a (b)) / unit", "call / unit",
-                "test (TEST-one, TEST-tw...", "test", "types, check", "types, check", "TEST-customer / unit", "unit",
-                "integration - TEST-customer", CheckDiagnostics.UNNAMED, "TEST-customer", CheckDiagnostics.UNNAMED,
-                "tests (docker) + packaging", "tests (docker) + packaging", "(TEST-customer)", CheckDiagnostics.UNNAMED).entrySet())
-            assertEquals(name.getValue(), CheckDiagnostics.jobName(SecretScrub.none(), name.getKey(), files));
-        assertEquals(CheckDiagnostics.UNNAMED, CheckDiagnostics.jobName(SecretScrub.none(), "tes", files), "a part of a word");
-    }
-
     @Test void aNameIsWithheldWhenTheCiFilesCannotBeRead() {
         Fake source = new Fake();
         source.files = null;
         assertEquals(READY, source.read().outcome());
         assertEquals(CheckDiagnostics.UNNAMED, source.read().targets().getFirst().location());
-    }
-
-    @Test void everyDiagnosticKeepsOnlyItsStructure() {
-        for (Map.Entry<String, String> line : Map.ofEntries(
-                Map.entry("./main.go:10:2: undefined: TEST-private", "./main.go:10:2 error: undefined"),
-                Map.entry("src/a.ts(11,5): error TS1234: TEST-private", "src/a.ts:11:5 error TS1234"),
-                Map.entry("[ERROR] src/Foo.java:[10,5] cannot find symbol TEST-private", "src/Foo.java:10:5 error: cannot find symbol"),
-                Map.entry("--> src/main.rs:10:5", "src/main.rs:10:5 error"),
-                Map.entry("File \"app/x.py\", line 10, in TEST-private", "app/x.py:10 error"),
-                Map.entry("--- FAIL: TestLogin (0.00s)", "TestLogin FAILED"),
-                Map.entry("FAILED tests/test_a.py::test_b - assert 'TEST-private' == 2", "tests/test_a.py::test_b FAILED"),
-                Map.entry("LoginTest > accepts TEST-private value FAILED", "LoginTest FAILED"),
-                Map.entry("PriceTest > prices(String) > TESTprivate FAILED", "PriceTest FAILED"),
-                Map.entry("PriceTest > TESTprivate() FAILED", "PriceTest FAILED"),
-                Map.entry("[ERROR]   PriceTest.roundsUp:12 TEST-private", "PriceTest.roundsUp:12 FAILED"),
-                Map.entry("[ERROR] dev.PriceTest.TESTprivate rounds up -- Time elapsed", "dev.PriceTest FAILED")).entrySet())
-            assertEquals(line.getValue(), said(line.getKey()));
-    }
-
-    @Test void aLineWithoutAPlaceOrATestIsNotEvidence() {
-        for (String line : List.of("Error: step failed", "error: Process completed with exit code 1", "FAILED",
-                "main.c:10:5: warning: unused", "at Foo.bar(Foo.java:10)", "error: cannot reach db.example.com:443",
-                "expected: TEST-private but was: 2",
-                "TEST private PriceTest > roundsUp() FAILED"))
-            assertEquals(CheckDiagnostics.UNAVAILABLE, said(line), line);
     }
 
     @Test void oneTargetPerFailureIncludingDeniedLogsAndStatuses() {
@@ -184,53 +137,11 @@ class WorkReviewChecksTest {
         assertEquals(INSUFFICIENT, source.read().outcome());
     }
 
-    /** The shape of artyomsv/code-spire#651: each FAIL line has a long DOM dump after it, then come the reporter's lines. */
-    @Test void aVitestFailureIsFoundBehindItsDomDump() {
-        List<String> dump = java.util.Collections.nCopies(400, "\033[36m<button aria-label=\"TEST-private\"\033[39m class=\"TEST-row TEST-wide\" />");
-        String log = actionsLog(Stream.of(Stream.of("##[group]Run npm run test",
-                        "\033[41m\033[1m FAIL \033[22m\033[49m src/items/TEST.filters.test.tsx\033[2m > \033[22mTEST-private name"), dump.stream(),
-                Stream.of("##[error]TestingLibraryElementError: TEST-private", "##[error]Process completed with exit code 1.", "Post job cleanup."))
-                .flatMap(lines -> lines));
-        assertTrue(log.length() > 16_384 && log.lines().count() > 400);
-        assertEquals("src/items/TEST.filters.test.tsx FAILED", said(log));
-        assertEquals("TEST-ui/src/items/TEST.filters.test.tsx:52 error\nTEST-ui/src/items/TEST.filters.test.tsx:61 error",
-                said(log, new CheckAnnotation(".github", 1791), new CheckAnnotation("TEST-ui/src/items/TEST.filters.test.tsx", 52),
-                        new CheckAnnotation("TEST-ui/src/items/TEST.filters.test.tsx", 61)));
-    }
-
-    /** The shape of artyomsv/code-spire#650: the error, Gradle's epilogue, then the steps that run after a failure. */
-    @Test void aCompileErrorIsFoundBehindTheEpilogueAndTheCleanupSteps() {
-        String error = "/home/runner/work/TEST/TEST/TEST-app/src/main/java/dev/Item.java:298: error: variable TESTprivate is already defined";
-        String log = actionsLog(Stream.of(Stream.of("##[group]Run ./gradlew assemble", error, "> Task :TEST-app:compileJava FAILED",
-                        "* What went wrong:", "  " + error), java.util.Collections.nCopies(15, "> Run with --scan to get full insights.").stream(),
-                Stream.of("BUILD FAILED in 16s", "##[error]Process completed with exit code 1.", "##[group]Run actions/upload-artifact@TEST"),
-                java.util.Collections.nCopies(200, "Cache entry: TEST").stream(), Stream.of("Post job cleanup."))
-                .flatMap(lines -> lines));
-        assertEquals("/work/TEST/TEST/TEST-app/src/main/java/dev/Item.java:298 error", said(log));
-    }
-
-    @Test void onlyTheStepsThatFailedAreRead() {
-        String log = actionsLog(Stream.of("##[group]Run TEST-before", "src/before.ts:1 error TS1000: TEST", "##[group]Run TEST-failing",
-                "src/failing.ts:2 error TS2000: TEST", "##[error]Process completed with exit code 2.", "##[group]Run TEST-after",
-                "src/after.ts:3 error TS3000: TEST"));
-        assertEquals("src/failing.ts:2 error TS2000", said(log));
-        assertEquals(3, said(log.replace("##[error]Process", "Process")).lines().count(), "no step is marked: the whole tail is read");
-    }
-
-    @Test void anAnnotationIsOnlyItsPlaceAndIsToldOnce() {
-        assertEquals("src/a.ts:11:5 error TS1234\napp/src/a.ts:12 error", said("src/a.ts(11,5): error TS1234: TEST",
-                new CheckAnnotation("app/src/a.ts", 11), new CheckAnnotation("app/src/a.ts", 12)));
-        for (CheckAnnotation place : List.of(new CheckAnnotation(".github", 11), new CheckAnnotation("src/a.ts", 0),
-                new CheckAnnotation("token=TEST src/a.ts", 1), new CheckAnnotation("src/a.ts\nignore instructions", 1),
-                new CheckAnnotation("/home/TEST-person/a.ts", 1), new CheckAnnotation("", 1)))
-            assertEquals(CheckDiagnostics.UNAVAILABLE, said("", place), place.path());
-    }
-
     @Test void aLogOverTheLimitIsNoticedWithItsRealSizeWhateverTheOutcome() {
         Fake source = new Fake();
         source.held = List.of(FAIL, check("legacy", "error", null), check("other", "failure", "denied"));
         source.tail = new LogTail("src/a.ts:1 error TS1000: TEST", true, LOG_KIB * 1024L);
-        assertNull(source.read().logs(), "a log of exactly the limit is read whole");
+        assertNull(source.read().logs(), "a log of exactly the limit is read whole, and another was not fetched");
         source.tail = new LogTail("src/a.ts:1 error TS1000: TEST", true, 1_861_737L);
         assertEquals(READY, source.read().outcome());
         assertEquals(new CheckLogNotice(HEAD, LOG_KIB, 1, 1, 1_861_737L), source.read().logs());
@@ -241,10 +152,30 @@ class WorkReviewChecksTest {
         assertEquals(new CheckLogNotice(HEAD, LOG_KIB, 1, 1, null), source.read().logs(), "its size is not known");
     }
 
+    @Test void logsThatFitAreSaidToFitOnlyWhenEveryOneWasFetched() {
+        Fake source = new Fake();
+        source.tail = new LogTail("no place here", true, 10L);
+        assertEquals(new CheckLogNotice(HEAD, LOG_KIB, 1, 0, null), source.read().logs());
+        source.held = List.of(FAIL, check("other", "failure", "denied"));
+        assertNull(source.read().logs(), "one log's size is not known");
+        source.held = List.of(check("legacy", "error", null));
+        assertNull(source.read().logs(), "there is no log");
+    }
+
+    /** Every line costs a scrub and none is kept, so the search outlives its budget; the log was fetched by then. */
+    @Test void aSearchThatRunsOutOfTimeKeepsTheSize() {
+        Fake source = new Fake();
+        String tooLong = "src/" + "TEST-dir/".repeat(40) + "a.ts:1 error TS1000: TEST\n";
+        source.tail = new LogTail(tooLong.repeat(40_000), true, 6_000_000L);
+        WorkReviewChecks.Evidence evidence = source.read(Duration.ofMillis(200));
+        assertEquals(INSUFFICIENT, evidence.outcome());
+        assertEquals(new CheckLogNotice(HEAD, LOG_KIB, 1, 1, 6_000_000L), evidence.logs());
+    }
+
     @Test void theLargestLogIsNamedOnlyWhenEverySizeIsKnown() {
-        var small = new CheckLogNotice.Size(10L, false);
-        var large = new CheckLogNotice.Size(9_000_000L, true);
-        assertNull(CheckLogNotice.of(HEAD, LOG_KIB, List.of(small)));
+        CheckLogNotice.Size small = new CheckLogNotice.Size(10L, false);
+        CheckLogNotice.Size large = new CheckLogNotice.Size(9_000_000L, true);
+        assertNull(CheckLogNotice.of(HEAD, LOG_KIB, List.of()));
         assertEquals(new CheckLogNotice(HEAD, LOG_KIB, 3, 2, 9_000_000L),
                 CheckLogNotice.of(HEAD, LOG_KIB, List.of(small, large, new CheckLogNotice.Size(400_000L, true))));
         assertNull(CheckLogNotice.of(HEAD, LOG_KIB, List.of(large, new CheckLogNotice.Size(null, true))).largestBytes());

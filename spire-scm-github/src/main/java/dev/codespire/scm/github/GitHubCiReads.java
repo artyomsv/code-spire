@@ -38,6 +38,9 @@ final class GitHubCiReads {
 
     private final GitHubClient client;
 
+    /** The path the runner gives its own annotations, such as the exit code: no place in the code. */
+    private static final String RUNNER = ".github";
+
     GitHubCiReads(GitHubClient client) {
         this.client = client;
     }
@@ -90,24 +93,31 @@ final class GitHubCiReads {
         if (ref == null || !ID.matcher(ref).matches()) {
             return null;
         }
-        GitHubClient.Tail tail = client.getTail("/repos/" + repo.full() + "/actions/jobs/" + ref + "/logs", maxBytes);
-        return new LogTail(tail.text(), tail.reachedEnd(), tail.totalBytes());
+        return client.getTail("/repos/" + repo.full() + "/actions/jobs/" + ref + "/logs", maxBytes);
     }
 
     /**
      * {@code GET /check-runs/{id}/annotations}: the failures among the first {@value #PAGE_SIZE}. A warning, such as a
-     * linter's or the runner's own, is not why the check failed.
+     * linter's or the runner's own, is not why the check failed. An answer that is not a list, and a full page without a
+     * failed place when more may follow, throw: "read, and nothing named" would be untrue.
      */
     List<CheckAnnotation> annotations(RepoRef repo, String runRef) {
         if (runRef == null || !ID.matcher(runRef).matches()) {
             return List.of();
         }
-        JsonNode rows = client.getJson("/repos/" + repo.full() + "/check-runs/" + runRef + "/annotations?per_page=" + PAGE_SIZE);
+        String path = "/repos/" + repo.full() + "/check-runs/" + runRef + "/annotations?per_page=" + PAGE_SIZE;
+        JsonNode rows = client.getJson(path);
+        if (rows == null || !rows.isArray()) {
+            throw new IllegalStateException("GitHub API GET " + path + " did not answer with a list");
+        }
         List<CheckAnnotation> places = new ArrayList<>();
-        for (JsonNode row : iterable(rows)) {
+        for (JsonNode row : rows) {
             if ("failure".equals(row.path("annotation_level").asText(""))) {
                 places.add(new CheckAnnotation(row.path("path").asText(""), row.path("start_line").asInt(0)));
             }
+        }
+        if (rows.size() >= PAGE_SIZE && places.stream().allMatch(place -> RUNNER.equals(place.path()))) {
+            throw new IllegalStateException("GitHub API GET " + path + " filled its page without a failed place");
         }
         return places;
     }

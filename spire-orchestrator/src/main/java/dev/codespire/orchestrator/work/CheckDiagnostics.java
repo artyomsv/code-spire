@@ -5,8 +5,9 @@ import dev.codespire.contract.scm.LogTail;
 import dev.codespire.secrets.SecretScrub;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -21,13 +22,11 @@ final class CheckDiagnostics {
     static final String UNAVAILABLE = "Diagnostics unavailable for this job.";
     static final String UNNAMED = "Job name withheld: it is not in the repository's CI files.";
     private static final int MAX_NAME = 160;
-    private static final int MAX_LINES = 4;
-    private static final int MAX_LINE = 240;
-    private static final int MAX_LINE_NUMBER = 999_999;
+    /** The most facts told of one job. */
+    static final int MAX_LINES = 4;
+    static final int MAX_LINE = 240;
+    static final int MAX_LINE_NUMBER = 999_999;
     private static final String TEST_FAILED = " FAILED";
-    /** How an Actions log starts a step and ends a failed one. */
-    private static final Pattern STEP = Pattern.compile("^(?:\\S+Z )?##\\[group\\]Run ");
-    private static final Pattern STEP_FAILED = Pattern.compile("^(?:\\S+Z )?##\\[error\\]Process completed with exit code \\d");
     private static final Pattern OSC = Pattern.compile("\\x1b\\][^\\x07\\x1b]*(?:\\x07|\\x1b\\\\|$)");
     private static final Pattern TIME = Pattern.compile("\\[?(?:\\d{4}-\\d{2}-\\d{2}[T ])?\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?(?:Z|[+-]\\d\\d:?\\d\\d)?\\]?");
     /** Source extensions only: a host and port ("db.example.com:443") has the same shape. */
@@ -101,58 +100,63 @@ final class CheckDiagnostics {
         return tail != null && tail.reachedEnd() && tail.text() != null;
     }
 
-    /** The last facts of a {@link #readable} log, oldest first. An interrupt ends the scan: its reader has gone. */
+    /** The last facts of a {@link #readable} log, oldest first. */
     static List<String> logFacts(SecretScrub scrub, LogTail tail) {
-        List<String> lines = failedSteps(List.of(tail.text().split("\\R")));
-        List<String> kept = new ArrayList<>();
-        for (int i = lines.size() - 1; i >= 0 && kept.size() < MAX_LINES && !Thread.currentThread().isInterrupted(); i--) {
-            String fact = lines.get(i).length() > 768 ? null : scrubbedFact(scrub, plain(lines.get(i)));
-            if (fact != null && fact.length() <= MAX_LINE && !kept.contains(fact)) kept.add(fact);
-        }
-        Collections.reverse(kept);
-        return kept;
+        return new CheckLogScan(scrub, tail.text()).facts();
     }
 
     /** The scrub costs most of the scan, so it runs only on a line that has a fact; the fact comes from its result. */
-    private static String scrubbedFact(SecretScrub scrub, String plain) {
+    static String scrubbedFact(SecretScrub scrub, String line) {
+        String plain = plain(line);
         return fact(plain.strip()) == null ? null : fact(scrub.cleanDiagnosticLine(plain).strip());
     }
 
-    /** The lines of the steps that failed, so no other step's output takes their place; all lines when none is marked. */
-    private static List<String> failedSteps(List<String> lines) {
-        List<String> failed = new ArrayList<>();
-        int start = 0;
-        for (int i = 0; i < lines.size(); i++) {
-            if (STEP.matcher(lines.get(i)).find()) start = i;
-            else if (STEP_FAILED.matcher(lines.get(i)).find()) {
-                failed.addAll(lines.subList(start, i));
-                start = i + 1;
-            }
-        }
-        return failed.isEmpty() ? lines : failed;
-    }
-
-    /** The annotated places that are source files, under the same rules as a log line. */
+    /** The annotated places that are source files, each once, under the same rules as a log line. */
     static List<String> places(SecretScrub scrub, List<CheckAnnotation> annotations) {
-        return annotations.stream().filter(place -> place.line() > 0 && place.line() <= MAX_LINE_NUMBER)
-                .map(place -> new CheckAnnotation(clean(scrub, place.path()), place.line()))
-                .filter(place -> PATH.matcher(place.path()).matches())
-                .map(place -> place.path() + ":" + place.line() + " error")
-                .filter(fact -> fact.length() <= MAX_LINE).distinct().limit(MAX_LINES).toList();
+        Set<String> places = new LinkedHashSet<>();
+        for (CheckAnnotation annotation : annotations) {
+            String place = place(clean(scrub, annotation.path()), annotation.line());
+            if (place != null) places.add(place);
+        }
+        return List.copyOf(places);
     }
 
-    /**
-     * One job's facts. The log's come first, for their error codes; a place both name is told once, and "file FAILED"
-     * gives way to the lines annotated in that file.
-     */
+    private static String place(String path, int line) {
+        if (line <= 0 || line > MAX_LINE_NUMBER || !PATH.matcher(path).matches()) return null;
+        String place = path + ":" + line + " error";
+        return place.length() <= MAX_LINE ? place : null;
+    }
+
+    /** One job's facts: the log's first, for their error codes, then the places only the annotations name. */
     static String message(List<String> logFacts, List<String> places) {
-        List<String> kept = new ArrayList<>(logFacts);
-        kept.removeIf(fact -> fact.endsWith(TEST_FAILED) && places.stream().anyMatch(place ->
-                sameFile(fact.substring(0, fact.length() - TEST_FAILED.length()), parts(place)[0])));
+        List<String> kept = refined(logFacts, places);
         for (String place : places) {
-            if (kept.size() < MAX_LINES && kept.stream().noneMatch(fact -> samePlace(parts(fact), parts(place)))) kept.add(place);
+            if (kept.size() < MAX_LINES && !kept.contains(place) && !told(logFacts, place)) kept.add(place);
         }
         return kept.isEmpty() ? UNAVAILABLE : String.join("\n", kept);
+    }
+
+    /** "file FAILED" gives its own slot to a line annotated in that file, so no other place can take it. */
+    private static List<String> refined(List<String> logFacts, List<String> places) {
+        List<String> kept = new ArrayList<>();
+        for (String fact : logFacts) {
+            List<String> inFile = placesOf(fact, places);
+            if (inFile.isEmpty()) kept.add(fact);
+            else inFile.stream().filter(place -> !kept.contains(place) && !told(logFacts, place)).findFirst().ifPresent(kept::add);
+        }
+        return kept;
+    }
+
+    /** The places in the test file a "file FAILED" fact names; none for any other fact. */
+    private static List<String> placesOf(String fact, List<String> places) {
+        if (!fact.endsWith(TEST_FAILED)) return List.of();
+        String file = fact.substring(0, fact.length() - TEST_FAILED.length());
+        return places.stream().filter(place -> sameFile(file, parts(place)[0])).toList();
+    }
+
+    /** The log already names this place. Two annotations are never compared so: "src/a.ts" and "app/src/a.ts" are two files. */
+    private static boolean told(List<String> logFacts, String place) {
+        return logFacts.stream().anyMatch(fact -> samePlace(parts(fact), parts(place)));
     }
 
     /** A fact's file, then its line when it has one. */

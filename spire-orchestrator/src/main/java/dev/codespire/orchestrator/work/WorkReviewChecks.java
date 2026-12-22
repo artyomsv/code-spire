@@ -26,7 +26,7 @@ public class WorkReviewChecks {
         /** Every log and annotation was read, and none names a file with a line, or a test. */
         UNLOCATED
     }
-    /** @param logs set when a log is longer than the CI log limit, whatever the outcome */
+    /** @param logs how the fetched logs compare with the CI log limit, whatever the outcome; null when that is not known */
     record Evidence(Outcome outcome, List<WorkReviewFixPrompt.Target> targets, CheckLogNotice logs) {
         Evidence(Outcome outcome, List<WorkReviewFixPrompt.Target> targets) { this(outcome, targets, null); }
         Evidence(Outcome outcome) { this(outcome, List.of()); }
