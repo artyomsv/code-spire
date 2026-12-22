@@ -43,6 +43,7 @@ operator's responsibility (values.yaml says so).
 {{- fail (printf "runWorker.extraEnv[%d] sets SPIRE_RUN_K8S_SELF_CHECK. The chart never skips the cluster self-check: a worker in the cluster that skips it takes runs on a cluster nobody proved enforces network policy. skip is only for a worker outside the cluster, in development." $i) -}}
 {{- end -}}
 {{- end -}}
+{{- include "spire.runWorker.quotaGuards" . -}}
 {{ include "spire.commonEnv" . }}
 - name: QUARKUS_DATASOURCE_USERNAME
   valueFrom:
@@ -135,7 +136,9 @@ would stop the worker at its start, far from the cause.
 - name: SPIRE_RUN_HELD_RETENTION
   value: {{ required "runWorker.runs.heldRetention is empty; name a time such as 7d, or 0 to keep every build's disk for ever." .Values.runWorker.runs.heldRetention | quote }}
 - name: SPIRE_RUN_REVIEW_CONCURRENCY
-  value: {{ .Values.runWorker.reviewConcurrency | quote }}
+  value: {{ include "spire.runWorker.slots" (dict "worker" .Values.runWorker "key" "reviewConcurrency") | quote }}
+- name: SPIRE_RUN_BUILD_CONCURRENCY
+  value: {{ include "spire.runWorker.slots" (dict "worker" .Values.runWorker "key" "buildConcurrency") | quote }}
 {{- /*
 A worker that cannot write its lease heartbeat is restarted by the liveness probe here; its own exit would race the
 kubelet (deploy/README.md, "The run worker's liveness"). Quoted: a bare off is YAML's false.

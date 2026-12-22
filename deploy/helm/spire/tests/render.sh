@@ -605,7 +605,7 @@ check_run_namespace() {   # check_run_namespace <rendered with the run worker on
             fail "the run namespace's quota lacks $key"
         fi
     done
-    # Two reviews, one specification or plan run, a seat sign-in and the self-check's pods at their limits.
+    # Two reviews, one factory run and a seat sign-in at their limits, with room left for the publisher of a delivery.
     for want in 'pods: "14"' 'requests.cpu: "2"' 'requests.memory: "5Gi"' 'limits.cpu: "17"' 'limits.memory: "18Gi"' \
         'persistentvolumeclaims: "13"' 'requests.storage: "26Gi"'; do
         if printf '%s\n' "$quota" | matches -Fx "    $want"; then
@@ -765,6 +765,11 @@ check_run_worker_pod() {   # check_run_worker_pod <rendered with the run worker 
         fail "the startup probe budget could not be read (period '$period', threshold '$threshold', start timeout '$start', seal deadline '$deadline')"
         return
     fi
+    # Only digits may reach the arithmetic: Bash runs a command that hides in an array subscript there.
+    case "${delay:-0}$period$threshold" in *[!0-9]*)
+        fail "the startup probe's numbers are not whole numbers (delay '$delay', period '$period', threshold '$threshold')"
+        return ;;
+    esac
     budget=$(( ${delay:-0} + period * threshold ))
     needed=$(( RUN_WORKER_JVM_START + start + deadline ))
     if [ "$budget" -ge "$needed" ]; then
@@ -820,6 +825,279 @@ check_run_off() {
     fi
 }
 
+# --set-string arguments for keys of runWorker.runs.quota, in QUOTA_ARGS.
+quota() {   # quota <key>=<value>...
+    local pair key
+    QUOTA_ARGS=()
+    for pair in "$@"; do
+        key="${pair%%=*}"
+        QUOTA_ARGS+=(--set-string "runWorker.runs.quota.${key//./\\.}=${pair#*=}")
+    done
+}
+
+# The run worker renders with these values.
+fits() {   # fits <description> <helm args...>
+    local what="$1" out
+    shift
+    if out="$(run_on "$@")"; then
+        pass "$what is accepted"
+    else
+        fail "$what was refused: $(printf '%s\n' "$out" | tail -1)"
+    fi
+}
+
+# The render fails, and says so in these words.
+too_small() {   # too_small <description> <message fragment> <helm args...>
+    local what="$1" needle="$2" out
+    shift 2
+    if out="$(run_on "$@")"; then
+        fail "$what is not refused with '$needle'"
+    elif printf '%s' "$out" | matches -F -- "$needle"; then
+        pass "$what is refused: $needle"
+    else
+        fail "$what is not refused with '$needle': $(printf '%s\n' "$out" | tail -1)"
+    fi
+}
+
+# The smallest quota for the default slots, 2 reviews and 1 build, and a sign-in: 3 units of 3 pods and one pod.
+SMALLEST_QUOTA=(pods=10 requests.cpu=1650m requests.memory=4768Mi limits.cpu=15000m limits.memory=16576Mi
+    persistentvolumeclaims=2 requests.storage=4096Mi)
+# The same quota with one key a step smaller, as "<key>=<too small>=<smallest>".
+ONE_STEP_SMALLER=(pods=9=10 requests.cpu=1649m=1650m requests.memory=4767Mi=4768Mi limits.cpu=14999m=15000m
+    limits.memory=16575Mi=16576Mi persistentvolumeclaims=1=2 requests.storage=4095Mi=4096Mi)
+# Room for any number of slots used below.
+WIDE_QUOTA=(pods=999 requests.cpu=999 requests.memory=999Gi limits.cpu=999 limits.memory=999Gi
+    persistentvolumeclaims=999 requests.storage=999Gi)
+
+# The two slot numbers of the run worker, "<builds>/<reviews>", rendered with these values and the wide quota.
+slots_of() {   # slots_of <helm args...>
+    local out
+    quota "${WIDE_QUOTA[@]}"
+    out="$(run_on "${QUOTA_ARGS[@]}" "$@")" || { printf 'refused: %s' "$(printf '%s\n' "$out" | tail -1)"; return; }
+    printf '%s/%s' "$(env_value "$out" spire-run-worker SPIRE_RUN_BUILD_CONCURRENCY)" \
+        "$(env_value "$out" spire-run-worker SPIRE_RUN_REVIEW_CONCURRENCY)"
+}
+
+# Each slot value reaches its own variable in plain decimal form, and only a whole number of at least 1 is taken.
+check_run_slots() {
+    local got value name file
+    quota "${WIDE_QUOTA[@]}"
+    got="$(env_value "$(run_on)" spire-run-worker SPIRE_RUN_BUILD_CONCURRENCY)"
+    if [ "$got" = 1 ]; then
+        pass "SPIRE_RUN_BUILD_CONCURRENCY is 1 by default"
+    else
+        fail "SPIRE_RUN_BUILD_CONCURRENCY is '$got' by default, expected 1"
+    fi
+    got="$(slots_of --set runWorker.buildConcurrency=3 --set runWorker.reviewConcurrency=4)"
+    if [ "$got" = 3/4 ]; then
+        pass "buildConcurrency and reviewConcurrency reach the run worker"
+    else
+        fail "the slots of the run worker are '$got' (builds/reviews), expected the 3/4 that were set"
+    fi
+    # helm upgrade --reuse-values: the older chart's values have no such key. A null removes it, as there.
+    got="$(slots_of --set runWorker.buildConcurrency=null --set runWorker.reviewConcurrency=null)"
+    if [ "$got" = 1/2 ]; then
+        pass "a missing slot number is the run worker's own default"
+    else
+        fail "the slots with no number set are '$got' (builds/reviews), expected 1/2"
+    fi
+    got="$(slots_of --set-string runWorker.buildConcurrency=03 --set-string 'runWorker.reviewConcurrency= +4 ')"
+    if [ "$got" = 3/4 ]; then
+        pass "a slot number in another form the worker takes is rendered in decimal form"
+    else
+        fail "the slots 03 and +4 are rendered as '$got' (builds/reviews), expected 3/4"
+    fi
+    # A values file's number is a float to the template, which prints a large one as 1e+06. No quota has room for it.
+    file="$(mktemp)"
+    printf 'runWorker:\n  buildConcurrency: 1000000\n' > "$file"
+    too_small "a quota for a million build slots" 'for 2 review slots (runWorker.reviewConcurrency), 1000000 build slots' -f "$file"
+    printf 'runWorker:\n  buildConcurrency: 1.5\n' > "$file"
+    too_small "a build slot number of 1.5 in a values file" 'runWorker.buildConcurrency is "1.5"' -f "$file"
+    rm -f "$file"
+    for name in SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY smallrye.messaging.worker.build-runs.max-concurrency \
+        _PROD_SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY SPIRE_RUN_BUILD_CONCURRENCY \
+        _PROD_SPIRE_RUN_BUILD_CONCURRENCY %prod.smallrye.messaging.worker.build-runs.max-concurrency; do
+        too_small "$name in extraEnv" "sets $name. Set runWorker.buildConcurrency instead" \
+            --set-string "runWorker.extraEnv[0].name=$name" --set-string runWorker.extraEnv[0].value=9
+    done
+    for name in SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY SPIRE_RUN_REVIEW_CONCURRENCY \
+        _PROD_SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY _PROD_SPIRE_RUN_REVIEW_CONCURRENCY; do
+        too_small "$name in extraEnv" "sets $name. Set runWorker.reviewConcurrency instead" \
+            --set-string "runWorker.extraEnv[0].name=$name" --set-string runWorker.extraEnv[0].value=9
+    done
+    # The other numbers of the sum, as <name>=<the chart value to use>.
+    for value in SPIRE_RUN_BUILD_LANE=buildLane SPIRE_RUN_K8S_REQUEST_CPU=runs.requests.cpu \
+        SPIRE_RUN_K8S_REQUEST_MEMORY=runs.requests.memory SPIRE_RUN_K8S_DISK_SIZE=runs.disk.size; do
+        name="_PROD_${value%%=*}"
+        too_small "$name in extraEnv" "sets $name. Set runWorker.${value#*=} instead" \
+            --set-string "runWorker.extraEnv[0].name=$name" --set-string runWorker.extraEnv[0].value=9
+    done
+    quota "${WIDE_QUOTA[@]}"
+    for value in 0 -1 1.5 two 2147483648; do
+        too_small "a build slot number of $value" \
+            "runWorker.buildConcurrency is \"$value\"; it must be a whole number of at least 1" \
+            "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency="$value"
+    done
+    too_small "a review slot number of 0" 'runWorker.reviewConcurrency is "0"; it must be a whole number of at least 1' \
+        --set runWorker.reviewConcurrency=0
+    too_small "a build slot number of 0 with the build lane off" 'runWorker.buildConcurrency is "0"' \
+        --set-string runWorker.buildLane=off --set runWorker.buildConcurrency=0
+}
+
+# The guide's part on several builds. The self-test names a copy of the guide in GUIDE.
+guide_part() {
+    tr -d '\r' < "${GUIDE:-$REPO/deploy/README.md}" | awk '/^### /{ on = ($0 == "### Several builds at a time") } on'
+}
+
+# Whether a cell of the guide is a quantity of its key: a count, CPU as 2 or 500m, memory and storage as 512Mi or 5Gi. Every
+# cell must pass here before it reaches arithmetic: Bash runs a command that hides in an array subscript there.
+is_quantity() {   # is_quantity <quota key> <text>
+    local number='(0|[1-9][0-9]{0,8})' form
+    case "$1" in
+        pods|persistentvolumeclaims) form="^$number\$" ;;
+        *.cpu) form="^${number}m?\$" ;;
+        *) form="^$number(Mi|Gi)\$" ;;
+    esac
+    [[ "$2" =~ $form ]]
+}
+
+# A quantity as a whole number of pods, claims, millicores or Mi. Only for text that is_quantity took.
+amount() {   # amount <quota key> <quantity>
+    case "$1:$2" in
+        *:*Gi) echo $((${2%Gi} * 1024)) ;;
+        *:*Mi) echo "${2%Mi}" ;;
+        *cpu:*m) echo "${2%m}" ;;
+        *cpu:*) echo $(($2 * 1000)) ;;
+        *) echo "$2" ;;
+    esac
+}
+
+# The guide's table and example, held to the chart: the first number column is what one more build slot really needs, the
+# second is the chart's default quota, and the third is their sum and the quota of the example. The slot numbers that the
+# guide names are the chart's default ones and the example's.
+check_run_quota_guide() {
+    local example default two pair key need more now then unit cell part rows=0 row="" slots=()
+    local -a enough=() short=()
+    example="$(mktemp)"
+    guide_part | awk '/^```yaml$/ { on = 1; next } /^```$/ { on = 0 } on' > "$example"
+    part="$(guide_part)"
+    default="$(run_on)"
+    two="$(run_on -f "$example")"
+    for row in "$default" "$two"; do
+        slots+=("$(env_value "$row" spire-run-worker SPIRE_RUN_REVIEW_CONCURRENCY)" \
+            "$(env_value "$row" spire-run-worker SPIRE_RUN_BUILD_CONCURRENCY)")
+    done
+    for row in "| Quota key | Add for one more build slot | Default (${slots[0]} reviews, ${slots[1]} build) | For ${slots[2]} reviews, ${slots[3]} builds |" \
+        "| Docker (\`deploy/.env\`) | \`SPIRE_RUN_BUILD_CONCURRENCY\` (${slots[1]}) | \`SPIRE_RUN_REVIEW_CONCURRENCY\` (${slots[0]}) |" \
+        "| Kubernetes (chart value) | \`runWorker.buildConcurrency\` (${slots[1]}) | \`runWorker.reviewConcurrency\` (${slots[0]}) |"; do
+        if printf '%s\n' "$part" | matches -Fx -- "$row"; then
+            pass "the guide has the chart's slot numbers: $row"
+        else
+            fail "the guide's slot numbers are not the chart's and the example's; expected the row: $row"
+        fi
+    done
+    default="$(object "$default" ResourceQuota spire-run-units)"
+    two="$(object "$two" ResourceQuota spire-run-units)"
+    for pair in "${SMALLEST_QUOTA[@]}"; do
+        key="${pair%%=*}"
+        need="$(amount "$key" "${pair#*=}")"
+        unit="$(printf '%s' "${pair#*=}" | tr -d '0-9')"
+        row="$(printf '%s\n' "$part" | awk -F'|' -v key=" \`$key\` " '
+            $2 == key { split($3, a, " "); gsub(/^ +| +$/, "", $4); gsub(/^ +| +$/, "", $5); print a[1] "|" $4 "|" $5 }')"
+        [ -n "$row" ] || { fail "the guide's table has no row for $key"; continue; }
+        IFS='|' read -r more now then <<< "$row"
+        for cell in "$more" "$now" "$then"; do
+            is_quantity "$key" "$cell" && continue
+            fail "the guide's $key has a cell that is not a quantity of it: $cell"
+            continue 2
+        done
+        rows=$((rows + 1))
+        if printf '%s\n' "$default" | matches -Fx "    $key: \"$now\"" && printf '%s\n' "$two" | matches -Fx "    $key: \"$then\"" \
+            && [ $(($(amount "$key" "$now") + $(amount "$key" "$more"))) = "$(amount "$key" "$then")" ]; then
+            pass "the guide's $key is $now by default and $then in its example for two builds, $more more"
+        else
+            fail "the guide's $key ($more more, $now by default, $then for two builds) is not the chart's default, its example and their sum"
+        fi
+        enough+=("$key=$((need + $(amount "$key" "$more")))$unit")
+        short+=("$key=$((need + $(amount "$key" "$more") - 1))$unit")
+    done
+    rm -f "$example"
+    [ "$rows" = "${#SMALLEST_QUOTA[@]}" ] || return
+    quota "${enough[@]}"
+    fits "the smallest quota and the guide's room for one more build slot" "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency=2
+    for pair in "${short[@]}"; do
+        quota "${enough[@]}" "$pair"
+        too_small "the guide's room for one more build slot less one step of ${pair%%=*}" "quota.${pair%%=*} is" \
+            "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency=2
+    done
+}
+
+# Quotas that hold every slot, each as small as it can be.
+check_run_quota_fits() {
+    quota "${SMALLEST_QUOTA[@]}"
+    fits "the smallest quota for the default slots" "${QUOTA_ARGS[@]}"
+    # No build slot counts with the build lane off, however many are set: 2 units and a sign-in, and no claim.
+    quota pods=7 requests.cpu=1200m requests.memory=3392Mi limits.cpu=10500m limits.memory=11392Mi \
+        persistentvolumeclaims=0 requests.storage=0Gi
+    fits "a quota for the reviews alone with the build lane off" "${QUOTA_ARGS[@]}" \
+        --set-string runWorker.buildLane=off --set runWorker.buildConcurrency=9
+    # The clone sets the least a unit pod requests, and the agent's limits the most.
+    quota requests.cpu=1350m requests.memory=1632Mi
+    fits "the smallest requests for a small agent" "${QUOTA_ARGS[@]}" \
+        --set runWorker.runs.requests.cpu=100m --set runWorker.runs.requests.memory=64Mi
+    quota requests.cpu=7650m requests.memory=13984Mi
+    fits "the smallest requests for an agent that asks for more than its limits" "${QUOTA_ARGS[@]}" \
+        --set-string runWorker.runs.requests.cpu=4 --set runWorker.runs.requests.memory=8Gi
+    # A big run disk counts twice, for a build that starts from an earlier one; beside a small one a check's 2Gi is more.
+    quota requests.storage=10Gi
+    fits "the smallest storage for a 5Gi run disk" "${QUOTA_ARGS[@]}" --set runWorker.runs.disk.size=5Gi
+    quota requests.storage=3Gi
+    fits "the smallest storage for a 1Gi run disk" "${QUOTA_ARGS[@]}" --set runWorker.runs.disk.size=1Gi
+    quota requests.cpu=0.5 limits.memory=1G
+    fits "a quota in a form the template does not read" "${QUOTA_ARGS[@]}"
+    # Too small when the form is read, so only the skip lets these through.
+    quota requests.cpu=100m
+    fits "any CPU quota beside an agent request the template does not read" "${QUOTA_ARGS[@]}" \
+        --set-string runWorker.runs.requests.cpu=0.25
+    quota requests.storage=1Gi
+    fits "any storage quota beside a run disk the template does not read" "${QUOTA_ARGS[@]}" \
+        --set runWorker.runs.disk.size=1.5Gi
+}
+
+# A quota one step too small is refused, and the message names the key and the smallest value that fits.
+check_run_quota_refuses() {
+    local step key rest
+    for step in "${ONE_STEP_SMALLER[@]}"; do
+        key="${step%%=*}"
+        rest="${step#*=}"
+        quota "$key=${rest%%=*}"
+        too_small "a quota with $key ${rest%%=*}" \
+            "runWorker.runs.quota.$key is ${rest%%=*} and must be at least ${rest#*=}" "${QUOTA_ARGS[@]}"
+    done
+    quota requests.cpu=1349m requests.memory=1631Mi
+    too_small "a quota under the clone's requests" 'requests.cpu is 1349m and must be at least 1350m; ' "${QUOTA_ARGS[@]}" \
+        --set runWorker.runs.requests.cpu=100m --set runWorker.runs.requests.memory=64Mi
+    too_small "a quota under the clone's memory" 'requests.memory is 1631Mi and must be at least 1632Mi' "${QUOTA_ARGS[@]}" \
+        --set runWorker.runs.requests.cpu=100m --set runWorker.runs.requests.memory=64Mi
+    # A build slot more counts one unit, two claims and two disks more.
+    quota "${WIDE_QUOTA[@]}" pods=12 persistentvolumeclaims=3 requests.storage=7Gi
+    too_small "the pods of two build slots" 'quota.pods is 12 and must be at least 13' \
+        "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency=2
+    too_small "the claims of two build slots" 'quota.persistentvolumeclaims is 3 and must be at least 4' \
+        "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency=2
+    too_small "the disks of two build slots" 'quota.requests.storage is 7Gi and must be at least 8192Mi' \
+        "${QUOTA_ARGS[@]}" --set runWorker.buildConcurrency=2
+    quota requests.storage=10239Mi
+    too_small "the storage for a 5Gi run disk" 'requests.storage is 10239Mi and must be at least 10240Mi' \
+        "${QUOTA_ARGS[@]}" --set runWorker.runs.disk.size=5Gi
+    quota requests.storage=3071Mi
+    too_small "the storage for a 1Gi run disk" 'requests.storage is 3071Mi and must be at least 3072Mi' \
+        "${QUOTA_ARGS[@]}" --set runWorker.runs.disk.size=1Gi
+    quota pods=6
+    too_small "a quota too small for the reviews with the build lane off" 'quota.pods is 6 and must be at least 7' \
+        "${QUOTA_ARGS[@]}" --set-string runWorker.buildLane=off
+}
+
 check_run_images_edge() { check_run_images "$1" edge; }
 
 check_run_worker() {
@@ -834,6 +1112,10 @@ check_run_worker() {
     check_run_rbac "$out"
     check_run_namespace "$out"
     check_run_worker_pod "$out"
+    check_run_slots
+    check_run_quota_fits
+    check_run_quota_refuses
+    check_run_quota_guide
     # A raised timeout with a startupSeconds raised to match passes: the check reads both from the render.
     check_run_worker_pod "$(run_on --set runWorker.extraEnv[0].name=SPIRE_RUN_K8S_UNIT_START_TIMEOUT \
         --set-string runWorker.extraEnv[0].value=10m --set runWorker.startupSeconds=780)"
@@ -913,14 +1195,6 @@ check_run_worker() {
         pass "an agent image that is set wins over the registry's"
     else
         fail "SPIRE_FACTORY_AGENT_IMAGE_CODEX is '$got', expected the image that was set"
-    fi
-    # The quota's room for a build is asked only of a worker that builds: with the build lane off no build makes a claim.
-    out="$(run_on --set-string runWorker.buildLane=off --set-string runWorker.runs.quota.persistentvolumeclaims=1 \
-        --set 'runWorker.runs.quota.requests\.storage=1Gi')"
-    if printf '%s' "$out" | matches '^Error'; then
-        fail "a quota with no room for a claim was refused with the build lane off: $(printf '%s' "$out" | grep Error | head -1)"
-    else
-        pass "with the build lane off the quota needs no room for a build's claims"
     fi
     out="$(render values-simple.yaml --namespace "$RELEASE_NS")"
     if printf '%s' "$out" | matches 'SPIRE_FACTORY_AGENT_IMAGE'; then
@@ -1152,14 +1426,6 @@ self_test() {
         --set runWorker.images.publisher=TEST-registry/spire-publisher:1 \
         --set runWorker.images.modelProxy=TEST-registry/spire-model-proxy:1 \
         --set runWorker.images.egressProxy=TEST-registry/spire-egress-proxy:1 || broken=1
-    refuses "a quota with room for one claim" \
-        'runWorker.runs.quota.persistentvolumeclaims is 1; a build needs 2 claims at once' \
-        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
-        --set-string runWorker.runs.quota.persistentvolumeclaims=1 || broken=1
-    refuses "a quota with room for one disk" \
-        'runWorker.runs.quota.requests.storage is 3Gi, under twice runWorker.runs.disk.size (2Gi)' \
-        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
-        --set 'runWorker.runs.quota.requests\.storage=3Gi' || broken=1
     refuses "an agent image key that is not a harness name" \
         'factory.agentImages has the key "1bad"' \
         --set factory.agentImages.1bad=TEST-registry/test-agent:1 || broken=1
@@ -1254,6 +1520,116 @@ self_test() {
         's/failureThreshold: {{ div .*/failureThreshold: 5/' || broken=1
     breaks "a startupSeconds below what the self-check needs" check_run_worker_pod 'less than the self-check needs' values.yaml \
         's/^  startupSeconds: 480$/  startupSeconds: 300/' || broken=1
+    # The slots and the quota's room for them. Each rule is broken once, and its own assertion must say so.
+    local rq=templates/_run-quota.tpl sizes=files/unit-sizes.yaml
+    breaks "a build slot number that ignores its value" check_run_slots "are '1/4'" "$rw" \
+        's/"worker" \.Values\.runWorker "key" "buildConcurrency") | quote/"worker" (dict "buildConcurrency" 1) "key" "buildConcurrency") | quote/' || broken=1
+    breaks "a review slot number that ignores its value" check_run_slots "are '3/2'" "$rw" \
+        's/"worker" \.Values\.runWorker "key" "reviewConcurrency") | quote/"worker" (dict "reviewConcurrency" 2) "key" "reviewConcurrency") | quote/' || broken=1
+    breaks "a default of two build slots" check_run_slots "is '2' by default" values.yaml \
+        's/^  buildConcurrency: 1$/  buildConcurrency: 2/; s/requests\.cpu: "2"/requests.cpu: "3"/; s/requests\.memory: 5Gi/requests.memory: 7Gi/; s/limits\.cpu: "17"/limits.cpu: "22"/; s/limits\.memory: 18Gi/limits.memory: 24Gi/' || broken=1
+    breaks "a missing slot number that is refused" check_run_slots "no number set are 'refused" "$rq" \
+        's/{{- if kindIs "invalid" \$value -}}/{{- if false -}}/' || broken=1
+    breaks "a slot number of 0" check_run_slots 'build slot number of 0 is not refused' "$rq" \
+        's/0\*\[1-9\]\[0-9\]{0,9}/[0-9]{1,10}/' || broken=1
+    breaks "a negative slot number" check_run_slots 'build slot number of -1 is not refused' "$rq" \
+        's/\[+\]?0/[+-]?0/' || broken=1
+    breaks "a slot number that starts as a number" check_run_slots 'build slot number of 1\.5 is not refused' "$rq" \
+        's/\[0-9\]{0,9}\$/[0-9]{0,9}/' || broken=1
+    breaks "a slot number in words" check_run_slots 'build slot number of two is not refused' "$rq" \
+        's/\^\[+\]?0\*\[1-9\]\[0-9\]{0,9}\$/^([+]?0*[1-9][0-9]{0,9}|two)$/' || broken=1
+    breaks "a slot number above what the worker can read" check_run_slots 'number of 2147483648 is not refused' "$rq" \
+        's/(atoi \$slots) 2147483647/(atoi $slots) 9999999999/' || broken=1
+    breaks "a slot number rendered as it was typed" check_run_slots "are rendered as '03/" "$rq" \
+        's/{{- atoi \$slots -}}/{{- $slots -}}/' || broken=1
+    breaks "a large slot number in a values file" check_run_slots 'a million build slots is not refused with' "$rq" \
+        's/{{- if kindIs "float64" \$value -}}/{{- if false -}}/' || broken=1
+    breaks "a fraction that is rounded" check_run_slots 'number of 1\.5 in a values file is not refused' "$rq" \
+        's/{{- if eq (floor \$value) \$value -}}/{{- if true -}}/' || broken=1
+    breaks "a build pool set in extraEnv" check_run_slots 'BUILD_RUNS_MAX_CONCURRENCY in extraEnv is not refused' "$rq" \
+        's/"SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY"/"TEST_OTHER"/' || broken=1
+    breaks "a review pool set in extraEnv" check_run_slots 'REVIEW_RUNS_MAX_CONCURRENCY in extraEnv is not refused' "$rq" \
+        's/"SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY"/"TEST_OTHER"/' || broken=1
+    breaks "a build pool set in extraEnv for a profile" check_run_slots \
+        '_PROD_SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY in extraEnv is not refused' "$rq" \
+        's/^{{- \$name = regexReplaceAll .*$//' || broken=1
+    breaks "a review pool set in extraEnv for a profile" check_run_slots \
+        '_PROD_SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY in extraEnv is not refused' "$rq" \
+        's/^{{- \$name = regexReplaceAll .*$//' || broken=1
+    # The guide against the chart: a size that the chart changes and the guide does not, and each number column of the guide.
+    breaks "a unit that grew and a guide that did not" check_run_quota_guide "one more build slot was refused" "$sizes" \
+        's/limits: {cpuMillis: 2500, memoryMi: 4608}/limits: {cpuMillis: 2500, memoryMi: 4609}/' || broken=1
+    breaks "a unit that shrank and a guide that did not" check_run_quota_guide 'less one step of limits\.memory is not refused' "$sizes" \
+        's/limits: {cpuMillis: 2500, memoryMi: 4608}/limits: {cpuMillis: 2500, memoryMi: 4607}/' || broken=1
+    breaks "a default quota that the guide does not know" check_run_quota_guide "guide's pods \(3 more, 14 by default" values.yaml \
+        's/pods: "14"/pods: "15"/' || broken=1
+    misguides "a wrong room for one more slot" "guide's pods \(4 more" 's/^| `pods` | 3 |/| `pods` | 4 |/' || broken=1
+    misguides "a room with no unit" 'requests\.memory has a cell that is not a quantity of it: 1376$' \
+        's/^| `requests\.memory` | 1376Mi |/| `requests.memory` | 1376 |/' || broken=1
+    misguides "a count with a unit" 'pods has a cell that is not a quantity of it: 14m$' \
+        's/^| `pods` | 3 | 14 |/| `pods` | 3 | 14m |/' || broken=1
+    misguides "an example with another number of builds" 'slot numbers .* For 2 reviews, 1 builds' \
+        's/^  buildConcurrency: 2$/  buildConcurrency: 1/' || broken=1
+    misguides "a wrong default slot number" 'slot numbers .*buildConcurrency. \(1\)' \
+        's/`runWorker\.buildConcurrency` (1)/`runWorker.buildConcurrency` (2)/' || broken=1
+    # A cell is text and never a command. The array must be one that this script has: with set -u an unknown name stops the
+    # script before the command runs. The first cell is what one more slot needs, the second the default.
+    local ran column
+    ran="$(mktemp -u)"
+    for column in 's/^\(| `pods` | \)3 |' 's/^\(| `pods` | 3 | \)14 |'; do
+        misguides "a command in a cell" 'pods has a cell that is not a quantity of it: SMALLEST_QUOTA\[' \
+            "$column/\\1SMALLEST_QUOTA[\$(touch\${IFS}${ran//\//\\\/})] |/" || broken=1
+    done
+    if [ -e "$ran" ]; then
+        fail "self-test: check_run_quota_guide ran a command that a cell of the guide held"
+        rm -f "$ran"
+        broken=1
+    else
+        pass "self-test: check_run_quota_guide runs no command that a cell of the guide holds"
+    fi
+    misguides "an example that is not the table's" "guide's limits\.cpu \(4500m more" 's/limits\.cpu: 21500m/limits.cpu: 21501m/' || broken=1
+    misguides "a table with a row missing" "no row for requests\.storage" '/^| `requests\.storage`/d' || broken=1
+    breaks "a run disk set in extraEnv for a profile" check_run_slots '_PROD_SPIRE_RUN_K8S_DISK_SIZE in extraEnv is not refused' "$rq" \
+        's/"SPIRE_RUN_K8S_DISK_SIZE"/"TEST_OTHER"/' || broken=1
+    breaks "a startup probe number that is not a number" check_run_worker_pod 'numbers are not whole numbers' "$rw" \
+        's/failureThreshold: {{ div .*/failureThreshold: a[0]/' || broken=1
+    breaks "a pool set in extraEnv with dots" check_run_slots 'build-runs\.max-concurrency in extraEnv is not refused' "$rq" \
+        's/regexReplaceAll "\[^A-Za-z0-9\]" (toString \$e\.name) "_" | upper/toString $e.name/' || broken=1
+    breaks "build slots counted with the build lane off" check_run_quota_fits 'with the build lane off was refused' "$rq" \
+        's/{{- \$builds = 0 -}}//' || broken=1
+    breaks "no slots counted with the build lane off" check_run_quota_refuses 'with the build lane off is not refused' "$rq" \
+        's/{{- \$builds = 0 -}}/{{- $builds = 0 -}}{{- $reviews = 0 -}}/' || broken=1
+    breaks "a quota check that asks for more than the smallest quota" check_run_quota_fits 'default slots was refused' "$sizes" \
+        's/limits: {cpuMillis: 2500, memoryMi: 4608}/limits: {cpuMillis: 2501, memoryMi: 4608}/' || broken=1
+    breaks "a quota check with no least request" check_run_quota_refuses "under the clone's requests is not refused" "$sizes" \
+        's/leastRequests: {cpuMillis: 250, memoryMi: 256}/leastRequests: {cpuMillis: 0, memoryMi: 0}/' || broken=1
+    breaks "a quota check that ignores the agent's limits" check_run_quota_fits 'more than its limits was refused' "$sizes" \
+        's/agentLimits: {cpuMillis: 2000, memoryMi: 4096}/agentLimits: {cpuMillis: 9999, memoryMi: 9999}/' || broken=1
+    breaks "a quota check with no pod for a sign-in" check_run_quota_refuses 'with pods 9 is not refused' "$rq" \
+        's/(add (mul 3 \$units) 1)/(mul 3 $units)/' || broken=1
+    breaks "a quota check that counts one claim for a build" check_run_quota_refuses 'persistentvolumeclaims 1 is not refused' "$rq" \
+        's/"need" (mul 2 \$builds))/"need" $builds)/' || broken=1
+    breaks "a quota check that counts one disk for a build" check_run_quota_refuses 'requests\.storage 4095Mi is not refused' "$rq" \
+        's/(add (atoi \$disk) (max (atoi \$disk) \$sizes\.checkDiskMi))/(atoi $disk)/' || broken=1
+    breaks "a quota check that forgets a check's own disk" check_run_quota_refuses 'storage for a 1Gi run disk is not refused' "$rq" \
+        's/(max (atoi \$disk) \$sizes\.checkDiskMi)/(atoi $disk)/' || broken=1
+    breaks "a quota check that forgets the disk of the build before" check_run_quota_refuses \
+        'storage for a 5Gi run disk is not refused' "$rq" \
+        's/(max (atoi \$disk) \$sizes\.checkDiskMi)/$sizes.checkDiskMi/' || broken=1
+    breaks "an agent request that cannot be read counted as 0" check_run_quota_fits \
+        'beside an agent request the template does not read was refused' "$rq" \
+        's/^{{- if \$agent -}}$/{{- $agent = $agent | default "0" -}}{{- if $agent -}}/' || broken=1
+    breaks "a run disk that cannot be read counted as 0" check_run_quota_fits \
+        'beside a run disk the template does not read was refused' "$rq" \
+        's/^{{- if \$disk -}}$/{{- $disk = $disk | default "0" -}}{{- if $disk -}}/' || broken=1
+    breaks "a web pod that requests less CPU" check_run_quota_refuses 'requests\.cpu 1649m is not refused' "$sizes" \
+        's/requests: {cpuMillis: 50, memoryMi: 64}/requests: {cpuMillis: 49, memoryMi: 64}/' || broken=1
+    breaks "a web pod that requests less memory" check_run_quota_refuses 'requests\.memory 4767Mi is not refused' "$sizes" \
+        's/requests: {cpuMillis: 50, memoryMi: 64}/requests: {cpuMillis: 50, memoryMi: 63}/' || broken=1
+    breaks "a web pod with a lower CPU limit" check_run_quota_refuses 'limits\.cpu 14999m is not refused' "$sizes" \
+        's/limits: {cpuMillis: 500, memoryMi: 256}/limits: {cpuMillis: 499, memoryMi: 256}/' || broken=1
+    breaks "a web pod with a lower memory limit" check_run_quota_refuses 'limits\.memory 16575Mi is not refused' "$sizes" \
+        's/limits: {cpuMillis: 500, memoryMi: 256}/limits: {cpuMillis: 500, memoryMi: 255}/' || broken=1
     catches "a build lane switched off" check_run_worker_pod "SPIRE_RUN_BUILD_LANE is 'off'" \
         --set-string runWorker.buildLane=off || broken=1
     # The budget and the timeouts come from the render: inputs the old values.yaml read could not see.
@@ -1283,6 +1659,26 @@ refuses() {   # refuses <description> <message fragment> <helm args...>
         return 0
     fi
     fail "self-test: the chart did NOT refuse $what (exit $rc): $(printf '%s' "$out" | grep Error | head -1)"
+    return 1
+}
+
+# A changed copy of the guide must trip check_run_quota_guide, with that check's own message.
+misguides() {   # misguides <what> <message fragment> <sed script>
+    local copy res
+    copy="$(mktemp)"
+    sed -e "$3" "$REPO/deploy/README.md" > "$copy"
+    if cmp -s "$REPO/deploy/README.md" "$copy"; then
+        fail "self-test: the mutation for $1 changed nothing"
+        rm -f "$copy"
+        return 1
+    fi
+    res="$(GUIDE="$copy" check_run_quota_guide)"
+    rm -f "$copy"
+    if printf '%s\n' "$res" | matches -E "FAIL.*($2)"; then
+        pass "self-test: check_run_quota_guide catches $1"
+        return 0
+    fi
+    fail "self-test: check_run_quota_guide did NOT catch $1"
     return 1
 }
 

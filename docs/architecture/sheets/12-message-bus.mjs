@@ -56,7 +56,7 @@ export default {
       ['`cs.commands`', 'One record at a time. A command can take minutes: two LLM calls and a posting backoff.'],
       ['`cs.agent-reviews`', 'A separate lane, read without order on its own pool, so the agents of one review run side by side. A record is acked only when its answer or its failure is announced. It starts at the oldest record.'],
       ['`cs.review-runs`','A separate lane with its own pool, so a review never waits behind a build. It starts at the oldest record.'],
-      ['`cs.run-commands`', 'In order. It starts at the newest record. The record is acked when the claim is written, not when the run ends.'],
+      ['`cs.run-commands`', 'Its own pool, without order: as many at a time as there are build slots (`SPIRE_RUN_BUILD_CONCURRENCY`, default 1). It starts at the newest record. The record is acked when the claim is written, not when the run ends.'],
       ['`cs.run-control`', 'Each run worker replica has its own consumer group. Every replica gets every record, and the one that owns the run acts.'],
       ['`cs.run-events`', 'Best effort. The writer does not wait for the broker, and a failed read is ignored.'],
       ['`cs.events`', 'Two groups in the orchestrator: the projector reads from the start, and the supersede listener reads from now.'],

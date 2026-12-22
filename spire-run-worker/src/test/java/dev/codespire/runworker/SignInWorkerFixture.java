@@ -79,6 +79,8 @@ final class SignInWorkerFixture {
         final CountDownLatch allEntered = new CountDownLatch(HarnessSignInWorker.START_PERMITS);
         Function<Consumer<SignInStep>, Handle> onStart = steps -> { throw new AssertionError("no start expected"); };
         Optional<Handle> found = Optional.empty();
+        /** What the last start was asked to make. */
+        SignInUnitSpec started;
         RuntimeException findFailure;
         RuntimeException removeFailure;
         Runnable onDestroy = () -> { };
@@ -108,6 +110,7 @@ final class SignInWorkerFixture {
         @Override
         public Handle start(SignInUnitSpec spec, Consumer<String> output, Consumer<SignInStep> steps) {
             this.lines = output;
+            this.started = spec;
             return onStart.apply(steps);
         }
 

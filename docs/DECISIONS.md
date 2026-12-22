@@ -90,7 +90,8 @@ slice's live proof (a scratch install on the homelab, then `spired.dev`) is not 
   harness's paths. A third-party route must declare them.
 - **A quota.** The chart bounds the run namespace with a `ResourceQuota` (`pods` 10, `requests.cpu` 2,
   `requests.memory` 4Gi, `limits.cpu` 12, `limits.memory` 12Gi, sized for two review units and the self-check). It
-  must grow with `reviewConcurrency`.
+  must grow with `reviewConcurrency`. *Since 2026-12-22 (artyomsv/code-spire#669)* the render compares the keys it can read (whole numbers, deploy/README.md) with the
+  review slots, the build slots and one sign-in, and refuses a quota that is too small.
 - **The worker's start takes longer,** so the chart's startup probe is `runWorker.startupSeconds` (480): a JVM start
   of 120 s, the unit start timeout (300 s) and the seal deadline (60 s). The HTTP port opens only after the
   self-check returns.

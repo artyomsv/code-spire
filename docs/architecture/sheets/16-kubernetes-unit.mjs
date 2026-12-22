@@ -123,6 +123,12 @@ export default {
       'A Codex seat signs in as one pod, `signin-<digest>`: a seal, the sign-in command of the harness, and `spire-courier` as a native sidecar. The arm makes a policy for that pod: DNS, and TCP 443 to public addresses.',
       'The courier seals the result to a one-time RSA public key of the run worker and prints one line of ciphertext. The run worker reads that log line and opens it with a key that it keeps in memory only.',
     ] },
+    { h: 'Slots and the quota', items: [
+      'The run worker does `runWorker.reviewConcurrency` reviews (2) and `runWorker.buildConcurrency` factory runs (1) at once. A specification, a plan, a build, a `/fix` and a check each take one build slot until they end.',
+      'The chart puts a ResourceQuota on the run namespace (`runWorker.runs.quota`). It refuses to render when a key is too small for every slot at work and one seat sign-in. Each slot counts as a pod U, a pod P and a pod W. It reads whole numbers only (`14`, `500m`, `5Gi`, `512Mi`) and does not check a key in another form.',
+      'A build slot counts two claims. A build that starts from an earlier one has its own disk and that build\'s, each of `runWorker.runs.disk.size`. A check has the build\'s disk and one of its own, always 2Gi.',
+      'A parked build keeps one claim more, outside the slots. The publisher pod of a permit takes no slot. The chart counts neither.',
+    ] },
     { h: 'The self-check at startup', p: [
       'Before the run worker takes a run, `ClusterSelfCheck` checks the Kubernetes version (1.29 or later), the verbs of its Role, the `default-deny` policy, and three probe pods for egress, the canary and ingress (`spire-listen` is their target). Before the probes, when no storage class is named, it makes one claim and writes the class the cluster gave it to the log (`SelfCheckStorage`); no class is a warning, never a refusal, because reviews need no disk. A failure stops the startup with one sentence for each reason (`SPIRE_RUN_K8S_SELF_CHECK`, `enforce` or `skip`).',
     ] },

@@ -90,6 +90,7 @@ public class RunUnitBuilder {
     /** An agent can write an object bomb; the publisher refuses one larger than this. */
     static final long BUNDLE_MAX_BYTES = 256L * 1024 * 1024;
 
+    /** The chart's files/unit-sizes.yaml repeats this, {@link #NANO_CPUS} and {@link #DISK_BYTES} (ChartAgentLimitsTest). */
     static final long MEMORY_BYTES = 4L * 1024 * 1024 * 1024;
 
     /**

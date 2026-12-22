@@ -11,7 +11,7 @@ export interface KeyFields {
   resetDay: string;
 }
 
-export type KeySettings = Omit<KeyInput, 'apiKey'>;
+export type KeySettings = Omit<KeyInput, 'apiKey' | 'baseUrl'>;
 
 export function fieldsOf(initial: KeyView | null): KeyFields {
   return {

@@ -255,6 +255,84 @@ socket must carry a profile. Delete the one line and the build fails rather than
 The cheapest mitigation is a daemon that is not this host — point `SPIRE_RUN_DOCKER_HOST` at a
 remote or rootless one and drop the socket mount.
 
+### Several builds at a time
+
+The run worker does 2 reviews and 1 factory run at once by default. A specification, a plan, a build, a `/fix` and a
+check each take one build slot until they end. Reviews have slots of their own and never wait behind a build.
+
+| | Build slots | Review slots |
+|---|---|---|
+| Docker (`deploy/.env`) | `SPIRE_RUN_BUILD_CONCURRENCY` (1) | `SPIRE_RUN_REVIEW_CONCURRENCY` (2) |
+| Kubernetes (chart value) | `runWorker.buildConcurrency` (1) | `runWorker.reviewConcurrency` (2) |
+
+Each is a whole number of at least 1. The run worker logs both numbers when it starts ("run slots of this worker").
+
+**On Docker**, one slot needs up to 2 CPUs and 4 GiB for its agent, plus its helper containers. Nothing checks the host:
+make sure it has that much free for every slot, reviews included. Then set the variable and run `docker compose up -d`
+again with the same files and profile. A build slot number that is not a number stops the worker, with a message that
+names `smallrye.messaging.worker.build-runs.max-concurrency`.
+
+**On Kubernetes**, raise the quota of the run namespace (`runWorker.runs.quota`) in the same change. For one more build
+slot, add to what you have now:
+
+| Quota key | Add for one more build slot | Default (2 reviews, 1 build) | For 2 reviews, 2 builds |
+|---|---|---|---|
+| `pods` | 3 | 14 | 17 |
+| `requests.cpu` | 450m | 2 | 2450m |
+| `requests.memory` | 1376Mi | 5Gi | 6496Mi |
+| `limits.cpu` | 4500m | 17 | 21500m |
+| `limits.memory` | 5184Mi | 18Gi | 23616Mi |
+| `persistentvolumeclaims` | 2 | 13 | 15 |
+| `requests.storage` | 4Gi (`runWorker.runs.disk.size`, and once more the larger of it and 2Gi) | 26Gi | 30Gi |
+
+```yaml
+runWorker:
+  buildConcurrency: 2
+  runs:
+    quota:
+      pods: "17"
+      requests.cpu: 2450m
+      requests.memory: 6496Mi
+      limits.cpu: 21500m
+      limits.memory: 23616Mi
+      persistentvolumeclaims: "15"
+      requests.storage: 30Gi
+```
+
+- The requests are for the default `runWorker.runs.requests` (250m, 1Gi). If you raise those, add the difference for every
+  slot and once for the sign-in.
+- A build slot can hold two disks at once. A build that starts from an earlier one (a later plan step, a retry or a land
+  fix) has its own disk and the earlier build's, each of `runWorker.runs.disk.size`. A check has the build's disk and one of
+  its own, always 2Gi. So with `disk.size: 5Gi` a slot needs 10Gi, and with `1Gi` it needs 3Gi. A build that waits needs one
+  disk more.
+- One more review slot needs the first five rows, and no claim and no storage.
+- The cluster itself must have that much free. The quota is a limit and reserves nothing.
+- The render refuses a quota that is too small for the slots and one seat sign-in. It names each key and the smallest value
+  that fits. It reads only these forms: pods and claims as `14`, CPU as `2` or `500m`, memory and storage as `5Gi` or
+  `512Mi`. A quota key in another form (`0.5`, `1.5Gi`, `18G`) is not checked. `requests.cpu` and `requests.memory` are
+  also not checked when that value of `runWorker.runs.requests` is in another form, and `requests.storage` is not checked
+  when `runWorker.runs.disk.size` is. The render says nothing about a key it did not check.
+- The smallest value leaves no room for more. An approved delivery makes a publisher pod that takes no slot (requests 100m
+  and 256Mi, limits 1 CPU and 2Gi). The default quota has room for one beside a full house, and the table keeps it.
+- With `runWorker.buildLane: "off"` there are no build slots, so the render asks no room for them.
+- Set the numbers of the sum only with chart values. The render refuses these names in `runWorker.extraEnv`, also with a
+  profile in front (`_PROD_SMALLRYE_...`): `SPIRE_RUN_BUILD_CONCURRENCY`, `SPIRE_RUN_REVIEW_CONCURRENCY`,
+  `SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY`, `SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY`,
+  `SPIRE_RUN_BUILD_LANE`, `SPIRE_RUN_K8S_REQUEST_CPU`, `SPIRE_RUN_K8S_REQUEST_MEMORY` and `SPIRE_RUN_K8S_DISK_SIZE`.
+- The render cannot see such a setting in two other places, so never put it there, or the worker needs more than the quota
+  was checked for. One is a Secret or ConfigMap of `runWorker.extraEnvFrom`: the two `SMALLRYE_` names, and any of the
+  eight with a profile in front. The other is a Java option or a file of settings that `runWorker.extraEnv` names
+  (`JAVA_TOOL_OPTIONS`, `QUARKUS_CONFIG_LOCATIONS`, `SMALLRYE_CONFIG_LOCATIONS`).
+
+**A build that waits or failed keeps its claim.** It keeps it while it waits for your decision, and for
+`runWorker.runs.heldRetention` (7 days) after it failed or was stopped. So size `persistentvolumeclaims` and
+`requests.storage` for the builds that may wait, not only for those that run: one claim of
+`runWorker.runs.disk.size` for each of them, on top of the two for each slot. A full quota fails a new run with
+`quota_exceeded`. The run does not wait for room.
+
+**Update the run worker when no build runs.** A restart loses every running build, `/fix` and check, and with more slots
+that is more of them. A person must then resume each item, and ask again for each `/fix`.
+
 ### The run worker on Kubernetes (reviews, specifications, plans and fixes)
 
 Since M5 slice 1 the chart can deploy the run worker with a Kubernetes runtime, **off by default**
@@ -356,13 +434,14 @@ What the chart renders when enabled:
   `pod-security.kubernetes.io/enforce: restricted` and a `default-deny` policy. Set `runWorker.runs.createNamespace:
   false` to use one that exists; then put the label on it yourself. Each unit adds two policies and removes them.
 - A **ResourceQuota** `spire-run-units` in the run namespace (`runWorker.runs.quota`; every key is required, an
-  empty one fails the render). The default is sized for `reviewConcurrency: 2` and one specification or plan run: one unit at its limits is about
+  empty one fails the render). The default is sized for `reviewConcurrency: 2` and `buildConcurrency: 1`: one unit at its limits is about
   4 CPUs and 4.8 GiB (unit pod 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check
   adds four small pods (0.5 CPU / 256 MiB each at their limits) at every start, and a
   seat sign-in adds one pod while it runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). A run whose
   agent may open the web has one more pod (0.5 CPU / 256 MiB). So 3 units, the
   self-check and a sign-in fit in 14 pods, 17 CPUs and 18 GiB of limits. Claims are counted too: 13 of them and 26 GiB
-  (`persistentvolumeclaims`, `requests.storage`); raise the second with `disk.size`. **Raise the quota with `reviewConcurrency`**, in a values file or with
+  (`persistentvolumeclaims`, `requests.storage`); raise the second with `disk.size`. **Raise the quota with
+  `reviewConcurrency` and `buildConcurrency`** ("Several builds at a time", above), in a values file or with
   the dot escaped: `--set 'runWorker.runs.quota.limits\.cpu=24'`. An unescaped `--set runWorker.runs.quota.limits.cpu`
   makes a nested map, and the render fails naming the key rather than ignore it.
 - A **startup probe** on the run worker of `runWorker.startupSeconds` (default 480). The run worker's HTTP port
@@ -452,6 +531,8 @@ A cluster must have:
 | `runWorker.buildLane` | `SPIRE_RUN_BUILD_LANE` | `"on"` | `"on"` or `"off"`, quoted; see the table above. Anything else fails the render. |
 | not a chart value | `SPIRE_RUN_CREDENTIAL_PROXY_MODE` | `ALL` | set by the chart: this arm runs no agent that holds a model credential. The render fails if `runWorker.extraEnv` names it. |
 | `runWorker.startupSeconds` | (the startup probe) | 480 | must be at least 120 + `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` + `SPIRE_RUN_K8S_SEAL_DEADLINE` |
+| `runWorker.reviewConcurrency` | `SPIRE_RUN_REVIEW_CONCURRENCY` | 2 | reviews at once; a whole number of at least 1, or the render fails. Not set (`helm upgrade --reuse-values`): 2 |
+| `runWorker.buildConcurrency` | `SPIRE_RUN_BUILD_CONCURRENCY` | 1 | factory runs at once; the same rule. Not set: 1. See "Several builds at a time" |
 | `runWorker.runs.quota.*` | | seven keys | see the quota above |
 | `runWorker.runs.disk.size` | `SPIRE_RUN_K8S_DISK_SIZE` | `2Gi` | the claim of a run that pushes |
 | `runWorker.runs.disk.storageClass` | `SPIRE_RUN_K8S_DISK_STORAGE_CLASS` | empty | empty: the cluster's default class |
@@ -497,13 +578,13 @@ another target is a policy that does not hold; do not use `none` for it. Also un
 |---|---|---|
 | `IMAGE_UNAVAILABLE`, after about two minutes | a node could not pull an image of the unit | check the image name, the tag and the registry's access |
 | `SANDBOX_LOST` with a reason such as `Evicted` | the cluster removed the pod (a drain, pressure on the node, a preemption) | nothing; automatic restart runs the review again. If it repeats, check the node's memory and disk. A unit that filled its own volume is not in this row: the detail says so, and no restart follows |
-| `quota_exceeded` in the detail | the run namespace is full | raise `runWorker.runs.quota`, or lower `reviewConcurrency` |
+| `quota_exceeded` in the detail | the run namespace is full | raise `runWorker.runs.quota`, or lower `reviewConcurrency` or `buildConcurrency` |
 | `WORKER_FAILED` with `worker_stopped` | the run worker stopped during the review (a deploy, a drain or a restart) | nothing; automatic restart runs the review again |
 
 A deploy of the run worker ends its open reviews. The pod gets 60 s for it (`terminationGracePeriodSeconds`; Compose
-sets `stop_grace_period: 60s`), and the worker's whole stop ends within `SPIRE_RUN_SHUTDOWN_BUDGET` (default `45s`;
-keep it below the 60 s). It stops every open review's unit, sends every `worker_stopped` report, then waits for the
-broker with the time left. A review that is already finished reports its own result: the worker waits for that report
+sets `stop_grace_period: 60s`). The worker ends its reviews within `SPIRE_RUN_SHUTDOWN_BUDGET` (default `45s`), and then
+interrupts its builds, which takes up to 7 s more. Keep the budget below 53 s, or the worker refuses to start. Within the
+budget it stops every open review's unit, sends every `worker_stopped` report, then waits for the broker with the time left. A review that is already finished reports its own result: the worker waits for that report
 too, within the same budget. A report not taken by then is left to the next worker's watchdog.
 
 **The run worker's liveness.** Every 30 s the worker writes the heartbeat of the leases it holds

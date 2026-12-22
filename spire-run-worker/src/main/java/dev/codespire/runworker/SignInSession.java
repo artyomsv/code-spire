@@ -36,6 +36,11 @@ final class SignInSession {
 
     private static final long MEGABYTE = 1024L * 1024L;
 
+    /** The sign-in container's limits. The chart's files/unit-sizes.yaml repeats them (ChartAgentLimitsTest). */
+    static final long MEMORY_BYTES = 512 * MEGABYTE;
+
+    static final long NANO_CPUS = 1_000_000_000L;
+
     /** Keys a sign-in's entry in LiveSecrets apart from any run id. */
     private static final String SIGN_IN_SECRETS = "sign-in:";
 
@@ -100,7 +105,7 @@ final class SignInSession {
         // The start may take only until the code must be on screen: a code shown later is discarded.
         Duration startWithin = Duration.between(now, command.promptDeadline());
         return new SignInUnitSpec(signInId, command.image(), flow.command(), flow.resultPath(),
-                EnterpriseEnvironment.NONE, 512 * MEGABYTE, 1_000_000_000L, 64 * MEGABYTE,
+                EnterpriseEnvironment.NONE, MEMORY_BYTES, NANO_CPUS, 64 * MEGABYTE,
                 command.remainingWait(now), startWithin);
     }
 

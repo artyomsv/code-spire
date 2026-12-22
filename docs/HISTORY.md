@@ -4411,6 +4411,28 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - With the shipped pool settings `SPIRE_RUN_SHUTDOWN_BUDGET` must be below 53 seconds, or the worker refuses to start.
     Lower it before you upgrade.
 
+- **Build slots in the chart, Compose and the guide (2026-12-22, artyomsv/code-spire#669).** `runWorker.buildConcurrency`
+  is `SPIRE_RUN_BUILD_CONCURRENCY` in the chart, and both Compose files pass both slot numbers through. The render now
+  compares the quota with the review slots, the build slots and one seat sign-in, and names each key that is too small with
+  the smallest value that fits. It reads whole numbers only (`14`, `500m`, `5Gi`, `512Mi`). A key in another form is not
+  checked, and neither is one whose agent request or disk size is in another form (deploy/README.md). The pod sizes are repeated for the chart in `files/unit-sizes.yaml`, and two Java tests
+  compare that file with the code. Reading the code changed two numbers of the plan. A slot needs `disk.size` and
+  once more the larger of it and 2Gi: a check's disk is always 2Gi, and a build that starts from an earlier one keeps that
+  build's disk beside its own. A sign-in pod's request follows `runWorker.runs.requests` as an agent's does. An approved delivery's
+  publisher pod takes no slot and is not counted (docs/UNVERIFIED.md, "Several factory runs at a time").
+
+  Upgrading (chart installs with the run worker on; no migration, no message and no order):
+  - An install that raised `runWorker.reviewConcurrency`, or set a smaller `runWorker.runs.quota`, may fail to render. The
+    message has the values to set. Before, such an install could fail a run with `quota_exceeded` when every slot was in use.
+  - `runWorker.reviewConcurrency` must be a whole number of at least 1.
+  - An install that set `SPIRE_RUN_BUILD_CONCURRENCY` in `runWorker.extraEnv` fails to render: remove it there and set
+    `runWorker.buildConcurrency`. An `extraEnvFrom` Secret or ConfigMap that holds it does nothing now: the chart's value
+    wins. The names of the thread pools behind the slots (`SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY` and the
+    one for `REVIEW_RUNS`) are refused in `extraEnv` too, also with a profile in front (`_PROD_...`), and must not be in an `extraEnvFrom` Secret or ConfigMap: there they
+    would win, and the render cannot see them. The same is true of `SPIRE_RUN_BUILD_LANE`, `SPIRE_RUN_K8S_REQUEST_CPU`,
+    `SPIRE_RUN_K8S_REQUEST_MEMORY` and `SPIRE_RUN_K8S_DISK_SIZE` with a profile in front.
+  - `helm upgrade --reuse-values` works: the older values have no `buildConcurrency`, and that means 1.
+
 - **One pool of provider keys, budgets, and one page (2026-12-22, V159).** A vendor key was entered twice, once for
   reviews and once for agent runs, and a run's key could not be replaced in place. Settings → AI providers now replaces
   the two screens. Each provider has its keys, and one key can pay for reviews and for runs (ADR-031, amended). A key is
