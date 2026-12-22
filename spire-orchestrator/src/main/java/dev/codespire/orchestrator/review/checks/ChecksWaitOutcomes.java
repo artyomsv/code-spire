@@ -13,6 +13,7 @@ import dev.codespire.orchestrator.repository.RepositoryRegistry;
 import dev.codespire.orchestrator.repository.StartReview;
 import dev.codespire.orchestrator.review.checks.ChecksWait.Stage;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
+import dev.codespire.orchestrator.work.ConflictRepairHold;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
@@ -62,6 +63,10 @@ public class ChecksWaitOutcomes {
 
     @Inject
     StartReviewSetting setting;
+
+    /** No review starts on a head whose conflict the factory repairs now. */
+    @Inject
+    ConflictRepairHold repairs;
 
     /** How {@link #endRun} found the claimed run: ended by this call, ended before (a recovered skip), or not current. */
     private enum RunEnd { ENDED_NOW, ENDED_BEFORE, NOT_CURRENT }
@@ -195,7 +200,7 @@ public class ChecksWaitOutcomes {
     }
 
     private void claimThenDispatch(ChecksWait claimed, CheckScope asked) {
-        if (waits.claim(claimed, asked)) dispatch(claimed);
+        if (repairs.unlessRepairing(claimed.reviewId(), claimed.head(), () -> waits.claim(claimed, asked))) dispatch(claimed);
     }
 
     /**

@@ -2409,9 +2409,8 @@ public class ReviewProjection {
 
     /** What the detail page is built from besides the row, so toDetail keeps two parameters. */
     private record DetailParts(List<ReviewDetail.EventView> events, ChargeDetail charges,
-                               List<ReviewDetail.FindingView> findings,
-                               List<ReviewDetail.ReconciliationView> reconciliation, BlockingRule rule,
-                               boolean waitsOnConflict) {
+                               List<ReviewDetail.FindingView> findings, List<ReviewDetail.ReconciliationView> reconciliation,
+                               BlockingRule rule, boolean waitsOnConflict) {
     }
 
     private ReviewDetail toDetail(ReviewRow r, DetailParts parts) {
@@ -2421,8 +2420,7 @@ public class ReviewProjection {
         return new ReviewDetail(r.id, r.workspace, r.slug, r.slug, r.pr, r.title, r.author, r.authorId,
                 r.branch, r.base, r.sha, r.htmlUrl, r.providerType, r.status, r.answering, r.stage, r.findings,
                 blockerCount(r), openCounts.open(), openCounts.openBlockers(), r.updatedAt, r.attempt,
-                PipelineStages.of(r.status, r.stage),
-                List.of("", "", "", "", "", ""), parts.findings(), parts.reconciliation(),
+                PipelineStages.of(r.status, r.stage), List.of("", "", "", "", "", ""), parts.findings(), parts.reconciliation(),
                 parts.charges().lines(), parts.charges().unpricedCalls(), r.note, decryptError(r.errorDetail, r.id),
                 parts.events(), r.prState, r.archivedAt, r.degraded, verdictSlug(r.postedVerdict), reviewUrl(r),
                 openCounts.blocking(parts.rule()), parts.rule().level().name(),

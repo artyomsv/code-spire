@@ -25,7 +25,8 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
         return transitions.underLock(id, (c, history, item) -> {
             String reviewId = ReviewIds.reviewId(repo, item.progress().execution().pullRequest().number());
             WorkReviewFixRows.lock(c, reviewId);
-            return fixes.checks(c, history, new WorkReviewFixes.CheckRepair(reviewId, evidence, false, null, false));
+            return fixes.checks(c, history, new WorkReviewFixes.CheckRepair(reviewId, evidence, false, null,
+                    WorkReviewFixes.CheckRepair.Cause.CHECKS_FAILED));
         });
     }
 

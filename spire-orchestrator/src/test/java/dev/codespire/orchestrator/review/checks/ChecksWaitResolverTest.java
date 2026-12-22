@@ -113,34 +113,6 @@ class ChecksWaitResolverTest extends ChecksWaitFixture {
         assertEquals(1, fetches().size());
     }
 
-    private static final MergeState CONFLICT = new MergeState(true, "TEST-main", "c".repeat(40));
-
-    /** The forge starts no checks on a conflicting pull request, so their absence is not a head without CI. */
-    @Test
-    void aConflictingHeadWithNoChecksWaitsOneSweepMore() {
-        verdict = new ChecksVerdict(ChecksVerdict.Kind.NO_CHECKS, List.of()).withMerge(CONFLICT);
-        waits.startWaiting(waitOn(HEAD, 5));
-        long grace = ChecksWaitDecision.GRACE.toSeconds();
-        resolver().resolve(waitOn(HEAD, grace));
-        assertTrue(fetches().isEmpty(), "the factory gets one sweep to take the pull request");
-        assertEquals(List.of(CONFLICT), merges);
-        resolver().resolve(waitOn(HEAD, grace + ChecksWaitDecision.SWEEP.toSeconds()));
-        assertEquals(1, fetches().size());
-    }
-
-    /** A review of a head the repair replaces would be paid for nothing. */
-    @Test
-    void noReviewStartsOnAConflictingHeadWhileTheFactoryRepairsIt() {
-        verdict = ChecksVerdict.PENDING.withMerge(CONFLICT);
-        waits.startWaiting(waitOn(HEAD, 5));
-        ChecksWait timedOut = waitOn(HEAD, ChecksWaitDecision.TIMEOUT.toSeconds());
-        repairing = true;
-        resolver().resolve(timedOut);
-        assertTrue(fetches().isEmpty());
-        repairing = false;
-        resolver().resolve(timedOut);
-        assertEquals(1, fetches().size());
-    }
 
     @Test
     void redSkipsTheReviewChargesNothingAndSendsNothing() {

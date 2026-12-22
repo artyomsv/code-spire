@@ -367,15 +367,19 @@ current generation's batches with their run and verify outcome.
 **A conflict (artyomsv/code-spire#664, V158).** GitHub starts no `pull_request` workflow on a pull request that conflicts
 with its base. The review wait's own read of the pull request stores `review_checks_wait.conflicting` (null until GitHub
 has said; an unknown answer keeps the last one), and the item sweep reads that row, never the forge. With Review `auto`
-such an item gets one batch, kind `conflict`: the run merges `refs/spire-base/<base>` with the base branch's current
-commit as its merged base, as a land fix does. Failed checks on the same head are repaired in the same batch, kind
+such an item gets one batch, kind `conflict`: the run merges the base branch's current commit, named by its id, and
+gets it as its merged base, as a land fix does. While that commit is not known no batch starts. A review skipped for
+failed checks gets it too when its checks can no longer finish. Failed checks on the same head, those of a list that has
+not finished included, are repaired in the same batch, kind
 `checks` with `base_tip` set; checks whose logs name no place do not stop the repair. Checks that are green start the
-review, and land repairs the conflict. The hand-off reasons name the conflict: `review_fix_conflict_left` (left, or not
-reported), `review_fix_conflict_run_failed`, `review_fix_conflict_already_tried`, `review_fix_conflict_limit_reached`. A push
+review, and land repairs the conflict. The hand-off reasons name the conflict: `review_fix_conflict_left` (any target
+of the batch left, or not reported: nothing was pushed, so the conflict stands), `review_fix_conflict_run_failed`, `review_fix_conflict_already_tried`, `review_fix_conflict_limit_reached`. A push
 that conflicts again ends its batch as `conflicted`. With another Review mode the item waits with
 `review_waits_on_conflict`; `waitsOnConflict` on the review's list row and detail says the same for every pull request. A
-conflicting head without any check waits 5 minutes more than the 60 s grace, and no review starts on it while its
-repair runs, past the 60-minute timeout too.
+conflict just found holds a start that is not green once per round, until the next read (`conflicting_since`). No review
+starts on the head a repair builds on, past the 60-minute timeout too: the start's claim and the repair take the same
+lock (`ConflictRepairHold`). The head the repair pushes is not held. Of two overlapping reads the one that asked the
+forge last wins (`conflict_read_at`).
 
 Each round's `targetKind` is `findings` (including pre-V156 rounds), `checks` or `conflict`. A check target's
 `location` is `Check <number>`: CI wrote the job's name, so it stays out of the response. Their messages and leftover reasons are generic so diagnostics

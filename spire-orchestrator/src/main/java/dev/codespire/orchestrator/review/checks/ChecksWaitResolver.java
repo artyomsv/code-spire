@@ -4,7 +4,7 @@ import dev.codespire.contract.event.IntegrationEvent.ChecksChanged;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
-import dev.codespire.orchestrator.work.WorkReviewFixRows;
+
 import dev.codespire.orchestrator.settings.AutomaticRestart;
 import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -59,9 +59,6 @@ public class ChecksWaitResolver {
     @Inject
     ChecksConflicts conflicts;
 
-    /** The factory's repairs in progress. */
-    @Inject
-    WorkReviewFixRows repairs;
 
     /** Reviews a skipped head again when its checks turn green. */
     @Inject
@@ -103,9 +100,10 @@ public class ChecksWaitResolver {
             drop(wait);
             return;
         }
+        Instant askedAt = Instant.now();
         ChecksVerdict verdict = reader.read(wait);
         readFailures.record(wait.run(), verdict.kind() == ChecksVerdict.Kind.UNREADABLE ? verdict.reason() : null);
-        conflicts.record(wait.run(), verdict.merge());
+        conflicts.record(wait.run(), verdict.merge(), askedAt);
         switch (actionOn(wait, verdict)) {
             case KEEP_WAITING -> keepWaiting(wait, verdict);
             case START -> outcomes.start(wait, verdict.asked());
@@ -117,14 +115,11 @@ public class ChecksWaitResolver {
         }
     }
 
-    /**
-     * A repair of the conflict pushes a new head, whose own run replaces this wait, so a review of this head would be
-     * paid for nothing: it waits as long as the repair runs, past the timeout too.
-     */
+    /** A conflict just found gives the factory one chance to repair it before the review starts on the old head. */
     private ChecksWaitDecision.Action actionOn(ChecksWait wait, ChecksVerdict verdict) {
         ChecksWaitDecision.Action action = ChecksWaitDecision.decide(wait, verdict, Instant.now());
         boolean starts = action == ChecksWaitDecision.Action.START || action == ChecksWaitDecision.Action.START_UNFINISHED;
-        return starts && verdict.conflicting() && repairs.fixing(wait.reviewId())
+        return starts && verdict.kind() != ChecksVerdict.Kind.GREEN && conflicts.justFound(wait.run())
                 ? ChecksWaitDecision.Action.KEEP_WAITING : action;
     }
 

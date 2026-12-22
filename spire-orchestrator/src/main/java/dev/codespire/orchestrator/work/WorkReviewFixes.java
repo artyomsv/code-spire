@@ -89,10 +89,12 @@ public class WorkReviewFixes {
      * @param evidence why the checks failed; without targets when that is not known
      * @param sameModel whether the fix shares the review's model
      * @param base what to merge when the pull request conflicts, or null
-     * @param waiting the review still waits for checks that cannot start; false when failed checks ended it
      */
     record CheckRepair(String reviewId, WorkReviewChecks.Evidence evidence, boolean sameModel, WorkReviewFixRows.Base base,
-                       boolean waiting) {
+                       Cause cause) {
+        /** Why no review looks at the head: failed checks ended it, or it waits for checks a conflict keeps from starting. */
+        enum Cause { CHECKS_FAILED, CONFLICT_WAIT }
+
         boolean checksLocated() {
             return evidence.outcome() == WorkReviewChecks.Outcome.READY && !evidence.targets().isEmpty();
         }
@@ -113,7 +115,7 @@ public class WorkReviewFixes {
         WorkItemEvent item = facts.getLast();
         String head = item.progress().execution().head();
         WorkReviewFixRows.forgetLimitHandOff(c, item, head);
-        if (repair.waiting()) WorkReviewFixPush.conflicted(c, facts, repair.reviewId());
+        if (repair.cause() == CheckRepair.Cause.CONFLICT_WAIT) WorkReviewFixPush.conflicted(c, facts, repair.reviewId());
         else WorkReviewFixPush.ciFailed(c, facts, repair.reviewId());
         CheckLogNotices.record(c, item, evidence.logs());
         boolean made = WorkReviewFixRows.made(c, item, head);
@@ -178,7 +180,7 @@ public class WorkReviewFixes {
         String baseBranch = stored.base() == null ? facts.getLast().preparation().baseBranch() : stored.base().branch();
         return Optional.of(new WorkLandFixes.Fix(fixId, REASON, stored.reviewedHead(), requested.progress().execution().pullRequest(),
                 requested.control().branch(), baseBranch, stored.base() == null ? null : stored.base().tip(),
-                stored.strict() ? WorkReviewFixPrompt.repairs(stored.targets())
+                stored.strict() ? WorkReviewFixPrompt.repairs(stored)
                         : WorkReviewFixPrompt.prompt(stored.reviewedHead(), stored.targets()), Set.copyOf(runs)));
     }
 
@@ -186,7 +188,6 @@ public class WorkReviewFixes {
     private record Finished(WorkItemEvent requested, WorkReviewFixRows.Stored stored, WorkItemTransitions.PhaseResult usage) {
         UUID fixId() { return requested.progress().attemptId(); }
         boolean strict() { return stored.strict(); }
-        String unreported() { return "conflict".equals(stored.targetKind()) ? "review_fix_conflict_left" : "review_fix_checks_unreported"; }
     }
 
     /**
@@ -225,21 +226,10 @@ public class WorkReviewFixes {
     /** Why the build must not be published, by the fixer's own report; null when it reports nothing that holds it. */
     private String unresolved(Connection c, Finished build, StepSummary summary) throws SQLException, IOException {
         // A summary that is missing or could not be read may have named a check the fixer did not repair.
-        if (summary == null) return build.strict() && build.usage().successful() ? build.unreported() : null;
-        List<WorkReviewFixPrompt.Target> targets = build.stored().targets();
-        List<WorkReviewFixPrompt.Left> left = build.strict() ? WorkReviewFixPrompt.checksLeft(summary, targets.size())
-                : WorkReviewFixPrompt.leftOf(summary, targets.size());
-        // A deviation that was not read or not understood may name one too, so half a report publishes nothing.
-        if (left.isEmpty()) return build.strict() && (summary.deviationsIncomplete()
-                || WorkReviewFixPrompt.leftUnclear(summary, targets.size())) ? build.unreported() : null;
-        rows.recordLeft(c, build.fixId(), left);
-        if (build.strict()) return leavesTheConflict(left, targets) ? "review_fix_conflict_left" : "review_fix_checks_left";
-        return WorkReviewFixPrompt.leavesABlocker(left, targets, summary) ? "review_fix_findings_left" : null;
-    }
-
-    private static boolean leavesTheConflict(List<WorkReviewFixPrompt.Left> left, List<WorkReviewFixPrompt.Target> targets) {
-        return targets.stream().filter(WorkReviewFixPrompt::isConflict)
-                .anyMatch(conflict -> left.stream().anyMatch(target -> target.number() == conflict.number()));
+        if (summary == null) return build.strict() && build.usage().successful() ? WorkReviewFixReport.unreported(build.stored()) : null;
+        WorkReviewFixReport report = WorkReviewFixReport.of(build.stored(), summary);
+        if (!report.left().isEmpty()) rows.recordLeft(c, build.fixId(), report.left());
+        return report.reason();
     }
 
     private record Blocked(Finished build, String reason) {}

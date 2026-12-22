@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.review.checks;
 
 import dev.codespire.contract.port.PullRequestLander.CheckSummary;
 import dev.codespire.contract.port.PullRequestLander.Checks;
+import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.PullRequestLander.LandState;
 import org.junit.jupiter.api.Test;
 
@@ -36,6 +37,26 @@ class MergeStateTest {
     @Test
     void anAnswerNotWorkedOutYetIsUnknown() {
         assertNull(ChecksVerdict.of(pullRequest(HEAD, null, "unknown"), HEAD).merge());
+    }
+
+    /** Nothing ends the wait yet, and a repair of the conflict still needs what failed. */
+    @Test
+    void aPendingReadKeepsTheChecksThatFailedSoFar() {
+        FailedCheck failed = new FailedCheck("TEST-build", "failure", null, null, List.of());
+        LandState pullRequest = new LandState("open", false, null, null, HEAD, "TEST-feature", "main", TIP, false, "dirty",
+                new CheckSummary(Checks.PENDING, 1, 2, List.of(failed)));
+        ChecksVerdict verdict = ChecksVerdict.of(pullRequest, HEAD);
+        assertEquals(ChecksVerdict.Kind.PENDING, verdict.kind());
+        assertEquals(List.of(), verdict.failed());
+        assertEquals(List.of(failed), verdict.red());
+    }
+
+    @Test
+    void onlyAFullCommitCanBeMerged() {
+        assertTrue(new MergeState(true, "main", TIP).repairable());
+        assertFalse(new MergeState(true, "main", "").repairable());
+        assertFalse(new MergeState(true, "main", null).repairable());
+        assertFalse(new MergeState(true, "main", "c".repeat(39) + "`").repairable());
     }
 
     @Test

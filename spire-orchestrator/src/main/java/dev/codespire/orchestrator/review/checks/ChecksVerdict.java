@@ -38,7 +38,8 @@ import java.util.List;
  * Null claims with no such guard.
  *
  * <p>{@code red} holds the checks behind {@code failed}, each with the handle on its own log: a check repair reads
- * exactly these and never looks one up by name. {@code lasting} marks an answer that a later read repeats:
+ * exactly these and never looks one up by name. A {@code PENDING} verdict holds the ones that failed so far, which end
+ * nothing by themselves: only a repair of a conflict reads them. {@code lasting} marks an answer that a later read repeats:
  * a read refused until a person changes the reviewer's access, or a check list longer than one read returns, which is
  * {@code PENDING} for the wait but not a check that still runs.
  *
@@ -100,6 +101,10 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
         return new ChecksVerdict(kind, failed, reason, pullRequestOpen, counts, missing, asked, red, lasting, state);
     }
 
+    private ChecksVerdict withRed(List<FailedCheck> soFar) {
+        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, counts, missing, asked, soFar, lasting, merge);
+    }
+
     /** Whether the forge said that the pull request conflicts with its base; false while that is not known. */
     public boolean conflicting() {
         return merge != null && merge.conflicts();
@@ -146,7 +151,7 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
         if (incomplete(checks)) return CUT_SHORT;
         if (checks.total() == 0) return new ChecksVerdict(Kind.NO_CHECKS, List.of());
         CheckCounts counts = new CheckCounts(checks.done(), checks.failed().size(), checks.total(), counted);
-        if (checks.done() < checks.total()) return PENDING.withCounts(counts);
+        if (checks.done() < checks.total()) return PENDING.withCounts(counts).withRed(checks.failed());
         if (checks.state() == Checks.PASSED) return new ChecksVerdict(Kind.GREEN, List.of());
         return red(checks.failed()).withCounts(counts);
     }

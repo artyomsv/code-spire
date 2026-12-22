@@ -66,8 +66,14 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
     /** The base branch's commit when a conflict is read; the pull request itself still names {@code BASE}. */
     static final String TIP = "7".repeat(40);
 
-    /** A review of the item's head that waits for checks, and what its own read stored about a conflict. */
-    void waiting(String id, boolean conflicting) throws Exception {
+    /** A review of the item's head that waits for checks, whose own read found a conflict. */
+    void waitingOnConflict(String id) throws Exception {
+        waitingForChecks(id);
+        execute("UPDATE review_checks_wait SET conflicting=true WHERE review_id=?", review);
+    }
+
+    /** A review of the item's head that waits for checks; no read has said anything of a conflict. */
+    void waitingForChecks(String id) throws Exception {
         header(id);
         String head = store.load(id).progress().execution().head();
         int next = events.load(review).size();
@@ -75,12 +81,12 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
                 new DomainEvent.ReviewRequested(head, "TEST"))));
         reviews.updateStatus(review, ChecksWaitStatus.WAITING);
         execute("""
-                INSERT INTO review_checks_wait(review_id,repository_id,head_commit,round,untrusted,state,waiting_since,next_read_at,conflicting)
-                SELECT review_id,repository_id,commit_sha,run_round,false,'waiting',now(),now()+interval '1 hour',%s
+                INSERT INTO review_checks_wait(review_id,repository_id,head_commit,round,untrusted,state,waiting_since,next_read_at)
+                SELECT review_id,repository_id,commit_sha,run_round,false,'waiting',now(),now()+interval '1 hour'
                 FROM review_status WHERE review_id=?
                 ON CONFLICT (review_id) DO UPDATE SET head_commit=excluded.head_commit, round=excluded.round,
-                    state='waiting', next_read_at=excluded.next_read_at, conflicting=excluded.conflicting
-                """.formatted(conflicting), review);
+                    state='waiting', next_read_at=excluded.next_read_at, conflicting=NULL
+                """, review);
     }
 
     /** GitHub says the pull request conflicts, and a required check has never reported. */
@@ -132,14 +138,15 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
         forge.stubFor(get(urlPathEqualTo(repo + "/rules/branches/main")).willReturn(okJson("[]")));
     }
 
-    /** The target branch requires this one check, and the repository waits for the required ones (the default). */
-    void requires(String check) {
+    /** The target branch requires these checks, and the repository waits for the required ones (the default). */
+    void requires(String... checks) {
+        String contexts = String.join(",", List.of(checks).stream().map("{\"context\":\"%s\"}"::formatted).toList());
         forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/rules/branches/main")).willReturn(okJson("""
-                [{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"%s"}]}}]
-                """.formatted(check))));
+                [{"type":"required_status_checks","parameters":{"required_status_checks":[%s]}}]
+                """.formatted(contexts))));
     }
 
-    /** As {@link #requires(String)}, pinned to one app. */
+    /** As {@link #requires(String...)} for one check, pinned to one app. */
     void requires(String check, long app) {
         forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/rules/branches/main")).willReturn(okJson("""
                 [{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"%s","integration_id":%d}]}}]

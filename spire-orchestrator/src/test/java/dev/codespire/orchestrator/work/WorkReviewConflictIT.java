@@ -15,11 +15,11 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user = "TEST-review-fix-admin", roles = "spire-admin")
 class WorkReviewConflictIT extends WorkReviewChecksFixture {
-    private static final String MERGE = "merge `refs/spire-base/main` into this branch";
+    private static final String MERGE = "merge commit `" + TIP + "` into this branch";
 
     private String conflicting() throws Exception {
         String id = delivered(61);
-        waiting(id, true);
+        waitingOnConflict(id);
         conflicts(HEAD);
         return id;
     }
@@ -48,7 +48,7 @@ class WorkReviewConflictIT extends WorkReviewChecksFixture {
         observer.advance(id);
         RunCommand.ExecuteWorkRun first = dispatchedFix();
         pushed(id, first, built(id, first, FIXED));
-        waiting(id, true);
+        waitingOnConflict(id);
         conflicts(FIXED);
         observer.advance(id);
         assertEquals("conflicted", batchColumn(id, 1, "state"));
@@ -85,9 +85,9 @@ class WorkReviewConflictIT extends WorkReviewChecksFixture {
 
     @Test void aLimitHandsTheItemOverAndNamesTheConflict() throws Exception {
         String id = delivered(61, "autonomous-two-runs");
-        var first = firstBatch(id);
+        RunCommand.ExecuteWorkRun first = firstBatch(id);
         pushed(id, first, built(id, first, FIXED));
-        waiting(id, true);
+        waitingOnConflict(id);
         conflicts(FIXED);
         observer.advance(id);
         handedAtReview(id, "review_fix_conflict_limit_reached", FIXED);
@@ -126,7 +126,7 @@ class WorkReviewConflictIT extends WorkReviewChecksFixture {
 
     @Test void aReviewThatWaitsWithoutAConflictIsLeftAlone() throws Exception {
         String id = delivered(61);
-        waiting(id, false);
+        waitingForChecks(id);
         conflicts(HEAD);
         observer.advance(id);
         waitsUntouched(id);
@@ -143,7 +143,7 @@ class WorkReviewConflictIT extends WorkReviewChecksFixture {
 
     @Test void approveNamesTheConflictAndRepairsNothing() throws Exception {
         String id = delivered(61, "autonomous-land-review-approve");
-        waiting(id, true);
+        waitingOnConflict(id);
         conflicts(HEAD);
         observer.advance(id);
         waitsUntouched(id);

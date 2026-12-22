@@ -101,15 +101,19 @@ public class WorkReviewCheckRepairs {
     /**
      * Null while the checks may still change: one of them runs, all of them pass (the check resolver starts that review)
      * or this read failed and the next may answer. A gate the reviewer may no longer read, or whose check list is longer
-     * than one read, never answers, so the operator hears of it. A waiting review is repaired for its conflict only, so
-     * nothing happens once the conflict is gone or is not known, and its checks need not have finished: the merge gives
-     * them a new run.
+     * than one read, never answers, so the operator hears of it.
+     *
+     * <p>A conflict does not wait for checks that have not finished: they may never start, and the merge gives them a new
+     * run. What failed already is repaired with it. A waiting review is repaired for its conflict only, so nothing
+     * happens once that is gone or not known. While the base branch's commit is not known there is nothing to merge, and
+     * a batch would spend the head's only repair, so the next try reads again.
      */
     private WorkReviewChecks.Evidence evidence(Skip skip, ChecksVerdict verdict) {
         if (!verdict.pullRequestOpen() || skip.waiting() && !verdict.conflicting()) return null;
-        if (verdict.kind() == ChecksVerdict.Kind.RED) return checks.read(skip.item(), verdict.red());
-        boolean repairedAnyway = skip.waiting() && verdict.kind() != ChecksVerdict.Kind.GREEN;
-        return verdict.lasting() || repairedAnyway ? new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.INSUFFICIENT) : null;
+        if (verdict.conflicting() && !verdict.merge().repairable()) return null;
+        boolean conflict = verdict.conflicting() && verdict.kind() != ChecksVerdict.Kind.GREEN;
+        if (verdict.kind() == ChecksVerdict.Kind.RED || conflict && !verdict.red().isEmpty()) return checks.read(skip.item(), verdict.red());
+        return conflict || verdict.lasting() ? new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.INSUFFICIENT) : null;
     }
 
     /** The dispatcher refuses a build whose policy moved on ({@code policy_changed_before_dispatch}); so does this. */
@@ -133,7 +137,8 @@ public class WorkReviewCheckRepairs {
         WorkReviewFixRows.withdrawStale(c, review);
         if (!WorkReviewFixRows.manualFixLive(c, review))
             return reviewFixes.checks(c, history, new WorkReviewFixes.CheckRepair(review, decision.measured().evidence(),
-                    decision.measured().sameModel(), decision.measured().base(), decision.skip().waiting()));
+                    decision.measured().sameModel(), decision.measured().base(), decision.skip().waiting()
+                    ? WorkReviewFixes.CheckRepair.Cause.CONFLICT_WAIT : WorkReviewFixes.CheckRepair.Cause.CHECKS_FAILED));
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         if (!WorkReviewFixes.MANUAL_FIX_RUNNING.equals(item.reason()))
             store.appendDecision(c, history, WorkItemLifecycle.state(item, "active", WorkReviewFixes.MANUAL_FIX_RUNNING,
@@ -151,7 +156,7 @@ public class WorkReviewCheckRepairs {
         WorkReviewStatusReader.Observation observed = decision.skip().observed();
         CheckScope asked = decision.measured().asked();
         try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM review_checks_wait WHERE review_id=? AND repository_id=?"
-                + " AND head_commit=? AND round=? AND state=" + (decision.skip().waiting() ? "'waiting'" : "'skipped'")
+                + " AND head_commit=? AND round=? AND state=" + (decision.skip().waiting() ? "'waiting' AND conflicting" : "'skipped'")
                 + (asked == null ? "" : StartReviewSetting.STILL_ASKED)
                 + " FOR SHARE")) {
             ps.setString(1, observed.review());

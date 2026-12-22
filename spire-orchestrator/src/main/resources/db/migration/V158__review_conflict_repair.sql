@@ -1,6 +1,11 @@
 -- A conflicting pull request gets no CI run (artyomsv/code-spire#664).
 -- Whether the waited head conflicts with its base; NULL until the forge has said.
-ALTER TABLE review_checks_wait ADD COLUMN conflicting BOOLEAN;
+-- conflicting_since: when this round first found a conflict, kept if it goes away. conflict_read_at: when the read that
+-- wrote the answer asked the forge, so an older read never replaces a newer one.
+ALTER TABLE review_checks_wait
+    ADD COLUMN conflicting BOOLEAN,
+    ADD COLUMN conflicting_since TIMESTAMPTZ,
+    ADD COLUMN conflict_read_at TIMESTAMPTZ;
 
 -- A batch that merges the base: the pull request's base branch and its commit when the conflict was read. Its kind is
 -- 'conflict', or 'checks' when failed checks are repaired in the same run.

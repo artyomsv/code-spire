@@ -11,6 +11,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
@@ -80,11 +81,23 @@ class GitHubReviewConflictTest {
         assertNull(read.mergeableState());
     }
 
-    /** A deleted base branch has no commit of now. */
+    /** A deleted base branch has no commit of now, and the kept one is not what a repair may merge. */
     @Test
-    void withoutTheBranchTheBaseIsTheOneGitHubKept() {
-        api.stubFor(post(urlEqualTo("/graphql")).willReturn(okJson(RollupJson.noRollup("main"))));
-        assertEquals(STALE, read().baseSha());
+    void aConflictWithoutItsBranchHasNoCommitToMerge() {
+        String answer = RollupJson.noRollup("main").replace("\"merged\":false", "\"merged\":false,\"mergeable\":\"CONFLICTING\",\"baseRef\":null");
+        api.stubFor(post(urlEqualTo("/graphql")).willReturn(okJson(answer)));
+        LandState read = read();
+        assertEquals("dirty", read.mergeableState());
+        assertEquals("", read.baseSha());
+    }
+
+    @Test
+    void theRestFallbackHasNoCommitToMergeWithoutTheBranch() {
+        rest("dirty");
+        api.stubFor(get(urlPathEqualTo(BASE + "/git/ref/heads/main")).willReturn(aResponse().withStatus(404)));
+        LandState read = read();
+        assertEquals("dirty", read.mergeableState());
+        assertEquals("", read.baseSha());
     }
 
     @Test

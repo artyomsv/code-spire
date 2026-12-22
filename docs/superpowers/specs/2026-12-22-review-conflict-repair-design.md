@@ -40,11 +40,12 @@ side make this the normal case: the first merge makes the others conflict.
   to the existing check repair queue. The repair reads the forge again before the locks, and checks every fact again
   under them, as a check repair does today. One batch per item, generation and head (the unique key of V152).
 - **Batch.** A conflict is a new target kind, `conflict`; failed checks with a conflict stay kind `checks`. Either one
-  stores the base commit, which the run gets as its merged base, as a land fix does. The prompt uses land's
-  instruction: merge `refs/spire-base/<base>`, resolve, commit the merge.
+  stores the base commit, which the run gets as its merged base, as a land fix does. The prompt names that commit
+  and never the branch, whose name a person chose: merge it, resolve, commit the merge.
 - **Unread logs.** With a conflict, failed checks whose logs name no cause do not hand the item over: the conflict
   repair starts, and its push gets a new CI run.
-- **Hand-off.** The fixer reports a conflict it cannot resolve as `LEFT T1: reason`; nothing is pushed. New reasons name
+- **Hand-off.** The fixer reports a conflict it cannot resolve as `LEFT T<n>: reason`, with the conflict's own
+  number (the last of the batch); nothing is pushed. New reasons name
   the conflict: one for a conflict left or not reported, one for a failed run, one for an item limit.
 - **Wait text.** The item's wait reason and the review's status words say that the pull request conflicts.
 

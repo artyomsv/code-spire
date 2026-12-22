@@ -1,6 +1,6 @@
 /** Why the review fix loop waits or handed an item over, in the operator's words (artyomsv/code-spire#623). */
 export const REVIEW_FIX_REASONS: Record<string, string> = {
-  review_fix_conflict_left: 'The pull request conflicts with its base branch, and the fixer did not resolve the conflict or did not report on it. Nothing was pushed. Resolve the conflict by hand, or stop the item.',
+  review_fix_conflict_left: 'The pull request still conflicts with its base branch. The fixer left a problem open or did not report on its work, so nothing was pushed. See what it left under Review. Resolve the conflict and what is left by hand, or stop the item.',
   review_fix_conflict_run_failed: 'The pull request conflicts with its base branch, and the run that had to resolve the conflict failed. Nothing was pushed. Inspect the run, then resolve the conflict by hand or stop the item.',
   review_fix_conflict_already_tried: 'The pull request conflicts with its base branch, and the factory already attempted a repair on this commit. Resolve the conflict by hand, or stop the item.',
   review_fix_conflict_limit_reached: 'The pull request conflicts with its base branch, and a repair would go over a limit of this item. See the limit under Review. Raise it and recheck, resolve the conflict by hand or stop the item.',

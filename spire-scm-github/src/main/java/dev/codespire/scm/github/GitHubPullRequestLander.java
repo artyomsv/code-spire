@@ -99,12 +99,13 @@ public final class GitHubPullRequestLander implements PullRequestLander {
 
     /**
      * A conflicting pull request with its base branch's commit of now. GitHub keeps {@code base.sha} where it was when the
-     * pull request was last pushed to, and the conflict comes from what was merged after that.
+     * pull request was last pushed to, and the conflict comes from what was merged after that. Blank when the branch is
+     * not there to ask: the kept commit is not what a repair may merge.
      */
     private JsonNode atBaseTip(RepoRef repo, JsonNode pull) {
         if (!DIRTY.equals(text(pull.path("mergeable_state"))) || !(pull.path("base") instanceof ObjectNode base)) return pull;
         String tip = refSha(repo, encodeBranch(base.path("ref").asText("")));
-        if (tip != null) base.put("sha", tip);
+        base.put("sha", tip == null ? "" : tip);
         return pull;
     }
 

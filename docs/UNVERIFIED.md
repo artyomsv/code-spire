@@ -2712,7 +2712,7 @@ artyomsv/code-spire#664. Proven against a WireMock GitHub and fakes only. After 
 artyomsv/code-spire#641, artyomsv/code-spire#642 and artyomsv/code-spire#646 without repairing their pull requests by
 hand: the first continues by itself, the other two after Recheck, and each pull request gets a CI run on a head without
 conflicts and a review. Unproven: that a model resolves a real conflict well; a base branch that moves between the read
-and the clone (the permit excuses only the commit that was read, so a protected path merged in between is refused); two
+and the push (the run merges the commit that was read, so the push can conflict again and gets its own batch); two
 stuck items whose repairs conflict with each other. A repository that starts reviews at once has no wait: its review
 runs on the conflicting head and land repairs the conflict. Land still takes GitHub's `base.sha`, which was measured
 stale on 2026-12-22 (artyomsv/code-spire#648 named `ebfd33042` while `master` was at `e76852db0`).

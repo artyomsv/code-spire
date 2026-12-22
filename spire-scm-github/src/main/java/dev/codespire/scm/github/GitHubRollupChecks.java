@@ -214,7 +214,7 @@ final class GitHubRollupChecks {
         if (!pull.path("merged").isBoolean()) throw unreadable("merged");
         Boolean mergeable = mergeable(pull);
         return new LandState(lower(pull, "state"), pull.path("merged").asBoolean(), null, null, text(pull, "headRefOid"),
-                text(pull, "headRefName"), text(pull, "baseRefName"), baseTip(pull), mergeable,
+                text(pull, "headRefName"), text(pull, "baseRefName"), baseTip(pull, mergeable), mergeable,
                 Boolean.FALSE.equals(mergeable) ? GitHubPullRequestLander.DIRTY : null, checks);
     }
 
@@ -226,10 +226,14 @@ final class GitHubRollupChecks {
         };
     }
 
-    /** The base branch as it is now: {@code baseRefOid} stays where it was when the pull request was last pushed to. */
-    private static String baseTip(JsonNode pull) {
+    /**
+     * The base branch as it is now: {@code baseRefOid} stays where it was when the pull request was last pushed to. Blank
+     * for a conflicting pull request whose branch GitHub did not send: the kept commit is not what a repair may merge.
+     */
+    private static String baseTip(JsonNode pull, Boolean mergeable) {
         String tip = pull.path("baseRef").path("target").path("oid").asText("");
-        return tip.isBlank() ? text(pull, "baseRefOid") : tip;
+        if (!tip.isBlank()) return tip;
+        return Boolean.FALSE.equals(mergeable) ? "" : text(pull, "baseRefOid");
     }
 
     /** A status in the REST shape the reduction reads; one GitHub still expects is pending. */

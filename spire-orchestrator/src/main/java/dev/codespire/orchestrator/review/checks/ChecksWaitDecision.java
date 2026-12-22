@@ -10,10 +10,11 @@ import java.time.Instant;
  * <ul>
  *   <li>Green starts the review; red skips it (no review, no charge).</li>
  *   <li>No checks starts it once the {@link #GRACE} read is due, so checks that register a few seconds late are seen
- *   and a repository without CI never waits long. On a pull request that conflicts with its base the forge starts no
- *   checks, so their absence says nothing about CI: it waits one {@link #SWEEP} more, in which the factory takes its
- *   own pull request for a repair (artyomsv/code-spire#664).</li>
+ *   and a repository without CI never waits long.</li>
  *   <li>Anything still pending, or unreadable, after {@link #TIMEOUT} starts a review that never approves.</li>
+ *   <li>A conflict with the base that was just found holds a start that is not green for {@link #CONFLICT_GRACE}, once
+ *   for each round, so the factory can take its own pull request for a repair (artyomsv/code-spire#664). The resolver
+ *   applies it: when the conflict was found is on the wait's row.</li>
  * </ul>
  */
 public final class ChecksWaitDecision {
@@ -25,6 +26,12 @@ public final class ChecksWaitDecision {
     /** The fallback read's interval, for a wait whose webhook never arrives. */
     public static final Duration SWEEP = Duration.ofMinutes(5);
 
+    /**
+     * How long a conflict just found holds a start. Shorter than {@link #SWEEP}, so the next read starts the review; the
+     * factory looks at its items every few seconds.
+     */
+    public static final Duration CONFLICT_GRACE = Duration.ofMinutes(4);
+
     public enum Action { KEEP_WAITING, START, START_UNFINISHED, SKIP }
 
     private ChecksWaitDecision() {
@@ -34,14 +41,11 @@ public final class ChecksWaitDecision {
         return switch (verdict.kind()) {
             case GREEN -> Action.START;
             case RED -> Action.SKIP;
-            case NO_CHECKS -> now.isBefore(wait.waitingSince().plus(graceOf(verdict)))
+            case NO_CHECKS -> now.isBefore(wait.waitingSince().plus(GRACE))
                     ? Action.KEEP_WAITING : Action.START;
             case PENDING, UNREADABLE -> now.isBefore(wait.waitingSince().plus(TIMEOUT))
                     ? Action.KEEP_WAITING : Action.START_UNFINISHED;
         };
     }
 
-    private static Duration graceOf(ChecksVerdict verdict) {
-        return verdict.conflicting() ? GRACE.plus(SWEEP) : GRACE;
-    }
 }

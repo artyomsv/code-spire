@@ -192,14 +192,6 @@ public class WorkReviewFixRows {
         }
     }
 
-    /** Why a batch whose run failed is handed over: one that merges the base names the conflict. */
-    static String runFailedReason(Connection c, UUID fixId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM work_review_fix WHERE fix_id=? AND base_tip IS NOT NULL")) {
-            ps.setObject(1, fixId);
-            try (ResultSet rs = ps.executeQuery()) { return rs.next() ? "review_fix_conflict_run_failed" : "review_fix_run_failed"; }
-        }
-    }
-
     void insert(Connection c, Row row) throws SQLException, IOException {
         try (PreparedStatement ps = c.prepareStatement("""
                 INSERT INTO work_review_fix(fix_id,work_item_id,generation,pr_number,review_id,reviewed_head,state,reason,note,target_count,targets,same_model,target_kind,base_branch,base_tip)

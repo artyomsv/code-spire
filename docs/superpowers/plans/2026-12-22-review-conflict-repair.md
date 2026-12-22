@@ -20,7 +20,7 @@ starts a batch that merges the base through the land fix's path.
 ## Review focus
 
 - GitHub's `baseRefOid` and REST `base.sha` are stale (measured on artyomsv/code-spire#648): use the branch's tip.
-- A head with no checks at all starts its review after 60 s: a conflict holds it for one more sweep (5 minutes).
+- A head with no checks at all starts its review after 60 s: a conflict just found holds it until the next read.
 - The old head's wait must not start a paid review while its repair runs.
 - Checks that are green on a conflicting head: no repair, the review starts, land repairs.
 - A repair whose push conflicts again: the earlier batch is closed, and a new one starts for the new head.
@@ -30,14 +30,15 @@ starts a batch that merges the base through the land fix's path.
 1. **Read** (`spire-scm-github`): `GitHubRollupChecks` asks `mergeable baseRef { target { oid } }`; `LandState.mergeable`
    and `mergeableState="dirty"`; the REST fallback reads the branch tip of a dirty pull request. Tests:
    conflicting, mergeable, unknown, tip preferred, REST tip.
-2. **Verdict and wait** (`review/checks`): `MergeConflict(String baseBranch, String baseTip)`,
-   `ChecksVerdict.conflicts()` (`Boolean`, null unknown) and `.conflict()`; V158 `review_checks_wait.conflicting`;
-   `ChecksConflicts.record(Run, Boolean)`; `ChecksWaitDecision` holds a check-free conflicting head for one sweep;
-   the resolver keeps waiting while `WorkReviewFixRows.fixing(reviewId)`. Tests: decision, resolver, store.
+2. **Verdict and wait** (`review/checks`): `MergeState(boolean conflicts, String baseBranch, String baseTip)`,
+   `ChecksVerdict.merge()` (null while unknown) and `.conflicting()` (false while unknown); V158
+   `review_checks_wait.conflicting`; `ChecksConflicts.record(Run, MergeState, Instant askedAt)` and `.justFound(Run)`,
+   which holds a start once per round; `ConflictRepairHold.unlessRepairing` refuses the start of a head under repair.
+   Tests: resolver, store, hold.
 3. **Batch** (`work`, `spire-contract`): kind `conflict`, `base_branch`/`base_tip` on `work_review_fix`, state
    `conflicted`, four `review_fix_conflict_*` reasons, prompt, `current()` with the base tip. Tests: prompt, one batch per
    head, both problems in one batch, limit, failed run, permit with the base tip.
 4. **Trigger** (`WorkReviewStatusReader`, `WorkReviewCheckRepairs`): reason `review_waits_on_conflict`; Review `approve`
    shows it and starts nothing. Tests: both modes, unknown answer, manual `/fix`.
-5. **Screen** (`spire-ui`, read model): `conflicting` on the list row and the detail; reasons; rounds. Tests: words.
+5. **Screen** (`spire-ui`, read model): `waitsOnConflict` on the list row and the detail; reasons; rounds. Tests: words.
 6. **Docs**: `changelog.d/fixed-issue-664.md`, CONTRACT, UNVERIFIED, CLAUDE.md status line.

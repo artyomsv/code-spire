@@ -1,6 +1,6 @@
 package dev.codespire.orchestrator.review.checks;
 
-import dev.codespire.orchestrator.work.WorkReviewFixRows;
+import dev.codespire.orchestrator.work.ConflictRepairHold;
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.DomainEvent;
@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -55,8 +56,10 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
     ChecksVerdict verdict = ChecksVerdict.PENDING;
     /** What each read said of merging the pull request, null for one that did not know. */
     final List<MergeState> merges = new java.util.ArrayList<>();
-    /** Whether the factory repairs this pull request now. */
-    boolean repairing;
+    /** Whether this round's conflict was found a moment ago. */
+    boolean conflictJustFound;
+    /** The head whose conflict the factory repairs now, or null. */
+    String repairing;
     /** The repository's "Verdict labels" (V120), which a red skip reads. */
     boolean verdictLabels;
     /** Whether the review has a usable reviewer account, which a revival packs its credential from. */
@@ -127,14 +130,13 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
         };
         resolver.conflicts = new ChecksConflicts() {
             @Override
-            public void record(ChecksWait.Run run, MergeState merge) {
+            public void record(ChecksWait.Run run, MergeState merge, Instant askedAt) {
                 merges.add(merge);
             }
-        };
-        resolver.repairs = new WorkReviewFixRows() {
+
             @Override
-            public boolean fixing(String reviewId) {
-                return repairing;
+            public boolean justFound(ChecksWait.Run run) {
+                return conflictJustFound;
             }
         };
         resolver.progress = recordingProgress();
@@ -182,6 +184,12 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
             }
         };
         outcomes.rounds = roundLock();
+        outcomes.repairs = new ConflictRepairHold() {
+            @Override
+            public boolean unlessRepairing(String reviewId, String head, BooleanSupplier claim) {
+                return !head.equals(repairing) && claim.getAsBoolean();
+            }
+        };
         outcomes.setting = startReviewSetting();
         // The real registry opens a database; a skip reaches only this read.
         outcomes.repositories = new RepositoryRegistry() {
