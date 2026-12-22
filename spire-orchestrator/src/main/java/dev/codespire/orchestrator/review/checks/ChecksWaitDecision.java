@@ -10,7 +10,9 @@ import java.time.Instant;
  * <ul>
  *   <li>Green starts the review; red skips it (no review, no charge).</li>
  *   <li>No checks starts it once the {@link #GRACE} read is due, so checks that register a few seconds late are seen
- *   and a repository without CI never waits long.</li>
+ *   and a repository without CI never waits long. On a pull request that conflicts with its base the forge starts no
+ *   checks, so their absence says nothing about CI: it waits one {@link #SWEEP} more, in which the factory takes its
+ *   own pull request for a repair (artyomsv/code-spire#664).</li>
  *   <li>Anything still pending, or unreadable, after {@link #TIMEOUT} starts a review that never approves.</li>
  * </ul>
  */
@@ -32,9 +34,14 @@ public final class ChecksWaitDecision {
         return switch (verdict.kind()) {
             case GREEN -> Action.START;
             case RED -> Action.SKIP;
-            case NO_CHECKS -> now.isBefore(wait.waitingSince().plus(GRACE)) ? Action.KEEP_WAITING : Action.START;
+            case NO_CHECKS -> now.isBefore(wait.waitingSince().plus(graceOf(verdict)))
+                    ? Action.KEEP_WAITING : Action.START;
             case PENDING, UNREADABLE -> now.isBefore(wait.waitingSince().plus(TIMEOUT))
                     ? Action.KEEP_WAITING : Action.START_UNFINISHED;
         };
+    }
+
+    private static Duration graceOf(ChecksVerdict verdict) {
+        return verdict.conflicting() ? GRACE.plus(SWEEP) : GRACE;
     }
 }

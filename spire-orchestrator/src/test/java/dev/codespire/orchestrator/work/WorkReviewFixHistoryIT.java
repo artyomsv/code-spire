@@ -77,7 +77,7 @@ class WorkReviewFixHistoryIT extends WorkReviewFixFixture {
                 "TEST-private-job", "TEST-private-log", null, true);
         try (Connection c = dataSource.getConnection()) {
             reviewFixes.insert(c, new WorkReviewFixRows.Row(fix, item, "TEST-review", HEAD, "fixing",
-                    null, null, List.of(target), false, "checks"));
+                    null, null, List.of(target), false, "checks", null));
             reviewFixes.recordLeft(c, fix, List.of(new WorkReviewFixPrompt.Left(1, "TEST-private-reason")));
         }
         WorkReviewFixResource.Round round = fixResource.get(id).rounds().getFirst();

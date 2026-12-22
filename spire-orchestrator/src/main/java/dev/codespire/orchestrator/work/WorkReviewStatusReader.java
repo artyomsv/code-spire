@@ -22,7 +22,10 @@ public class WorkReviewStatusReader {
     static final Set<String> UNDER_WAY = Set.of("received", "reviewing", ChecksWaitStatus.WAITING);
     private static final Set<String> SEVERITIES = Set.of("critical", "warning", "suggestion", "nit");
     private static final Set<String> RECONCILED = Set.of("RESOLVED", "STILL_OPEN", "ACKNOWLEDGED", "SUPERSEDED", "UNCHANGED");
-    private static final String QUERY = "SELECT * FROM review_status WHERE repository_id=? AND pr_id=?";
+    /** The review waits for checks that cannot start: the forge runs none on a pull request that conflicts with its base. */
+    static final String CONFLICT = "review_waits_on_conflict";
+    private static final String QUERY = "SELECT rs.*, (SELECT w.conflicting FROM review_checks_wait w WHERE w.review_id=rs.review_id"
+            + " AND w.head_commit=rs.commit_sha AND w.state='waiting') AS conflicting FROM review_status rs WHERE repository_id=? AND pr_id=?";
 
     @Inject DataSource dataSource;
     @Inject EncryptionService encryption;
@@ -66,6 +69,7 @@ public class WorkReviewStatusReader {
         if ("failed".equals(status)) return "review_failed";
         // Only a review on its way is in progress. Refused, cancelled, superseded and observed reviews are
         // over, and saying "reviewing now" about them for ever is what item #41 set out to stop.
+        if (ChecksWaitStatus.WAITING.equals(status) && rs.getBoolean("conflicting")) return CONFLICT;
         if (UNDER_WAY.contains(status)) return "review_in_progress";
         if (!"completed".equals(status)) return "review_" + status;
         if (!head.equals(rs.getString("last_posted_commit"))) return "review_head_not_observed";

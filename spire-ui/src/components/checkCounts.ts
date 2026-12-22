@@ -7,6 +7,15 @@ const FAILED_CAP = 20;
 interface CheckedReview {
   status: ReviewStatus;
   checks?: ReviewSummary['checks'];
+  waitsOnConflict?: boolean;
+}
+
+/** GitHub starts no checks on a pull request that conflicts with its base, so "waiting for checks" would be wrong. */
+export const CONFLICT_WAIT = 'Pull request conflicts: checks cannot start';
+
+/** The review waits, and the conflict is why. */
+export function waitsOnConflict(r: CheckedReview): boolean {
+  return r.status === 'waiting_for_checks' && r.waitsOnConflict === true;
 }
 
 interface CheckBadge {
@@ -39,5 +48,6 @@ export function checkBadge({ status, checks }: CheckedReview): CheckBadge | null
 
 /** What a list row's status says in words: the outcome, with the check numbers when there are any. */
 export function statusWords(r: CheckedReview & { findings: number; blockerCount: number; degraded?: boolean }): string {
+  if (waitsOnConflict(r)) return CONFLICT_WAIT;
   return checkBadge(r)?.words ?? outcomeOf(r.status, r.findings, r.blockerCount, r.degraded).label;
 }

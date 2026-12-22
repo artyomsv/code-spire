@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.review.checks;
 
+import dev.codespire.orchestrator.work.WorkReviewFixRows;
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.DomainEvent;
@@ -52,6 +53,10 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
     StartReview setting = StartReview.AFTER_CHECKS;
     boolean checksReadable = true;
     ChecksVerdict verdict = ChecksVerdict.PENDING;
+    /** What each read said of merging the pull request, null for one that did not know. */
+    final List<MergeState> merges = new java.util.ArrayList<>();
+    /** Whether the factory repairs this pull request now. */
+    boolean repairing;
     /** The repository's "Verdict labels" (V120), which a red skip reads. */
     boolean verdictLabels;
     /** Whether the review has a usable reviewer account, which a revival packs its credential from. */
@@ -118,6 +123,18 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
             @Override
             public void record(ChecksWait.Run run, String failure) {
                 readFailures.add(failure);
+            }
+        };
+        resolver.conflicts = new ChecksConflicts() {
+            @Override
+            public void record(ChecksWait.Run run, MergeState merge) {
+                merges.add(merge);
+            }
+        };
+        resolver.repairs = new WorkReviewFixRows() {
+            @Override
+            public boolean fixing(String reviewId) {
+                return repairing;
             }
         };
         resolver.progress = recordingProgress();

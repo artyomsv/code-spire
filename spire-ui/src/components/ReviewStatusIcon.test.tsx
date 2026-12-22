@@ -39,6 +39,11 @@ const row = (c: Case) => ({
 });
 
 describe('the reviews list status icon', () => {
+  it('names the conflict in place of the checks that cannot start', () => {
+    render(<>{listStatusCell({ ...row({ status: 'waiting_for_checks', label: '', tone: '' }), waitsOnConflict: true })}</>);
+    expect(screen.getByRole('img', { name: 'Pull request conflicts: checks cannot start' })).toBeInTheDocument();
+  });
+
   it.each(CASES)('draws $status as "$label" in its own colour, with no word badge', (c) => {
     const { container } = render(<>{listStatusCell(row(c))}</>);
 

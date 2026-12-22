@@ -48,7 +48,9 @@ final class GitHubRollupChecks {
     private static final String QUERY = """
             query($owner: String!, $name: String!, $oid: GitObjectID!, $number: Int!, $after: String) {
               repository(owner: $owner, name: $name) {
-                pullRequest(number: $number) { state merged headRefOid headRefName baseRefName baseRefOid }
+                pullRequest(number: $number) {
+                  state merged mergeable headRefOid headRefName baseRefName baseRefOid baseRef { target { oid } }
+                }
                 object(oid: $oid) {
                   ... on Commit {
                     statusCheckRollup {
@@ -203,11 +205,31 @@ final class GitHubRollupChecks {
         return node.path("isRequired").asBoolean();
     }
 
-    /** The land fields the query does not ask for are null: only the review wait reads this state. */
+    /**
+     * The land fields the query does not ask for are null: only the review wait reads this state. Of the merge state it
+     * says one thing: {@code dirty} for a pull request that conflicts with its base. GitHub works that out only after it
+     * is asked, so any other answer than its two known ones is "not known yet", never "no conflict".
+     */
     private static LandState landState(JsonNode pull, CheckSummary checks) {
         if (!pull.path("merged").isBoolean()) throw unreadable("merged");
+        Boolean mergeable = mergeable(pull);
         return new LandState(lower(pull, "state"), pull.path("merged").asBoolean(), null, null, text(pull, "headRefOid"),
-                text(pull, "headRefName"), text(pull, "baseRefName"), text(pull, "baseRefOid"), null, null, checks);
+                text(pull, "headRefName"), text(pull, "baseRefName"), baseTip(pull), mergeable,
+                Boolean.FALSE.equals(mergeable) ? GitHubPullRequestLander.DIRTY : null, checks);
+    }
+
+    private static Boolean mergeable(JsonNode pull) {
+        return switch (pull.path("mergeable").asText("")) {
+            case "MERGEABLE" -> Boolean.TRUE;
+            case "CONFLICTING" -> Boolean.FALSE;
+            default -> null;
+        };
+    }
+
+    /** The base branch as it is now: {@code baseRefOid} stays where it was when the pull request was last pushed to. */
+    private static String baseTip(JsonNode pull) {
+        String tip = pull.path("baseRef").path("target").path("oid").asText("");
+        return tip.isBlank() ? text(pull, "baseRefOid") : tip;
     }
 
     /** A status in the REST shape the reduction reads; one GitHub still expects is pending. */

@@ -4,6 +4,7 @@ import dev.codespire.contract.event.IntegrationEvent.ChecksChanged;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
+import dev.codespire.orchestrator.work.WorkReviewFixRows;
 import dev.codespire.orchestrator.settings.AutomaticRestart;
 import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -54,6 +55,14 @@ public class ChecksWaitResolver {
     @Inject
     ChecksProgress progress;
 
+    /** Whether the waited head conflicts with its base: what the lists show and what the factory repairs. */
+    @Inject
+    ChecksConflicts conflicts;
+
+    /** The factory's repairs in progress. */
+    @Inject
+    WorkReviewFixRows repairs;
+
     /** Reviews a skipped head again when its checks turn green. */
     @Inject
     SkippedRunRevival revival;
@@ -96,7 +105,8 @@ public class ChecksWaitResolver {
         }
         ChecksVerdict verdict = reader.read(wait);
         readFailures.record(wait.run(), verdict.kind() == ChecksVerdict.Kind.UNREADABLE ? verdict.reason() : null);
-        switch (ChecksWaitDecision.decide(wait, verdict, Instant.now())) {
+        conflicts.record(wait.run(), verdict.merge());
+        switch (actionOn(wait, verdict)) {
             case KEEP_WAITING -> keepWaiting(wait, verdict);
             case START -> outcomes.start(wait, verdict.asked());
             case START_UNFINISHED -> outcomes.startUnfinished(wait, verdict.missing(), verdict.asked());
@@ -105,6 +115,17 @@ public class ChecksWaitResolver {
                 if (skipped) progress.skipped(wait.run(), verdict.counts());
             }
         }
+    }
+
+    /**
+     * A repair of the conflict pushes a new head, whose own run replaces this wait, so a review of this head would be
+     * paid for nothing: it waits as long as the repair runs, past the timeout too.
+     */
+    private ChecksWaitDecision.Action actionOn(ChecksWait wait, ChecksVerdict verdict) {
+        ChecksWaitDecision.Action action = ChecksWaitDecision.decide(wait, verdict, Instant.now());
+        boolean starts = action == ChecksWaitDecision.Action.START || action == ChecksWaitDecision.Action.START_UNFINISHED;
+        return starts && verdict.conflicting() && repairs.fixing(wait.reviewId())
+                ? ChecksWaitDecision.Action.KEEP_WAITING : action;
     }
 
     /** A read that failed says nothing about the checks, so the last counts stay. */

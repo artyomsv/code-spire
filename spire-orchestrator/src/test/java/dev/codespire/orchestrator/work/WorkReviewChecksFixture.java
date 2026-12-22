@@ -63,6 +63,40 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
                 """, review);
     }
 
+    /** The base branch's commit when a conflict is read; the pull request itself still names {@code BASE}. */
+    static final String TIP = "7".repeat(40);
+
+    /** A review of the item's head that waits for checks, and what its own read stored about a conflict. */
+    void waiting(String id, boolean conflicting) throws Exception {
+        header(id);
+        String head = store.load(id).progress().execution().head();
+        int next = events.load(review).size();
+        events.append(review, next, List.of(EventEnvelope.domain(review, next, review, null,
+                new DomainEvent.ReviewRequested(head, "TEST"))));
+        reviews.updateStatus(review, ChecksWaitStatus.WAITING);
+        execute("""
+                INSERT INTO review_checks_wait(review_id,repository_id,head_commit,round,untrusted,state,waiting_since,next_read_at,conflicting)
+                SELECT review_id,repository_id,commit_sha,run_round,false,'waiting',now(),now()+interval '1 hour',%s
+                FROM review_status WHERE review_id=?
+                ON CONFLICT (review_id) DO UPDATE SET head_commit=excluded.head_commit, round=excluded.round,
+                    state='waiting', next_read_at=excluded.next_read_at, conflicting=excluded.conflicting
+                """.formatted(conflicting), review);
+    }
+
+    /** GitHub says the pull request conflicts, and a required check has never reported. */
+    void conflicts(String head) {
+        checks(head, null);
+        gateReads(head);
+        requires("TEST-ci");
+        dirty(head);
+    }
+
+    void dirty(String head) {
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(pullJson("open", false, head, "dirty", null))));
+        forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/git/ref/heads/main"))
+                .willReturn(okJson("{\"object\":{\"sha\":\"" + TIP + "\"}}")));
+    }
+
     void red(String head) {
         String commit = "/repos/" + scope + "/commits/" + head;
         forge.stubFor(get(urlPathEqualTo(commit + "/check-runs"))

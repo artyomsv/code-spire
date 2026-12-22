@@ -252,6 +252,8 @@ export interface ReviewSummary {
   payerModels?: PayerModels | null;
   // Only while the review waits for its checks or was skipped on them; null when unknown. Absent from an older server.
   checks?: CheckCounts | null;
+  // The review waits for checks that cannot start: the pull request conflicts with its base. Absent from an older server.
+  waitsOnConflict?: boolean;
   // ISO-8601 when this review was archived, null while it is live. A third dimension beside `status`
   // and `prState`, not a value of either: an archived review still reports that it completed or
   // failed, which is the statistic the row is retained for.

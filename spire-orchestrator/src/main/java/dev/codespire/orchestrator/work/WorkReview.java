@@ -39,7 +39,7 @@ public class WorkReview {
     @Inject ReviewRoundLock rounds;
     @Inject ReviewLifecycleService lifecycle;
     @Inject WorkReviewStatusReader statuses;
-    /** A review skipped for failed checks: repaired beside this sweep, never in it. */
+    /** A review skipped for failed checks, or waiting on a conflict: repaired beside this sweep, never in it. */
     @Inject WorkReviewCheckRepairs checkRepairs;
     @Inject WorkReviewCheckQueue checkQueue;
     private static final org.jboss.logging.Logger LOG=org.jboss.logging.Logger.getLogger(WorkReview.class);
