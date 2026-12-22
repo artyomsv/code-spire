@@ -249,7 +249,6 @@ public final class DockerRunRuntime implements PublicationRuntime {
     }
 
     private RunHandle create(RunUnitSpec spec, PublicationKey binding) {
-        DockerRunNetworks.refuseAWebProxy(spec);
         if (spec.egress().proxiesTheAgent()) {
             // Before anything exists: a corporate proxy the egress proxy cannot chain to refuses the run here.
             dev.codespire.runtime.TinyproxyConfig.upstreamLines(spec.enterprise());
@@ -319,7 +318,8 @@ public final class DockerRunRuntime implements PublicationRuntime {
      * The unit's networks and sidecars, before the agent exists, so its first call already has somewhere to go. Labelled
      * like the volumes, so destroy and the watchdog find the networks and the proxies by the run id alone. A model
      * proxy too (harness reviews step 3): on the model network with the egress proxy, which then enforces the spec's
-     * hosts whatever its mode, and on the agent's network as spire-model.
+     * hosts whatever its mode, and on the agent's network as spire-model. A web proxy beside it runs the egress
+     * proxy's image.
      */
     private void openNetworks(RunUnitSpec spec, Map<String, String> labels) {
         ensureImage(networks.image());
@@ -764,7 +764,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
         for (Container container : containersOf(handle.runId())) {
             String role = container.getLabels().get(ROLE_LABEL);
             if (DELIVERY.equals(role) || VERIFY.equals(role) || DockerRunNetworks.PROXY.equals(role)
-                    || ModelProxyContainer.ROLE.equals(role)) {
+                    || ModelProxyContainer.ROLE.equals(role) || DockerRunNetworks.WEB.equals(role)) {
                 killQuietly(container.getId());
             }
         }
@@ -904,16 +904,17 @@ public final class DockerRunRuntime implements PublicationRuntime {
     private void stopProxy(RunHandle handle) {
         containerOf(handle.runId(), ModelProxyContainer.ROLE).ifPresent(this::stopQuietly);
         containerOf(handle.runId(), DockerRunNetworks.PROXY).ifPresent(this::stopQuietly);
+        containerOf(handle.runId(), DockerRunNetworks.WEB).ifPresent(this::stopQuietly);
     }
 
     @Override
     public List<dev.codespire.runtime.EgressAttempt> egressOf(RunHandle handle) {
-        return networks.egressOf(handle.runId());
+        return networks.records().egressOf(handle.runId());
     }
 
     @Override
     public dev.codespire.runtime.ModelProxyReport modelProxyOf(RunHandle handle) {
-        return networks.modelProxyOf(handle.runId());
+        return networks.records().modelProxyOf(handle.runId());
     }
 
     /**

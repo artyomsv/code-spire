@@ -12,11 +12,13 @@ import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import static dev.codespire.runtime.EgressPolicy.Mode.ENFORCE;
 import static dev.codespire.runtime.EgressPolicy.Mode.REPORT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -72,6 +74,47 @@ class RunUnitBuilderInternetTest extends ModelProxyUnitFixture {
         assertEquals(new EgressPolicy(ENFORCE, Set.of(REGISTRY)), listed.web());
         assertEquals(installed.egress(), listed.egress());
         assertEquals(new EgressPolicy(REPORT, Set.of()), built(CredentialProxyMode.ALL, OPEN).unit().web());
+    }
+
+    /** A builder whose units keep the credential in a model proxy, on the named arm. */
+    private RunUnitBuilder on(String runtime, EgressPolicy.Mode egress) {
+        RunUnitBuilder builder = proxying(CredentialProxyMode.ALL, egress);
+        builder.runtimeName = Optional.of(runtime);
+        return builder;
+    }
+
+    private EgressPolicy webOfABuild(String runtime, EgressPolicy.Mode egress, AgentInternet setting) {
+        RunUnitSpec unit = on(runtime, egress).builtRun(command(setting), new CodexAdapter()).unit();
+        assertNotNull(unit.modelProxy(), "guards the guard: a model proxy holds the credential");
+        return unit.web();
+    }
+
+    /** A Docker build could download packages before its credential left the agent, and must still. */
+    @Test
+    void aDockerBuildWithNoSettingKeepsTheInternetItHad() {
+        assertEquals(new EgressPolicy(REPORT, Set.of()), webOfABuild("docker", REPORT, null));
+        assertNull(webOfABuild("docker", ENFORCE, null), "an enforcing deployment never opened more than the model");
+        assertNull(webOfABuild("kubernetes", REPORT, null), "a build there never had any");
+    }
+
+    @Test
+    void onDockerASettingStillDecides() {
+        assertNull(webOfABuild("docker", REPORT, OFF));
+        assertEquals(new EgressPolicy(ENFORCE, Set.of(REGISTRY)), webOfABuild("docker", REPORT, LISTED));
+        assertEquals(new EgressPolicy(REPORT, Set.of()), webOfABuild("docker", ENFORCE, OPEN));
+    }
+
+    @Test
+    void aDockerReviewAndADraftKeepNoInternet() {
+        RunUnitBuilder docker = on("docker", REPORT);
+
+        RunUnitSpec review = docker.builtReview(review(reviewExecution(HARNESS_KEY)), new CodexAdapter()).unit();
+        RunUnitSpec draft = docker.builtReadOnly(draft(draftCommand(null)), new CodexAdapter()).unit();
+
+        assertNotNull(review.modelProxy(), "guards the guard");
+        assertNotNull(draft.modelProxy(), "guards the guard");
+        assertNull(review.web());
+        assertNull(draft.web());
     }
 
     /** A review may hold a stranger's code: a mistake in the orchestrator must not open one. */

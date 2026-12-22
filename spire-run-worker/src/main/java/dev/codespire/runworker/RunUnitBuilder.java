@@ -8,6 +8,7 @@ import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.RuntimeType;
 import jakarta.enterprise.context.ApplicationScoped;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import jakarta.inject.Inject;
@@ -16,6 +17,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Turns a command into the three-container run unit of ADR-039.
@@ -88,6 +90,10 @@ public class RunUnitBuilder {
     @ConfigProperty(name = "spire.run.credential-proxy.image")
     String modelProxyImage;
 
+    /** This worker's arm, which {@link WorkerRuntimes} refuses to start without. Empty in a builder made by hand. */
+    @ConfigProperty(name = "spire.run.runtime")
+    Optional<String> runtimeName = Optional.empty();
+
     /** An agent can write an object bomb; the publisher refuses one larger than this. */
     static final long BUNDLE_MAX_BYTES = 256L * 1024 * 1024;
 
@@ -159,24 +165,7 @@ public class RunUnitBuilder {
 
     BuiltUnit builtReview(RunCommand.ExecuteReviewRun review, HarnessAdapter adapter) {
         return build(review.execution(), adapter, UnitTopology.REVIEW)
-                .shaped(unit -> reviewUnit(unit, review, reviewCloneDepth));
-    }
-
-    /**
-     * A harness review run's unit (harness reviews, step 4): the read-only topology; the answer's artifact cap for the
-     * publisher and for the agent's entrypoint, which would otherwise cut the answer at 32 KiB (step 5); the target
-     * branch under refs/spire-base for the agent's diff, the agent having no remote; {@link ReviewUnitInputs}.
-     */
-    private static RunUnitSpec reviewUnit(RunUnitSpec unit, RunCommand.ExecuteReviewRun review, int cloneDepth) {
-        String cap = Integer.toString(dev.codespire.contract.event.RunReviewArtifact.MAX_TEXT_BYTES);
-        // The dispatch refuses a review with no target branch; a blank one would reach CloneMain, which ignores it.
-        ContainerSpec init = withVariable(unit.init(), FETCH_BRANCH, review.execution().protectedBranch());
-        return ForgeFetchHost.added(ReviewUnitInputs.withInputs(unit
-                .withInit(cloneDepth > 0 ? withVariable(init, CLONE_DEPTH, Integer.toString(cloneDepth)) : init)
-                .withAgent(withVariable(unit.agent(), PublisherEnvironments.ARTIFACT_MAX_BYTES, cap))
-                .withPublisher(PublisherEnvironments.readOnly(unit.publisher(),
-                        dev.codespire.contract.event.RunReviewArtifact.MAX_TEXT_BYTES)), review.inputs()),
-                review.execution().remoteUri());
+                .shaped(unit -> ReviewUnits.shaped(unit, review, reviewCloneDepth));
     }
 
     /**
@@ -256,8 +245,18 @@ public class RunUnitBuilder {
                 RunUnitContainers.agent(command, adapter, invocation), publisher, enterprise.environment(),
                 internet.egress(deployment, credential),
                 MEMORY_BYTES, NANO_CPUS, DISK_BYTES, Duration.ofSeconds(command.maxWallClockSeconds()));
-        return new BuiltUnit(internet.attachWeb(credential.attachModelProxy(unit, modelProxyImage)),
-                credential.modelCallPaths(), internet.sharedWith(deployment, credential));
+        RunUnitSpec proxied = credential.attachModelProxy(unit, modelProxyImage);
+        return new BuiltUnit(keepsInstalledInternet(topology) ? internet.attachWebKeepingInstalled(proxied)
+                : internet.attachWeb(proxied), credential.modelCallPaths(), internet.sharedWith(deployment, credential));
+    }
+
+    /**
+     * Whether a model proxy must not cost this unit's agent the internet it had without one. On Docker a build always had
+     * the deployment's; on Kubernetes a repository with no setting never had any, and a read-only run needs none.
+     */
+    private boolean keepsInstalledInternet(UnitTopology topology) {
+        return topology.writesCode()
+                && runtimeName.filter(name -> WorkerRuntimes.selected(name) == RuntimeType.DOCKER).isPresent();
     }
 
     /**

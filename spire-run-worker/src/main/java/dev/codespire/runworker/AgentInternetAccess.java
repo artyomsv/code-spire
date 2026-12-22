@@ -13,7 +13,7 @@ import java.util.Set;
 /**
  * A repository's internet setting, turned into what its unit's proxies let through. A unit whose agent talks to the
  * vendor itself has one egress proxy, so the setting replaces its policy; a unit with a model proxy keeps that policy and
- * gets a web proxy beside it. With no setting nothing changes.
+ * gets a web proxy beside it. With no setting the agent keeps what the deployment gave it.
  */
 record AgentInternetAccess(AgentInternet setting) {
 
@@ -25,8 +25,7 @@ record AgentInternetAccess(AgentInternet setting) {
      * review may hold a stranger's code.
      */
     static AgentInternetAccess of(RunCommand.ExecuteRun command, UnitTopology topology) {
-        boolean writesCode = topology == UnitTopology.CONTINUOUS || topology == UnitTopology.HELD;
-        return new AgentInternetAccess(writesCode ? command.agentInternet() : null);
+        return new AgentInternetAccess(topology.writesCode() ? command.agentInternet() : null);
     }
 
     /** The unit's egress policy: the deployment's, or for an agent with no model proxy what the setting makes of it. */
@@ -54,6 +53,18 @@ record AgentInternetAccess(AgentInternet setting) {
         return unit.withWeb(setting.mode() == AgentInternet.Mode.OPEN
                 ? new EgressPolicy(EgressPolicy.Mode.REPORT, Set.of())
                 : new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.copyOf(setting.hosts())));
+    }
+
+    /**
+     * {@link #attachWeb} for a unit whose agent had the deployment's internet before its credential moved to a model
+     * proxy. With no setting, a deployment that only records keeps every host open through a web proxy, so a build can
+     * still download its packages. One that enforces opened the harness's hosts alone, and those are the model proxy's.
+     */
+    RunUnitSpec attachWebKeepingInstalled(RunUnitSpec unit) {
+        if (setting != null || unit.modelProxy() == null || unit.egress().mode() != EgressPolicy.Mode.REPORT) {
+            return attachWeb(unit);
+        }
+        return unit.withWeb(new EgressPolicy(EgressPolicy.Mode.REPORT, Set.of()));
     }
 
     /**
