@@ -390,8 +390,9 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   statuses and the tails before it deletes the pod. A permit removes a verify's leftovers before its mark.
   **Step 6, a build that continues** (branch `feat/k8s-continued-builds`, ADR-052 amended 2026-12-19; in CI on kind;
   live-proven the same day on a local kind cluster for Retry build to a pull request, with a stand-in agent, in
-  docs/factory/M5-K8S-CONTINUED-ACCEPTANCE.md; a plan of several steps and a land fix not): a later plan step and a retried build start from a checkpoint. A land fix clones
-  the item's delivered branch and starts from none; only a retry inside that land fix starts from its own checkpoint. A unit that
+  docs/factory/M5-K8S-CONTINUED-ACCEPTANCE.md; a plan of several steps and a land fix not): a later plan step or a retried build can start from a
+  checkpoint; with no earlier bundle a step starts from the base, and so does a retry whose optional checkpoint is gone. A land fix and
+  every retry of it clone the delivered branch at the approved head, never a checkpoint; the retry's prompt says what verify found. A unit that
   starts from a checkpoint mounts the previous run's claim read-only in its `fetch` init container as volume `checkpoint`
   (`CheckpointClaim`), and its proxy pod mounts it in `seal` only, so the scheduler puts both where the claim is.
   Never let an agent, a gate or a publisher mount another run's volume. A parked unit is found by its anchor alone:

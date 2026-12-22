@@ -25,7 +25,7 @@ The checks ran on 2026-12-22 and 2026-12-23. All times are UTC.
 
 ## A. Parallel builds
 
-Docker, `SPIRE_RUN_BUILD_CONCURRENCY=3`. The worker logged `run slots of this worker: 2 for reviews, 3 for factory runs`.
+Docker, `SPIRE_RUN_BUILD_CONCURRENCY=3`. The worker logged `run slots of this worker: 2 for reviews (SPIRE_RUN_REVIEW_CONCURRENCY), 3 for factory runs (SPIRE_RUN_BUILD_CONCURRENCY)`.
 
 | Check | What was seen |
 |---|---|
@@ -128,7 +128,7 @@ None stopped a build, and none was fixed here.
 
 ## What the proof did not cover
 
-- **A check that comes after its build's retry** (step D), and a retry or a land fix on another node than the claim it reads.
+- **A check that comes after its build's retry** (step D), and a retry that mounts a checkpoint last used on another node.
 - **A model.** Each agent was a script, so the load of three real agents on a host or a node was not measured.
 - **A worker that stops or restarts under several builds.** No worker was stopped while a build ran.
 - **More than three slots,** three builds beside two reviews on a cluster, and several deliveries at the smallest quota.
