@@ -44,17 +44,7 @@ public class ReviewKeyUse {
      * the other reads the winner back with {@link #keyOf}.
      */
     public void record(String reviewId, String slot, UUID keyId) {
-        String sql = """
-                INSERT INTO review_key_use (review_id, slot, credential_id) VALUES (?, ?, ?)
-                ON CONFLICT (review_id, slot) DO UPDATE
-                   SET credential_id = EXCLUDED.credential_id, chosen_at = now()
-                 WHERE NOT EXISTS (
-                       SELECT 1 FROM harness_credential k JOIN llm_provider p ON p.id = k.provider_id
-                        WHERE k.id = review_key_use.credential_id
-                          AND k.provider_id = (SELECT picked.provider_id FROM harness_credential picked
-                                                WHERE picked.id = EXCLUDED.credential_id)
-                          AND\s""" + UsableKeys.USABLE + ")";
-        write(sql, reviewId, slot, keyId);
+        write(Replace.WHEN_IT_CANNOT_PAY, reviewId, slot, keyId);
     }
 
     /**
@@ -64,15 +54,37 @@ public class ReviewKeyUse {
      * @param callSlot {@link AgentCallSlots#sentWith}
      */
     public void recordSent(String reviewId, String callSlot, UUID keyId) {
-        write("""
-                INSERT INTO review_key_use (review_id, slot, credential_id) VALUES (?, ?, ?)
-                ON CONFLICT (review_id, slot) DO UPDATE
-                   SET credential_id = EXCLUDED.credential_id, chosen_at = now()
-                """, reviewId, callSlot, keyId);
+        write(Replace.ALWAYS, reviewId, callSlot, keyId);
     }
 
-    private void write(String sql, String reviewId, String slot, UUID keyId) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+    private static final String UPSERT = """
+            INSERT INTO review_key_use (review_id, slot, credential_id) VALUES (?, ?, ?)
+            ON CONFLICT (review_id, slot) DO UPDATE
+               SET credential_id = EXCLUDED.credential_id, chosen_at = now()
+            """;
+
+    /** When a slot's recorded key gives way to the new one, with the whole statement. */
+    private enum Replace {
+
+        ALWAYS(UPSERT),
+
+        WHEN_IT_CANNOT_PAY(UPSERT + """
+             WHERE NOT EXISTS (
+                   SELECT 1 FROM harness_credential k JOIN llm_provider p ON p.id = k.provider_id
+                    WHERE k.id = review_key_use.credential_id
+                      AND k.provider_id = (SELECT picked.provider_id FROM harness_credential picked
+                                            WHERE picked.id = EXCLUDED.credential_id)
+                      AND\s""" + UsableKeys.USABLE + ")");
+
+        private final String sql;
+
+        Replace(String sql) {
+            this.sql = sql;
+        }
+    }
+
+    private void write(Replace replace, String reviewId, String slot, UUID keyId) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(replace.sql)) {
             ps.setString(1, reviewId);
             ps.setString(2, slot);
             ps.setObject(3, keyId);

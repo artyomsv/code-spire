@@ -55,6 +55,49 @@ public class HarnessCredentialPool {
     @Inject
     EncryptionService encryption;
 
+    private static final String PICK_WHERE = """
+            UPDATE harness_credential picked
+               SET last_used_at = now(), updated_at = now()
+              FROM llm_provider owner
+             WHERE picked.id = (
+                   SELECT k.id FROM harness_credential k JOIN llm_provider p ON p.id = k.provider_id
+                    WHERE\s""" + UsableKeys.USABLE + " AND ";
+
+    private static final String PICK_REST = """
+
+                    ORDER BY k.exhausted_at NULLS FIRST, k.last_used_at NULLS FIRST
+                    LIMIT 1)
+               AND owner.id = picked.provider_id
+               -- Checked again here, after any wait for the row: a member switched off or erased
+               -- while this pick waited must not be returned, or its missing key would be read as
+               -- a corrupt one and the member marked refused (review of PR #179).
+               AND picked.enabled AND picked.erased_at IS NULL
+            RETURNING picked.id, picked.label, picked.type, owner.base_url, picked.api_key
+            """;
+
+    /**
+     * Which keys a pick may take, each with its whole statement: no caller can hand {@link #pick} a text of its own.
+     * The conditions use {@link UsableKeys}'s aliases.
+     */
+    private enum PickScope {
+
+        /** Keys at the vendor's own API, of one vendor or, for null, of every one. Binds the vendor twice. */
+        VENDOR(PICK_WHERE + UsableKeys.AT_VENDOR_HOST
+                + " AND (CAST(? AS text) IS NULL OR k.type = CAST(? AS text))" + PICK_REST),
+
+        /** The keys of one provider. Binds its id. */
+        PROVIDER(PICK_WHERE + "k.provider_id = CAST(? AS uuid)" + PICK_REST),
+
+        /** One key, if it is this provider's. Binds the provider's id, then the key's. */
+        KEY_OF_PROVIDER(PICK_WHERE + "k.provider_id = CAST(? AS uuid) AND k.id = CAST(? AS uuid)" + PICK_REST);
+
+        private final String sql;
+
+        PickScope(String sql) {
+            this.sql = sql;
+        }
+    }
+
     /**
      * How long a member rests when the provider rate-limited it without saying for how long.
      *
@@ -164,8 +207,7 @@ public class HarnessCredentialPool {
      */
     public Selection select(Optional<String> keyKind) {
         String kind = keyKind.orElse(null);
-        return pick(UsableKeys.AT_VENDOR_HOST + " AND (CAST(? AS text) IS NULL OR k.type = CAST(? AS text))",
-                kind, kind)
+        return pick(PickScope.VENDOR, kind, kind)
                 .<Selection>map(Selection.Chosen::new)
                 .orElseGet(() -> whyNothingIsAvailable(c -> PoolHealth.read(c, keyKind)));
     }
@@ -175,7 +217,7 @@ public class HarnessCredentialPool {
      * itself: it goes to the provider's URL, so a gateway's key serves too.
      */
     public Selection selectForProvider(UUID providerId) {
-        return pick("k.provider_id = CAST(? AS uuid)", providerId)
+        return pick(PickScope.PROVIDER, providerId)
                 .<Selection>map(Selection.Chosen::new)
                 .orElseGet(() -> whyNothingIsAvailable(c -> PoolHealth.readProvider(c, providerId)));
     }
@@ -185,34 +227,17 @@ public class HarnessCredentialPool {
      * this provider's, so it never goes to another provider's URL.
      */
     public Optional<PoolMember> reselect(UUID providerId, UUID keyId) {
-        return pick("k.provider_id = CAST(? AS uuid) AND k.id = CAST(? AS uuid)", providerId, keyId);
+        return pick(PickScope.KEY_OF_PROVIDER, providerId, keyId);
     }
 
     /**
-     * The one pick of an API key, narrowed by {@code scope}: SQL on {@link UsableKeys}'s aliases, a constant of this
-     * class, with {@code params} for its placeholders. A key that cannot be decrypted is marked refused and the next
-     * one is picked, so it does not refuse a call that another key can pay.
+     * The one pick of an API key, narrowed by {@code scope}, with {@code params} for its placeholders. A key that
+     * cannot be decrypted is marked refused and the next one is picked, so it does not refuse a call that another key
+     * can pay.
      */
-    private Optional<PoolMember> pick(String scope, Object... params) {
-        String sql = """
-                UPDATE harness_credential picked
-                   SET last_used_at = now(), updated_at = now()
-                  FROM llm_provider owner
-                 WHERE picked.id = (
-                       SELECT k.id FROM harness_credential k JOIN llm_provider p ON p.id = k.provider_id
-                        WHERE\s""" + UsableKeys.USABLE + " AND " + scope + """
-
-                        ORDER BY k.exhausted_at NULLS FIRST, k.last_used_at NULLS FIRST
-                        LIMIT 1)
-                   AND owner.id = picked.provider_id
-                   -- Checked again here, after any wait for the row: a member switched off or erased
-                   -- while this pick waited must not be returned, or its missing key would be read as
-                   -- a corrupt one and the member marked refused (review of PR #179).
-                   AND picked.enabled AND picked.erased_at IS NULL
-                RETURNING picked.id, picked.label, picked.type, owner.base_url, picked.api_key
-                """;
+    private Optional<PoolMember> pick(PickScope scope, Object... params) {
         UUID chosen = null;
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(scope.sql)) {
             for (int i = 0; i < params.length; i++) {
                 ps.setObject(i + 1, params[i]);
             }

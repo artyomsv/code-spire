@@ -244,11 +244,7 @@ public class ProviderKeys {
      * @return whether the key was marked now; false when it was refused already or holds another secret by now
      */
     public boolean recordRefused(StoredKey checked) {
-        return record("""
-                UPDATE harness_credential
-                   SET rejected_at = now(), rate_limited_until = NULL, exhausted_at = now(), updated_at = now()
-                 WHERE id = ? AND api_key = ? AND rejected_at IS NULL
-                """, checked);
+        return record(VendorAnswer.REFUSED, checked);
     }
 
     /**
@@ -256,15 +252,33 @@ public class ProviderKeys {
      * is the same, and a refusal of a run that is still under way is about it.
      */
     public boolean recordAccepted(StoredKey checked) {
-        return record("""
-                UPDATE harness_credential SET rejected_at = NULL, rate_limited_until = NULL, updated_at = now()
-                 WHERE id = ? AND api_key = ? AND (rejected_at IS NOT NULL OR rate_limited_until IS NOT NULL)
-                """, checked);
+        return record(VendorAnswer.ACCEPTED, checked);
     }
 
-    private boolean record(String sql, StoredKey checked) {
+    /** What the vendor said about a secret, with the statement that records it. Each binds the id and the ciphertext. */
+    private enum VendorAnswer {
+
+        REFUSED("""
+                UPDATE harness_credential
+                   SET rejected_at = now(), rate_limited_until = NULL, exhausted_at = now(), updated_at = now()
+                 WHERE id = ? AND api_key = ? AND rejected_at IS NULL
+                """),
+
+        ACCEPTED("""
+                UPDATE harness_credential SET rejected_at = NULL, rate_limited_until = NULL, updated_at = now()
+                 WHERE id = ? AND api_key = ? AND (rejected_at IS NOT NULL OR rate_limited_until IS NOT NULL)
+                """);
+
+        private final String sql;
+
+        VendorAnswer(String sql) {
+            this.sql = sql;
+        }
+    }
+
+    private boolean record(VendorAnswer answer, StoredKey checked) {
         boolean changed;
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(answer.sql)) {
             ps.setObject(1, checked.id());
             ps.setString(2, checked.ciphertext());
             changed = ps.executeUpdate() == 1;
