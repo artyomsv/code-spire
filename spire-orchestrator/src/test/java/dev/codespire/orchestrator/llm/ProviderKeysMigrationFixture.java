@@ -10,7 +10,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.UUID;
 
-/** V158 in a private schema: migrate to V157, seed, migrate to V158, check. */
+/** V159 in a private schema: migrate to V158, seed, migrate to V159, check. */
 abstract class ProviderKeysMigrationFixture {
 
     @Inject DataSource dataSource;
@@ -21,13 +21,13 @@ abstract class ProviderKeysMigrationFixture {
 
     void inStagedSchema(Step seed, Step check) throws SQLException {
         String schema = "test_provider_keys_" + UUID.randomUUID().toString().replace("-", "");
-        migrate(schema, "157");
+        migrate(schema, "158");
         try (Connection c = dataSource.getConnection()) {
             String previous = c.getSchema();
             try {
                 c.setSchema(schema);
                 seed.run(c);
-                migrate(schema, "158");
+                migrate(schema, "159");
                 check.run(c);
             } finally {
                 c.setSchema(previous);

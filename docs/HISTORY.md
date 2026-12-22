@@ -4378,6 +4378,18 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     removed once more by the next user, which does no harm.
   - Going back needs no database change: an older worker ignores the new column.
 
+- **Conflict repair in the review step (2026-12-22, artyomsv/code-spire#664).** GitHub starts no checks on a pull request
+  that conflicts with its base, so three factory items waited for checks that never came. The review wait now stores the
+  conflict it reads, and with Review `auto` the item gets one batch that merges the base branch's current commit,
+  together with the checks that failed. GitHub's own `base.sha` was measured stale, so the branch itself is asked. The
+  first review round found that the start guard trusted the latest forge answer, held the repair's own pushed head and
+  raced with the repair: the start's claim now takes the repair's lock and asks for a batch on that very head. The second
+  found that GitHub's first answer is often "not known yet", so a head without checks is asked again for about a minute.
+  Live-proven the same day on the dev stack for one conflict: `artyomsv/spire-test#184` was repaired and reviewed, and
+  `artyomsv/spire-test#185`, which the factory did not make, was named and left alone (docs/UNVERIFIED.md).
+  Upgrading: V158 adds columns to `review_checks_wait` and `work_review_fix`; roll the orchestrator. An item that already
+  waits is picked up by itself. A conflicting pull request with no required check waits about 5 minutes longer.
+
 - **Several factory runs at a time (2026-12-22, artyomsv/code-spire#668).** The build lane took one record at a time. It
   has a named pool now, with `SPIRE_RUN_BUILD_CONCURRENCY` slots (default 1), and its start logs the slots of both lanes.
   The trap was the stop. The messaging library interrupts a named pool's threads, after 60 s by default, which is the
@@ -4399,7 +4411,7 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - With the shipped pool settings `SPIRE_RUN_SHUTDOWN_BUDGET` must be below 53 seconds, or the worker refuses to start.
     Lower it before you upgrade.
 
-- **One pool of provider keys, budgets, and one page (2026-12-22, V158).** A vendor key was entered twice, once for
+- **One pool of provider keys, budgets, and one page (2026-12-22, V159).** A vendor key was entered twice, once for
   reviews and once for agent runs, and a run's key could not be replaced in place. Settings → AI providers now replaces
   the two screens. Each provider has its keys, and one key can pay for reviews and for runs (ADR-031, amended). A key is
   replaced in place, is tested before it is saved, and can have a monthly budget with a reset day (ADR-023, amended). A

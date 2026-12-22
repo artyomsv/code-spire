@@ -63,7 +63,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   parity. Jira, Confluence, GitHub/GitLab Issues, repository rules and rung-2 code knowledge supply
   context. Repository prompts, /finding and learned memory remain.
   An LLM provider is a connection (name, type, base URL) with no model; its keys are in the shared key pool
-  (V158); the review model is chosen where it is used: the default review model (app setting `llm.default-model`) beside the default
+  (V159); the review model is chosen where it is used: the default review model (app setting `llm.default-model`) beside the default
   provider, changed with it in one request, or a repository's provider and `review_llm_model` together
   (Settings → Repositories → Settings → Review with). A named provider that is switched off refuses
   rather than falls back. Chat models, their capabilities and prices come from the public catalog file
@@ -530,9 +530,12 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   per generation and reviewed head (`work_review_fix`). It ends at land, or hands over (`REVIEW_FIX_HANDED`) on an item
   limit, a failed run, a stop, a `/fix` that pushed while the batch waited, or a `LEFT T<n>:` line on a blocking target in the
   step summary (nothing pushed); Stop (`REVIEW_FIX_STOPPED`) ends a handed-over item. A `/fix` and a batch never run at once: both
-  take `WorkReviewFixRows.lock`. The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
+  take `WorkReviewFixRows.lock`. A pull request that conflicts with its base while its review waits for checks gets a
+  batch too (V158, artyomsv/code-spire#664; the main path live-proven 2026-12-22 on `spire-test` #184): the wait's read stores the conflict, the item sweep
+  never asks the forge. GitHub's `base.sha` and `baseRefOid` are stale: merge the branch's current commit.
+  The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
 
-- **AI providers: shared keys** (V158, ADR-018/023/031 amended 2026-12-22; live-proven the same day on an isolated copy of the dev stack on Docker). `harness_credential` is the one
+- **AI providers: shared keys** (V159, ADR-018/023/031 amended 2026-12-22; live-proven the same day on an isolated copy of the dev stack on Docker). `harness_credential` is the one
   pool of API keys for reviews and runs; a key belongs to a provider. `UsableKeys` is the one rule for "can pay": never
   test it another way. A harness takes keys only at the vendor's own address. One key per review round (`review_key_use`),
   named by each charge. A key's budget is a sum over `llm_charge` since its reset day, never stored; `key_budget_reached`

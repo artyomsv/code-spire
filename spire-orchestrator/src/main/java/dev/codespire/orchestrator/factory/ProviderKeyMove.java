@@ -22,7 +22,7 @@ import java.util.UUID;
 
 /**
  * Moves the key each {@code llm_provider} row still holds into {@code harness_credential}, the one table of vendor
- * keys, and empties the column. V158 cannot do it: a ciphertext is bound to its row id, so a moved secret must be
+ * keys, and empties the column. V159 cannot do it: a ciphertext is bound to its row id, so a moved secret must be
  * decrypted and encrypted again.
  *
  * <p>A secret that cannot be decrypted stays where it is and is named in the log at every start. It stops neither the
@@ -43,7 +43,7 @@ public class ProviderKeyMove {
     static final long MOVE_LOCK = 0x4B45_594D_4F56_45L;
 
     /**
-     * The {@code app_setting} that says the keys were compared with each other. Two build keys that V158 linked to two
+     * The {@code app_setting} that says the keys were compared with each other. Two build keys that V159 linked to two
      * providers can be copies although no provider held a key, so the first start compares all of them, and only it.
      */
     static final String COMPARED = "provider-keys.copies-compared";

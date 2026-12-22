@@ -71,6 +71,45 @@ public final class WorkReviewFixPrompt {
                 + StepPrompts.SUMMARY_INSTRUCTIONS + '\n' + UntrustedText.fenced(TARGETS_LABEL, text.toString().strip());
     }
 
+    private static final String CONFLICT_KEY = "conflict";
+
+    /** The conflict of a pull request with its base, as the last target of its batch. */
+    static Target conflict(int number, String baseBranch) {
+        return new Target(number, CONFLICT_KEY, "BLOCKER", baseBranch, "Merge conflict", null, true);
+    }
+
+    static boolean isConflict(Target target) {
+        return CONFLICT_KEY.equals(target.key());
+    }
+
+    /** What a batch for failed checks, a conflict or both is told after the task. The merge comes first: it moves the code. */
+    static String repairs(WorkReviewFixRows.Stored stored) {
+        List<Target> failed = stored.targets().stream().filter(target -> !isConflict(target)).toList();
+        String merge = stored.targets().stream().filter(WorkReviewFixPrompt::isConflict).findFirst()
+                .map(conflict -> merge(conflict.number(), stored.base().tip())).orElse("");
+        if (!failed.isEmpty()) return merge + checks(failed);
+        return merge + """
+                Change nothing else. Always write the step summary, also when you resolved every conflict: without it
+                nothing is published. Do not copy credentials or personal details into summaries or commit messages.
+
+                """ + StepPrompts.SUMMARY_INSTRUCTIONS;
+    }
+
+    /** Names the commit and never the branch: a branch name may hold a backtick or shell text, and a person chose it. */
+    private static String merge(int number, String baseTip) {
+        return """
+
+
+                The pull request conflicts with its base branch, so its checks cannot start. This build repairs that on
+                the pull request's own branch, which is checked out at its head.
+                T%1$d [blocking conflict]: merge commit `%2$s` into this branch. It is the base branch's newest commit and
+                is in this clone. Resolve the conflicts so that the changes of both sides keep working, and commit the
+                merge. Do this before anything else. Do not rebase. If you cannot
+                resolve it, put a deviation starting with LEFT T%1$d: followed by a brief reason first in your step
+                summary. Nothing is published then, and a person decides.
+                """.formatted(number, baseTip);
+    }
+
     /** A distinct fence per target keeps job boundaries and all reporting instructions under our control. */
     static String checks(List<Target> targets) {
         StringBuilder prompt = new StringBuilder("""

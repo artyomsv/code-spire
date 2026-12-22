@@ -1,4 +1,4 @@
-import type { CheckCounts, ReviewRepository } from './reviewListTypes';
+import type { ReviewChecksState, ReviewRepository } from './reviewListTypes';
 import type { PayerModels, SeatCost } from './reviewPayers';
 import { apiFetch } from './auth';
 import { workReason } from './components/work-items/workReasons';
@@ -213,7 +213,7 @@ export const BLOCK_APPROVAL_AT_LABEL: Record<BlockApprovalAt, string> = {
   MINOR: 'Minor and above',
 };
 
-export interface ReviewSummary {
+export interface ReviewSummary extends ReviewChecksState {
   id: string; // full reviewId, e.g. "review::acme/web#412" (display/metadata only)
   workspace: string; // e.g. "acme"
   slug: string; // repo slug, e.g. "web"
@@ -250,8 +250,7 @@ export interface ReviewSummary {
   seatCost?: SeatCost | null;
   // The newest model each payer paid for; `model` is the newest of all. Absent from an older server.
   payerModels?: PayerModels | null;
-  // Only while the review waits for its checks or was skipped on them; null when unknown. Absent from an older server.
-  checks?: CheckCounts | null;
+
   // ISO-8601 when this review was archived, null while it is live. A third dimension beside `status`
   // and `prState`, not a value of either: an archived review still reports that it completed or
   // failed, which is the statistic the row is retained for.

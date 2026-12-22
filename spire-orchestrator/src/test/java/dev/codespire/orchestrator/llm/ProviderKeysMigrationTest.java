@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** V158 on a populated database, in a private schema: migrate to V157, seed, migrate to V158. */
+/** V159 on a populated database, in a private schema: migrate to V158, seed, migrate to V159. */
 @QuarkusTest
 class ProviderKeysMigrationTest extends ProviderKeysMigrationFixture {
     private static final String URL = "https://TEST-llm.example.test/v1";

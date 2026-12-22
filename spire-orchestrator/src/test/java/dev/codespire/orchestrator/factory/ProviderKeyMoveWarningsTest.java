@@ -90,7 +90,7 @@ class ProviderKeyMoveWarningsTest extends ProviderKeyMoveFixture {
     }
 
     /**
-     * V158 linked a build key to one provider while another holds the same secret, at the same address or not. Both
+     * V159 linked a build key to one provider while another holds the same secret, at the same address or not. Both
      * keep their copy, because repositories name the provider that pays; the log says that a budget counts one of them.
      */
     @Test
@@ -146,7 +146,7 @@ class ProviderKeyMoveWarningsTest extends ProviderKeyMoveFixture {
     }
 
     /**
-     * V158 linked two build keys with one secret to two providers, and no provider held a key of its own. Only the first
+     * V159 linked two build keys with one secret to two providers, and no provider held a key of its own. Only the first
      * start says so: a comparison decrypts every key, so it is not done at each restart.
      */
     @Test
@@ -158,7 +158,7 @@ class ProviderKeyMoveWarningsTest extends ProviderKeyMoveFixture {
         String otherName = aName();
         String otherLabel = aName();
         poolKey(provider(otherName, null), otherLabel, secret);
-        sql("DELETE FROM app_setting WHERE key = ?", ProviderKeyMove.COMPARED); // as V158 leaves an upgraded database
+        sql("DELETE FROM app_setting WHERE key = ?", ProviderKeyMove.COMPARED); // as V159 leaves an upgraded database
         List<String> first = new ArrayList<>();
 
         assertEquals(0, movedWhileLogging(first), "no provider held a key");

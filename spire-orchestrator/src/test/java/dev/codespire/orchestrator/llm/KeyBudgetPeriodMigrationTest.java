@@ -12,7 +12,7 @@ import java.time.OffsetDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** The functions of V158 that say when a key's budget period starts and when the next one does. */
+/** The functions of V159 that say when a key's budget period starts and when the next one does. */
 @QuarkusTest
 class KeyBudgetPeriodMigrationTest extends ProviderKeysMigrationFixture {
 

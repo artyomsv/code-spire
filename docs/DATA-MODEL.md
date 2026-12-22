@@ -181,7 +181,7 @@ falling back to the default.
 The review model is chosen where it is used, not on the provider (2026-11-20,
 docs/superpowers/specs/2026-11-20-llm-provider-without-model-design.md). `llm_provider` is a connection
 (name, type, base URL, temperature, max tokens, enabled, default); V119 drops its `model`
-column, and V158 moves its key to the shared pool ("Provider keys and budgets", below). The global default model is the app setting `llm.default-model` (`app_setting`, V7), written
+column, and V159 moves its key to the shared pool ("Provider keys and budgets", below). The global default model is the app setting `llm.default-model` (`app_setting`, V7), written
 together with the default provider in one transaction and cleared when the default provider is deleted;
 it counts only while a default provider is enabled. V118 adds nullable `repository.review_llm_model`:
 the model a repository's reviews use with `review_llm_provider_id`. V118 copied the default provider's
@@ -343,9 +343,9 @@ nullable): a rate-limited run's claim on its seat rest, written in the same tran
 A replayed `CREDENTIAL_RATE_LIMITED` finds it and rests nothing; a failed rest write rolls it back, so a redelivery
 rests the seat once.
 
-## Provider keys and budgets (orchestrator V158)
+## Provider keys and budgets (orchestrator V159)
 
-`harness_credential` is now the one table of vendor keys, for reviews and runs. V158 adds:
+`harness_credential` is now the one table of vendor keys, for reviews and runs. V159 adds:
 
 - `provider_id` (UUID, `llm_provider`, set null when the provider goes): the provider an API key belongs to. The CHECK
   `harness_credential_key_has_provider` lets only a seat or an erased key have none.
@@ -353,10 +353,10 @@ rests the seat once.
 - `key_changed_at`: when an operator last replaced the secret of an API key.
 - `secret_version` (1 for every row at first): counted up by a trigger each time `api_key` changes, a seat's renewed
   sign-in included. `factory_run.credential_version` is the version a run was given, so a run's 401 marks the key only
-  while it still holds that secret. Null for a run from before V158, which is judged by `key_changed_at` and its start.
+  while it still holds that secret. Null for a run from before V159, which is judged by `key_changed_at` and its start.
   The mark takes the run's claim `credential_feedback_at` in the same statement, so one run refuses a key once.
 
-The first orchestrator start after V158 compares all keys with each other, names copies in its log, and writes the app
+The first orchestrator start after V159 compares all keys with each other, names copies in its log, and writes the app
 setting `provider-keys.copies-compared`. Later starts decrypt the keys only while a provider's old key is still to move.
 
 `review_key_use` (`review_id`, `slot`, `credential_id`, `chosen_at`; key `review_id` + `slot`) holds the key that one
@@ -369,7 +369,7 @@ deleted, so a late charge still has its name.
 the next one. What a key spent is a sum over `llm_charge`, never a stored value; the index
 `llm_charge_credential_idx (credential_ref, priced_at) INCLUDE (cost_millicents)` serves it without a read of the table.
 
-`llm_provider.api_key` is nullable. V158 links each live API key to a switched-on provider of the same type and base URL,
+`llm_provider.api_key` is nullable. V159 links each live API key to a switched-on provider of the same type and base URL,
 and makes one that is not the default where none exists. SQL cannot move the provider's own key, because a ciphertext is
 bound to its row. `ProviderKeyMove` does it at startup, in one transaction under an advisory lock, and empties the
 column. A secret it cannot decrypt stays in the column and is named in the log at every start.
@@ -671,7 +671,7 @@ includes the account platform separately from the source type.
   **MinIO/S3 objects** (client-side Tink before upload); `review_finding.message`/`suggestion` (may quote source).
 - **Cleartext (queryable):** read-model status/counts/ids/branch names, severities, timeline summaries.
 - **Encrypted credentials:** machine accounts in `scm_provider.auth_secret` (AAD
-  `provider:<id>`); vendor API keys and seats in `harness_credential.api_key` (AAD `harness-credential:<id>`, V158).
+  `provider:<id>`); vendor API keys and seats in `harness_credential.api_key` (AAD `harness-credential:<id>`, V159).
 - **Never stored:** diffs/source (re-fetched by commit). Bootstrap encryption and service secrets
   come from the deployment secret store; registered account tokens are encrypted in PostgreSQL.
 

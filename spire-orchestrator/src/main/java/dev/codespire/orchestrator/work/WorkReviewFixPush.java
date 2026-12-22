@@ -18,12 +18,20 @@ final class WorkReviewFixPush {
         /** CI failed on the push, so the review was skipped and counted nothing. */
         static Outcome ciFailed(String reviewId) { return new Outcome(reviewId, "ci_failed", null); }
 
+        /** The base moved and the push conflicts with it, so its checks never start and no review looks at it. */
+        static Outcome conflicted(String reviewId) { return new Outcome(reviewId, "conflicted", null); }
+
         static Outcome reviewed(String reviewId, Integer stillOpen) { return new Outcome(reviewId, "done", stillOpen); }
     }
 
     /** Caller holds the item and review locks and has validated the skip against the latest delivered head. */
     static boolean ciFailed(Connection c, List<WorkItemEvent> facts, String reviewId) throws SQLException {
         return finish(c, facts, Outcome.ciFailed(reviewId));
+    }
+
+    /** As {@link #ciFailed}, for a push whose review still waits because the pull request conflicts again. */
+    static boolean conflicted(Connection c, List<WorkItemEvent> facts, String reviewId) throws SQLException {
+        return finish(c, facts, Outcome.conflicted(reviewId));
     }
 
     /** Ends the round the item's latest request started, once its own push is what the item holds. */

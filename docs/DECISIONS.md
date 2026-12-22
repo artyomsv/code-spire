@@ -3157,7 +3157,7 @@ that start's rate, not the rate of the day the call ran. `paid_by` is its own co
 model charges zero too and is not a seat.
 
 **Amended 2026-12-22: a budget for each API key, read from this ledger.** Built, not live-proven
-([design](superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md)). A key may have a monthly budget and a reset day (V158). What
+([design](superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md)). A key may have a monthly budget and a reset day (V159). What
 it spent is the sum of `cost_millicents` over the lines whose `credential_ref` is the key, since the last reset: midnight
 UTC on the reset day, or on the month's last day when the month is shorter. When that sum reaches the budget, the pool
 skips the key.
@@ -3555,7 +3555,7 @@ unchanged: the orchestrator fills its `model` from the choice.
 
 **Amended (2026-12-22): a provider's keys are in the shared pool.** Built, not live-proven
 ([design](superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md)). A provider is now a name, a type and a base URL. Its keys are
-rows of `harness_credential` with a `provider_id` (V158), the same rows that pay for runs (ADR-031, amended the same
+rows of `harness_credential` with a `provider_id` (V159), the same rows that pay for runs (ADR-031, amended the same
 day). `llm_provider.api_key` is emptied at the first start and a later release drops it.
 - A review on the API path takes a key of **its** provider, in rotation. The key is chosen once for each review round or
   reply (`review_key_use`), so a round's calls share one key. If the key stops being usable, the next call takes another.

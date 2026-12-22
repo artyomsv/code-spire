@@ -177,7 +177,7 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   disabled accounts resolve no context credentials. Account deletion is refused while sources
   refer to it. Scope reports are advisory metadata and confer no authorization. Deployment
   bootstrap secrets keep their existing boundaries. Vendor API keys and seats are in
-  `harness_credential` under AAD `harness-credential:<id>` (V158). No API returns a key.
+  `harness_credential` under AAD `harness-credential:<id>` (V159). No API returns a key.
 - **Event payloads are encrypted** in the event log — events don't carry diffs (ADR-011: metadata
   only, diffs re-fetched), but **findings and context items may quote source code**, which must not
   sit in the DB in cleartext. Randomized (AES-GCM) by default; where an encrypted value must
@@ -327,7 +327,7 @@ opens/updates a PR triggers a paid LLM call.
   deployment that configures nothing has no ceiling and behaves exactly as before; and the cap is
   **soft**, since charges are recorded after a call completes, with overshoot bounded by in-flight
   reviews × per-review cost.
-- **A budget for each API key (V158, ADR-023 amended 2026-12-22).** The pool stops choosing a key when this app has spent
+- **A budget for each API key (V159, ADR-023 amended 2026-12-22).** The pool stops choosing a key when this app has spent
   its monthly budget on it. It is as soft as the caps: the charge is written after the call, so a key can go over. It is
   not a limit at the vendor. The key keeps working for anyone who holds it, and what is spent outside this app is not
   seen. Set the vendor's own limit too.

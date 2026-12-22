@@ -36,12 +36,18 @@ public class WorkReviewFixRows {
                         String note, List<WorkReviewFixPrompt.Target> targets, List<WorkReviewFixPrompt.Left> left, Integer stillOpen,
                         boolean sameModel, Instant createdAt, String targetKind) {}
 
-    /** One row to insert: the batch, the item it belongs to and what it is asked to fix. */
-    record Row(UUID fixId, WorkItemEvent item, String reviewId, String head, String state, String reason, String note,
-               List<WorkReviewFixPrompt.Target> targets, boolean sameModel, String targetKind) {}
+    /** What a batch merges to repair a conflict: the pull request's base branch and its commit when the conflict was read. */
+    record Base(String branch, String tip) {}
 
-    /** A batch's reviewed head and targets. */
-    record Stored(String reviewedHead, List<WorkReviewFixPrompt.Target> targets, String targetKind) {}
+    /** One row to insert: the batch, the item it belongs to and what it is asked to fix. @param base null without a conflict */
+    record Row(UUID fixId, WorkItemEvent item, String reviewId, String head, String state, String reason, String note,
+               List<WorkReviewFixPrompt.Target> targets, boolean sameModel, String targetKind, Base base) {}
+
+    /** A batch's reviewed head and targets. @param base null when the batch repairs no conflict */
+    record Stored(String reviewedHead, List<WorkReviewFixPrompt.Target> targets, String targetKind, Base base) {
+        /** Every target must be repaired and reported on; a review's findings may be left. */
+        boolean strict() { return !"findings".equals(targetKind); }
+    }
 
     /**
      * A {@code /fix} run of this review that may still push: queued, running, uncertain or awaiting delivery. Read under
@@ -178,7 +184,7 @@ public class WorkReviewFixRows {
     static void forgetLimitHandOff(Connection c, WorkItemEvent item, String head) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
                 DELETE FROM work_review_fix WHERE work_item_id=? AND generation=? AND reviewed_head=?
-                   AND state='handed' AND reason='review_fix_item_limit_reached'""")) {
+                   AND state='handed' AND reason IN ('review_fix_item_limit_reached','review_fix_conflict_limit_reached')""")) {
             ps.setString(1, item.workItemId());
             ps.setLong(2, item.generation());
             ps.setString(3, head);
@@ -188,8 +194,8 @@ public class WorkReviewFixRows {
 
     void insert(Connection c, Row row) throws SQLException, IOException {
         try (PreparedStatement ps = c.prepareStatement("""
-                INSERT INTO work_review_fix(fix_id,work_item_id,generation,pr_number,review_id,reviewed_head,state,reason,note,target_count,targets,same_model,target_kind)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                INSERT INTO work_review_fix(fix_id,work_item_id,generation,pr_number,review_id,reviewed_head,state,reason,note,target_count,targets,same_model,target_kind,base_branch,base_tip)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """)) {
             ps.setObject(1, row.fixId());
             ps.setString(2, row.item().workItemId());
@@ -204,17 +210,21 @@ public class WorkReviewFixRows {
             ps.setBytes(11, encryption.encrypt(mapper.writeValueAsBytes(row.targets()), "work-review-fix:" + row.fixId()));
             ps.setBoolean(12, row.sameModel());
             ps.setString(13, row.targetKind());
+            ps.setString(14, row.base() == null ? null : row.base().branch());
+            ps.setString(15, row.base() == null ? null : row.base().tip());
             ps.executeUpdate();
         }
     }
 
     /** The batch's reviewed head and targets; {@code fixingOnly} reads it only while it is fixing. Null when absent. */
     Stored stored(Connection c, UUID fixId, boolean fixingOnly) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT reviewed_head,targets,target_kind FROM work_review_fix WHERE fix_id=?"
+        try (PreparedStatement ps = c.prepareStatement("SELECT reviewed_head,targets,target_kind,base_branch,base_tip FROM work_review_fix WHERE fix_id=?"
                 + (fixingOnly ? " AND state='fixing'" : ""))) {
             ps.setObject(1, fixId);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? new Stored(rs.getString(1), decodeTargets(fixId, rs.getBytes(2)), rs.getString(3)) : null;
+                if (!rs.next()) return null;
+                Base base = rs.getString(5) == null ? null : new Base(rs.getString(4), rs.getString(5));
+                return new Stored(rs.getString(1), decodeTargets(fixId, rs.getBytes(2)), rs.getString(3), base);
             }
         }
     }

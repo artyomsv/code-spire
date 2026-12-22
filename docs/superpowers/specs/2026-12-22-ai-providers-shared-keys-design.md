@@ -146,7 +146,7 @@ Every read goes through React Query and keys declared in `api.ts`, as the settin
 
 ## Data move
 
-**In SQL (V158), before the orchestrator serves:** add the new columns to `harness_credential`; link every live API key
+**In SQL (V159), before the orchestrator serves:** add the new columns to `harness_credential`; link every live API key
 to the switched-on `llm_provider` with the same type and base URL (a trailing slash ignored; the default first, then the
 oldest); create a switched-on, non-default provider for each type and base URL that has none, named after its first
 key's label.
