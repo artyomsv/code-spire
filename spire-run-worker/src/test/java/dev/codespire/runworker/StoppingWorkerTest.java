@@ -1,0 +1,132 @@
+package dev.codespire.runworker;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.runtime.RunUnitSpec;
+import io.quarkus.test.junit.QuarkusTest;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The two work consumers when the worker begins to stop (artyomsv/code-spire#668): nothing more is claimed, and what
+ * works then is left to the next worker, whatever its wait answered. {@link WorkerStopCase} proves the same through the
+ * real pools; here is where in the work the stop comes.
+ */
+@QuarkusTest
+class StoppingWorkerTest extends HeldBuildCase {
+
+    private void stops() {
+        fixture.builds.registry.stop();
+    }
+
+    private boolean isClaimed(String runId, String slot) {
+        return claims.taken(runId, slot);
+    }
+
+    @Test
+    void aStoppingWorkerClaimsNoBuild() {
+        RunCommand.ExecuteWorkRun build = fixture.command();
+        RunDispatcherTest.Delivery delivery = new RunDispatcherTest.Delivery(new ArrayList<>());
+        stops();
+
+        fixture.builds.execute(delivery.of(build), build).toCompletableFuture().join();
+
+        assertFalse(delivery.acked, "the broker must give it to the next worker");
+        assertFalse(isClaimed(build.runId(), RunDispatcher.EXECUTE_SLOT));
+        assertTrue(runs.find(build.runId()).isEmpty());
+    }
+
+    @Test
+    void aStoppingWorkerClaimsNoCheck() {
+        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(fixture.waiting());
+        RunDispatcherTest.Delivery delivery = new RunDispatcherTest.Delivery(new ArrayList<>());
+        stops();
+
+        fixture.checks.execute(delivery.of(check), check).toCompletableFuture().join();
+
+        assertFalse(delivery.acked, "the broker must give it to the next worker");
+        assertFalse(isClaimed(check.runId(), WorkVerifyStore.slot(check.attemptId())));
+        assertEquals(List.of(), fixture.events);
+    }
+
+    @Test
+    void aBuildThatAnswersDuringTheStopIsNotRecorded() {
+        RunCommand.ExecuteWorkRun build = fixture.command();
+        launches(() -> HeldBuildFixture.ready(build));
+
+        fixture.build(build);
+
+        assertLeftBuilding(build);
+    }
+
+    @Test
+    void aBuildThatFailsDuringTheStopIsNotRecorded() {
+        RunCommand.ExecuteWorkRun build = fixture.command();
+        launches(() -> {
+            throw new IllegalStateException("TEST interrupted");
+        });
+
+        fixture.build(build);
+
+        assertLeftBuilding(build);
+    }
+
+    /** The worker begins to stop while this launch works, and then the launch answers. */
+    private void launches(java.util.function.Supplier<RunResult> answer) {
+        fixture.builds.launcher = new RunLauncher() {
+            @Override
+            public RunResult launchHeld(RunCommand.ExecuteWorkRun build, RunObserver observer, Consumer<RunUnitSpec> saved) {
+                saved.accept(HeldBuildFixture.unit(build.runId()));
+                stops();
+                return answer.get();
+            }
+        };
+    }
+
+    private void assertLeftBuilding(RunCommand.ExecuteWorkRun build) {
+        fixture.builds.recover();
+
+        assertEquals("building", rowOf(build).state());
+        assertNull(rowOf(build).terminal());
+        assertEquals(List.of(), fixture.reported);
+        assertFalse(leases.find(build.runId()).orElseThrow().preserved(), "its lease must age for the watchdog");
+    }
+
+    @Test
+    void aCheckThatEndsDuringTheStopIsNeitherRecordedNorRemoved() throws Exception {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(held);
+        Future<?> checking = startsChecking(check);
+
+        stops();
+        fixture.runtime.live.get(check.attemptId()).countDown();
+        checking.get(30, TimeUnit.SECONDS);
+        fixture.checks.recover();
+
+        assertEquals(List.of(), fixture.runtime.removals);
+        assertTrue(fixture.checked.isEmpty(), "the next worker reports this check");
+        assertTrue(verifies.running().stream().anyMatch(row -> row.attemptId().equals(check.attemptId())));
+    }
+
+    @Test
+    void aPublicationThatEndsDuringTheStopIsLeftToBeObservedAgain() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        fixture.runtime.duringPublication = this::stops;
+
+        fixture.builds.publish(HeldBuildFixture.permitOf(held));
+
+        assertEquals("publishing", rowOf(held).state());
+        assertNull(rowOf(held).terminal());
+        assertEquals(List.of("published with 0 checks"), fixture.events, "the work was removed");
+        assertTrue(fixture.builds.registry.isExecuting(held.runId()), "this process's own recovery must pass it by");
+    }
+}

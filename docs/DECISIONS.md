@@ -396,7 +396,8 @@ review behind an hour-long build would wait an hour.
 
 **Rejected.**
 - **Running the harness in the review worker.** ADR-029: the review worker holds forge clients and no sandbox.
-- **Review runs on the build lane.** One execute slot, ordered: a review would wait behind a build.
+- **Review runs on the build lane.** Few slots, and a build holds one for up to an hour: a review would wait behind
+  a build.
 - **Charging the run plane and the review both.** One call would count twice against the cap.
 
 **Step 5: first reviews on a harness** ([step 5 plan](superpowers/plans/2026-11-01-harness-reviews-5-first-reviews.md),
@@ -1150,7 +1151,7 @@ accepts a result that is not passed" was written, and no answer accepted one.
   accept; before the expiry, Retry build gives a new gate at the price of one run.
 
 **Consequences.**
-- A verify holds the run worker's one execution slot. Its time limit (prepare and checks together)
+- A verify holds one of the run worker's build slots. Its time limit (prepare and checks together)
   is bounded by the run worker's maximum wall clock, which sizes the Kafka ack window.
 - `maxRunsPerItem` ends a retry loop. Automatic retries belong to the plan coordinator (a later M4
   slice).

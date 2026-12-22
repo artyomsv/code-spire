@@ -132,9 +132,7 @@ public class RunLauncher {
             // Persist the exact topology before any resource exists; a resumed publisher must
             // neither rebuild an agent invocation nor depend on today's deployment image settings.
             prepared.accept(unit);
-            handle = launch.work() == null ? runtime.create(unit)
-                    : ((dev.codespire.runtime.PublicationRuntime) runtime).createHeld(unit,
-                            new dev.codespire.runtime.PublicationKey(launch.work().work().publicationKey()));
+            handle = new UnitWaits(runtime, launch).created(unit);
         } catch (RuntimeException e) {
             // RUNTIME_UNAVAILABLE or the arm's own named cause (RunFailures), not SANDBOX_LOST: nothing has started,
             // so nothing was lost. The daemon is down or refusing, which is a different person looking in a different
@@ -222,12 +220,13 @@ public class RunLauncher {
         LogReaders readers = read(live);
         Finalization finalization;
         try {
-            finalization = runtime.salvage(live.handle());
+            finalization = new UnitWaits(runtime, live.launch()).salvaged(live.handle());
         } catch (RuntimeException e) {
             return salvageFailed(live, readers, e);
         }
         live.watchers().observer().agentEnded();
         readers.await(live.command().runId());
+        WorkerStopped.check(live.launch().observer()::isAbandoned);
         // After salvage, when the proxy has seen everything the agent asked for, and before destroy removes it.
         SidecarRecords sidecars = live.launch().built().sourced(SidecarRecords.read(runtime, live.handle(), failures.scrubFor(live.command())));
         sidecars.publishObservation(live.command().runId(), live.watchers().observer());

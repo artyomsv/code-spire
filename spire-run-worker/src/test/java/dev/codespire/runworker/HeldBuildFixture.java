@@ -123,7 +123,7 @@ final class HeldBuildFixture {
     }
 
     /** Only its attempt is read by the fake runtime; the rest is what a verify unit must have. */
-    private static VerifyUnitSpec verifyUnitOf(RunCommand.VerifyWork command) {
+    static VerifyUnitSpec verifyUnitOf(RunCommand.VerifyWork command) {
         Mount tree = Mount.writable(VerifyUnitSpec.VOLUME_PREFIX + command.attemptId(), VerifyUnitSpec.WORKSPACE_PATH);
         ContainerSpec prepare = new ContainerSpec("TEST-image", List.of("TEST-prepare"), Map.of(),
                 List.of(Mount.readOnly(VerifyUnitSpec.HANDOFF, "/handoff"), tree));
@@ -149,6 +149,8 @@ final class HeldBuildFixture {
         volatile boolean removalFails;
         /** Runs inside each removal, before it takes effect. */
         volatile Consumer<UUID> duringRemoval = attempt -> { };
+        /** Runs while the publisher of a permit works. */
+        volatile Runnable duringPublication = () -> { };
 
         /** The arm that the test profile's stores write on a build. */
         @Override public RuntimeType type() { return RuntimeType.DOCKER; }
@@ -191,6 +193,7 @@ final class HeldBuildFixture {
         @Override public Finalization publishHeld(RunHandle run, PublicationKey key, UUID permit, RunUnitSpec spec,
                 Consumer<String> lines, BooleanSupplier mayStart) {
             events.add("published with " + live.size() + " checks");
+            duringPublication.run();
             lines.accept("{\"event\":\"pushed\",\"ref\":\"refs/heads/spire/TEST-build\"}");
             return Finalization.salvaged(0, "TEST exited");
         }
@@ -246,7 +249,7 @@ final class HeldBuildFixture {
         return new RunResult.RunWorkReady(build.runId(), build.work(), HEAD, List.of("TEST-file"), Map.of("INPUT", 7L), 12);
     }
 
-    private static RunUnitSpec unit(String id) {
+    static RunUnitSpec unit(String id) {
         ContainerSpec part = new ContainerSpec("TEST-image", List.of("TEST-command"), Map.of(), List.of());
         return new RunUnitSpec(id, part, part, part, EnterpriseEnvironment.NONE, EgressPolicy.OFF, 64L << 20,
                 500_000_000L, 16L << 20, Duration.ofSeconds(60));

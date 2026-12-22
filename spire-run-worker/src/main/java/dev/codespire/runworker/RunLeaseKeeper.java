@@ -146,6 +146,11 @@ final class RunLeaseKeeper implements RunObserver {
         return lane.registry().keepsUnit(runId);
     }
 
+    @Override
+    public boolean isAbandoned() {
+        return lane.registry().isAbandoned(runId);
+    }
+
     /**
      * Kept is not left running: the unit still holds a credential, and the next worker may start much later. Only after
      * the run's result is out, because the stop waits for that result for a limited time and this call may be slow.

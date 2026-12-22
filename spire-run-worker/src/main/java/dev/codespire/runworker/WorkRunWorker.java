@@ -12,10 +12,8 @@ import org.eclipse.microprofile.reactive.messaging.Message;
 import org.jboss.logging.Logger;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -41,47 +39,67 @@ public class WorkRunWorker {
     static final String PUBLICATION_SECRETS=":publication";
 
     public CompletionStage<Void> execute(Message<RunCommand> message,RunCommand.ExecuteWorkRun command) {
+        String id=command.runId();
+        if(registry.isStopping()) {
+            // Neither claimed nor acked, so the broker gives the record to the next worker.
+            LOG.infof("run %s: the worker is stopping; this build is left for the next one",id);
+            return RunExecution.DONE;
+        }
         HeldClaim claim=store.claim(command); // No ack until the command and shared M2 execute slot commit together.
         message.ack().toCompletableFuture().join();
-        String id=command.runId();
-        if(!claim.isClaimed()) {
+        if(claim.isClaimed()) {
+            active.add(id);
+            build(command,claim);
+        } else {
             // A refused build is stored finished with its result, so all that is left is to send it.
             LOG.infof("run %s: nothing is built by this delivery (%s)",id,claim.answer());
-            flushResults();
-            return CompletableFuture.completedFuture(null);
         }
-        active.add(id);
+        if(!registry.isStopping())flushResults(); // A stored result waits for the next worker.
+        return RunExecution.DONE;
+    }
+
+    /** Builds a claimed run and stores its result, unless the worker stops first: the next worker's recovery answers then. */
+    private void build(RunCommand.ExecuteWorkRun command,HeldClaim claim) {
+        String id=command.runId();
+        boolean isStored=false;
         try {
-            RunResult result;
-            Optional<RunResult> refused=new HeldBuildAdmission(this).refusal(command,claim.checks());
-            if(refused.isPresent()) {
-                result=refused.orElseThrow();
-            } else {
-                // Held until the retained workspace is released: a held unit's publisher runs later. Not
-                // before the refusals above, which create nothing and would leave the entry held for ever.
-                LiveSecrets.register(id,()->failures.scrubFor(command.execution()));
-                // The topology is saved immediately before creation is attempted. Only a launch that
-                // never got that far is proven to have created nothing: a create that fails part-way can
-                // leave credential-bearing containers behind with no unit reported (review of PR #178).
-                boolean[] creationAttempted={false};
-                // After the save: a save that throws stops the launch before anything is created.
-                result=launcher.launchHeld(readableStart(command),new HeldBuildObserver(this,command),unit->{store.saveUnit(id,unit);creationAttempted[0]=true;});
-                if(!creationAttempted[0])LiveSecrets.forget(id);
-            }
+            RunResult result=WorkerStopped.after(()->registry.isAbandoned(id),()->launched(command,claim));
             if(cancelled(id) || store.revoked(command)) result=cancelledResult(command,result);
             store.buildResult(result);
+            isStored=true;
             // An empty ready holds no bundle (amendment 3): it supersedes nothing, and nothing can start from it or publish it.
             if(result instanceof RunResult.RunWorkReady ready){if(ready.empty())retireEmpty(command);else retireSuperseded(command);}
+        } catch(WorkerStopped stopped) {
+            LOG.infof("run %s: the worker stops; this build is left to the next worker's recovery",id);
         } catch(RuntimeException failure) {
             // No raw exception text: it can quote the retained topology's decrypted environment.
             LOG.errorf("run %s: held execution could not be recorded (%s); retained for recovery",id,failure.getClass().getSimpleName());
         } finally {
-            registry.forget(id);
-            leases.preserve(id);
-            active.remove(id);
+            // A build that a stop leaves keeps its ageing lease, and this process's own recovery passes it by.
+            if(isStored || !registry.isAbandoned(id)) {
+                registry.forget(id);
+                leases.preserve(id);
+                active.remove(id);
+            }
         }
-        flushResults();
-        return CompletableFuture.completedFuture(null);
+    }
+
+    private RunResult launched(RunCommand.ExecuteWorkRun command,HeldClaim claim) {
+        String id=command.runId();
+        Optional<RunResult> refused=new HeldBuildAdmission(this).refusal(command,claim.checks());
+        if(refused.isPresent())return refused.orElseThrow();
+        WorkerStopped.check(()->registry.isAbandoned(id)); // That answer may have taken minutes.
+        // Held until the retained workspace is released: a held unit's publisher runs later. Not
+        // before the refusals above, which create nothing and would leave the entry held for ever.
+        LiveSecrets.register(id,()->failures.scrubFor(command.execution()));
+        // The topology is saved immediately before creation is attempted. Only a launch that
+        // never got that far is proven to have created nothing: a create that fails part-way can
+        // leave credential-bearing containers behind with no unit reported (review of PR #178).
+        boolean[] creationAttempted={false};
+        // After the save: a save that throws stops the launch before anything is created.
+        RunResult result=launcher.launchHeld(readableStart(command),new HeldBuildObserver(this,command),unit->{store.saveUnit(id,unit);creationAttempted[0]=true;});
+        if(!creationAttempted[0])LiveSecrets.forget(id);
+        return result;
     }
 
     public void publish(RunCommand.PublishWorkRun request) {
@@ -94,50 +112,9 @@ public class WorkRunWorker {
                 LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
                 return;
             }
-            publishClaimed(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit.orElseThrow(),publication);
+            new HeldPublication(this,publication).publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit.orElseThrow());
         } finally {active.remove(request.runId());}
         flushResults();
-    }
-
-    private void publishClaimed(WorkRunStore.Held held,RunHandle handle,PublicationRuntime publication) {
-        String id=held.execution().runId();
-        // A publisher may run in a later process than the build did, so its secrets are held again here —
-        // and the permit's forge credential with them, which may have been rotated since the build.
-        LiveSecrets.register(id,()->failures.scrubFor(held.execution().execution()));
-        LiveSecrets.register(id+PUBLICATION_SECRETS,()->failures.scrubForPublication(held.execution().execution(),held.permit()));
-        // Register the retained handle before publisher creation so control can find this run again.
-        registry.register(id,held.execution().execution().harness(),handle,RunNotes.IGNORING);
-        try {
-            RunResult result;
-            RunUnitSpec spec=successors.publication(held.unit(),held.execution(),held.permit());
-            PublisherOutcome outcome=new PublisherOutcome();
-            Finalization end=publication.publishHeld(handle,new PublicationKey(held.execution().work().publicationKey()),
-                    held.permit().permit().deliveryAttemptId(),spec,outcome::accept,()->publicationAllowed(held.execution()));
-            if(outcome.pushedRef().isPresent() && !outcome.refused()) {
-                result=new RunResult.RunFinished(id,outcome.pushedRef().orElseThrow(),held.ready().changedPaths(),
-                        List.of(),held.ready().tokenUsage(),false, List.of());
-            } else if(outcome.refused()) {
-                result=new RunResult.RunFinished(id,null,held.ready().changedPaths(),outcome.blocked(),held.ready().tokenUsage(),false, List.of());
-            } else if(outcome.failureCause().filter("PUBLICATION_CANCELLED"::equals).isPresent()) {
-                result=cancelledResult(held.execution(),held.ready());
-            } else if(!end.salvaged()) {
-                // A restarted publisher may already have written remotely. Keep its claim
-                // recoverable until the actual log/exit is observed, even if cancel raced it.
-                return;
-            } else {
-                result=failures.ofPublication(held.execution().execution(),held.permit(),"PUBLISHER_FAILED",
-                        outcome.failureCause().orElse("Publication was not observed")+": "+outcome.failureDetail())
-                        .withUsage(held.ready().tokenUsage());
-            }
-            if(cancelled(id) || store.revoked(held.execution()))result=cancelledResult(held.execution(),result);
-            store.terminal(result); // Paid usage and publication evidence are durable before any deletion or send.
-            releasePublished(store.find(id).orElseThrow(),publication);
-        } catch(RuntimeException failure) {
-            LOG.errorf("run %s: publication observation is incomplete (%s); its claimed publisher is retained",id,failure.getClass().getSimpleName());
-        } finally {
-            registry.forget(id);
-            leases.preserve(id);
-        }
     }
 
     @Scheduled(every="${spire.run.work-recovery:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP,skipExecutionIf=Scheduled.ApplicationNotRunning.class)
@@ -153,7 +130,7 @@ public class WorkRunWorker {
                 var unit=localUnit(id);
                 if("publishing".equals(held.state())) {
                     if(unit.isPresent() && store.claimPublicationRecovery(id,horizon.orElseThrow()))
-                        publishClaimed(store.find(id).orElseThrow(),unit.orElseThrow(),publication);
+                        new HeldPublication(this,publication).publish(store.find(id).orElseThrow(),unit.orElseThrow());
                 } else if("ready".equals(held.state()) && (cancelled(id) || store.revoked(held.execution()))) {
                     unit.ifPresent(publication::cancel);
                     store.terminal(cancelledResult(held.execution(),held.ready()));
@@ -234,7 +211,7 @@ public class WorkRunWorker {
      * the hold is asked by run id, as {@link #releasePublished} does (second review of PR #184, M-3).
      */
     private void releaseRetired(String id,String publicationKey,PublicationRuntime publication) {
-        if(!users.endChecks(id,HeldBuildUsers.LIMIT))return; // The removal stays owed.
+        if(!users.endChecks(id,HeldBuildUsers.LIMIT) || registry.isStopping())return; // The removal stays owed.
         RunHandle handle=localUnit(id).orElse(new RunHandle(id,id));
         if(publication.publicationHeld(handle)){publication.destroyHeld(handle,new PublicationKey(publicationKey));store.released(id);}
         // No unit here: gone when this worker's arm held it. Another arm's worker cannot see it, and records nothing.
@@ -243,7 +220,7 @@ public class WorkRunWorker {
         LiveSecrets.forget(id);
     }
 
-    private void releasePublished(WorkRunStore.Held held,PublicationRuntime publication) {
+    void releasePublished(WorkRunStore.Held held,PublicationRuntime publication) {
         if(!(held.terminal() instanceof RunResult.RunFinished finished) || finished.pushedRef()==null
                 || finished.agentUnobserved())return;
         String id=held.execution().runId();
@@ -270,7 +247,7 @@ public class WorkRunWorker {
         }
     }
 
-    private RunResult cancelledResult(RunCommand.ExecuteWorkRun command,RunResult result) {return HeldCancellation.resultOf(failures,command,result);}
+    RunResult cancelledResult(RunCommand.ExecuteWorkRun command,RunResult result) {return HeldCancellation.resultOf(failures,command,result);}
 
     public void hold(RunCommand.HoldWorkRun command) {
         store.revoke(command); // Must commit before touching Docker, even if execution has not arrived.

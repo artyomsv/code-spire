@@ -109,6 +109,10 @@ spire:
     # build is kept where it ran: beside a Docker worker set off on the Kubernetes one, or a later step that the
     # other arm takes cannot read the build before it.
     build-lane: ${SPIRE_RUN_BUILD_LANE:on}
+    # How many factory runs this worker has in hand at once (BuildSlots): specification and plan runs, builds, /fix and
+    # checks, each one slot for its whole time. Per instance, like the review slots. Under 1 refuses startup. Each
+    # build is a full run unit, so the host or the cluster must have room for this many beside the reviews.
+    build-concurrency: ${SPIRE_RUN_BUILD_CONCURRENCY:1}
     # The Kubernetes arm, read only when runtime is kubernetes (KubernetesRuntimeSettings). It runs reviews,
     # specifications, plans, /fix and manual runs, held builds and their verifies. A unit whose publisher it does
     # not know is refused kubernetes_cannot_build before any object. Each unit image above must name a version or
@@ -214,7 +218,9 @@ spire:
     # every worker_stopped report, then waits for the broker and for runs that report their own
     # result, all within this one deadline (ReadOnlyRunShutdown). It must stay below the stop grace the
     # process is given: the chart's terminationGracePeriodSeconds and Compose's stop_grace_period
-    # are both 60 s. Above it, the process is killed in the middle of the reports.
+    # are both 60 s. Above it, the process is killed in the middle of the reports. The messaging library then
+    # waits for the run pools (smallrye.messaging.worker below), and StopTime refuses to start when this budget
+    # and that wait do not fit in the 60 s together: 52s is the most.
     shutdown-budget: ${SPIRE_RUN_SHUTDOWN_BUDGET:45s}
     # How long this worker may go without writing its lease heartbeat before it stops being live
     # (HeartbeatLiveness, artyomsv/code-spire#555). A sibling's watchdog reaps a lease older than
@@ -251,21 +257,32 @@ spire:
     registry-username: ${SPIRE_RUN_REGISTRY_USERNAME:}
     registry-secret: ${SPIRE_RUN_REGISTRY_SECRET:}
 
-# The review lane's worker pool (harness reviews, step 4): ReviewRunDispatcher's @Blocking names it. Each review run
-# holds one of its threads for the run's whole wall clock, so this is how many reviews run at once on ONE run-worker
-# instance. Across replicas the deployment runs this many per replica, as far as cs.review-runs has partitions for them.
+# The two run lanes' worker pools: ReviewRunDispatcher's and RunDispatcher's @Blocking name them. Each run holds one
+# thread of its pool for its whole time, so max-concurrency is how many runs of that lane ONE run-worker instance has at
+# once. Across replicas the deployment runs this many per replica, as far as the lane's topic has partitions for them.
+#
+# The two shutdown values are milliseconds. When the worker stops, the library waits shutdown-timeout for the threads,
+# looks every shutdown-check-interval, and then interrupts them. Its default of 60 s would let the kill come first. A
+# build that is interrupted is left as it is for the next worker (WorkerStopped). StopTime adds these to
+# spire.run.shutdown-budget.
 smallrye:
   messaging:
     worker:
       review-runs:
         max-concurrency: ${SPIRE_RUN_REVIEW_CONCURRENCY:2}
+        shutdown-timeout: 5000
+        shutdown-check-interval: 1000
+      build-runs:
+        max-concurrency: ${spire.run.build-concurrency}
+        shutdown-timeout: 5000
+        shutdown-check-interval: 1000
 
 mp:
   messaging:
     incoming:
       # Control rides its OWN topic, and that is the point rather than tidiness. run-commands-in is
-      # ordered and blocking -- the launcher holds it for the run's whole duration -- so a cancel
-      # delivered there would be read only once the run it cancels had finished.
+      # blocking and has few slots -- a run holds one for its whole duration -- so a cancel
+      # delivered there would wait for a free slot, and with one slot that is the run it cancels.
       run-control-in:
         connector: smallrye-kafka
         topic: cs.run-control
@@ -347,7 +364,7 @@ mp:
           unprocessed-record-max-age:
             ms: 5400000
       # The review lane (harness reviews, step 4): its own topic and group, so a review never waits behind an hour-long
-      # build on the ordered work channel above. Read exactly as that channel is -- acked on receipt by
+      # build for one of the build slots of the work channel above. Read exactly as that channel is -- acked on receipt by
       # ReviewRunDispatcher once the claim row is written, one record per poll, no prefetch, and a threshold RunAckBudget
       # holds to the same wall clock + drain + allowance rule -- because each record is held for a review's whole run.
       review-runs-in:

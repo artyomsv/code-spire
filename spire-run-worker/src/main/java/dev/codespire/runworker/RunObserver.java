@@ -68,6 +68,14 @@ public interface RunObserver {
         return false;
     }
 
+    /**
+     * Whether the worker stops and leaves this run as a killed process would ({@link RunRegistry#isAbandoned}). The
+     * launcher asks after each of its waits, and then decides nothing and touches nothing ({@link WorkerStopped}).
+     */
+    default boolean isAbandoned() {
+        return false;
+    }
+
     /** The sandbox is gone: a teardown ran and returned. Never called when one was skipped or threw. */
     void unitReleased();
 

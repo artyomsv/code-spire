@@ -25,7 +25,7 @@ import org.junit.jupiter.api.BeforeEach;
 /** One case about the users of a held build: both work consumers on the real database, and a fake runtime. */
 abstract class HeldBuildCase {
     static final String COULD_NOT_RUN = "verify_could_not_run";
-    private static final List<String> TABLES =
+    static final List<String> TABLES =
             List.of("work_verify", "work_publication_revocation", "work_run", "run_claim", "run_lease");
 
     @Inject

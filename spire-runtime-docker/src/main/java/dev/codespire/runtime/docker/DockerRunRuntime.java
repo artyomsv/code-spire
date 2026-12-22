@@ -288,7 +288,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
         int initExit;
         try {
             // Bounded: the init container clones from a forge, and an unbounded wait on a stalled
-            // clone would hold the dispatcher's one ordered slot for ever with no run to show for it.
+            // clone would hold one of the dispatcher's slots for ever with no run to show for it.
             initExit = client.waitContainerCmd(initId)
                     .exec(new WaitContainerResultCallback())
                     .awaitStatusCode((int) INIT_TIMEOUT.toSeconds(), TimeUnit.SECONDS);

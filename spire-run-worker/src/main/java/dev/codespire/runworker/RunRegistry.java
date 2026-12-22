@@ -13,10 +13,10 @@ import java.util.stream.Collectors;
 /**
  * The runs this replica is executing right now, so a cancel can reach one.
  *
- * <p>The command channel is deliberately ordered and blocking: the launcher holds it for the run's
- * whole duration. So a cancel arriving on that channel would queue behind the very run it cancels
- * and take effect when the run had already finished. Control rides its own topic into a listener
- * beside the executor, and this is the map that lets the two meet.
+ * <p>The command channel is deliberately blocking: a run holds one of its few slots for the run's
+ * whole duration. So a cancel arriving on that channel would wait for a free slot, which may be the
+ * slot of the very run it cancels, and take effect when that run had already finished. Control rides
+ * its own topic into a listener beside the executor, and this is the map that lets the two meet.
  *
  * <p><b>In memory, and deliberately not durable.</b> A handle is only useful to the process holding
  * the containers; a restarted replica cannot cancel a run it is no longer executing, and its stale
@@ -160,6 +160,15 @@ public class RunRegistry {
 
     boolean isStopping() {
         return stopping;
+    }
+
+    /**
+     * Whether a stop leaves this run as it is, for the next worker's recovery: a build, a check, or a pushing run whose
+     * publisher works beside its agent. The runs that {@link #begin} are not: the stop answers for them, or waits for
+     * their own answer ({@link ReadOnlyRunShutdown}).
+     */
+    boolean isAbandoned(String runId) {
+        return stopping && !readOnlyRuns.containsKey(runId);
     }
 
     /**
