@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent, waitFor, within } from '@testing-library/react';
-import * as api from '../api';
-import { catalogRow, catalogView } from '../test/catalogFixtures';
-import { llmProvider, manualModel as openaiModel, renderLlmSettings as renderPage, rowOf, stubLlmSettingsReads } from '../test/llmSettingsFixtures';
-import type { LlmModelView } from '../api';
+import * as api from '../../api';
+import { catalogRow, catalogView } from '../../test/catalogFixtures';
+import { llmProvider, manualModel as openaiModel, renderModelsTab as renderPage, rowOf, stubLlmSettingsReads } from '../../test/llmSettingsFixtures';
+import type { LlmModelView } from '../../api';
 
 /** A manual model of the catalog fixture's vendor, so both sit on the one tab this suite registers. */
 const manualModel = (over: Partial<LlmModelView> = {}) => openaiModel({ type: 'anthropic', ...over });
@@ -17,10 +17,9 @@ async function openAddModelForm(): Promise<HTMLElement> {
   return await screen.findByRole('dialog');
 }
 
-describe('SettingsLlmProviders — catalog models', () => {
+describe('ModelsTab — catalog models', () => {
   beforeEach(() => {
     vi.spyOn(api, 'fetchLlmProviders').mockResolvedValue(ANTHROPIC);
-    vi.spyOn(api, 'checkLlmProvider').mockResolvedValue({ ok: true, detail: null });
   });
 
   it('a shadowed catalog row says Ignored', async () => {
@@ -128,10 +127,9 @@ describe('SettingsLlmProviders — catalog models', () => {
   });
 });
 
-describe('SettingsLlmProviders — a failed catalog read', () => {
+describe('ModelsTab — a failed catalog read', () => {
   beforeEach(() => {
     vi.spyOn(api, 'fetchLlmProviders').mockResolvedValue(ANTHROPIC);
-    vi.spyOn(api, 'checkLlmProvider').mockResolvedValue({ ok: true, detail: null });
   });
 
   it('says the catalog failed to load while the models still show, and retries', async () => {

@@ -18,7 +18,7 @@ function failureOf(error: unknown): string | null {
  * The Models tab, kept in the URL (`?models=<type>`) like the screen's `?edit=` link, so a re-read of the providers
  * or the models never resets it. A type with no provider or harness key left falls back to the first tab.
  *
- * <p>The harness keys are read through the Harness keys screen's own query key. A failed read gives no harness-key
+ * <p>The harness keys are read through the query key the seats' screen uses. A failed read gives no harness-key
  * tab and never fewer API-provider tabs, and it is returned, so the card says so and offers a retry.
  */
 export function useModelTab(providers: LlmProviderView[]) {

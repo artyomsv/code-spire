@@ -3,12 +3,12 @@ import { act } from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
-import { createQueryClient } from '../queryClient';
-import { invalidateLive } from '../liveCache';
-import * as api from '../api';
-import { catalogRow, catalogView } from '../test/catalogFixtures';
-import { llmProvider, manualModel, renderLlmSettings, stubLlmSettingsReads } from '../test/llmSettingsFixtures';
-import SettingsLlmProviders from './SettingsLlmProviders';
+import { createQueryClient } from '../../queryClient';
+import { invalidateLive } from '../../liveCache';
+import * as api from '../../api';
+import { catalogRow, catalogView } from '../../test/catalogFixtures';
+import { llmProvider, manualModel, renderModelsTab, stubLlmSettingsReads } from '../../test/llmSettingsFixtures';
+import ModelsTab from './ModelsTab';
 
 const PROVIDERS = [
   llmProvider({ id: 'TEST-p1', name: 'TEST-openai-a', type: 'openai', isDefault: true }),
@@ -27,7 +27,6 @@ beforeEach(() => {
   vi.spyOn(api, 'fetchLlmProviders').mockResolvedValue(PROVIDERS);
   vi.spyOn(api, 'fetchLlmModels').mockResolvedValue(MODELS);
   vi.spyOn(api, 'fetchLlmCatalog').mockResolvedValue(catalogView({ rows: [catalogRow()] }));
-  vi.spyOn(api, 'checkLlmProvider').mockResolvedValue({ ok: true, detail: null });
 });
 
 const tabList = async () => screen.findByRole('tablist', { name: 'Models by provider' });
@@ -35,9 +34,9 @@ const tabList = async () => screen.findByRole('tablist', { name: 'Models by prov
 const modelNames = (shown: string) => within(screen.getByText(shown).closest('table') as HTMLElement).getAllByRole('row')
   .slice(1).map((r) => within(r).getAllByRole('cell')[0].textContent);
 
-describe('SettingsLlmProviders — models by provider', () => {
+describe('ModelsTab — models by provider', () => {
   it('makes one tab per registered vendor, the default provider\'s first and selected', async () => {
-    renderLlmSettings();
+    renderModelsTab();
     const tabs = within(await tabList()).getAllByRole('tab');
 
     expect(tabs.map((tab) => tab.textContent)).toEqual(['TEST-openai-a / TEST-openai-b', 'TEST-anthropic']);
@@ -45,7 +44,7 @@ describe('SettingsLlmProviders — models by provider', () => {
   });
 
   it('a tab lists only its vendor\'s models, by label; a vendor with no provider is not shown', async () => {
-    renderLlmSettings();
+    renderModelsTab();
     await tabList();
     await screen.findByText('TEST-o-a');
 
@@ -58,7 +57,7 @@ describe('SettingsLlmProviders — models by provider', () => {
 
   it('with no provider at all, says to register one instead of showing tabs', async () => {
     vi.mocked(api.fetchLlmProviders).mockResolvedValue([]);
-    renderLlmSettings();
+    renderModelsTab();
 
     expect(await screen.findByText(/Register a provider first/)).toBeInTheDocument();
     expect(screen.queryByRole('tablist', { name: 'Models by provider' })).not.toBeInTheDocument();
@@ -66,7 +65,7 @@ describe('SettingsLlmProviders — models by provider', () => {
 
   it('keeps the chosen tab across a re-read', async () => {
     const client = createQueryClient();
-    render(<MemoryRouter><QueryClientProvider client={client}><SettingsLlmProviders /></QueryClientProvider></MemoryRouter>);
+    render(<MemoryRouter><QueryClientProvider client={client}><ModelsTab /></QueryClientProvider></MemoryRouter>);
     fireEvent.click(within(await tabList()).getByRole('tab', { name: 'TEST-anthropic' }));
 
     await act(async () => { await invalidateLive(client, api.llmProvidersKey); });
@@ -77,7 +76,7 @@ describe('SettingsLlmProviders — models by provider', () => {
   });
 
   it('Add model starts with the chosen tab\'s vendor', async () => {
-    renderLlmSettings();
+    renderModelsTab();
     fireEvent.click(within(await tabList()).getByRole('tab', { name: 'TEST-anthropic' }));
 
     fireEvent.click(screen.getByRole('button', { name: /add model/i }));
@@ -87,7 +86,7 @@ describe('SettingsLlmProviders — models by provider', () => {
   });
 });
 
-describe('SettingsLlmProviders — a vendor used only through harness keys', () => {
+describe('ModelsTab — a vendor used only through harness keys', () => {
   const harnessKey = (type: string): api.HarnessCredentialView => ({
     id: `TEST-key-${type}`, label: 'TEST-key', type, baseUrl: 'https://example.invalid', enabled: true,
     rateLimitedUntil: null, rejectedAt: null, lastUsedAt: null,
@@ -102,7 +101,7 @@ describe('SettingsLlmProviders — a vendor used only through harness keys', () 
 
   it('gets its own tab, where its manual model keeps Edit and Delete', async () => {
     vi.spyOn(api, 'fetchHarnessCredentials').mockResolvedValue([harnessKey('anthropic')]);
-    renderLlmSettings();
+    renderModelsTab();
 
     fireEvent.click(within(await tabList()).getByRole('tab', { name: 'anthropic (harness keys)' }));
 
@@ -116,7 +115,7 @@ describe('SettingsLlmProviders — a vendor used only through harness keys', () 
 
   it('a vendor with neither an API provider nor a harness key stays hidden', async () => {
     vi.spyOn(api, 'fetchHarnessCredentials').mockResolvedValue([]);
-    renderLlmSettings();
+    renderModelsTab();
 
     const tabs = within(await tabList()).getAllByRole('tab');
     expect(tabs.map((tab) => tab.textContent)).toEqual(['TEST-openai-a']);
@@ -124,7 +123,7 @@ describe('SettingsLlmProviders — a vendor used only through harness keys', () 
 
   it('a failed read of the harness keys still shows the API-provider tabs, says so, and retries', async () => {
     const keys = vi.spyOn(api, 'fetchHarnessCredentials').mockRejectedValue(new Error('TEST-keys down'));
-    renderLlmSettings();
+    renderModelsTab();
 
     const tabs = within(await tabList()).getAllByRole('tab');
     expect(tabs.map((tab) => tab.textContent)).toEqual(['TEST-openai-a']);

@@ -279,7 +279,7 @@ describe('AttentionBell', () => {
       'href',
       '/settings/webhooks?edit=TEST-id-1',
     );
-    expect(screen.getByRole('link', { name: 'Settings · LLM' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Settings · AI providers' })).toHaveAttribute(
       'href',
       '/settings/llm',
     );

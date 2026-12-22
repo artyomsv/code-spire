@@ -976,20 +976,18 @@ export interface LlmProviderView {
   baseUrl: string;
   temperature: number;
   maxTokens: number | null;
-  hasApiKey: boolean; // the key is never returned
+  /** How many of its keys can pay for a call now; 0 while the provider is switched off. */
+  usableKeys: number;
   enabled: boolean;
   isDefault: boolean;
   createdAt: string;
-  lastCheckAt: string | null;
-  lastCheckOk: boolean | null;
-  lastCheckError: string | null;
 }
 
 export interface LlmProviderInput {
   name: string;
   type: LlmType;
   baseUrl: string;
-  apiKey?: string; // omit/empty on edit = keep the stored key
+  apiKey?: string; // create only, as the first key; an update that sends one is refused
   temperature?: number;
   maxTokens?: number | null;
   enabled?: boolean;
@@ -1065,14 +1063,7 @@ export async function deleteLlmProvider(id: string): Promise<void> {
   if (!res.ok) await throwResponse(res, 'Failed to delete LLM provider');
 }
 
-// Live connectivity check: probes the stored API key against the provider.
 export const llmProvidersKey = ['llm-providers'] as const;
-
-export async function checkLlmProvider(id: string): Promise<{ ok: boolean; detail: string | null }> {
-  const res = await apiFetch(`/api/llm-providers/${encodeURIComponent(id)}/check`, { method: 'POST' });
-  if (!res.ok) throw new Error(`LLM provider check failed: ${res.status}`);
-  return res.json();
-}
 
 // --- context providers (Jira, Confluence, GitHub Issues, GitLab Issues, repository code) --------
 
@@ -1847,23 +1838,11 @@ export interface HarnessCredentialView {
   identified?: boolean;
 }
 
-export interface NewHarnessCredential { label: string; type: string; baseUrl: string; apiKey: string }
-
 export const harnessCredentialsKey = ['harness-credentials'] as const;
 
 export async function fetchHarnessCredentials(): Promise<HarnessCredentialView[]> {
   const res = await apiFetch('/api/harness-credentials');
   if (!res.ok) return throwResponse(res, 'Failed to load the harness credential pool');
-  return res.json();
-}
-
-export async function addHarnessCredential(input: NewHarnessCredential): Promise<HarnessCredentialView> {
-  const res = await apiFetch('/api/harness-credentials', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
-  });
-  if (!res.ok) return throwResponse(res, 'Failed to add the harness credential');
   return res.json();
 }
 

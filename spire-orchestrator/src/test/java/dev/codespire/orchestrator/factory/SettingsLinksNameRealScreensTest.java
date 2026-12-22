@@ -40,7 +40,7 @@ class SettingsLinksNameRealScreensTest {
         Path root = repositoryRoot();
         Set<String> screens = screensFrom(root.resolve("spire-ui/src/App.tsx"));
         // Anti-vacuity: a parse that quietly matched nothing would let every link through.
-        assertTrue(screens.contains("accounts") && screens.contains("llm") && screens.size() >= 6,
+        assertTrue(screens.contains("accounts") && screens.contains("ai-providers") && screens.size() >= 6,
                 "App.tsx route parse produced " + screens + "; the guard would pass over an empty list");
 
         List<String> dangling = new ArrayList<>();

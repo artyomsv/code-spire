@@ -1,0 +1,78 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as api from '../../api';
+import { llmProvider } from '../../test/llmSettingsFixtures';
+import ProviderForm, { defaultBaseUrl } from './ProviderForm';
+
+const onSaved = vi.fn(async () => {});
+
+const show = (initial: api.LlmProviderView | null) =>
+  render(<ProviderForm initial={initial} models={[]} hasEnabledDefault={false} onClose={vi.fn()} onSaved={onSaved} />);
+
+beforeEach(() => onSaved.mockClear());
+
+describe('defaultBaseUrl', () => {
+  it('returns the base URL for each supported type', () => {
+    expect(defaultBaseUrl('openai')).toBe('https://api.openai.com/v1');
+    expect(defaultBaseUrl('anthropic')).toBe('https://api.anthropic.com/v1');
+    expect(defaultBaseUrl('gemini')).toBe('https://generativelanguage.googleapis.com/v1beta');
+  });
+
+  it('returns empty for an unknown type', () => {
+    expect(defaultBaseUrl('cohere')).toBe('');
+    expect(defaultBaseUrl('')).toBe('');
+  });
+});
+
+describe('ProviderForm', () => {
+  it('adds a provider with its first key', async () => {
+    const saved = llmProvider();
+    const create = vi.spyOn(api, 'createLlmProvider').mockResolvedValue(saved);
+    show(null);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: ' TEST-provider ' } });
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'TEST-not-a-key' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add provider' }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'TEST-provider', type: 'openai', baseUrl: defaultBaseUrl('openai'), apiKey: 'TEST-not-a-key', enabled: true,
+    }));
+  });
+
+  it('has no key field on an edit, and sends no key and no default', async () => {
+    const provider = llmProvider({ enabled: false });
+    const update = vi.spyOn(api, 'updateLlmProvider').mockResolvedValue(provider);
+    show(provider);
+    expect(screen.queryByLabelText('API key')).toBeNull();
+    expect(screen.queryByLabelText('Use as the default provider')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    const [id, input] = update.mock.calls[0];
+    expect(id).toBe('TEST-provider-1');
+    expect(input).not.toHaveProperty('apiKey');
+    expect(input).not.toHaveProperty('isDefault');
+    // An edit must not switch a provider back on.
+    expect(input.enabled).toBe(false);
+  });
+
+  it('follows the type with its address until the operator writes one', async () => {
+    show(null);
+    fireEvent.click(screen.getByRole('combobox', { name: 'Type' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'anthropic' }));
+    expect(screen.getByLabelText('Base URL')).toHaveValue(defaultBaseUrl('anthropic'));
+
+    fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: 'https://llm.example.test' } });
+    fireEvent.click(screen.getByRole('combobox', { name: 'Type' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'gemini' }));
+    expect(screen.getByLabelText('Base URL')).toHaveValue('https://llm.example.test');
+  });
+
+  it('keeps the panel open with the server\'s words when the save is refused', async () => {
+    vi.spyOn(api, 'createLlmProvider').mockRejectedValue(new Error('TEST-the key was refused'));
+    show(null);
+    fireEvent.click(screen.getByRole('button', { name: 'Add provider' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('TEST-the key was refused');
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+});
