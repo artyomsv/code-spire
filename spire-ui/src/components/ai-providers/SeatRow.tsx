@@ -18,6 +18,19 @@ interface SeatRowProps {
   onDelete: (seat: HarnessCredentialView) => void;
 }
 
+/** What a switched-off seat offers instead of "Switch off". */
+function OffSeatActions({ seat, current, actions, onDelete }: Omit<SeatRowProps, 'report' | 'onSignInAgain'>) {
+  const { label } = seat;
+  return (
+    <>
+      <button className="btn-ghost sm" type="button" disabled={actions.busy} aria-label={`Switch on ${label}`}
+        onClick={() => void actions.switchOn(seat)}>Switch on</button>
+      <button className="btn-ghost sm danger" type="button" disabled={actions.busy || !current}
+        aria-label={`Delete ${label}`} onClick={() => onDelete(seat)}>Delete</button>
+    </>
+  );
+}
+
 type SeatButtonsProps = Omit<SeatRowProps, 'report'> & { state: MemberState };
 
 function SeatButtons({ seat, state, current, actions, onSignInAgain, onDelete }: SeatButtonsProps) {
@@ -42,12 +55,7 @@ function SeatButtons({ seat, state, current, actions, onSignInAgain, onDelete }:
         <button className="btn-ghost sm" type="button" disabled={busy} aria-label={`Switch off ${label}`}
           onClick={() => void actions.switchOff(seat)}>Switch off</button>
       ) : (
-        <>
-          <button className="btn-ghost sm" type="button" disabled={busy} aria-label={`Switch on ${label}`}
-            onClick={() => void actions.switchOn(seat)}>Switch on</button>
-          <button className="btn-ghost sm danger" type="button" disabled={busy || !current} aria-label={`Delete ${label}`}
-            onClick={() => onDelete(seat)}>Delete</button>
-        </>
+        <OffSeatActions seat={seat} current={current} actions={actions} onDelete={onDelete} />
       )}
     </div>
   );

@@ -1,11 +1,12 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
-  clearHarnessCredentialRejection, deleteHarnessCredential, disableHarnessCredential, enableHarnessCredential,
+  clearHarnessCredentialRejection, disableHarnessCredential, enableHarnessCredential,
   harnessCredentialsKey, restHarnessCredential, type HarnessCredentialView,
 } from '../../api';
 import { invalidateLive } from '../../liveCache';
 import { usageKey } from '../../usageApi';
 import { failureText } from './aiProvidersApi';
+import { deletePoolMember } from './poolMemberActions';
 import { done, useActionRunner } from './useActionRunner';
 
 /** A seat's refusals as sentences; the shared ones speak of keys. */
@@ -31,12 +32,15 @@ function signedInText(label: string, seatId: string | null, before: HarnessCrede
     : `Saved ${label}. Reviews and builds set to pay with a subscription can use it now.`;
 }
 
+/** Re-reads what a change of one seat can move: the pool and the usage. */
+async function invalidateSeats(client: QueryClient): Promise<void> {
+  await Promise.all([invalidateLive(client, harnessCredentialsKey), invalidateLive(client, usageKey)]);
+}
+
 /** The actions of the seats: one at a time, each with what happened as text. */
 export function useSeatActions() {
   const client = useQueryClient();
-  const { busy, outcome, run } = useActionRunner(async () => {
-    await Promise.all([invalidateLive(client, harnessCredentialsKey), invalidateLive(client, usageKey)]);
-  }, seatFailureText);
+  const { busy, outcome, run } = useActionRunner(() => invalidateSeats(client), seatFailureText);
 
   return {
     busy,
@@ -60,9 +64,7 @@ export function useSeatActions() {
       await restHarnessCredential(seat.id);
       return done(`${seat.label} is resting.`);
     }),
-    remove: (seat: HarnessCredentialView) => run(async () => (await deleteHarnessCredential(seat.id)) === 'ERASED'
-      ? done(`${seat.label} is deleted. Runs that used it still show its name; its secret is erased.`)
-      : done(`${seat.label} is deleted.`)),
+    remove: (seat: HarnessCredentialView) => run(() => deletePoolMember(seat)),
   };
 }
 

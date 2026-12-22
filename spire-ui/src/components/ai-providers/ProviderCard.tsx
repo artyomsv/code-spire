@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import type { LlmProviderView } from '../../api';
-import { failureText, fetchProviderKeys, providerKeysKey, type KeyView } from './aiProvidersApi';
+import { fetchProviderKeys, providerKeysKey, type KeyView } from './aiProvidersApi';
 import ProviderKeysTable from './ProviderKeysTable';
+import ReadError from './ReadError';
 
 /** What a card asks its page for; the page owns the panels these open. */
 export interface ProviderCardActions {
@@ -68,11 +69,8 @@ export default function ProviderCard({ provider, current, passedAtNewAddress, ac
         </p>
       )}
       {read.error && (
-        <p className="prov-error ai-line" role="alert">
-          Could not load the keys: {failureText(read.error)}{' '}
-          <button className="btn-ghost sm" type="button" aria-label={`Retry loading the keys of ${provider.name}`}
-            onClick={() => void read.refetch()}>Retry</button>
-        </p>
+        <ReadError what="the keys" retryOf={`the keys of ${provider.name}`} error={read.error}
+          onRetry={() => void read.refetch()} />
       )}
       {keys === undefined && !read.error && <p className="prov-note" role="status" aria-busy="true">Loading the keys…</p>}
       {keys !== undefined && (
