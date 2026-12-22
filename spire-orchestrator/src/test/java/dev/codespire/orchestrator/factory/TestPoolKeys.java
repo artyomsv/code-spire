@@ -49,6 +49,11 @@ public final class TestPoolKeys {
         }
     }
 
+    /** Gives a provider another address, as an operator's save of it does. */
+    public static void moveTo(UUID provider, String baseUrl) {
+        execute(bean(DataSource.class), "UPDATE llm_provider SET base_url = ? WHERE id = ?", baseUrl, provider);
+    }
+
     /** Puts a key or a seat in the state a vendor's refusal leaves. How a refusal gets there has its own tests. */
     public static void markRejected(UUID member) {
         mark("UPDATE harness_credential SET rejected_at = now(), rate_limited_until = NULL, exhausted_at = now(),"

@@ -25,6 +25,11 @@ final class HarnessKeys {
         return new KeyBudgetReachedException(HarnessPolicy.keyKind(harness).orElse("harness"), resetsAt);
     }
 
+    /** No key that could pay this harness can be used now, and one waits for a check at its provider's new address. */
+    static KeyAddressChangedException addressChanged(String harness) {
+        return new KeyAddressChangedException(HarnessPolicy.keyKind(harness).orElse("harness"));
+    }
+
     /**
      * Why an empty pool has no key for this harness, as a clause: lower case, no full stop.
      *

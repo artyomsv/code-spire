@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.llm;
 
 import dev.codespire.orchestrator.factory.HarnessCredentialPool;
 import dev.codespire.orchestrator.factory.ProviderKeys;
+import dev.codespire.orchestrator.factory.ProviderOwnKeys;
 import dev.codespire.orchestrator.settings.AppSettingRepository;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -28,7 +29,7 @@ public class LlmProviderRegistry {
     DataSource dataSource;
 
     @Inject
-    ProviderKeys keys;
+    ProviderOwnKeys keys;
 
     @Inject
     HarnessCredentialPool pool;
@@ -120,7 +121,8 @@ public class LlmProviderRegistry {
 
     /**
      * Update everything except the type, the keys ({@link ProviderKeys#update}) and the default flag (the default
-     * changes through {@link LlmDefaultModel#setDefaultProvider}, with its model).
+     * changes through {@link LlmDefaultModel#setDefaultProvider}, with its model). After a new address the keys wait
+     * until each passes a check there.
      *
      * @throws IllegalArgumentException when the type would change: the models chosen for this provider are of its
      *         vendor, so another vendor is another provider

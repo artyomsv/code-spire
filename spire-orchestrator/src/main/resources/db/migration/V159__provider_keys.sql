@@ -34,6 +34,11 @@ ALTER TABLE factory_run ADD COLUMN credential_version INT;
 
 ALTER TABLE llm_provider ALTER COLUMN api_key DROP NOT NULL;
 
+-- The address the provider's own key was in use at. A key that cannot be decrypted stays in api_key, and a later start
+-- can move it, as after a restored keyset. The provider may have another address by then, and the key must not follow it.
+ALTER TABLE llm_provider ADD COLUMN api_key_base_url TEXT;
+UPDATE llm_provider SET api_key_base_url = base_url WHERE api_key IS NOT NULL;
+
 -- The form in which two base URLs are compared, and in which a provider made for a key is stored. A trailing slash
 -- says nothing. A vendor's own host with no path means that vendor's API: the harness key screen suggested the host
 -- alone for some vendors where the LLM screen suggested the versioned path, and a harness never read the value. Kept
@@ -77,6 +82,14 @@ UPDATE harness_credential k
  WHERE k.auth_mode = 'API_KEY' AND k.erased_at IS NULL AND k.provider_id IS NULL
    AND p.enabled AND p.type = k.type
    AND provider_base_url(p.type, p.base_url) = provider_base_url(k.type, k.base_url);
+
+-- From here base_url of an API key is the address the key was accepted at, and nothing else: its secret is sent to an
+-- address only while the provider still has that one (UsableKeys.AT_ACCEPTED_ADDRESS). A key from before this was in use
+-- at the address of the provider it joined. A seat has no provider and keeps its value.
+UPDATE harness_credential k
+   SET base_url = p.base_url
+  FROM llm_provider p
+ WHERE p.id = k.provider_id AND k.auth_mode = 'API_KEY' AND k.erased_at IS NULL;
 
 ALTER TABLE harness_credential ADD CONSTRAINT harness_credential_key_has_provider
     CHECK (auth_mode = 'SUBSCRIPTION' OR erased_at IS NOT NULL OR provider_id IS NOT NULL);

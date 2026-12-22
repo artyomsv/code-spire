@@ -77,17 +77,37 @@ class ProviderKeyPickTest extends HarnessPoolFixture {
         assertEquals(key, chosen());
     }
 
-    /** The provider holds the URL, so an edit of it reaches every key it has, in a pick and on the screen. */
+    /** The screen shows the provider's address. The key was accepted at the old one, so no pick takes it to the new one. */
     @Test
-    void aKeysBaseUrlIsItsProvidersAlsoAfterAnEdit() {
+    void aKeyDoesNotFollowItsProviderToANewAddress() {
         UUID provider = provider(GATEWAY);
         UUID key = TestPoolKeys.addTo(provider, "TEST-pool-url-" + UUID.randomUUID(), "TEST-agent-key");
         String edited = "https://TEST-edited.example.test/v1";
-        sql("UPDATE llm_provider SET base_url = '" + edited + "' WHERE id = '" + provider + "'");
+        TestPoolKeys.moveTo(provider, edited);
 
-        assertEquals(edited, assertInstanceOf(HarnessCredentialPool.Selection.Chosen.class,
-                pool.selectForProvider(provider)).member().baseUrl());
+        assertEquals(new HarnessCredentialPool.Selection.AddressChanged(1), pool.selectForProvider(provider));
+        assertEquals(Optional.empty(), pool.reselect(provider, key), "a round's own key waits too");
         assertEquals(edited, view(key).baseUrl());
+    }
+
+    /** One API with and without the slash. */
+    @Test
+    void aTrailingSlashIsNoNewAddress() {
+        UUID provider = provider(GATEWAY);
+        UUID key = TestPoolKeys.addTo(provider, "TEST-pool-slash-" + UUID.randomUUID(), "TEST-agent-key");
+        TestPoolKeys.moveTo(provider, GATEWAY + "/");
+
+        assertEquals(Optional.of(key), pool.reselect(provider, key).map(HarnessCredentialPool.PoolMember::id));
+    }
+
+    /** A harness calls the vendor's own host, and this key was accepted at a gateway only. */
+    @Test
+    void aGatewaysKeyWaitsWhenItsProviderMovesToTheVendor() {
+        UUID provider = provider(GATEWAY);
+        TestPoolKeys.addTo(provider, "TEST-pool-to-vendor-" + UUID.randomUUID(), "TEST-agent-key");
+        TestPoolKeys.moveTo(provider, "https://api.openai.com/v1");
+
+        assertEquals(new HarnessCredentialPool.Selection.AddressChanged(1), pool.select(Optional.of("openai")));
     }
 
     @Test

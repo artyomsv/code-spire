@@ -203,7 +203,8 @@ class LlmKeyCheckTest {
 
         String key = given().when().get("/api/llm-providers/" + id + "/keys")
                 .then().statusCode(200).extract().path("[0].id");
-        given().when().post("/api/llm-providers/" + id + "/keys/" + key + "/check")
+        given().contentType("application/json").body(Map.of("baseUrl", llm.baseUrl()))
+                .when().post("/api/llm-providers/" + id + "/keys/" + key + "/check")
                 .then().statusCode(200)
                 .body("ok", org.hamcrest.Matchers.is(false))
                 .body("detail", org.hamcrest.Matchers.equalTo(KeyCheckReason.REJECTED.message(403)));

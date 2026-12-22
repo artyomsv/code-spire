@@ -8,12 +8,12 @@ import io.restassured.response.ValidatableResponse;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -112,7 +112,21 @@ class ProviderKeyCheckResourceTest extends ProviderKeyResourceFixture {
 
         ProviderKeyChecks.StoredKey again = checks.stored(provider, UUID.fromString(id)).orElseThrow();
         assertEquals(ELSEWHERE, again.provider().baseUrl(), "the next check goes to the new address");
+        assertFalse(checks.recordRefused(again), "a host that never accepted the key cannot refuse it");
+        assertTrue(checks.recordAccepted(again));
         assertTrue(checks.recordRefused(again));
+    }
+
+    /** The vendor accepted the key at the old address, and that must not send it to the new one. */
+    @Test
+    void anAcceptanceFromAnOldAddressAcceptsNoOther() throws SQLException {
+        String id = added();
+        ProviderKeyChecks.StoredKey checked = checks.stored(provider, UUID.fromString(id)).orElseThrow();
+        moveTheProvider();
+
+        assertFalse(checks.recordAccepted(checked));
+
+        assertEquals(new Selection.AddressChanged(1), pool.selectForProvider(provider));
     }
 
     /** The secret was accepted at the old address only, so it is not stored for the new one. */
@@ -154,11 +168,7 @@ class ProviderKeyCheckResourceTest extends ProviderKeyResourceFixture {
         HttpServer moving = HttpServer.create(new InetSocketAddress(0), 0);
         moving.createContext("/", exchange -> {
             tried.incrementAndGet();
-            try {
-                moveTheProvider();
-            } catch (SQLException e) {
-                throw new IOException(e); // no answer, so the test fails
-            }
+            moveTheProvider(); // a failure gives no answer, so the test fails
             byte[] accepted = "{\"data\":[]}".getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, accepted.length);
@@ -168,7 +178,7 @@ class ProviderKeyCheckResourceTest extends ProviderKeyResourceFixture {
         moving.start();
         try {
             String shown = "http://localhost:" + moving.getAddress().getPort();
-            sql("UPDATE llm_provider SET base_url = ? WHERE id = ?", shown, provider);
+            TestPoolKeys.moveTo(provider, shown);
             request.accept(shown);
         } finally {
             moving.stop(0);
@@ -176,11 +186,13 @@ class ProviderKeyCheckResourceTest extends ProviderKeyResourceFixture {
         assertEquals(1, tried.get(), "the secret was tried at the old address");
     }
 
-    private void moveTheProvider() throws SQLException {
-        sql("UPDATE llm_provider SET base_url = ? WHERE id = ?", ELSEWHERE, provider);
+    private void moveTheProvider() {
+        TestPoolKeys.moveTo(provider, ELSEWHERE);
     }
 
+    /** Check on a card that shows the provider's address of now. */
     private ValidatableResponse check(String id) {
-        return given().when().post(path() + "/" + id + "/check").then().statusCode(200);
+        return given().contentType("application/json").body(Map.of("baseUrl", TestPoolKeys.at(provider).baseUrl()))
+                .when().post(path() + "/" + id + "/check").then().statusCode(200);
     }
 }

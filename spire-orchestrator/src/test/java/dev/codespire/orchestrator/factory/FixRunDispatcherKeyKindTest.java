@@ -41,4 +41,14 @@ class FixRunDispatcherKeyKindTest extends FixRunDispatcherFixture {
         assertEquals(List.of(), launched);
         assertEquals(1, keyKindsAsked.size(), "no other vendor's key is tried");
     }
+
+    @Test
+    void aFixRunWhoseKeysWaitForACheckIsRefusedWithWhatToPress() {
+        selection = new HarnessCredentialPool.Selection.AddressChanged(1);
+
+        FixRunDispatcher.Refused refused = assertInstanceOf(FixRunDispatcher.Refused.class, dispatch());
+
+        assertEquals(new KeyAddressChangedException("openai").runRefusal(), refused.why());
+        assertEquals(List.of(), launched);
+    }
 }

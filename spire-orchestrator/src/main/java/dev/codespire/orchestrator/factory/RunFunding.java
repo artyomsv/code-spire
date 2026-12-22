@@ -113,6 +113,7 @@ public class RunFunding {
             case HarnessCredentialPool.Selection.Chosen chosen -> chosen.member();
             // Its own refusal, because its own act ends it: raise a budget. No seat and no other vendor pays instead.
             case HarnessCredentialPool.Selection.OverBudget over -> throw HarnessKeys.budgetReached(harness, over.resetsAt());
+            case HarnessCredentialPool.Selection.AddressChanged ignored -> throw HarnessKeys.addressChanged(harness);
             case HarnessCredentialPool.Selection.Resting ignored -> throw new IllegalStateException("harness_credential_unavailable");
             case HarnessCredentialPool.Selection.AllRejected ignored -> throw new IllegalStateException("harness_credential_unavailable");
             case HarnessCredentialPool.Selection.Empty ignored -> throw new IllegalStateException("harness_credential_unavailable");

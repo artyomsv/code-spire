@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.attention;
 
 import dev.codespire.contract.attention.AttentionView;
 import dev.codespire.contract.attention.AttentionView.Severity;
+import dev.codespire.orchestrator.factory.KeyAddressChangedException;
 import dev.codespire.orchestrator.factory.KeyBudgets;
 import dev.codespire.orchestrator.factory.PoolHealth;
 import dev.codespire.orchestrator.factory.UsableKeys;
@@ -16,7 +17,8 @@ import java.util.UUID;
 
 /**
  * A switched-on LLM provider none of whose keys can pay now, at most one row for each. A budget is the row's reason when
- * at least one key reached its own: raising it is then one act that brings a key back. Any other reason is a row only
+ * at least one key reached its own: raising it is then one act that brings a key back. A provider whose address changed
+ * is the next reason, and a check is that act. Any other reason is a row only
  * for a provider that reviews use, and then it speaks for the refused keys behind it: {@link RefusedKeyAttentionRows}
  * and {@link RunAttentionRows} add none for the same keys.
  *
@@ -27,9 +29,13 @@ final class ProviderKeyAttentionRows {
 
     static final String BUDGET_CODE = "KEY_BUDGET_REACHED";
 
+    static final String ADDRESS_CODE = "KEY_ADDRESS_CHANGED";
+
     static final String UNAVAILABLE_CODE = "PROVIDER_KEYS_UNAVAILABLE";
 
     private static final String SETTINGS = "/settings/ai-providers";
+
+    private static final String REFUSED = " Reviews and runs on these keys are refused.";
 
     /** Whether {@code p} is the default provider or one an enabled repository names, as a condition. */
     static final String PAYS_REVIEWS = "(p.is_default OR EXISTS (SELECT 1 FROM repository r"
@@ -54,8 +60,10 @@ final class ProviderKeyAttentionRows {
             PoolHealth health = PoolHealth.readProvider(c, provider.id());
             if (health.exhausted() && health.overBudget() > 0) {
                 rows.add(new AttentionView(BUDGET_CODE, Severity.WARNING, provider.name(),
-                        KeyBudgets.noKeyUsable("API key of LLM provider '" + provider.name() + "'", health.resetsAt())
-                                + " Reviews and runs on these keys are refused.", SETTINGS));
+                        KeyBudgets.noKeyUsable(keyOf(provider), health.resetsAt()) + REFUSED, SETTINGS));
+            } else if (health.exhausted() && health.waiting() > 0) {
+                rows.add(new AttentionView(ADDRESS_CODE, Severity.WARNING, provider.name(),
+                        KeyAddressChangedException.noKeyUsable(keyOf(provider)) + REFUSED, SETTINGS));
             } else if (provider.paysReviews() && noneCanPay(health)) {
                 rows.add(new AttentionView(UNAVAILABLE_CODE, Severity.BLOCKING, provider.name(),
                         "LLM provider " + provider.name() + " has no API key that can pay now: each one is refused,"
@@ -66,15 +74,22 @@ final class ProviderKeyAttentionRows {
         }
     }
 
-    /** No key can pay, and no budget is a reason: a provider that reviews use then has the {@link #UNAVAILABLE_CODE} row. */
+    private static String keyOf(Provider provider) {
+        return "API key of LLM provider '" + provider.name() + "'";
+    }
+
+    /**
+     * No key can pay, and neither a budget nor a new address is a reason: a provider that reviews use then has the
+     * {@link #UNAVAILABLE_CODE} row.
+     */
     static boolean noneCanPay(PoolHealth health) {
-        return health.members() == 0 || (health.exhausted() && health.overBudget() == 0);
+        return health.members() == 0 || (health.exhausted() && health.overBudget() == 0 && health.waiting() == 0);
     }
 
     /**
      * Whether reviews use a provider whose switched-on keys pay for runs of this key kind. When no key of the kind can
-     * pay and none is over its budget, that provider's own row says so. A provider with no switched-on key does not
-     * count: its row is about another cause than the refused keys of the kind.
+     * pay, and no budget or new address is a reason, that provider's own row says so. A provider with no switched-on
+     * key does not count: its row is about another cause than the refused keys of the kind.
      */
     static boolean reviewsUseKeysOf(Connection c, String kind) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(REVIEW_KEYS_OF_KIND)) {

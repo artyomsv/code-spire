@@ -135,6 +135,13 @@ public class HarnessCredentialPool {
         record OverBudget(Instant resetsAt) implements Selection {
         }
 
+        /**
+         * Nothing is available now, and {@code count} keys wait for a check: their provider has another address than
+         * they were accepted at ({@link UsableKeys#AT_ACCEPTED_ADDRESS}). A check there brings a key back at once.
+         */
+        record AddressChanged(int count) implements Selection {
+        }
+
         /** No enabled member could pay: none is configured, or each one or its provider is switched off. */
         record Empty() implements Selection {
         }

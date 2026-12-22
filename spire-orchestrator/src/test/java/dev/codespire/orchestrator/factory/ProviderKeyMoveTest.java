@@ -136,6 +136,20 @@ class ProviderKeyMoveTest extends ProviderKeyMoveFixture {
                 "the move did not look for the provider's other keys, so it must not say there are none");
     }
 
+    /** A restored keyset lets a later start read the key. Its provider moved meanwhile, and the key must not follow. */
+    @Test
+    void aKeyMovedAtALaterStartBelongsToTheAddressItWasInUseAt() throws SQLException {
+        String name = aName();
+        UUID provider = provider(name, "TEST-secret");
+        sql("UPDATE llm_provider SET api_key_base_url = base_url WHERE id = ?", provider); // as V159 does
+        TestPoolKeys.moveTo(provider, "https://TEST-moved.example.test/v1");
+
+        assertEquals(1, move.moveAll());
+
+        assertEquals(List.of(new Moved(name, "openai", URL, true, "TEST-secret")), keysOf(provider));
+        assertTrue(keys.list(provider).getFirst().waitsForCheck());
+    }
+
     /** The error repeats at every start, so entering a secret must end it; a change of the settings enters none. */
     @Test
     void aNewSecretRemovesTheOneThatCouldNotBeMoved() throws SQLException {

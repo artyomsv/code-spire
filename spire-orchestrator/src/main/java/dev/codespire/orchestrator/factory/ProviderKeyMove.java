@@ -55,7 +55,7 @@ public class ProviderKeyMove {
     EncryptionService encryption;
 
     @Inject
-    ProviderKeys keys;
+    ProviderOwnKeys keys;
 
     /**
      * A provider that still holds its own key. {@code toString} leaves the ciphertext out.
@@ -162,7 +162,7 @@ public class ProviderKeyMove {
             pool.add(own); // the next provider may hold the same secret
         }
         warnAboutState(held, own);
-        ProviderKeys.dropHeldKey(c, held.providerId());
+        ProviderOwnKeys.drop(c, held.providerId());
         return own;
     }
 

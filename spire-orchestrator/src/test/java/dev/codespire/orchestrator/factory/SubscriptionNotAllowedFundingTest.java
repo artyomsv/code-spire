@@ -39,7 +39,7 @@ class SubscriptionNotAllowedFundingTest {
         SeatRestStore noRestingSeat = new SeatRestStore() {
             @Override
             public PoolHealth seatHealth(String harness) {
-                return new PoolHealth(0, 0, 0, null, 0, null);
+                return new PoolHealth(0, 0, 0, null, 0, null, 0);
             }
         };
         return RunFundingFixtures.funding(reached, pool, noRestingSeat);

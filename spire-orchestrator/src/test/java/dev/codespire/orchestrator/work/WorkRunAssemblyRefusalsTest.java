@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.orchestrator.caps.CapReachedException;
 import dev.codespire.orchestrator.caps.CapRefusal;
+import dev.codespire.orchestrator.factory.KeyAddressChangedException;
 import dev.codespire.orchestrator.factory.KeyBudgetReachedException;
 import org.junit.jupiter.api.Test;
 
@@ -43,6 +44,11 @@ class WorkRunAssemblyRefusalsTest {
         assertEquals("key_budget_reached:2027-01-01", WorkRunAssemblyRefusals.reasonOf(
                 new KeyBudgetReachedException("TEST-vendor", Instant.parse("2027-01-01T00:00:00Z"))));
         assertEquals("build_configuration_unavailable", reason("key_budget_reached:TEST-text"));
+    }
+
+    @Test
+    void aKeyThatWaitsForACheckIsNamed() {
+        assertEquals("key_address_changed", WorkRunAssemblyRefusals.reasonOf(new KeyAddressChangedException("TEST-vendor")));
     }
 
     /** Each cap keeps its own token on the item, so the page names the field to raise (2026-12-02). */

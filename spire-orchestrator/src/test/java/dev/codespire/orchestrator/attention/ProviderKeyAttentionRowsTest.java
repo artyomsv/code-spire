@@ -23,7 +23,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The rows of a provider none of whose keys can pay: which of the two it is, and that nothing in a row moves. */
+/** The rows of a provider none of whose keys can pay: which of the three it is, and that nothing in a row moves. */
 @QuarkusTest
 class ProviderKeyAttentionRowsTest {
 
@@ -132,6 +132,27 @@ class ProviderKeyAttentionRowsTest {
 
         assertEquals("KEY_BUDGET_REACHED", onlyRow().code());
         assertEquals(List.of("CREDENTIAL_REJECTED"), rowsAbout(label));
+    }
+
+    /** One press of Check ends it, so it is not "no key can pay", also for a provider of reviews. */
+    @Test
+    void aProviderWhoseAddressChangedSaysWhatToPress() throws SQLException {
+        reviewsUseIt();
+        key();
+        String refused = "TEST-attention-refused-" + UUID.randomUUID();
+        TestPoolKeys.markRejected(TestPoolKeys.addTo(provider, refused, "TEST-key"));
+        assertEquals(List.of(), rows(), "one key can pay");
+
+        TestPoolKeys.moveTo(provider, "https://TEST-moved.example.test/v1");
+
+        AttentionView row = onlyRow();
+        assertEquals("KEY_ADDRESS_CHANGED", row.code());
+        assertEquals(Severity.WARNING, row.severity());
+        assertEquals("/settings/ai-providers", row.action());
+        assertEquals("No API key of LLM provider '" + name + "' can be used now: the address of its provider changed, and"
+                + " a key is not sent to a new address before you check it. Press Check on the key in Settings → AI"
+                + " providers. Reviews and runs on these keys are refused.", row.message());
+        assertEquals(List.of("CREDENTIAL_REJECTED"), rowsAbout(refused), "two causes, two rows");
     }
 
     /** A provider kept for later blocks nobody, so it is no reason to ring. */

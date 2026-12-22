@@ -19,8 +19,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * The API keys of one LLM provider: list, add and change. {@link ProviderKeyChecks} records what the vendor says about
- * one. {@link HarnessCredentialPool} chooses among the same rows and switches them on and off.
+ * The API keys of one LLM provider: list, add and change. A new secret is stored with the address it was accepted at,
+ * and is sent to no other one ({@link UsableKeys#AT_ACCEPTED_ADDRESS}). {@link ProviderKeyChecks} records what
+ * the vendor says about one. {@link HarnessCredentialPool} chooses among the same rows and switches them on and off.
  *
  * <p>Every write locks the provider first and the key second. Deleting a provider takes the same order, so an add that
  * waited for the delete finds no provider instead of breaking a foreign key.
@@ -32,8 +33,9 @@ public class ProviderKeys {
     private static final String LIVE_KEY = "k.provider_id = ? AND k.auth_mode = 'API_KEY' AND k.erased_at IS NULL";
 
     private static final String VIEW = "SELECT k.id, k.provider_id, k.label, k.enabled, k.rejected_at,"
-            + " k.rate_limited_until, k.last_used_at, k.key_changed_at, " + KeyBudgets.COLUMNS
-            + " FROM harness_credential k " + KeyBudgets.SPENT + " WHERE " + LIVE_KEY;
+            + " k.rate_limited_until, k.last_used_at, k.key_changed_at, NOT (" + UsableKeys.AT_ACCEPTED_ADDRESS
+            + ") AS waits_for_check, " + KeyBudgets.COLUMNS + " FROM harness_credential k"
+            + " JOIN llm_provider p ON p.id = k.provider_id " + KeyBudgets.SPENT + " WHERE " + LIVE_KEY;
 
     private static final String UNIQUE_VIOLATION = "23505";
 
@@ -70,9 +72,24 @@ public class ProviderKeys {
         }
     }
 
-    /** A key as the API returns it. It has no field for the secret. */
+    /**
+     * A key as the API returns it. It has no field for the secret.
+     *
+     * @param waitsForCheck the provider has another address than the key was accepted at, so the key pays for nothing
+     *                      until a check there passes or the provider moves back
+     */
     public record KeyView(UUID id, UUID providerId, String label, boolean enabled, Instant rejectedAt,
-                          Instant rateLimitedUntil, Instant lastUsedAt, Instant keyChangedAt, KeyBudget budget) {
+                          Instant rateLimitedUntil, Instant lastUsedAt, Instant keyChangedAt, boolean waitsForCheck,
+                          KeyBudget budget) {
+    }
+
+    /** A secret the vendor accepted, and where. {@code toString} leaves the secret out. */
+    private record AcceptedSecret(String secret, String baseUrl) {
+
+        @Override
+        public String toString() {
+            return "AcceptedSecret[baseUrl=" + baseUrl + "]";
+        }
     }
 
     /**
@@ -149,7 +166,7 @@ public class ProviderKeys {
                 ps.setObject(6, providerId);
                 ps.executeUpdate();
             }
-            dropHeldKey(c, providerId);
+            ProviderOwnKeys.drop(c, providerId);
         } catch (SQLException e) {
             throw refused(in.label(), e);
         }
@@ -159,7 +176,8 @@ public class ProviderKeys {
 
     /**
      * Change a key in place, so its name, spending and history stay. A new secret also clears what the old one earned:
-     * the refusal, the rest, and the place at the end of the rotation.
+     * the refusal, the rest, and the place at the end of the rotation. A new label or budget accepts no address: a
+     * key that waits for a check goes on waiting.
      *
      * @return the key, or empty when this provider has no such key
      * @throws HarnessCredentialPool.DuplicateLabelException when another live key has this label
@@ -186,8 +204,8 @@ public class ProviderKeys {
                 }
             }
             if (in.hasSecret()) {
-                replaceSecret(c, keyId, in.apiKey());
-                dropHeldKey(c, providerId);
+                replaceSecret(c, keyId, new AcceptedSecret(in.apiKey(), tested.baseUrl()));
+                ProviderOwnKeys.drop(c, providerId);
             }
         } catch (SQLException e) {
             throw refused(in.label(), e);
@@ -197,64 +215,16 @@ public class ProviderKeys {
     }
 
     /** {@code key_changed_at} tells a later refusal of a run that started on the old secret from one of this secret. */
-    private void replaceSecret(Connection c, UUID keyId, String secret) throws SQLException {
+    private void replaceSecret(Connection c, UUID keyId, AcceptedSecret accepted) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
                 UPDATE harness_credential
-                   SET api_key = ?, key_changed_at = now(), rejected_at = NULL, rate_limited_until = NULL,
+                   SET api_key = ?, base_url = ?, key_changed_at = now(), rejected_at = NULL, rate_limited_until = NULL,
                        exhausted_at = NULL, updated_at = now()
                  WHERE id = ?
                 """)) {
-            ps.setString(1, encryption.encryptString(secret, HarnessCredentialPool.aad(keyId)));
-            ps.setObject(2, keyId);
-            ps.executeUpdate();
-        }
-    }
-
-    /**
-     * Adds a secret as a switched-on key named after its provider, on the caller's connection: the first key of a new
-     * provider, and the key a provider held in its own row. A switched-off provider's key is switched on too, because
-     * the provider's own state blocks it, and switching the provider on is then all it takes.
-     *
-     * <p>The live-label index decides which names are taken, so the loop asks it by inserting. A provider's name may
-     * be longer than a label, and is cut to leave room for the number. The provider must exist and be locked, or
-     * inserted, by the caller's transaction: with no provider no name is ever free.
-     *
-     * @return the label the key got
-     */
-    public String addNamedAfterProvider(Connection c, UUID providerId, String secret) throws SQLException {
-        UUID id = UUID.randomUUID();
-        try (PreparedStatement ps = c.prepareStatement("""
-                INSERT INTO harness_credential (id, label, type, base_url, api_key, provider_id)
-                SELECT CAST(? AS uuid), left(p.name, 128 - char_length(s.suffix)) || s.suffix, p.type, p.base_url,
-                       CAST(? AS text), p.id
-                  FROM llm_provider p CROSS JOIN (SELECT CAST(? AS text) AS suffix) s
-                 WHERE p.id = ?
-                ON CONFLICT (label) WHERE erased_at IS NULL DO NOTHING
-                RETURNING label
-                """)) {
-            ps.setObject(1, id);
-            ps.setString(2, encryption.encryptString(secret, HarnessCredentialPool.aad(id)));
-            ps.setString(3, "");
-            ps.setObject(4, providerId);
-            for (int number = 2; ; number++) {
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
-                        return rs.getString("label");
-                    }
-                }
-                ps.setString(3, " (" + number + ")");
-            }
-        }
-    }
-
-    /**
-     * Empties the place where a provider held its own key. After {@link ProviderKeyMove} only a key it could not
-     * decrypt is left there, and it is reported at every start until the operator enters a secret again.
-     */
-    static void dropHeldKey(Connection c, UUID providerId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE llm_provider SET api_key = NULL, updated_at = now() WHERE id = ? AND api_key IS NOT NULL")) {
-            ps.setObject(1, providerId);
+            ps.setString(1, encryption.encryptString(accepted.secret(), HarnessCredentialPool.aad(keyId)));
+            ps.setString(2, accepted.baseUrl());
+            ps.setObject(3, keyId);
             ps.executeUpdate();
         }
     }
@@ -292,6 +262,7 @@ public class ProviderKeys {
                 rs.getString("label"), rs.getBoolean("enabled"), HarnessCredentialPool.instant(rs, "rejected_at"),
                 HarnessCredentialPool.instant(rs, "rate_limited_until"),
                 HarnessCredentialPool.instant(rs, "last_used_at"),
-                HarnessCredentialPool.instant(rs, "key_changed_at"), KeyBudgets.read(rs));
+                HarnessCredentialPool.instant(rs, "key_changed_at"), rs.getBoolean("waits_for_check"),
+                KeyBudgets.read(rs));
     }
 }

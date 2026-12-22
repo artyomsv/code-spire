@@ -28,6 +28,9 @@ import java.util.function.IntSupplier;
  * <p>Only a 401 marks a key, the rule {@code RunCredentialFeedback} has for runs. A 403 can be about this server's
  * address or region, or about the listing the check asks for, and nobody asked for this check: marking on it would
  * empty the pool that builds share. It is logged. An outage, and a check that fails itself, change nothing.
+ *
+ * <p>Nobody asked for this check, so it sends a secret only where a pick could: the key is on, and it was accepted at the
+ * address its provider has now. An operator who switched a key off, or moved its provider, gets no request made with it.
  */
 @ApplicationScoped
 public class ReviewKeyFeedback {
@@ -107,10 +110,11 @@ public class ReviewKeyFeedback {
 
     /** The key and its provider's address are one read, so the secret goes nowhere else. No connection is held after it. */
     void check(UUID keyId) {
-        Optional<StoredKey> found = keys.stored(keyId);
+        Optional<StoredKey> found = keys.stored(keyId).filter(StoredKey::mayBeProbed);
         Optional<String> secret = found.flatMap(keys::secretOf);
         if (secret.isEmpty()) {
-            return; // erased, so it pays for nothing any more; or unreadable, which the pool marks at the next pick
+            // Off, or its provider moved; erased; or unreadable, which the pool marks at the next pick.
+            return;
         }
         StoredKey stored = found.orElseThrow();
         KeyProvider provider = stored.provider();

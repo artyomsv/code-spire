@@ -53,6 +53,16 @@ class RunFundingBudgetTest {
     }
 
     @Test
+    void aKeyThatWaitsForACheckRefusesWithWhatToPress() {
+        KeyAddressChangedException refused = assertThrows(KeyAddressChangedException.class,
+                () -> funding(new HarnessCredentialPool.Selection.AddressChanged(1)).fund(keyChoice()));
+
+        assertEquals("key_address_changed", refused.getMessage());
+        assertEquals("No openai key can be used now: the address of its provider changed, and a key is not sent to a new"
+                + " address before you check it. Press Check on the key in Settings → AI providers.", refused.runRefusal());
+    }
+
+    @Test
     void theOtherReasonsKeepTheirToken() {
         for (HarnessCredentialPool.Selection other : List.of(new HarnessCredentialPool.Selection.Empty(),
                 new HarnessCredentialPool.Selection.Resting(RESETS, 0),

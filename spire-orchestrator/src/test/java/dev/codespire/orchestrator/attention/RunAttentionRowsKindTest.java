@@ -92,6 +92,17 @@ class RunAttentionRowsKindTest {
         assertEquals(AttentionView.Severity.WARNING, budget.getFirst().severity());
     }
 
+    /** "Every key was refused" is wrong for it: the provider's own row says what to press. */
+    @Test
+    void aKindWithAKeyThatWaitsForACheckHasOnlyItsProvidersRow() throws SQLException {
+        UUID waiting = member("openai");
+        sql("UPDATE harness_credential SET base_url = 'https://TEST-gateway.example.test' WHERE id = '" + waiting + "'");
+        TestPoolKeys.markRejected(member("openai"));
+
+        assertEquals(List.of(), poolRows());
+        assertEquals(1, providerRows(ProviderKeyAttentionRows.ADDRESS_CODE).size());
+    }
+
     /** It has no row, but it serves no run either, so the other kind's row still says that none can start. */
     @Test
     void aKindOverItsBudgetStillCountsWhenNothingServes() throws SQLException {
@@ -175,11 +186,15 @@ class RunAttentionRowsKindTest {
     }
 
     private List<AttentionView> budgetRows() throws SQLException {
+        return providerRows(ProviderKeyAttentionRows.BUDGET_CODE);
+    }
+
+    private List<AttentionView> providerRows(String code) throws SQLException {
         List<AttentionView> rows = new ArrayList<>();
         try (Connection c = dataSource.getConnection()) {
             ProviderKeyAttentionRows.collect(c, rows);
         }
-        return rows.stream().filter(r -> ProviderKeyAttentionRows.BUDGET_CODE.equals(r.code())).toList();
+        return rows.stream().filter(r -> code.equals(r.code())).toList();
     }
 
     private List<AttentionView> poolRows() throws SQLException {

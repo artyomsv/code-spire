@@ -27,6 +27,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
@@ -137,6 +138,43 @@ class ReviewKeyFeedbackTest {
         feedback(keyUse).generateFailed(REVIEW_ID, SLOT);
 
         assertStillPays();
+    }
+
+    /**
+     * A review starts at the vendor. During a gateway cutover the operator switches off the old key and edits the
+     * provider's address. The review in flight fails, and nobody asked for a check, so the key goes nowhere.
+     */
+    @Test
+    void aKeySwitchedOffDuringACutoverGetsNoProbe() {
+        assertNoProbeAfter(gateway -> {
+            pool.remove(key);
+            TestPoolKeys.moveTo(provider, gateway);
+        });
+    }
+
+    @Test
+    void aSwitchedOffKeyGetsNoProbe() {
+        assertNoProbeAfter(gateway -> pool.remove(key));
+    }
+
+    @Test
+    void aKeyWhoseProviderMovedGetsNoProbe() {
+        assertNoProbeAfter(gateway -> TestPoolKeys.moveTo(provider, gateway));
+    }
+
+    private void assertNoProbeAfter(Consumer<String> change) {
+        WireMockServer gateway = new WireMockServer(options().dynamicPort());
+        gateway.start();
+        try {
+            change.accept(gateway.baseUrl());
+
+            feedback(keyUse).generateFailed(REVIEW_ID, SLOT);
+
+            assertEquals(0, gateway.getAllServeEvents().size(), "the new address");
+            assertEquals(0, vendor.getAllServeEvents().size(), "the old address");
+        } finally {
+            gateway.stop();
+        }
     }
 
     @Test

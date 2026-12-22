@@ -195,6 +195,9 @@ public class FixRunDispatcher {
             case HarnessCredentialPool.Selection.OverBudget over -> {
                 return new Refused(HarnessKeys.budgetReached(harness, over.resetsAt()).runRefusal());
             }
+            case HarnessCredentialPool.Selection.AddressChanged ignored -> {
+                return new Refused(HarnessKeys.addressChanged(harness).runRefusal());
+            }
             case HarnessCredentialPool.Selection.AllRejected rejected -> {
                 return new Refused("all " + rejected.count() + " harness credential(s) were refused by "
                         + "their provider, and nothing recovers on its own — an operator must "

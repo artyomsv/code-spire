@@ -116,6 +116,17 @@ class KeyPicksTest {
         assertEquals(second, assertInstanceOf(Selection.Chosen.class, selection).member().id());
     }
 
+    /** The key found first qualified; its provider moved before its row was free. */
+    @Test
+    void aProviderMovedWhileAPickWaitsStopsTheKey() throws Exception {
+        UUID key = TestPoolKeys.addTo(provider, label(), "TEST-key");
+
+        Selection selection = pickDuring("WITH moved AS (UPDATE llm_provider SET base_url = 'https://new.example.invalid'"
+                + " WHERE id = '" + provider + "') UPDATE harness_credential SET updated_at = now() WHERE id = ?", key);
+
+        assertEquals(new Selection.AddressChanged(1), selection);
+    }
+
     /** The new secret was entered for a new address, so it must not be handed out with the old one. */
     @Test
     void aSecretReplacedWhileAPickWaitsComesWithItsOwnAddress() throws Exception {
@@ -124,7 +135,8 @@ class KeyPicksTest {
 
         PoolMember member = assertInstanceOf(Selection.Chosen.class, pickDuring("WITH moved AS (UPDATE llm_provider"
                 + " SET base_url = 'https://new.example.invalid' WHERE id = '" + provider + "')"
-                + " UPDATE harness_credential SET api_key = '" + replaced + "' WHERE id = ?", key)).member();
+                + " UPDATE harness_credential SET api_key = '" + replaced + "', base_url = 'https://new.example.invalid'"
+                + " WHERE id = ?", key)).member();
 
         assertEquals("TEST-new-key", member.apiKey());
         assertEquals("https://new.example.invalid", member.baseUrl());

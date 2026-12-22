@@ -82,4 +82,16 @@ class RunResourceKeyKindTest {
                 + " Raise a budget to continue.", String.valueOf(refused.getResponse().getEntity()));
         assertEquals(1, kindsAsked.size(), "no other vendor's key is tried");
     }
+
+    @Test
+    void aPoolWhoseKeysWaitForACheckSaysWhatToPress() {
+        nothing = new HarnessCredentialPool.Selection.AddressChanged(1);
+
+        ClientErrorException refused = assertThrows(ClientErrorException.class,
+                () -> resource().harnessCredential("codex"));
+
+        assertEquals(409, refused.getResponse().getStatus());
+        assertEquals(new KeyAddressChangedException("openai").runRefusal(),
+                String.valueOf(refused.getResponse().getEntity()));
+    }
 }

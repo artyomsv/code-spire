@@ -38,6 +38,25 @@ class ProviderKeysMigrationTest extends ProviderKeysMigrationFixture {
         });
     }
 
+    /** Both kinds of key stay in use after the upgrade, and from then on each belongs to that address. */
+    @Test
+    void eachKeyIsAcceptedAtTheAddressOfItsProvider() throws SQLException {
+        UUID provider = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+        UUID seat = UUID.randomUUID();
+        inStagedSchema(c -> {
+            insert(c, new Provider(provider, "openai", URL, "TRUE, TRUE", OLD));
+            insert(c, new Key(key, "TEST-key", "openai", URL + "/", OLD));
+            insert(c, new Key(seat, "TEST-seat", "openai", URL + "/", OLD));
+            run(c, "UPDATE harness_credential SET auth_mode = 'SUBSCRIPTION' WHERE id = '" + seat + "'");
+        }, c -> {
+            assertEquals(URL, one(c, "SELECT base_url FROM harness_credential WHERE id = '" + key + "'"));
+            assertEquals(URL, one(c, "SELECT api_key_base_url FROM llm_provider WHERE id = '" + provider + "'"));
+            assertEquals(URL + "/", one(c, "SELECT base_url FROM harness_credential WHERE id = '" + seat + "'"),
+                    "a seat is not touched");
+        });
+    }
+
     @Test
     void withNoDefaultTheOldestProviderIsChosen() throws SQLException {
         UUID oldest = UUID.randomUUID();

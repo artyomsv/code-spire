@@ -13,6 +13,7 @@ import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.factory.RunCredentials;
 import dev.codespire.orchestrator.factory.RunFunding;
 import dev.codespire.orchestrator.factory.RunLaunch;
+import dev.codespire.orchestrator.factory.KeyAddressChangedException;
 import dev.codespire.orchestrator.factory.KeyBudgetReachedException;
 import dev.codespire.orchestrator.factory.SeatsRestingException;
 import dev.codespire.orchestrator.provider.ProviderRole;
@@ -118,6 +119,9 @@ public class ReviewRunDispatch {
         } catch (KeyBudgetReachedException reached) {
             // The date the first budget starts again, in the same places; no seat is tried.
             return new Refused(reached.runRefusal());
+        } catch (KeyAddressChangedException changed) {
+            // Which button brings a key back, in the same places.
+            return new Refused(changed.runRefusal());
         } catch (IllegalStateException refusal) {
             return new Refused(refusal.getMessage());
         }

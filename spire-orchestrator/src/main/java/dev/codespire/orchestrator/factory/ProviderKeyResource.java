@@ -84,6 +84,10 @@ public class ProviderKeyResource {
         }
     }
 
+    /** The provider's address as the operator saw it: a check sends the stored secret there, and nowhere else. */
+    public record CheckRequest(String baseUrl) {
+    }
+
     /** Result of {@link #check}: a safe {@code detail} on failure, null on success. */
     public record CheckResult(boolean ok, String detail) {
     }
@@ -100,7 +104,7 @@ public class ProviderKeyResource {
             throw badRequest("apiKey is required");
         }
         LlmProviderConfig provider = provider(providerId);
-        requireShownAddress(in, provider.baseUrl());
+        requireShownAddress(in.baseUrl(), provider.baseUrl());
         validator.ping(provider.type(), provider.baseUrl(), wanted.apiKey());
         KeyView added = refusingConflicts(() -> keys.add(new TestedAt(provider.id(), provider.baseUrl()), wanted))
                 .orElseThrow(() -> notFound("No LLM provider " + providerId));
@@ -117,7 +121,7 @@ public class ProviderKeyResource {
         StoredKey stored = stored(providerId, keyId);
         KeyProvider provider = stored.provider();
         if (wanted.hasSecret()) {
-            requireShownAddress(in, provider.baseUrl());
+            requireShownAddress(in.baseUrl(), provider.baseUrl());
             validator.ping(provider.type(), provider.baseUrl(), wanted.apiKey());
         }
         TestedAt tested = new TestedAt(provider.id(), provider.baseUrl());
@@ -130,13 +134,17 @@ public class ProviderKeyResource {
     /**
      * Asks the vendor about the stored key and records the answer. Only a 401 or a 403 is a refusal: an outage or an
      * unexpected status says nothing about the key, so it changes nothing.
+     *
+     * <p>A check is also how an operator accepts a new address of the provider for this key. So it takes the address the
+     * operator saw, and with another one it is refused before the secret is even decrypted.
      */
     @POST
     @Path("/{keyId}/check")
-    @Consumes(MediaType.WILDCARD) // no request body, so no JSON content type is asked for
-    public CheckResult check(@PathParam("providerId") String providerId, @PathParam("keyId") String keyId) {
+    public CheckResult check(@PathParam("providerId") String providerId, @PathParam("keyId") String keyId,
+                             CheckRequest in) {
         StoredKey stored = stored(providerId, keyId);
         KeyProvider provider = stored.provider();
+        requireShownAddress(in == null ? null : in.baseUrl(), provider.baseUrl());
         Optional<String> secret = checks.secretOf(stored);
         if (secret.isEmpty()) {
             LOG.warnf("API key %s cannot be decrypted, so it was not checked", stored.id());
@@ -178,18 +186,17 @@ public class ProviderKeyResource {
     }
 
     /**
-     * Refuses a secret that was typed for another address than the provider has now. Call it before the secret is sent
-     * anywhere. The two are compared as they are: the row holds an address exactly as it was sent, and a read returns it
-     * so.
+     * Refuses to send a secret to another address than the operator saw. Call it before the secret is sent anywhere.
+     * The two are compared as they are: the row holds an address exactly as it was sent, and a read returns it so.
      */
-    private static void requireShownAddress(KeyRequest in, String current) {
-        if (in.baseUrl() == null || in.baseUrl().isBlank()) {
-            throw badRequest("baseUrl is required with apiKey: send the address of the provider that you want the key"
+    private static void requireShownAddress(String shown, String current) {
+        if (shown == null || shown.isBlank()) {
+            throw badRequest("baseUrl is required: send the address of the provider that you want the key"
                     + " to go to");
         }
-        if (!in.baseUrl().equals(current)) {
+        if (!shown.equals(current)) {
             throw refusal(Response.Status.CONFLICT, "The address of this provider is not the one you saw, so the key"
-                    + " was not sent and not saved. Reload the page and check the address.");
+                    + " was not sent and nothing was saved. Reload the page and check the address.");
         }
     }
 

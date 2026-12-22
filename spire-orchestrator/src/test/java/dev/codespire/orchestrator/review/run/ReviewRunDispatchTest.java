@@ -4,6 +4,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.orchestrator.caps.CapRefusal;
 import dev.codespire.orchestrator.factory.RunLaunch;
+import dev.codespire.orchestrator.factory.KeyAddressChangedException;
 import dev.codespire.orchestrator.factory.SeatsRestingException;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import org.junit.jupiter.api.Test;
@@ -104,6 +105,17 @@ class ReviewRunDispatchTest extends ReviewRunDispatchFixture {
 
         assertEquals(new ReviewRunDispatch.Refused("No TEST-vendor key can be used now, and at least one has reached"
                 + " its budget. The first budget starts again on 2027-01-01 00:00 UTC. Raise a budget to continue."), outcome);
+        assertTrue(rows.isEmpty(), "a refusal writes no row");
+        assertTrue(reviewLane.isEmpty() && buildLane.isEmpty(), "and sends nothing");
+    }
+
+    @Test
+    void aKeyThatWaitsForACheckRefusesTheDispatchWithWhatToPress() {
+        fundingKeyWaits = true;
+
+        ReviewRunDispatch.Outcome outcome = dispatch().dispatch(REQUEST);
+
+        assertEquals(new ReviewRunDispatch.Refused(new KeyAddressChangedException("TEST-vendor").runRefusal()), outcome);
         assertTrue(rows.isEmpty(), "a refusal writes no row");
         assertTrue(reviewLane.isEmpty() && buildLane.isEmpty(), "and sends nothing");
     }

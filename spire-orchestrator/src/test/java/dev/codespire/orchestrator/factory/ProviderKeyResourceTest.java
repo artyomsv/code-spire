@@ -199,7 +199,8 @@ class ProviderKeyResourceTest extends ProviderKeyResourceFixture {
         vendor.resetRequests();
 
         given().contentType("application/json").body(input(NEW_SECRET)).when().put(elsewhere).then().statusCode(404);
-        given().when().post(elsewhere + "/check").then().statusCode(404);
+        given().contentType("application/json").body(input(null)).when().post(elsewhere + "/check")
+                .then().statusCode(404);
 
         assertEquals(0, vendor.getAllServeEvents().size(), "a secret is not sent for a key that is not there");
     }
@@ -212,6 +213,7 @@ class ProviderKeyResourceTest extends ProviderKeyResourceFixture {
         given().contentType("application/json").body(input(SECRET)).when().post(path()).then().statusCode(403);
         given().contentType("application/json").body(input(SECRET)).when().put(path() + "/" + UUID.randomUUID())
                 .then().statusCode(403);
-        given().when().post(path() + "/" + UUID.randomUUID() + "/check").then().statusCode(403);
+        given().contentType("application/json").body(input(null))
+                .when().post(path() + "/" + UUID.randomUUID() + "/check").then().statusCode(403);
     }
 }

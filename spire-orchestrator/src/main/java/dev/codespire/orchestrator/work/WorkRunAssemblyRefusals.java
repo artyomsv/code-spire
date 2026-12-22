@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.llm.HarnessPolicy;
 import dev.codespire.contract.review.TokenType;
+import dev.codespire.orchestrator.factory.KeyAddressChangedException;
 import dev.codespire.orchestrator.factory.KeyBudgetReachedException;
 import java.util.Set;
 
@@ -22,6 +23,7 @@ final class WorkRunAssemblyRefusals {
     /** Reasons the dashboard has a sentence for, and which carry no payload at all. */
     private static final Set<String> NAMED = Set.of(
             "factory_account_unavailable", "harness_credential_unavailable", "deployment_spend_cap_reached",
+            KeyAddressChangedException.REASON,
             // Its own token since 2026-12-02: a call cap reported as the spend cap sent the operator to the wrong field.
             "deployment_call_cap_reached",
             "model_pricing_unavailable", "model_disabled", "catalogue_unavailable",

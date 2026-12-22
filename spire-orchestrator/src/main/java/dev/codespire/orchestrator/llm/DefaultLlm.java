@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.llm;
 
+import dev.codespire.orchestrator.factory.KeyAddressChangedException;
 import dev.codespire.orchestrator.factory.KeyBudgetReachedException;
 import dev.codespire.orchestrator.factory.KeyBudgets;
 
@@ -54,7 +55,12 @@ public record DefaultLlm(String packed, String model, String providerName, UUID 
          * No key of the review's provider can pay now, and the first to return is one that spent its budget. Apart from
          * {@link #NO_USABLE_KEY}, because its fix is to raise a budget.
          */
-        KEY_BUDGET_REACHED
+        KEY_BUDGET_REACHED,
+        /**
+         * No key of the review's provider can pay now, and at least one waits for a check: the provider has another
+         * address than the key was accepted at. Its fix is one press of Check.
+         */
+        KEY_ADDRESS_CHANGED
     }
 
     private static final String NO_DEFAULT_MODEL_TEXT =
@@ -105,6 +111,10 @@ public record DefaultLlm(String packed, String model, String providerName, UUID 
         return new DefaultLlm(null, "", providerName, null, Refusal.KEY_BUDGET_REACHED, resetsAt);
     }
 
+    public static DefaultLlm keyAddressChanged(String providerName) {
+        return new DefaultLlm(null, "", providerName, null, Refusal.KEY_ADDRESS_CHANGED, null);
+    }
+
     public boolean isSpendable() {
         return refusal == null;
     }
@@ -116,7 +126,7 @@ public record DefaultLlm(String packed, String model, String providerName, UUID 
      */
     public boolean isKeyRefusal() {
         return refusal != null && switch (refusal) {
-            case NO_USABLE_KEY, KEY_BUDGET_REACHED -> true;
+            case NO_USABLE_KEY, KEY_BUDGET_REACHED, KEY_ADDRESS_CHANGED -> true;
             case NO_DEFAULT_PROVIDER, NO_DEFAULT_MODEL, MODEL_NOT_PRICEABLE, REPOSITORY_PROVIDER_OFF -> false;
         };
     }
@@ -137,6 +147,7 @@ public record DefaultLlm(String packed, String model, String providerName, UUID 
             case NO_USABLE_KEY -> "provider_key_unavailable: LLM provider '" + providerName
                     + "' has no API key that can pay now";
             case KEY_BUDGET_REACHED -> KeyBudgetReachedException.REASON + ": " + budgetSentence();
+            case KEY_ADDRESS_CHANGED -> KeyAddressChangedException.REASON + ": " + addressSentence();
         };
     }
 
@@ -157,10 +168,19 @@ public record DefaultLlm(String packed, String model, String providerName, UUID 
             case NO_USABLE_KEY -> "LLM provider '" + providerName + "' has no API key that can pay now. Add a key, or"
                     + " switch on or check an existing one, in Settings → AI providers.";
             case KEY_BUDGET_REACHED -> budgetSentence() + " Budgets are in Settings → AI providers.";
+            case KEY_ADDRESS_CHANGED -> addressSentence();
         };
     }
 
     private String budgetSentence() {
-        return KeyBudgets.noKeyUsable("API key of LLM provider '" + providerName + "'", resetsAt);
+        return KeyBudgets.noKeyUsable(keyOfProvider(), resetsAt);
+    }
+
+    private String addressSentence() {
+        return KeyAddressChangedException.noKeyUsable(keyOfProvider());
+    }
+
+    private String keyOfProvider() {
+        return "API key of LLM provider '" + providerName + "'";
     }
 }
