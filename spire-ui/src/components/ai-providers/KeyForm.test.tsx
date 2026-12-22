@@ -124,9 +124,32 @@ describe('KeyForm — edit', () => {
     expect(update()).toHaveBeenCalledTimes(1);
   });
 
-  it('says when the secret was last replaced, only if it was', () => {
+  it('says when the secret was last replaced', () => {
     renderForm(providerKey({ keyChangedAt: '1970-01-01T00:00:00Z' }));
     expect(screen.getByText(/^Key last changed on/)).toBeInTheDocument();
+  });
+
+  it('says nothing of a change when the secret was never replaced', () => {
+    renderForm(providerKey({ keyChangedAt: null }));
+    expect(screen.queryByText(/^Key last changed on/)).toBeNull();
+  });
+
+  it.each([
+    ['says that the budget is reached', true, '2099-01-01T00:00:00Z', 1],
+    ['does not say so below the budget', false, '2099-01-01T00:00:00Z', 0],
+    ['does not say so once the reset is past', true, '1970-01-01T00:00:00Z', 0],
+  ])('%s', (_name, reached, resetsAt, shown) => {
+    renderForm(providerKey({ budget: keyBudget({ reached, resetsAt }) }));
+    expect(screen.queryAllByText('Budget reached')).toHaveLength(shown);
+  });
+
+  it.each([
+    ['About reset day — key', "A day after the month's end means the month's last day. The reset is at midnight UTC."],
+    ['About new key — key', 'A key can only be replaced, never read back.'],
+  ])('explains itself at "%s"', (about, hint) => {
+    renderForm(providerKey());
+    fireEvent.focus(button(about));
+    expect(screen.getByRole('tooltip')).toHaveTextContent(hint);
   });
 });
 

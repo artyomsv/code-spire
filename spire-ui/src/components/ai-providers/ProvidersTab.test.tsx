@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import * as api from '../../api';
 import { llmProvider as provider, manualModel } from '../../test/llmSettingsFixtures';
-import { providerKey } from '../../test/providerKeyFixtures';
+import { keyBudget, providerKey } from '../../test/providerKeyFixtures';
 import { queryWrapper } from '../../test/queryWrapper';
 import * as keysApi from './aiProvidersApi';
 import ProvidersTab from './ProvidersTab';
@@ -242,6 +242,27 @@ describe('ProvidersTab — an address change', () => {
     await saveAddress(provider().baseUrl);
     await screen.findByRole('rowheader', { name: 'TEST-key' });
     expect(screen.queryByText(/tested at the old address/)).toBeNull();
+  });
+});
+
+describe('ProvidersTab — the key panel', () => {
+  it('starts again for another key, so what was typed for one is never saved to the other', async () => {
+    vi.mocked(keysApi.fetchProviderKeys).mockResolvedValue([
+      providerKey(),
+      providerKey({ id: 'TEST-key-2', label: 'TEST-second', budget: keyBudget({ limitMillicents: 200_000, resetDay: 9 }) }),
+    ]);
+    renderTab();
+    fireEvent.click(await enabledButton('Edit TEST-key'));
+    const first = await screen.findByRole('dialog', { name: 'Edit key' });
+    fireEvent.change(within(first).getByLabelText('New key'), { target: { value: 'TEST-secret' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit TEST-second' }));
+
+    const second = screen.getByRole('dialog', { name: 'Edit key' });
+    expect(within(second).getByLabelText('New key')).toHaveValue('');
+    expect(within(second).getByLabelText('Label')).toHaveValue('TEST-second');
+    expect(within(second).getByLabelText('Budget (USD)')).toHaveValue('2.00');
+    expect(within(second).getByLabelText('Reset day')).toHaveValue('9');
   });
 });
 

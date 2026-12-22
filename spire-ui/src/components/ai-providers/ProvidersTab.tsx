@@ -104,7 +104,10 @@ export default function ProvidersTab({ addressChanges }: { addressChanges: Addre
           onClose={() => setForm(null)} onSaved={providerSaved} />
       )}
       {keyTarget && (
-        <KeyForm providerId={keyTarget.providerId} initial={keyTarget.initial} onClose={() => setKeyTarget(null)}
+        // Keyed: the panel does not trap focus, so another row's Edit can be pressed behind it. A form kept for that
+        // row would save what was typed for the first key to the second.
+        <KeyForm key={`${keyTarget.providerId}/${keyTarget.initial?.id ?? 'new'}`}
+          providerId={keyTarget.providerId} initial={keyTarget.initial} onClose={() => setKeyTarget(null)}
           onSaved={(saved, tested) => keySaved(keyTarget.providerId, saved.id, tested)} />
       )}
       {deleting && (
