@@ -198,6 +198,46 @@ describe('ProvidersTab — an address change', () => {
     expect(await screen.findByText(/tested at the old address: TEST-key\./)).toBeInTheDocument();
   });
 
+  /** Opens a key panel, types a secret when given one, saves and waits for the panel to close. */
+  async function saveKey(open: string, secret?: { field: string; label?: string }) {
+    fireEvent.click(await enabledButton(open));
+    const panel = await screen.findByRole('dialog');
+    if (secret?.label) fireEvent.change(within(panel).getByLabelText('Label'), { target: { value: secret.label } });
+    if (secret) fireEvent.change(within(panel).getByLabelText(secret.field), { target: { value: 'TEST-secret' } });
+    fireEvent.click(within(panel).getByRole('button', { name: secret ? 'Test and save' : 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  }
+
+  it('stops asking about a key whose secret was replaced, since that save tested it', async () => {
+    vi.spyOn(keysApi, 'updateProviderKey').mockResolvedValue(providerKey());
+    await saveAddress('https://new.example.test/v1');
+    await screen.findByText(/tested at the old address: TEST-key\./);
+
+    await saveKey('Edit TEST-key', { field: 'New key' });
+    await waitFor(() => expect(screen.queryByText(/tested at the old address/)).toBeNull());
+  });
+
+  it('keeps asking after an edit that sent no secret', async () => {
+    vi.spyOn(keysApi, 'updateProviderKey').mockResolvedValue(providerKey());
+    await saveAddress('https://new.example.test/v1');
+    await screen.findByText(/tested at the old address: TEST-key\./);
+
+    await saveKey('Edit TEST-key');
+    expect(screen.getByText(/tested at the old address: TEST-key\./)).toBeInTheDocument();
+  });
+
+  it('does not ask about a key that was added at the new address', async () => {
+    const added = providerKey({ id: 'TEST-key-2', label: 'TEST-second' });
+    vi.spyOn(keysApi, 'addProviderKey').mockResolvedValue(added);
+    await saveAddress('https://new.example.test/v1');
+    await screen.findByText(/tested at the old address: TEST-key\./);
+    vi.mocked(keysApi.fetchProviderKeys).mockResolvedValue([providerKey(), added]);
+
+    await saveKey('Add key to TEST-provider', { field: 'API key', label: 'TEST-second' });
+    await screen.findByRole('rowheader', { name: 'TEST-second' });
+    expect(screen.getByText(/tested at the old address: TEST-key\./)).toBeInTheDocument();
+  });
+
   it('asks for nothing when the address stayed the same', async () => {
     await saveAddress(provider().baseUrl);
     await screen.findByRole('rowheader', { name: 'TEST-key' });

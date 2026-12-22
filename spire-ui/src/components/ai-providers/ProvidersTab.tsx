@@ -11,6 +11,7 @@ import { preparationKeys } from '../work-items/workQueries';
 import {
   failureText, invalidateLlmSettings, type KeyView,
 } from './aiProvidersApi';
+import KeyForm from './KeyForm';
 import ProviderCard, { type ProviderCardActions } from './ProviderCard';
 import ProviderForm from './ProviderForm';
 import type { AddressChanges } from './useAddressChanges';
@@ -40,8 +41,7 @@ export default function ProvidersTab({ addressChanges }: { addressChanges: Addre
   const [form, setForm] = useState<'new' | LlmProviderView | null>(null);
   const [deleting, setDeleting] = useState<LlmProviderView | null>(null);
   const [defaultFor, setDefaultFor] = useState<LlmProviderView | null>(null);
-  // The key panel mounts from this value.
-  const [, setKeyTarget] = useState<KeyTarget | null>(null);
+  const [keyTarget, setKeyTarget] = useState<KeyTarget | null>(null);
   // An attention row names one provider; land the operator on it, not just on this page.
   useEditDeepLink(current ? providers : NO_PROVIDERS, setForm);
 
@@ -58,6 +58,12 @@ export default function ProvidersTab({ addressChanges }: { addressChanges: Addre
     if (form !== null && form !== 'new' && form.baseUrl !== saved.baseUrl) addressChanges.addressChanged(saved.id);
     setForm(null);
     await invalidateLlmSettings(client);
+  }
+
+  /** A saved secret was tested at the current address, so the "old address" hint no longer names that key. */
+  function keySaved(providerId: string, keyId: string, tested: boolean) {
+    if (tested) addressChanges.keyPassed(providerId, keyId);
+    setKeyTarget(null);
   }
 
   async function remove(provider: LlmProviderView) {
@@ -96,6 +102,10 @@ export default function ProvidersTab({ addressChanges }: { addressChanges: Addre
         <ProviderForm initial={form === 'new' ? null : form} models={models}
           hasEnabledDefault={providers.some(p => p.isDefault && p.enabled)}
           onClose={() => setForm(null)} onSaved={providerSaved} />
+      )}
+      {keyTarget && (
+        <KeyForm providerId={keyTarget.providerId} initial={keyTarget.initial} onClose={() => setKeyTarget(null)}
+          onSaved={(saved, tested) => keySaved(keyTarget.providerId, saved.id, tested)} />
       )}
       {deleting && (
         <ConfirmDialog title={`Delete “${deleting.name}”?`} danger confirmLabel="Delete" busyLabel="Deleting…"
