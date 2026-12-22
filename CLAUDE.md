@@ -313,7 +313,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   worker runs a cluster self-check before it takes a run (`SPIRE_RUN_K8S_SELF_CHECK` `enforce` or `skip`: Kubernetes 1.29 or later, the
   chart Role's verbs and no more, `default-deny`, and three probe pods for egress, the canary and ingress; a refusal stops startup with one
   sentence per reason, listed in deploy/README.md); `egressOf` and `modelProxyOf` read the proxy pod's logs (a cancelled unit has none);
-  `CredentialRoute.modelCallPaths` names the harness's model calls; the chart adds a ResourceQuota (raise it with `reviewConcurrency`) and a
+  `CredentialRoute.modelCallPaths` names the harness's model calls; the chart adds a ResourceQuota (raise it with `reviewConcurrency` and `buildConcurrency`) and a
   startup probe `runWorker.startupSeconds` 480 (>= 120 + unit start timeout + seal deadline); the kind CI job runs in parallel (about 8.5
   minutes). Upgrade: rebuild the publisher image (`spire-listen`) with the run worker. Not yet: a review on DOKS. Builds, `PublicationRuntime` on Kubernetes and a second build harness moved to a later milestone (ROADMAP M5 is rewritten).
   Docs/UNVERIFIED.md, "Harness reviews on Kubernetes, slice 1" and "slice 2".
@@ -406,8 +406,9 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (`CheckProxyEnvironment`). A refused verify is `verify_could_not_run`; only the run worker's log names why.
   A permit lasts `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 on Docker, 300 from the chart). Two build-lane workers on
   one run namespace are not supported: a sibling's watchdog can cancel a live verify.
-  **Several factory runs at a time** (artyomsv/code-spire#668, 2026-12-22; in CI, not live-proven; the chart value comes
-  with artyomsv/code-spire#669): `SPIRE_RUN_BUILD_CONCURRENCY` slots (default 1) on the pool `build-runs`. A stop interrupts
+  **Several factory runs at a time** (artyomsv/code-spire#668, 2026-12-22; in CI, not live-proven): `SPIRE_RUN_BUILD_CONCURRENCY`
+  slots (default 1, chart `runWorker.buildConcurrency`) on the pool `build-runs`. The chart checks its quota against the
+  slots with the sizes in `deploy/helm/spire/files/unit-sizes.yaml`; change a pod's size in Java and in that file together. A stop interrupts
   those threads, so after every new blocking wait of a build, a `/fix` or a check ask `isAbandoned` (`WorkerStopped`)
   before you remove, record or report anything: an interrupted wait looks like a failed run.
   **Step 7, production** (branch `feat/k8s-production`, 2026-12-19; live-proven the same day with a stand-in agent
@@ -419,7 +420,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   when no storage class is named and logs the class the cluster gave it, or a warning when it gave none
   (`SelfCheckStorage`). Never make it refuse: a worker that only reviews needs no disk, and a quota full of parked
   builds must not stop the worker that publishes them. The render refuses
-  a quota under 2 claims or twice the disk when the build lane is on. The upgrade order of the whole feature is one note in docs/HISTORY.md.
+  a quota too small for its slots. The upgrade order of the whole feature is one note in docs/HISTORY.md.
 
 - **Shallow review clones and spread units** (branch `feat/review-clone-depth-and-spread`, 2026-12-15; built, not
   live-proven). A review run's init fetches only the head and the target branch, 100 commits deep
@@ -641,6 +642,7 @@ docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env up -d      # fr
 ./deploy/e2e.sh http://localhost:34700 http://localhost:34767               # 28 checks
 SPIRE_E2E_CA_FILE=… ./deploy/e2e.sh https://localhost:34743 http://localhost:34767  # same, through compose.tls.yml
 ./deploy/helm/spire/tests/render.sh --self-test                             # chart invariants
+./deploy/compose-slots.sh                                                   # both compose files pass the run worker's slots
 ./deploy/render-manifests.sh --check                                        # rendered-manifest drift
 ```
 

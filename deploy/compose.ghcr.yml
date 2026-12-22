@@ -196,8 +196,9 @@ services:
     profiles: [factory]
     image: ghcr.io/artyomsv/spire-run-worker:${SPIRE_VERSION:-edge}
     <<: *service-common
-    # The stop grace the worker gets to end its open read-only runs (SPIRE_RUN_SHUTDOWN_BUDGET, 45 s, must stay
-    # below it). Docker's default is 10 s, which kills the worker in the middle of its reports.
+    # The stop grace the worker gets to end its open read-only runs (SPIRE_RUN_SHUTDOWN_BUDGET, 45 s) and
+    # to interrupt its builds; the worker refuses a budget of 53 s or more. Docker's default is 10 s, which
+    # kills the worker in the middle of its reports.
     stop_grace_period: 60s
     environment:
       <<: *service-env
@@ -208,6 +209,10 @@ services:
       SPIRE_OIDC_CLIENT_SECRET: ${SPIRE_OIDC_RUN_WORKER_SECRET:?set in .env}
       # The arm that places run units: compose runs them on this host's Docker daemon (kubernetes needs a cluster).
       SPIRE_RUN_RUNTIME: ${SPIRE_RUN_RUNTIME:-docker}
+      # How many reviews, and how many factory runs, this worker does at once. Each run is a full set of containers on
+      # this host; see deploy/README.md, "Several builds at a time", before you raise one.
+      SPIRE_RUN_REVIEW_CONCURRENCY: ${SPIRE_RUN_REVIEW_CONCURRENCY:-2}
+      SPIRE_RUN_BUILD_CONCURRENCY: ${SPIRE_RUN_BUILD_CONCURRENCY:-1}
       # The run unit's three companion images, published beside the services and defaulting to the SAME
       # tag as this worker, so a unit is never a newer worker driving an older publisher. The worker
       # requires the publisher image (a run unit with no publisher is a run whose work can never leave the

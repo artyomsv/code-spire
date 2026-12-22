@@ -62,7 +62,12 @@ fake runtime, and by two held builds at once on kind.
   Without a stop the same loss exists when the broker is away.
 - **A record that arrives during the stop.** After the pools have closed, the library refuses to run a handler. A command
   read in those last seconds may go to the dead-letter topic instead of the next worker. It was so for reviews before.
-- **The load.** What two or more builds need of a host or a quota was not measured (artyomsv/code-spire#669).
+- **The load.** What two or more builds need of a host or a quota was not measured. The chart's quota check and the guide's
+  table (artyomsv/code-spire#669) are added up from the sizes in the code, and tests compare the two. No cluster has run a
+  full house of more than one build slot at the quota the guide gives.
+- **An approved delivery beside a full house.** Its publisher pod runs on the control channel and takes no slot, and the
+  chart's quota check does not count it. By the sizes, the default quota and the guide's have room for one. A quota of
+  exactly the smallest values may refuse it, and several deliveries at once were not looked at.
 
 **What would settle it.** Three tickets at once on a local stack with three slots, and a worker restart while they build.
 
