@@ -335,7 +335,7 @@ and the methods GitHub allows at `GET …/land/options`.
 ## Review fix (artyomsv/code-spire#623)
 
 With Review `auto`, a completed review of the delivered head that the repository's `BlockingRule` holds starts one
-review fix batch instead of waiting with `review_blockers_open`. A review skipped for failed checks can also start a batch. Every other Review mode waits as before. Three
+review fix batch instead of waiting with `review_blockers_open`. A review skipped for failed checks can also start a batch, and so can a review that waits for checks on a pull request that conflicts with its base (below). Every other Review mode waits as before. Three
 milestones, decided in `WorkReviewFixLifecycle` and appended under `WorkItemTransitions.lockItem`:
 
 | Milestone | Item after it | When |
@@ -364,7 +364,26 @@ takeover after it, until a later head's review clears it, land, a close, a merge
 `readmission_review_fix_pending` (readmit or resume while it holds); Stop ends such an item while it waits at review or
 is suspended. A stop whose fix push delivery confirmed keeps the pushed head. `GET /api/work-items/{id}/review-fixes` returns `inProgress`, `handedOver`, `stoppable` and the
 current generation's batches with their run and verify outcome.
-Each round's `targetKind` is `findings` (including pre-V156 rounds) or `checks`. A check target's
+**A conflict (artyomsv/code-spire#664, V158).** GitHub starts no `pull_request` workflow on a pull request that conflicts
+with its base. The review wait's own read of the pull request stores `review_checks_wait.conflicting` (null until GitHub
+has said; an unknown answer keeps the last one), and the item sweep reads that row, never the forge. With Review `auto`
+such an item gets one batch, kind `conflict`: the run merges the base branch's current commit, named by its id, and
+gets it as its merged base, as a land fix does. While that commit is not known no batch starts. A review skipped for
+failed checks gets it too when its checks can no longer finish. Failed checks on the same head, those of a list that has
+not finished included, are repaired in the same batch, kind
+`checks` with `base_tip` set; checks whose logs name no place do not stop the repair. Checks that are green start the
+review, and land repairs the conflict. The hand-off reasons name the conflict: `review_fix_conflict_left` (any target
+of the batch left, or not reported: nothing was pushed, so the conflict stands), `review_fix_conflict_run_failed`, `review_fix_conflict_already_tried`, `review_fix_conflict_limit_reached`. A push
+that conflicts again ends its batch as `conflicted`. With another Review mode the item waits with
+`review_waits_on_conflict`; `waitsOnConflict` on the review's list row and detail says the same for every pull request. A
+conflict just found holds a start that is not green once per round, until the next read (`conflicting_since`, asked for in
+the start's own claim). While GitHub has not worked out whether a head without checks conflicts, the head is read again
+for up to about a minute (`merge_unknown_since`), then its review starts. No review
+starts on the head a repair builds on, past the 60-minute timeout too: the start's claim and the repair take the same
+lock (`ConflictRepairHold`). The head the repair pushes is not held. Of two overlapping reads the one that asked the
+forge last wins (`conflict_read_at`).
+
+Each round's `targetKind` is `findings` (including pre-V156 rounds), `checks` or `conflict`. A check target's
 `location` is `Check <number>`: CI wrote the job's name, so it stays out of the response. Their messages and leftover reasons are generic so diagnostics
 stay out of the response. `reviewedHead` is the starting SHA and `fixedHead` is the push seen by the
 next review or its checks. Terminal `state: ci_failed` means CI failed on that push and review was

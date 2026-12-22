@@ -2755,6 +2755,23 @@ Record the pull request and both SHAs. Confirm the round updates without a reloa
 `ci_failed` with the pushed SHA and an unknown remaining count, and keeps its verify result.
 Check that the next round names checks and exposes no job logs in the API or dashboard.
 
+### Conflict repair in the review step (V158, one conflict live)
+
+artyomsv/code-spire#664. Live on 2026-12-22 on the dev stack (orchestrator from
+this branch, run worker on the local kind cluster, Codex `gpt-6-astra` on a seat), with a required check that nothing
+reports: `artyomsv/spire-test#184` conflicted from its first read, one batch merged the base's current commit and kept
+both sides of a one-line conflict, and the review started when the check was set green by hand and approved it;
+`artyomsv/spire-test#185`, not made by the factory, was named as conflicting and got no batch. Proven against a WireMock
+GitHub and fakes only: a repair that fails or meets a limit, a conflict together with failed checks, and Review
+`approve`. After the release, watch the items of
+artyomsv/code-spire#641, artyomsv/code-spire#642 and artyomsv/code-spire#646 without repairing their pull requests by
+hand: the first continues by itself, the other two after Recheck, and each pull request gets a CI run on a head without
+conflicts and a review. Unproven: that a model resolves a larger conflict well; a base branch that moves between the read
+and the push (the run merges the commit that was read, so the push can conflict again and gets its own batch); two
+stuck items whose repairs conflict with each other. A repository that starts reviews at once has no wait: its review
+runs on the conflicting head and land repairs the conflict. Land still takes GitHub's `base.sha`, which was measured
+stale on 2026-12-22 (artyomsv/code-spire#648 named `ebfd33042` while `master` was at `e76852db0`).
+
 ### Check repair evidence and fallback (unverified live)
 
 Use an authorized factory pull request with Review `auto`

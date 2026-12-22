@@ -39,6 +39,19 @@ const row = (c: Case) => ({
 });
 
 describe('the reviews list status icon', () => {
+  it('names the conflict in place of the checks that cannot start', () => {
+    render(<>{listStatusCell({ ...row({ status: 'waiting_for_checks', label: '', tone: '' }), waitsOnConflict: true })}</>);
+    expect(screen.getByRole('img', { name: 'Pull request conflicts: checks cannot start' })).toBeInTheDocument();
+  });
+
+  it('keeps the numbers beside the conflict, in words too', () => {
+    const checks: CheckCounts = { done: 2, failed: 1, total: 3, scope: 'REQUIRED' };
+    render(<>{listStatusCell({ ...row({ status: 'waiting_for_checks', label: '', tone: '' }), waitsOnConflict: true, checks })}</>);
+    expect(screen.getByRole('img', {
+      name: 'Pull request conflicts: checks cannot start. Required checks: 1 of 3 passed, 1 failed',
+    })).toHaveTextContent('1/3');
+  });
+
   it.each(CASES)('draws $status as "$label" in its own colour, with no word badge', (c) => {
     const { container } = render(<>{listStatusCell(row(c))}</>);
 

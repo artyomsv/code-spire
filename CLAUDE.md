@@ -531,7 +531,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   per generation and reviewed head (`work_review_fix`). It ends at land, or hands over (`REVIEW_FIX_HANDED`) on an item
   limit, a failed run, a stop, a `/fix` that pushed while the batch waited, or a `LEFT T<n>:` line on a blocking target in the
   step summary (nothing pushed); Stop (`REVIEW_FIX_STOPPED`) ends a handed-over item. A `/fix` and a batch never run at once: both
-  take `WorkReviewFixRows.lock`. The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
+  take `WorkReviewFixRows.lock`. A pull request that conflicts with its base while its review waits for checks gets a
+  batch too (V158, artyomsv/code-spire#664; the main path live-proven 2026-12-22 on `spire-test` #184): the wait's read stores the conflict, the item sweep
+  never asks the forge. GitHub's `base.sha` and `baseRefOid` are stale: merge the branch's current commit.
+  The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
 
 **Limits that remain:**
 

@@ -3,7 +3,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { invalidateLive } from '../liveCache';
 import { BLOCK_APPROVAL_AT_LABEL, fetchReviewDetail, reviewDetailKey, type PostedVerdict, type ReviewDetail as ReviewDetailData } from '../api';
-import { archivedBadge, CONTEXT_STAGE, findingsCard, generalDiscussionCard, metaCard, stageLabel, STATUS_LABEL, statusCell, stepper } from '../render';
+import { archivedBadge, CONTEXT_STAGE, findingsCard, generalDiscussionCard, metaCard, stageLabel, STATUS_LABEL, stepper } from '../render';
+import { CONFLICT_WAIT, waitsOnConflict } from './checkCounts';
+import ReviewHeaderStatus from './ReviewHeaderStatus';
 import EventStream from './EventStream';
 import ContextCard from './ContextCard';
 import ReviewActions from './ReviewActions';
@@ -102,14 +104,7 @@ export default function ReviewDetail() {
             <span className="repo">
               {r.repo}#{r.pr}
             </span>
-            {statusCell({
-              status: r.status,
-              findings: r.openFindings,
-              // The count the verdict was decided on; an older server without it still has the blocker count.
-              blockerCount: r.openBlocking ?? r.openBlockers,
-              answering: r.answering,
-              degraded: r.degraded,
-            }, 0)}
+            <ReviewHeaderStatus review={r} />
             {blockingCount(r)}
             <PrStateIcon prState={r.prState} tabIndex={0} />
             {archivedBadge(r.archivedAt)}
@@ -133,7 +128,7 @@ export default function ReviewDetail() {
           <span className="k">//</span>
           <h3>Pipeline</h3>
           <span className="badge">
-            {r.status === 'reviewing' ? 'running · ' + stageLabel(r.stage) : STATUS_LABEL[r.status]}
+            {r.status === 'reviewing' ? 'running · ' + stageLabel(r.stage) : waitsOnConflict(r) ? CONFLICT_WAIT : STATUS_LABEL[r.status]}
           </span>
         </div>
         {stepper(r)}

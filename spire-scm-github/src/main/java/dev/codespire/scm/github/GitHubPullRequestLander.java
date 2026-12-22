@@ -2,6 +2,7 @@ package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.contract.scm.RepoRef;
 
@@ -39,6 +40,8 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     static final int CHECK_RUN_PAGES = GitHubHeadChecks.CHECK_RUN_PAGES;
     private static final Pattern SHA = Pattern.compile("[0-9a-f]{40}");
     private static final ObjectMapper MESSAGES = new ObjectMapper();
+    /** GitHub's merge state of a pull request that conflicts with its base. */
+    static final String DIRTY = "dirty";
 
     private final GitHubClient client;
 
@@ -80,7 +83,7 @@ public final class GitHubPullRequestLander implements PullRequestLander {
 
     /** The REST fallback; an incomplete check read decides nothing, so its branch's requirements are not asked. */
     private ReviewChecks readByRest(ReviewRead read) {
-        JsonNode pull = pull(read.repo(), read.pullRequest());
+        JsonNode pull = atBaseTip(read.repo(), pull(read.repo(), read.pullRequest()));
         GitHubHeadChecks.Read checks = GitHubHeadChecks.read(client, read.repo(), headOf(pull));
         if (!checks.complete()) {
             CheckSummary all = GitHubCheckReduction.reduce(checks.statuses(), checks.runs());
@@ -92,6 +95,18 @@ public final class GitHubPullRequestLander implements PullRequestLander {
         CheckSummary reduced = GitHubCheckReduction.reduce(counted.statuses(), counted.runs(),
                 run -> annotations(read.repo(), run));
         return new ReviewChecks(landState(pull, reduced), counted.set(), counted.missing());
+    }
+
+    /**
+     * A conflicting pull request with its base branch's commit of now. GitHub keeps {@code base.sha} where it was when the
+     * pull request was last pushed to, and the conflict comes from what was merged after that. Blank when the branch is
+     * not there to ask: the kept commit is not what a repair may merge.
+     */
+    private JsonNode atBaseTip(RepoRef repo, JsonNode pull) {
+        if (!DIRTY.equals(text(pull.path("mergeable_state"))) || !(pull.path("base") instanceof ObjectNode base)) return pull;
+        String tip = refSha(repo, encodeBranch(base.path("ref").asText("")));
+        base.put("sha", tip == null ? "" : tip);
+        return pull;
     }
 
     private JsonNode pull(RepoRef repo, long pullRequest) {
