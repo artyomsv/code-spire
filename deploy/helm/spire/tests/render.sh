@@ -765,6 +765,11 @@ check_run_worker_pod() {   # check_run_worker_pod <rendered with the run worker 
         fail "the startup probe budget could not be read (period '$period', threshold '$threshold', start timeout '$start', seal deadline '$deadline')"
         return
     fi
+    # Only digits may reach the arithmetic: Bash runs a command that hides in an array subscript there.
+    case "${delay:-0}$period$threshold" in *[!0-9]*)
+        fail "the startup probe's numbers are not whole numbers (delay '$delay', period '$period', threshold '$threshold')"
+        return ;;
+    esac
     budget=$(( ${delay:-0} + period * threshold ))
     needed=$(( RUN_WORKER_JVM_START + start + deadline ))
     if [ "$budget" -ge "$needed" ]; then
@@ -920,6 +925,13 @@ check_run_slots() {
         too_small "$name in extraEnv" "sets $name. Set runWorker.reviewConcurrency instead" \
             --set-string "runWorker.extraEnv[0].name=$name" --set-string runWorker.extraEnv[0].value=9
     done
+    # The other numbers of the sum, as <name>=<the chart value to use>.
+    for value in SPIRE_RUN_BUILD_LANE=buildLane SPIRE_RUN_K8S_REQUEST_CPU=runs.requests.cpu \
+        SPIRE_RUN_K8S_REQUEST_MEMORY=runs.requests.memory SPIRE_RUN_K8S_DISK_SIZE=runs.disk.size; do
+        name="_PROD_${value%%=*}"
+        too_small "$name in extraEnv" "sets $name. Set runWorker.${value#*=} instead" \
+            --set-string "runWorker.extraEnv[0].name=$name" --set-string runWorker.extraEnv[0].value=9
+    done
     quota "${WIDE_QUOTA[@]}"
     for value in 0 -1 1.5 two 2147483648; do
         too_small "a build slot number of $value" \
@@ -937,7 +949,19 @@ guide_part() {
     tr -d '\r' < "${GUIDE:-$REPO/deploy/README.md}" | awk '/^### /{ on = ($0 == "### Several builds at a time") } on'
 }
 
-# A quantity as a whole number of pods, claims, millicores or Mi.
+# Whether a cell of the guide is a quantity of its key: a count, CPU as 2 or 500m, memory and storage as 512Mi or 5Gi. Every
+# cell must pass here before it reaches arithmetic: Bash runs a command that hides in an array subscript there.
+is_quantity() {   # is_quantity <quota key> <text>
+    local number='(0|[1-9][0-9]{0,8})' form
+    case "$1" in
+        pods|persistentvolumeclaims) form="^$number\$" ;;
+        *.cpu) form="^${number}m?\$" ;;
+        *) form="^$number(Mi|Gi)\$" ;;
+    esac
+    [[ "$2" =~ $form ]]
+}
+
+# A quantity as a whole number of pods, claims, millicores or Mi. Only for text that is_quantity took.
 amount() {   # amount <quota key> <quantity>
     case "$1:$2" in
         *:*Gi) echo $((${2%Gi} * 1024)) ;;
@@ -949,20 +973,44 @@ amount() {   # amount <quota key> <quantity>
 }
 
 # The guide's table and example, held to the chart: the first number column is what one more build slot really needs, the
-# second is the chart's default quota, and the third is their sum and the quota of the example.
+# second is the chart's default quota, and the third is their sum and the quota of the example. The slot numbers that the
+# guide names are the chart's default ones and the example's.
 check_run_quota_guide() {
-    local example default two pair key need more now then unit rows=0
+    local example default two pair key need more now then unit cell part rows=0 row="" slots=()
     local -a enough=() short=()
     example="$(mktemp)"
     guide_part | awk '/^```yaml$/ { on = 1; next } /^```$/ { on = 0 } on' > "$example"
-    default="$(object "$(run_on)" ResourceQuota spire-run-units)"
-    two="$(object "$(run_on -f "$example")" ResourceQuota spire-run-units)"
+    part="$(guide_part)"
+    default="$(run_on)"
+    two="$(run_on -f "$example")"
+    for row in "$default" "$two"; do
+        slots+=("$(env_value "$row" spire-run-worker SPIRE_RUN_REVIEW_CONCURRENCY)" \
+            "$(env_value "$row" spire-run-worker SPIRE_RUN_BUILD_CONCURRENCY)")
+    done
+    for row in "| Quota key | Add for one more build slot | Default (${slots[0]} reviews, ${slots[1]} build) | For ${slots[2]} reviews, ${slots[3]} builds |" \
+        "| Docker (\`deploy/.env\`) | \`SPIRE_RUN_BUILD_CONCURRENCY\` (${slots[1]}) | \`SPIRE_RUN_REVIEW_CONCURRENCY\` (${slots[0]}) |" \
+        "| Kubernetes (chart value) | \`runWorker.buildConcurrency\` (${slots[1]}) | \`runWorker.reviewConcurrency\` (${slots[0]}) |"; do
+        if printf '%s\n' "$part" | matches -Fx -- "$row"; then
+            pass "the guide has the chart's slot numbers: $row"
+        else
+            fail "the guide's slot numbers are not the chart's and the example's; expected the row: $row"
+        fi
+    done
+    default="$(object "$default" ResourceQuota spire-run-units)"
+    two="$(object "$two" ResourceQuota spire-run-units)"
     for pair in "${SMALLEST_QUOTA[@]}"; do
         key="${pair%%=*}"
         need="$(amount "$key" "${pair#*=}")"
         unit="$(printf '%s' "${pair#*=}" | tr -d '0-9')"
-        read -r more now then < <(guide_part | awk -F'|' -v key=" \`$key\` " '$2 == key { split($3, a, " "); print a[1], $4, $5 }')
-        [ -n "$then" ] || { fail "the guide's table has no row for $key"; continue; }
+        row="$(printf '%s\n' "$part" | awk -F'|' -v key=" \`$key\` " '
+            $2 == key { split($3, a, " "); gsub(/^ +| +$/, "", $4); gsub(/^ +| +$/, "", $5); print a[1] "|" $4 "|" $5 }')"
+        [ -n "$row" ] || { fail "the guide's table has no row for $key"; continue; }
+        IFS='|' read -r more now then <<< "$row"
+        for cell in "$more" "$now" "$then"; do
+            is_quantity "$key" "$cell" && continue
+            fail "the guide's $key has a cell that is not a quantity of it: $cell"
+            continue 2
+        done
         rows=$((rows + 1))
         if printf '%s\n' "$default" | matches -Fx "    $key: \"$now\"" && printf '%s\n' "$two" | matches -Fx "    $key: \"$then\"" \
             && [ $(($(amount "$key" "$now") + $(amount "$key" "$more"))) = "$(amount "$key" "$then")" ]; then
@@ -1516,8 +1564,35 @@ self_test() {
     breaks "a default quota that the guide does not know" check_run_quota_guide "guide's pods \(3 more, 14 by default" values.yaml \
         's/pods: "14"/pods: "15"/' || broken=1
     misguides "a wrong room for one more slot" "guide's pods \(4 more" 's/^| `pods` | 3 |/| `pods` | 4 |/' || broken=1
+    misguides "a room with no unit" 'requests\.memory has a cell that is not a quantity of it: 1376$' \
+        's/^| `requests\.memory` | 1376Mi |/| `requests.memory` | 1376 |/' || broken=1
+    misguides "a count with a unit" 'pods has a cell that is not a quantity of it: 14m$' \
+        's/^| `pods` | 3 | 14 |/| `pods` | 3 | 14m |/' || broken=1
+    misguides "an example with another number of builds" 'slot numbers .* For 2 reviews, 1 builds' \
+        's/^  buildConcurrency: 2$/  buildConcurrency: 1/' || broken=1
+    misguides "a wrong default slot number" 'slot numbers .*buildConcurrency. \(1\)' \
+        's/`runWorker\.buildConcurrency` (1)/`runWorker.buildConcurrency` (2)/' || broken=1
+    # A cell is text and never a command. The array must be one that this script has: with set -u an unknown name stops the
+    # script before the command runs. The first cell is what one more slot needs, the second the default.
+    local ran column
+    ran="$(mktemp -u)"
+    for column in 's/^\(| `pods` | \)3 |' 's/^\(| `pods` | 3 | \)14 |'; do
+        misguides "a command in a cell" 'pods has a cell that is not a quantity of it: SMALLEST_QUOTA\[' \
+            "$column/\\1SMALLEST_QUOTA[\$(touch\${IFS}${ran//\//\\\/})] |/" || broken=1
+    done
+    if [ -e "$ran" ]; then
+        fail "self-test: check_run_quota_guide ran a command that a cell of the guide held"
+        rm -f "$ran"
+        broken=1
+    else
+        pass "self-test: check_run_quota_guide runs no command that a cell of the guide holds"
+    fi
     misguides "an example that is not the table's" "guide's limits\.cpu \(4500m more" 's/limits\.cpu: 21500m/limits.cpu: 21501m/' || broken=1
     misguides "a table with a row missing" "no row for requests\.storage" '/^| `requests\.storage`/d' || broken=1
+    breaks "a run disk set in extraEnv for a profile" check_run_slots '_PROD_SPIRE_RUN_K8S_DISK_SIZE in extraEnv is not refused' "$rq" \
+        's/"SPIRE_RUN_K8S_DISK_SIZE"/"TEST_OTHER"/' || broken=1
+    breaks "a startup probe number that is not a number" check_run_worker_pod 'numbers are not whole numbers' "$rw" \
+        's/failureThreshold: {{ div .*/failureThreshold: a[0]/' || broken=1
     breaks "a pool set in extraEnv with dots" check_run_slots 'build-runs\.max-concurrency in extraEnv is not refused' "$rq" \
         's/regexReplaceAll "\[^A-Za-z0-9\]" (toString \$e\.name) "_" | upper/toString $e.name/' || broken=1
     breaks "build slots counted with the build lane off" check_run_quota_fits 'with the build lane off was refused' "$rq" \

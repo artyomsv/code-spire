@@ -27,24 +27,28 @@ older chart, and they have no buildConcurrency. A values file's number arrives a
 {{- end -}}
 
 {{- /*
-Refuses a slot number in runWorker.extraEnv. The worker's thread pools read the smallrye names, and an environment
-variable wins over the worker's own file: the worker would do another number of runs than the quota was checked for. The
-name is compared as the worker reads it, so a spelling with dots is found too. So is one with a profile in front
+Refuses, in runWorker.extraEnv, every name that changes a number of the quota sum below: the slots, the build lane, the
+agent's requests and the run disk. The worker's thread pools read the smallrye names, and an environment variable wins
+over the worker's own file: the worker would ask for more than the quota was checked for. The name is compared as the worker reads it, so a spelling with dots is found too. So is one with a profile in front
 (_PROD_SMALLRYE_... is %prod.smallrye...), which wins over the plain name; every profile is refused, not only the
-chart's prod. An extraEnvFrom Secret or ConfigMap cannot
-be read at render time (values.yaml says so).
+chart's prod. An extraEnvFrom Secret or ConfigMap cannot be read at render time, and a file of settings or a Java option
+is not looked into (deploy/README.md names them).
 */ -}}
-{{- define "spire.runWorker.slotGuards" -}}
+{{- define "spire.runWorker.quotaGuards" -}}
 {{- $owned := dict
     "SPIRE_RUN_REVIEW_CONCURRENCY" "reviewConcurrency"
     "SPIRE_RUN_BUILD_CONCURRENCY" "buildConcurrency"
     "SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY" "reviewConcurrency"
-    "SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY" "buildConcurrency" -}}
+    "SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY" "buildConcurrency"
+    "SPIRE_RUN_BUILD_LANE" "buildLane"
+    "SPIRE_RUN_K8S_REQUEST_CPU" "runs.requests.cpu"
+    "SPIRE_RUN_K8S_REQUEST_MEMORY" "runs.requests.memory"
+    "SPIRE_RUN_K8S_DISK_SIZE" "runs.disk.size" -}}
 {{- range $i, $e := .Values.runWorker.extraEnv -}}
 {{- $name := regexReplaceAll "[^A-Za-z0-9]" (toString $e.name) "_" | upper -}}
 {{- $name = regexReplaceAll "^_.*_(SMALLRYE_MESSAGING|SPIRE_RUN)_" $name "${1}_" -}}
 {{- if hasKey $owned $name -}}
-{{- fail (printf "runWorker.extraEnv[%d] sets %s. Set runWorker.%s instead: the chart checks the quota against that number." $i $e.name (index $owned $name)) -}}
+{{- fail (printf "runWorker.extraEnv[%d] sets %s. Set runWorker.%s instead: the chart checks the quota against that value." $i $e.name (index $owned $name)) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

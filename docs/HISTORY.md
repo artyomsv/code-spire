@@ -4415,5 +4415,6 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     `runWorker.buildConcurrency`. An `extraEnvFrom` Secret or ConfigMap that holds it does nothing now: the chart's value
     wins. The names of the thread pools behind the slots (`SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY` and the
     one for `REVIEW_RUNS`) are refused in `extraEnv` too, also with a profile in front (`_PROD_...`), and must not be in an `extraEnvFrom` Secret or ConfigMap: there they
-    would win, and the render cannot see them.
+    would win, and the render cannot see them. The same is true of `SPIRE_RUN_BUILD_LANE`, `SPIRE_RUN_K8S_REQUEST_CPU`,
+    `SPIRE_RUN_K8S_REQUEST_MEMORY` and `SPIRE_RUN_K8S_DISK_SIZE` with a profile in front.
   - `helm upgrade --reuse-values` works: the older values have no `buildConcurrency`, and that means 1.

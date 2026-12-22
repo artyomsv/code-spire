@@ -315,12 +315,14 @@ runWorker:
 - The smallest value leaves no room for more. An approved delivery makes a publisher pod that takes no slot (requests 100m
   and 256Mi, limits 1 CPU and 2Gi). The default quota has room for one beside a full house, and the table keeps it.
 - With `runWorker.buildLane: "off"` there are no build slots, so the render asks no room for them.
-- Set the slots only with the two chart values. The render refuses `SPIRE_RUN_BUILD_CONCURRENCY`,
-  `SPIRE_RUN_REVIEW_CONCURRENCY`, `SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY` and
-  `SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY` in `runWorker.extraEnv`, also with a profile in front
-  (`_PROD_SMALLRYE_...`). It cannot read a Secret or ConfigMap of
-  `runWorker.extraEnvFrom`: never put the two `SMALLRYE_` names, or one of the four with a profile in front, there, or the worker does another number of runs than the
-  quota was checked for.
+- Set the numbers of the sum only with chart values. The render refuses these names in `runWorker.extraEnv`, also with a
+  profile in front (`_PROD_SMALLRYE_...`): `SPIRE_RUN_BUILD_CONCURRENCY`, `SPIRE_RUN_REVIEW_CONCURRENCY`,
+  `SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY`, `SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY`,
+  `SPIRE_RUN_BUILD_LANE`, `SPIRE_RUN_K8S_REQUEST_CPU`, `SPIRE_RUN_K8S_REQUEST_MEMORY` and `SPIRE_RUN_K8S_DISK_SIZE`.
+- The render cannot see such a setting in two other places, so never put it there, or the worker needs more than the quota
+  was checked for. One is a Secret or ConfigMap of `runWorker.extraEnvFrom`: the two `SMALLRYE_` names, and any of the
+  eight with a profile in front. The other is a Java option or a file of settings that `runWorker.extraEnv` names
+  (`JAVA_TOOL_OPTIONS`, `QUARKUS_CONFIG_LOCATIONS`, `SMALLRYE_CONFIG_LOCATIONS`).
 
 **A build that waits or failed keeps its claim.** It keeps it while it waits for your decision, and for
 `runWorker.runs.heldRetention` (7 days) after it failed or was stopped. So size `persistentvolumeclaims` and
