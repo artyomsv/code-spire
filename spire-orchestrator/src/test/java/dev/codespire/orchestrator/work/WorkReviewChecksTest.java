@@ -99,6 +99,7 @@ class WorkReviewChecksTest {
                 "integration - TEST-customer", CheckDiagnostics.UNNAMED, "TEST-customer", CheckDiagnostics.UNNAMED,
                 "tests (docker) + packaging", "tests (docker) + packaging", "(TEST-customer)", CheckDiagnostics.UNNAMED).entrySet())
             assertEquals(name.getValue(), CheckDiagnostics.jobName(SecretScrub.none(), name.getKey(), files));
+        assertEquals(CheckDiagnostics.UNNAMED, CheckDiagnostics.jobName(SecretScrub.none(), "tes", files), "a part of a word");
     }
 
     @Test void aNameIsWithheldWhenTheCiFilesCannotBeRead() {
