@@ -2,6 +2,7 @@ package dev.codespire.runtime.k8s;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -16,7 +17,9 @@ import dev.codespire.runtime.PublishEnd;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.UnitNotStartedException;
+import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
+import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -130,6 +133,11 @@ class ContinuedBuildIT {
                 EnterpriseEnvironment.NONE, 256L << 20, 500_000_000L, 256L << 20, Duration.ofMinutes(10));
     }
 
+    private static boolean isChecking(Pod pod) {
+        return pod != null && VerifyReport.statusOf(pod, VerifyNames.check(0))
+                .map(status -> status.getState().getRunning() != null).orElse(false);
+    }
+
     /**
      * A retry that arrives while the build is still being checked: the run worker removes the check until it is over, and
      * the retry's own pods can then mount the claim. The clusters have one node, so this shows the order and the mount,
@@ -141,16 +149,22 @@ class ContinuedBuildIT {
         builtAndParked(first, FIRST_BINDING);
         RunHandle parked = new RunHandle(first.runId(), UnitNames.anchor(first.runId()));
         UUID attempt = UUID.randomUUID();
-        CompletableFuture<Void> checking = CompletableFuture.runAsync(
+        CompletableFuture<VerifyRun> checking = CompletableFuture.supplyAsync(
                 () -> runtime.verifyHeld(parked, FIRST_BINDING, sleepingCheck(first.runId(), attempt), () -> true));
         KindCluster.client().pods().inNamespace(namespace).withName(VerifyNames.checksPod(first.runId(), attempt))
-                .waitUntilCondition(pod -> pod != null, 3, TimeUnit.MINUTES);
+                .waitUntilCondition(ContinuedBuildIT::isChecking, 3, TimeUnit.MINUTES);
+        assertFalse(checking.isDone(), "the check must be at work when it is removed");
 
-        while (!checking.isDone()) {
+        long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(3);
+        while (!checking.isDone() && System.nanoTime() < deadline) {
             runtime.removeVerify(parked, attempt);
             Thread.sleep(1000);
         }
+        VerifyRun removed = checking.get(1, TimeUnit.SECONDS);
         runtime.removeVerify(parked, attempt);
+
+        assertEquals(1, removed.checks().size(), removed.toString());
+        assertNotEquals(Integer.valueOf(0), removed.checks().getFirst().exitCode(), "a check that was removed never passed");
 
         assertEquals(List.of(), new VerifyObjects(KindCluster.client(), namespace).listed(first.runId(), null));
         List<String> gate = builtAndParked(startingFrom(first.runId()), SECOND_BINDING);

@@ -49,17 +49,26 @@ final class VerifyNames {
         return claim(runId, attemptId) + "-web";
     }
 
-    /** One name for every attempt of the run, as the verify Secret: the arm deletes it by name. */
-    static String webSecret(String runId) {
-        return UnitNames.environmentSecret(runId, UnitNames.VERIFY_WEB_SECRET);
+    static String webSecret(String runId, UUID attemptId) {
+        return webSecretOf(runId, attempt(attemptId));
+    }
+
+    /** @param attempt the attempt's label, for a caller that knows it only from another object of the attempt */
+    static String webSecretOf(String runId, String attempt) {
+        return UnitNames.environmentSecret(runId, UnitNames.VERIFY_WEB_SECRET) + "-" + attempt;
     }
 
     static String policyOf(String podName) {
         return podName + "-policy";
     }
 
-    static String secret(String runId) {
-        return UnitNames.environmentSecret(runId, UnitNames.VERIFY_SECRET);
+    static String secret(String runId, UUID attemptId) {
+        return secretOf(runId, attempt(attemptId));
+    }
+
+    /** @param attempt as in {@link #webSecretOf} */
+    static String secretOf(String runId, String attempt) {
+        return UnitNames.environmentSecret(runId, UnitNames.VERIFY_SECRET) + "-" + attempt;
     }
 
     static String check(int index) {

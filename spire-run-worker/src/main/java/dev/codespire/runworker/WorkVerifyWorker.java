@@ -48,7 +48,7 @@ public class WorkVerifyWorker {
         // Marked active BEFORE the claim commits, so the recovery sweep can never see this row 'running' with
         // no owner and report a live verify as could-not-run.
         active.add(command.attemptId());
-        WorkVerifyStore.Claim claim;
+        HeldClaim claim;
         try {
             claim = store.claim(command); // The claim commits before the ack: a redelivery runs nothing.
         } catch (RuntimeException unrecorded) {
@@ -56,14 +56,15 @@ public class WorkVerifyWorker {
             throw unrecorded;
         }
         message.ack().toCompletableFuture().join();
-        if (claim.answer() == WorkVerifyStore.Answer.REDELIVERED) {
+        if (!claim.isClaimed()) {
             active.remove(command.attemptId());
-            LOG.infof("verify %s for %s already claimed; a redelivery", command.attemptId(), command.runId());
+            // A refused check is stored finished with its result, so all that is left is to send it.
+            LOG.infof("verify %s for %s was not started (%s)", command.attemptId(), command.runId(), claim.answer());
             flush();
             return CompletableFuture.completedFuture(null);
         }
         try {
-            store.finish(new RunVerification.RunWorkVerified(command.runId(), command.work(), VerifyOutcomes.classify(command, observe(command, claim))));
+            finish(command, observe(command, claim.checks()));
         } finally {
             active.remove(command.attemptId());
         }
@@ -71,40 +72,64 @@ public class WorkVerifyWorker {
         return CompletableFuture.completedFuture(null);
     }
 
-    private VerifyRun observe(RunCommand.VerifyWork command, WorkVerifyStore.Claim claim) {
-        if (claim.answer() == WorkVerifyStore.Answer.REFUSED) {
-            LOG.infof("verify %s for %s was not started: the held build waits no longer, or another build starts from it",
-                    command.attemptId(), command.runId());
-            return COULD_NOT_RUN;
+    /** @param clean whether nothing of the attempt is left in the runtime */
+    private record Observed(VerifyRun run, boolean clean) {
+        /** Ended before anything was made. */
+        static Observed untouched(VerifyRun run) {
+            return new Observed(run, true);
         }
-        if (command.commands().isEmpty()) return NOT_RUN;
-        if (!(runtime instanceof PublicationRuntime publication)) return COULD_NOT_RUN;
+    }
+
+    /** A held build that waits on this worker's daemon. */
+    private record Kept(RunHandle unit, RunCommand.ExecuteWorkRun build) {}
+
+    private void finish(RunCommand.VerifyWork command, Observed observed) {
+        store.finish(new RunVerification.RunWorkVerified(command.runId(), command.work(),
+                VerifyOutcomes.classify(command, observed.run())));
+        if (observed.clean()) users.cleaned(command.attemptId());
+    }
+
+    private Observed observe(RunCommand.VerifyWork command, List<UUID> older) {
+        if (command.commands().isEmpty()) return Observed.untouched(NOT_RUN);
+        if (!(runtime instanceof PublicationRuntime publication)) return Observed.untouched(COULD_NOT_RUN);
         Optional<WorkRunStore.Held> held = runs.find(command.runId()).filter(row -> row.execution().work().equals(command.work()));
-        if (held.isEmpty()) return CHECKPOINT_MISSING;
-        RunCommand.ExecuteWorkRun execution = held.orElseThrow().execution();
-        if (runs.revoked(execution)) return COULD_NOT_RUN;
+        if (held.isEmpty()) return Observed.untouched(CHECKPOINT_MISSING);
+        RunCommand.ExecuteWorkRun build = held.orElseThrow().execution();
+        if (runs.revoked(build)) return Observed.untouched(COULD_NOT_RUN);
         Optional<RunHandle> unit = localUnit(command.runId());
-        if (unit.isEmpty()) return CHECKPOINT_MISSING;
-        if (!users.end(command.runId(), claim.others(), HeldBuildUsers.LIMIT)) return COULD_NOT_RUN;
+        if (unit.isEmpty()) return Observed.untouched(CHECKPOINT_MISSING);
+        if (!users.end(command.runId(), older, HeldBuildUsers.LIMIT)) return Observed.untouched(COULD_NOT_RUN);
+        return check(publication, new Kept(unit.orElseThrow(), build), command);
+    }
+
+    private Observed check(PublicationRuntime publication, Kept kept, RunCommand.VerifyWork command) {
         // The held build is executing again while it is checked: the orphan watchdog stops a held build nobody
         // executes, and that stop reaches the verify container too (review of PR #184, H-1).
-        registry.register(command.runId(), execution.execution().harness(), unit.orElseThrow(), RunNotes.IGNORING);
+        registry.register(command.runId(), kept.build().execution().harness(), kept.unit(), RunNotes.IGNORING);
+        VerifyRun run;
+        boolean clean;
         try {
-            return publication.verifyHeld(unit.orElseThrow(), new PublicationKey(command.work().publicationKey()),
-                    successors.verifyUnit(execution, command), () -> !runs.revoked(execution));
-        } catch (UnitRefusedException refused) {
-            // The gate shows only "could not run". A refusal's detail is a short name the code chose, never a value.
-            LOG.warnf("verify %s for %s was refused: %s", command.attemptId(), command.runId(), refused.detail());
-            return COULD_NOT_RUN;
-        } catch (RuntimeException failure) {
-            // Class only: a message can quote the unit's decrypted environment.
-            LOG.warnf("verify %s for %s could not run (%s)", command.attemptId(), command.runId(), failure.getClass().getSimpleName());
-            return COULD_NOT_RUN;
+            run = verified(publication, kept, command);
         } finally {
             // Before the row leaves 'running': the next user of this build waits for that, then registers the same id.
             registry.forget(command.runId());
-            removeQuietly(publication, unit.orElseThrow(), command.attemptId());
+            clean = removeQuietly(publication, kept.unit(), command.attemptId());
         }
+        return new Observed(run, clean);
+    }
+
+    private VerifyRun verified(PublicationRuntime publication, Kept kept, RunCommand.VerifyWork command) {
+        try {
+            return publication.verifyHeld(kept.unit(), new PublicationKey(command.work().publicationKey()),
+                    successors.verifyUnit(kept.build(), command), () -> !runs.revoked(kept.build()));
+        } catch (UnitRefusedException refused) {
+            // The gate shows only "could not run". A refusal's detail is a short name the code chose, never a value.
+            LOG.warnf("verify %s for %s was refused: %s", command.attemptId(), command.runId(), refused.detail());
+        } catch (RuntimeException failure) {
+            // Class only: a message can quote the unit's decrypted environment.
+            LOG.warnf("verify %s for %s could not run (%s)", command.attemptId(), command.runId(), failure.getClass().getSimpleName());
+        }
+        return COULD_NOT_RUN;
     }
 
     @Scheduled(every = "${spire.run.work-recovery:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
@@ -114,11 +139,8 @@ public class WorkVerifyWorker {
         if (!buildLane.isOn()) return;
         for (RunCommand.VerifyWork stranded : store.running()) {
             if (active.contains(stranded.attemptId())) continue;
-            if (runtime instanceof PublicationRuntime publication)
-                localUnit(stranded.runId()).ifPresent(unit -> removeQuietly(publication, unit, stranded.attemptId()));
             // A verify this process did not finish proves nothing about the code: never inferred passed.
-            store.finish(new RunVerification.RunWorkVerified(stranded.runId(), stranded.work(),
-                    VerifyOutcomes.classify(stranded, stranded.commands().isEmpty() ? NOT_RUN : COULD_NOT_RUN)));
+            finish(stranded, new Observed(stranded.commands().isEmpty() ? NOT_RUN : COULD_NOT_RUN, removeStranded(stranded)));
         }
         flush();
     }
@@ -134,12 +156,21 @@ public class WorkVerifyWorker {
         return runtime.discoverUnits().stream().filter(handle -> handle.runId().equals(runId)).findFirst();
     }
 
-    private static void removeQuietly(PublicationRuntime publication, RunHandle unit, UUID attempt) {
+    /** @return false when a removal is still owed: it failed, or this worker cannot see the held build */
+    private boolean removeStranded(RunCommand.VerifyWork stranded) {
+        if (!(runtime instanceof PublicationRuntime publication)) return false;
+        return localUnit(stranded.runId()).map(unit -> removeQuietly(publication, unit, stranded.attemptId())).orElse(false);
+    }
+
+    /** @return whether nothing of the attempt is left */
+    private static boolean removeQuietly(PublicationRuntime publication, RunHandle unit, UUID attempt) {
         try {
             publication.removeVerify(unit, attempt);
+            return true;
         } catch (RuntimeException leftover) {
-            LOG.warnf("verify %s resources were not removed (%s); destroyHeld removes them with the build",
+            LOG.warnf("verify %s resources were not removed (%s); the next user of the build removes them",
                     attempt, leftover.getClass().getSimpleName());
+            return false;
         }
     }
 }

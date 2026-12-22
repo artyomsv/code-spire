@@ -2,125 +2,42 @@ package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
-import dev.codespire.contract.event.RunResult;
 import io.quarkus.test.junit.QuarkusTest;
-import jakarta.inject.Inject;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.function.BooleanSupplier;
-import javax.sql.DataSource;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** One user of a held build at a time, decided by a real database: checks, builds that continue, and publications. */
+/** Whoever was let in to a held build ends the checks in its way first, and does nothing when it cannot. */
 @QuarkusTest
-class HeldBuildUsersTest {
-    private static final String COULD_NOT_RUN = "verify_could_not_run";
-
-    @Inject
-    WorkRunStore runs;
-
-    @Inject
-    WorkVerifyStore verifies;
-
-    @Inject
-    RunClaimStore claims;
-
-    @Inject
-    WorkspaceLeases leases;
-
-    @Inject
-    DataSource dataSource;
-
-    private final ExecutorService threads = Executors.newCachedThreadPool();
-    /** Shorter than the real limit, for the cases in which a check never ends. */
-    private Duration limit = HeldBuildUsers.LIMIT;
-    private HeldBuildUsers users;
-    private HeldBuildFixture fixture;
-
-    @BeforeEach
-    void wire() {
-        users = new HeldBuildUsers() {
-            @Override boolean endChecks(String heldRunId, Duration asked) {
-                return super.endChecks(heldRunId, asked.compareTo(limit) < 0 ? asked : limit);
-            }
-
-            @Override boolean end(String heldRunId, List<UUID> attempts, Duration asked) {
-                return super.end(heldRunId, attempts, asked.compareTo(limit) < 0 ? asked : limit);
-            }
-        };
-        users.dataSource = dataSource;
-        users.pause = Duration.ofMillis(20);
-        fixture = new HeldBuildFixture(runs, verifies, users);
-        users.runtime = fixture.runtime;
-        fixture.builds.claims = claims;
-        fixture.builds.leases = leases;
-    }
-
-    @AfterEach
-    void deleteExactFixtures() throws Exception {
-        fixture.beforeTheFirstObject.countDown();
-        fixture.runtime.removalFails = false;
-        until(() -> {
-            // A check that a failed test left behind may still be about to start.
-            List.copyOf(fixture.runtime.live.keySet()).forEach(id -> fixture.runtime.removeVerify(null, id));
-            threads.shutdown();
-            return threads.isTerminated();
-        });
-        try (Connection c = dataSource.getConnection()) {
-            for (String id : fixture.ids) {
-                for (String table : List.of("work_verify", "work_run", "run_claim", "run_lease")) {
-                    try (PreparedStatement ps = c.prepareStatement("DELETE FROM runworker." + table + " WHERE run_id=?")) {
-                        ps.setString(1, id);
-                        ps.executeUpdate();
-                    }
-                }
-                LiveSecrets.forget(id);
-                LiveSecrets.forget(id + WorkRunWorker.PUBLICATION_SECRETS);
-            }
-        }
-    }
-
-    private static void until(BooleanSupplier happened) throws InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-        while (!happened.getAsBoolean()) {
-            assertTrue(System.nanoTime() < deadline, "TEST waited 30 s for something that never happened");
-            Thread.sleep(20);
-        }
-    }
-
-    private Future<?> startsChecking(RunCommand.VerifyWork check) throws InterruptedException {
-        Future<?> running = threads.submit(() -> fixture.check(check));
-        until(() -> fixture.runtime.live.containsKey(check.attemptId()));
-        return running;
-    }
-
-    private RunResult.RunFailed failureOf(RunCommand.ExecuteWorkRun build) {
-        return assertInstanceOf(RunResult.RunFailed.class, runs.find(build.runId()).orElseThrow().terminal());
-    }
+class HeldBuildUsersTest extends HeldBuildCase {
 
     @Test
     void aRetryEndsTheCheckOfTheBuildItStartsFromFirst() throws Exception {
         RunCommand.ExecuteWorkRun held = fixture.waiting();
+
+        endsTheCheckFirst(held, fixture.retryOf(held));
+    }
+
+    @Test
+    void aLaterPlanStepEndsTheCheckOfTheStepBeforeItFirst() throws Exception {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+
+        endsTheCheckFirst(held, fixture.retryOf(held).requiringCheckpoint());
+    }
+
+    private void endsTheCheckFirst(RunCommand.ExecuteWorkRun held, RunCommand.ExecuteWorkRun next) throws Exception {
         RunCommand.VerifyWork check = HeldBuildFixture.checkOf(held);
         Future<?> checking = startsChecking(check);
 
-        fixture.build(fixture.retryOf(held));
+        fixture.build(next);
 
         checking.get(30, TimeUnit.SECONDS);
         assertEquals(List.of("check started", "check removed", "launched with 0 checks", "destroyed with 0 checks"),
@@ -149,73 +66,6 @@ class HeldBuildUsersTest {
     }
 
     @Test
-    void aLateCheckIsRefusedWhileARetryRuns() {
-        RunCommand.ExecuteWorkRun held = fixture.waiting();
-        runs.claim(fixture.retryOf(held));
-        RunCommand.VerifyWork late = HeldBuildFixture.checkOf(held);
-
-        fixture.check(late);
-
-        assertEquals(COULD_NOT_RUN, fixture.reasonOf(late));
-        assertEquals(List.of(), fixture.events);
-        assertEquals(List.of(), fixture.runtime.removals, "a refused check does not call the runtime");
-    }
-
-    /** The retry's row says ready before the build it replaces is retired: in between, both rows are ready. */
-    @Test
-    void aLateCheckIsRefusedOnceTheRetryIsReadyAndARedeliveryStartsNothing() {
-        RunCommand.ExecuteWorkRun held = fixture.waiting();
-        RunCommand.ExecuteWorkRun retry = fixture.retryOf(held);
-        runs.claim(retry);
-        fixture.becomesReady(retry);
-        RunCommand.VerifyWork late = HeldBuildFixture.checkOf(held);
-
-        fixture.check(late);
-        fixture.check(late);
-
-        assertEquals("ready", runs.find(held.runId()).orElseThrow().state(), "the case this test is for");
-        assertEquals(COULD_NOT_RUN, fixture.reasonOf(late));
-        assertEquals(List.of(), fixture.events);
-        assertEquals(WorkVerifyStore.Answer.REDELIVERED, verifies.claim(late).answer());
-    }
-
-    /** A retry that failed left the build it started from as it was, so that build may be checked again. */
-    @Test
-    void aBuildWhoseRetryFailedMayBeCheckedAgain() {
-        RunCommand.ExecuteWorkRun held = fixture.waiting();
-        RunCommand.ExecuteWorkRun retry = fixture.retryOf(held);
-        runs.claim(retry);
-        runs.terminal(new RunResult.RunFailed(retry.runId(), "WORKER_FAILED", "TEST failed", false, null, List.of()));
-
-        assertEquals(WorkVerifyStore.Answer.CLAIMED, verifies.claim(HeldBuildFixture.checkOf(held)).answer());
-    }
-
-    @Test
-    void aCheckOfABuildThatIsPublishedOrRetiredCouldNotRun() {
-        RunCommand.ExecuteWorkRun published = fixture.waiting();
-        assertTrue(runs.claimPublication(HeldBuildFixture.permitOf(published)));
-        RunCommand.ExecuteWorkRun retired = fixture.waiting();
-        assertTrue(runs.retire(retired.runId(),
-                new RunResult.RunFailed(retired.runId(), "CANCELLED", "TEST superseded", false, null, List.of())));
-
-        for (RunCommand.ExecuteWorkRun held : List.of(published, retired)) {
-            RunCommand.VerifyWork check = HeldBuildFixture.checkOf(held);
-            fixture.check(check);
-            assertEquals(COULD_NOT_RUN, fixture.reasonOf(check));
-        }
-        assertEquals(List.of(), fixture.events);
-    }
-
-    @Test
-    void aCheckOfABuildThisDatabaseDoesNotKnowIsStillCheckpointMissing() {
-        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(fixture.command());
-
-        fixture.check(check);
-
-        assertEquals("checkpoint_missing", fixture.reasonOf(check));
-    }
-
-    @Test
     void aNewCheckEndsAnOlderCheckOfTheSameBuildFirst() throws Exception {
         RunCommand.ExecuteWorkRun held = fixture.waiting();
         RunCommand.VerifyWork older = HeldBuildFixture.checkOf(held);
@@ -229,81 +79,7 @@ class HeldBuildUsersTest {
         assertEquals(List.of("check started", "check removed", "check started", "check removed"), fixture.events);
         assertEquals(COULD_NOT_RUN, fixture.reasonOf(older));
         assertTrue(fixture.checked.get(newer.attemptId()).verification().passed());
-    }
-
-    @Test
-    void aPermitEndsTheCheckBeforeItPublishes() throws Exception {
-        RunCommand.ExecuteWorkRun held = fixture.waiting();
-        Future<?> checking = startsChecking(HeldBuildFixture.checkOf(held));
-
-        fixture.builds.publish(HeldBuildFixture.permitOf(held));
-
-        checking.get(30, TimeUnit.SECONDS);
-        assertEquals(List.of("check started", "check removed", "published with 0 checks", "destroyed with 0 checks"),
-                fixture.events);
-    }
-
-    @Test
-    void aPublicationIsNotClaimedBesideARunningCheck() {
-        RunCommand.ExecuteWorkRun held = fixture.waiting();
-        verifies.claim(HeldBuildFixture.checkOf(held));
-
-        assertFalse(runs.claimPublication(HeldBuildFixture.permitOf(held)));
-        assertEquals("ready", runs.find(held.runId()).orElseThrow().state());
-    }
-
-    /** The time a permit has left is the limit: none left ends no check, since nothing could be published after it. */
-    @Test
-    void aLimitThatIsOverEndsNoCheck() {
-        RunCommand.ExecuteWorkRun held = fixture.waiting();
-        verifies.claim(HeldBuildFixture.checkOf(held));
-
-        assertFalse(users.endChecks(held.runId(), Duration.ofSeconds(-1)));
-        assertEquals(List.of(), fixture.runtime.removals);
-    }
-
-    @Test
-    void aBuildCreatesNothingWhenTheCheckCannotBeEnded() throws Exception {
-        RunCommand.ExecuteWorkRun held = fixture.waiting();
-        startsChecking(HeldBuildFixture.checkOf(held));
-        fixture.runtime.removalFails = true;
-        limit = Duration.ofMillis(200);
-        RunCommand.ExecuteWorkRun retry = fixture.retryOf(held);
-
-        fixture.build(retry);
-
-        assertEquals("RUNTIME_UNAVAILABLE", failureOf(retry).cause());
-        assertEquals(HeldBuildUsers.IN_USE, failureOf(retry).detail());
-        assertEquals(List.of("check started"), fixture.events, "no unit is created");
-        assertEquals("ready", runs.find(held.runId()).orElseThrow().state(), "the held build still waits");
-    }
-
-    /** The removal that follows the check's own end is part of it: something left behind can hold the disk. */
-    @Test
-    void aCheckThatEndedAndLeftSomethingBehindIsNotOver() {
-        RunCommand.ExecuteWorkRun held = fixture.waiting();
-        UUID ended = UUID.randomUUID();
-        fixture.runtime.removalFails = true;
-
-        assertFalse(users.end(held.runId(), List.of(ended), Duration.ofMillis(100)));
-        assertTrue(fixture.runtime.removals.size() > 1, "a failed removal is tried again");
-        fixture.runtime.removalFails = false;
-        assertTrue(users.end(held.runId(), List.of(ended), Duration.ofMillis(100)));
-    }
-
-    @Test
-    void aRemovalThatIsOwedWaitsForTheCheck() {
-        RunCommand.ExecuteWorkRun held = fixture.waiting();
-        verifies.claim(HeldBuildFixture.checkOf(held));
-        runs.retire(held.runId(),
-                new RunResult.RunFailed(held.runId(), "CANCELLED", "TEST superseded", false, null, List.of()));
-        limit = Duration.ofMillis(100);
-
-        fixture.builds.recover();
-
-        assertEquals(List.of(), fixture.events, "the disk is not removed under a check");
-        assertTrue(runs.awaitingRelease().stream().anyMatch(row -> row.execution().runId().equals(held.runId())),
-                "the removal stays owed");
+        assertEquals(List.of(), owedChecks(held), "each check that was removed is recorded as removed");
     }
 
     @Test
@@ -319,40 +95,141 @@ class HeldBuildUsersTest {
         assertNull(fixture.checked.get(check.attemptId()));
     }
 
-    /** All three claims wait for whoever holds the build, so the later one always reads the earlier one's row. */
     @Test
-    void everyClaimOfOneBuildWaitsForTheSameLock() throws Exception {
+    void aBuildCreatesNothingWhenTheCheckCannotBeEnded() throws Exception {
         RunCommand.ExecuteWorkRun held = fixture.waiting();
+        startsChecking(HeldBuildFixture.checkOf(held));
+        fixture.runtime.removalFails = true;
+        limit = Duration.ofMillis(200);
         RunCommand.ExecuteWorkRun retry = fixture.retryOf(held);
-        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(held);
-        Future<WorkVerifyStore.Claim> checking;
-        Future<Boolean> building;
-        Future<Boolean> publishing;
-        try (Connection holder = dataSource.getConnection()) {
-            holder.setAutoCommit(false);
-            HeldBuildUsers.lock(holder, held.runId());
-            checking = threads.submit(() -> verifies.claim(check));
-            building = threads.submit(() -> runs.claim(retry));
-            publishing = threads.submit(() -> runs.claimPublication(HeldBuildFixture.permitOf(held)));
-            until(() -> claimsThatWait() == 3);
-            assertFalse(checking.isDone() || building.isDone() || publishing.isDone());
-            assertTrue(runs.claim(fixture.retryOf(fixture.command())), "a retry of another build waits for nobody");
-            holder.commit();
-        }
-        boolean published = publishing.get(30, TimeUnit.SECONDS);
-        assertTrue(building.get(30, TimeUnit.SECONDS));
-        WorkVerifyStore.Answer answer = checking.get(30, TimeUnit.SECONDS).answer();
-        assertFalse(published && answer == WorkVerifyStore.Answer.CLAIMED, "a check and a publication both started");
-        assertEquals(WorkVerifyStore.Answer.REFUSED, verifies.claim(HeldBuildFixture.checkOf(held)).answer());
+
+        fixture.build(retry);
+
+        assertEquals("RUNTIME_UNAVAILABLE", failureOf(retry).cause());
+        assertEquals(HeldBuildUsers.IN_USE, failureOf(retry).detail());
+        assertEquals(List.of("check started"), fixture.events, "no unit is created");
+        assertEquals("ready", rowOf(held).state(), "the held build still waits");
     }
 
-    private int claimsThatWait() {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted"); ResultSet row = ps.executeQuery()) {
-            row.next();
-            return row.getInt(1);
-        } catch (java.sql.SQLException unreadable) {
-            throw new IllegalStateException(unreadable);
+    /** The wait can be minutes, and until the launch there is no unit that the cancel could stop. */
+    @Test
+    void aBuildThatIsCancelledWhileItWaitsIsNotLaunched() throws Exception {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        RunCommand.ExecuteWorkRun retry = fixture.retryOf(held);
+
+        isNotLaunched(held, retry, () -> claims.claim(retry.runId(), RunDispatcher.CANCEL_SLOT));
+    }
+
+    @Test
+    void aBuildThatIsRevokedWhileItWaitsIsNotLaunched() throws Exception {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        RunCommand.ExecuteWorkRun retry = fixture.retryOf(held);
+
+        isNotLaunched(held, retry, () -> runs.revoke(new RunCommand.HoldWorkRun(retry.runId(), retry.work())));
+    }
+
+    private void isNotLaunched(RunCommand.ExecuteWorkRun held, RunCommand.ExecuteWorkRun retry, Runnable stop)
+            throws Exception {
+        Future<?> checking = startsChecking(HeldBuildFixture.checkOf(held));
+        fixture.runtime.duringRemoval = attempt -> stop.run();
+
+        fixture.build(retry);
+
+        checking.get(30, TimeUnit.SECONDS);
+        assertEquals("CANCELLED", failureOf(retry).cause());
+        assertEquals(List.of("check started", "check removed"), fixture.events, "no unit is created");
+        assertEquals("ready", rowOf(held).state());
+    }
+
+    /** The first retry could not remove what the check left, and failed. It must not be the last one that knows of it. */
+    @Test
+    void aRemovalThatFailedIsTriedAgainByTheNextRetry() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        RunCommand.VerifyWork check = leavesSomethingBehind(held);
+        limit = Duration.ofMillis(200);
+        RunCommand.ExecuteWorkRun first = fixture.retryOf(held);
+        fixture.build(first);
+        assertEquals(HeldBuildUsers.IN_USE, failureOf(first).detail());
+        assertEquals(List.of(check.attemptId()), owedChecks(held));
+        fixture.runtime.removalFails = false;
+        limit = HeldBuildUsers.LIMIT;
+
+        fixture.build(fixture.retryOf(held));
+
+        assertEquals(List.of("check started", "check removed", "launched with 0 checks", "destroyed with 0 checks"),
+                fixture.events);
+        assertEquals(List.of(), owedChecks(held));
+    }
+
+    /** A removal that has started is not interrupted; when it ends after the limit, its caller has given up. */
+    @Test
+    void aRemovalThatEndsAfterTheLimitIsNoSuccess() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        RunCommand.VerifyWork check = leavesSomethingBehind(held);
+        fixture.runtime.removalFails = false;
+        fixture.runtime.duringRemoval = attempt -> sleep(Duration.ofMillis(1500));
+
+        assertFalse(users.end(held.runId(), List.of(check.attemptId()), Duration.ofSeconds(1)));
+
+        assertEquals("check removed", fixture.events.getLast(), "the case this test is for");
+        assertEquals(List.of(), owedChecks(held), "it is gone, so nobody has to remove it again");
+    }
+
+    private static void sleep(Duration time) {
+        try {
+            Thread.sleep(time);
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
         }
+    }
+
+    @Test
+    void aLimitThatIsOverEndsNoCheck() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        verifies.claim(HeldBuildFixture.checkOf(held));
+
+        assertFalse(users.endChecks(held.runId(), Duration.ofSeconds(-1)));
+        assertEquals(List.of(), fixture.runtime.removals);
+    }
+
+    @Test
+    void aRemovalThatIsOwedWaitsForTheCheck() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        verifies.claim(HeldBuildFixture.checkOf(held));
+        runs.retire(held.runId(), superseded(held));
+        limit = Duration.ofMillis(100);
+
+        fixture.builds.recover();
+
+        assertEquals(List.of(), fixture.events, "the disk is not removed under a check");
+        assertTrue(owesItsRelease(held), "the removal stays owed");
+    }
+
+    @Test
+    void recoveryEndsTheCheckOfARetiredBuildAndThenRemovesItsDisk() throws Exception {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(held);
+        Future<?> checking = startsChecking(check);
+        runs.retire(held.runId(), superseded(held));
+        assertTrue(owesItsRelease(held));
+
+        fixture.builds.recover();
+
+        checking.get(30, TimeUnit.SECONDS);
+        assertEquals(List.of("check started", "check removed", "destroyed with 0 checks"), fixture.events);
+        assertFalse(owesItsRelease(held), "the removal is recorded");
+    }
+
+    private boolean owesItsRelease(RunCommand.ExecuteWorkRun held) {
+        return runs.awaitingRelease().stream().anyMatch(row -> row.execution().runId().equals(held.runId()));
+    }
+
+    /** A check that this database does not know, or that is recorded as removed, has nothing to remove. */
+    @Test
+    void aCheckThatIsRecordedAsRemovedIsNotRemovedAgain() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+
+        assertTrue(users.end(held.runId(), List.of(UUID.randomUUID()), Duration.ofSeconds(30)));
+        assertEquals(List.of(), fixture.runtime.removals);
     }
 }

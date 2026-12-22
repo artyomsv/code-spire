@@ -30,6 +30,7 @@ public class WorkRunWorker {
     @Inject RunLauncher launcher;
     @Inject HeldUnitSuccessors successors;
     @Inject HeldBuildUsers users;
+    @Inject WorkPublicationClaims publications;
     @Inject RunRuntime runtime;
     @Inject RunFailures failures;
     @Inject RunResultReporter results;
@@ -40,14 +41,19 @@ public class WorkRunWorker {
     static final String PUBLICATION_SECRETS=":publication";
 
     public CompletionStage<Void> execute(Message<RunCommand> message,RunCommand.ExecuteWorkRun command) {
-        boolean claimed=store.claim(command); // No ack until the command and shared M2 execute slot commit together.
+        HeldClaim claim=store.claim(command); // No ack until the command and shared M2 execute slot commit together.
         message.ack().toCompletableFuture().join();
-        if(!claimed){flushResults();return CompletableFuture.completedFuture(null);}
         String id=command.runId();
+        if(!claim.isClaimed()) {
+            // A refused build is stored finished with its result, so all that is left is to send it.
+            LOG.infof("run %s: nothing is built by this delivery (%s)",id,claim.answer());
+            flushResults();
+            return CompletableFuture.completedFuture(null);
+        }
         active.add(id);
         try {
             RunResult result;
-            Optional<RunResult> refused=refusal(command);
+            Optional<RunResult> refused=new HeldBuildAdmission(this).refusal(command,claim.checks());
             if(refused.isPresent()) {
                 result=refused.orElseThrow();
             } else {
@@ -84,13 +90,11 @@ public class WorkRunWorker {
         if(unit.isEmpty() || !publication.publicationHeld(unit.orElseThrow()))return;
         if(!active.add(request.runId()))return;
         try {
-            // A check may still read the kept work: it is ended first, and never waited for past the permit.
-            Duration left=Duration.between(Instant.now(),request.permit().expiresAt());
-            if(!users.endChecks(request.runId(),left.compareTo(HeldBuildUsers.LIMIT)<0?left:HeldBuildUsers.LIMIT) || !store.claimPublication(request)) {
-                LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation or a running check did not permit it",request.runId());
+            if(!publications.claim(request)) {
+                LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
                 return;
             }
-            publishClaimed(store.find(request.runId()).orElseThrow(),unit.orElseThrow(),publication);
+            publishClaimed(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit.orElseThrow(),publication);
         } finally {active.remove(request.runId());}
         flushResults();
     }
@@ -105,7 +109,7 @@ public class WorkRunWorker {
         registry.register(id,held.execution().execution().harness(),handle,RunNotes.IGNORING);
         try {
             RunResult result;
-            var spec=successors.publication(held.unit(),held.execution(),held.permit());
+            RunUnitSpec spec=successors.publication(held.unit(),held.execution(),held.permit());
             PublisherOutcome outcome=new PublisherOutcome();
             Finalization end=publication.publishHeld(handle,new PublicationKey(held.execution().work().publicationKey()),
                     held.permit().permit().deliveryAttemptId(),spec,outcome::accept,()->publicationAllowed(held.execution()));
@@ -212,26 +216,6 @@ public class WorkRunWorker {
     }
 
     static final String BASE_FALLBACK_NOTE=CheckpointStart.BASE_FALLBACK_NOTE;
-
-    /** A held build that starts nothing: cancelled, refused by the runtime, its checkpoint gone, or no lease taken. */
-    private Optional<RunResult> refusal(RunCommand.ExecuteWorkRun command) {
-        String id=command.runId();
-        if(claims.taken(id,RunDispatcher.CANCEL_SLOT) || store.revoked(command))
-            return Optional.of(failures.of(command.execution(),"CANCELLED","Cancelled before the held build started"));
-        // A runtime that cannot hold this build (M5), a first one or one that continues: refused with its detail before any lease or unit.
-        Optional<String> laneRefusal=runtime.refusalOf(HeldLaneWork.of(command));
-        if(laneRefusal.isPresent())
-            return Optional.of(failures.of(command.execution(),RunFailureCause.BAD_COMMAND.name(),laneRefusal.orElseThrow()));
-        // A plan step never falls back to the base (M4 slice 3, A2): nothing is launched and nothing is bought.
-        if(new CheckpointStart(runtime).gone(command))
-            return Optional.of(failures.of(command.execution(),RunFailureCause.CHECKPOINT_MISSING.name(),"The checkpoint this plan step starts from is gone"));
-        if(!leases.take(id))return Optional.of(failures.of(command.execution(),"WORKER_FAILED","No lease was taken; the held build was not started"));
-        // Last, because it may wait: the lease says meanwhile that this build is alive.
-        String start=command.execution().startFromRunId();
-        if(start!=null && !users.endChecks(start,HeldBuildUsers.LIMIT))
-            return Optional.of(failures.of(command.execution(),RunFailureCause.RUNTIME_UNAVAILABLE.name(),HeldBuildUsers.IN_USE));
-        return Optional.empty();
-    }
 
     /** A retried build reads the previous held run's bundles (M4), or starts from the base ({@link CheckpointStart}). */
     RunCommand.ExecuteWorkRun readableStart(RunCommand.ExecuteWorkRun command) {

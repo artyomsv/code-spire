@@ -24,6 +24,9 @@ class WorkVerifyWorkerTest {
     final List<RunVerification.RunWorkVerified> finished = new ArrayList<>(), unsent = new ArrayList<>(), reported = new ArrayList<>();
     final Set<UUID> claimed = new HashSet<>();
     final List<UUID> removed = new ArrayList<>();
+    /** The attempts whose removal is not owed any more. */
+    final List<UUID> cleaned = new ArrayList<>();
+    boolean removalFails;
     boolean heldPresent = true, unitPresent = true, revoked, reportAccepted = true, verifyThrows;
     int verifies;
     /** Older checks of the same build, and whether they could be ended. The rule itself is proven by HeldBuildUsersTest. */
@@ -33,10 +36,10 @@ class WorkVerifyWorkerTest {
 
     final WorkVerifyStore store = new WorkVerifyStore() {
         // Every method the worker reaches is answered here; the parent would open a database.
-        @Override Claim claim(RunCommand.VerifyWork verify) {
-            if (!claimed.add(verify.attemptId())) return new Claim(Answer.REDELIVERED, List.of());
+        @Override HeldClaim claim(RunCommand.VerifyWork verify) {
+            if (!claimed.add(verify.attemptId())) return HeldClaim.REDELIVERED;
             running.put(verify.attemptId(), verify);
-            return new Claim(Answer.CLAIMED, others);
+            return HeldClaim.claimed(others);
         }
         @Override public void finish(RunVerification.RunWorkVerified result) {
             if (running.remove(result.verification().attemptId()) == null) return;
@@ -65,7 +68,10 @@ class WorkVerifyWorkerTest {
             if (verifyThrows) throw new IllegalStateException("TEST daemon refused");
             return observation;
         }
-        @Override public void removeVerify(RunHandle run, UUID id) { removed.add(id); }
+        @Override public void removeVerify(RunHandle run, UUID id) {
+            removed.add(id);
+            if (removalFails) throw new IllegalStateException("TEST daemon refused");
+        }
     }
     final WorkVerifyWorker worker = new WorkVerifyWorker();
 
@@ -79,6 +85,10 @@ class WorkVerifyWorkerTest {
                 assertEquals(held.runId(), heldRunId);
                 assertEquals(others, attempts);
                 return othersEnd;
+            }
+            @Override void cleaned(UUID id) {
+                assertFalse(running.containsKey(id), "a check is cleaned only once its row says that it is over");
+                cleaned.add(id);
             }
         };
         worker.registry = new RunRegistry();
@@ -100,6 +110,34 @@ class WorkVerifyWorkerTest {
         assertTrue(only().passed());
         assertEquals(1, reported.size());
         assertEquals(List.of(attempt), removed, "the verify unit is removed after it ran");
+        assertEquals(List.of(attempt), cleaned);
+    }
+    /** The next user of the build removes it: the row says so only while it is not cleaned. */
+    @Test void aRemovalThatFailedStaysOwed() {
+        removalFails = true;
+        execute(command);
+        assertTrue(only().passed(), "the result stands");
+        assertEquals(List.of(), cleaned);
+    }
+    @Test void aRecoveredVerifyIsCleanedOnlyWhenItWasRemoved() {
+        removalFails = true;
+        running.put(attempt, command);
+        worker.recover();
+        assertEquals(1, finished.size());
+        assertEquals(List.of(), cleaned, "its removal failed");
+        removalFails = false;
+        UUID second = UUID.randomUUID();
+        running.put(second, new RunCommand.VerifyWork(held.runId(), held.work(), second, HeldRunLauncherTest.HEAD, List.of("TEST-check"), 60));
+        worker.recover();
+        assertEquals(List.of(second), cleaned);
+    }
+    /** Another worker may hold the build: this one removed nothing, so it records nothing. */
+    @Test void aRecoveredVerifyWhoseBuildIsNotHereStaysOwed() {
+        unitPresent = false;
+        running.put(attempt, command);
+        worker.recover();
+        assertEquals(1, finished.size());
+        assertEquals(List.of(), cleaned);
     }
     @Test void aRedeliveredVerifyClaimsOnceAndRunsOnce() {
         execute(command);
@@ -124,6 +162,7 @@ class WorkVerifyWorkerTest {
         execute(command);
         assertEquals("verify_could_not_run", only().reason());
         assertEquals(0, verifies);
+        assertEquals(List.of(attempt), cleaned, "it made nothing, so nobody waits for it");
     }
     @Test void aRevokedHeldBuildCouldNotRun() {
         revoked = true;

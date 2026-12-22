@@ -4348,3 +4348,19 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     API key is refused, and under `OFF` every run on one.
   - `SPIRE_RUN_EGRESS_MODE=off` refuses every run on an API key. Use `report` or `enforce`. `deploy/compose.yml` and
     `deploy/compose.ghcr.yml` now pass this setting to the worker. They ignored it before, so check the value in `.env`.
+
+- **One user of a held build at a time (2026-12-22, artyomsv/code-spire#667).** A held build keeps its commits on one
+  disk. A check, a retry, a later plan step, a delivery and a removal all use it, and only the one build slot kept
+  them apart. Now each claim takes one database lock for the held build and is refused when another user is there. A
+  permit is judged whole before it ends a check. A check whose removal failed is remembered, in
+  `work_verify.cleaned_at`, and the next user removes it. On Kubernetes each verify attempt has Secrets of its own:
+  one shared name let a late removal of one attempt delete the credential of the next. Not live-proven
+  (docs/UNVERIFIED.md, "The factory on Kubernetes, step 5").
+
+  Upgrading (run worker only; no setting, no message and no orchestrator change):
+  - Migration run worker V7 adds `runworker.work_verify.cleaned_at` and an index, and makes the index
+    `work_run_started_from` again. It runs when the new worker starts, and takes the checks that had finished as removed.
+  - Stop the old run worker before the new one starts when you can: an old worker takes no part in the new refusals, so
+    the two can still use one held build at the same time. A check that an old worker finishes after the migration is
+    removed once more by the next user, which does no harm.
+  - Going back needs no database change: an older worker ignores the new column.

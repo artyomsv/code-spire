@@ -17,7 +17,6 @@ import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
-import dev.codespire.secrets.SecretScrub;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -43,6 +42,7 @@ final class HeldBuildFixture {
     final List<String> ids = new CopyOnWriteArrayList<>();
     /** What happened, in order: a check's start and end in the runtime, a launch, a publication. */
     final List<String> events = new CopyOnWriteArrayList<>();
+    final List<RunResult> reported = new CopyOnWriteArrayList<>();
     final Map<UUID, RunVerification.RunWorkVerified> checked = new ConcurrentHashMap<>();
     final Runtime runtime = new Runtime();
     final WorkVerifyWorker checks = new WorkVerifyWorker();
@@ -60,7 +60,20 @@ final class HeldBuildFixture {
         checks.registry = new RunRegistry();
         checks.users = users;
         checks.successors = successors();
-        checks.reporter = new RunVerificationReporter() {
+        checks.reporter = checkReporter();
+        builds.store = runs;
+        builds.runtime = runtime;
+        builds.users = users;
+        builds.successors = checks.successors;
+        builds.registry = checks.registry;
+        builds.failures = new FakeRunFailures();
+        builds.launcher = launcher();
+        builds.staleAfterSeconds = 60;
+        builds.results = buildReporter();
+    }
+
+    private RunVerificationReporter checkReporter() {
+        return new RunVerificationReporter() {
             @Override public boolean report(RunVerification result) {
                 if (result instanceof RunVerification.RunWorkVerified verified) {
                     checked.put(verified.verification().attemptId(), verified);
@@ -68,23 +81,25 @@ final class HeldBuildFixture {
                 return true;
             }
         };
-        builds.store = runs;
-        builds.runtime = runtime;
-        builds.users = users;
-        builds.successors = checks.successors;
-        builds.registry = checks.registry;
-        builds.failures = failures();
-        builds.launcher = new RunLauncher() {
+    }
+
+    private RunResultReporter buildReporter() {
+        return new RunResultReporter() {
+            @Override public boolean report(RunResult result) {
+                reported.add(result);
+                return true;
+            }
+        };
+    }
+
+    private RunLauncher launcher() {
+        return new RunLauncher() {
             @Override public RunResult launchHeld(RunCommand.ExecuteWorkRun build, RunObserver observer,
                     Consumer<RunUnitSpec> saved) {
                 saved.accept(unit(build.runId()));
                 events.add("launched with " + HeldBuildFixture.this.runtime.live.size() + " checks");
                 return ready(build);
             }
-        };
-        builds.staleAfterSeconds = 60;
-        builds.results = new RunResultReporter() {
-            @Override public boolean report(RunResult result) { return true; }
         };
     }
 
@@ -115,22 +130,6 @@ final class HeldBuildFixture {
                 64L << 20, 500_000_000L, 16L << 20, Duration.ofSeconds(60));
     }
 
-    private static RunFailures failures() {
-        return new RunFailures() {
-            @Override public RunResult.RunFailed of(RunCommand.ExecuteRun execution, String cause, String detail) {
-                return new RunResult.RunFailed(execution.runId(), cause, detail, false, null, List.of());
-            }
-
-            @Override SecretScrub scrubFor(RunCommand.ExecuteRun execution) {
-                return SecretScrub.of(List.of(new SecretScrub.Credential(null, "TEST-held-secret-0123456789")));
-            }
-
-            @Override SecretScrub scrubForPublication(RunCommand.ExecuteRun execution, RunCommand.PublishWorkRun permit) {
-                return scrubFor(execution);
-            }
-        };
-    }
-
     static void await(CountDownLatch latch) {
         try {
             if (!latch.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
@@ -147,6 +146,8 @@ final class HeldBuildFixture {
         final Set<UUID> passes = ConcurrentHashMap.newKeySet();
         final List<UUID> removals = new CopyOnWriteArrayList<>();
         volatile boolean removalFails;
+        /** Runs inside each removal, before it takes effect. */
+        volatile Consumer<UUID> duringRemoval = attempt -> { };
 
         @Override public List<RunHandle> discoverUnits() {
             return ids.stream().map(id -> new RunHandle(id, "TEST-unit")).toList();
@@ -165,6 +166,7 @@ final class HeldBuildFixture {
 
         @Override public void removeVerify(RunHandle run, UUID attempt) {
             removals.add(attempt);
+            duringRemoval.accept(attempt);
             if (removalFails) {
                 throw new IllegalStateException("TEST daemon refused");
             }
@@ -227,8 +229,12 @@ final class HeldBuildFixture {
     }
 
     static RunCommand.PublishWorkRun permitOf(RunCommand.ExecuteWorkRun held) {
-        return new RunCommand.PublishWorkRun(held.runId(), new WorkPublicationPermit(held.work(), UUID.randomUUID(), HEAD,
-                Instant.now().minusSeconds(5), Instant.now().plusSeconds(60), List.of()), "TEST-scm-ciphertext");
+        return permitOf(held, HEAD, Instant.now().plusSeconds(60));
+    }
+
+    static RunCommand.PublishWorkRun permitOf(RunCommand.ExecuteWorkRun held, String head, Instant expires) {
+        return new RunCommand.PublishWorkRun(held.runId(), new WorkPublicationPermit(held.work(), UUID.randomUUID(), head,
+                Instant.now().minusSeconds(60), expires, List.of()), "TEST-scm-ciphertext");
     }
 
     static RunResult.RunWorkReady ready(RunCommand.ExecuteWorkRun build) {

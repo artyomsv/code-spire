@@ -41,13 +41,12 @@ class WorkRunWorkerTest {
     final WorkRunStore store=new WorkRunStore(){
         // These unit decisions supplement the durable-store and actual killed-JVM proof.
         @Override public boolean revoked(RunCommand.ExecuteWorkRun execution){return revoked;}
-        @Override public boolean claim(RunCommand.ExecuteWorkRun execution){events.add("claim");if(claimFails)throw new IllegalStateException("TEST store unavailable");return claim;}
+        @Override HeldClaim claim(RunCommand.ExecuteWorkRun execution){events.add("claim");if(claimFails)throw new IllegalStateException("TEST store unavailable");return claim?HeldClaim.claimed(List.of()):HeldClaim.REDELIVERED;}
         @Override public Optional<Held> find(String id){return Optional.of(new Held(command,null,"TEST-unit",state,ready,terminal,permit,Instant.now().minusSeconds(120)));}
         @Override public void buildResult(RunResult result){events.add("build-result");pending.add(result);if(!(result instanceof RunResult.RunWorkReady))terminal=result;}
         @Override public void terminal(RunResult result){events.add("terminal");terminal=result;state="finished";pending.add(result);}
         @Override public List<RunResult> pendingResults(){return List.copyOf(pending);}
         @Override public void acknowledged(RunResult result){events.add("ack-result");pending.remove(result);}
-        @Override public boolean claimPublication(RunCommand.PublishWorkRun request){publicationClaims++;if(permitAllowed)state="publishing";return permitAllowed;}
         @Override public void released(String id){events.add("released");}
         @Override public List<Held> unfinished(){return List.of(find(command.runId()).orElseThrow());}
         @Override public List<Held> awaitingRelease(){return awaiting;}
@@ -98,8 +97,9 @@ class WorkRunWorkerTest {
     final WorkRunWorker worker=new WorkRunWorker();
     RunResult buildResult=ready;
     @BeforeEach void wire(){
-        // No check runs in these cases; HeldBuildUsersTest proves the rule on a real database.
+        // No check runs in these cases; HeldBuildUsersTest and HeldBuildClaimsTest prove the rule on a real database.
         worker.users=new HeldBuildUsers(){@Override boolean endChecks(String id,Duration limit){return true;}};
+        worker.publications=new WorkPublicationClaims(){@Override public boolean claim(RunCommand.PublishWorkRun request){publicationClaims++;if(permitAllowed)state="publishing";return permitAllowed;}};
         worker.store=store;worker.leases=leases;worker.registry=new RunRegistry();worker.runtime=runtime;worker.staleAfterSeconds=60;
         worker.claims=new RunClaimStore(){@Override public boolean taken(String id,String slot){return cancelled;}};
         worker.launcher=new RunLauncher(){@Override public RunResult launchHeld(RunCommand.ExecuteWorkRun execution,RunObserver observer,Consumer<RunUnitSpec> saved){
@@ -109,16 +109,7 @@ class WorkRunWorkerTest {
             if(createsUnit)observer.unitCreated("TEST-unit",RunNotes.IGNORING);
             if(lateCancel)cancelled=true;return buildResult;}};
         worker.successors=new HeldUnitSuccessors(){@Override public RunUnitSpec publication(RunUnitSpec original,RunCommand.ExecuteWorkRun execution,RunCommand.PublishWorkRun request){return null; /* TEST runtime does not consume topology. */}};
-        worker.failures=new RunFailures(){
-            @Override public RunResult.RunFailed of(RunCommand.ExecuteRun execution,String cause,String detail){return new RunResult.RunFailed(execution.runId(),cause,detail,false,null, List.of());}
-            // This decision fixture does not decrypt credentials; the focused publication tests below do.
-            @Override public RunResult.RunFailed ofPublication(RunCommand.ExecuteRun execution,RunCommand.PublishWorkRun publication,String cause,String detail){return of(execution,cause,detail);}
-            // Answered here rather than left to the parent, whose credentials are not injected: the held
-            // path holds these for the log filter, and a throw would be swallowed there, unseen.
-            @Override dev.codespire.secrets.SecretScrub scrubFor(RunCommand.ExecuteRun execution){
-                return dev.codespire.secrets.SecretScrub.of(List.of(new dev.codespire.secrets.SecretScrub.Credential(null,"TEST-held-secret-0123456789")));
-            }
-        };
+        worker.failures=new FakeRunFailures(); // The focused publication tests below decrypt credentials.
         worker.results=new RunResultReporter(){@Override public boolean report(RunResult result){reported.add(result);return reportAccepted;}};
     }
     // LiveSecrets is static and every case uses one run id: a leftover entry would let a case pass for another.

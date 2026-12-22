@@ -31,6 +31,7 @@ abstract class WorkItemRunFixture {
     static TestOrigin origin;
     @Inject WorkRunWorker worker;
     @Inject WorkRunStore store;
+    @Inject WorkPublicationClaims publications;
     @Inject RunDispatcher dispatcher;
     @Inject RunControlListener control;
     @Inject RunRuntime runtime;

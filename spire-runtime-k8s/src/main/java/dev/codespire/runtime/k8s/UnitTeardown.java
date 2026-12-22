@@ -43,9 +43,12 @@ final class UnitTeardown {
 
     private final String namespace;
 
+    private final VerifySecrets verifySecrets;
+
     UnitTeardown(KubernetesClient client, String namespace) {
         this.client = client;
         this.namespace = namespace;
+        this.verifySecrets = new VerifySecrets(client, namespace);
     }
 
     /**
@@ -116,7 +119,7 @@ final class UnitTeardown {
                 fault.accept("the pod " + pod + ": " + ApiServerFault.describe(unstopped));
             }
         }
-        for (String secret : UnitNames.everySecretName(runId)) {
+        for (String secret : verifySecrets.ofUnit(runId, fault)) {
             if (spared.contains(secret)) {
                 continue;
             }
@@ -129,7 +132,7 @@ final class UnitTeardown {
     }
 
     void deleteSecrets(String runId) {
-        for (String secret : UnitNames.everySecretName(runId)) {
+        for (String secret : verifySecrets.ofUnit(runId)) {
             deleteSecret(secret);
         }
     }

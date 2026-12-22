@@ -11,6 +11,7 @@ import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
+import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.api.model.StatusBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
@@ -82,6 +83,36 @@ class VerifyRemovalTest {
         assertEquals(5, verify.left().size(), "the other attempt lost an object: " + verify.left());
     }
 
+    /** A removal that comes late, for an attempt that is over, while the next attempt prepares. */
+    @Test
+    void aLateRemovalOfOneAttemptLeavesTheCredentialOfAnother() {
+        verify.seedAttempt(THIS);
+        verify.seedSecret(THIS);
+        verify.seedAttempt(OTHER);
+        verify.seedSecret(OTHER);
+
+        verify.units.runtime().removeVerify(HANDLE, VerifyMocks.ATTEMPT);
+
+        assertNull(verify.secret(VerifyMocks.ATTEMPT));
+        assertNotNull(verify.secret(VerifyMocks.OTHER_ATTEMPT), "the other attempt lost its credential");
+    }
+
+    /** Up to 0.3.6 every attempt of a run used one Secret; a worker replaced during a verify may have left it. */
+    @Test
+    void aNewAttemptRemovesTheSecretThatAnOlderVersionLeft() {
+        Secret shared = VerifyPods.secret(VerifyMocks.unit(THIS));
+        String name = UnitNames.sharedVerifySecrets(RUN).getFirst();
+        shared.getMetadata().setName(name);
+        client.secrets().inNamespace(NAMESPACE).resource(shared).create();
+        CompletableFuture<VerifyRun> verifying = verify.verifying(THIS, () -> true);
+
+        verify.units.awaitPod(VerifyMocks.preparePod());
+
+        assertNull(client.secrets().inNamespace(NAMESPACE).withName(name).get());
+        verify.prepareEnds(VerifyUnits.CHECKPOINT_MISSING);
+        VerifyMocks.resultOf(verifying);
+    }
+
     /** An attempt never runs twice, so what a new attempt finds is another attempt's leftover. */
     @Test
     void aNewAttemptStartsByRemovingWhatAnotherAttemptLeft() {
@@ -138,6 +169,20 @@ class VerifyRemovalTest {
         assertNull(verify.secret(), "a cancel left a credential that can push");
         assertNotNull(verify.pod(VerifyMocks.preparePod()));
         assertNotNull(verify.pod(VerifyMocks.checksPod()));
+    }
+
+    /** The arm may not list Secrets, so the attempts are read from their claims, and a park finds each one's Secret. */
+    @Test
+    void aParkTakesTheCredentialOfEveryAttempt() {
+        verify.seedAttempt(THIS);
+        verify.seedSecret(THIS);
+        verify.seedAttempt(OTHER);
+        verify.seedSecret(OTHER);
+
+        verify.units.runtime().park(HANDLE);
+
+        assertNull(verify.secret(VerifyMocks.ATTEMPT));
+        assertNull(verify.secret(VerifyMocks.OTHER_ATTEMPT));
     }
 
     @Test

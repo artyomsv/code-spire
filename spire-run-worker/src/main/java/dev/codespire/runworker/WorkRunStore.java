@@ -39,33 +39,59 @@ public class WorkRunStore {
         }catch(SQLException failure){throw database(failure);}
     }
 
-    public boolean claim(RunCommand.ExecuteWorkRun execution) {
+    /**
+     * Claims a build, and the held build it starts from. When that one has another user, this build is stored finished
+     * with its refusal in the same transaction: it starts nothing, now or at a redelivery, and its result is sent.
+     *
+     * @return claimed with the checks of the held build that must end before this build starts
+     */
+    HeldClaim claim(RunCommand.ExecuteWorkRun execution) {
         byte[] payload = encode(execution.runId(), "execution", execution);
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
             // The start the command asked for, even when the build later starts from the base: that run is retired too.
-            if (execution.execution().startFromRunId() != null) HeldBuildUsers.lock(c, execution.execution().startFromRunId());
-            try (PreparedStatement claim = c.prepareStatement("""
-                    INSERT INTO runworker.run_claim(run_id,slot) VALUES (?,'execute')
-                    ON CONFLICT DO NOTHING
-                    """)) {
-                claim.setString(1, execution.runId());
-                if (claim.executeUpdate() == 0) { c.rollback(); return false; }
-            }
-            try (PreparedStatement insert = c.prepareStatement("""
-                    INSERT INTO runworker.work_run(run_id,binding,execution,state,start_from_run_id,held_by)
-                    VALUES (?,?,?,'building',?,?)
-                    """)) {
-                insert.setString(1, execution.runId());
-                insert.setString(2, execution.work().publicationKey());
-                insert.setBytes(3, payload);
-                insert.setString(4, execution.execution().startFromRunId());
-                insert.setString(5, arm());
-                insert.executeUpdate();
-            }
+            String start = execution.execution().startFromRunId();
+            if (start != null) HeldBuildRows.lock(c, start);
+            if (!claimed(c, execution.runId())) { c.rollback(); return HeldClaim.REDELIVERED; }
+            // Asked before this build's own row exists: it would be a successor itself.
+            boolean taken = start != null && HeldBuildRows.isTaken(c, start);
+            List<UUID> checks = start == null || taken ? List.of() : HeldBuildRows.owedChecks(c, start);
+            insert(c, execution, payload);
+            if (taken) refuse(c, execution.runId());
             c.commit();
-            return true;
+            return taken ? HeldClaim.REFUSED : HeldClaim.claimed(checks);
         } catch (SQLException e) { throw database(e); }
+    }
+
+    private static boolean claimed(Connection c, String runId) throws SQLException {
+        try (PreparedStatement claim = c.prepareStatement(
+                "INSERT INTO runworker.run_claim(run_id,slot) VALUES (?,'execute') ON CONFLICT DO NOTHING")) {
+            claim.setString(1, runId);
+            return claim.executeUpdate() == 1;
+        }
+    }
+
+    private void insert(Connection c, RunCommand.ExecuteWorkRun execution, byte[] payload) throws SQLException {
+        try (PreparedStatement insert = c.prepareStatement("""
+                INSERT INTO runworker.work_run(run_id,binding,execution,state,start_from_run_id,held_by)
+                VALUES (?,?,?,'building',?,?)
+                """)) {
+            insert.setString(1, execution.runId());
+            insert.setString(2, execution.work().publicationKey());
+            insert.setBytes(3, payload);
+            insert.setString(4, execution.execution().startFromRunId());
+            insert.setString(5, arm());
+            insert.executeUpdate();
+        }
+    }
+
+    private void refuse(Connection c, String runId) throws SQLException {
+        try (PreparedStatement refuse = c.prepareStatement(
+                "UPDATE runworker.work_run SET final_result=?,state='finished' WHERE run_id=?")) {
+            refuse.setBytes(1, encode(runId, "final", HeldBuildUsers.inUse(runId)));
+            refuse.setString(2, runId);
+            refuse.executeUpdate();
+        }
     }
 
     public void saveUnit(String runId, RunUnitSpec unit) {
@@ -112,52 +138,6 @@ public class WorkRunStore {
                 """, encode(result.runId(), "final", result),
                 result instanceof RunResult.RunFinished finished && finished.pushedRef()!=null
                         && !finished.agentUnobserved(), result.runId());
-    }
-
-    /** The caller has already found the workspace on its daemon. Another daemon must never take this claim. */
-    public boolean claimPublication(RunCommand.PublishWorkRun request) {
-        try (Connection c = dataSource.getConnection()) {
-            c.setAutoCommit(false);
-            HeldBuildUsers.lock(c, request.runId());
-            Held held;
-            java.time.Instant now;
-            try (PreparedStatement ps = c.prepareStatement("SELECT *,now() AS db_now FROM runworker.work_run WHERE run_id=? FOR UPDATE")) {
-                ps.setString(1, request.runId());
-                try (ResultSet row = ps.executeQuery()) {
-                    if (!row.next()) { c.rollback(); return false; }
-                    held = read(row);
-                    now = row.getTimestamp("db_now").toInstant();
-                }
-            }
-            if (!"ready".equals(held.state()) || held.ready() == null
-                    || !held.execution().work().equals(request.permit().work())
-                    || !held.ready().head().equals(request.permit().head())
-                    || !request.permit().validAt(now) || !HeldBuildUsers.runningChecks(c, request.runId()).isEmpty()) {
-                c.rollback();
-                return false;
-            }
-            try (PreparedStatement ps = c.prepareStatement("""
-                    UPDATE runworker.work_run SET state='publishing',permit=?,permit_id=?,updated_at=now()
-                    WHERE run_id=? AND NOT EXISTS (SELECT 1 FROM runworker.run_claim WHERE run_id=? AND slot='cancel')
-                        AND NOT EXISTS (SELECT 1 FROM runworker.work_publication_revocation h WHERE h.run_id=work_run.run_id AND h.binding=work_run.binding)
-                    """)) {
-                ps.setBytes(1, encode(request.runId(), "permit", request));
-                ps.setObject(2, request.permit().deliveryAttemptId());
-                ps.setString(3, request.runId());
-                ps.setString(4, request.runId());
-                if (ps.executeUpdate() != 1) { c.rollback(); return false; }
-            }
-            try (PreparedStatement ps = c.prepareStatement("""
-                    INSERT INTO runworker.run_lease(run_id,owner_id,heartbeat_at,unit_id)
-                    VALUES (?,?,now(),?) ON CONFLICT(run_id) DO UPDATE
-                    SET owner_id=EXCLUDED.owner_id,heartbeat_at=now(),unit_id=EXCLUDED.unit_id,preserved_at=NULL
-                    """)) {
-                ps.setString(1, request.runId()); ps.setString(2, leases.ownerId()); ps.setString(3, held.unitId());
-                ps.executeUpdate();
-            }
-            c.commit();
-            return true;
-        } catch (SQLException e) { throw database(e); }
     }
 
     public List<Held> unfinished() {
@@ -274,7 +254,7 @@ public class WorkRunStore {
                 decode(id, "permit", row.getBytes("permit"), RunCommand.PublishWorkRun.class),row.getTimestamp("updated_at").toInstant());
     }
 
-    private byte[] encode(String id, String slot, Object value) {
+    byte[] encode(String id, String slot, Object value) {
         try { return encryption.encrypt(mapper.writeValueAsBytes(value), "held-work:" + id + ":" + slot); }
         catch (java.io.IOException e) { throw new IllegalStateException("Cannot encode retained work", e); }
     }

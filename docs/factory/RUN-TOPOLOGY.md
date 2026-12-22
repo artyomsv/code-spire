@@ -784,7 +784,7 @@ label, the label `dev.codespire/verify-attempt` and the anchor as its owner.
 
 | Pod | Role label | What it runs | What it holds | Its policy |
 |---|---|---|---|---|
-| `…-prepare` | `verify-prepare` | a seal, then `spire-verify-prepare` (publisher image) | the Secret `unit-<d>-env-verify` (the forge's read credential, which can push), the handoff claim read-only, the verify claim | DNS, public addresses, the forge's blocks; no ingress |
+| `…-prepare` | `verify-prepare` | a seal, then `spire-verify-prepare` (publisher image) | the Secret `unit-<d>-env-verify-<a>` (the forge's read credential, which can push), the handoff claim read-only, the verify claim | DNS, public addresses, the forge's blocks; no ingress |
 | `…-checks` | `verify` | a seal, then each command as an init container and the last as the pod's container (agent image, `/bin/sh -c`, in `/workspace`) | the verify claim and a memory `/tmp`; no Secret, no token, no handoff | DNS only; no ingress |
 
 The order is the guard: the prepare pod ends, its exit code and its `prepared` line are read, the Secret is deleted by
@@ -798,24 +798,39 @@ One time limit, from the call's start, covers both pods; each pod's own deadline
 cannot start (no node, no image, a configuration error) is named after the start timeout and the seal deadline, not at the
 time limit. On a timeout or a stop the statuses and the last lines are read first and the pod is deleted after: a deleted
 pod has no log. The check that ran at the limit gets no exit code. Tails are the last 200 lines, bounded as on Docker
-(`CheckTail`). `removeVerify` deletes the pods first, then the policies, the Secret and the claim, until none is
-listed. A permit removes any verify leftover before it writes its mark, because a verify pod left on another node would
+(`CheckTail`). `removeVerify` deletes the pods first, then the Secrets, the policies and the claim, until none is
+listed. Each attempt has its own Secrets, so a late removal of one attempt cannot take the credential of the next. The
+Role may not list Secrets, so a cancel, a park and a release find the attempts by their claims (`VerifySecrets`): an
+attempt's claim is made before its Secrets and deleted after them. A permit removes any verify leftover before it writes its mark, because a verify pod left on another node would
 hold the handoff claim. A cancel deletes the Secret and leaves the verify's pods; the worker that verifies has the run
 registered, so only another worker's watchdog could do that, and two build-lane workers on one run namespace are not
 supported.
 
 **One user of a held build at a time** (`HeldBuildUsers`, artyomsv/code-spire#667), on every arm. A check, a build that
-starts from the held build and a publication each take one database lock per held build at their claim. A check that
-finds the build published, retired, or used by a build that starts from it is refused and stores "could not run". A
-build, a publication, a removal or a newer check that finds a running check removes it until its row in
-`runworker.work_verify` says that it is over, then once more: the row is written before the check's first object, so
-objects alone prove nothing. The wait is at most 3 minutes, and never longer than a permit. A build that could not end
-the check creates nothing and fails with `RUNTIME_UNAVAILABLE`, detail `held_build_in_use`.
+starts from the held build and a publication each take one database lock per held build at their claim
+(`HeldBuildRows`), and the claim says who is let in:
+
+- A check is refused when the build is published or retired, or when another build starts from it. Its row is stored
+  finished with "could not run" in the claim, and it made nothing.
+- A build that starts from the held build is refused when that one is being published, or when another build already
+  starts from it. It is stored finished with `RUNTIME_UNAVAILABLE`, detail `held_build_in_use`, and nothing is created.
+- A permit is judged as a whole first: its binding, head and time, a cancel, a revocation, and a build that starts from
+  the same work. One that is not good publishes nothing and ends no check. Its time is read after the lock, and it waits
+  for the lock no longer than it is valid.
+
+Whoever is let in then ends the checks in its way: those that run, and those that ended and whose removal failed
+(`runworker.work_verify.cleaned_at` is null). It removes each check until a removal succeeds that began after the row
+said that the check is over: the row is written before the check's first object, so objects alone prove nothing. A
+permit claims again after that. A build that waited asks again whether it was cancelled or revoked. A build that could
+not end the check creates nothing and fails with `held_build_in_use`.
+
+The wait gives up after 3 minutes, a permit's at its expiry if that is sooner, and nothing starts after that. A removal
+that has already begun is not interrupted: on Kubernetes one can take a minute, so the answer can come that much later.
 
 **What the checks may open** follows the repository's internet setting (`VerifyUnitSpec.internet`, read from the held
 build's own command). With no setting, and with Off, the checks pod's policy opens DNS only. With a list or with Open
 the attempt has a third pod, `unit-<d>-verify-<a>-web` (role `verify-web`): the egress image as a web proxy with the
-Secret `unit-<d>-env-verify-web`, which is its configuration and no credential. It is made after the prepare Secret,
+Secret `unit-<d>-env-verify-web-<a>`, which is its configuration and no credential. It is made after the prepare Secret,
 pod and policy are gone, and the checks pod is made only once it listens. Its policy takes the checks pod of the same
 attempt on port 8891 and reaches DNS and public addresses, and for a list the blocks opened for agents. The checks
 policy adds that one port. The checks get the proxy variables, `JAVA_TOOL_OPTIONS` and a host alias `spire-web`. The two
