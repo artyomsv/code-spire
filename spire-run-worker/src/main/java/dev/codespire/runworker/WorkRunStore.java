@@ -10,9 +10,7 @@ import jakarta.inject.Inject;
 
 import javax.sql.DataSource;
 import java.sql.*;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 /** Encrypted execution, topology and two-result outbox. Every paid or publishing claim precedes IO. */
 @ApplicationScoped
@@ -45,6 +43,8 @@ public class WorkRunStore {
         byte[] payload = encode(execution.runId(), "execution", execution);
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
+            // The start the command asked for, even when the build later starts from the base: that run is retired too.
+            if (execution.execution().startFromRunId() != null) HeldBuildUsers.lock(c, execution.execution().startFromRunId());
             try (PreparedStatement claim = c.prepareStatement("""
                     INSERT INTO runworker.run_claim(run_id,slot) VALUES (?,'execute')
                     ON CONFLICT DO NOTHING
@@ -118,6 +118,7 @@ public class WorkRunStore {
     public boolean claimPublication(RunCommand.PublishWorkRun request) {
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
+            HeldBuildUsers.lock(c, request.runId());
             Held held;
             java.time.Instant now;
             try (PreparedStatement ps = c.prepareStatement("SELECT *,now() AS db_now FROM runworker.work_run WHERE run_id=? FOR UPDATE")) {
@@ -131,7 +132,7 @@ public class WorkRunStore {
             if (!"ready".equals(held.state()) || held.ready() == null
                     || !held.execution().work().equals(request.permit().work())
                     || !held.ready().head().equals(request.permit().head())
-                    || !request.permit().validAt(now)) {
+                    || !request.permit().validAt(now) || !HeldBuildUsers.runningChecks(c, request.runId()).isEmpty()) {
                 c.rollback();
                 return false;
             }
@@ -198,9 +199,7 @@ public class WorkRunStore {
                 WHERE run_id=? AND final_result IS NOT NULL AND held_by=?
                 """,runId,arm())==1;
     }
-    String arm() {
-        return runtime.type().name();
-    }
+    String arm() { return runtime.type().name(); }
 
     /**
      * Closes a held build a retried build replaced (M4). Its result is stored for the record and marked sent, so

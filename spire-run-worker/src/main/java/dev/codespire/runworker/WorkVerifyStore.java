@@ -32,16 +32,30 @@ public class WorkVerifyStore {
         return "verify:" + attempt;
     }
 
-    /** @return false when this attempt was already claimed: a redelivery, not a second verify */
-    public boolean claim(RunCommand.VerifyWork command) {
+    enum Answer {
+        /** This check may start, once {@link Claim#others} have ended. */
+        CLAIMED,
+        /** This attempt was already claimed: a second delivery, not a second verify. */
+        REDELIVERED,
+        /** The attempt is claimed, so a redelivery starts nothing, but something else uses the held build. */
+        REFUSED
+    }
+
+    /** @param others the checks of the same held build that were running when this one claimed */
+    record Claim(Answer answer, List<UUID> others) {}
+
+    Claim claim(RunCommand.VerifyWork command) {
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
+            HeldBuildUsers.lock(c, command.runId());
             try (PreparedStatement claim = c.prepareStatement(
                     "INSERT INTO runworker.run_claim(run_id,slot) VALUES (?,?) ON CONFLICT DO NOTHING")) {
                 claim.setString(1, command.runId());
                 claim.setString(2, slot(command.attemptId()));
-                if (claim.executeUpdate() == 0) { c.rollback(); return false; }
+                if (claim.executeUpdate() == 0) { c.rollback(); return new Claim(Answer.REDELIVERED, List.of()); }
             }
+            Answer answer = HeldBuildUsers.mayBeChecked(c, command.runId()) ? Answer.CLAIMED : Answer.REFUSED;
+            List<UUID> others = HeldBuildUsers.runningChecks(c, command.runId());
             try (PreparedStatement insert = c.prepareStatement(
                     "INSERT INTO runworker.work_verify(attempt_id,run_id,command,state) VALUES (?,?,?,'running')")) {
                 insert.setObject(1, command.attemptId());
@@ -50,7 +64,7 @@ public class WorkVerifyStore {
                 insert.executeUpdate();
             }
             c.commit();
-            return true;
+            return new Claim(answer, others);
         } catch (SQLException failure) { throw database(failure); }
     }
 

@@ -804,6 +804,14 @@ hold the handoff claim. A cancel deletes the Secret and leaves the verify's pods
 registered, so only another worker's watchdog could do that, and two build-lane workers on one run namespace are not
 supported.
 
+**One user of a held build at a time** (`HeldBuildUsers`, artyomsv/code-spire#667), on every arm. A check, a build that
+starts from the held build and a publication each take one database lock per held build at their claim. A check that
+finds the build published, retired, or used by a build that starts from it is refused and stores "could not run". A
+build, a publication, a removal or a newer check that finds a running check removes it until its row in
+`runworker.work_verify` says that it is over, then once more: the row is written before the check's first object, so
+objects alone prove nothing. The wait is at most 3 minutes, and never longer than a permit. A build that could not end
+the check creates nothing and fails with `RUNTIME_UNAVAILABLE`, detail `held_build_in_use`.
+
 **What the checks may open** follows the repository's internet setting (`VerifyUnitSpec.internet`, read from the held
 build's own command). With no setting, and with Off, the checks pod's policy opens DNS only. With a list or with Open
 the attempt has a third pod, `unit-<d>-verify-<a>-web` (role `verify-web`): the egress image as a web proxy with the

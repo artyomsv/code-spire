@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.runtime.ContainerSpec;
+import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.PublicationKey;
@@ -15,10 +16,15 @@ import dev.codespire.runtime.PublishEnd;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.UnitNotStartedException;
+import dev.codespire.runtime.VerifyUnitSpec;
 import io.fabric8.kubernetes.client.KubernetesClient;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -110,6 +116,45 @@ class ContinuedBuildIT {
         assertTrue(published.contains("TEST-handoff TEST-step-one"), "its own claim holds the whole chain: " + published);
         runtime.destroyHeld(held, SECOND_BINDING);
         assertEquals(List.of(), runtime.discoverUnits());
+    }
+
+    /** One check that would run for an hour. */
+    private static VerifyUnitSpec sleepingCheck(String runId, UUID attempt) {
+        List<Mount> tree = List.of(Mount.writable(VerifyUnitSpec.VOLUME_PREFIX + attempt, VerifyUnitSpec.WORKSPACE_PATH));
+        List<Mount> prepared = new ArrayList<>(tree);
+        prepared.add(Mount.readOnly(VerifyUnitSpec.HANDOFF, "/handoff"));
+        return new VerifyUnitSpec(runId, attempt,
+                new ContainerSpec(KindCluster.UNIT_IMAGE, List.of("spire-verify-prepare"),
+                        Map.of("TEST_CLONE", "TEST-clone-credential"), prepared),
+                List.of(new ContainerSpec(KindCluster.UNIT_IMAGE, List.of("sleep 3600"), Map.of(), tree, ClusterUnits.SHELL)),
+                EnterpriseEnvironment.NONE, 256L << 20, 500_000_000L, 256L << 20, Duration.ofMinutes(10));
+    }
+
+    /**
+     * A retry that arrives while the build is still being checked: the run worker removes the check until it is over, and
+     * the retry's own pods can then mount the claim. The clusters have one node, so this shows the order and the mount,
+     * not a disk that moves from another node.
+     */
+    @Test
+    void aBuildStartsFromACheckpointWhoseLiveCheckWasRemoved() throws Exception {
+        RunUnitSpec first = ClusterUnits.held(ClusterUnits.runId(), "echo TEST-step-one > /handoff/work; sleep 3");
+        builtAndParked(first, FIRST_BINDING);
+        RunHandle parked = new RunHandle(first.runId(), UnitNames.anchor(first.runId()));
+        UUID attempt = UUID.randomUUID();
+        CompletableFuture<Void> checking = CompletableFuture.runAsync(
+                () -> runtime.verifyHeld(parked, FIRST_BINDING, sleepingCheck(first.runId(), attempt), () -> true));
+        KindCluster.client().pods().inNamespace(namespace).withName(VerifyNames.checksPod(first.runId(), attempt))
+                .waitUntilCondition(pod -> pod != null, 3, TimeUnit.MINUTES);
+
+        while (!checking.isDone()) {
+            runtime.removeVerify(parked, attempt);
+            Thread.sleep(1000);
+        }
+        runtime.removeVerify(parked, attempt);
+
+        assertEquals(List.of(), new VerifyObjects(KindCluster.client(), namespace).listed(first.runId(), null));
+        List<String> gate = builtAndParked(startingFrom(first.runId()), SECOND_BINDING);
+        assertTrue(gate.contains("TEST-handoff TEST-step-one"), "the clone read the first build's work: " + gate);
     }
 
     /** A pod that asks for a claim that is gone would wait until the start timeout; nothing is made instead. */

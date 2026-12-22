@@ -29,6 +29,7 @@ public class WorkRunWorker {
     @Inject RunRegistry registry;
     @Inject RunLauncher launcher;
     @Inject HeldUnitSuccessors successors;
+    @Inject HeldBuildUsers users;
     @Inject RunRuntime runtime;
     @Inject RunFailures failures;
     @Inject RunResultReporter results;
@@ -83,8 +84,10 @@ public class WorkRunWorker {
         if(unit.isEmpty() || !publication.publicationHeld(unit.orElseThrow()))return;
         if(!active.add(request.runId()))return;
         try {
-            if(!store.claimPublication(request)) {
-                LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time or cancellation did not permit it",request.runId());
+            // A check may still read the kept work: it is ended first, and never waited for past the permit.
+            Duration left=Duration.between(Instant.now(),request.permit().expiresAt());
+            if(!users.endChecks(request.runId(),left.compareTo(HeldBuildUsers.LIMIT)<0?left:HeldBuildUsers.LIMIT) || !store.claimPublication(request)) {
+                LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation or a running check did not permit it",request.runId());
                 return;
             }
             publishClaimed(store.find(request.runId()).orElseThrow(),unit.orElseThrow(),publication);
@@ -102,29 +105,27 @@ public class WorkRunWorker {
         registry.register(id,held.execution().execution().harness(),handle,RunNotes.IGNORING);
         try {
             RunResult result;
-            {
-                var spec=successors.publication(held.unit(),held.execution(),held.permit());
-                PublisherOutcome outcome=new PublisherOutcome();
-                Finalization end=publication.publishHeld(handle,new PublicationKey(held.execution().work().publicationKey()),
-                        held.permit().permit().deliveryAttemptId(),spec,outcome::accept,()->publicationAllowed(held.execution()));
-                if(outcome.pushedRef().isPresent() && !outcome.refused()) {
-                    result=new RunResult.RunFinished(id,outcome.pushedRef().orElseThrow(),held.ready().changedPaths(),
-                            List.of(),held.ready().tokenUsage(),false, List.of());
-                } else if(outcome.refused()) {
-                    result=new RunResult.RunFinished(id,null,held.ready().changedPaths(),outcome.blocked(),held.ready().tokenUsage(),false, List.of());
-                } else if(outcome.failureCause().filter("PUBLICATION_CANCELLED"::equals).isPresent()) {
-                    result=cancelledResult(held.execution(),held.ready());
-                } else if(!end.salvaged()) {
-                    // A restarted publisher may already have written remotely. Keep its claim
-                    // recoverable until the actual log/exit is observed, even if cancel raced it.
-                    return;
-                } else {
-                    result=failures.ofPublication(held.execution().execution(),held.permit(),"PUBLISHER_FAILED",
-                            outcome.failureCause().orElse("Publication was not observed")+": "+outcome.failureDetail())
-                            .withUsage(held.ready().tokenUsage());
-                }
-                if(cancelled(id) || store.revoked(held.execution()))result=cancelledResult(held.execution(),result);
+            var spec=successors.publication(held.unit(),held.execution(),held.permit());
+            PublisherOutcome outcome=new PublisherOutcome();
+            Finalization end=publication.publishHeld(handle,new PublicationKey(held.execution().work().publicationKey()),
+                    held.permit().permit().deliveryAttemptId(),spec,outcome::accept,()->publicationAllowed(held.execution()));
+            if(outcome.pushedRef().isPresent() && !outcome.refused()) {
+                result=new RunResult.RunFinished(id,outcome.pushedRef().orElseThrow(),held.ready().changedPaths(),
+                        List.of(),held.ready().tokenUsage(),false, List.of());
+            } else if(outcome.refused()) {
+                result=new RunResult.RunFinished(id,null,held.ready().changedPaths(),outcome.blocked(),held.ready().tokenUsage(),false, List.of());
+            } else if(outcome.failureCause().filter("PUBLICATION_CANCELLED"::equals).isPresent()) {
+                result=cancelledResult(held.execution(),held.ready());
+            } else if(!end.salvaged()) {
+                // A restarted publisher may already have written remotely. Keep its claim
+                // recoverable until the actual log/exit is observed, even if cancel raced it.
+                return;
+            } else {
+                result=failures.ofPublication(held.execution().execution(),held.permit(),"PUBLISHER_FAILED",
+                        outcome.failureCause().orElse("Publication was not observed")+": "+outcome.failureDetail())
+                        .withUsage(held.ready().tokenUsage());
             }
+            if(cancelled(id) || store.revoked(held.execution()))result=cancelledResult(held.execution(),result);
             store.terminal(result); // Paid usage and publication evidence are durable before any deletion or send.
             releasePublished(store.find(id).orElseThrow(),publication);
         } catch(RuntimeException failure) {
@@ -222,14 +223,14 @@ public class WorkRunWorker {
         if(laneRefusal.isPresent())
             return Optional.of(failures.of(command.execution(),RunFailureCause.BAD_COMMAND.name(),laneRefusal.orElseThrow()));
         // A plan step never falls back to the base (M4 slice 3, A2): nothing is launched and nothing is bought.
-        if(startGone(command))
+        if(new CheckpointStart(runtime).gone(command))
             return Optional.of(failures.of(command.execution(),RunFailureCause.CHECKPOINT_MISSING.name(),"The checkpoint this plan step starts from is gone"));
         if(!leases.take(id))return Optional.of(failures.of(command.execution(),"WORKER_FAILED","No lease was taken; the held build was not started"));
+        // Last, because it may wait: the lease says meanwhile that this build is alive.
+        String start=command.execution().startFromRunId();
+        if(start!=null && !users.endChecks(start,HeldBuildUsers.LIMIT))
+            return Optional.of(failures.of(command.execution(),RunFailureCause.RUNTIME_UNAVAILABLE.name(),HeldBuildUsers.IN_USE));
         return Optional.empty();
-    }
-
-    private boolean startGone(RunCommand.ExecuteWorkRun command) {
-        return new CheckpointStart(runtime).gone(command);
     }
 
     /** A retried build reads the previous held run's bundles (M4), or starts from the base ({@link CheckpointStart}). */
@@ -249,6 +250,7 @@ public class WorkRunWorker {
      * the hold is asked by run id, as {@link #releasePublished} does (second review of PR #184, M-3).
      */
     private void releaseRetired(String id,String publicationKey,PublicationRuntime publication) {
+        if(!users.endChecks(id,HeldBuildUsers.LIMIT))return; // The removal stays owed.
         RunHandle handle=localUnit(id).orElse(new RunHandle(id,id));
         if(publication.publicationHeld(handle)){publication.destroyHeld(handle,new PublicationKey(publicationKey));store.released(id);}
         // No unit here: gone when this worker's arm held it. Another arm's worker cannot see it, and records nothing.

@@ -38,6 +38,7 @@ public class WorkVerifyWorker {
     @Inject WorkVerifyStore store;
     @Inject WorkRunStore runs;
     @Inject HeldUnitSuccessors successors;
+    @Inject HeldBuildUsers users;
     @Inject RunRuntime runtime;
     @Inject RunVerificationReporter reporter;
     @Inject RunRegistry registry;
@@ -47,22 +48,22 @@ public class WorkVerifyWorker {
         // Marked active BEFORE the claim commits, so the recovery sweep can never see this row 'running' with
         // no owner and report a live verify as could-not-run.
         active.add(command.attemptId());
-        boolean claimed;
+        WorkVerifyStore.Claim claim;
         try {
-            claimed = store.claim(command); // The claim commits before the ack: a redelivery runs nothing.
+            claim = store.claim(command); // The claim commits before the ack: a redelivery runs nothing.
         } catch (RuntimeException unrecorded) {
             active.remove(command.attemptId());
             throw unrecorded;
         }
         message.ack().toCompletableFuture().join();
-        if (!claimed) {
+        if (claim.answer() == WorkVerifyStore.Answer.REDELIVERED) {
             active.remove(command.attemptId());
             LOG.infof("verify %s for %s already claimed; a redelivery", command.attemptId(), command.runId());
             flush();
             return CompletableFuture.completedFuture(null);
         }
         try {
-            store.finish(new RunVerification.RunWorkVerified(command.runId(), command.work(), VerifyOutcomes.classify(command, observe(command))));
+            store.finish(new RunVerification.RunWorkVerified(command.runId(), command.work(), VerifyOutcomes.classify(command, observe(command, claim))));
         } finally {
             active.remove(command.attemptId());
         }
@@ -70,7 +71,12 @@ public class WorkVerifyWorker {
         return CompletableFuture.completedFuture(null);
     }
 
-    private VerifyRun observe(RunCommand.VerifyWork command) {
+    private VerifyRun observe(RunCommand.VerifyWork command, WorkVerifyStore.Claim claim) {
+        if (claim.answer() == WorkVerifyStore.Answer.REFUSED) {
+            LOG.infof("verify %s for %s was not started: the held build waits no longer, or another build starts from it",
+                    command.attemptId(), command.runId());
+            return COULD_NOT_RUN;
+        }
         if (command.commands().isEmpty()) return NOT_RUN;
         if (!(runtime instanceof PublicationRuntime publication)) return COULD_NOT_RUN;
         Optional<WorkRunStore.Held> held = runs.find(command.runId()).filter(row -> row.execution().work().equals(command.work()));
@@ -79,6 +85,7 @@ public class WorkVerifyWorker {
         if (runs.revoked(execution)) return COULD_NOT_RUN;
         Optional<RunHandle> unit = localUnit(command.runId());
         if (unit.isEmpty()) return CHECKPOINT_MISSING;
+        if (!users.end(command.runId(), claim.others(), HeldBuildUsers.LIMIT)) return COULD_NOT_RUN;
         // The held build is executing again while it is checked: the orphan watchdog stops a held build nobody
         // executes, and that stop reaches the verify container too (review of PR #184, H-1).
         registry.register(command.runId(), execution.execution().harness(), unit.orElseThrow(), RunNotes.IGNORING);
@@ -94,6 +101,7 @@ public class WorkVerifyWorker {
             LOG.warnf("verify %s for %s could not run (%s)", command.attemptId(), command.runId(), failure.getClass().getSimpleName());
             return COULD_NOT_RUN;
         } finally {
+            // Before the row leaves 'running': the next user of this build waits for that, then registers the same id.
             registry.forget(command.runId());
             removeQuietly(publication, unit.orElseThrow(), command.attemptId());
         }

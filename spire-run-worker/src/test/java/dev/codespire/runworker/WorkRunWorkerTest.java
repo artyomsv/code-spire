@@ -98,6 +98,8 @@ class WorkRunWorkerTest {
     final WorkRunWorker worker=new WorkRunWorker();
     RunResult buildResult=ready;
     @BeforeEach void wire(){
+        // No check runs in these cases; HeldBuildUsersTest proves the rule on a real database.
+        worker.users=new HeldBuildUsers(){@Override boolean endChecks(String id,Duration limit){return true;}};
         worker.store=store;worker.leases=leases;worker.registry=new RunRegistry();worker.runtime=runtime;worker.staleAfterSeconds=60;
         worker.claims=new RunClaimStore(){@Override public boolean taken(String id,String slot){return cancelled;}};
         worker.launcher=new RunLauncher(){@Override public RunResult launchHeld(RunCommand.ExecuteWorkRun execution,RunObserver observer,Consumer<RunUnitSpec> saved){

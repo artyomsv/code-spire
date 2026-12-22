@@ -26,11 +26,18 @@ class WorkVerifyWorkerTest {
     final List<UUID> removed = new ArrayList<>();
     boolean heldPresent = true, unitPresent = true, revoked, reportAccepted = true, verifyThrows;
     int verifies;
+    /** Older checks of the same build, and whether they could be ended. The rule itself is proven by HeldBuildUsersTest. */
+    List<UUID> others = List.of();
+    boolean othersEnd = true;
     VerifyRun observation = new VerifyRun(HeldRunLauncherTest.HEAD, VerifyRun.Prepare.PREPARED, List.of(new VerifyRun.Check(0, 5, List.of("TEST-ok"))), false);
 
     final WorkVerifyStore store = new WorkVerifyStore() {
         // Every method the worker reaches is answered here; the parent would open a database.
-        @Override public boolean claim(RunCommand.VerifyWork verify) { if (!claimed.add(verify.attemptId())) return false; running.put(verify.attemptId(), verify); return true; }
+        @Override Claim claim(RunCommand.VerifyWork verify) {
+            if (!claimed.add(verify.attemptId())) return new Claim(Answer.REDELIVERED, List.of());
+            running.put(verify.attemptId(), verify);
+            return new Claim(Answer.CLAIMED, others);
+        }
         @Override public void finish(RunVerification.RunWorkVerified result) {
             if (running.remove(result.verification().attemptId()) == null) return;
             finished.add(result); unsent.add(result);
@@ -67,6 +74,13 @@ class WorkVerifyWorkerTest {
         worker.store = store;
         worker.runs = runs;
         worker.runtime = new Runtime();
+        worker.users = new HeldBuildUsers() {
+            @Override boolean end(String heldRunId, List<UUID> attempts, java.time.Duration limit) {
+                assertEquals(held.runId(), heldRunId);
+                assertEquals(others, attempts);
+                return othersEnd;
+            }
+        };
         worker.registry = new RunRegistry();
         worker.successors = new HeldUnitSuccessors() {
             @Override public VerifyUnitSpec verifyUnit(RunCommand.ExecuteWorkRun execution, RunCommand.VerifyWork verify) { return null; /* the fake runtime reads no topology */ }
@@ -103,6 +117,13 @@ class WorkVerifyWorkerTest {
         unitPresent = false;
         execute(command);
         assertEquals("checkpoint_missing", only().reason());
+    }
+    @Test void aCheckThatCannotEndAnOlderOneCouldNotRun() {
+        others = List.of(UUID.randomUUID());
+        othersEnd = false;
+        execute(command);
+        assertEquals("verify_could_not_run", only().reason());
+        assertEquals(0, verifies);
     }
     @Test void aRevokedHeldBuildCouldNotRun() {
         revoked = true;
