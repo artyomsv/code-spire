@@ -4338,6 +4338,8 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   List and Open internet settings work there. Not live-proven with an API key (docs/UNVERIFIED.md).
 
   Upgrading (run worker on Docker; the Helm chart already sets `ALL`):
+  - Roll the orchestrator before the run worker. An older orchestrator does not know `credential_proxy_required`: it
+    records such a review or reply as failed, with no attention row that names the reason. Nothing runs either way.
   - The run worker's host needs the `spire-model-proxy` image. From GHCR the worker pulls it. For a local build run
     `./gradlew :spire-model-proxy:installDist && docker build -t spire-model-proxy:latest spire-model-proxy`, and rebuild
     the egress proxy image with `./deploy/egress/build.sh`. Without the image every run now fails `IMAGE_UNAVAILABLE`,

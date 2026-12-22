@@ -172,6 +172,7 @@ public class RunUnitBuilder {
     BuiltUnit builtUntrustedReview(RunCommand.ExecuteUntrustedReviewRun review, HarnessAdapter adapter) {
         // Decided before the unit is built: an API key and Claude Code each refuse an unproxied run in words of their
         // own, and a fork's refusal must say what it is whatever the harness and the payment.
+        // The build below decrypts and asks for the route again: a fork is rare, and one build path serves every review.
         if (proxiedCredential(review.execution(), adapter, UnitTopology.REVIEW).isEmpty()) {
             throw new IllegalStateException(FORK_PROXY_REQUIRED);
         }

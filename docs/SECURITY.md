@@ -345,7 +345,7 @@ A run is an init clone, an agent, and a publisher sidecar. The split IS the cont
 | Container | Holds | Cannot reach |
 |---|---|---|
 | init | the SCM credential | the handoff; it exits before the agent starts |
-| agent | the model key, or a placeholder in a model-proxied unit (every run by default) | any git credential — it physically cannot push |
+| agent | a placeholder in a model-proxied unit (every run by default); without a model proxy, a seat's sign-in file at most, never an API key | any git credential — it physically cannot push |
 | publisher | the SCM write credential | the workspace; `/handoff` is mounted read-only |
 
 Work leaves the agent only as a git bundle on `/handoff`. The publisher gates it

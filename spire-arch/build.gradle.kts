@@ -125,6 +125,14 @@ tasks.test {
         }
     ).withPropertyName("realmFiles").withPathSensitivity(PathSensitivity.RELATIVE)
 
+    // CredentialProxyDefaultTest, RunWorkerStopGraceTest and DockerSocketMountsAreOptInTest read the packaged stacks.
+    // Undeclared, a changed default or a new socket mount there would report a cached PASS.
+    inputs.files(
+        fileTree(rootProject.file("deploy")) {
+            include("compose*.yml")
+        }
+    ).withPropertyName("composeFiles").withPathSensitivity(PathSensitivity.RELATIVE)
+
     // ApkUpgradeIsNotCachedTest DERIVES its file list by walking the tree for Dockerfiles, so every
     // Dockerfile and the docker workflow are real inputs. Undeclared, adding an image that upgrades
     // its base packages without busting the layer cache -- or dropping the per-build value from the

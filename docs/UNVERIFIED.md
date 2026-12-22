@@ -1383,8 +1383,8 @@ run as `CREDENTIAL_REJECTED` and marks the pool member; a refused path fails it 
   reads `aborted` as a cause.
 - **`ALL` mode is not proven live**, and in `ALL` mode a held factory unit's retained spec (Tink-encrypted) would
   carry `SPIRE_MODEL_SECRET`, the real credential, for as long as the unit is held.
-- **A harness with no route runs unproxied silently.** Under `REVIEWS` a review on a harness that declares no
-  credential route gets the real credential in its agent, with no log line saying so. Codex and Claude Code (3b)
+- **A seat on a harness with no route runs unproxied silently.** The agent of such a run holds the seat's sign-in file,
+  in every mode, with no log line saying so. A run on an API key there is refused (`credential_proxy_required`). Codex and Claude Code (3b)
   declare one, and Claude Code refuses to run without it; opencode arrives in a later PR.
 - **A 403 names no path.** A run that failed after a 403 keeps the adapter's own cause and detail, so the failure
   does not say which model path was forbidden.

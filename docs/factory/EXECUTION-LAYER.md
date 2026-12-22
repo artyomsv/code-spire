@@ -143,8 +143,8 @@ available ──429 / window exhausted──► rate_limited(until) ──expiry
 
 > **The rate-limit arrow is DESIGN, not delivered behaviour, and the 401 arrow is delivered for
 > model-proxied units only.** Nothing in the shipped pipeline emits a distinct rate limit. In a unit
-> whose credential sits in a model proxy (harness review units under the default
-> `SPIRE_RUN_CREDENTIAL_PROXY_MODE=REVIEWS`, harness reviews step 3), a failed run whose model proxy saw
+> whose credential sits in a model proxy (every unit under the default
+> `SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`), a failed run whose model proxy saw
 > a 401 on a model call path (`/v1/responses`, `/backend-api/codex/responses`, `/v1/messages`) fails as
 > `CREDENTIAL_REJECTED`, and `RunCredentialFeedback` marks the pool member rejected; a 403 is not a
 > rejection and marks nothing. In an unproxied unit (a seat's only, since an API key is refused there) nothing emits a

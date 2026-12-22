@@ -9,5 +9,6 @@ it('explains a refused internet setting, and nothing else', () => {
 
 it('says what to change when an API key has no model proxy, and leaves a fork its own refusal', () => {
   expect(runRefusal('IllegalStateException: credential_proxy_required')).toContain('SPIRE_RUN_CREDENTIAL_PROXY_MODE to ALL');
+  expect(runRefusal('IllegalStateException: credential_proxy_required')).toContain('choose another harness');
   expect(runRefusal('IllegalStateException: fork_requires_credential_proxy')).toBeNull();
 });

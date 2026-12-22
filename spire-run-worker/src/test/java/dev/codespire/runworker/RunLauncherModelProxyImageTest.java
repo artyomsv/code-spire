@@ -59,7 +59,7 @@ class RunLauncherModelProxyImageTest {
         assertEquals(1, runtime.created);
     }
 
-    /** A unit with no model proxy (every factory build under REVIEWS) is never held up by the model proxy's image. */
+    /** A unit with no model proxy (a seat's, where the mode does not proxy it) is never held up by the model proxy's image. */
     @Test
     void aUnitWithoutAModelProxyIsNotChecked() {
         building(launcher, directUnit());
