@@ -13,6 +13,7 @@ import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.factory.RunCredentials;
 import dev.codespire.orchestrator.factory.RunFunding;
 import dev.codespire.orchestrator.factory.RunLaunch;
+import dev.codespire.orchestrator.factory.KeyBudgetReachedException;
 import dev.codespire.orchestrator.factory.SeatsRestingException;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import dev.codespire.orchestrator.provider.ScmProvider;
@@ -114,6 +115,9 @@ public class ReviewRunDispatch {
         } catch (SeatsRestingException resting) {
             // The time the first seat returns, on the review's note and attention row; no key is tried.
             return new Refused(resting.runRefusal());
+        } catch (KeyBudgetReachedException reached) {
+            // The date the first budget starts again, in the same places; no seat is tried.
+            return new Refused(reached.runRefusal());
         } catch (IllegalStateException refusal) {
             return new Refused(refusal.getMessage());
         }

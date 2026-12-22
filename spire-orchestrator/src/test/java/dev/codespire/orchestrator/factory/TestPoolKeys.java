@@ -8,6 +8,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.UUID;
 
 /**
@@ -15,6 +16,8 @@ import java.util.UUID;
  * while a live key names it.
  */
 public final class TestPoolKeys {
+
+    private static final String SPENDING = "TEST-pool-key-spending";
 
     private TestPoolKeys() {
     }
@@ -36,6 +39,36 @@ public final class TestPoolKeys {
         if (!(bean(HarnessCredentialPool.class).selectForProvider(provider)
                 instanceof HarnessCredentialPool.Selection.Chosen)) {
             addTo(provider, "TEST-usable-" + UUID.randomUUID(), "TEST-key");
+        }
+    }
+
+    /** Puts a key exactly at its budget: a limit of 1 millicent, spent now. {@link #forgetSpending} takes it back. */
+    public static void spendBudget(DataSource dataSource, UUID key) {
+        execute(dataSource, "UPDATE harness_credential SET budget_millicents = 1 WHERE id = ?", key);
+        execute(dataSource, "INSERT INTO llm_charge (id, subject_id, call_ref, kind, model, pricing_mode, token_type,"
+                + " tokens, rate_millicents_per_million, cost_millicents, credential_ref)"
+                + " VALUES (gen_random_uuid(), ?, ?, 'REVIEW', 'TEST-model', 'METERED', 'INPUT', 1, 1, 1, ?)",
+                SPENDING, SPENDING + "|" + UUID.randomUUID(), key.toString());
+    }
+
+    /** The ledger is shared by every suite, and caps and costs are summed over it. */
+    public static void forgetSpending(DataSource dataSource) {
+        execute(dataSource, "DELETE FROM llm_charge WHERE subject_id = ?", SPENDING);
+    }
+
+    /** When the budget of a key starts again, as the API shows it. */
+    public static Instant resetOf(UUID provider, UUID key) {
+        return bean(ProviderKeys.class).get(provider, key).orElseThrow().budget().resetsAt();
+    }
+
+    private static void execute(DataSource dataSource, String sql, Object... params) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            for (int i = 0; i < params.length; i++) {
+                ps.setObject(i + 1, params[i]);
+            }
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("setup failed: " + sql, e);
         }
     }
 

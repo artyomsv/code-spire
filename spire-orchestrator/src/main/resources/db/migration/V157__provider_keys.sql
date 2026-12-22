@@ -65,8 +65,9 @@ UPDATE harness_credential k
 ALTER TABLE harness_credential ADD CONSTRAINT harness_credential_key_has_provider
     CHECK (auth_mode = 'SUBSCRIPTION' OR erased_at IS NOT NULL OR provider_id IS NOT NULL);
 
--- The key a review round is paid with, so every call of the round uses the same one. slot is CallRefs' review or
--- follow-up slot.
+-- The key a review round or a reply is paid with, so every call of it uses the same one; slot is CallRefs' review or
+-- follow-up slot. A separate agent's call also keeps the key it was sent with, under a slot of its own
+-- (AgentCallSlots), because the round can go on with another key while that call is out.
 CREATE TABLE review_key_use (
     review_id     TEXT        NOT NULL,
     slot          TEXT        NOT NULL,

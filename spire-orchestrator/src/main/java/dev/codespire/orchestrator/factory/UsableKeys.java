@@ -16,9 +16,13 @@ public final class UsableKeys {
      */
     static final String OF_SWITCHED_ON_PROVIDER = "k.auth_mode = 'API_KEY' AND k.erased_at IS NULL AND p.enabled";
 
-    /** A key that can pay now: also switched on itself, not refused and not resting. */
+    /**
+     * A key that can pay now: also switched on itself, not refused, not resting and under its budget. The budget is
+     * read from the ledger each time, so a raised budget or a new period returns the key with no other write. Two picks
+     * at the same moment can both see a key just under its budget; the overrun is accepted.
+     */
     public static final String USABLE = OF_SWITCHED_ON_PROVIDER + " AND k.enabled AND k.rejected_at IS NULL"
-            + " AND (k.rate_limited_until IS NULL OR k.rate_limited_until <= now())";
+            + " AND (k.rate_limited_until IS NULL OR k.rate_limited_until <= now()) AND NOT " + KeyBudgets.REACHED;
 
     /**
      * The key's provider is the vendor's own API. A harness calls that host whatever the provider's URL says, so a

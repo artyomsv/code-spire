@@ -41,7 +41,7 @@ class RunFundingSeatsTest {
             @Override
             public PoolHealth seatHealth(String harness) {
                 if (healthUnreadable) throw new IllegalStateException("The seats of " + harness + " could not be read");
-                return new PoolHealth(1, 0, returnsAt == null ? 0 : 1, returnsAt);
+                return new PoolHealth(1, 0, returnsAt == null ? 0 : 1, returnsAt, 0, null);
             }
         };
         return RunFundingFixtures.funding(reached, pool, seatRests);

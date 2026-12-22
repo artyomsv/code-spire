@@ -147,7 +147,8 @@ public class WorkerLlmCredentials {
                     .paidBy(cfg.name(), chosen.member().id());
         }
         LOG.warnf("LLM provider '%s' has no usable key (%s), so the call is refused", cfg.name(), selection);
-        return DefaultLlm.noUsableKey(cfg.name());
+        return selection instanceof Selection.OverBudget over ? DefaultLlm.keyBudgetReached(cfg.name(), over.resetsAt())
+                : DefaultLlm.noUsableKey(cfg.name());
     }
 
     /**

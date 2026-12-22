@@ -92,8 +92,8 @@ public class HarnessCredentialPool {
     }
 
     /**
-     * What the pool can offer, and when it cannot, WHY — because the three reasons need three
-     * different people to do three different things.
+     * What the pool can offer, and when it cannot, WHY — because the four reasons need
+     * different people to do different things.
      */
     public sealed interface Selection {
 
@@ -123,6 +123,14 @@ public class HarnessCredentialPool {
          * onto a rejected key spends a request per run to rediscover that it is dead.
          */
         record AllRejected(int count) implements Selection {
+        }
+
+        /**
+         * Nothing is available now, and the first key to return is one that spent its budget.
+         *
+         * @param resetsAt when that key's budget starts again; raising a budget brings a key back at once
+         */
+        record OverBudget(Instant resetsAt) implements Selection {
         }
 
         /** No enabled member could pay: none is configured, or each one or its provider is switched off. */

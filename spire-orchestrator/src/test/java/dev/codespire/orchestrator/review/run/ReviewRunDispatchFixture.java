@@ -10,6 +10,7 @@ import dev.codespire.orchestrator.factory.FactoryConfig;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.factory.HarnessCredentialPool;
+import dev.codespire.orchestrator.factory.KeyBudgetReachedException;
 import dev.codespire.orchestrator.factory.RunCredentials;
 import dev.codespire.orchestrator.factory.RunFunding;
 import dev.codespire.orchestrator.factory.RunLaunch;
@@ -43,6 +44,7 @@ abstract class ReviewRunDispatchFixture {
     String fundingRefusal;
     CapRefusal fundingCap;
     java.time.Instant fundingResting;
+    java.time.Instant fundingBudgetResets;
     boolean rowAccepted = true;
     RunLaunch.Outcome launchOutcome = new RunLaunch.Dispatched();
     String destBranch = "TEST-main";
@@ -75,6 +77,8 @@ abstract class ReviewRunDispatchFixture {
                 if (fundingRefusal != null) throw new IllegalStateException(fundingRefusal);
                 if (fundingResting != null)
                     throw new SeatsRestingException("codex", fundingResting);
+                if (fundingBudgetResets != null)
+                    throw new KeyBudgetReachedException("TEST-vendor", fundingBudgetResets);
                 if (fundingCap != null) throw new CapReachedException(fundingCap);
                 return new Funded(new HarnessCredentialPool.PoolMember(MEMBER, "TEST-pool", "TEST-type",
                         "https://example.invalid", "TEST-harness-key"), "TEST-harness-key", "TEST-image");

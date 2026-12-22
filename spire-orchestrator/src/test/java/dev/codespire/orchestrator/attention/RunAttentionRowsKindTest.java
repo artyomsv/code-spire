@@ -47,6 +47,7 @@ class RunAttentionRowsKindTest {
 
     @AfterEach
     void deleteOurMembers() {
+        TestPoolKeys.forgetSpending(dataSource);
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("DELETE FROM harness_credential WHERE id = ?")) {
             for (UUID id : added) {
@@ -79,6 +80,22 @@ class RunAttentionRowsKindTest {
         assertTrue(row.message().contains("anthropic"), row.message());
         assertFalse(row.message().contains("no factory run can start"),
                 "an OpenAI key still serves, so runs paid by it still start: " + row.message());
+    }
+
+    /** The refused key is named as lost, and the budget as what brings the other one back. */
+    @Test
+    void aKindSpentForItsBudgetSaysWhenItStartsAgain() throws SQLException {
+        UUID spent = member("openai");
+        TestPoolKeys.spendBudget(dataSource, spent);
+        pool.markRejected(member("openai"));
+
+        List<AttentionView> rows = poolRows();
+
+        assertEquals(1, rows.size(), rows.toString());
+        String message = rows.getFirst().message();
+        assertTrue(message.contains("The first budget starts again on "), message);
+        assertTrue(message.contains("1 of them were refused outright"), message);
+        assertFalse(message.contains("null"), message);
     }
 
     private List<AttentionView> poolRows() throws SQLException {

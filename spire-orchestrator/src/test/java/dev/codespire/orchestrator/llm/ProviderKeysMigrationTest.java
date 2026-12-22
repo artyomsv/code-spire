@@ -200,6 +200,9 @@ class ProviderKeysMigrationTest {
             assertPeriod(c, new Period(30, "2028-02-29T00:00:00Z", "2028-02-29T00:00:00Z", "2028-03-30T00:00:00Z"));
             assertPeriod(c, new Period(15, "2027-01-10T00:00:00Z", "2026-12-15T00:00:00Z", "2027-01-15T00:00:00Z"));
             assertPeriod(c, new Period(1, "2026-12-31T23:59:59Z", "2026-12-01T00:00:00Z", "2027-01-01T00:00:00Z"));
+            assertPeriod(c, new Period(1, "2027-01-01T00:00:00Z", "2027-01-01T00:00:00Z", "2027-02-01T00:00:00Z"));
+            assertPeriod(c, new Period(29, "2028-02-28T23:59:59Z", "2028-01-29T00:00:00Z", "2028-02-29T00:00:00Z"));
+            assertPeriod(c, new Period(29, "2028-02-29T12:00:00Z", "2028-02-29T00:00:00Z", "2028-03-29T00:00:00Z"));
         });
     }
 

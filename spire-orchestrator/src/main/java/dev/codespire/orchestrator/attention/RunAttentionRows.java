@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.attention;
 import dev.codespire.contract.attention.AttentionView;
 import dev.codespire.contract.attention.AttentionView.Severity;
 import dev.codespire.orchestrator.factory.BlockedChanges;
+import dev.codespire.orchestrator.factory.KeyBudgets;
 import dev.codespire.orchestrator.factory.PoolHealth;
 import dev.codespire.orchestrator.factory.SeatSentences;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -144,14 +145,17 @@ public class RunAttentionRows {
         PoolHealth health = spent.health();
         String consequence = nothingServes ? "so no factory run can start"
                 : "so no run paid with " + kind + " keys can start";
-        if (health.resting() == 0) {
+        if (health.resting() == 0 && health.overBudget() == 0) {
             return "All " + health.rejected() + " " + kind + " harness credential(s) were refused by their"
                     + " provider, " + consequence + ". Nothing recovers on its own — rotating onto a"
                     + " refused key spends a request per run to rediscover it is dead. Replace the keys,"
                     + " or clear one you have fixed.";
         }
-        return "Every " + kind + " harness credential is exhausted, " + consequence + ". The earliest rate"
-                + " limit lifts at " + health.returnsAt() + "." + health.permanentlyLostHalf();
+        String rest = health.resting() == 0 ? "" : " The earliest rate limit lifts at " + health.returnsAt() + ".";
+        String budget = health.overBudget() == 0 ? ""
+                : " At least one has reached its budget. " + KeyBudgets.startsAgain(health.resetsAt());
+        return "Every " + kind + " harness credential is exhausted, " + consequence + "." + rest + budget
+                + health.permanentlyLostHalf();
     }
 
     private void collectPushGateRefusals(Connection c, List<AttentionView> rows) throws SQLException {

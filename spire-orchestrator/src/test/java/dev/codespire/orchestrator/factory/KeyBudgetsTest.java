@@ -1,7 +1,9 @@
 package dev.codespire.orchestrator.factory;
 
+import dev.codespire.orchestrator.factory.HarnessCredentialPool.Selection;
 import dev.codespire.orchestrator.factory.KeyBudgets.KeyBudget;
 import dev.codespire.orchestrator.factory.ProviderKeys.KeyInput;
+import dev.codespire.orchestrator.llm.LlmProviderRegistry;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
@@ -12,14 +14,16 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** What a key spent since its last reset, read from the ledger the budget is measured by. */
+/** What a key spent since its last reset, read from the ledger the budget is measured by, and when it stops paying. */
 @QuarkusTest
 class KeyBudgetsTest {
 
@@ -30,6 +34,12 @@ class KeyBudgetsTest {
 
     @Inject
     ProviderKeys keys;
+
+    @Inject
+    HarnessCredentialPool pool;
+
+    @Inject
+    LlmProviderRegistry providers;
 
     @Inject
     DataSource dataSource;
@@ -88,6 +98,86 @@ class KeyBudgetsTest {
         assertEquals(1, budget(key).resetDay());
         assertEquals(100, budget(key).spentMillicents());
         assertFalse(budget(key).reached());
+    }
+
+    // ---- when the key stops paying ------------------------------------------------
+
+    @Test
+    void aKeyStopsAtItsBudgetAndNotOneMillicentBefore() throws SQLException {
+        UUID key = key(300L);
+        charge(key, new Charge("a", "INPUT", 299L, IN_THIS_PERIOD));
+        assertPays(key);
+
+        charge(key, new Charge("b", "INPUT", 1L, IN_THIS_PERIOD));
+
+        assertEquals(new Selection.OverBudget(budget(key).resetsAt()), pool.selectForProvider(provider));
+        assertEquals(Optional.empty(), pool.reselect(provider, key), "a round does not go on with it either");
+        assertEquals(0, providers.get(provider).orElseThrow().usableKeys(), "and no screen counts it as usable");
+    }
+
+    /** A charge at the reset itself is of the new period; one a microsecond before it is not. */
+    @Test
+    void aPeriodStartsWithItsReset() throws SQLException {
+        UUID key = key(100L);
+        charge(key, new Charge("a", "INPUT", 100L, IN_THIS_PERIOD));
+        moveChargesTo("key_budget_start(1, now()) - interval '1 microsecond'");
+        assertEquals(0, budget(key).spentMillicents());
+        assertPays(key);
+
+        moveChargesTo("key_budget_start(1, now())");
+
+        assertEquals(100, budget(key).spentMillicents());
+        assertInstanceOf(Selection.OverBudget.class, pool.selectForProvider(provider));
+    }
+
+    /** Archiving a review must not give budget back. */
+    @Test
+    void anArchivedReviewsChargeCounts() throws SQLException {
+        UUID key = key(100L);
+        charge(key, new Charge("a", "INPUT", 100L, IN_THIS_PERIOD));
+
+        sql("UPDATE llm_charge SET archived_at = now() WHERE subject_id = ?", subject());
+
+        assertInstanceOf(Selection.OverBudget.class, pool.selectForProvider(provider));
+    }
+
+    @Test
+    void aRaisedBudgetReturnsTheKeyAtOnce() throws SQLException {
+        UUID key = key(100L);
+        charge(key, new Charge("a", "INPUT", 100L, IN_THIS_PERIOD));
+        assertInstanceOf(Selection.OverBudget.class, pool.selectForProvider(provider));
+
+        keys.update(provider, key, new KeyInput("TEST-budget-raised-" + key, null, 101L, null));
+
+        assertPays(key);
+    }
+
+    /** The next key pays, and its own budget is untouched by what the first one spent. */
+    @Test
+    void anotherKeysChargesDoNotCount() throws SQLException {
+        UUID spent = key(100L);
+        UUID other = key(100L);
+        charge(spent, new Charge("a", "INPUT", 100L, IN_THIS_PERIOD));
+
+        assertPays(other);
+        assertPays(other);
+    }
+
+    @Test
+    void aCallWithNoPriceDoesNotStopTheKey() throws SQLException {
+        UUID key = key(1L);
+        charge(key, new Charge("a", "INPUT", null, IN_THIS_PERIOD));
+
+        assertPays(key);
+    }
+
+    private void assertPays(UUID key) {
+        assertEquals(key, assertInstanceOf(Selection.Chosen.class, pool.selectForProvider(provider)).member().id());
+    }
+
+    /** @param instant SQL of this class, never a value */
+    private void moveChargesTo(String instant) throws SQLException {
+        sql("UPDATE llm_charge SET priced_at = " + instant + " WHERE subject_id = ?", subject());
     }
 
     private UUID key(Long budgetMillicents) {

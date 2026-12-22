@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
@@ -100,14 +101,30 @@ class AttentionQueriesTest {
      *
      * <p>"Configured" now includes a priceable model: the pre-spend guard refuses to call an
      * unpriceable one, so a deployment without rates is not configured however complete its registries
-     * look. Catalogue-with-rates is what the operator does, so it is what the fixture does.
+     * look. Catalogue-with-rates is what the operator does, so it is what the fixture does. It also includes a key
+     * that can pay.
      */
     @Test
     void aFullyConfiguredSystemReportsNothing() {
         catalogueMeteredModelWithRates();
         insertLlmProvider(TestLlmProvider.enabledDefault("TEST-llm"));
         insertScmProvider("TEST-scm", "acct-1", "test-bot");
-        assertEquals(List.of(), queries.collect());
+        TestPoolKeys.addTo(providerNamed("TEST-llm"), "TEST-attention-" + UUID.randomUUID(), "TEST-key");
+        try {
+            assertEquals(List.of(), queries.collect());
+        } finally {
+            TestPoolKeys.eraseAll(dataSource); // another suite may delete the providers
+        }
+    }
+
+    private UUID providerNamed(String name) {
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement();
+             ResultSet rs = s.executeQuery("SELECT id FROM llm_provider WHERE name = '" + name + "'")) {
+            assertTrue(rs.next(), name);
+            return rs.getObject(1, UUID.class);
+        } catch (SQLException e) {
+            throw new IllegalStateException("could not read the provider " + name, e);
+        }
     }
 
     /**

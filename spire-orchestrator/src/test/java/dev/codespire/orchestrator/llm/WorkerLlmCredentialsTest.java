@@ -6,6 +6,7 @@ import dev.codespire.contract.llm.LlmCredential;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.factory.HarnessCredentialPool;
+import dev.codespire.orchestrator.factory.SeatSentences;
 import dev.codespire.orchestrator.factory.TestPoolKeys;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.repository.RepositoryInput;
@@ -86,6 +87,7 @@ class WorkerLlmCredentialsTest {
      */
     @AfterEach
     void removeFixture() throws Exception {
+        TestPoolKeys.forgetSpending(dataSource);
         execute("DELETE FROM review_status WHERE workspace=?", workspace);
         execute("DELETE FROM review_key_use WHERE review_id LIKE ?", "review::" + workspace + "/%");
         execute("DELETE FROM repository_registration_bridge WHERE target=?", workspace + "/TEST-repo");
@@ -150,6 +152,23 @@ class WorkerLlmCredentialsTest {
 
         assertEquals(DefaultLlm.Refusal.NO_USABLE_KEY, llm.refusal());
         assertTrue(llm.note().contains("TEST-default-"), "the note names the default provider: " + llm.note());
+    }
+
+    /** The default provider has a key that can pay, and it does not: only a raised budget or the reset changes that. */
+    @Test
+    void aProviderWhoseKeysReachedTheirBudgetRefusesWithTheDate() throws Exception {
+        UUID named = providerWithKeys("TEST-key-spent");
+        String reviewId = reviewOn(repository(named, namedModel));
+        assertEquals("TEST-key-spent", keyPackedFor(reviewId, ROUND));
+        TestPoolKeys.spendBudget(dataSource, idOf("TEST-key-spent"));
+
+        DefaultLlm llm = credentials.resolveForReview(reviewId, ROUND);
+
+        String until = SeatSentences.utc(TestPoolKeys.resetOf(named, idOf("TEST-key-spent")));
+        assertEquals(DefaultLlm.Refusal.KEY_BUDGET_REACHED, llm.refusal());
+        assertTrue(llm.isKeyRefusal());
+        assertTrue(llm.detail().startsWith("key_budget_reached") && llm.detail().contains(until), llm.detail());
+        assertTrue(llm.note().contains("TEST-rotating") && llm.note().contains(until), llm.note());
     }
 
     // ---- one key for each round -----------------------------------------------

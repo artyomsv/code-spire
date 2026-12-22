@@ -736,13 +736,27 @@ class ConversationSagaTest {
     /** A provider with no key that can pay refuses the reply as every other cause does: on the timeline and the note. */
     @Test
     void aProviderWithNoUsableKeyRefusesTheReplyAndSaysWhy() {
+        String note = noteOfARefusedReply(DefaultLlm.noUsableKey("TEST-PROVIDER-KEYLESS"));
+
+        assertTrue(note.contains("TEST-PROVIDER-KEYLESS") && note.contains("API key"), note);
+    }
+
+    @Test
+    void aSpentKeyBudgetRefusesTheReplyAndNamesTheDate() {
+        String note = noteOfARefusedReply(DefaultLlm.keyBudgetReached("TEST-PROVIDER-SPENT",
+                java.time.Instant.parse("2027-01-01T00:00:00Z")));
+
+        assertTrue(note.contains("TEST-PROVIDER-SPENT") && note.contains("2027-01-01 00:00 UTC"), note);
+    }
+
+    private String noteOfARefusedReply(DefaultLlm refused) {
         List<String> types = new ArrayList<>();
         List<String> dashboardNotes = new ArrayList<>();
         ConversationSaga saga = cappedThreadSaga(0, types);
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
             public DefaultLlm resolveForReview(String reviewId, String keySlot) {
-                return DefaultLlm.noUsableKey("TEST-PROVIDER-KEYLESS");
+                return refused;
             }
         };
         saga.projection = new dev.codespire.orchestrator.TestRepositoryProjection() {
@@ -760,8 +774,7 @@ class ConversationSagaTest {
 
         assertTrue(saga.planFollowUp(inlineReply(List.of())).isEmpty(), "no paid reply without a key");
         assertTrue(types.contains("skipped:AnswerFollowUp"), types.toString());
-        assertTrue(dashboardNotes.stream().anyMatch(n -> n.contains("TEST-PROVIDER-KEYLESS") && n.contains("API key")),
-                dashboardNotes.toString());
+        return String.join("\n", dashboardNotes);
     }
 
     /** A switched-off named provider refuses the reply and names the provider; it never falls back. */

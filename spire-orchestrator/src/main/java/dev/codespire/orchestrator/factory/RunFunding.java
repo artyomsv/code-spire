@@ -109,7 +109,13 @@ public class RunFunding {
 
     /** A key of the harness's own vendor: another vendor's key would be refused by its endpoint. */
     private HarnessCredentialPool.PoolMember pickKey(String harness) {
-        if (!(pool.select(HarnessPolicy.keyKind(harness)) instanceof HarnessCredentialPool.Selection.Chosen chosen)) throw new IllegalStateException("harness_credential_unavailable");
-        return chosen.member();
+        return switch (HarnessKeys.select(pool, harness)) {
+            case HarnessCredentialPool.Selection.Chosen chosen -> chosen.member();
+            // Its own refusal, because its own act ends it: raise a budget. No seat and no other vendor pays instead.
+            case HarnessCredentialPool.Selection.OverBudget over -> throw HarnessKeys.budgetReached(harness, over.resetsAt());
+            case HarnessCredentialPool.Selection.Resting ignored -> throw new IllegalStateException("harness_credential_unavailable");
+            case HarnessCredentialPool.Selection.AllRejected ignored -> throw new IllegalStateException("harness_credential_unavailable");
+            case HarnessCredentialPool.Selection.Empty ignored -> throw new IllegalStateException("harness_credential_unavailable");
+        };
     }
 }

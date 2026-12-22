@@ -93,6 +93,18 @@ class ReviewRunDispatchTest extends ReviewRunDispatchFixture {
         assertTrue(reviewLane.isEmpty() && buildLane.isEmpty(), "and sends nothing");
     }
 
+    @Test
+    void aSpentKeyBudgetRefusesTheDispatchWithTheDate() {
+        fundingBudgetResets = java.time.Instant.parse("2027-01-01T00:00:00Z");
+
+        ReviewRunDispatch.Outcome outcome = dispatch().dispatch(REQUEST);
+
+        assertEquals(new ReviewRunDispatch.Refused("Every TEST-vendor key has reached its budget. The first budget starts"
+                + " again on 2027-01-01 00:00 UTC. Raise a budget to continue."), outcome);
+        assertTrue(rows.isEmpty(), "a refusal writes no row");
+        assertTrue(reviewLane.isEmpty() && buildLane.isEmpty(), "and sends nothing");
+    }
+
     /** The id is deterministic, so a redelivered dispatch matches the row the first one wrote and sends nothing. */
     @Test
     void aCallAlreadyQueuedIsNotSentAgain() {

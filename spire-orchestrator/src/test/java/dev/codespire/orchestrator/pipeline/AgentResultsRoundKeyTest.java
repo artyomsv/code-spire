@@ -91,6 +91,17 @@ class AgentResultsRoundKeyTest extends AgentResultsFixture {
         assertRefused();
     }
 
+    @Test
+    void aSpentKeyBudgetEndsTheReviewRefusedWithTheDate() {
+        llm = DefaultLlm.keyBudgetReached("TEST-provider", java.time.Instant.parse("2027-01-01T00:00:00Z"));
+
+        results.planned(planned(List.of("security", "tests"), false));
+
+        assertTrue(sent.isEmpty(), sent.toString());
+        assertRefused();
+        assertTrue(projection.notes.getLast().contains("2027-01-01 00:00 UTC"), projection.notes.toString());
+    }
+
     /** The key can pay again by the time the review ends: it is refused all the same, and the note names the provider. */
     @Test
     void aKeyThatComesBackDoesNotHideWhyTheAgentsWereNotSent() {

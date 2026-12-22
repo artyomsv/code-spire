@@ -26,32 +26,48 @@ import java.util.UUID;
  * @param rejected enabled members the provider refused; nothing but an operator brings these back
  * @param resting  enabled members waiting out a rate limit; these return on their own
  * @param returnsAt the earliest moment a resting member becomes selectable, or null when none rests
+ * @param overBudget enabled API keys that spent their budget; these return at their reset, or when it is raised
+ * @param resetsAt  the earliest reset of a key over its budget, or null when none is
  */
-public record PoolHealth(int members, int rejected, int resting, Instant returnsAt) {
+public record PoolHealth(int members, int rejected, int resting, Instant returnsAt, int overBudget, Instant resetsAt) {
 
     /**
      * The one predicate. Everything that asks about this pool asks through this query.
      *
-     * <p>{@code members = rejected + resting} is exactly the exhausted condition: a member that is
-     * neither refused nor resting is selectable, so if the three agree there is nothing to hand out.
+     * <p>{@code members = rejected + resting + over_budget} is exactly the exhausted condition: a member
+     * in none of the three states is selectable, so if the counts agree there is nothing to hand out.
      * Deriving exhaustion that way rather than counting it separately is what keeps the selector and
      * every reader from disagreeing about what "exhausted" means.
+     *
+     * <p>Each member has one state: refused before all others, because only an operator ends it. A key that both
+     * rests and is over its budget has the state that ends last, so no answer promises it back too early.
      */
     private static final String COUNTS = """
-            SELECT count(*) FILTER (WHERE k.enabled)                                 AS members,
-                   count(*) FILTER (WHERE k.enabled AND k.rejected_at IS NOT NULL)   AS rejected,
-                   count(*) FILTER (WHERE k.enabled AND k.rejected_at IS NULL
-                                      AND k.rate_limited_until > now())              AS resting,
-                   min(k.rate_limited_until) FILTER (WHERE k.enabled AND k.rejected_at IS NULL
-                                      AND k.rate_limited_until > now())              AS returns_at
+            SELECT count(*)                                                           AS members,
+                   count(*) FILTER (WHERE state.label = 'REJECTED')                   AS rejected,
+                   count(*) FILTER (WHERE state.label = 'RESTING')                    AS resting,
+                   min(k.rate_limited_until) FILTER (WHERE state.label = 'RESTING')   AS returns_at,
+                   count(*) FILTER (WHERE state.label = 'OVER_BUDGET')                AS over_budget,
+                   min(budget.resets_at) FILTER (WHERE state.label = 'OVER_BUDGET')   AS resets_at
               FROM harness_credential k
+             CROSS JOIN LATERAL (
+                   SELECT\s""" + KeyBudgets.REACHED + """
+             AS reached, key_budget_next(k.budget_reset_day, now()) AS resets_at
+                   -- Keeps the ledger sum to one read for each key: each use below would repeat it.
+                   OFFSET 0) budget
+             CROSS JOIN LATERAL (
+                   SELECT CASE WHEN k.rejected_at IS NOT NULL THEN 'REJECTED'
+                               WHEN k.rate_limited_until > now()
+                                    AND NOT (budget.reached AND budget.resets_at >= k.rate_limited_until) THEN 'RESTING'
+                               WHEN budget.reached THEN 'OVER_BUDGET'
+                               ELSE 'USABLE' END AS label) state
             """;
 
     /**
      * The API keys a pick may read. The same boundary the picks draw: this explains why a call found nothing, so it
      * must count exactly what the call could have been given.
      */
-    private static final String KEYS = " JOIN llm_provider p ON p.id = k.provider_id WHERE "
+    private static final String KEYS = " JOIN llm_provider p ON p.id = k.provider_id WHERE k.enabled AND "
             + UsableKeys.OF_SWITCHED_ON_PROVIDER;
 
     /** The boundary of a harness run's pick: keys at the vendor's own API, of the harness's vendor. */
@@ -63,7 +79,7 @@ public record PoolHealth(int members, int rejected, int resting, Instant returns
     /** The same counts over the signed-in seats the selector may hand out for one harness. */
     private static final String SEATS_SQL = COUNTS + """
              -- The boundary of selectSubscription: a seat whose account is unknown is never handed out.
-             WHERE k.auth_mode = 'SUBSCRIPTION' AND k.type = ? AND k.account_ref IS NOT NULL
+             WHERE k.enabled AND k.auth_mode = 'SUBSCRIPTION' AND k.type = ? AND k.account_ref IS NOT NULL
             """;
 
     /**
@@ -98,19 +114,23 @@ public record PoolHealth(int members, int rejected, int resting, Instant returns
     private static PoolHealth counts(PreparedStatement ps) throws SQLException {
         try (ResultSet rs = ps.executeQuery()) {
             if (!rs.next()) {
-                return new PoolHealth(0, 0, 0, null);
+                return new PoolHealth(0, 0, 0, null, 0, null);
             }
-            Timestamp returnsAt = rs.getTimestamp("returns_at");
             return new PoolHealth(rs.getInt("members"), rs.getInt("rejected"), rs.getInt("resting"),
-                    returnsAt == null ? null : returnsAt.toInstant());
+                    instant(rs, "returns_at"), rs.getInt("over_budget"), instant(rs, "resets_at"));
         }
+    }
+
+    private static Instant instant(ResultSet rs, String column) throws SQLException {
+        Timestamp at = rs.getTimestamp(column);
+        return at == null ? null : at.toInstant();
     }
 
     /** The key kinds of the enabled API keys a harness run may use, so each can be read on its own. */
     public static List<String> kinds(Connection c) throws SQLException {
         List<String> kinds = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT DISTINCT k.type FROM harness_credential k" + KEYS
-                + " AND " + UsableKeys.AT_VENDOR_HOST + " AND k.enabled ORDER BY k.type");
+                + " AND " + UsableKeys.AT_VENDOR_HOST + " ORDER BY k.type");
              ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
                 kinds.add(rs.getString(1));
@@ -133,17 +153,24 @@ public record PoolHealth(int members, int rejected, int resting, Instant returns
         return harnesses;
     }
 
-    /** Nothing can be handed out: every enabled member is either refused or resting. */
+    /** Nothing can be handed out: every enabled member is refused, resting or over its budget. */
     public boolean exhausted() {
-        return members > 0 && rejected + resting >= members;
+        return members > 0 && rejected + resting + overBudget >= members;
     }
 
     /**
-     * Nothing was selectable — say which of the three reasons, in the order that decides the action.
+     * Nothing was selectable — say which of the four reasons, in the order that decides the action. This is the
+     * only place that orders them:
      *
-     * <p>Rate limits first: if ANY member is resting, the pool recovers on its own and the honest
-     * answer names the time AND how many will not return with it. Only when none is resting does
-     * "every member is rejected" become the whole story.
+     * <ol>
+     *   <li>No enabled member: {@code Empty}. A switched-off provider's keys are not members, so it reads the same.
+     *   <li>A member that returns on its own: the one that returns first names the answer, {@code OverBudget} for
+     *       its reset and {@code Resting} for its rate limit; at the same moment, {@code Resting}.
+     *   <li>Every member is refused: {@code AllRejected}.
+     * </ol>
+     *
+     * <p>If ANY member is resting, the pool recovers on its own and the honest answer names the time AND how many
+     * will not return with it. Only when none returns does "every member is rejected" become the whole story.
      *
      * <p>The last branch is the transient race — a rate limit expiring, or a rejection being cleared,
      * between the selecting statement and this one. It answers {@code Resting(now)} rather than
@@ -154,6 +181,9 @@ public record PoolHealth(int members, int rejected, int resting, Instant returns
     HarnessCredentialPool.Selection whyNothingIsAvailable() {
         if (members == 0) {
             return new HarnessCredentialPool.Selection.Empty();
+        }
+        if (resetsAt != null && (returnsAt == null || resetsAt.isBefore(returnsAt))) {
+            return new HarnessCredentialPool.Selection.OverBudget(resetsAt);
         }
         if (returnsAt != null) {
             return new HarnessCredentialPool.Selection.Resting(returnsAt, rejected);

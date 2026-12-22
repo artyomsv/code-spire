@@ -25,6 +25,7 @@ import dev.codespire.orchestrator.review.run.HarnessReviewStart;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -177,6 +178,36 @@ class ResultSagaRoundKeyTest {
         assertTrue(timelineLines.contains("refused:GenerateReview"), timelineLines.toString());
         assertEquals(List.of(new RecordCommand.RecordFailure(COMMIT, "GenerateReview", false)), recorded,
                 "the aggregate leaves REVIEWING");
+    }
+
+    /** Refused, never failed: only a terminal failure schedules an automatic restart, and a reset can be weeks away. */
+    @Test
+    void aSpentKeyBudgetEndsTheReviewRefusedAndSchedulesNoRestart() {
+        llm = DefaultLlm.keyBudgetReached("TEST-provider", Instant.parse("2027-01-01T00:00:00Z"));
+
+        saga.on(contextAssembled());
+
+        assertTrue(emitted.isEmpty(), emitted.toString());
+        assertEquals("refused", projection.statuses.getLast());
+        assertEquals("Every API key of LLM provider 'TEST-provider' has reached its budget. The first budget starts again"
+                + " on 2027-01-01 00:00 UTC. Raise a budget to continue. Budgets are in Settings → AI providers.",
+                projection.notes.getLast());
+        assertTrue(projection.terminalFailures.isEmpty(), projection.terminalFailures.toString());
+        assertEquals(List.of(new RecordCommand.RecordFailure(COMMIT, "GenerateReview", false)), recorded);
+    }
+
+    /** The review's own cost can spend the budget, so this is the common case: what was paid for is posted. */
+    @Test
+    void aSpentKeyBudgetAtVerifyPostsTheReviewUnverified() {
+        saga.on(contextAssembled());
+        emitted.clear();
+        llm = DefaultLlm.keyBudgetReached("TEST-provider", Instant.parse("2027-01-01T00:00:00Z"));
+
+        saga.on(generated(null));
+
+        assertEquals(1, emitted.size(), emitted.toString());
+        assertInstanceOf(ActionCommand.PostComments.class, emitted.getFirst());
+        assertTrue(projection.statuses.isEmpty(), "not refused: " + projection.statuses);
     }
 
     /** The round's only key was refused between the review call and its verify: the paid review is posted, not lost. */

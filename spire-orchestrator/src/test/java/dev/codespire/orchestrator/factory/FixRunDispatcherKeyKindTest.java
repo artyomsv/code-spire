@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.factory;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -26,5 +27,17 @@ class FixRunDispatcherKeyKindTest extends FixRunDispatcherFixture {
         assertEquals("no usable `openai` API key is configured for the codex harness, so there is no key for a fix run"
                 + " to call the model with; a key of another vendor does not pay it; add one in Settings →"
                 + " AI providers, to a provider at the vendor's own URL", refused.why());
+    }
+
+    @Test
+    void aFixRunWhoseKeysReachedTheirBudgetIsRefusedWithTheDate() {
+        selection = new HarnessCredentialPool.Selection.OverBudget(Instant.parse("2027-01-01T00:00:00Z"));
+
+        FixRunDispatcher.Refused refused = assertInstanceOf(FixRunDispatcher.Refused.class, dispatch());
+
+        assertEquals("Every openai key has reached its budget. The first budget starts again on 2027-01-01 00:00 UTC."
+                + " Raise a budget to continue.", refused.why());
+        assertEquals(List.of(), launched);
+        assertEquals(1, keyKindsAsked.size(), "no other vendor's key is tried");
     }
 }

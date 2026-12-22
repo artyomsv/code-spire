@@ -1,0 +1,189 @@
+package dev.codespire.orchestrator.attention;
+
+import dev.codespire.contract.attention.AttentionView;
+import dev.codespire.contract.attention.AttentionView.Severity;
+import dev.codespire.orchestrator.factory.HarnessCredentialPool;
+import dev.codespire.orchestrator.factory.SeatSentences;
+import dev.codespire.orchestrator.factory.TestPoolKeys;
+import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The rows of a provider none of whose keys can pay: which of the two it is, and that nothing in a row moves. */
+@QuarkusTest
+class ProviderKeyAttentionRowsTest {
+
+    @Inject
+    AttentionQueries queries;
+
+    @Inject
+    HarnessCredentialPool pool;
+
+    @Inject
+    DataSource dataSource;
+
+    private final UUID provider = UUID.randomUUID();
+    private final UUID repository = UUID.randomUUID();
+    private final String name = "TEST-attention-keys-" + provider;
+
+    @BeforeEach
+    void aProviderNoReviewUses() throws SQLException {
+        execute("INSERT INTO llm_provider (id, name, type, base_url, enabled, is_default)"
+                + " VALUES (?, ?, 'openai', 'https://TEST-attention.example.test/v1', TRUE, FALSE)", provider, name);
+    }
+
+    @AfterEach
+    void removeOurs() throws SQLException {
+        TestPoolKeys.forgetSpending(dataSource);
+        execute("DELETE FROM repository WHERE id = ?", repository);
+        execute("DELETE FROM harness_credential WHERE provider_id = ?", provider);
+        execute("DELETE FROM llm_provider WHERE id = ?", provider);
+    }
+
+    /** One refused key beside it changes nothing: raising a budget still brings a key back. */
+    @Test
+    void aProviderOverBudgetIsAWarningWithTheDate() {
+        UUID spent = key();
+        pool.markRejected(key());
+        TestPoolKeys.spendBudget(dataSource, spent);
+
+        AttentionView row = onlyRow();
+
+        assertEquals("KEY_BUDGET_REACHED", row.code());
+        assertEquals(Severity.WARNING, row.severity());
+        assertEquals("/settings/ai-providers", row.action());
+        assertEquals("No API key of LLM provider " + name + " can pay now, and at least one has reached its budget. The"
+                + " first budget starts again on " + SeatSentences.utc(TestPoolKeys.resetOf(provider, spent))
+                + ". Raise a budget to continue.", row.message());
+    }
+
+    /** The bell pushes on every change of the list, so more spending must not change it. */
+    @Test
+    void moreSpendingDoesNotChangeTheRow() {
+        UUID spent = key();
+        TestPoolKeys.spendBudget(dataSource, spent);
+        AttentionView before = onlyRow();
+
+        TestPoolKeys.spendBudget(dataSource, spent);
+
+        assertEquals(before, onlyRow());
+    }
+
+    @Test
+    void oneKeyThatCanPayRaisesNothing() throws SQLException {
+        reviewsUseIt();
+        TestPoolKeys.spendBudget(dataSource, key());
+        key();
+
+        assertEquals(List.of(), rows());
+    }
+
+    @Test
+    void aProviderReviewsUseWithNoKeyThatCanPayIsBlocking() throws SQLException {
+        reviewsUseIt();
+        assertUnavailable("no key at all");
+
+        UUID key = key();
+        assertEquals(List.of(), rows());
+
+        pool.markRateLimited(key, Instant.now().plusSeconds(600));
+        AttentionView resting = assertUnavailable("resting");
+        pool.markRejected(key);
+        assertEquals(resting, assertUnavailable("refused"));
+        pool.remove(key);
+        assertUnavailable("switched off");
+    }
+
+    /** A provider kept for later blocks nobody, so it is no reason to ring. */
+    @Test
+    void aProviderNoReviewUsesRaisesNothingForAnotherReason() {
+        pool.markRejected(key());
+
+        assertEquals(List.of(), rows());
+    }
+
+    @Test
+    void theDefaultProviderCountsAsUsed() throws SQLException {
+        try (Connection c = dataSource.getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                run(c, "UPDATE llm_provider SET is_default = FALSE WHERE is_default");
+                run(c, "UPDATE llm_provider SET is_default = TRUE WHERE id = ?", provider);
+                List<AttentionView> rows = new ArrayList<>();
+                ProviderKeyAttentionRows.collect(c, rows);
+                assertTrue(rows.stream().anyMatch(row -> name.equals(row.subject())
+                        && "PROVIDER_KEYS_UNAVAILABLE".equals(row.code())), rows.toString());
+            } finally {
+                c.rollback(); // the default provider belongs to other suites
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
+    /** Its own row says that it is off. */
+    @Test
+    void aSwitchedOffProviderHasNoRowHere() throws SQLException {
+        reviewsUseIt();
+        TestPoolKeys.spendBudget(dataSource, key());
+        execute("UPDATE llm_provider SET enabled = FALSE WHERE id = ?", provider);
+
+        assertEquals(List.of(), rows());
+    }
+
+    private AttentionView assertUnavailable(String why) {
+        AttentionView row = onlyRow();
+        assertEquals("PROVIDER_KEYS_UNAVAILABLE", row.code(), why);
+        assertEquals(Severity.BLOCKING, row.severity(), why);
+        assertEquals("/settings/ai-providers", row.action(), why);
+        return row;
+    }
+
+    private AttentionView onlyRow() {
+        List<AttentionView> rows = rows();
+        assertEquals(1, rows.size(), rows.toString());
+        return rows.getFirst();
+    }
+
+    private List<AttentionView> rows() {
+        return queries.collect().stream().filter(row -> name.equals(row.subject())).toList();
+    }
+
+    private UUID key() {
+        return TestPoolKeys.addTo(provider, "TEST-attention-key-" + UUID.randomUUID(), "TEST-key");
+    }
+
+    private void reviewsUseIt() throws SQLException {
+        execute("INSERT INTO repository (id, scm_type, forge_origin, workspace, slug, review_llm_provider_id,"
+                + " review_llm_model) VALUES (?, 'github', 'https://TEST-forge.example.test', ?, 'TEST-repo', ?,"
+                + " 'TEST-model')", repository, "TEST-attention-keys-" + repository, provider);
+    }
+
+    private void execute(String sql, Object... params) throws SQLException {
+        try (Connection c = dataSource.getConnection()) {
+            run(c, sql, params);
+        }
+    }
+
+    private static void run(Connection c, String sql, Object... params) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            for (int i = 0; i < params.length; i++) {
+                ps.setObject(i + 1, params[i]);
+            }
+            ps.executeUpdate();
+        }
+    }
+}

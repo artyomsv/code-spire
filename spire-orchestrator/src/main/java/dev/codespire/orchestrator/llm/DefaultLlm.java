@@ -1,5 +1,9 @@
 package dev.codespire.orchestrator.llm;
 
+import dev.codespire.orchestrator.factory.KeyBudgetReachedException;
+import dev.codespire.orchestrator.factory.KeyBudgets;
+
+import java.time.Instant;
 import java.util.UUID;
 
 /**
@@ -16,8 +20,10 @@ import java.util.UUID;
  * @param providerName the provider whose key is packed or that a refusal names; blank when neither names one
  * @param keyId        the pool's id of the packed key, never the key itself; null when refused
  * @param refusal      why it must not be spent, null exactly when {@code packed} is set
+ * @param resetsAt     when the first budget starts again; set exactly for {@link Refusal#KEY_BUDGET_REACHED}
  */
-public record DefaultLlm(String packed, String model, String providerName, UUID keyId, Refusal refusal) {
+public record DefaultLlm(String packed, String model, String providerName, UUID keyId, Refusal refusal,
+                         Instant resetsAt) {
 
     /** Why a paid call is refused. Two causes with different fixes, so they are never conflated. */
     public enum Refusal {
@@ -43,7 +49,12 @@ public record DefaultLlm(String packed, String model, String providerName, UUID 
          * The review's provider has no key that can pay now: each one is refused, resting or switched off, or there is
          * none. Another provider's key never pays instead.
          */
-        NO_USABLE_KEY
+        NO_USABLE_KEY,
+        /**
+         * No key of the review's provider can pay now, and the first to return is one that spent its budget. Apart from
+         * {@link #NO_USABLE_KEY}, because its fix is to raise a budget.
+         */
+        KEY_BUDGET_REACHED
     }
 
     public DefaultLlm {
@@ -51,37 +62,44 @@ public record DefaultLlm(String packed, String model, String providerName, UUID 
             throw new IllegalArgumentException(
                     "A default LLM is either spendable or refused, never both and never neither");
         }
+        if ((refusal == Refusal.KEY_BUDGET_REACHED) != (resetsAt != null)) {
+            throw new IllegalArgumentException("A budget refusal, and no other, names when a budget starts again");
+        }
         model = model == null ? "" : model;
         providerName = providerName == null ? "" : providerName;
     }
 
     public static DefaultLlm spendable(String packed, String model) {
-        return new DefaultLlm(packed, model, null, null, null);
+        return new DefaultLlm(packed, model, null, null, null, null);
     }
 
     /** The same credential, naming whose key is packed in it, so a caller can record what a call was sent with. */
     public DefaultLlm paidBy(String provider, UUID key) {
-        return new DefaultLlm(packed, model, provider, key, refusal);
+        return new DefaultLlm(packed, model, provider, key, refusal, resetsAt);
     }
 
     public static DefaultLlm noDefaultProvider() {
-        return new DefaultLlm(null, "", null, null, Refusal.NO_DEFAULT_PROVIDER);
+        return new DefaultLlm(null, "", null, null, Refusal.NO_DEFAULT_PROVIDER, null);
     }
 
     public static DefaultLlm noDefaultModel() {
-        return new DefaultLlm(null, "", null, null, Refusal.NO_DEFAULT_MODEL);
+        return new DefaultLlm(null, "", null, null, Refusal.NO_DEFAULT_MODEL, null);
     }
 
     public static DefaultLlm notPriceable(String model) {
-        return new DefaultLlm(null, model, null, null, Refusal.MODEL_NOT_PRICEABLE);
+        return new DefaultLlm(null, model, null, null, Refusal.MODEL_NOT_PRICEABLE, null);
     }
 
     public static DefaultLlm repositoryProviderOff(String providerName) {
-        return new DefaultLlm(null, "", providerName, null, Refusal.REPOSITORY_PROVIDER_OFF);
+        return new DefaultLlm(null, "", providerName, null, Refusal.REPOSITORY_PROVIDER_OFF, null);
     }
 
     public static DefaultLlm noUsableKey(String providerName) {
-        return new DefaultLlm(null, "", providerName, null, Refusal.NO_USABLE_KEY);
+        return new DefaultLlm(null, "", providerName, null, Refusal.NO_USABLE_KEY, null);
+    }
+
+    public static DefaultLlm keyBudgetReached(String providerName, Instant resetsAt) {
+        return new DefaultLlm(null, "", providerName, null, Refusal.KEY_BUDGET_REACHED, resetsAt);
     }
 
     public boolean isSpendable() {
@@ -95,7 +113,7 @@ public record DefaultLlm(String packed, String model, String providerName, UUID 
      */
     public boolean isKeyRefusal() {
         return refusal != null && switch (refusal) {
-            case NO_USABLE_KEY -> true;
+            case NO_USABLE_KEY, KEY_BUDGET_REACHED -> true;
             case NO_DEFAULT_PROVIDER, NO_DEFAULT_MODEL, MODEL_NOT_PRICEABLE, REPOSITORY_PROVIDER_OFF -> false;
         };
     }
@@ -115,6 +133,7 @@ public record DefaultLlm(String packed, String model, String providerName, UUID 
             case REPOSITORY_PROVIDER_OFF -> "repository LLM provider '" + providerName + "' is switched off";
             case NO_USABLE_KEY -> "provider_key_unavailable: LLM provider '" + providerName
                     + "' has no API key that can pay now";
+            case KEY_BUDGET_REACHED -> KeyBudgetReachedException.REASON + ": " + budgetSentence();
         };
     }
 
@@ -135,6 +154,11 @@ public record DefaultLlm(String packed, String model, String providerName, UUID 
                     + " provider in the repository's settings.";
             case NO_USABLE_KEY -> "LLM provider '" + providerName + "' has no API key that can pay now. Add a key, or"
                     + " switch on or check an existing one, in Settings → AI providers.";
+            case KEY_BUDGET_REACHED -> budgetSentence() + " Budgets are in Settings → AI providers.";
         };
+    }
+
+    private String budgetSentence() {
+        return KeyBudgets.everyKeyReached("API key of LLM provider '" + providerName + "'", resetsAt);
     }
 }

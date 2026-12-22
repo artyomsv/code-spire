@@ -380,8 +380,8 @@ public class RunResource {
      * <p>There is no fallback to another vendor's key or to a seat. A pool with nothing usable is a refusal that names
      * what to configure.
      *
-     * <p>Each refusal says which of the three states the pool is in, because they need three different actions —
-     * wait, replace a key, or configure one at all. Package-private so {@code RunResourceKeyKindTest} can check
+     * <p>Each refusal says which of the four states the pool is in, because they need four different actions —
+     * wait, raise a budget, replace a key, or configure one at all. Package-private so {@code RunResourceKeyKindTest} can check
      * that the harness's key kind reaches the pool.
      */
     HarnessCredentialPool.PoolMember harnessCredential(String harness) {
@@ -408,6 +408,8 @@ public class RunResource {
                             + (resting.rejected() == 0 ? ""
                                     : " " + resting.rejected() + " of them were refused outright and"
                                             + " will NOT come back without a new key."));
+            case HarnessCredentialPool.Selection.OverBudget over ->
+                    throw conflict(HarnessKeys.budgetReached(harness, over.resetsAt()).runRefusal());
             case HarnessCredentialPool.Selection.AllRejected rejected -> throw conflict(
                     "All " + rejected.count() + " harness credential(s) were refused by their provider. "
                             + "Nothing recovers on its own: rotating onto a refused key spends a request "

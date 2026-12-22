@@ -205,8 +205,16 @@ function pricingSentence(types: string): string {
     : 'The build model cannot price what this harness reports.';
 }
 
+/** "key_budget_reached:2027-01-01" carries the day the first budget starts again. */
+function budgetSentence(day: string): string {
+  return 'Every API key that could pay for this run has reached its budget, so the run was not started.'
+    + (day ? ` The first budget starts again on ${day} (UTC).` : '')
+    + ' Raise a budget in Settings → AI providers to continue.';
+}
+
 export function workReason(reason: string) {
   const [head, payload] = reason.split(/:(.*)/s);
+  if (head === 'key_budget_reached') return budgetSentence(payload ?? '');
   if (head === 'model_pricing_incomplete') return pricingSentence(payload ?? '');
   return REASONS.get(reason) ?? reason;
 }

@@ -92,6 +92,7 @@ public class AttentionQueries {
             dev.codespire.orchestrator.work.WorkAttentionRows.collect(c, rows);
             buildDefaultsPricingRows(c, rows);
             llmRows.repositoryRows(c, rows);
+            ProviderKeyAttentionRows.collect(c, rows);
             reviewRows.collect(c, rows);
             HarnessRefusalAttentionRows.collect(c, rows);
             LabelFailureAttentionRows.collect(c, rows);

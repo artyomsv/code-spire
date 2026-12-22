@@ -2,6 +2,8 @@ package dev.codespire.orchestrator.factory;
 
 import dev.codespire.contract.llm.HarnessPolicy;
 
+import java.time.Instant;
+
 /**
  * Which API key pays a harness (harness reviews 3b). A harness is paid only with a key of its own vendor
  * ({@link HarnessPolicy#keyKind}, matched to {@code harness_credential.type}), because a key of another vendor is
@@ -16,6 +18,11 @@ final class HarnessKeys {
     /** Selects from the pool a key of the harness's own vendor. */
     static HarnessCredentialPool.Selection select(HarnessCredentialPool pool, String harness) {
         return pool.select(HarnessPolicy.keyKind(harness));
+    }
+
+    /** Every key that could pay this harness has reached its budget; it carries the sentence and the date. */
+    static KeyBudgetReachedException budgetReached(String harness, Instant resetsAt) {
+        return new KeyBudgetReachedException(HarnessPolicy.keyKind(harness).orElse("harness"), resetsAt);
     }
 
     /**
