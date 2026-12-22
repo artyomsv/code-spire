@@ -16,7 +16,7 @@ export interface ProviderCardActions {
 
 interface ProviderCardProps {
   provider: LlmProviderView;
-  /** This visit's read of the providers answered, so the provider may be edited or deleted. */
+  /** This visit's read of the providers answered, so the provider and its keys may be edited or deleted. */
   current: boolean;
   /** The keys that passed a check since the address changed; null when it did not change. */
   passedAtNewAddress: readonly string[] | null;
@@ -76,8 +76,9 @@ export default function ProviderCard({ provider, current, passedAtNewAddress, ac
       )}
       {keys === undefined && !read.error && <p className="prov-note" role="status" aria-busy="true">Loading the keys…</p>}
       {keys !== undefined && (
+        // A replacement key goes to the address of the provider, so the address shown must be this visit's too.
         <ProviderKeysTable providerId={provider.id} providerOn={provider.enabled} keys={keys}
-          current={read.isFetchedAfterMount && read.isSuccess}
+          current={current && read.isFetchedAfterMount && read.isSuccess}
           onEdit={key => actions.onEditKey(provider, key)} onPassed={keyId => actions.onKeyPassed(provider, keyId)} />
       )}
     </section>

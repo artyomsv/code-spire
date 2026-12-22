@@ -61,10 +61,11 @@ describe('ProviderCard', () => {
     expect(on.onEditKey).toHaveBeenCalledWith(provider, providerKey());
   });
 
-  it('keeps the provider\'s actions disabled until its list was read on this visit', async () => {
+  it('keeps the actions of the provider and Edit of its keys disabled until the provider was read on this visit', async () => {
     show({ current: false });
     await screen.findByRole('rowheader', { name: 'TEST-key' });
-    for (const name of ['Edit provider TEST-provider', 'Delete provider TEST-provider', 'Add key to TEST-provider']) {
+    for (const name of ['Edit provider TEST-provider', 'Delete provider TEST-provider', 'Add key to TEST-provider',
+      'Edit TEST-key']) {
       expect(screen.getByRole('button', { name })).toBeDisabled();
     }
   });
