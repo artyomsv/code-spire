@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.factory;
 
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.orchestrator.factory.HarnessCredentialPool.PoolMember;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
@@ -22,6 +23,9 @@ import java.util.UUID;
  * lower budget, a rest, a refusal, a new secret, a switch-off. After the wait the row says something else, so
  * {@link UsableKeys#USABLE} is read again in a new statement, which sees everything committed by then. A key that no
  * longer qualifies is left, and the next one is looked for.
+ *
+ * <p>A pick joins the caller's transaction when there is one: a work item claims its build and picks the key in one
+ * transaction, and the key's row then stays locked until that claim ends. With none, the pick is its own transaction.
  */
 @ApplicationScoped
 public class KeyPicks {
@@ -116,19 +120,32 @@ public class KeyPicks {
     /** Empty when the key no longer qualifies once its row is ours. */
     private Optional<Picked> take(Scope scope, UUID id, Object... params) {
         try (Connection c = dataSource.getConnection()) {
-            c.setAutoCommit(false);
-            try {
-                lock(c, id);
-                Optional<Picked> picked = stamp(c, scope, id, params);
-                c.commit();
-                return picked;
-            } catch (SQLException | RuntimeException failure) {
-                c.rollback();
-                throw failure;
-            }
+            // The data source refuses a commit on a connection that takes part in the caller's transaction.
+            return QuarkusTransaction.isActive()
+                    ? lockAndStamp(c, scope, id, params)
+                    : takeAlone(c, scope, id, params);
         } catch (SQLException e) {
             throw unreadablePool(e);
         }
+    }
+
+    private static Optional<Picked> takeAlone(Connection c, Scope scope, UUID id, Object... params) throws SQLException {
+        c.setAutoCommit(false);
+        try {
+            Optional<Picked> picked = lockAndStamp(c, scope, id, params);
+            c.commit();
+            return picked;
+        } catch (SQLException | RuntimeException failure) {
+            c.rollback();
+            throw failure;
+        }
+    }
+
+    /** Two statements in one transaction, so the row stays ours between the wait and the second reading of the rule. */
+    private static Optional<Picked> lockAndStamp(Connection c, Scope scope, UUID id, Object... params)
+            throws SQLException {
+        lock(c, id);
+        return stamp(c, scope, id, params);
     }
 
     private static void lock(Connection c, UUID id) throws SQLException {

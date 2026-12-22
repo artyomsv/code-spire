@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.factory;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.orchestrator.factory.HarnessCredentialPool.PoolMember;
 import dev.codespire.orchestrator.factory.HarnessCredentialPool.Selection;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
@@ -18,6 +19,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -60,6 +63,44 @@ class KeyPicksTest {
         UUID key = keyThatSpent();
 
         Selection selection = pickDuring("UPDATE harness_credential SET budget_millicents = 1 WHERE id = ?", key);
+
+        assertEquals(new Selection.OverBudget(TestPoolKeys.resetOf(provider, key)), selection);
+    }
+
+    /** A work item picks its key inside the transaction that claims its build, and commits both together. */
+    @Test
+    void aPickInsideACallersTransactionIsCommittedWithIt() throws SQLException {
+        UUID key = TestPoolKeys.addTo(provider, label(), "TEST-key");
+
+        Selection selection = QuarkusTransaction.requiringNew().call(() -> pool.selectForProvider(provider));
+
+        assertEquals(key, assertInstanceOf(Selection.Chosen.class, selection).member().id());
+        assertEquals(1, count("SELECT count(*) FROM harness_credential WHERE id = ? AND last_used_at IS NOT NULL", key));
+    }
+
+    /** The claim did not happen, so the key was not used and keeps its turn. */
+    @Test
+    void aPickInsideACallersTransactionIsUndoneWithIt() throws SQLException {
+        UUID key = TestPoolKeys.addTo(provider, label(), "TEST-key");
+
+        AtomicReference<Selection> selection = new AtomicReference<>();
+        assertThrows(RuntimeException.class, () -> QuarkusTransaction.requiringNew().run(() -> {
+            selection.set(pool.selectForProvider(provider));
+            throw new IllegalStateException("TEST: the claim fails after the pick");
+        }));
+
+        assertInstanceOf(Selection.Chosen.class, selection.get());
+
+        assertEquals(1, count("SELECT count(*) FROM harness_credential WHERE id = ? AND last_used_at IS NULL", key));
+    }
+
+    /** The caller's transaction began before the change, and the rule is still read again after the wait. */
+    @Test
+    void aBudgetLoweredWhileACallersTransactionWaitsStopsTheKey() throws Exception {
+        UUID key = keyThatSpent();
+
+        Selection selection = pickDuring("UPDATE harness_credential SET budget_millicents = 1 WHERE id = ?", key,
+                () -> QuarkusTransaction.requiringNew().call(() -> pool.selectForProvider(provider)));
 
         assertEquals(new Selection.OverBudget(TestPoolKeys.resetOf(provider, key)), selection);
     }
@@ -129,16 +170,19 @@ class KeyPicksTest {
                 unreadable));
     }
 
-    /** Runs a change of one key without a commit, starts a pick, sees it wait, and commits. */
     private Selection pickDuring(String change, UUID key) throws Exception {
+        return pickDuring(change, key, () -> pool.selectForProvider(provider));
+    }
+
+    /** Runs a change of one key without a commit, starts a pick, sees it wait, and commits. */
+    private Selection pickDuring(String change, UUID key, Supplier<Selection> pick) throws Exception {
         try (Connection other = dataSource.getConnection()) {
             other.setAutoCommit(false);
             try (PreparedStatement ps = other.prepareStatement(change)) {
                 ps.setObject(1, key);
                 ps.executeUpdate();
             }
-            CompletableFuture<Selection> picking =
-                    CompletableFuture.supplyAsync(() -> pool.selectForProvider(provider));
+            CompletableFuture<Selection> picking = CompletableFuture.supplyAsync(pick);
             assertThrows(TimeoutException.class, () -> picking.get(1, TimeUnit.SECONDS), "the pick waits for the row");
             other.commit();
             return picking.get(30, TimeUnit.SECONDS);
