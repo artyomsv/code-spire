@@ -28,6 +28,8 @@ class WorkVerifyWorkerTest {
     final List<UUID> cleaned = new ArrayList<>();
     boolean removalFails;
     BooleanSupplier mayGoOn;
+    /** What happens while the checks run. */
+    Runnable duringChecks = () -> { };
     boolean heldPresent = true, unitPresent = true, revoked, cancelled, reportAccepted = true, verifyThrows;
     int verifies;
     /** Older checks of the same build, and whether they could be ended. The rule itself is proven by HeldBuildUsersTest. */
@@ -66,6 +68,7 @@ class WorkVerifyWorkerTest {
         @Override public VerifyRun verifyHeld(RunHandle run, PublicationKey key, VerifyUnitSpec spec, BooleanSupplier mayContinue) {
             verifies++;
             mayGoOn = mayContinue;
+            duringChecks.run();
             assertEquals(held.work().publicationKey(), key.value());
             if (verifyThrows) throw new IllegalStateException("TEST daemon refused");
             return observation;
@@ -174,6 +177,15 @@ class WorkVerifyWorkerTest {
         execute(command);
         assertEquals("verify_could_not_run", only().reason());
         assertEquals(0, verifies);
+    }
+    /** 137 is the code of a kill, and also one that a check can end with by itself. Only a stop tells them apart. */
+    @Test void aCheckThatAStopKilledIsNoFailureOfTheCode() {
+        observation = new VerifyRun(HeldRunLauncherTest.HEAD, VerifyRun.Prepare.PREPARED, List.of(new VerifyRun.Check(137, 5, List.of())), false);
+        execute(command);
+        assertEquals("check_failed", finished.getLast().verification().reason(), "nobody stopped this one");
+        duringChecks = () -> cancelled = true;
+        execute(new RunCommand.VerifyWork(held.runId(), held.work(), UUID.randomUUID(), HeldRunLauncherTest.HEAD, List.of("TEST-check"), 60));
+        assertEquals("verify_could_not_run", finished.getLast().verification().reason());
     }
     @Test void aCancelOrARevocationDuringACheckStopsIt() {
         execute(command);

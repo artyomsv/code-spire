@@ -14,22 +14,24 @@ import jakarta.inject.Inject;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.jboss.logging.Logger;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 
 /**
- * Checks a held build with the operator's commands (M4, spec §3). Runs on the ordered work channel, so a verify
- * takes the worker's one execution slot like a build. The claim commits before the ack and before any
+ * Checks a held build with the operator's commands (M4, spec §3). Runs on the build lane, so a verify takes one of
+ * the worker's build slots ({@link BuildSlots}) like a build. The claim commits before the ack and before any
  * container; the result is stored before it is sent; a restart reports a verify it lost as could-not-run.
  */
 @ApplicationScoped
 public class WorkVerifyWorker {
     private static final Logger LOG = Logger.getLogger(WorkVerifyWorker.class);
+    /** SIGKILL and SIGTERM. A list, because a check with no exit code asks it for null. */
+    private static final List<Integer> KILL_CODES = Arrays.asList(137, 143);
     private static final VerifyRun COULD_NOT_RUN = new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), false);
     private static final VerifyRun NOT_RUN = new VerifyRun(null, VerifyRun.Prepare.PREPARED, List.of(), false);
     private static final VerifyRun CHECKPOINT_MISSING = new VerifyRun(null, VerifyRun.Prepare.CHECKPOINT_MISSING, List.of(), false);
@@ -43,34 +45,50 @@ public class WorkVerifyWorker {
     @Inject RunRuntime runtime;
     @Inject RunVerificationReporter reporter;
     @Inject RunRegistry registry;
-    private final Set<UUID> active = ConcurrentHashMap.newKeySet();
+    private final ActiveWork<UUID> active = new ActiveWork<>();
 
     public CompletionStage<Void> execute(Message<RunCommand> message, RunCommand.VerifyWork command) {
-        // Marked active BEFORE the claim commits, so the recovery sweep can never see this row 'running' with
-        // no owner and report a live verify as could-not-run.
-        active.add(command.attemptId());
-        HeldClaim claim;
-        try {
-            claim = store.claim(command); // The claim commits before the ack: a redelivery runs nothing.
-        } catch (RuntimeException unrecorded) {
-            active.remove(command.attemptId());
-            throw unrecorded;
-        }
-        message.ack().toCompletableFuture().join();
-        if (!claim.isClaimed()) {
-            active.remove(command.attemptId());
-            // A refused check is stored finished with its result, so all that is left is to send it.
-            LOG.infof("verify %s for %s was not started (%s)", command.attemptId(), command.runId(), claim.answer());
-            flush();
+        if (registry.isStopping()) {
+            // Neither claimed nor acked, so the broker gives the record to the next worker.
+            LOG.infof("verify %s for %s: the worker is stopping; this check is left for the next one",
+                    command.attemptId(), command.runId());
             return CompletableFuture.completedFuture(null);
         }
+        // Marked active BEFORE the claim commits, so the recovery sweep can never see this row 'running' with
+        // no owner and report a live verify as could-not-run.
+        active.enter(command.attemptId());
+        boolean isLeft = false;
         try {
-            finish(command, observe(command, claim.checks()));
+            isLeft = !delivered(message, command);
         } finally {
-            active.remove(command.attemptId());
+            if (!isLeft) active.leave(command.attemptId());
         }
-        flush();
+        if (!isLeft) flush();
         return CompletableFuture.completedFuture(null);
+    }
+
+    /** @return as {@link #checked} */
+    private boolean delivered(Message<RunCommand> message, RunCommand.VerifyWork command) {
+        HeldClaim claim = store.claim(command); // The claim commits before the ack: a redelivery runs nothing.
+        message.ack().toCompletableFuture().join();
+        if (claim.isClaimed()) return checked(command, claim.checks());
+        // A refused check is stored finished with its result, so all that is left is to send it.
+        LOG.infof("verify %s for %s was not started (%s)", command.attemptId(), command.runId(), claim.answer());
+        return true;
+    }
+
+    /** @return false when the worker stops: the check is left as it is, and this process's recovery passes it by */
+    private boolean checked(RunCommand.VerifyWork command, List<UUID> older) {
+        try {
+            // Around the removal too: an interrupted one leaves the check to the next worker, whatever it answered.
+            finish(command, WorkerStopped.after(() -> registry.isAbandoned(command.runId()), () -> observe(command, older)));
+            return true;
+        } catch (WorkerStopped | RuntimeException ended) {
+            if (!registry.isAbandoned(command.runId())) throw ended;
+            LOG.infof("verify %s for %s: the worker stops; the next worker reports this check", command.attemptId(),
+                    command.runId());
+            return false;
+        }
     }
 
     /** @param clean whether nothing of the attempt is left in the runtime */
@@ -99,9 +117,13 @@ public class WorkVerifyWorker {
         if (isStopped(build)) return Observed.untouched(COULD_NOT_RUN);
         Optional<RunHandle> unit = localUnit(command.runId());
         if (unit.isEmpty()) return Observed.untouched(CHECKPOINT_MISSING);
-        if (!users.end(command.runId(), older, HeldBuildUsers.LIMIT)) return Observed.untouched(COULD_NOT_RUN);
+        BooleanSupplier isAbandoned = () -> registry.isAbandoned(command.runId());
+        if (!WorkerStopped.after(isAbandoned, () -> users.end(command.runId(), older, HeldBuildUsers.LIMIT))) {
+            return Observed.untouched(COULD_NOT_RUN);
+        }
         // Asked again: the wait can be minutes, and an arm prepares, with a credential, before it asks for itself.
         if (isStopped(build)) return Observed.untouched(COULD_NOT_RUN);
+        WorkerStopped.check(isAbandoned);
         return check(publication, new Kept(unit.orElseThrow(), build), command);
     }
 
@@ -115,21 +137,26 @@ public class WorkVerifyWorker {
         // executes, and that stop reaches the verify container too (review of PR #184, H-1).
         registry.register(command.runId(), kept.build().execution().harness(), kept.unit(), RunNotes.IGNORING);
         VerifyRun run;
-        boolean clean;
+        boolean clean = false;
         try {
             run = verified(publication, kept, command);
         } finally {
             // Before the row leaves 'running': the next user of this build waits for that, then registers the same id.
-            registry.forget(command.runId());
-            clean = removeQuietly(publication, kept.unit(), command.attemptId());
+            // Not when the worker stops: the check may still run, and the next worker removes it.
+            if (!registry.isAbandoned(command.runId())) {
+                registry.forget(command.runId());
+                clean = removeQuietly(publication, kept.unit(), command.attemptId());
+            }
         }
         return new Observed(run, clean);
     }
 
     private VerifyRun verified(PublicationRuntime publication, Kept kept, RunCommand.VerifyWork command) {
         try {
-            return publication.verifyHeld(kept.unit(), new PublicationKey(command.work().publicationKey()),
-                    successors.verifyUnit(kept.build(), command), () -> !isStopped(kept.build()));
+            VerifyRun run = WorkerStopped.after(() -> registry.isAbandoned(command.runId()),
+                    () -> publication.verifyHeld(kept.unit(), new PublicationKey(command.work().publicationKey()),
+                            successors.verifyUnit(kept.build(), command), () -> !isStopped(kept.build())));
+            return isKilled(run, kept, command) ? COULD_NOT_RUN : run;
         } catch (UnitRefusedException refused) {
             // The gate shows only "could not run". A refusal's detail is a short name the code chose, never a value.
             LOG.warnf("verify %s for %s was refused: %s", command.attemptId(), command.runId(), refused.detail());
@@ -138,6 +165,18 @@ public class WorkVerifyWorker {
             LOG.warnf("verify %s for %s could not run (%s)", command.attemptId(), command.runId(), failure.getClass().getSimpleName());
         }
         return COULD_NOT_RUN;
+    }
+
+    /**
+     * Whether a check ended by a kill, which is no failure of the code. After a removal began, only a code of a kill
+     * says so: a check that failed by itself keeps its failure. A check that ran out of memory then has the same code,
+     * and nothing tells the two apart. A stopped build is never published, so any failure of its check is the stop's.
+     */
+    private boolean isKilled(VerifyRun run, Kept kept, RunCommand.VerifyWork command) {
+        boolean isAllPassed = run.checks().stream().allMatch(check -> Integer.valueOf(0).equals(check.exitCode()));
+        if (isAllPassed) return false;
+        boolean isKillCode = run.checks().stream().anyMatch(check -> KILL_CODES.contains(check.exitCode()));
+        return isKillCode && users.hasBegunToRemove(command.attemptId()) || isStopped(kept.build());
     }
 
     @Scheduled(every = "${spire.run.work-recovery:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,

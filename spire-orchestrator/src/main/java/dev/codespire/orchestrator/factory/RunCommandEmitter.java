@@ -25,8 +25,8 @@ public class RunCommandEmitter {
     /**
      * Control, onto {@code cs.run-control} — a different topic, on purpose.
      *
-     * <p>The work topic is read by an ordered, blocking consumer that holds each record for the whole
-     * duration of the run it started, so a cancel published there is read only once the run it
+     * <p>The work topic is read by a blocking consumer with few slots, and a run holds one for its whole
+     * duration, so a cancel published there waits for a free slot and may be read only once the run it
      * cancels has already finished. Publishing control on the work topic is therefore not a
      * near-equivalent shortcut; it is the no-op the separate topic exists to remove.
      *

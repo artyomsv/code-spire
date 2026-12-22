@@ -420,7 +420,7 @@ public sealed interface RunCommand {
 
     /**
      * Check a held build's checkpoint with the operator's commands (M4 verify). Rides the WORK topic: it
-     * takes the worker's one execution slot like a build. It carries no credential: the worker reuses the
+     * takes one of the worker's build slots like a build. It carries no credential: the worker reuses the
      * held build's own read credential, and the check containers receive none.
      */
     record VerifyWork(String runId, dev.codespire.contract.work.WorkRunBinding work, java.util.UUID attemptId, String head,

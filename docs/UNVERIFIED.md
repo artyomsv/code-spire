@@ -33,6 +33,41 @@ evidence would settle it**.
 
 ---
 
+## Several factory runs at a time (2026-12-22, artyomsv/code-spire#668)
+
+**The claim.** One run worker has as many factory runs in hand as `SPIRE_RUN_BUILD_CONCURRENCY` says, and a stop leaves
+each of them as a killed process would. Proven in CI with one and two slots on a real broker and a real database with a
+fake runtime, and by two held builds at once on kind.
+
+**What is open.**
+- **No live run.** No worker has had two real builds in hand, on Docker or on a cluster, and no worker was stopped under
+  one. More than two slots were not tried.
+- **What a real arm does with the interrupt.** The fake runtime answers as a kill does. A real one acts inside its own
+  wait before the worker's guard is asked: Docker stops an agent whose wait was interrupted and removes the container of an
+  interrupted check, and the cluster arm removes a unit that was still being made. Only the worker's own steps after the
+  wait are guarded and tested.
+- **The order of the stop in a real process.** The tests call the two parts of the stop one after the other. That the
+  application ends the read-only runs first and the pools second was read in the sources of Quarkus 3.38.3, not measured.
+  No test stops a whole worker: a test application that is closed takes its database and its beans with it, and a worker
+  in a process of its own is not built by any test here.
+- **A check that was removed for the next user of its build.** Its exit code 137 or 143 counts as the kill's when a
+  removal had begun. A check that ran out of memory at that time has the same code, so its failure is reported as
+  `verify_could_not_run`. On Kubernetes the arm compares the check's end with the time of the pod's delete, in whole
+  seconds; a check that fails by itself in that same second is lost the same way. That comparison was tested on written
+  pod statuses only, not on a cluster. On Docker a check whose web proxy is removed a moment before the check itself can
+  still fail with a code of its own.
+- **A `/fix` that nothing names.** Two cases leave a run open with no report. The worker stops while the unit is still
+  being made, and the runtime has made or left nothing: only a lease names the run, and the watchdog looks at units. A
+  kill does the same. Or the unit is removed, the worker stops, and the broker takes no result in the time that is left.
+  Without a stop the same loss exists when the broker is away.
+- **A record that arrives during the stop.** After the pools have closed, the library refuses to run a handler. A command
+  read in those last seconds may go to the dead-letter topic instead of the next worker. It was so for reviews before.
+- **The load.** What two or more builds need of a host or a quota was not measured (artyomsv/code-spire#669).
+
+**What would settle it.** Three tickets at once on a local stack with three slots, and a worker restart while they build.
+
+---
+
 ## No API key in an agent (2026-12-22, artyomsv/code-spire#662)
 
 **The claim.** `SPIRE_RUN_CREDENTIAL_PROXY_MODE` is `ALL` by default, so on Docker every build, `/fix`, specification and

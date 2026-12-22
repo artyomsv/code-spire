@@ -25,7 +25,7 @@ import org.junit.jupiter.api.BeforeEach;
 /** One case about the users of a held build: both work consumers on the real database, and a fake runtime. */
 abstract class HeldBuildCase {
     static final String COULD_NOT_RUN = "verify_could_not_run";
-    private static final List<String> TABLES =
+    static final List<String> TABLES =
             List.of("work_verify", "work_publication_revocation", "work_run", "run_claim", "run_lease");
 
     @Inject
@@ -65,6 +65,7 @@ abstract class HeldBuildCase {
         users.pause = Duration.ofMillis(20);
         fixture = new HeldBuildFixture(runs, verifies, users);
         users.runtime = fixture.runtime;
+        users.registry = fixture.builds.registry;
         publications = new WorkPublicationClaims();
         publications.dataSource = dataSource;
         publications.store = runs;
@@ -101,8 +102,11 @@ abstract class HeldBuildCase {
     }
 
     private void delete(String table, String runId) throws SQLException {
-        try (Connection c = dataSource.getConnection();
-                PreparedStatement ps = c.prepareStatement("DELETE FROM runworker." + table + " WHERE run_id=?")) {
+        execute("DELETE FROM runworker." + table + " WHERE run_id=?", runId);
+    }
+
+    void execute(String sql, String runId) throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, runId);
             ps.executeUpdate();
         }

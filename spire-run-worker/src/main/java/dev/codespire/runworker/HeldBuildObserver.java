@@ -51,6 +51,11 @@ final class HeldBuildObserver implements RunObserver {
     }
 
     @Override
+    public boolean isAbandoned() {
+        return worker.registry.isAbandoned(command.runId());
+    }
+
+    @Override
     public void credentialObserved(RunCredentialObserved observed) {
         worker.results.report(observed); // never throws: report() answers false
     }

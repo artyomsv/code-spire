@@ -387,8 +387,8 @@ grants policy.
 **Consumes** `cs.run-commands` and `cs.run-control`; **produces** `cs.run-results` and
 `cs.run-events`; dead-letters to `cs.dlq`. Its own topics, never the reviewer's — `ActionCommand`
 declares `reviewId()` as mandatory and a run has a `runId`. Control rides a SEPARATE topic from
-commands because the command channel is ordered and blocking for a run's whole duration, so a cancel
-delivered there would be read only after the run it cancels had finished.
+commands because a run holds one of the command channel's few slots for its whole duration, so a cancel
+delivered there could be read only after the run it cancels had finished.
 
 **FSL-licensed**, like the other three deployables.
 
