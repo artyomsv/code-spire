@@ -1,15 +1,23 @@
 package dev.codespire.contract.event;
 
 import dev.codespire.contract.command.RunCommand;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.contract.work.HarnessPayer;
+import dev.codespire.contract.work.WorkDraftBinding;
+import dev.codespire.contract.work.WorkRunBinding;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -95,6 +103,36 @@ class RunResultTest {
                 () -> new RunResult.RunFailed("run::github:a/b:s:1", " ", "detail", false, null, List.of()));
         assertEquals("SANDBOX_LOST",
                 new RunResult.RunFailed("run::github:a/b:s:1", "SANDBOX_LOST", "gone", true, null, List.of()).cause());
+    }
+
+    /** Each charged result, rebuilt every way it can be, on the wire and from a worker that names no payer. */
+    @Test
+    void everyChargedResultCarriesItsPayer() throws Exception {
+        HarnessPayer payer = new HarnessPayer("TEST-member-id", 3);
+        Map<String, Long> usage = Map.of("INPUT", 1L);
+        String head = "a".repeat(40);
+        ObjectMapper mapper = new ObjectMapper();
+
+        for (RunResult result : List.of(
+                new RunResult.RunFinished("TEST-run", null, List.of(), List.of(), usage, false, List.of())
+                        .withPayer(payer).withAgentUnobserved(true).withEgress(List.of()),
+                new RunResult.RunFailed("TEST-run", "WORKER_FAILED", "TEST-detail", true, null, List.of())
+                        .withPayer(payer).withUsage(usage).withEgress(List.of()),
+                new RunResult.RunWorkReady("TEST-run", new WorkRunBinding("TEST-item", 1,
+                        UUID.fromString("00000000-0000-4000-8000-000000000001"), "b".repeat(64)), head, List.of(), usage, 1)
+                        .withPayer(payer).withStepSummary(null).withStartFromHead(head).withEmpty(true).withEgress(List.of()),
+                new RunWorkArtifact("TEST-run", new WorkDraftBinding("TEST-item", 1,
+                        UUID.fromString("00000000-0000-4000-8000-000000000002"), WorkDraftBinding.Kind.SPEC, "d".repeat(64)),
+                        "TEST-text", false, null, 1, List.of()).withPayer(payer).withUsage(usage).withEgress(List.of()),
+                new RunReviewArtifact("TEST-run", new ReviewRunBinding("review::TEST-WS/TEST-REPO#1",
+                        ReviewRunBinding.Kind.REVIEW, 1, head, "TEST-slot", 1), "TEST-text", false, usage, 1, List.of())
+                        .withPayer(payer).withEgress(List.of()))) {
+            assertEquals(payer, result.payer(), result.getClass().getSimpleName());
+            ObjectNode older = mapper.valueToTree(result);
+            assertEquals(result, mapper.treeToValue(older, RunResult.class));
+            older.remove("payer");
+            assertNull(mapper.treeToValue(older, RunResult.class).payer(), result.getClass().getSimpleName());
+        }
     }
 
     @Test

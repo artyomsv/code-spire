@@ -31,6 +31,9 @@ class FactoryRunProjectionTest {
     @Inject
     HarnessCredentialPool pool;
 
+    @Inject
+    RunCharges charges;
+
     /**
      * A REAL pool member, because factory_run.harness_credential_id is a foreign key -- a random
      * UUID is refused, which is the schema keeping a run's attribution pointing at something that
@@ -354,6 +357,39 @@ class FactoryRunProjectionTest {
                 new HarnessPayer(poolMember("other").toString(), 1)));
 
         assertEquals(Optional.of(member), projection.harnessCredentialOf(runId));
+    }
+
+    /**
+     * The broker refused the start and took the paid result: the result names its member, and the charge written right
+     * after it counts against that key. A start that arrives later changes nothing.
+     */
+    @Test
+    void aTerminalResultNamesThePayerBeforeItIsCharged() {
+        UUID first = poolMember("first");
+        UUID second = poolMember("second");
+        String runId = rearmed(first, second);
+        RunResult.RunFinished finished = new RunResult.RunFinished(runId, "refs/heads/spire/x", List.of(), List.of(),
+                Map.of("INPUT", 10L), false, List.of()).withPayer(new HarnessPayer(first.toString(), 3));
+
+        projection.apply(finished);
+        charges.record(finished);
+        projection.apply(new RunResult.RunStarted(runId, "TEST-unit", new HarnessPayer(second.toString(), 1)));
+
+        assertEquals(Optional.of(first), projection.harnessCredentialOf(runId));
+        assertEquals("3", column(runId, "credential_version").getFirst());
+        assertEquals(List.of(first.toString()), chargedKeys(runId));
+    }
+
+    /** A failure after the agent ran is charged too, so it names its member as a success does. */
+    @Test
+    void aChargedFailureNamesThePayer() {
+        UUID first = poolMember("first");
+        String runId = rearmed(first, poolMember("second"));
+
+        projection.apply(new RunResult.RunFailed(runId, "WORKER_FAILED", "TEST-detail", true, null, List.of())
+                .withPayer(new HarnessPayer(first.toString(), 3)));
+
+        assertEquals(Optional.of(first), projection.harnessCredentialOf(runId));
     }
 
     private static String rearmRunId() {
@@ -778,6 +814,23 @@ class FactoryRunProjectionTest {
 
     @Inject
     DataSource dataSource;
+
+    /** The keys the run's charge lines name, each once. */
+    private List<String> chargedKeys(String runId) {
+        String sql = "SELECT DISTINCT credential_ref FROM llm_charge WHERE subject_id = ?";
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, runId);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<String> keys = new ArrayList<>();
+                while (rs.next()) {
+                    keys.add(rs.getString(1));
+                }
+                return keys;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(sql, e);
+        }
+    }
 
     private List<String> column(String runId, String... columns) {
         String sql = "SELECT " + String.join(", ", columns) + " FROM factory_run WHERE run_id = ?";

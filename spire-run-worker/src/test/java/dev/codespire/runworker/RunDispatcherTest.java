@@ -518,6 +518,21 @@ class RunDispatcherTest {
         dispatcher.onCommand(new Delivery(order).of(EXECUTE.paidWith(payer))).toCompletableFuture().join();
 
         assertEquals(payer, ((RunResult.RunStarted) results.sent.getFirst()).payer());
+        assertEquals(payer, results.sent.getLast().payer(), "the broker may refuse the start, so the result says it too");
+    }
+
+    /** What the broker takes instead of a refused result is charged, so it keeps the payer. */
+    @Test
+    void theCompactResultKeepsThePayer() {
+        dev.codespire.contract.work.HarnessPayer payer =
+                new dev.codespire.contract.work.HarnessPayer("TEST-member-id", 3);
+        results.refuseFinished = true;
+
+        dispatcher.onCommand(new Delivery(order).of(EXECUTE.paidWith(payer))).toCompletableFuture().join();
+
+        assertEquals("RESULT_UNPUBLISHABLE",
+                assertInstanceOf(RunResult.RunFailed.class, results.sent.getLast()).cause());
+        assertEquals(payer, results.sent.getLast().payer());
     }
 
     @Test

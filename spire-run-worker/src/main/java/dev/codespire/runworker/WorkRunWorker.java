@@ -69,6 +69,7 @@ public class WorkRunWorker {
                 if(!creationAttempted[0])LiveSecrets.forget(id);
             }
             if(cancelled(id) || store.revoked(command)) result=cancelledResult(command,result);
+            result=result.withPayer(command.execution().payer()); // The start names it too, and the broker may refuse the start.
             store.buildResult(result);
             // An empty ready holds no bundle (amendment 3): it supersedes nothing, and nothing can start from it or publish it.
             if(result instanceof RunResult.RunWorkReady ready){if(ready.empty())retireEmpty(command);else retireSuperseded(command);}
@@ -130,6 +131,7 @@ public class WorkRunWorker {
                         .withUsage(held.ready().tokenUsage());
             }
             if(cancelled(id) || store.revoked(held.execution()))result=cancelledResult(held.execution(),result);
+            result=result.withPayer(held.execution().execution().payer());
             store.terminal(result); // Paid usage and publication evidence are durable before any deletion or send.
             releasePublished(store.find(id).orElseThrow(),publication);
         } catch(RuntimeException failure) {

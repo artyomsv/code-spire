@@ -78,9 +78,15 @@ them run; the page with real keys, in a browser.
 - **An answer from a review worker of an older version names no key.** Its charge names the key its round uses at that
   moment, which can be another one. This ends when every review worker is upgraded.
 - **A run dispatched again with another key can still lose its key's id.** With the same key the row keeps it. With
-  another key the row names nobody until `RunStarted` says which send ran. An older run worker does not say it, and a
-  start that is lost says nothing. Then the charge counts against no budget, and the key can go over its budget by the
-  cost of that run. Proven by tests only: no live dispatch went unconfirmed.
+  another key the row names nobody until the start or the result says which send ran, and the row is filled before the
+  charge. Two cases stay: an older run worker says it on neither, and a run whose worker was lost is reported by the
+  watchdog, which does not know the key. That charge counts against no budget. It is not repaired when a start or a
+  result with the key comes later: the ledger keeps the first charge of a call. The key can then go over its budget by
+  the cost of that run; the watchdog's charge has no amount, because nobody measured the use. Proven by tests only: no
+  live dispatch went unconfirmed.
+- **A re-run at the moment an answer arrives is proven with a stand-in lock.** The tests show the order of the steps; the
+  real lock has its own test. A failure event (`ReviewFailed`) names no run, so an earlier run's failure can still end a
+  re-run on the same commit, as before.
 - **An overrun is possible and unmeasured.** Charges are written after the call, and two calls can choose the same key
   at once.
 

@@ -55,12 +55,12 @@ public class RunFailures {
      * <p>Usage is left UNKNOWN here, and a caller that measured it adds it with
      * {@link RunResult.RunFailed#withUsage(java.util.Map)}. Defaulting it to an empty map would
      * assert the run was free, and a failure is not a free outcome: an agent can work for an hour
-     * and then have its push rejected.
+     * and then have its push rejected. The payer is the command's, so a failure that is charged names its key.
      */
     public RunResult.RunFailed of(RunCommand.ExecuteRun command, String cause, String detail) {
         return new RunResult.RunFailed(command.runId(), cause,
                 clip(scrubFor(command).clean(detail)),
-                RunFailureCause.of(cause).isRetryable(), null, List.of());
+                RunFailureCause.of(cause).isRetryable(), null, List.of(), command.payer());
     }
 
     /**

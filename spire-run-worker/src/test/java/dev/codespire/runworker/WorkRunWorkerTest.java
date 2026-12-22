@@ -145,6 +145,7 @@ class WorkRunWorkerTest {
         var paid=new RunCommand.ExecuteWorkRun(command.execution().fromCheckpoint("TEST-gone",ready.head()).paidWith(payer),command.work());
         worker.execute(Message.of((RunCommand)paid,()->CompletableFuture.completedFuture(null)),paid).toCompletableFuture().join();
         assertEquals(payer,reported.stream().filter(RunResult.RunStarted.class::isInstance).map(RunResult.RunStarted.class::cast).findFirst().orElseThrow().payer());
+        assertEquals(payer,assertInstanceOf(RunResult.RunWorkReady.class,reported.getLast()).payer(),"the result is charged, and the start may never arrive");
     }
     @Test void aRetryWhoseCheckpointUnitIsGoneStartsFromTheBase(){
         var retry=new RunCommand.ExecuteWorkRun(command.execution().fromCheckpoint("TEST-gone",ready.head()),command.work());

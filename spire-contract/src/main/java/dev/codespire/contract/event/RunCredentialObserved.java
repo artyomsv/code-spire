@@ -1,5 +1,7 @@
 package dev.codespire.contract.event;
 
+import dev.codespire.contract.work.HarnessPayer;
+
 import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
@@ -23,5 +25,11 @@ public record RunCredentialObserved(String runId, Instant observedAt, Map<String
             if (!Double.isFinite(value) || value < 0)
                 throw new IllegalArgumentException("A limit number is finite and not negative");
         }
+    }
+
+    /** Never charged, so it names nobody. */
+    @Override
+    public RunCredentialObserved withPayer(HarnessPayer member) {
+        return this;
     }
 }

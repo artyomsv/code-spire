@@ -4,6 +4,7 @@ import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunIds;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkArtifact;
+import dev.codespire.contract.work.HarnessPayer;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
@@ -830,7 +831,7 @@ public class FactoryRunProjection {
                    -- With two, either name is a guess. The run executing with member A would report
                    -- its key refused, the row would name member B, and the pool would retire a HEALTHY
                    -- key while leaving the dead one in rotation -- and charge A's spend to B. So the
-                   -- row names nobody until the worker's RunStarted says which command ran
+                   -- row names nobody until a result of the worker says which command ran
                    -- (`namePayer`), and `harnessCredentialOf` reads empty as "mark nothing".
                    -- The summary follows the retry, and is deliberately NOT part of the comparison
                    -- below. The PROMPT has never been compared, so a retry carrying a different one
@@ -1092,11 +1093,9 @@ public class FactoryRunProjection {
     }
 
     public void apply(RunResult result) {
+        namePayer(result); // before the caller charges the result: the charge reads the key from the row
         switch (result) {
-            case RunResult.RunStarted started -> {
-                namePayer(started);
-                started(started.runId(), started.providerRunId());
-            }
+            case RunResult.RunStarted started -> started(started.runId(), started.providerRunId());
             case RunResult.RunWorkReady ready -> workReady(ready);
             case RunWorkArtifact artifact -> answered(artifact.runId(), artifact.activeWallSeconds());
             // Over the cap or not: an over-cap answer is a degraded review, never a failed paid run.
@@ -1147,15 +1146,17 @@ public class FactoryRunProjection {
     /**
      * The member that pays, from the worker that ran the command. Only for a row that names none: a re-arm with another
      * member left it empty because either command could be the one that runs. A member removed since stays unnamed.
+     * Any result may say it: a refused start leaves the terminal result as the only one that does.
      */
-    private void namePayer(RunResult.RunStarted started) {
-        if (started.payer() == null) {
+    private void namePayer(RunResult result) {
+        HarnessPayer payer = result.payer();
+        if (payer == null) {
             return;
         }
         update("UPDATE factory_run SET harness_credential_id = k.id, credential_version = ?"
                         + " FROM harness_credential k WHERE k.id::text = ? AND factory_run.run_id = ?"
                         + " AND factory_run.harness_credential_id IS NULL",
-                started.runId(), started.payer().secretVersion(), started.payer().credentialId(), started.runId());
+                result.runId(), payer.secretVersion(), payer.credentialId(), result.runId());
     }
 
     private void started(String runId, String unitId) {

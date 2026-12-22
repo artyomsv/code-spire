@@ -169,11 +169,18 @@ names its key. All three are null from an older service, and the orchestrator th
 review run that sent the call, it is stored with the outcome, and the charge's identity is built from it, so a result
 delivered again after a Re-run adds no second charge. It is null for a reply and from an older worker or an older stored
 outcome; then the run on the event counts (`ReviewGenerated.run`), and without that the current run. A harness run names its payer on `ExecuteRun.payer`
-(`HarnessPayer`: the pool member's id and the version of its secret), and the run worker returns it on
-`RunStarted.payer`. A dispatch that is sent again with the same pair keeps it on the run's row; with another pair the row
-names nobody until the start says which command ran. Both are null from an older service. When a call finds only keys over their budget, a review
+(`HarnessPayer`: the pool member's id and the version of its secret), and the run worker returns it as `payer` on
+`RunStarted` and on every result that is charged (`RunWorkReady`, `RunFinished`, `RunFailed`, `RunWorkArtifact`,
+`RunReviewArtifact`). A dispatch that is sent again with the same pair keeps it on the run's row; with another pair the row
+names nobody until the first result that says which command ran, and the row is filled before that result is charged. A
+later result changes nothing, and neither does it repair a charge that was written with no key. It is null from an older
+service, and on a run the watchdog reports, which has no command to read it from. When a call finds only keys over their budget, a review
 ends `refused` with `key_budget_reached` and the reset date, a manual run is refused with 409, and a work item stops
 with the reason `key_budget_reached:<yyyy-mm-dd>`. A provider with no usable key ends a review `refused` too.
+
+An API review's answer (`ReviewGenerated`, `FindingsVerified`) is charged first. The check that it is not an earlier run's,
+and everything it then does, happen under the review's round lock, which a forced re-run takes too. The current run is the
+round of the loaded history.
 
 `WorkItemEvent` gains the component `draft` (`WorkDraft`, M4 slice 3, A4), carried by every wither:
 `mode` (`generated`), the stored `specification` and `plan` references (`STORED` only), the revision counts (at most
