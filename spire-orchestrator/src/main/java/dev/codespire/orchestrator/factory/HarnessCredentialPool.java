@@ -35,13 +35,10 @@ import java.util.UUID;
  * single "unavailable until" column forces one of those to be wrong, and the direction that reads a
  * rejection as a pause is how a pool stops rotating while still looking healthy.
  *
- * <p><b>The rejection has one automatic producer; the rate limit has none.</b> A unit whose credential
- * sits in a model proxy (harness review runs by default, harness reviews step 3) reports
- * {@code CREDENTIAL_REJECTED} when the vendor answered 401 on a model call, and
- * {@link RunCredentialFeedback} marks the member. Every other unit, and every rate limit, is still
- * operator-driven: see {@code techdebt/spire-orchestrator/4-2-no-harness-reports-a-rate-limit-so-the-pool-only-heals-by-hand.md}.
- * The rotation and the exhaustion refusal are live; the self-healing is live for a proxied unit's
- * refused key only.
+ * <p><b>What marks a member without a person.</b> A 401 on a model call marks the key: from a run behind a
+ * model proxy ({@link RunCredentialFeedback}), or from the check after a failed review. A vendor's limit rests a
+ * subscription seat until its reset ({@link SeatRestStore}). An API key's rate limit is not rested by anything
+ * automatic: see {@code techdebt/spire-orchestrator/4-2-no-harness-reports-a-rate-limit-so-the-pool-only-heals-by-hand.md}.
  */
 @ApplicationScoped
 public class HarnessCredentialPool {
