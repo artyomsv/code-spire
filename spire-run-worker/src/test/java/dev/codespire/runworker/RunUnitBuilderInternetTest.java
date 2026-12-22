@@ -84,15 +84,15 @@ class RunUnitBuilderInternetTest extends ModelProxyUnitFixture {
     }
 
     /** Answers as the Docker arm does (DockerRunRuntimeTest). */
-    private static final RunRuntime DOCKER = arm(true);
+    private static final RunRuntime DOCKER = dockerArm();
 
-    /** Answers as the Kubernetes arm does (ArmBoundaryTest). */
-    private static final RunRuntime KUBERNETES = arm(false);
+    /** The port's own default, which is what the Kubernetes arm answers (ArmBoundaryTest). */
+    private static final RunRuntime KUBERNETES = new RunLauncherTest.FakeRuntime();
 
-    private static RunRuntime arm(boolean keepsInstalledInternet) {
-        RunLauncherTest.FakeRuntime arm = new RunLauncherTest.FakeRuntime();
-        arm.keepsInstalledInternet = keepsInstalledInternet;
-        return arm;
+    private static RunRuntime dockerArm() {
+        RunLauncherTest.FakeRuntime docker = new RunLauncherTest.FakeRuntime();
+        docker.keepsInstalledInternet = true;
+        return docker;
     }
 
     /** A builder whose units keep the credential in a model proxy, on that arm. */
@@ -114,6 +114,19 @@ class RunUnitBuilderInternetTest extends ModelProxyUnitFixture {
         assertEquals(new EgressPolicy(REPORT, Set.of()), webOfABuild(DOCKER, REPORT, null));
         assertNull(webOfABuild(DOCKER, ENFORCE, null), "an enforcing deployment never opened more than the model");
         assertNull(webOfABuild(KUBERNETES, REPORT, null), "a build there never had any");
+    }
+
+    /** With no model proxy its one egress proxy is still the agent's way to the internet, so a second adds nothing. */
+    @Test
+    void aSeatsDockerBuildWithNoModelProxyGetsNoWebProxy() {
+        RunUnitBuilder builder = proxying(CredentialProxyMode.REVIEWS, REPORT);
+        builder.runtime = DOCKER;
+
+        RunUnitSpec unit = builder.builtRun(command(null).paidBySignIn(), new CodexAdapter()).unit();
+
+        assertNull(unit.modelProxy());
+        assertNull(unit.web());
+        assertEquals(REPORT, unit.egress().mode());
     }
 
     /** A work item's build downloads packages too, and its unit is built on a path of its own. */

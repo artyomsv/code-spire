@@ -243,11 +243,6 @@ public class ResultSaga {
     }
 
     /**
-     * A harness review run the run worker refused to start (no model proxy for its credential): the review is
-     * refused with the attention row, as a start's refusal is, never retried as a failure. Same guards as
-     * {@link #acceptHarnessOutcome}.
-     */
-    /**
      * The round of the review being made now (round-aware re-review), read from this saga's own collaborators; null
      * when it cannot be read, and the review then keeps today's rule. Public: the harness and agent results put it on
      * their commands too.
@@ -256,6 +251,7 @@ public class ResultSaga {
         return new ReviewRounds(runs, projection, repositories).of(reviewId).orElse(null);
     }
 
+    /** The run worker did not start the run: refused with an attention row, never retried. */
     public void acceptHarnessRefusal(String reviewId, String commit, HarnessReviewStart.Refused refused) {
         MDC.put("reviewId", reviewId);
         try {

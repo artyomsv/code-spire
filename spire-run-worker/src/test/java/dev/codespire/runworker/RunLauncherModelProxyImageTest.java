@@ -7,8 +7,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static dev.codespire.runworker.LauncherBuilderFakes.building;
 import static dev.codespire.runworker.RunLauncherModelProxyTest.PROXY_IMAGE;
-import static dev.codespire.runworker.RunLauncherModelProxyTest.building;
 import static dev.codespire.runworker.RunLauncherModelProxyTest.command;
 import static dev.codespire.runworker.RunLauncherModelProxyTest.directUnit;
 import static dev.codespire.runworker.RunLauncherModelProxyTest.proxiedUnit;

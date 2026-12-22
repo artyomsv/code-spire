@@ -11,6 +11,7 @@ import org.junit.jupiter.api.function.Executable;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -107,6 +108,15 @@ class RunUnitBuilderModelProxyTest extends ModelProxyUnitFixture {
 
         assertEquals(HARNESS_KEY, unit.environmentFor(unit.modelProxy()).get("SPIRE_MODEL_SECRET"));
         assertTheAgentNeverHolds(HARNESS_KEY, unit, arm);
+    }
+
+    /** The hosts the harness declares for a key, which are not the ones it declares for a seat. */
+    @Test
+    void aKeysBuildReachesTheHostOfItsKey() {
+        RunUnitSpec unit = proxying(CredentialProxyMode.ALL, EgressPolicy.Mode.ENFORCE)
+                .builtRun(command(), new CodexAdapter()).unit();
+
+        assertEquals(new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.of("api.openai.com")), unit.egress());
     }
 
     /** The model proxy reaches its vendor only through the egress proxy: with egress off nothing is proxied. */

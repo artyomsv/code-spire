@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static dev.codespire.runworker.LauncherBuilderFakes.anInvocation;
+import static dev.codespire.runworker.LauncherBuilderFakes.building;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -81,39 +83,6 @@ class RunLauncherModelProxyTest {
                 new dev.codespire.runtime.EgressPolicy(dev.codespire.runtime.EgressPolicy.Mode.ENFORCE,
                         java.util.Set.of("TEST-vendor.example.test")),
                 1L << 30, 1_000_000_000L, 1L << 30, java.time.Duration.ofSeconds(60));
-    }
-
-    /** The launcher's builder answering every kind of unit with the given one, whose harness named no model call. */
-    static void building(RunLauncher launcher, dev.codespire.runtime.RunUnitSpec unit) {
-        building(launcher, unit, Set.of());
-    }
-
-    /** The same, with the model call paths the builder took from the harness's route. */
-    static void building(RunLauncher launcher, dev.codespire.runtime.RunUnitSpec unit, Set<String> modelCallPaths) {
-        RunUnitBuilder builder = new RunUnitBuilder() {
-            @Override
-            BuiltUnit builtRun(RunCommand.ExecuteRun command, dev.codespire.harness.HarnessAdapter adapter) {
-                return new BuiltUnit(unit, modelCallPaths);
-            }
-
-            @Override
-            BuiltUnit builtReview(RunCommand.ExecuteReviewRun review, dev.codespire.harness.HarnessAdapter adapter) {
-                return new BuiltUnit(unit, modelCallPaths);
-            }
-
-            /** Says yes for a fork, so what refuses one here is the check on the unit these fakes built. */
-            @Override
-            java.util.Optional<AgentCredential> proxiedCredential(RunCommand.ExecuteRun command,
-                    dev.codespire.harness.HarnessAdapter adapter, UnitTopology topology) {
-                return java.util.Optional.of(AgentCredential.direct(anInvocation()));
-            }
-        };
-        launcher.builder = builder;
-    }
-
-    private static dev.codespire.harness.HarnessInvocation anInvocation() {
-        return new dev.codespire.harness.HarnessInvocation("TEST-run", "TEST prompt", "/workspace", "TEST-model",
-                Map.of(), java.time.Duration.ofSeconds(60));
     }
 
     /** What the model proxy logs for every request it refused: a fixed token, never the target. */

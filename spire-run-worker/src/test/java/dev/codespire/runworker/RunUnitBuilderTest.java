@@ -480,7 +480,7 @@ class RunUnitBuilderTest {
         assertFalse(spec.environmentFor(spec.publisher()).containsKey("HTTPS_PROXY"));
     }
 
-    /** The unit carries the configured mode and the hosts the HARNESS declares for this payment, never the command's. */
+    /** The unit carries the configured mode and the hosts the HARNESS declares, never the command's. A key's are RunUnitBuilderModelProxyTest's. */
     @Test
     void theUnitsEgressIsTheConfiguredModeWithTheHarnessesHosts() {
         RunUnitBuilder builder = builder(encryption);
@@ -488,18 +488,6 @@ class RunUnitBuilderTest {
 
         assertEquals(new EgressPolicy(EgressPolicy.Mode.ENFORCE, java.util.Set.of("chatgpt.com")),
                 builder.builtRun(command(), new CodexAdapter()).unit().egress());
-
-        builder.credentialProxyMode = CredentialProxyMode.ALL;
-        builder.modelProxyImage = "TEST-model-proxy:1";
-        assertEquals(new EgressPolicy(EgressPolicy.Mode.ENFORCE, java.util.Set.of("api.openai.com")),
-                builder.builtRun(paidByAKey(), new CodexAdapter()).unit().egress());
-    }
-
-    private RunCommand.ExecuteRun paidByAKey() {
-        return new RunCommand.ExecuteRun(RUN_ID, new RepoRef("acme", "app"), "https://github.com/acme/app.git",
-                "main", "abc1234", "spire/run_1", "fix the typo", "codex", "gpt-5.6", "spire-agent-codex:1", List.of(),
-                3600, packedScm(SCM_LOGIN, SCM_TOKEN),
-                encryption.encryptString("TEST-harness-key", RunCommand.harnessCredentialAad(RUN_ID)));
     }
 
     /** Off is the kill switch: today's unit, with the corporate proxy in the agent too. */
