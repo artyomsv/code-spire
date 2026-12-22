@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import dev.codespire.contract.work.HarnessPayer;
 import dev.codespire.runtime.RunHandle;
 import jakarta.enterprise.context.ApplicationScoped;
 
@@ -41,6 +42,9 @@ public class RunRegistry {
      * result is {@link #decided}.
      */
     private final Map<String, AtomicReference<Answer>> readOnlyRuns = new ConcurrentHashMap<>();
+
+    /** Who pays for each of {@link #readOnlyRuns} that names a payer: a stopping worker's report is charged too. */
+    private final Map<String, HarnessPayer> payers = new ConcurrentHashMap<>();
 
     private volatile boolean stopping;
 
@@ -97,6 +101,7 @@ public class RunRegistry {
     public void forget(String runId) {
         live.remove(runId);
         readOnlyRuns.remove(runId);
+        payers.remove(runId);
     }
 
     /**
@@ -105,6 +110,15 @@ public class RunRegistry {
      * <p>Recorded before the flag is read, as {@link #stop} sets the flag before {@link #unanswered} is read: whichever
      * comes second sees the other, so no run starts that the stop did not see.
      */
+    void begin(String runId, HarnessPayer payer) {
+        // First, so the stop never sees an open run whose payer is not here yet.
+        if (payer != null) {
+            payers.put(runId, payer);
+        }
+        begin(runId);
+    }
+
+    /** A run whose command names no payer. */
     void begin(String runId) {
         readOnlyRuns.put(runId, new AtomicReference<>(Answer.OPEN));
         if (stopping) {
@@ -154,6 +168,11 @@ public class RunRegistry {
     boolean answerIfOpen(String runId) {
         AtomicReference<Answer> answer = readOnlyRuns.get(runId);
         return answer != null && answer.compareAndSet(Answer.OPEN, Answer.STOP);
+    }
+
+    /** Who pays for a read-only run that began here; empty when its command named nobody. */
+    Optional<HarnessPayer> payerOf(String runId) {
+        return Optional.ofNullable(payers.get(runId));
     }
 
     /** The read-only runs that began here and have not answered. */

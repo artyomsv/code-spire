@@ -614,7 +614,7 @@ to notice it + the shutdown budget + 60 s of stop grace is below the stale horiz
 default). The time to notice it is the larger of 60 s of probes and `SPIRE_RUN_LEASE_HEARTBEAT`, because under Compose
 the self-exit looks once per heartbeat: with a 150 s heartbeat the longest limit is 600 − 150 − 45 − 60 − 1 = 344 s.
 
-**Signing a Codex seat in on Kubernetes.** A harness review can be paid with a Codex seat (Settings → Harness credentials
+**Signing a Codex seat in on Kubernetes.** A harness review can be paid with a Codex seat (Settings → AI providers → Harnesses
 → sign in). Nothing new is installed: the run worker you deployed does it, with the same ServiceAccount and the same
 Role. **The Role does not grow.** What you do and see:
 
@@ -683,10 +683,27 @@ Two optional variables change that, in `deploy/.env` for Compose or `orchestrato
 | `SPIRE_LLM_CATALOG_URL` | the file on `master` through raw.githubusercontent.com | Another https copy (a fork, a tag, an internal server), or `none` to use only the copy built into the image. |
 | `SPIRE_LLM_CATALOG_REFRESH_INTERVAL` | `6h` | How often the URL is read; `off` reads it once at startup. |
 
-A file that fails validation, or a URL that does not answer, never replaces the catalog in use; Settings → LLM →
+A file that fails validation, or a URL that does not answer, never replaces the catalog in use; Settings → AI providers →
 Models shows the last error and the attention row `LLM_CATALOG_STALE` appears after three missed intervals. A
 manual model in Settings with the same name as a catalog model wins on that install. Claude Code offers every
 enabled Anthropic model the catalog and the manual models hold; its image carries no model list.
+
+## API keys and budgets
+
+Settings → AI providers holds every vendor key. One key can pay for reviews and for agent runs, so you enter it once.
+
+- A provider is a name, a vendor type and a base URL. It has one or more keys, and the app uses them in turn.
+- An agent run uses only keys of a provider at the vendor's own address. A key for a compatible gateway pays for
+  reviews on the API only.
+- A key can have a monthly budget in USD and a reset day. When this app has spent the budget, it stops using the key
+  until the reset day (midnight UTC) or until you raise the budget. The last call or run can go over it. The app does not
+  see what the same key spends elsewhere, so set a limit at the vendor too.
+- Enter one key once. If two providers hold the same key, which an upgrade can cause, the budget counts each copy alone:
+  split it, or remove one copy. The orchestrator's log names such keys at the upgrade.
+- To replace a key, edit it and enter the new one. The app tests it before it saves it.
+
+An upgrade to the release that adds this moves your keys and cannot be undone without a backup. Do the steps in
+docs/HISTORY.md, "Upgrading (one pool of provider keys)", first.
 
 ## Verifying a deployment
 

@@ -3,6 +3,7 @@ package dev.codespire.contract.command;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.contract.work.HarnessPayer;
 
 import java.util.List;
 import java.util.Objects;
@@ -79,6 +80,8 @@ public sealed interface RunCommand {
      *     deployment whose trunk is {@code develop} is covered by no convention list it could
      *     hold. Empty when the run is not pushing to an existing branch, except on a harness review run, which
      *     pushes nothing and names its pull request's target branch so init keeps it under refs/spire-base.
+     * @param payer the pool member {@code harnessCredential} came from, returned on {@code RunStarted}. Null from an
+     *     orchestrator that does not name it.
      */
     record ExecuteRun(String runId, RepoRef repo, String remoteUri,
                       String baseBranch, String baseCommit, String branch,
@@ -88,7 +91,23 @@ public sealed interface RunCommand {
                       boolean existingBranch, String protectedBranch,
                       String reasoningEffort, boolean harnessSignIn,
                       String startFromRunId, String startFromHead,
-                      dev.codespire.contract.work.AgentInternet agentInternet) implements RunCommand {
+                      dev.codespire.contract.work.AgentInternet agentInternet, HarnessPayer payer) implements RunCommand {
+
+        /** A command that does not name its payer. One already on the bus decodes the same way. */
+        public ExecuteRun(String runId, RepoRef repo, String remoteUri,
+                          String baseBranch, String baseCommit, String branch,
+                          String prompt, String harness, String model, String agentImage,
+                          List<String> protectedPaths, long maxWallClockSeconds,
+                          String scmCredential, String harnessCredential,
+                          boolean existingBranch, String protectedBranch,
+                          String reasoningEffort, boolean harnessSignIn,
+                          String startFromRunId, String startFromHead,
+                          dev.codespire.contract.work.AgentInternet agentInternet) {
+            this(runId, repo, remoteUri, baseBranch, baseCommit, branch, prompt, harness, model,
+                    agentImage, protectedPaths, maxWallClockSeconds, scmCredential,
+                    harnessCredential, existingBranch, protectedBranch, reasoningEffort, harnessSignIn,
+                    startFromRunId, startFromHead, agentInternet, null);
+        }
 
         /**
          * Every caller written before a build could start from a checkpoint starts from its base (M4 retry
@@ -206,14 +225,14 @@ public sealed interface RunCommand {
         public ExecuteRun onExistingBranch(String destination) {
             return new ExecuteRun(runId, repo, remoteUri, baseBranch, baseCommit, branch, prompt,
                     harness, model, agentImage, protectedPaths, maxWallClockSeconds, scmCredential,
-                    harnessCredential, true, destination, reasoningEffort, harnessSignIn, startFromRunId, startFromHead, agentInternet);
+                    harnessCredential, true, destination, reasoningEffort, harnessSignIn, startFromRunId, startFromHead, agentInternet, payer);
         }
 
         /** The same run at a chosen thinking level, a wither for the reason {@link #onExistingBranch} gives. */
         public ExecuteRun atEffort(String level) {
             return new ExecuteRun(runId, repo, remoteUri, baseBranch, baseCommit, branch, prompt,
                     harness, model, agentImage, protectedPaths, maxWallClockSeconds, scmCredential,
-                    harnessCredential, existingBranch, protectedBranch, level, harnessSignIn, startFromRunId, startFromHead, agentInternet);
+                    harnessCredential, existingBranch, protectedBranch, level, harnessSignIn, startFromRunId, startFromHead, agentInternet, payer);
         }
 
         /**
@@ -224,14 +243,14 @@ public sealed interface RunCommand {
         public ExecuteRun paidBySignIn() {
             return new ExecuteRun(runId, repo, remoteUri, baseBranch, baseCommit, branch, prompt,
                     harness, model, agentImage, protectedPaths, maxWallClockSeconds, scmCredential,
-                    harnessCredential, existingBranch, protectedBranch, reasoningEffort, true, startFromRunId, startFromHead, agentInternet);
+                    harnessCredential, existingBranch, protectedBranch, reasoningEffort, true, startFromRunId, startFromHead, agentInternet, payer);
         }
 
         /** The same run, starting from another held run's checkpoint instead of the base (M4 retry build). */
         public ExecuteRun fromCheckpoint(String previousRunId, String head) {
             return new ExecuteRun(runId, repo, remoteUri, baseBranch, baseCommit, branch, prompt, harness, model,
                     agentImage, protectedPaths, maxWallClockSeconds, scmCredential, harnessCredential,
-                    existingBranch, protectedBranch, reasoningEffort, harnessSignIn, previousRunId, head, agentInternet);
+                    existingBranch, protectedBranch, reasoningEffort, harnessSignIn, previousRunId, head, agentInternet, payer);
         }
 
         /**
@@ -242,14 +261,22 @@ public sealed interface RunCommand {
         public ExecuteRun fromBaseInstead(String note) {
             return new ExecuteRun(runId, repo, remoteUri, baseBranch, baseCommit, branch, prompt + note, harness, model,
                     agentImage, protectedPaths, maxWallClockSeconds, scmCredential, harnessCredential,
-                    existingBranch, protectedBranch, reasoningEffort, harnessSignIn, null, null, agentInternet);
+                    existingBranch, protectedBranch, reasoningEffort, harnessSignIn, null, null, agentInternet, payer);
         }
 
         /** The same run with the repository's internet setting; null runs as installed. */
         public ExecuteRun withAgentInternet(dev.codespire.contract.work.AgentInternet setting) {
             return new ExecuteRun(runId, repo, remoteUri, baseBranch, baseCommit, branch, prompt, harness, model,
                     agentImage, protectedPaths, maxWallClockSeconds, scmCredential, harnessCredential,
-                    existingBranch, protectedBranch, reasoningEffort, harnessSignIn, startFromRunId, startFromHead, setting);
+                    existingBranch, protectedBranch, reasoningEffort, harnessSignIn, startFromRunId, startFromHead, setting, payer);
+        }
+
+        /** The same run, naming the pool member that pays for it. */
+        public ExecuteRun paidWith(HarnessPayer member) {
+            return new ExecuteRun(runId, repo, remoteUri, baseBranch, baseCommit, branch, prompt, harness, model,
+                    agentImage, protectedPaths, maxWallClockSeconds, scmCredential, harnessCredential,
+                    existingBranch, protectedBranch, reasoningEffort, harnessSignIn, startFromRunId, startFromHead,
+                    agentInternet, member);
         }
 
         @Override
@@ -270,6 +297,7 @@ public sealed interface RunCommand {
                     + ", protectedBranch=" + protectedBranch
                     + ", reasoningEffort=" + reasoningEffort
                     + ", startFromRunId=" + startFromRunId + ", agentInternet=" + agentInternet
+                    + ", payer=" + payer
                     + ", promptChars=" + prompt.length()
                     + ", scmCredential=" + (scmCredential == null ? "absent" : "***")
                     + ", harnessCredential=" + (harnessCredential == null ? "absent" : "***") + "]";

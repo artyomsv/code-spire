@@ -13,7 +13,7 @@ describe('workReason', () => {
   it('names the token types a stopped build could not price', () => {
     const sentence = workReason('model_pricing_incomplete:CACHED_INPUT,REASONING');
     expect(sentence).toContain('Cached input, Reasoning');
-    expect(sentence).toContain('Settings → LLM');
+    expect(sentence).toContain('Settings → AI providers → Models');
   });
 
   it('still answers for a reason that carries no payload', () => {
@@ -30,6 +30,17 @@ describe('workReason', () => {
 
   it('names resting seats and where to read the time', () => {
     expect(workReason('subscription_resting')).toContain('Look at Dashboard for the time.');
+  });
+
+  it('says what to press when a key waits at a new address', () => {
+    expect(workReason('key_address_changed')).toContain('Press Check on the key in Settings → AI providers.');
+  });
+
+  it('names a spent key budget, the day it starts again and where to raise it', () => {
+    expect(workReason('key_budget_reached')).toContain('can be used now, and at least one has reached its budget.');
+    expect(workReason('key_budget_reached:2027-01-01')).toContain('The first budget starts again on 2027-01-01 (UTC).');
+    expect(workReason('key_budget_reached:2027-01-01')).toContain('Raise a budget in Settings → AI providers');
+    expect(workReason('key_budget_reached')).not.toContain('starts again');
   });
 
   it('names the cap that fired and the field that raises it (2026-12-02)', () => {

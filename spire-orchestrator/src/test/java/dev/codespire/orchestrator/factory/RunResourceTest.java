@@ -36,6 +36,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.Matchers.startsWith;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @QuarkusTest
 class RunResourceTest {
@@ -107,32 +108,26 @@ class RunResourceTest {
     LlmProviderRegistry llmProviders;
 
     /**
-     * A default LLM provider — the harness credential's source. Created through the registry so the
-     * key is encrypted the way a real one is (a raw INSERT of a plaintext key does not read back:
-     * resolution decrypts). The catalog row is what the registry's priceability guard requires.
+     * A default LLM provider with no key of its own, so the keys a run can find are the ones a test adds.
+     * The catalog row is what the registry's priceability guard requires.
      */
     private UUID defaultLlmProvider() {
         sql("DELETE FROM llm_provider WHERE name = 'TEST-run-llm'");
         sql("DELETE FROM llm_model WHERE name = '" + MODEL + "'");
         sql("INSERT INTO llm_model (id, type, name, label, pricing_mode) VALUES ('" + UUID.randomUUID()
                 + "', 'openai', '" + MODEL + "', '" + MODEL + "', 'UNMETERED')");
-        return UUID.fromString(llmProviders.create(new LlmProviderInput("TEST-run-llm", "openai", "https://api.openai.com",
-                "TEST-harness-key", null, null, true, true, MODEL)).id());
+        return UUID.fromString(llmProviders.create(new LlmProviderInput("TEST-run-llm", "openai", "https://llm.example.invalid",
+                null, null, null, true, true, MODEL)).id());
     }
 
     /**
-     * A pool member, because a run no longer borrows the reviewer's key and there is no fallback.
-     *
-     * <p>Added through the pool so the key is Tink-encrypted the way a real one is: a raw INSERT of
-     * a plaintext key does not read back, because selection decrypts.
+     * A key of the harness's vendor, added as the API adds one, so it is encrypted the way a real one is: a raw
+     * INSERT of a plaintext key does not read back, because selection decrypts.
      */
     private void aHarnessCredential() {
         // Deliberately NOT cleaned between tests: a member a run row points at cannot be deleted.
-        pool.add("TEST-pool-" + UUID.randomUUID(), "openai", "https://api.openai.com", "TEST-agent-key");
+        TestPoolKeys.add("TEST-pool-" + UUID.randomUUID(), "openai", "TEST-agent-key");
     }
-
-    @Inject
-    HarnessCredentialPool pool;
 
     private String workspaceWithFactoryAccount() {
         defaultLlmProvider();
@@ -536,21 +531,12 @@ class RunResourceTest {
     }
 
     /**
-     * The harness key comes from the pool, and there is no fallback to the reviewer's (FR-F12).
-     *
-     * <p>This replaces a test asserting the opposite rule. A run used to take the deployment's
-     * DEFAULT LLM provider key when none was named — the same key the review pipeline calls the
-     * model with — and hand it to a container running an untrusted model on an untrusted work item
-     * at full shell access, where a prompt-injected agent can read its own environment. One
-     * exfiltration disabled reviews and runs together.
-     *
-     * <p>So an empty pool is a refusal naming what to configure, which is the same call the push
-     * identity already makes: the factory never borrows the reviewer's identity, in either
-     * direction.
+     * With no usable key of the harness's vendor nothing is dispatched, and the refusal names the screen where a key
+     * is added (FR-F12). A default provider exists here and has no key, so its existence alone starts nothing.
      */
     @Test
     @TestSecurity(user = "op", roles = "spire-admin")
-    void theHarnessCredentialComesFromThePoolNeverTheReviewersKey() {
+    void aRunWithNoUsableKeyIsRefusedAndSaysWhereToAddOne() {
         String workspace = workspaceWithFactoryAccount();
         // Scoped to this suite's own fixtures: the database is shared with every other suite, and
         // an unqualified UPDATE here decided their outcomes by test ordering. Members are disabled
@@ -558,12 +544,11 @@ class RunResourceTest {
         // is the schema keeping a finished run's attribution from vanishing with the key.
         sql("UPDATE harness_credential SET enabled = FALSE WHERE label LIKE 'TEST-pool-%'");
 
-        // A perfectly good default LLM provider exists -- and is deliberately NOT used.
         given().contentType("application/json").body(body(workspace))
                 .when().post("/api/runs")
                 .then().statusCode(409)
                 .body(containsString("No usable `openai` API key is configured for the codex harness"),
-                        containsString("/api/harness-credentials"), containsString("reviewer"));
+                        containsString("Settings → AI providers"));
 
         aHarnessCredential();
         given().contentType("application/json").body(body(workspace))
@@ -639,6 +624,21 @@ class RunResourceTest {
         given().when().get("/api/runs/" + runId)
                 .then().statusCode(200)
                 .body("status", org.hamcrest.Matchers.equalTo(FactoryRunProjection.QUEUED));
+        assertTrue(keepsItsSecretsVersion(runId), "a later refusal must be told from one of a secret entered since");
+    }
+
+    private boolean keepsItsSecretsVersion(String runId) {
+        try (Connection c = dataSource.getConnection(); java.sql.PreparedStatement ps = c.prepareStatement("""
+                SELECT 1 FROM factory_run r JOIN harness_credential k ON k.id = r.harness_credential_id
+                 WHERE r.run_id = ? AND r.credential_version = k.secret_version
+                """)) {
+            ps.setString(1, runId);
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("read failed for " + runId, e);
+        }
     }
 
     @Test

@@ -2146,6 +2146,22 @@ day: a seat's zero-cost calls helped fill a 40-call cap and every seat review wa
 limits (quota headroom) are the separate control. A refusal now names its axis: `deployment_call_cap_reached`
 or `deployment_spend_cap_reached`.
 
+*Amended 2026-12-22 (operator decision): one API key may pay for reviews and for runs.* Built, not live-proven
+([design](superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md)). V52 kept the two apart, because a harness key was given to an
+agent with full shell access that works on an untrusted ticket. That reason is gone: since the same day no API key is in
+an agent. `SPIRE_RUN_CREDENTIAL_PROXY_MODE` is `ALL` by default, the run's model proxy holds the key, and a run on an API
+key without a model proxy is refused, `credential_proxy_required` (ADR-050, amended 2026-12-22). So one pool holds every
+API key and the operator enters a key once.
+- A key belongs to one provider. A harness run takes a key of its harness's vendor from any switched-on provider of that
+  vendor. The order is still least recently exhausted, then least recently used.
+- **A harness takes keys only from a provider at the vendor's own address.** A harness always calls the vendor's host. The
+  key of a compatible gateway must not be sent to the vendor, nor marked rejected because the vendor does not know it.
+- An API key's 429 still rests nothing. A key can have a budget (ADR-023, amended 2026-12-22), and a run that finds
+  only keys over budget is refused `key_budget_reached` with the reset date.
+- Seats do not change: they have no provider and no budget, and they never pay for the API path.
+- What sharing costs: a key that the vendor refuses or limits now affects reviews and runs together. Two keys on one
+  provider lessen that.
+
 **Consequence, unforeseen.** OpenAI states in its own terms that generated code may carry third-party
 licences. A factory merges such code at volume, so licence provenance is a real pipeline concern
 (NFR-F10) rather than a footnote.
@@ -3141,6 +3157,21 @@ budgets and every real total keep reading `cost_millicents`. Null means no rate 
 that start's rate, not the rate of the day the call ran. `paid_by` is its own column because an unmetered self-hosted
 model charges zero too and is not a seat.
 
+**Amended 2026-12-22: a budget for each API key, read from this ledger.** Built, not live-proven
+([design](superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md)). A key may have a monthly budget and a reset day (V159). What
+it spent is the sum of `cost_millicents` over the lines whose `credential_ref` is the key, since the last reset: midnight
+UTC on the reset day, or on the month's last day when the month is shorter. When that sum reaches the budget, the pool
+skips the key.
+- Nothing is stored about "budget reached": it is read each time. A raised budget or a new period returns the key with no
+  other step.
+- Archived charges count, as they do for the deployment caps. A line with no known price adds nothing, and the page
+  shows how many such calls there are. The deployment call cap still bounds them.
+- A key can go over its budget. A charge is written after its call, a run is never cut in the middle, and two calls can
+  choose the same key at once. The page shows the real sum.
+- A refusal for a budget is not restarted automatically (ADR-016). The reset can be weeks away.
+- The budget knows only what this app spent. It does not read the vendor's account, and it does not stop the key there.
+- A seat has no budget: its charge is an asserted zero.
+
 ---
 
 ## ADR-022 — Operator auth is a cookie session per service, not a bearer token
@@ -3522,6 +3553,40 @@ provider's vendor (400 otherwise, naming the reason); at runtime a mismatch from
 switched-off model still runs, with an attention warning. A default provider with no default model refuses
 reviews `NO_DEFAULT_MODEL`. A provider's type is fixed after create. The wire record `LlmCredential` is
 unchanged: the orchestrator fills its `model` from the choice.
+
+**Amended (2026-12-22): a provider's keys are in the shared pool.** Built, not live-proven
+([design](superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md)). A provider is now a name, a type and a base URL. Its keys are
+rows of `harness_credential` with a `provider_id` (V159), the same rows that pay for runs (ADR-031, amended the same
+day). `llm_provider.api_key` is emptied at the first start and a later release drops it.
+- A review on the API path takes a key of **its** provider, in rotation. The key is chosen once for each review round or
+  reply (`review_key_use`), so a round's calls share one key. If the key stops being usable, the next call takes another.
+  Each command carries the key's id, and each answer names it (`ModelUsage.paidBy`), so a charge names the key that paid
+  and not the key the round uses by then.
+- A provider with no usable key ends the review `refused` (`NO_USABLE_KEY`, `KEY_BUDGET_REACHED` or
+  `KEY_ADDRESS_CHANGED`). It never falls back
+  to another provider: the operator chose who reads the code. If the refusal comes at the verify step, the review is
+  already paid for, so it is posted unverified with the reason.
+- The review worker does not say that a vendor refused a key. When a review or a separate agent fails, the
+  orchestrator checks the key it used, in the background, and marks it rejected only on a 401, the rule of a run. A 403 is
+  logged: it can be about the server's address, and the pool is shared. The Check an operator presses marks on both.
+- A reply refused for want of a key writes `FollowUpRefused` in its thread and leaves the review's note alone.
+- One refused key is one bell row. When no key of its provider can pay, that provider's row is the one; when no key of
+  its vendor can pay for a run, the vendor's.
+- A key is changed in place, `PUT /api/llm-providers/{providerId}/keys/{keyId}`. A new or added secret comes with `baseUrl`,
+  the provider's address as the operator saw it (400 without it). When the provider has another one by now the answer is
+  409 and the secret is sent nowhere: another session can move a provider while the form is open. The secret is then
+  tested, and is stored only while the provider still has that address (409 otherwise). A secret and its address are
+  always read together, for a call and for a check. The id stays, so older runs and charges keep their link. `PUT /api/llm-providers/{id}` refuses an `apiKey`.
+- **A stored key belongs to the address it was accepted at, and does not follow its provider to a new one.** The rule is one
+  predicate, `UsableKeys`, in every statement that picks or counts a key, so it holds for reviews, a round's own key,
+  harness runs and builds. After an address change the keys wait. Setting the address back frees them. A passing Check at
+  the address on the operator's card, or a new secret, accepts the new address; a label or a budget does not. The Check
+  is refused with 409 when the card is out of date: the provider has another address, or the key was replaced and has
+  another `secret_version`. A replaced key keeps its id, so the id does not say which secret the operator meant. A refused Check at a new address does not mark the key rejected: the
+  key may still be good at the old one. The background check of a failed review asks nobody about a key that is
+  switched off, erased or waiting. Rejected: a hint on the card that asks for a Check. The next review could still send
+  the vendor's key to a gateway before anybody read it.
+- A provider with a switched-on key cannot be deleted (409, `provider_has_active_keys`).
 
 ---
 

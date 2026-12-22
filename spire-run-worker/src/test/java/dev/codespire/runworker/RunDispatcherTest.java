@@ -509,6 +509,32 @@ class RunDispatcherTest {
                 "the two fields answer different questions; filling one with the other says nothing");
     }
 
+    /** Two commands of one run can carry two members; only the start says which one was run. */
+    @Test
+    void theStartedEventReturnsThePayerOfItsCommand() {
+        dev.codespire.contract.work.HarnessPayer payer =
+                new dev.codespire.contract.work.HarnessPayer("TEST-member-id", 3);
+
+        dispatcher.onCommand(new Delivery(order).of(EXECUTE.paidWith(payer))).toCompletableFuture().join();
+
+        assertEquals(payer, ((RunResult.RunStarted) results.sent.getFirst()).payer());
+        assertEquals(payer, results.sent.getLast().payer(), "the broker may refuse the start, so the result says it too");
+    }
+
+    /** What the broker takes instead of a refused result is charged, so it keeps the payer. */
+    @Test
+    void theCompactResultKeepsThePayer() {
+        dev.codespire.contract.work.HarnessPayer payer =
+                new dev.codespire.contract.work.HarnessPayer("TEST-member-id", 3);
+        results.refuseFinished = true;
+
+        dispatcher.onCommand(new Delivery(order).of(EXECUTE.paidWith(payer))).toCompletableFuture().join();
+
+        assertEquals("RESULT_UNPUBLISHABLE",
+                assertInstanceOf(RunResult.RunFailed.class, results.sent.getLast()).cause());
+        assertEquals(payer, results.sent.getLast().payer());
+    }
+
     @Test
     void theLeaseRecordsTheUnitTheLauncherAnnounced() {
         dispatcher.onCommand(new Delivery(order).of(EXECUTE)).toCompletableFuture().join();

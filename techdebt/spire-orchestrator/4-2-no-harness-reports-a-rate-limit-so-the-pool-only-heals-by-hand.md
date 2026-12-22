@@ -4,7 +4,7 @@
 |-------|-------|
 | Criticality | Medium |
 | Complexity | Medium |
-| Location | `spire-orchestrator/.../factory/RunCredentialFeedback.java`, `.../factory/HarnessCredentialPool.java` (`markRateLimited`, `markRejected`), `.../factory/HarnessCredentialResource.java` (`/rest`, `/clear-rejection`), `spire-run-worker/.../ModelProxyResults.java`, `spire-harness/.../FailureCause.java`, `spire-contract/.../RunFailureCause.java` |
+| Location | `spire-orchestrator/.../factory/RunCredentialFeedback.java`, `.../factory/HarnessCredentialPool.java` (`markRejectedByRun`), `.../factory/SeatRestStore.java` (every rest), `.../factory/HarnessCredentialResource.java` (`/rest`, `/clear-rejection`), `spire-run-worker/.../ModelProxyResults.java`, `spire-harness/.../FailureCause.java`, `spire-contract/.../RunFailureCause.java` |
 | Found during | M1 Task 10 (FR-F12); **corrected** by the Task 10 review round (security, QA); **narrowed** by harness reviews step 3 |
 | Date | 2026-09-03, updated 2026-11-08 and 2026-12-02 |
 

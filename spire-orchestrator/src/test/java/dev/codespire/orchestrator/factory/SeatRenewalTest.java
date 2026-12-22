@@ -98,7 +98,7 @@ class SeatRenewalTest {
     @Test
     void anAlreadyExpiredSeatIsRenewedAndItsRefusalCleared() throws Exception {
         UUID seat = seatExpiringIn(Duration.ofDays(-1));
-        pool.markRejected(seat);
+        TestPoolKeys.markRejected(seat);
         vendorAnswers(200, "{\"access_token\":\"" + SignInFilesTest.jwt(NOW.plus(Duration.ofDays(10))) + "\"}");
 
         assertEquals(1, renewal.renewDue(HARNESS, endpoint(), NOW));

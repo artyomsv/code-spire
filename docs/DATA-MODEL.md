@@ -180,8 +180,8 @@ falling back to the default.
 
 The review model is chosen where it is used, not on the provider (2026-11-20,
 docs/superpowers/specs/2026-11-20-llm-provider-without-model-design.md). `llm_provider` is a connection
-(name, type, base URL, encrypted key, temperature, max tokens, enabled, default); V119 drops its `model`
-column. The global default model is the app setting `llm.default-model` (`app_setting`, V7), written
+(name, type, base URL, temperature, max tokens, enabled, default); V119 drops its `model`
+column, and V159 moves its key to the shared pool ("Provider keys and budgets", below). The global default model is the app setting `llm.default-model` (`app_setting`, V7), written
 together with the default provider in one transaction and cleared when the default provider is deleted;
 it counts only while a default provider is enabled. V118 adds nullable `repository.review_llm_model`:
 the model a repository's reviews use with `review_llm_provider_id`. V118 copied the default provider's
@@ -343,6 +343,43 @@ nullable): a rate-limited run's claim on its seat rest, written in the same tran
 A replayed `CREDENTIAL_RATE_LIMITED` finds it and rests nothing; a failed rest write rolls it back, so a redelivery
 rests the seat once.
 
+## Provider keys and budgets (orchestrator V159)
+
+`harness_credential` is now the one table of vendor keys, for reviews and runs. V159 adds:
+
+- `provider_id` (UUID, `llm_provider`, set null when the provider goes): the provider an API key belongs to. The CHECK
+  `harness_credential_key_has_provider` lets only a seat or an erased key have none.
+- `budget_millicents` (above zero, and at most 2^53 - 1 through the API, so a browser reads it exactly; null is no budget) and `budget_reset_day` (1 to 31, default 1).
+- `base_url` of an API key has a new meaning: the address its secret was accepted at. No statement picks a key whose
+  `provider_base_url(type, base_url)` differs from its provider's (`UsableKeys`). V159 sets it to the address of the
+  provider each key is joined to; adding, replacing and a passing Check set it later. The address a key is sent to is read
+  from the provider. A seat's `base_url` is not touched.
+- `llm_provider.api_key_base_url`: the address of a provider's own key that is still to move. It is kept apart because the
+  move can wait for a restored keyset, and the provider can get another address meanwhile.
+- `key_changed_at`: when an operator last replaced the secret of an API key.
+- `secret_version` (1 for every row at first): counted up by a trigger each time `api_key` changes, a seat's renewed
+  sign-in included. `factory_run.credential_version` is the version a run was given, so a run's 401 marks the key only
+  while it still holds that secret. Null for a run from before V159, which is judged by `key_changed_at` and its start.
+  The mark takes the run's claim `credential_feedback_at` in the same statement, so one run refuses a key once.
+
+The first orchestrator start after V159 compares all keys with each other, names copies in its log, and writes the app
+setting `provider-keys.copies-compared`. Later starts decrypt the keys only while a provider's old key is still to move.
+
+`review_key_use` (`review_id`, `slot`, `credential_id`, `chosen_at`; key `review_id` + `slot`) holds the key that one
+review round or one reply uses now, under the slot of `CallRefs`. It does not say who paid: each answer names the key of
+its call (`ModelUsage.paidBy`), and the row is the fallback for an older worker. A separate review agent has a slot of its
+own for the key its call was sent with, which is the key to check when that call fails. A key named here is erased and not
+deleted, so a late charge still has its name.
+
+`key_budget_start(day, at)` and `key_budget_next(day, at)` give the first instant of the period that holds `at` and of
+the next one. What a key spent is a sum over `llm_charge`, never a stored value; the index
+`llm_charge_credential_idx (credential_ref, priced_at) INCLUDE (cost_millicents)` serves it without a read of the table.
+
+`llm_provider.api_key` is nullable. V159 links each live API key to a switched-on provider of the same type and base URL,
+and makes one that is not the default where none exists. SQL cannot move the provider's own key, because a ciphertext is
+bound to its row. `ProviderKeyMove` does it at startup, in one transaction under an advisory lock, and empties the
+column. A secret it cannot decrypt stays in the column and is named in the log at every start.
+
 ## 1. Two layers of data
 
 | Layer | What | Where it lives |
@@ -390,7 +427,8 @@ Review output:
 enum   Severity { BLOCKER, MAJOR, MINOR, INFO, NIT }
 record Finding(String path, LineRange range, Severity severity, String message,
                String suggestion)                                   // suggestion = proposed replacement, nullable
-record ModelUsage(String model, List<TokenCount> counts, int reportedTotal, boolean reconciled)  // NO money: ADR-023 removed the cost field, pricing is the orchestrator's (ADR-018)
+record ModelUsage(String model, List<TokenCount> counts, int reportedTotal, boolean reconciled,
+                  String paidBy, Integer run)  // paidBy: pool id of the API key, run: the review run that sent the call; both nullable. NO money: ADR-023 removed the cost field, pricing is the orchestrator's (ADR-018)
 record ReviewResult(List<Finding> findings, String summary, ModelUsage usage)   // rides inline in events (ADR-011)
 ```
 
@@ -415,7 +453,8 @@ record Completion(String text, ModelUsage usage)
 **Event payloads are records too** — the envelope (CONTRACT.md §3) wraps a typed payload. Example:
 ```java
 record ReviewGenerated(String reviewId, long prId, String commit,
-                       List<Finding> findings, String summary, ModelUsage usage)  // findings INLINE (small), not a blob — ADR-011
+                       List<Finding> findings, String summary, ModelUsage usage,
+                       Integer run)  // findings INLINE (small), not a blob — ADR-011; run nullable: whose command it answers
 ```
 
 ## 3. Persistence — the event store (versioned source of truth)
@@ -638,7 +677,7 @@ includes the account platform separately from the source type.
   **MinIO/S3 objects** (client-side Tink before upload); `review_finding.message`/`suggestion` (may quote source).
 - **Cleartext (queryable):** read-model status/counts/ids/branch names, severities, timeline summaries.
 - **Encrypted credentials:** machine accounts in `scm_provider.auth_secret` (AAD
-  `provider:<id>`); LLM and harness credentials retain their separate registries and boundaries.
+  `provider:<id>`); vendor API keys and seats in `harness_credential.api_key` (AAD `harness-credential:<id>`, V159).
 - **Never stored:** diffs/source (re-fetched by commit). Bootstrap encryption and service secrets
   come from the deployment secret store; registered account tokens are encrypted in PostgreSQL.
 

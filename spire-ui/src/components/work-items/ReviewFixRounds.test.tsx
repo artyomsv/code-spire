@@ -116,6 +116,16 @@ it('does not claim that a reviewed check repair resolved every check', async () 
   expect(rounds).not.toHaveTextContent('every target resolved');
 });
 
+it('says in words why the run of a round was refused', async () => {
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ state: 'handed', reason: 'review_fix_run_failed', note: 'key_budget_reached:2027-01-01', runId: null }),
+  ));
+  show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason: 'review_fix_run_failed' }]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent('The first budget starts again on 2027-01-01 (UTC).');
+  expect(rounds).not.toHaveTextContent('key_budget_reached');
+});
+
 it.each([
   ['review_fix_checks_unreported', 'did not report which failed checks'],
   ['review_fix_checks_left', 'left a failed check unresolved'],

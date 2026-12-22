@@ -320,10 +320,13 @@ public sealed interface IntegrationEvent {
 
     /**
      * Findings ride INLINE (ADR-011); may quote source — bus at-rest posture per ADR-014. verdicts + reconcileUsage
-     * are set only by the follow-up reconcile flow (ADR-019); both empty/null on a first review.
+     * are set only by the follow-up reconcile flow (ADR-019); both empty/null on a first review. {@code run} is the run
+     * whose command this answers: only that run posts it. Null from an older worker, which reads as the current run. A
+     * call's charge is keyed to the run on its own usage, which is an earlier one when the worker answered from its store.
      */
     record ReviewGenerated(String reviewId, long prId, String commit, ReviewResult result,
-                           List<FindingVerdict> verdicts, ModelUsage reconcileUsage) implements IntegrationEvent {
+                           List<FindingVerdict> verdicts, ModelUsage reconcileUsage, Integer run)
+            implements IntegrationEvent {
 
         public ReviewGenerated {
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
@@ -331,6 +334,26 @@ public sealed interface IntegrationEvent {
 
         public ReviewGenerated(String reviewId, long prId, String commit, ReviewResult result) {
             this(reviewId, prId, commit, result, List.of(), null);
+        }
+
+        /** An answer that names no run. */
+        public ReviewGenerated(String reviewId, long prId, String commit, ReviewResult result,
+                               List<FindingVerdict> verdicts, ModelUsage reconcileUsage) {
+            this(reviewId, prId, commit, result, verdicts, reconcileUsage, null);
+        }
+
+        // Withers, so a rebuild site cannot drop the run without a word.
+
+        public ReviewGenerated withRun(Integer answeredRun) {
+            return new ReviewGenerated(reviewId, prId, commit, result, verdicts, reconcileUsage, answeredRun);
+        }
+
+        public ReviewGenerated withResult(ReviewResult replacement) {
+            return new ReviewGenerated(reviewId, prId, commit, replacement, verdicts, reconcileUsage, run);
+        }
+
+        public ReviewGenerated withVerdicts(List<FindingVerdict> replacement) {
+            return new ReviewGenerated(reviewId, prId, commit, result, replacement, reconcileUsage, run);
         }
     }
 
@@ -351,7 +374,7 @@ public sealed interface IntegrationEvent {
 
         /** The {@code ReviewGenerated} the post that follows reads: the same review, its calls already charged. */
         public ReviewGenerated asGenerated() {
-            return new ReviewGenerated(reviewId, prId, commit, result, verdicts, null);
+            return new ReviewGenerated(reviewId, prId, commit, result, verdicts, null, run);
         }
     }
 
@@ -435,7 +458,7 @@ public sealed interface IntegrationEvent {
 
         /** The {@code ReviewGenerated} the verify step reads: every call already charged, the reconcile on the plan. */
         public ReviewGenerated asGenerated() {
-            return new ReviewGenerated(reviewId, prId, commit, result, verdicts, null);
+            return new ReviewGenerated(reviewId, prId, commit, result, verdicts, null, run);
         }
     }
 
@@ -454,15 +477,28 @@ public sealed interface IntegrationEvent {
     /**
      * @param credentialRejected the provider refused the credential (not a transient fault), so the orchestrator can
      *                           flag it for the operator instead of leaving a dead token inferred from repeated failures
+     * @param llmKeyId           the pool id of the API key a failed {@code generate} was sent with, not a secret, so
+     *                           that key is checked and not the one the round uses by now; null for any other phase and
+     *                           from an older worker
      */
     record ReviewFailed(String reviewId, String commit, String phase, String error,
-                        boolean retryable, int attempt, boolean credentialRejected)
+                        boolean retryable, int attempt, boolean credentialRejected, String llmKeyId)
             implements IntegrationEvent {
+
+        /** Every failure that is not about an API key. */
+        public ReviewFailed(String reviewId, String commit, String phase, String error,
+                            boolean retryable, int attempt, boolean credentialRejected) {
+            this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, null);
+        }
 
         /** Call sites and in-flight records from before the credential signal existed. */
         public ReviewFailed(String reviewId, String commit, String phase, String error,
                             boolean retryable, int attempt) {
             this(reviewId, commit, phase, error, retryable, attempt, false);
+        }
+
+        public ReviewFailed withLlmKeyId(String keyId) {
+            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, keyId);
         }
     }
 
@@ -711,7 +747,7 @@ public sealed interface IntegrationEvent {
          * charged once, by {@code ReviewRunCharges}, so nothing here may charge it again.
          */
         public ReviewGenerated toReviewGenerated() {
-            return new ReviewGenerated(reviewId, prId, commit, result, verdicts, null);
+            return new ReviewGenerated(reviewId, prId, commit, result, verdicts, null, round);
         }
 
         @Override

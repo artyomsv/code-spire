@@ -20,11 +20,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * An operator-facing message may only send someone to a screen that exists.
  *
- * <p>Four refusals in {@link RunResource} said "Settings -&gt; Harness credentials". There has never
- * been such a screen: {@code /api/harness-credentials} has no Settings page, and the UI reads harness
- * credentials only on the Runs screens. The wording was written beside a plan for one, and nothing
- * failed when the plan did not ship — so the refusal that fires exactly when an operator is already
- * stuck sent them looking for a page that is not there.
+ * <p>Four refusals in {@link RunResource} said "Settings -&gt; Harness credentials" when there was
+ * no such screen: the UI read harness credentials only on the Runs screens. The wording was written
+ * beside a plan for one, and nothing failed when the plan did not ship — so the refusal that fires
+ * exactly when an operator is already stuck sent them looking for a page that is not there.
  *
  * <p>The route list is <b>derived</b> from {@code App.tsx} rather than restated here, for the reason
  * {@code ContextAccountCompatibilityTest} gives about the account picker: a second copy of the answer
@@ -32,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class SettingsLinksNameRealScreensTest {
 
-    /** Matches "Settings -> Name", "Settings → Name" and a trailing "-> Sub" (Settings -> LLM -> Models). */
+    /** Matches "Settings -> Name", "Settings → Name" and a trailing "-> Sub" (Settings -> AI providers -> Models). */
     private static final Pattern LINK = Pattern.compile("Settings\\s*(?:->|→)\\s*([A-Za-z][A-Za-z ]*)");
 
     @Test
@@ -40,7 +39,7 @@ class SettingsLinksNameRealScreensTest {
         Path root = repositoryRoot();
         Set<String> screens = screensFrom(root.resolve("spire-ui/src/App.tsx"));
         // Anti-vacuity: a parse that quietly matched nothing would let every link through.
-        assertTrue(screens.contains("accounts") && screens.contains("llm") && screens.size() >= 6,
+        assertTrue(screens.contains("accounts") && screens.contains("ai-providers") && screens.size() >= 6,
                 "App.tsx route parse produced " + screens + "; the guard would pass over an empty list");
 
         List<String> dangling = new ArrayList<>();
@@ -48,9 +47,10 @@ class SettingsLinksNameRealScreensTest {
             for (Path file : sources.filter(p -> p.toString().endsWith(".java")).toList()) {
                 Matcher found = LINK.matcher(Files.readString(file));
                 while (found.find()) {
-                    // "Settings -> LLM -> Models" names the LLM screen; only the first hop is a route.
-                    String screen = found.group(1).trim().split("\\s+")[0].toLowerCase(Locale.ROOT);
-                    if (!screens.contains(screen)) {
+                    // "Settings -> AI providers -> Models" names a tab of one screen; only the first hop is a route. A
+                    // screen may have several words, and the sentence may go on after its name.
+                    String words = found.group(1).trim().replaceAll("\\s+", "-").toLowerCase(Locale.ROOT) + "-";
+                    if (screens.stream().noneMatch(screen -> words.startsWith(screen + "-"))) {
                         dangling.add(root.relativize(file) + ": Settings -> " + found.group(1).trim());
                     }
                 }

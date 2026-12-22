@@ -62,14 +62,14 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   Kafka, with the React dashboard. Bitbucket Cloud, GitHub and GitLab have measured live reviewer
   parity. Jira, Confluence, GitHub/GitLab Issues, repository rules and rung-2 code knowledge supply
   context. Repository prompts, /finding and learned memory remain.
-  An LLM provider is a connection (name, type, base URL, key) with no model; the review model is chosen
-  where it is used: the default review model (app setting `llm.default-model`) beside the default
+  An LLM provider is a connection (name, type, base URL) with no model; its keys are in the shared key pool
+  (V159); the review model is chosen where it is used: the default review model (app setting `llm.default-model`) beside the default
   provider, changed with it in one request, or a repository's provider and `review_llm_model` together
   (Settings → Repositories → Settings → Review with). A named provider that is switched off refuses
   rather than falls back. Chat models, their capabilities and prices come from the public catalog file
   `ai-catalog/v1/catalog.yaml` (module `spire-llm-catalog`, ADR-051), read from `SPIRE_LLM_CATALOG_URL`
   every `SPIRE_LLM_CATALOG_REFRESH_INTERVAL` (default 6 h) and kept in `llm_catalog_state` (V117);
-  manual models in Settings → LLM → Models override it by name.
+  manual models in Settings → AI providers → Models override it by name.
 - **Operations are delivered.** Hybrid OIDC uses separate service prefixes and session cookies;
   stored sensitive content is encrypted with Tink. The charge ledger, fleet caps, refused status,
   archive policy, attention, circuit breakers, provider-neutral boundaries and split licensing
@@ -536,6 +536,14 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   never asks the forge. GitHub's `base.sha` and `baseRefOid` are stale: merge the branch's current commit.
   The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
 
+- **AI providers: shared keys** (V159, ADR-018/023/031 amended 2026-12-22; live-proven the same day on an isolated copy of the dev stack on Docker). `harness_credential` is the one
+  pool of API keys for reviews and runs; a key belongs to a provider. `UsableKeys` is the one rule for "can pay": never
+  test it another way. A harness takes keys only at the vendor's own address. One key per review round (`review_key_use`),
+  named by each charge. A key's budget is a sum over `llm_charge` since its reset day, never stored; `key_budget_reached`
+  refuses and never restarts. `ProviderKeyMove` empties `llm_provider.api_key` at startup: stop every orchestrator first,
+  no rollback without a backup. The page is Settings → AI providers (`components/ai-providers/`)
+  (docs/superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md; docs/UNVERIFIED.md, "AI providers").
+
 **Limits that remain:**
 
 - **The model catalog and the provider/model split are on branch `feat/ai-catalog` (PR #442), not on master.**
@@ -719,7 +727,7 @@ the LLM mock's request journal, and GitLab's own webhook-delivery history.
   would clear a failed read's error). A cached list is shown at once, but Edit, Delete and `?edit=` deep links wait for a read made on this visit
   (`isFetchedAfterMount && isSuccess`), so a save never sends back a stale field. `invalidateLive` returns the re-read,
   so an action can await it; inside a synchronous `act()` discard it (`act(() => { void invalidateLive(...); })`).
-  Settings batch B is done: General, LLM, Memory, Dead-letter and Harness credentials read
+  Settings batch B is done: General, AI providers, Memory and Dead-letter read
   keys declared in `api.ts` (a `Promise.all` query function stays in the component, so tests' `vi.spyOn` on the `api`
   exports still applies). LLM models share `preparationKeys.llmModels()`. A form filled from a row (General) starts from a
   read made on this visit. The Codex

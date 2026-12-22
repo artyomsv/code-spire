@@ -97,7 +97,8 @@ public class WorkRunAssembly {
                 credentials.packScm(id,account.botUsername(),account.secret()),credentials.packHarness(id,funded.handedOver()))
                 // The level the approved binding hashed, so the build runs at what was approved (M3.5 part M).
                 // The internet setting is the approved one too, not the repository's now.
-                .atEffort(item.preparation().effort()).withAgentInternet(item.preparation().agentInternet());
+                .atEffort(item.preparation().effort()).withAgentInternet(item.preparation().agentInternet())
+                .paidWith(funded.member().payer());
         if(subscription)command=command.paidBySignIn();
         if(fix!=null)command=command.onExistingBranch(fix.baseBranch());
         var resumable=previous.filter(p->fix==null && step==null && dev.codespire.orchestrator.work.WorkVerifyHistory.checkpointReadable(p.verification()));
@@ -107,7 +108,8 @@ public class WorkRunAssembly {
                 item.workItemId(),item.generation(),item.progress().attemptId(),item.preparation().binding()));
         // The base tip the land effect read, never the workspace's: the held gate excuses only what that base brought.
         if(fix!=null && fix.baseTip()!=null)held=held.withMergedBaseTip(fix.baseTip());
-        var row=new FactoryRunProjection.QueuedRun(id,in.harness(),in.model(),baseBranch,baseCommit,branch,account.botUsername(),funded.member().id());
+        var row=new FactoryRunProjection.QueuedRun(id,in.harness(),in.model(),baseBranch,baseCommit,branch,account.botUsername(),funded.member().id())
+                .withCredentialVersion(funded.member().secretVersion());
         if(step!=null) {
             // Every plan step may finish empty (decision 14); one after a step that holds a bundle never falls back to the base (A2).
             held=held.allowingEmpty();

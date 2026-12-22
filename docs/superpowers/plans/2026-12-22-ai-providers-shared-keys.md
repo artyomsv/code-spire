@@ -21,7 +21,7 @@ key out of the agent.
 - Two pull requests, one at a time: **PR 1** is tasks 1 and 2, **PR 2** is tasks 3 to 11. Not drafts. No AI attribution
   in a commit or a PR. Issue references are `owner/repo#N`; no closing keywords.
 - Each PR adds one fragment in `changelog.d/`. Never edit `CHANGELOG.md` or `releases.json`.
-- Next free orchestrator migration on `41686c486` is **V157**. Check again before each push.
+- Next free orchestrator migration on `41686c486` is **V159**. Check again before each push.
 - Money is millicents. Times are UTC. No response, log line or exception carries a key.
 - A key belongs to one provider. The base URL is the provider's.
 - `budget_reset_day` is 1 to 31, default 1; in a shorter month the reset is the month's last day, at midnight UTC.
@@ -122,7 +122,7 @@ assertNull(dockerBuild(EgressPolicy.Mode.REPORT, AgentInternet.off()).web());
 ### Task 3: Schema
 
 **Files:**
-- Create: `spire-orchestrator/src/main/resources/db/migration/V157__provider_keys.sql`
+- Create: `spire-orchestrator/src/main/resources/db/migration/V159__provider_keys.sql`
 - Test: `spire-orchestrator/src/test/java/dev/codespire/orchestrator/llm/ProviderKeysMigrationTest.java` (pattern:
   `LlmProviderDropModelMigrationTest`)
 
@@ -148,7 +148,7 @@ $$;
 -- key_budget_next: the same rows for this month and the next, min(reset) WHERE reset > at.
 ```
 
-- [ ] **Step 1: Write the test.** Migrate to V156, insert rows labelled `TEST-…`, migrate to V157, and assert: a key
+- [ ] **Step 1: Write the test.** Migrate to V157, insert rows labelled `TEST-…`, migrate to V159, and assert: a key
   with the default provider's type and URL plus a trailing `/` is linked to it; a key whose only match is switched off
   gets a new provider, switched on and not default; two keys with one unknown URL share one new provider; a seat and an
   erased row keep `provider_id` null; every id is unchanged.

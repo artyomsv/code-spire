@@ -65,7 +65,8 @@ final class HeldPublication {
     private void record(WorkRunStore.Held held, RunResult observed) {
         String id = held.execution().runId();
         boolean isStopped = worker.cancelled(id) || worker.store.revoked(held.execution());
-        worker.store.terminal(isStopped ? worker.cancelledResult(held.execution(), observed) : observed);
+        RunResult result = isStopped ? worker.cancelledResult(held.execution(), observed) : observed;
+        worker.store.terminal(result.withPayer(held.execution().execution().payer()));
         worker.releasePublished(worker.store.find(id).orElseThrow(), publication);
     }
 

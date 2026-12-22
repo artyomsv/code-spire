@@ -10,6 +10,8 @@ import dev.codespire.orchestrator.factory.FactoryConfig;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.factory.HarnessCredentialPool;
+import dev.codespire.orchestrator.factory.KeyAddressChangedException;
+import dev.codespire.orchestrator.factory.KeyBudgetReachedException;
 import dev.codespire.orchestrator.factory.RunCredentials;
 import dev.codespire.orchestrator.factory.RunFunding;
 import dev.codespire.orchestrator.factory.RunLaunch;
@@ -33,6 +35,7 @@ abstract class ReviewRunDispatchFixture {
 
     static final UUID REPOSITORY = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
     static final UUID MEMBER = UUID.fromString("00000000-0000-4000-8000-0000000000b2");
+    static final int SECRET_VERSION = 7;
     static final RepoRef REPO = new RepoRef("TEST-WS", "TEST-REPO");
     static final String HEAD = "0123456789abcdef0123456789abcdef01234567";
     static final ReviewRunBinding CALL =
@@ -43,6 +46,8 @@ abstract class ReviewRunDispatchFixture {
     String fundingRefusal;
     CapRefusal fundingCap;
     java.time.Instant fundingResting;
+    java.time.Instant fundingBudgetResets;
+    boolean fundingKeyWaits;
     boolean rowAccepted = true;
     RunLaunch.Outcome launchOutcome = new RunLaunch.Dispatched();
     String destBranch = "TEST-main";
@@ -75,9 +80,12 @@ abstract class ReviewRunDispatchFixture {
                 if (fundingRefusal != null) throw new IllegalStateException(fundingRefusal);
                 if (fundingResting != null)
                     throw new SeatsRestingException("codex", fundingResting);
+                if (fundingBudgetResets != null)
+                    throw new KeyBudgetReachedException("TEST-vendor", fundingBudgetResets);
+                if (fundingKeyWaits) throw new KeyAddressChangedException("TEST-vendor");
                 if (fundingCap != null) throw new CapReachedException(fundingCap);
                 return new Funded(new HarnessCredentialPool.PoolMember(MEMBER, "TEST-pool", "TEST-type",
-                        "https://example.invalid", "TEST-harness-key"), "TEST-harness-key", "TEST-image");
+                        "https://example.invalid", "TEST-harness-key", SECRET_VERSION), "TEST-harness-key", "TEST-image");
             }
 
             @Override

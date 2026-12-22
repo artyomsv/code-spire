@@ -45,7 +45,7 @@ public record ChargeCall(String subjectId, ChargeSubject subjectKind, ChargeCapa
     /** What every run id begins with — see {@code RunIds}, which the ledger tier does not depend on. */
     private static final String RUN_ID_PREFIX = "run:";
 
-    /** A review's spend: the reviewer capability, against a reviewId. */
+    /** A review's spend that names no key: the reviewer capability, against a reviewId. */
     public static ChargeCall forReview(String reviewId, String callRef, ChargeKind kind,
                                        String model, List<ChargeLine> lines) {
         return new ChargeCall(reviewId, ChargeSubject.REVIEW, ChargeCapability.REVIEW,
@@ -53,8 +53,8 @@ public record ChargeCall(String subjectId, ChargeSubject subjectKind, ChargeCapa
     }
 
     /**
-     * A harness review run's spend (harness reviews, step 4): the reviewer capability, against the review, naming the
-     * key or seat that paid. The run made the call, but the review is what the call was for and what its cap counts.
+     * A review's spend, naming the key or seat that paid: the reviewer capability, against the review. A harness review
+     * run made its own call, but the review is what the call was for and what its cap counts.
      */
     public static ChargeCall forReview(ReviewSpend spend, String model, List<ChargeLine> lines) {
         return new ChargeCall(spend.reviewId(), ChargeSubject.REVIEW, ChargeCapability.REVIEW,

@@ -40,7 +40,7 @@ public class LlmProviderAttentionRows {
     void defaultRows(Connection c, List<AttentionView> rows) throws SQLException {
         if (count(c, "SELECT COUNT(*) FROM llm_provider WHERE enabled = TRUE") == 0) {
             rows.add(new AttentionView("LLM_PROVIDER_MISSING", Severity.BLOCKING, null,
-                    "No enabled LLM provider is configured, so no review can run.", "/settings/llm"));
+                    "No enabled LLM provider is configured, so no review can run.", "/settings/ai-providers"));
             return; // "no default" is not the actionable problem when there is nothing to default to
         }
         // Mirrors the real gate in LlmProviderRegistry.resolveDefault(): a default that has been
@@ -48,14 +48,15 @@ public class LlmProviderAttentionRows {
         if (count(c, "SELECT COUNT(*) FROM llm_provider WHERE enabled = TRUE AND is_default = TRUE") == 0) {
             rows.add(new AttentionView("LLM_DEFAULT_MISSING", Severity.BLOCKING, null,
                     "No enabled LLM provider is marked as the default, so no review can run.",
-                    "/settings/llm"));
+                    "/settings/ai-providers"));
             return; // no default resolves to no model, so there is nothing to price-check
         }
         DefaultChoice choice = defaultChoice(c);
         if (choice.model() == null) {
             rows.add(new AttentionView("LLM_DEFAULT_MODEL_MISSING", Severity.BLOCKING, null,
                     "No default review model is selected, so every review on the default provider is refused."
-                            + " Choose one in Settings → LLM.", "/settings/llm"));
+                            + " Choose one in Settings → AI providers → Models.",
+                    "/settings/ai-providers?tab=models"));
             return;
         }
         modelPricingRow(choice.model(), rows);
@@ -88,8 +89,8 @@ public class LlmProviderAttentionRows {
                 model.isBlank() ? null : model,
                 catalogAttention.catalogText(model, REQUIRED_RATES).orElse(
                         "The default review model has no usable pricing, so every review stops before"
-                        + " it calls the model. Set input and output rates in Settings → LLM → Models,"
-                        + " or mark the model unmetered if it is self-hosted."), "/settings/llm"));
+                        + " it calls the model. Set input and output rates in Settings → AI providers → Models,"
+                        + " or mark the model unmetered if it is self-hosted."), "/settings/ai-providers?tab=models"));
     }
 
     /**
@@ -130,15 +131,15 @@ public class LlmProviderAttentionRows {
         if (!repository.enabled()) {
             rows.add(new AttentionView("REPOSITORY_LLM_PROVIDER_OFF", Severity.BLOCKING, repository.repository(),
                     "This repository reviews with LLM provider " + repository.provider() + ", which is switched"
-                            + " off, so its reviews and replies are refused. Switch it on in Settings → LLM, or"
-                            + " choose another provider in the repository's settings.", "/settings/repositories"));
+                            + " off, so its reviews and replies are refused. Choose another provider in the"
+                            + " repository's settings.", "/settings/repositories"));
         } else if (!pricer.isPriceable(repository.model())) {
             rows.add(new AttentionView("REPOSITORY_LLM_MODEL_NOT_PRICEABLE", Severity.BLOCKING,
                     repository.repository(), catalogAttention.catalogText(repository.model(), REQUIRED_RATES).orElse(
                             "This repository reviews with LLM provider " + repository.provider()
                             + " and model " + repository.model() + ", which has no usable pricing, so its reviews and"
-                            + " replies are refused. Set input and output rates in Settings → LLM → Models, or"
-                            + " mark the model unmetered if it is self-hosted."), "/settings/llm"));
+                            + " replies are refused. Set input and output rates in Settings → AI providers → Models,"
+                            + " or mark the model unmetered if it is self-hosted."), "/settings/ai-providers?tab=models"));
         } else {
             choiceRows.check(LlmChoiceAttentionRows.Choice.ofRepository(repository.repository(), repository.type(),
                     repository.model()), rows);

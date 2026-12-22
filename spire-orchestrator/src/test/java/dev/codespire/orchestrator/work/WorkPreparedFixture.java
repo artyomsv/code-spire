@@ -63,7 +63,7 @@ abstract class WorkPreparedFixture extends WorkFixture {
                 verifies.add(command);return new RunLaunch.Dispatched();
             }
         },WorkVerifyTransport.class);
-        credential=pool.add("TEST-prepared-pool-"+UUID.randomUUID(),"openai","https://api.openai.com","TEST-prepared-key").id();
+        credential=TestPoolKeys.add("TEST-prepared-pool-"+UUID.randomUUID(), "openai", "TEST-prepared-key");
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("INSERT INTO llm_model(id,type,name,label,pricing_mode) VALUES (?,'openai',?,?,'UNMETERED')")) {
             ps.setObject(1,modelId);ps.setString(2,model);ps.setString(3,model);ps.executeUpdate();
         }

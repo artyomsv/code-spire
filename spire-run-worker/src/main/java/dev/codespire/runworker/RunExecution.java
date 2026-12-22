@@ -177,9 +177,14 @@ final class RunExecution {
         }
     }
 
-    /** Says the run's result. Only for the run's one answer: see {@link RunRegistry#answer}. @return whether it is out */
+    /**
+     * Says the run's result, and who paid for it: the start that says so too may not have arrived. Only for the run's
+     * one answer: see {@link RunRegistry#answer}.
+     *
+     * @return whether it is out
+     */
     private boolean publish(RunCommand.ExecuteRun execute, RunResult result, RunLeaseKeeper keeper) {
-        boolean published = results.emit(asCancellationIfCancelled(execute, result));
+        boolean published = results.emit(asCancellationIfCancelled(execute, result).withPayer(execute.payer()));
         if (published && !keeper.unitExisted()) {
             closeReport(execute.runId());
         }

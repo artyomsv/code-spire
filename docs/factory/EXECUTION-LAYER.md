@@ -139,7 +139,11 @@ breaker, keyed by credential instead of host.
 available ──429 / window exhausted──► rate_limited(until) ──expiry──► available
           ──401───────────────────► rejected      (operator action required)
           ──operator────────────────► disabled
+          ──budget spent────────────► skipped until the reset day, or until the budget is raised (API keys only)
 ```
+
+Since V159 the pool's API keys pay for reviews on the API path too, and each belongs to an AI provider. A harness takes a
+key only from a provider at the vendor's own address (ADR-031, amended 2026-12-22).
 
 > **The rate-limit arrow is DESIGN, not delivered behaviour, and the 401 arrow is delivered for
 > model-proxied units only.** Nothing in the shipped pipeline emits a distinct rate limit. In a unit

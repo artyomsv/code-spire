@@ -1,6 +1,7 @@
 # AI providers: one key pool, key update, key budgets and seat usage
 
-Status: design, not built. Branch `feat/harness-limits`. Operator decisions 2026-12-20 to 2026-12-22.
+Status: built on branch `feat/ai-provider-keys`, not live-proven (docs/UNVERIFIED.md). The proxy default is
+in artyomsv/code-spire#662, which merges first. Operator decisions 2026-12-20 to 2026-12-22.
 
 ## Why
 
@@ -62,13 +63,21 @@ two providers. **The table stays `harness_credential`**, with a `provider_id`: `
 - A review on the API path takes a key of **its provider** when the orchestrator brokers the `LlmCredential`
   (`WorkerLlmCredentials`, ADR-018). A harness review or a factory run takes a key of **its harness's vendor**, from
   every switched-on provider of that vendor, as today. Both use one selector: enabled, not rejected, not rate-limited,
-  under budget, provider switched on, ordered by `exhausted_at NULLS FIRST, last_used_at NULLS FIRST`.
+  under budget, provider switched on, accepted at the provider's address of now, ordered by `exhausted_at NULLS FIRST, last_used_at NULLS FIRST`.
+- **A harness takes keys only from a provider at the vendor's own address.** A harness never reads the base URL: it
+  always calls the vendor's host. A key for an OpenAI-compatible gateway must not go to OpenAI, and must not be marked
+  rejected because OpenAI refuses it. Such a key pays reviews on the API path only.
 - **One key for each review round.** The key is recorded in `review_key_use` under the review and the round's slot
-  (`CallRefs.reviewSlot`, or `followUpSlot` for a reply). The review, reconcile and verify calls of a round use it, and
-  their charges name it in `llm_charge.credential_ref`. If the key stops being usable, the next call takes another.
+  (`CallRefs.reviewSlot`, or `followUpSlot` for a reply). The review, reconcile and verify calls of a round use it. If the
+  key stops being usable, the next call takes another. So the record cannot say who paid: the command carries the key's
+  id, the answer names it, and that id goes to `llm_charge.credential_ref`.
 - **A refused key leaves the pool.** The review worker does not say that a vendor refused an LLM key. When a review
   fails in `generate`, the orchestrator checks the key it used with `LlmKeyValidator.check` and marks it rejected only
   when the vendor refuses it. Without this a dead key would fail every second review of a two-key provider.
+- **A stored key is bound to the address it was accepted at** (amended 2026-12-22, after review). The first design let a
+  key follow its provider and showed a hint. The next review could then send a vendor's key to a gateway. Now each key
+  keeps its accepted address, compared with `provider_base_url`. After a change its keys wait until a Check passes at the
+  new address, a new secret is saved, or the address is set back. Only waiting keys left: `key_address_changed`.
 - An API key's 429 still does not rest the key (operator decision B, 2026-12-02).
 - A provider with no usable key refuses the review (`refused`). It never falls back to another provider.
 
@@ -78,8 +87,11 @@ two providers. **The table stays `harness_credential`**, with a `provider_id`: `
 Switch on, switch off and delete stay their own actions.
 
 - A blank `apiKey` keeps the stored secret.
-- A new secret is checked first with `LlmKeyValidator.ping`, as the LLM page does on create and update.
-- A new secret that passed, and a passing Check, clears `rejected_at` and `rate_limited_until`, and sets `key_changed_at`.
+- A new secret is checked first with `LlmKeyValidator.ping`, as the LLM page does on create and update. When the
+  provider's address changes during that check, the answer is 409 and nothing is stored.
+- A new secret that passed, and a passing Check, clears `rejected_at` and `rate_limited_until`. Only a new secret sets
+  `key_changed_at` and counts up `secret_version`: a Check changes no secret. A run keeps the version it was given, and
+  its refusal counts only while the key still has that version, and once for each run.
 - The id does not change, so `factory_run.harness_credential_id` and `llm_charge.credential_ref` keep pointing at
   it. `key_changed_at` tells which secret paid for an older charge.
 - A run already started keeps the secret it was given; the next run gets the new one.
@@ -103,7 +115,8 @@ Switch on, switch off and delete stay their own actions.
   for the next run. A run is never cut in the middle. The overrun is at most one run's or one review's cost per
   concurrent use; the page shows spent above budget as it is.
 - **All keys of a provider at budget.** The review is `refused` and the run is refused, with the reason
-  `key_budget_reached` and the next reset time. A new attention row, `KEY_BUDGET_REACHED`, names the provider.
+  `key_budget_reached` and the next reset time. When only the verify step is left, the review is paid for already, so it
+  is posted unverified with that reason. A new attention row, `KEY_BUDGET_REACHED`, names the provider.
   There is no automatic restart: a refusal is never scheduled (ADR-016), and a reset can be weeks away. Raise the
   budget, then use Re-run.
 - **Unknown price.** A charge with a null cost adds nothing to spent. The deployment call cap (`caps.calls`) still
@@ -116,24 +129,28 @@ Switch on, switch off and delete stay their own actions.
 
 The model proxy already records a seat's `x-codex-*` numbers (`LimitLine`), measured live on 2026-12-14
 (artyomsv/spire-test#122), and the dashboard shows them (`DashboardLimits.tsx`, `seatWindows.ts`). Each seat row
-on the Harnesses tab shows the same windows: "5 h window 40 %, resets in 2 h 05 m", plus credits when present,
-with "as of <time>". The numbers change only when a run calls the model.
+on the Harnesses tab shows the same windows: "5 h window 40 %, resets in 2 h 05 m", with "as of <time>". Credits and any
+other number the vendor sends are under "other values", as raw numbers: their unit is not known. The numbers change only when a run calls the model.
 
 ## The page
 
 Settings → AI providers replaces Settings → LLM and Settings → Harness credentials. Old routes redirect.
 
 1. **Providers and keys.** One card per provider: type, base URL, default marker. Under it, its keys: label, state
-   (available, switched off, rejected, rate-limited, budget reached), spent this period of budget, reset date, last
+   (available, switched off, rejected, address changed, rate-limited, budget reached), spent this period of budget, reset date, last
    used. Actions: Add key, Edit, Check, Switch off or on, Delete, Clear rejection.
 2. **Models.** The current models tabs, unchanged.
-3. **Harnesses.** Harness images, seats with their usage windows, seat sign-in.
+3. **Harnesses.** Subscription seats with their usage windows, and the seat sign-in. No harness images: they come from the
+   deployment's settings and nothing on this page could change them (amended while building).
+
+No screen switches a provider on or off. Its keys have that switch, and a second one beside it would only hide which one
+stopped the reviews. The API still can (`PUT /api/llm-providers/{id}`, `enabled`), and the card then says so.
 
 Every read goes through React Query and keys declared in `api.ts`, as the settings batches do today.
 
 ## Data move
 
-**In SQL (V157), before the orchestrator serves:** add the new columns to `harness_credential`; link every live API key
+**In SQL (V159), before the orchestrator serves:** add the new columns to `harness_credential`; link every live API key
 to the switched-on `llm_provider` with the same type and base URL (a trailing slash ignored; the default first, then the
 oldest); create a switched-on, non-default provider for each type and base URL that has none, named after its first
 key's label.

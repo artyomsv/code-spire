@@ -103,7 +103,11 @@ public class RunCredentialFeedback {
                         + " be attributed to it, so nothing was marked", failed.runId());
                 return;
             }
-            pool.markRejected(member.orElseThrow());
+            if (!pool.markRejectedByRun(member.orElseThrow(), failed.runId())) {
+                LOG.infof("run %s reported that its credential %s was refused, and nothing was marked: the key was"
+                        + " refused already, this run marked it before, or its secret was replaced since", failed.runId(),
+                        member.orElseThrow());
+            }
         } catch (RuntimeException e) {
             LOG.errorf(e, "run %s: its credential refusal could not be recorded against the pool (%s);"
                     + " the member stays in rotation and the next run will rediscover it",

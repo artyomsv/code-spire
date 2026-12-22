@@ -1,7 +1,7 @@
-import { TOKEN_TYPE_LABEL } from '../../llmPricing';
 import { AGENT_INTERNET_REASONS } from './agentInternetReasons';
 import { VERIFY_ACCEPT_REASONS } from './verifyReasons';
 import { DECISION_REASONS } from './decisionReasons';
+import { budgetSentence, pricingSentence } from './moneyReasons';
 import { REFUSAL_REASONS } from './refusalReasons';
 import { REVIEW_FIX_REASONS } from './reviewFixReasons';
 
@@ -45,10 +45,11 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   model_disabled: 'That model is switched off in the catalogue, so a run cannot call it.',
   subscription_not_allowed: 'This harness may not pay with a subscription. Pay with an API key.',
   harness_reviews_only: 'This harness only reviews pull requests; it cannot run builds. Choose another harness for builds.',
-  subscription_not_signed_in: 'No subscription seat is signed in for this harness. Sign one in under Settings → Harness credentials, or pay with an API key.',
+  subscription_not_signed_in: 'No subscription seat is signed in for this harness. Sign one in under Settings → AI providers → Harnesses, or pay with an API key.',
   subscription_unavailable: 'No signed-in subscription can be used: each is switched off, refused, resting, or needs to be signed in again. The build was not started.',
   subscription_resting: 'Every signed-in subscription rests after its usage limit. The run was not started. Look at Dashboard for the time.',
-  subscription_unreadable: 'The stored subscription sign-in could not be read. Sign in again under Settings → Harness credentials.',
+  key_address_changed: 'No API key of this provider can be used now: the address of the provider changed, and a key is not sent to a new address before you check it. Press Check on the key in Settings → AI providers.',
+  subscription_unreadable: 'The stored subscription sign-in could not be read. Sign in again under Settings → AI providers → Harnesses.',
   // The deployment caps bind API-paid runs only; a seat is never refused by them (2026-12-02).
   deployment_spend_cap_reached: 'The deployment has spent its spend cap in the current window, so this run, paid with an API key, was not started. Capacity returns as older usage ages out, or raise the Spend cap in Settings → General.',
   deployment_call_cap_reached: 'The deployment has made its call cap of paid model calls in the current window, so this run, paid with an API key, was not started. Capacity returns as older calls age out, or raise the Call cap (calls per window) in Settings → General.',
@@ -192,22 +193,9 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   spec_approval_unavailable: 'Specification needs approval, but this approval capability is not available yet.',
 }));
 
-/**
- * A reason may carry its own payload after a colon: "model_pricing_incomplete:CACHED_INPUT,REASONING"
- * names the token types nobody priced. The types ride with the reason because the screen that shows it
- * has no second call to make, and "pricing" alone sent operators to re-enter rates they already had.
- */
-function pricingSentence(types: string): string {
-  const named = types.split(',').filter(Boolean)
-    .map(type => TOKEN_TYPE_LABEL[type as keyof typeof TOKEN_TYPE_LABEL] ?? type).join(', ');
-  return named
-    ? `The build model has no price for ${named}, and this harness reports those. Enter each rate in`
-      + ' Settings → LLM, or mark the type as one this vendor does not bill.'
-    : 'The build model cannot price what this harness reports.';
-}
-
 export function workReason(reason: string) {
   const [head, payload] = reason.split(/:(.*)/s);
+  if (head === 'key_budget_reached') return budgetSentence(payload ?? '');
   if (head === 'model_pricing_incomplete') return pricingSentence(payload ?? '');
   return REASONS.get(reason) ?? reason;
 }

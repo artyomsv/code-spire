@@ -69,7 +69,7 @@ function ReadFailed({ failure, onRetry }: { failure: string; onRetry: () => void
   );
 }
 
-/** Settings → LLM → Models: which catalog is in use, how the last read went, and "Reload now". */
+/** Settings → AI providers → Models: which catalog is in use, how the last read went, and "Reload now". */
 export default function SettingsLlmCatalogHeader({ catalog, failure = null, onRetry = () => {} }: SettingsLlmCatalogHeaderProps) {
   const { busy, error, reload } = useCatalogReload();
   if (!catalog) return failure ? <ReadFailed failure={failure} onRetry={onRetry} /> : null;

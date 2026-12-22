@@ -6,6 +6,7 @@ import dev.codespire.contract.event.IntegrationEvent;
 import dev.codespire.contract.scm.Author;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ThreadRef;
+import dev.codespire.orchestrator.factory.TestPoolKeys;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -103,6 +104,7 @@ class ConversationE2ETest {
             llmProviders.create(new dev.codespire.orchestrator.llm.LlmProviderInput(
                     "test-llm", "openai", "http://localhost", "sk-test", 0.2, null, true, true, "TEST-MODEL"));
         }
+        TestPoolKeys.ensureUsable(llmProviders.resolveDefault().orElseThrow().id());
         // The model lives beside the provider (llm.default-model). Written directly, so a default another suite left of
         // another vendor still reviews with this catalogued model, as a gateway setup does.
         appSettings.set(dev.codespire.orchestrator.llm.LlmDefaultModel.KEY, "TEST-MODEL");

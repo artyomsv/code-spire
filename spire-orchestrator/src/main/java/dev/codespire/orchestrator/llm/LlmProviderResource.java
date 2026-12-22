@@ -18,14 +18,14 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
-import org.jboss.logging.Logger;
 
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
 /**
- * CRUD for registered LLM providers (spire-ui Settings -> LLM).
+ * CRUD for registered LLM providers. Their keys are at {@code /api/llm-providers/{id}/keys}
+ * ({@link dev.codespire.orchestrator.factory.ProviderKeyResource}).
  *
  * <p>Admin-only in full, reads included: the listing names every inference endpoint the deployment
  * sends code to, which is where the "does code leave the boundary" question is actually answered.
@@ -36,7 +36,6 @@ import java.util.UUID;
 @Consumes(MediaType.APPLICATION_JSON)
 public class LlmProviderResource {
 
-    private static final Logger LOG = Logger.getLogger(LlmProviderResource.class);
     private static final Set<String> TYPES = Vendors.TYPES;
 
     @Inject
@@ -72,9 +71,6 @@ public class LlmProviderResource {
         }
         validator.ping(in.type(), in.baseUrl(), in.apiKey());
         LlmProviderView created = refusingAsBadRequest(() -> registry.create(in));
-        // validator.ping(...) just proved the key works; an apiKey is required to create
-        // (validate() above), so this call always re-validated it.
-        registry.recordCheck(UUID.fromString(created.id()), true, null);
         return Response.status(Response.Status.CREATED).entity(created).build();
     }
 
@@ -83,21 +79,12 @@ public class LlmProviderResource {
     @Path("/{id}")
     public LlmProviderView update(@PathParam("id") String id, LlmProviderInput in) {
         validate(in, false);
-        // Validate the key only when a new one is supplied (blank = keep the stored key).
-        boolean rotatingKey = in.apiKey() != null && !in.apiKey().isBlank();
-        if (rotatingKey) {
-            validator.ping(in.type(), in.baseUrl(), in.apiKey());
+        // Refused rather than ignored: a caller that sends a key would believe it was replaced.
+        if (in.apiKey() != null && !in.apiKey().isBlank()) {
+            throw badRequest("Update the key itself: PUT /api/llm-providers/" + uuid(id) + "/keys/{keyId}");
         }
-        LlmProviderView updated = refusingAsBadRequest(() -> registry.update(uuid(id), in))
+        return refusingAsBadRequest(() -> registry.update(uuid(id), in))
                 .orElseThrow(() -> new NotFoundException("No LLM provider " + id));
-        // Only record when a key was actually supplied and pinged: that's the only case that
-        // re-validated the credential. Recording success unconditionally would silently clear a
-        // real prior rejection on an update that never touched the key at all (mirrors
-        // ProviderResource.update).
-        if (rotatingKey) {
-            registry.recordCheck(uuid(id), true, null);
-        }
-        return updated;
     }
 
     @PUT
@@ -152,39 +139,6 @@ public class LlmProviderResource {
             throw new NotFoundException("No LLM provider " + id);
         }
         return Response.noContent().build();
-    }
-
-    /**
-     * Live key check against the provider's stored credential, mirroring the SCM and context
-     * providers' Check buttons. Records the outcome so the attention panel can report a key the
-     * provider has started refusing. Never returns the key; only a safe category of the failure.
-     */
-    @POST
-    @RolesAllowed("spire-admin")
-    @Path("/{id}/check")
-    @Consumes(MediaType.WILDCARD) // no request body — don't require a JSON content type
-    public CheckResult check(@PathParam("id") String id) {
-        LlmProviderConfig config = registry.resolveById(uuid(id))
-                .orElseThrow(() -> new NotFoundException("No LLM provider " + id));
-        LlmKeyValidator.CheckOutcome outcome =
-                validator.check(config.type(), config.baseUrl(), config.apiKey());
-        if (outcome.ok()) {
-            registry.recordCheck(config.id(), true, null);
-        } else if (outcome.isRejected()) {
-            // An unreachable provider (status 0) or any other non-auth failure (5xx, an unexpected
-            // status) is inconclusive, not a rejected key — leave the stored last_check_ok untouched
-            // so a transient outage cannot light up the row, and fixing the network can actually
-            // clear it.
-            registry.recordCheck(config.id(), false, outcome.detail());
-        }
-        if (!outcome.ok()) {
-            LOG.warnf("LLM provider %s (%s) key check failed: %s", id, config.type(), outcome.detail());
-        }
-        return new CheckResult(outcome.ok(), outcome.detail());
-    }
-
-    /** Result of {@link #check}: a safe {@code detail} on failure, null on success. */
-    public record CheckResult(boolean ok, String detail) {
     }
 
     private void validate(LlmProviderInput in, boolean creating) {

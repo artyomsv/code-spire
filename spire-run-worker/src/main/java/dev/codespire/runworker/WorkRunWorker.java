@@ -63,6 +63,7 @@ public class WorkRunWorker {
         try {
             RunResult result=WorkerStopped.after(()->registry.isAbandoned(id),()->launched(command,claim));
             if(cancelled(id) || store.revoked(command)) result=cancelledResult(command,result);
+            result=result.withPayer(command.execution().payer()); // The start names it too, and the broker may refuse the start.
             store.buildResult(result);
             isStored=true;
             // An empty ready holds no bundle (amendment 3): it supersedes nothing, and nothing can start from it or publish it.

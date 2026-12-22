@@ -127,8 +127,8 @@ export default function WorkItemPreparation({ item, changed }: { item: WorkItemD
       {/* A greyed option is not a guard: a model chosen before the harness stays in the form when the
           harness changes under it, and registering it would open a decision the build then refuses. */}
       {missing.length > 0 && <p role="alert">{chosen?.label ?? form.model} has no price for {missingLabel(missing)},
-        which {form.harness} reports. Enter each rate in Settings → LLM, or mark the type as one this vendor
-        does not bill, before registering this task.</p>}
+        which {form.harness} reports. Enter each rate in Settings → AI providers → Models, or mark the type as one this
+        vendor does not bill, before registering this task.</p>}
       {busy && <p role="status">{busy === 'saving' ? 'Registering the checked versions. The form unlocks when the server answers.' : 'Reading the current ticket versions…'}</p>}
       {references && <div><p>Specification: {references.specification.title}</p><p>Specification SHA-256: <code>{references.specification.artifact.sha256}</code></p>
         <details><summary>Single-step plan format</summary><p>Put this JSON in the plan ticket's body and replace the step text with the prepared task.</p>

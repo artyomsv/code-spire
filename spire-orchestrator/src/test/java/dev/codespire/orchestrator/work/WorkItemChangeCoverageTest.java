@@ -152,6 +152,8 @@ class WorkItemChangeCoverageTest {
                 "work_phase_attempt", "work_prepare_effect", "work_verify_effect",
                 // A gate answer reads it to confirm a held build before it opens a replacement verify gate.
                 "work_run_hold_outbox",
+                // Deleting a key asks whether a review round recorded it.
+                "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.
                 "app_setting", "dlq_entry", "llm_charge", "review_status")) {
             exempt.put(table, ACTION_ONLY);

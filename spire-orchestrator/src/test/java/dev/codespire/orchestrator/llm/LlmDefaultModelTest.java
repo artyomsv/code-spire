@@ -139,7 +139,7 @@ class LlmDefaultModelTest {
         defaultModels.setDefaultProvider(openai, openaiModel);
 
         LlmProviderView created = providers.create(new LlmProviderInput("TEST-ldm-new", "anthropic",
-                "https://llm.example.invalid", "TEST-key", null, null, true, true, anthropicModel));
+                "https://llm.example.invalid", null, null, null, true, true, anthropicModel));
 
         assertTrue(created.isDefault());
         assertEquals(Optional.of(anthropicModel), setting());
@@ -152,7 +152,7 @@ class LlmDefaultModelTest {
         defaultModels.setDefaultProvider(openai, openaiModel);
 
         assertThrows(IllegalArgumentException.class, () -> providers.create(new LlmProviderInput("TEST-ldm-new",
-                "anthropic", "https://llm.example.invalid", "TEST-key", null, null, true, true, null)));
+                "anthropic", "https://llm.example.invalid", null, null, null, true, true, null)));
 
         assertTrue(providers.get(openai).orElseThrow().isDefault(), "the default provider is unchanged");
         assertEquals(Optional.of(openaiModel), setting(), "the default model is unchanged");
@@ -198,7 +198,7 @@ class LlmDefaultModelTest {
         explodeOnWrite();
 
         assertThrows(RuntimeException.class, () -> providers.create(new LlmProviderInput("TEST-ldm-new", "openai",
-                "https://llm.example.invalid", "TEST-key", null, null, true, true, explode)));
+                "https://llm.example.invalid", null, null, null, true, true, explode)));
 
         assertTrue(providers.get(first).orElseThrow().isDefault(), "the old default is still the default");
         assertTrue(providers.list().stream().noneMatch(p -> p.name().equals("TEST-ldm-new")), "no new provider row");
@@ -245,7 +245,7 @@ class LlmDefaultModelTest {
 
     private UUID provider(String name, String type) {
         return UUID.fromString(providers.create(new LlmProviderInput(name, type,
-                "https://llm.example.invalid", "TEST-key", null, null, true, false, null)).id());
+                "https://llm.example.invalid", null, null, null, true, false, null)).id());
     }
 
     private Optional<String> setting() throws SQLException {

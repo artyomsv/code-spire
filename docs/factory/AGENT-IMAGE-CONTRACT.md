@@ -260,7 +260,7 @@ output and the value must exist before the build that carries it.
 The label is declared, never required. The Claude Code image ships without it: Claude Code has no command that
 prints its models, and it runs any Anthropic API model by name, so the orchestrator takes that harness's offer from
 the model catalog instead (`HarnessPolicy.offersFromCatalog`): every enabled `anthropic` model in
-`ai-catalog/v1/catalog.yaml` and in Settings → LLM → Models, at the thinking levels the catalog's `harness`
+`ai-catalog/v1/catalog.yaml` and in Settings → AI providers → Models, at the thinking levels the catalog's `harness`
 block states for it (none without one). A new Claude model is a catalog change, not an image rebuild, and a
 name of another vendor is refused `model_not_run_by_harness`. (Until 2026-11-20
 the list was a hand-kept `deploy/agent/claude-code/models.json` baked in by `build-claude-code.sh`.)

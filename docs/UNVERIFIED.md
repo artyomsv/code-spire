@@ -33,6 +33,71 @@ evidence would settle it**.
 
 ---
 
+## AI providers: shared keys, budgets and the page (2026-12-22)
+
+**The claim.** One pool of keys pays for reviews and agent runs. A key can be replaced in place, stops at its budget, and
+starts again on its reset day. A refused key leaves the pool. The page shows each key's spending and each seat's usage.
+
+**The tests pass in CI, and nine guards were broken on purpose there: each made a test fail.** **What ran live** (2026-12-22, a copy of the dev database on its own Docker stack, artyomsv/spire-test#177):
+the upgrade from 0.3.6, with every key still able to pay; an API review and a Claude Code review paid by one key; a wrong
+new key that was refused and changed nothing; a budget that refused both kinds of review with its date and, once raised, let
+them run; the page with real keys, in a browser.
+
+**What is still not proven live.**
+- **A replaced real key.** Only a fake secret at a mock vendor was saved in place, and never while a run used the old one.
+- **A build, and a refused run,** on a key that reviews share.
+- **A reset day that passes,** and a real 401 that takes a key out of the pool.
+- **A key that waits after its provider moved.** That it goes to no new address before a Check, and comes back when the old
+  address is set, is proven by tests only (docs/SMOKE-TEST.md, Mode T, step 3).
+- **A seat's numbers after a run.** The page showed numbers copied from another database.
+- **Kubernetes.**
+
+**Known limits, each without a fix here.**
+- **A key with no credit stays in the pool.** Only a 401 marks a key, and the vendor answers this case with another status. Seen
+  live: each review that got the key failed, and the next one used the other key.
+- **Older API reviews name no key,** so a key's spending starts too low in the month of the upgrade.
+- **A dead key that only a verify call or a reply meets is not checked.** The review is posted unverified, or the reply
+  fails. The key stays in the pool until a review call or a separate agent's call fails on it.
+- **A failed agent call can have the wrong key checked.** A failure names no key, so the key of the agent's last send is
+  checked. When an agent was sent with key A, stayed silent, and was sent again with key B, A's late 401 checks B. A stays
+  in the pool until its next failure. No charge is wrong.
+- **A short database fault can end an API review.** When the review's run number cannot be read, the review ends `refused`
+  before a key is chosen, because a guess could charge another run's key. Neither the retry nor the automatic restart starts
+  it again: press Re-run. A harness review does the same.
+- **A vendor that answers 401 for a missing scope would mark a working key.** After a failed review the app asks the
+  vendor for its model list with the key, and marks the key on a 401. A key that may call a model and not list models can
+  leave the pool this way, for builds too, if its vendor says 401 and not 403. No vendor's answer was measured. A 403 marks
+  nothing and is logged, so a key that its vendor refuses with 403 stays in use until a person presses Check.
+- **Two copies of one key are only named in the upgrade's log.** The page does not say later that two providers hold the
+  same key, and each copy's budget counts alone.
+- **A late answer from an older review worker can still be charged twice.** An answer and each stored outcome now name
+  their run, and the charge uses it. An answer that names none is charged under the run that is current when it arrives,
+  as before. An outcome that an older worker stored is charged under the run that reads it. This ends when every review
+  worker is upgraded and the old stored outcomes are of no more use. Proven by tests only: no live run had a late answer.
+- **A review that is running during the upgrade can wait for a person.** An older orchestrator can send a second run's
+  request without its run number. The new version then reads the answer as one of the first run and drops it, and the
+  review stays "reviewing". Press Stop, then Re-run. No test covers it.
+- **An answer from a review worker of an older version names no key.** Its charge names the key its round uses at that
+  moment, which can be another one. This ends when every review worker is upgraded.
+- **A run dispatched again with another key can still lose its key's id.** With the same key the row keeps it. With
+  another key the row names nobody until the start or the result says which send ran, and the row is filled before the
+  charge. Two cases stay: an older run worker says it on neither, and a run whose worker was lost is reported by the
+  watchdog, which does not know the key. That charge counts against no budget. It is not repaired when a start or a
+  result with the key comes later: the ledger keeps the first charge of a call. The key can then go over its budget by
+  the cost of that run; the watchdog's charge has no amount, because nobody measured the use. Proven by tests only: no
+  live dispatch went unconfirmed.
+- **A re-run at the moment an answer arrives is proven with a stand-in lock.** The tests show the order of the steps; the
+  real lock has its own test. A failure event (`ReviewFailed`) names no run, so an earlier run's failure can still end a
+  re-run on the same commit, as before.
+- **An overrun is possible and unmeasured.** Charges are written after the call, and two calls can choose the same key
+  at once.
+
+**What evidence would settle it.** On a copy of a real database: the upgrade, then the steps of SMOKE-TEST Mode T. For the
+first limit, a live reply on a key revoked at the vendor, then the next review, which must mark the key. For the late
+answer, a Re-run while run 1's answer is still on the topic, and one charge for each call.
+
+---
+
 ## Several factory runs at a time (2026-12-22, artyomsv/code-spire#668)
 
 **The claim.** One run worker has as many factory runs in hand as `SPIRE_RUN_BUILD_CONCURRENCY` says, and a stop leaves
@@ -80,19 +145,25 @@ plan keeps its model credential in the model proxy. A build or a fix that writes
 web proxy; a specification or a plan has no web proxy. A run on an API key
 that would have no model proxy is refused, `credential_proxy_required`, before a container exists.
 
-**Why nothing catches it today.**
-- **No build on an API key has run live under `ALL` on Docker.** The dev stack has no OpenAI key that works for Codex (the
-  vendor refuses the one it holds), so the run that would prove it cannot be made there. The builder, the refusal and the
-  containers are proven by tests with fakes and a stand-in agent only. A seat's build under `ALL` on Docker has not run
-  live either.
-- **A long build through the model proxy is unmeasured.** The model proxy bounds requests in number, size and time. Those
-  bounds were met by live reviews, which make fewer calls than a build.
-- **The refusal has not been seen on a screen.** The run page's sentence, the refused review and the refused reply are
-  proven by tests.
+**What ran live** (2026-12-22, dev stack on Docker, images of the pull request's head, the older dev orchestrator).
+Codex on a seat built a ticket and opened artyomsv/spire-test#176: it downloaded an npm package through the web proxy, and
+the seat's token was not in the agent. Claude Code reviewed that pull request on an API key, which was not in the agent. A
+Codex run on an API key reached OpenAI, which refused the key for Codex for a billing reason (400). `REVIEWS` and `OFF`
+refused a run on an API key with no container, and a seat's review ran under `OFF`. List and Open worked with a stand-in
+agent.
 
-**What evidence would settle it.** One item build on a working API key on Docker with the default settings: it downloads a
-package, passes its checks and opens its pull request, with no key in `docker inspect` of the agent. Then the same build
-with `SPIRE_RUN_CREDENTIAL_PROXY_MODE=REVIEWS`, refused with the sentence on its run page.
+**What is still not proven.**
+- **No model has finished a build on an API key under `ALL` on Docker.** The dev stack has no OpenAI key that works for
+  Codex. A `/fix`, a land fix, a retried build and a plan of several steps have not run in this mode either.
+- **A long build through the model proxy is unmeasured.** The model proxy bounds requests in number, size and time. The
+  live build made four model calls.
+- **A slow start of the model proxy is unexplained.** Two units waited 27 seconds for it, the others 4 to 8. The limit is
+  120 seconds.
+- **The refusal has not been seen on a screen.** The run page's sentence, the refused review and the refused reply are
+  proven by tests. The live orchestrator was older than the change.
+
+**What evidence would settle it.** One item build on a working API key on Docker with the default settings that opens its
+pull request, and a refused run read on its run page.
 
 ---
 

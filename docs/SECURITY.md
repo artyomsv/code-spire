@@ -86,7 +86,7 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   makes register, re-run and DLQ replay admin. *What does the payload contain* makes `GET /api/dlq`
   admin despite changing nothing — a dead-letter row carries the raw wire record, quoting source or
   carrying a brokered credential. *Is it configuration* makes every registry admin-only **including
-  its reads**: SCM providers, LLM providers and models, context providers, prompt overrides, webhook
+  its reads**: SCM providers, LLM providers, their keys and models, context providers, prompt overrides, webhook
   registrations and the global settings.
 - The third rule replaced an earlier decision that the registries were viewer-readable because no
   secret is ever in the payload. That was true, and it was the wrong test: a registry listing is an
@@ -175,8 +175,12 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   for retry and diagnostics log only row ids. Legacy auth columns remain for one release.
   Compatible account/source kinds and equal origins are enforced before a credential is shared;
   disabled accounts resolve no context credentials. Account deletion is refused while sources
-  refer to it. Scope reports are advisory metadata and confer no authorization. LLM/harness
-  credential registries and deployment bootstrap secrets keep their existing boundaries.
+  refer to it. Scope reports are advisory metadata and confer no authorization. Deployment
+  bootstrap secrets keep their existing boundaries. Vendor API keys and seats are in
+  `harness_credential` under AAD `harness-credential:<id>` (V159). No API returns a key. A stored key is
+  sent only to the address it was accepted at: when its provider gets another address the key waits, and only an
+  operator's Check of the secret version and the address on their screen, or a new secret, releases it. So who can change a provider's
+  address cannot receive its stored keys by that change alone. An admin can still press Check there on purpose.
 - **Event payloads are encrypted** in the event log — events don't carry diffs (ADR-011: metadata
   only, diffs re-fetched), but **findings and context items may quote source code**, which must not
   sit in the DB in cleartext. Randomized (AES-GCM) by default; where an encrypted value must
@@ -326,6 +330,10 @@ opens/updates a PR triggers a paid LLM call.
   deployment that configures nothing has no ceiling and behaves exactly as before; and the cap is
   **soft**, since charges are recorded after a call completes, with overshoot bounded by in-flight
   reviews × per-review cost.
+- **A budget for each API key (V159, ADR-023 amended 2026-12-22).** The pool stops choosing a key when this app has spent
+  its monthly budget on it. It is as soft as the caps: the charge is written after the call, so a key can go over. It is
+  not a limit at the vendor. The key keeps working for anyone who holds it, and what is spent outside this app is not
+  seen. Set the vendor's own limit too.
 - **Deferred (FR-later):** per-repo/workspace **admission rate limit** (Spec B — the only part of the
   caps work needing new storage), per-repo *spend* caps (blocked on `llm_charge` carrying no
   `provider_type`), and bot-authored-PR skip. Draft/WIP-PR skip and the giant-PR guard are no longer
@@ -455,7 +463,8 @@ What this does not remove: the agent can still spend the credential through the 
 for as long as the run lasts; it just cannot carry it out. `docker inspect` of the model proxy prints the
 credential, as it printed the agent's before.
 
-**No setting puts an API key in an agent.** An API key is shared by every run it pays for, so a run on one whose unit
+**No setting puts an API key in an agent.** An API key is shared by every review and every run it pays for (one pool
+since 2026-12-22, ADR-031), so a run on one whose unit
 would have no model proxy is refused before a container or a secret exists (`credential_proxy_required`): proxy mode
 `OFF`, a build under `REVIEWS`, egress `off`, or a harness that declares no credential route. A run on a subscription
 seat is not refused there, and its agent then holds the sign-in file with its access token and id token, never a refresh

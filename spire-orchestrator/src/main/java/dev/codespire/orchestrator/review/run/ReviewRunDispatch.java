@@ -13,6 +13,8 @@ import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.factory.RunCredentials;
 import dev.codespire.orchestrator.factory.RunFunding;
 import dev.codespire.orchestrator.factory.RunLaunch;
+import dev.codespire.orchestrator.factory.KeyAddressChangedException;
+import dev.codespire.orchestrator.factory.KeyBudgetReachedException;
 import dev.codespire.orchestrator.factory.SeatsRestingException;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import dev.codespire.orchestrator.provider.ScmProvider;
@@ -114,6 +116,12 @@ public class ReviewRunDispatch {
         } catch (SeatsRestingException resting) {
             // The time the first seat returns, on the review's note and attention row; no key is tried.
             return new Refused(resting.runRefusal());
+        } catch (KeyBudgetReachedException reached) {
+            // The date the first budget starts again, in the same places; no seat is tried.
+            return new Refused(reached.runRefusal());
+        } catch (KeyAddressChangedException changed) {
+            // Which button brings a key back, in the same places.
+            return new Refused(changed.runRefusal());
         } catch (IllegalStateException refusal) {
             return new Refused(refusal.getMessage());
         }
@@ -180,7 +188,7 @@ public class ReviewRunDispatch {
                         : config.reviewWallClockSeconds(),
                 credentials.packScm(runId, login(reviewer), reviewer.secret()),
                 credentials.packHarness(runId, funded.handedOver()), false, target.targetBranch())
-                .atEffort(choice.effort());
+                .atEffort(choice.effort()).paidWith(funded.member().payer());
         RunCommand.ExecuteRun paid = choice.subscription() ? execution.paidBySignIn() : execution;
         RunCommand command = target.untrusted()
                 ? new RunCommand.ExecuteUntrustedReviewRun(runId, paid, binding, request.inputs(), target.pullRef())
@@ -194,7 +202,7 @@ public class ReviewRunDispatch {
         FactoryRunProjection.QueuedRun row = new FactoryRunProjection.QueuedRun(built.command().runId(), execution.harness(),
                 execution.model(), execution.baseBranch(), execution.baseCommit(), execution.branch(),
                 login(target.reviewer()), funded.member().id()).asReviewFor(request.binding())
-                .withWallClock(execution.maxWallClockSeconds());
+                .withWallClock(execution.maxWallClockSeconds()).withCredentialVersion(funded.member().secretVersion());
         return request.choice().subscription() ? row.paidBySubscription() : row;
     }
 

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.work.HarnessPayer;
 import dev.codespire.runtime.RunHandle;
 import jakarta.enterprise.inject.Vetoed;
 import java.time.Duration;
@@ -83,6 +84,17 @@ class ReadOnlyRunShutdownTest {
         assertTrue(failed.retryable());
         assertTrue(failed.detail().startsWith("worker_stopped: "), failed.detail());
         assertTrue(failed.detail().contains("this run"), "a specification is not a review: " + failed.detail());
+    }
+
+    /** The stop's report is charged, and the run's own start may never have arrived. */
+    @Test
+    void theReportOfAStoppedRunNamesWhoPays() {
+        HarnessPayer payer = new HarnessPayer("TEST-member-id", 3);
+        registry.begin(RUN_A, payer);
+
+        shutdown.stop(null);
+
+        assertEquals(payer, reported.getFirst().payer());
     }
 
     @Test

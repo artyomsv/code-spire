@@ -56,7 +56,7 @@ function RoundDetails({ round }: { round: ReviewFixView }) {
     {round.runId && <> · <Link to={`/runs/${encodeURIComponent(round.runId)}`}>Open run</Link></>}
     {round.verification && <> · verify {round.verification.toLowerCase()}</>}
     <Remaining round={round} />
-    {round.reason && <p className="factory-note">{workReason(round.reason)}{round.note && <> ({round.note})</>}</p>}
+    {round.reason && <p className="factory-note">{workReason(round.reason)}{round.note && <> ({workReason(round.note)})</>}</p>}
     {round.sameModel && <p className="prov-sub">The fix and the review use the same model, so the review may agree with the fix too easily.</p>}
     <details><summary>{count} {noun}{count !== 1 && 's'} to fix</summary>
       <ul>{round.targets.map(target => <li key={target.number}>

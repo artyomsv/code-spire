@@ -85,26 +85,28 @@ public class ReadOnlyRunShutdown {
     void stop(@Observes ShutdownEvent event) {
         long deadline = System.nanoTime() + budget.toNanos();
         registry.stop();
-        List<String> stopped = answerOpenRuns();
+        List<RunResult.RunFailed> stopped = answerOpenRuns();
         // Every agent first: a report may wait for the broker, and the cluster may end this process meanwhile.
-        for (String runId : stopped) {
-            guarded(runId, "its unit could not be stopped", () -> cancel(runId));
+        for (RunResult.RunFailed result : stopped) {
+            guarded(result.runId(), "its unit could not be stopped", () -> cancel(result.runId()));
         }
         Map<String, CompletableFuture<?>> sent = new LinkedHashMap<>();
-        for (String runId : stopped) {
-            sent.put(runId, results.send(stoppedResult(runId)));
+        for (RunResult.RunFailed result : stopped) {
+            sent.put(result.runId(), results.send(result));
         }
         sent.forEach((runId, answer) -> guarded(runId, "its end could not be recorded",
                 () -> recordReported(runId, answer, deadline)));
         awaitOwnReports(deadline);
     }
 
-    private List<String> answerOpenRuns() {
-        List<String> stopped = new ArrayList<>();
+    /** The result of each run the stop answers for, built before its own thread can forget the run and who pays for it. */
+    private List<RunResult.RunFailed> answerOpenRuns() {
+        List<RunResult.RunFailed> stopped = new ArrayList<>();
         for (String runId : registry.unanswered()) {
+            RunResult.RunFailed result = stoppedResult(runId);
             // A cancelled run's unit is stopped already, and its own thread says CANCELLED, which nothing restarts.
             if (!wasCancelled(runId) && registry.answerIfOpen(runId)) {
-                stopped.add(runId);
+                stopped.add(result);
             }
         }
         return stopped;
@@ -157,9 +159,9 @@ public class ReadOnlyRunShutdown {
         }
     }
 
-    private static RunResult stoppedResult(String runId) {
+    private RunResult.RunFailed stoppedResult(String runId) {
         return new RunResult.RunFailed(runId, RunFailureCause.WORKER_FAILED.name(), DETAIL,
-                RunFailureCause.WORKER_FAILED.isRetryable(), null, List.of());
+                RunFailureCause.WORKER_FAILED.isRetryable(), null, List.of(), registry.payerOf(runId).orElse(null));
     }
 
     /** Only once the result is out: the preserved lease and the claim tell the watchdog to remove, not to report. */

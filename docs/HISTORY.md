@@ -4335,7 +4335,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   `credential_proxy_required`, before a container exists; a review and a reply are then refused, not failed, and the
   run page says what to change. A subscription seat is not refused, and a fork keeps `fork_requires_credential_proxy`.
   Before that, the Docker arm got a web proxy beside the model proxy, so a build still downloads packages and the
-  List and Open internet settings work there. Not live-proven with an API key (docs/UNVERIFIED.md).
+  List and Open internet settings work there. Live-proven 2026-12-22 on the dev stack on Docker: a build by Codex on a
+  seat, a review by Claude Code on an API key, both refusals, and List and Open with a stand-in agent. No model has
+  finished a build on an API key (docs/UNVERIFIED.md).
 
   Upgrading (run worker on Docker; the Helm chart already sets `ALL`):
   - Roll the orchestrator before the run worker. An older orchestrator does not know `credential_proxy_required`: it
@@ -4430,3 +4432,60 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     would win, and the render cannot see them. The same is true of `SPIRE_RUN_BUILD_LANE`, `SPIRE_RUN_K8S_REQUEST_CPU`,
     `SPIRE_RUN_K8S_REQUEST_MEMORY` and `SPIRE_RUN_K8S_DISK_SIZE` with a profile in front.
   - `helm upgrade --reuse-values` works: the older values have no `buildConcurrency`, and that means 1.
+
+- **One pool of provider keys, budgets, and one page (2026-12-22, V159).** A vendor key was entered twice, once for
+  reviews and once for agent runs, and a run's key could not be replaced in place. Settings → AI providers now replaces
+  the two screens. Each provider has its keys, and one key can pay for reviews and for runs (ADR-031, amended). A key is
+  replaced in place, is tested before it is saved, and can have a monthly budget with a reset day (ADR-023, amended). A
+  subscription seat shows its usage and when each window starts again. The old addresses redirect. Live-proven
+  2026-12-22 on a copy of the dev stack on Docker, except for the points in docs/UNVERIFIED.md
+  (PR artyomsv/code-spire#681).
+
+  **Upgrading (one pool of provider keys):**
+  1. Back up the database, and keep the encryption keyset with it. **There is no rollback without this backup**: the new
+     version moves the keys, and an older orchestrator then finds none.
+  2. Stop every orchestrator. An old one that still runs reads the column that the new one empties.
+  3. Start the new orchestrator. It moves the keys before it does any other work. Then roll the review workers and the run
+     workers. Until a review worker is rolled its answers do not name their key, and a charge names the key the review
+     uses at that moment.
+  4. Read its log for keys it could not move, and open Settings → AI providers to check the result.
+
+  What can be different after the upgrade:
+  - Keys are shared at once. A review key at the vendor's own address now pays for builds too, and a build key pays for
+    the reviews of the provider it is linked to.
+  - A key that could not be decrypted is named in the log at every start. Its provider's reviews are refused, unless the
+    provider has another usable key. Enter the key again on the page.
+  - A build key whose only matching provider is switched off gets a new provider and still pays for builds. If a provider
+    is switched off later, its keys stop paying for builds too.
+  - A build key saved with an address that is not the vendor's own stops paying for builds. A harness always calls the
+    vendor, whatever the address says. The key still pays for reviews of its provider.
+  - A provider whose own key is the same as a build key it has, and that build key is switched off or rejected, has no
+    usable key, unless it has another one. Switch the key on when it is off. Press Check, or clear the rejection, when it
+    is rejected. A key that is off and rejected needs both. The log names the provider and the key. The upgrade does not
+    switch it on: somebody switched it off.
+  - If a provider's own key is the same as a build key of that provider, one key stays. If two providers of one vendor
+    have the same key, each keeps its copy, because repositories name the provider that pays. The log of the first start
+    names both labels and both providers. **A budget counts each copy
+    alone: split it between the copies, or remove one copy.** A copy that you replace, or that the vendor refuses, leaves
+    the other in use.
+  - A provider key that failed its last check before the upgrade is moved as a usable key, for builds too. The log names
+    it. Press Check, or replace it.
+  - Build keys at an address no switched-on provider had get a new provider, named after the first of them. It is not
+    the default.
+  - A script that called `POST /api/harness-credentials` must use `POST /api/llm-providers/{id}/keys`. A script that
+    changed a key with `PUT /api/llm-providers/{id}` must use `PUT /api/llm-providers/{id}/keys/{keyId}`. The check of a
+    provider, `POST /api/llm-providers/{id}/check`, is now a check of a key, `POST …/keys/{keyId}/check`.
+  - A key is now tied to the address it was accepted at. The upgrade ties each key to the address its provider has at that
+    moment. When you change a provider's address later, its keys wait and its reviews are refused with
+    `key_address_changed` until you press Check on a key or enter a new one. Set the address back and they work again.
+    A trailing slash is no change.
+  - A script that checks a key must send `{"baseUrl": …, "secretVersion": …}` too: the address of the provider and
+    the `secretVersion` that `GET …/keys` shows for the key. Without one of them the answer is 400. When the provider
+    has another address by now, or the key was replaced, it is 409 and the key is sent nowhere.
+  - A script that sends an `apiKey` to one of the two `keys` addresses must also send `baseUrl`, the address of the
+    provider as `GET /api/llm-providers` shows it. Without it the answer is 400. When the provider has another address by
+    now it is 409, and the key is sent nowhere. A change of the label or the budget alone needs no `baseUrl`.
+  - A provider's reviews now use its keys in turn. A key whose account has no credit left stays Available and passes a
+    Check, so each review that gets it fails. Switch such a key off, or add credit.
+  - No key has a budget until you set one. An API review from before the upgrade names no key, so "Spent by this app" starts
+    too low: set the first budget lower, or count on it from the next reset.

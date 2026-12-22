@@ -3,6 +3,8 @@ package dev.codespire.contract.event;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 
+import dev.codespire.contract.work.HarnessPayer;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -23,10 +25,36 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
 
     String runId();
 
-    record RunStarted(String runId, String providerRunId) implements RunResult {
+    /**
+     * The pool member the run's command was sent with, null when nobody knows it: a command that named none, an older
+     * worker, or a watchdog that holds no command. Every result that is charged carries it, because the start that
+     * names it too can be the one record the broker refuses.
+     */
+    default HarnessPayer payer() {
+        return null;
+    }
+
+    /** Rebuild naming who paid. Not a default on purpose: a new result must decide whether it carries a payer. */
+    RunResult withPayer(HarnessPayer member);
+
+    /**
+     * @param payer the pool member the command this worker ran was sent with, null when it named none. A dispatch can be
+     *              sent twice with two members, so this is what settles which one pays.
+     */
+    record RunStarted(String runId, String providerRunId, HarnessPayer payer) implements RunResult {
+
+        /** A start that names no payer; absent on the wire, from an older worker, reads the same. */
+        public RunStarted(String runId, String providerRunId) {
+            this(runId, providerRunId, null);
+        }
 
         public RunStarted {
             Objects.requireNonNull(runId, "runId");
+        }
+
+        @Override
+        public RunStarted withPayer(HarnessPayer member) {
+            return new RunStarted(runId, providerRunId, member);
         }
     }
 
@@ -53,7 +81,8 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
     record RunWorkReady(String runId, dev.codespire.contract.work.WorkRunBinding work, String head,
                         List<String> changedPaths, Map<String, Long> tokenUsage,
                         long activeWallSeconds, dev.codespire.contract.work.StepSummary stepSummary,
-                        String startFromHead, boolean empty, List<EgressAttempt> egress) implements RunResult {
+                        String startFromHead, boolean empty, List<EgressAttempt> egress,
+                        HarnessPayer payer) implements RunResult {
         public RunWorkReady {
             egress = egressOrNone(egress);
             if (runId == null || runId.isBlank()) throw new IllegalArgumentException("A ready run needs its identity");
@@ -75,27 +104,32 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
 
         public RunWorkReady(String runId, dev.codespire.contract.work.WorkRunBinding work, String head,
                             List<String> changedPaths, Map<String, Long> tokenUsage, long activeWallSeconds) {
-            this(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, null, null, false, List.of());
+            this(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, null, null, false, List.of(), null);
         }
 
         /** Rebuild carrying the agent's step summary, enumerating the components once. */
         public RunWorkReady withStepSummary(dev.codespire.contract.work.StepSummary summary) {
-            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, summary, startFromHead, empty, egress);
+            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, summary, startFromHead, empty, egress, payer);
         }
 
         /** Rebuild carrying the head the build started from, enumerating the components once. */
         public RunWorkReady withStartFromHead(String start) {
-            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, start, empty, egress);
+            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, start, empty, egress, payer);
         }
 
         /** Rebuild saying whether the build committed nothing, enumerating the components once. */
         public RunWorkReady withEmpty(boolean nothingCommitted) {
-            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, nothingCommitted, egress);
+            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, nothingCommitted, egress, payer);
         }
 
         /** Rebuild carrying what the agent asked its egress proxy for, enumerating the components once. */
         public RunWorkReady withEgress(List<EgressAttempt> attempts) {
-            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, empty, attempts);
+            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, empty, attempts, payer);
+        }
+
+        @Override
+        public RunWorkReady withPayer(HarnessPayer member) {
+            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, empty, egress, member);
         }
     }
 
@@ -198,14 +232,22 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
      * would make {@link #refused()} answer false for a run the gate DID refuse, and the row would
      * be written as "delivered nothing" — a silent lie in place of a loud stop.
      *
-     * <p>There is deliberately <b>no shorter constructor</b>. Adding a component to a wire record
+     * <p>The one shorter constructor names no payer, which the worker adds in one place before it
+     * sends ({@link #withPayer}). It is for a new result only. Adding a component to a wire record
      * silently drops it at every rebuild site while the convenience constructors stay valid — the
-     * trap this repository paid for on {@code ReviewResult}. Rebuild through {@link
-     * #withAgentUnobserved(boolean)}, which enumerates the components once, next to the record.
+     * trap this repository paid for on {@code ReviewResult}. Rebuild through the withers, which
+     * enumerate the components once, next to the record.
      */
     record RunFinished(String runId, String pushedRef, List<String> changedPaths,
                        List<BlockedChange> blocked, Map<String, Long> tokenUsage,
-                       boolean agentUnobserved, List<EgressAttempt> egress) implements RunResult {
+                       boolean agentUnobserved, List<EgressAttempt> egress,
+                       HarnessPayer payer) implements RunResult {
+
+        /** A new result, before the worker names who paid. */
+        public RunFinished(String runId, String pushedRef, List<String> changedPaths, List<BlockedChange> blocked,
+                           Map<String, Long> tokenUsage, boolean agentUnobserved, List<EgressAttempt> egress) {
+            this(runId, pushedRef, changedPaths, blocked, tokenUsage, agentUnobserved, egress, null);
+        }
 
         public RunFinished {
             Objects.requireNonNull(runId, "runId");
@@ -245,12 +287,17 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
 
         /** Rebuild carrying a different observation flag, enumerating the components once. */
         public RunFinished withAgentUnobserved(boolean unobserved) {
-            return new RunFinished(runId, pushedRef, changedPaths, blocked, tokenUsage, unobserved, egress);
+            return new RunFinished(runId, pushedRef, changedPaths, blocked, tokenUsage, unobserved, egress, payer);
         }
 
         /** Rebuild carrying what the agent asked its egress proxy for, enumerating the components once. */
         public RunFinished withEgress(List<EgressAttempt> attempts) {
-            return new RunFinished(runId, pushedRef, changedPaths, blocked, tokenUsage, agentUnobserved, attempts);
+            return new RunFinished(runId, pushedRef, changedPaths, blocked, tokenUsage, agentUnobserved, attempts, payer);
+        }
+
+        @Override
+        public RunFinished withPayer(HarnessPayer member) {
+            return new RunFinished(runId, pushedRef, changedPaths, blocked, tokenUsage, agentUnobserved, egress, member);
         }
     }
 
@@ -270,12 +317,19 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
      * ledger tells them apart by the CAUSE rather than by this field, since a post-agent failure
      * with unmeasured usage must still be charged — see {@code RunFailureCause.agentMayHaveSpent}.
      *
-     * <p>Rebuild through {@link #withUsage(java.util.Map)} rather than a shorter constructor —
-     * adding a component to a wire record silently drops it at every rebuild site while a
-     * convenience constructor stays valid.
+     * <p>Rebuild through the withers rather than the shorter constructor, which is for a new result
+     * that does not name who paid yet — adding a component to a wire record silently drops it at
+     * every rebuild site while a convenience constructor stays valid.
      */
     record RunFailed(String runId, String cause, String detail, boolean retryable,
-                     Map<String, Long> tokenUsage, List<EgressAttempt> egress) implements RunResult {
+                     Map<String, Long> tokenUsage, List<EgressAttempt> egress,
+                     HarnessPayer payer) implements RunResult {
+
+        /** A new failure that names no payer. */
+        public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
+                         List<EgressAttempt> egress) {
+            this(runId, cause, detail, retryable, tokenUsage, egress, null);
+        }
 
         public RunFailed {
             Objects.requireNonNull(runId, "runId");
@@ -304,12 +358,17 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
 
         /** Rebuild carrying measured usage, enumerating the components once. */
         public RunFailed withUsage(Map<String, Long> usage) {
-            return new RunFailed(runId, cause, detail, retryable, usage, egress);
+            return new RunFailed(runId, cause, detail, retryable, usage, egress, payer);
         }
 
         /** Rebuild carrying what the agent asked its egress proxy for, enumerating the components once. */
         public RunFailed withEgress(List<EgressAttempt> attempts) {
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, attempts);
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, attempts, payer);
+        }
+
+        @Override
+        public RunFailed withPayer(HarnessPayer member) {
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, member);
         }
     }
 }

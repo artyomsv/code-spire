@@ -37,7 +37,7 @@ final class HeldBuildObserver implements RunObserver {
         worker.registry.register(id, command.execution().harness(), handle, notes);
         worker.store.recordUnit(id, unitId);
         worker.leases.recordUnit(id, unitId);
-        worker.results.report(new RunResult.RunStarted(id, unitId));
+        worker.results.report(new RunResult.RunStarted(id, unitId, command.execution().payer()));
         if (worker.cancelled(id) || worker.store.revoked(command)) {
             worker.registry.cancel(id);
             worker.runtime.cancel(handle);

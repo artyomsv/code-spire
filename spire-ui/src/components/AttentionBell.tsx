@@ -20,7 +20,9 @@ const ACTION_LABELS: Record<string, string> = {
   // service still carries them; it must read as the screen it lands on, not as "Open".
   '/settings/webhooks': 'Settings · Repositories',
   '/settings/providers': 'Settings · Accounts',
-  '/settings/llm': 'Settings · LLM',
+  '/settings/ai-providers': 'Settings · AI providers',
+  // The address the model settings had before AI providers; it redirects there.
+  '/settings/llm': 'Settings · AI providers',
   '/settings/context': 'Settings · Context',
   '/settings/dlq': 'Dead-letter',
   '/': 'Reviews',

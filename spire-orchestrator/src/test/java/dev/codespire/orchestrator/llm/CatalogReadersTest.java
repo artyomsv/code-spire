@@ -58,7 +58,7 @@ class CatalogReadersTest {
     /** Put the model in use: the default review model of an enabled default provider of its vendor. */
     private void provideWith(String model, String type) {
         UUID provider = UUID.fromString(providers.create(new LlmProviderInput(PROVIDER, type, "http://example.invalid",
-                "sk-test", 0.2, null, true, false, null)).id());
+                null, 0.2, null, true, false, null)).id());
         defaultModels.setDefaultProvider(provider, model);
     }
 
