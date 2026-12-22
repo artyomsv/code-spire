@@ -283,7 +283,7 @@ slot, add to what you have now:
 | `limits.cpu` | 4500m | 17 | 21500m |
 | `limits.memory` | 5184Mi | 18Gi | 23616Mi |
 | `persistentvolumeclaims` | 2 | 13 | 15 |
-| `requests.storage` | 4Gi (`runWorker.runs.disk.size`, and 2Gi for its checks) | 26Gi | 30Gi |
+| `requests.storage` | 4Gi (`runWorker.runs.disk.size`, and once more the larger of it and 2Gi) | 26Gi | 30Gi |
 
 ```yaml
 runWorker:
@@ -301,8 +301,10 @@ runWorker:
 
 - The requests are for the default `runWorker.runs.requests` (250m, 1Gi). If you raise those, add the difference for every
   slot and once for the sign-in.
-- If you change `runWorker.runs.disk.size`, count the new size for every slot and every build that waits. The disk for the
-  checks stays 2Gi.
+- A build slot can hold two disks at once. A build that starts from an earlier one (a later plan step, a retry or a land
+  fix) has its own disk and the earlier build's, each of `runWorker.runs.disk.size`. A check has the build's disk and one of
+  its own, always 2Gi. So with `disk.size: 5Gi` a slot needs 10Gi, and with `1Gi` it needs 3Gi. A build that waits needs one
+  disk more.
 - One more review slot needs the first five rows, and no claim and no storage.
 - The cluster itself must have that much free. The quota is a limit and reserves nothing.
 - The render refuses a quota that is too small for the slots and one seat sign-in. It names each key and the smallest value
@@ -310,6 +312,11 @@ runWorker:
 - The smallest value leaves no room for more. An approved delivery makes a publisher pod that takes no slot (requests 100m
   and 256Mi, limits 1 CPU and 2Gi). The default quota has room for one beside a full house, and the table keeps it.
 - With `runWorker.buildLane: "off"` there are no build slots, so the render asks no room for them.
+- Set the slots only with the two chart values. The render refuses `SPIRE_RUN_BUILD_CONCURRENCY`,
+  `SPIRE_RUN_REVIEW_CONCURRENCY`, `SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY` and
+  `SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY` in `runWorker.extraEnv`. It cannot read a Secret or ConfigMap of
+  `runWorker.extraEnvFrom`: never put the two `SMALLRYE_` names there, or the worker does another number of runs than the
+  quota was checked for.
 
 **A build that waits or failed keeps its claim.** It keeps it while it waits for your decision, and for
 `runWorker.runs.heldRetention` (7 days) after it failed or was stopped. So size `persistentvolumeclaims` and
@@ -518,8 +525,8 @@ A cluster must have:
 | `runWorker.buildLane` | `SPIRE_RUN_BUILD_LANE` | `"on"` | `"on"` or `"off"`, quoted; see the table above. Anything else fails the render. |
 | not a chart value | `SPIRE_RUN_CREDENTIAL_PROXY_MODE` | `ALL` | set by the chart: this arm runs no agent that holds a model credential. The render fails if `runWorker.extraEnv` names it. |
 | `runWorker.startupSeconds` | (the startup probe) | 480 | must be at least 120 + `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` + `SPIRE_RUN_K8S_SEAL_DEADLINE` |
-| `runWorker.reviewConcurrency` | `SPIRE_RUN_REVIEW_CONCURRENCY` | 2 | reviews at once; a whole number of at least 1, or the render fails |
-| `runWorker.buildConcurrency` | `SPIRE_RUN_BUILD_CONCURRENCY` | 1 | factory runs at once; the same rule. See "Several builds at a time" |
+| `runWorker.reviewConcurrency` | `SPIRE_RUN_REVIEW_CONCURRENCY` | 2 | reviews at once; a whole number of at least 1, or the render fails. Not set (`helm upgrade --reuse-values`): 2 |
+| `runWorker.buildConcurrency` | `SPIRE_RUN_BUILD_CONCURRENCY` | 1 | factory runs at once; the same rule. Not set: 1. See "Several builds at a time" |
 | `runWorker.runs.quota.*` | | seven keys | see the quota above |
 | `runWorker.runs.disk.size` | `SPIRE_RUN_K8S_DISK_SIZE` | `2Gi` | the claim of a run that pushes |
 | `runWorker.runs.disk.storageClass` | `SPIRE_RUN_K8S_DISK_STORAGE_CLASS` | empty | empty: the cluster's default class |

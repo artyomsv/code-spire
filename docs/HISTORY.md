@@ -4401,8 +4401,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   is `SPIRE_RUN_BUILD_CONCURRENCY` in the chart, and both Compose files pass both slot numbers through. The render now
   compares every quota key with the review slots, the build slots and one seat sign-in, and names each key that is too small
   with the smallest value that fits. The pod sizes are repeated for the chart in `files/unit-sizes.yaml`, and two Java tests
-  compare that file with the code. Reading the code changed two numbers of the plan: the disk of a check is always 2Gi and
-  not `disk.size`, and a sign-in pod's request follows `runWorker.runs.requests` as an agent's does. An approved delivery's
+  compare that file with the code. Reading the code changed two numbers of the plan. A slot needs `disk.size` and
+  once more the larger of it and 2Gi: a check's disk is always 2Gi, and a build that starts from an earlier one keeps that
+  build's disk beside its own. A sign-in pod's request follows `runWorker.runs.requests` as an agent's does. An approved delivery's
   publisher pod takes no slot and is not counted (docs/UNVERIFIED.md, "Several factory runs at a time").
 
   Upgrading (chart installs with the run worker on; no migration, no message and no order):
@@ -4411,4 +4412,7 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - `runWorker.reviewConcurrency` must be a whole number of at least 1.
   - An install that set `SPIRE_RUN_BUILD_CONCURRENCY` in `runWorker.extraEnv` fails to render: remove it there and set
     `runWorker.buildConcurrency`. An `extraEnvFrom` Secret or ConfigMap that holds it does nothing now: the chart's value
-    wins.
+    wins. The names of the thread pools behind the slots (`SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY` and the
+    one for `REVIEW_RUNS`) are refused in `extraEnv` too, and must not be in an `extraEnvFrom` Secret or ConfigMap: there they
+    would win, and the render cannot see them.
+  - `helm upgrade --reuse-values` works: the older values have no `buildConcurrency`, and that means 1.

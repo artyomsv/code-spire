@@ -1,13 +1,49 @@
 {{- /*
-How many runs of one lane the run worker does at once: a whole number of at least 1. Called with a dict of
-key (the value's name under runWorker) and value.
+How many runs of one lane the run worker does at once: a whole number of at least 1, in plain decimal form. Called with a
+dict of worker (.Values.runWorker) and key (the value's name in it). It takes every form the run worker takes, such as 01.
+A value that is missing or null means the worker's own default: helm upgrade --reuse-values brings the values of the
+older chart, and they have no buildConcurrency. A values file's number arrives as a float, and a large one would print as
+1e+06.
 */ -}}
 {{- define "spire.runWorker.slots" -}}
-{{- $slots := toString .value -}}
-{{- if not (regexMatch "^[1-9][0-9]{0,5}$" $slots) -}}
+{{- $value := index .worker .key -}}
+{{- if kindIs "invalid" $value -}}
+{{- $value = index (dict "reviewConcurrency" 2 "buildConcurrency" 1) .key -}}
+{{- end -}}
+{{- $slots := toString $value | trim -}}
+{{- if kindIs "float64" $value -}}
+{{- if eq (floor $value) $value -}}
+{{- $slots = printf "%.0f" $value -}}
+{{- end -}}
+{{- end -}}
+{{- $isNumber := regexMatch "^[+]?0*[1-9][0-9]{0,9}$" $slots -}}
+{{- if $isNumber -}}
+{{- $isNumber = le (atoi $slots) 2147483647 -}}
+{{- end -}}
+{{- if not $isNumber -}}
 {{- fail (printf "runWorker.%s is %q; it must be a whole number of at least 1." .key $slots) -}}
 {{- end -}}
-{{- $slots -}}
+{{- atoi $slots -}}
+{{- end -}}
+
+{{- /*
+Refuses a slot number in runWorker.extraEnv. The worker's thread pools read the smallrye names, and an environment
+variable wins over the worker's own file: the worker would do another number of runs than the quota was checked for. The
+name is compared as the worker reads it, so a spelling with dots is found too. An extraEnvFrom Secret or ConfigMap cannot
+be read at render time (values.yaml says so).
+*/ -}}
+{{- define "spire.runWorker.slotGuards" -}}
+{{- $owned := dict
+    "SPIRE_RUN_REVIEW_CONCURRENCY" "reviewConcurrency"
+    "SPIRE_RUN_BUILD_CONCURRENCY" "buildConcurrency"
+    "SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY" "reviewConcurrency"
+    "SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY" "buildConcurrency" -}}
+{{- range $i, $e := .Values.runWorker.extraEnv -}}
+{{- $name := regexReplaceAll "[^A-Za-z0-9]" (toString $e.name) "_" | upper -}}
+{{- if hasKey $owned $name -}}
+{{- fail (printf "runWorker.extraEnv[%d] sets %s. Set runWorker.%s instead: the chart checks the quota against that number." $i $e.name (index $owned $name)) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{- /*
@@ -48,14 +84,18 @@ What is not counted:
 - The self-check's four pods. They run only when the worker starts, before it takes a run.
 - The publisher pod of an approved delivery (requests 100m and 256Mi, limits 1 CPU and 2Gi). It takes no slot, so it can
   run beside a full house. The default quota has room for one; a quota of exactly the smallest values may not.
-- The claims of builds that wait or failed. A build slot counts two claims: the build's work, of disk.size,
-  and the copy its checks run on, of checkDiskMi. With the build lane off there are no build slots.
+- The claims of builds that wait or failed.
+
+A build slot counts two claims, and the second is one of two things. A check has the build's work, of disk.size, and the
+copy the checks run on, of checkDiskMi. A build that starts from an earlier one has its own disk and that build's, both of
+disk.size. A slot is never both: a check and a build that starts from the same work exclude each other. With the build
+lane off there are no build slots.
 */ -}}
 {{- define "spire.runQuota.check" -}}
 {{- $sizes := .Files.Get "files/unit-sizes.yaml" | fromYaml -}}
 {{- $runs := .Values.runWorker.runs -}}
-{{- $reviews := include "spire.runWorker.slots" (dict "key" "reviewConcurrency" "value" .Values.runWorker.reviewConcurrency) | atoi -}}
-{{- $builds := include "spire.runWorker.slots" (dict "key" "buildConcurrency" "value" .Values.runWorker.buildConcurrency) | atoi -}}
+{{- $reviews := include "spire.runWorker.slots" (dict "worker" .Values.runWorker "key" "reviewConcurrency") | atoi -}}
+{{- $builds := include "spire.runWorker.slots" (dict "worker" .Values.runWorker "key" "buildConcurrency") | atoi -}}
 {{- if ne (toString .Values.runWorker.buildLane) "on" -}}
 {{- $builds = 0 -}}
 {{- end -}}
@@ -75,7 +115,7 @@ What is not counted:
 {{- $needs = append $needs (dict "key" "persistentvolumeclaims" "kind" "count" "need" (mul 2 $builds)) -}}
 {{- $disk := include "spire.quantity.memoryMi" (toString $runs.disk.size) -}}
 {{- if $disk -}}
-{{- $needs = append $needs (dict "key" "requests.storage" "kind" "memoryMi" "need" (mul $builds (add (atoi $disk) $sizes.checkDiskMi))) -}}
+{{- $needs = append $needs (dict "key" "requests.storage" "kind" "memoryMi" "need" (mul $builds (add (atoi $disk) (max (atoi $disk) $sizes.checkDiskMi)))) -}}
 {{- end -}}
 {{- $suffixes := dict "count" "" "cpuMillis" "m" "memoryMi" "Mi" -}}
 {{- $small := list -}}

@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.codespire.runtime.VerifyUnitSpec;
 import io.fabric8.kubernetes.client.utils.Serialization;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -11,7 +12,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The chart sizes the run namespace's quota with the limits this worker gives an agent and a sign-in, and with the
- * disk it gives a check. They are repeated in the chart's {@code files/unit-sizes.yaml}; {@code ChartUnitSizesTest} in spire-runtime-k8s holds the rest.
+ * disk it gives a check. They are repeated in the chart's {@code files/unit-sizes.yaml}; {@code ChartUnitSizesTest} in
+ * spire-runtime-k8s holds the rest.
  */
 class ChartAgentLimitsTest {
 
@@ -35,8 +37,11 @@ class ChartAgentLimitsTest {
 
     /** A check's claim has this size whatever disk the deployment gives a build. */
     @Test
-    void theChartCountsTheDiskOfACheck() throws IOException {
-        assertEquals(RunUnitBuilder.DISK_BYTES, sizes().path("checkDiskMi").asLong() << 20);
+    void theChartCountsTheDiskOfACheck() throws Exception {
+        RunUnitBuilderVerifyTest checks = new RunUnitBuilderVerifyTest();
+        VerifyUnitSpec check = checks.successors.verifyUnit(checks.held(), checks.verify(600, "TEST-check"));
+
+        assertEquals(check.diskBytes(), sizes().path("checkDiskMi").asLong() << 20);
     }
 
     private static JsonNode agentLimitsOf(String pod) throws IOException {

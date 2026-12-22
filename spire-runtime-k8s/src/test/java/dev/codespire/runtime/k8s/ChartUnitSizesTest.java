@@ -31,6 +31,8 @@ class ChartUnitSizesTest {
     /** The Gradle test task runs in the module's directory. */
     private static final Path SIZES = Path.of("..", "deploy", "helm", "spire", "files", "unit-sizes.yaml");
 
+    private static final long CHECK_SECONDS = 600;
+
     private static final BigDecimal MEBIBYTE = BigDecimal.valueOf(1L << 20);
 
     private static final JsonNode CHART = read();
@@ -90,13 +92,28 @@ class ChartUnitSizesTest {
         }
     }
 
-    /** The chart counts neither: each comes after its unit's agent and takes the place of the unit pod. */
+    /** The chart counts none of them: each has the slot after the agent's pod is gone, and takes its place. */
     @Test
-    void aGateAPublisherAndTheCloneOfACheckAreNoLargerThanTheUnitPod() {
-        ResourceRequirements later = ContainerResources.pushingPublisher();
+    void thePodsThatComeAfterTheAgentAreNoLargerThanTheUnitPod() {
+        for (Size request : AGENT_REQUESTS) {
+            for (Pod pod : laterPods(config(request))) {
+                String name = pod.getMetadata().getName() + " with an agent of " + request;
 
-        assertTrue(sizeOf(later.getRequests()).fitsIn(chart("unitPod", "leastRequests")), "requests " + later);
-        assertTrue(sizeOf(later.getLimits()).fitsIn(chart("unitPod", "limits")), "limits " + later);
+                assertTrue(requestsOf(pod).fitsIn(agentPodRequest("unitPod", request)), name + " requests " + requestsOf(pod));
+                assertTrue(limitsOf(pod).fitsIn(chart("unitPod", "limits")), name + " limits " + limitsOf(pod));
+            }
+        }
+    }
+
+    /** The gate of a held build, the publisher of a run that pushes, and the two pods of a check. */
+    private static List<Pod> laterPods(KubernetesRuntimeConfig config) {
+        DiskHandoff disk = new DiskHandoff(null, config.namespace(), config.publish());
+        UnitContext held = new UnitContext(TestUnits.held(PodFixtures.RUN), config, PodFixtures.ANCHOR);
+        UnitContext pushing = new UnitContext(TestUnits.pushing(PodFixtures.RUN), config, PodFixtures.ANCHOR);
+        VerifyUnit check = new VerifyUnit(VerifyMocks.spec("TEST-first", "TEST-second"), config, PodFixtures.ANCHOR);
+        VerifyPods verify = new VerifyPods(disk);
+        return List.of(PublisherPod.of(held, disk, LatePublisher.GATE), PublisherPod.of(pushing, disk),
+                verify.prepare(check, CHECK_SECONDS), verify.checks(check, CHECK_SECONDS));
     }
 
     private static void assertPod(String name, Pod pod) {

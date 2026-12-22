@@ -9,3 +9,4 @@ refs: artyomsv/code-spire#669
   more slot.
 - Upgrading: a chart install that raised `reviewConcurrency`, or lowered the quota, may now fail to render until the quota
   is raised. One that set `SPIRE_RUN_BUILD_CONCURRENCY` in `runWorker.extraEnv` moves it to `runWorker.buildConcurrency`.
+  The chart also refuses the worker's thread pool sizes (`SMALLRYE_MESSAGING_WORKER_..._MAX_CONCURRENCY`) there.

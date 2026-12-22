@@ -32,5 +32,5 @@ signInPod:
   leastRequests: {cpuMillis: 50, memoryMi: 64}
   limits: {cpuMillis: 1500, memoryMi: 1024}
 
-# The disk a build's checks run on. It does not follow runWorker.runs.disk.size.
+# The disk a build's checks run on, beside the build's own. It does not follow runWorker.runs.disk.size.
 checkDiskMi: 2048
