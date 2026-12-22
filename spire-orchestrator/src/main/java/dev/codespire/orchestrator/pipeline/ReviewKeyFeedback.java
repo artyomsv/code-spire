@@ -22,7 +22,9 @@ import java.util.concurrent.Executor;
  * refused an LLM key, so the vendor is asked about the failed call's key, with a request that costs nothing. Without
  * this, a dead key of a two-key provider would fail every second review.
  *
- * <p>Only the vendor's own refusal marks a key. An outage, and a check that fails itself, change nothing.
+ * <p>Only a 401 marks a key, the rule {@code RunCredentialFeedback} has for runs. A 403 can be about this server's
+ * address or region, or about the listing the check asks for, and nobody asked for this check: marking on it would
+ * empty the pool that builds share. It is logged. An outage, and a check that fails itself, change nothing.
  */
 @ApplicationScoped
 public class ReviewKeyFeedback {
@@ -31,6 +33,10 @@ public class ReviewKeyFeedback {
 
     /** The phase of a failure that can come from the key: the review worker's own model calls, except an agent's. */
     static final String GENERATE = "generate";
+
+    private static final int UNAUTHORIZED = 401;
+
+    private static final int FORBIDDEN = 403;
 
     @Inject
     ReviewKeyUse keyUse;
@@ -96,8 +102,13 @@ public class ReviewKeyFeedback {
         }
         LlmKeyValidator.CheckOutcome outcome =
                 validator.check(provider.type(), provider.baseUrl(), secret.orElseThrow());
+        if (outcome.status() == FORBIDDEN) {
+            LOG.warnf("The vendor answered HTTP 403 to a check of API key \"%s\" of LLM provider \"%s\" after a review"
+                    + " failed; the key stays in use, so check it if reviews keep failing",
+                    stored.orElseThrow().label(), provider.name());
+        }
         // Recorded only while the row holds the secret that was checked: one entered meanwhile was not refused.
-        if (outcome.isRejected() && keys.recordRefused(stored.orElseThrow())) {
+        if (outcome.status() == UNAUTHORIZED && keys.recordRefused(stored.orElseThrow())) {
             LOG.warnf("API key %s was refused by its vendor (HTTP %d) after a review failed; it leaves the pool", keyId,
                     outcome.status());
         }

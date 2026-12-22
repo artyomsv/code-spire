@@ -19,12 +19,18 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
@@ -36,9 +42,10 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A round that failed to generate has its key tried against a stand-in vendor: only the vendor's own refusal takes the
+ * A round that failed to generate has its key tried against a stand-in vendor: only the vendor's 401 takes the
  * key out of the pool, and nothing that goes wrong reaches the consumer that asked. The check runs on the caller here,
  * except where the test is about the thread.
  */
@@ -56,6 +63,7 @@ class ReviewKeyFeedbackTest {
     @Inject DataSource dataSource;
 
     private final InMemoryKeyUse keyUse = new InMemoryKeyUse();
+    private final String label = "TEST-feedback-" + UUID.randomUUID();
     private WireMockServer vendor;
     private UUID provider;
     private UUID key;
@@ -67,7 +75,7 @@ class ReviewKeyFeedbackTest {
         provider = UUID.randomUUID();
         execute("INSERT INTO llm_provider (id, name, type, base_url, enabled, is_default)"
                 + " VALUES (?, ?, 'openai', ?, TRUE, FALSE)", provider, PROVIDER_NAME, vendor.baseUrl());
-        key = TestPoolKeys.addTo(provider, "TEST-feedback-" + UUID.randomUUID(), "TEST-round-key");
+        key = TestPoolKeys.addTo(provider, label, "TEST-round-key");
         keyUse.record(REVIEW_ID, SLOT, key);
     }
 
@@ -87,6 +95,21 @@ class ReviewKeyFeedbackTest {
 
         vendor.verify(getRequestedFor(urlEqualTo("/models")).withHeader("Authorization", equalTo("Bearer TEST-round-key")));
         assertEquals(new Selection.AllRejected(1), pool.selectForProvider(provider));
+    }
+
+    /** A 403 can be about this server's address or the key's rights to list models, so it is not proof of a dead key. */
+    @Test
+    void aForbiddenAnswerLeavesTheKeyInThePoolAndNamesItInTheLog() {
+        vendorAnswers(403);
+        List<String> logged = new ArrayList<>();
+
+        whileLogging(logged, () -> feedback(keyUse).generateFailed(REVIEW_ID, SLOT));
+
+        assertEquals(1, vendor.getAllServeEvents().size(), "it was asked");
+        assertStillPays();
+        assertEquals(1, logged.stream().filter(line -> line.contains("403") && line.contains(label)).count(),
+                logged.toString());
+        assertTrue(logged.stream().noneMatch(line -> line.contains("TEST-round-key")), logged.toString());
     }
 
     @Test
@@ -169,6 +192,30 @@ class ReviewKeyFeedbackTest {
         returned.countDown();
 
         assertNotSame(Thread.currentThread(), checkedOn.get(10, TimeUnit.SECONDS));
+    }
+
+    private static void whileLogging(List<String> into, Runnable work) {
+        Handler capture = new Handler() {
+            @Override
+            public void publish(LogRecord line) {
+                into.add(line.getMessage() + Arrays.toString(line.getParameters()) + line.getThrown());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        Logger logger = Logger.getLogger(ReviewKeyFeedback.class.getName());
+        logger.addHandler(capture);
+        try {
+            work.run();
+        } finally {
+            logger.removeHandler(capture);
+        }
     }
 
     private static void awaitQuietly(CountDownLatch latch) {

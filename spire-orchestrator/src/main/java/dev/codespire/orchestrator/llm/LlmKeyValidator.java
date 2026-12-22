@@ -85,7 +85,8 @@ public class LlmKeyValidator {
          * True only for a genuine credential rejection (401/403) — deliberately excludes 0
          * (unreachable) and any other non-2xx status (5xx, ...), which are inconclusive rather
          * than proof the key is bad. The resource uses this to decide whether the key is marked
-         * refused, instead of re-deriving the status comparison itself.
+         * refused, instead of re-deriving the status comparison itself. A check that nobody asked for
+         * is stricter: {@code ReviewKeyFeedback} takes a 401 alone.
          */
         public boolean isRejected() {
             return status == 401 || status == 403;
