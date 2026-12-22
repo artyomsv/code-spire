@@ -240,6 +240,7 @@ class ResultSagaVerdictFixture {
                 return Optional.of("packed-cred");
             }
         };
+        saga.keyUse = new dev.codespire.orchestrator.llm.InMemoryKeyUse(); // every charge reads the round's key
         saga.llmModels = new LlmModelRegistry() {
             @Override
             public List<ChargeLine> priceCall(String model, ModelUsage usage) {

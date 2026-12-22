@@ -113,6 +113,20 @@ public class ProviderKeys {
         }
     }
 
+    /** The provider a live API key belongs to; empty for a seat, an erased key and an unknown id. */
+    public Optional<UUID> providerOf(UUID keyId) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT k.provider_id FROM harness_credential k"
+                        + " WHERE k.id = ? AND k.auth_mode = 'API_KEY' AND k.erased_at IS NULL")) {
+            ps.setObject(1, keyId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(rs.getObject(1, UUID.class)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("The provider of key " + keyId + " could not be read", e);
+        }
+    }
+
     /** The key's encrypted secret, for a check; empty when this provider has no such key. */
     public Optional<StoredKey> stored(UUID providerId, UUID keyId) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
@@ -130,7 +144,7 @@ public class ProviderKeys {
     }
 
     /** The secret in the clear; empty when it cannot be decrypted, as after a lost keyset. */
-    Optional<String> secretOf(StoredKey stored) {
+    public Optional<String> secretOf(StoredKey stored) {
         try {
             return Optional.of(encryption.decryptString(stored.ciphertext(), HarnessCredentialPool.aad(stored.id())));
         } catch (RuntimeException undecryptable) {

@@ -20,6 +20,7 @@ import dev.codespire.orchestrator.caps.SpendGate;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.llm.ChargeLine;
 import dev.codespire.orchestrator.llm.DefaultLlm;
+import dev.codespire.orchestrator.llm.InMemoryKeyUse;
 import dev.codespire.orchestrator.llm.LlmModelRegistry;
 import dev.codespire.orchestrator.llm.WorkerLlmCredentials;
 import dev.codespire.orchestrator.pipeline.AgentFanOut.FanOutKey;
@@ -69,6 +70,12 @@ abstract class AgentResultsFixture {
     /** Every spend-gate decision refuses while set: a cap reached and kept. */
     boolean spendRefused;
     RuntimeException sendFailure;
+    /** The round's key each charge names; none unless a test records one. */
+    final InMemoryKeyUse keyUse = new InMemoryKeyUse();
+    /** The key slot each dispatch resolved its credential under. */
+    final List<String> keySlots = new ArrayList<>();
+    /** What every dispatch may spend, or why it may not. */
+    DefaultLlm llm = DefaultLlm.spendable("TEST-packed-llm", "TEST-model");
 
     @BeforeEach
     void wire() {
@@ -107,10 +114,12 @@ abstract class AgentResultsFixture {
                 return List.of();
             }
         };
+        results.keyUse = keyUse;
         results.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
-                return DefaultLlm.spendable("TEST-packed-llm", "TEST-model");
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
+                keySlots.add(keySlot);
+                return llm;
             }
         };
         results.workerCredentials = new WorkerCredentials() {

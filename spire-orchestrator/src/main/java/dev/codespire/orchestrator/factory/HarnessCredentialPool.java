@@ -172,9 +172,12 @@ public class HarnessCredentialPool {
                 .orElseGet(() -> whyNothingIsAvailable(c -> PoolHealth.readProvider(c, providerId)));
     }
 
-    /** This one key again, for a later call of the same work; empty when it cannot pay now. */
-    public Optional<PoolMember> reselect(UUID keyId) {
-        return pick("k.id = CAST(? AS uuid)", keyId);
+    /**
+     * This one key of the provider again, for a later call of the same work; empty when it cannot pay now or is not
+     * this provider's, so it never goes to another provider's URL.
+     */
+    public Optional<PoolMember> reselect(UUID providerId, UUID keyId) {
+        return pick("k.provider_id = CAST(? AS uuid) AND k.id = CAST(? AS uuid)", providerId, keyId);
     }
 
     /**
@@ -698,9 +701,9 @@ public class HarnessCredentialPool {
 
     /** What {@link #delete} did. */
     public enum Deletion {
-        /** No run used it, so the row is gone. */
+        /** Nothing used it, so the row is gone. */
         DELETED,
-        /** A run used it: its secret is erased and it is hidden, but the row stays so the run can name it. */
+        /** A run or a charge names it: its secret is erased and it is hidden, but the row stays for the name. */
         ERASED,
         /** It is still switched on. Switch it off first, so no build is picking it while it goes. */
         STILL_ON,
@@ -711,9 +714,10 @@ public class HarnessCredentialPool {
      * Delete a switched-off member (operator feedback, 2026-09-27).
      *
      * <p>Switching off was the only way to remove one, and it kept the key or the person's sign-in file
-     * stored for ever. A member no run used is now deleted outright. One a run used cannot be — the run's
-     * attribution points at it — so its secret is erased and it leaves the pool screen, keeping only the
-     * name a finished run shows. Either way the secret is gone.
+     * stored for ever. A member nothing used is now deleted outright. One a run used cannot be — the run's
+     * attribution points at it — and one a review was charged to must not be, or the charge loses the name of
+     * the key that paid. So its secret is erased and it leaves the pool screen, keeping only the name a finished
+     * run or a charge shows. Either way the secret is gone.
      */
     public Deletion delete(UUID id) {
         try (Connection c = dataSource.getConnection()) {
@@ -741,16 +745,18 @@ public class HarnessCredentialPool {
                 if (rs.getBoolean("enabled")) return Deletion.STILL_ON;
             }
         }
-        // Used by a run, or picked lately: a dispatch picks a member and registers its run a moment later,
-        // outside one transaction, so a member picked in the last hour may be about to be named by a run
+        // Used by a run, named by a charge, or picked lately: a dispatch picks a member and registers its run a
+        // moment later, outside one transaction, so a member picked in the last hour may be about to be named by a run
         // not written yet. Erasing keeps the row that run will point at; deleting would fail its insert.
         boolean used;
         try (PreparedStatement ps = c.prepareStatement("""
                 SELECT EXISTS (SELECT 1 FROM factory_run WHERE harness_credential_id = ?)
+                    OR EXISTS (SELECT 1 FROM llm_charge WHERE credential_ref = CAST(CAST(? AS uuid) AS text))
                     OR EXISTS (SELECT 1 FROM harness_credential WHERE id = ? AND last_used_at > now() - interval '1 hour')
                 """)) {
             ps.setObject(1, id);
             ps.setObject(2, id);
+            ps.setObject(3, id);
             try (ResultSet rs = ps.executeQuery()) { rs.next(); used = rs.getBoolean(1); }
         }
         if (used) {

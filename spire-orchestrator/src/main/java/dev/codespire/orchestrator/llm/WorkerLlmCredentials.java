@@ -7,6 +7,8 @@ import dev.codespire.contract.llm.LlmCredential;
 import dev.codespire.contract.llm.ModelParamProfile;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.orchestrator.factory.HarnessCredentialPool;
+import dev.codespire.orchestrator.factory.HarnessCredentialPool.PoolMember;
+import dev.codespire.orchestrator.factory.HarnessCredentialPool.Selection;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.repository.RepositoryRegistry;
 import dev.codespire.orchestrator.repository.RepositoryRegistry.ReviewLlmChoice;
@@ -15,11 +17,11 @@ import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
 import java.util.Optional;
+import java.util.UUID;
 
 /**
- * Resolves the global-default LLM provider and packs its config, encrypted, onto a
- * GenerateReview command (ADR-018) — the LLM analog of
- * {@link dev.codespire.orchestrator.provider.WorkerCredentials} for SCM.
+ * Resolves the LLM provider of a review and packs its config with one of its keys, encrypted, onto a paid command
+ * (ADR-018) — the LLM analog of {@link dev.codespire.orchestrator.provider.WorkerCredentials} for SCM.
  */
 @ApplicationScoped
 public class WorkerLlmCredentials {
@@ -50,12 +52,23 @@ public class WorkerLlmCredentials {
     @Inject
     HarnessCredentialPool pool;
 
+    @Inject
+    ReviewKeyUse keyUse;
+
+    /** The review round or the reply a call belongs to; all its calls are paid with one key ({@link ReviewKeyUse}). */
+    record Round(String reviewId, String slot) {
+
+        String workspace() {
+            return ReviewIds.parse(reviewId).repo().workspace();
+        }
+    }
+
     /** What a call spends: where it goes, the key that pays, and the model. The key masks itself in a log line. */
-    private record Spend(LlmProviderConfig provider, HarnessCredentialPool.PoolMember key, String model) {
+    private record Spend(LlmProviderConfig provider, PoolMember key, String model) {
     }
 
     /**
-     * The encrypted default LLM credential bound to a workspace, or the reason it must not be spent.
+     * The encrypted default LLM credential bound to the review's workspace, or the reason it must not be spent.
      *
      * <p>The priceability check lives HERE rather than at each emit site, because pricing happens only
      * when the result comes back: this is the last point at which an unpriceable call can be prevented
@@ -71,7 +84,7 @@ public class WorkerLlmCredentials {
      * <p>An unpriceable model is refused BEFORE packing, so no credential is encrypted for a call that
      * will not be made.
      */
-    public DefaultLlm resolveDefault(String workspace) {
+    DefaultLlm resolveDefault(Round round) {
         Optional<LlmProviderRegistry.ResolvedDefault> found = registry.resolveDefaultWithModel();
         if (found.isEmpty()) {
             return DefaultLlm.noDefaultProvider();
@@ -80,7 +93,7 @@ public class WorkerLlmCredentials {
         if (pair.model() == null) {
             return DefaultLlm.noDefaultModel();
         }
-        return priced(pair.provider(), pair.model(), workspace);
+        return priced(pair.provider(), pair.model(), round);
     }
 
     /**
@@ -91,12 +104,15 @@ public class WorkerLlmCredentials {
      * the default. A named provider is never replaced by the default: switched off, it refuses, so the
      * payer does not change without the operator choosing it. The priceability guard applies to it
      * exactly as to the default.
+     *
+     * @param keySlot the round's slot ({@link CallRefs#reviewSlot}), which every call of the round passes, a separate
+     *                agent's too, or the reply's ({@link CallRefs#followUpSlot})
      */
-    public DefaultLlm resolveForReview(String reviewId) {
-        String workspace = ReviewIds.parse(reviewId).repo().workspace();
+    public DefaultLlm resolveForReview(String reviewId, String keySlot) {
+        Round round = new Round(reviewId, keySlot);
         Optional<ReviewLlmChoice> named = reviews.repositoryIdOf(reviewId).flatMap(repositories::reviewLlmChoice);
         if (named.isEmpty()) {
-            return resolveDefault(workspace);
+            return resolveDefault(round);
         }
         // A provider a repository names cannot be deleted, so an empty answer is a row removed under us;
         // it refuses like a switched-off one rather than falling back.
@@ -110,7 +126,7 @@ public class WorkerLlmCredentials {
             return DefaultLlm.repositoryProviderOff(cfg.name());
         }
         // V119's CHECK keeps the model beside the provider; a null here is refused as unpriceable, never packed.
-        return priced(cfg, choice.model() == null ? "" : choice.model(), workspace);
+        return priced(cfg, choice.model() == null ? "" : choice.model(), round);
     }
 
     /**
@@ -118,19 +134,46 @@ public class WorkerLlmCredentials {
      * switched-off or retired model still runs, as API reviews always have ({@code isPriceable} ignores
      * {@code enabled}); attention asks the operator to choose another.
      *
-     * <p>The key is one of the provider's own, in the pool's rotation. A provider with none usable is refused as one
-     * that cannot be used at all; the log says what state its keys are in.
+     * <p>The key is one of the provider's own. A provider with none usable refuses; the log says what state its keys
+     * are in.
      */
-    private DefaultLlm priced(LlmProviderConfig cfg, String model, String workspace) {
+    private DefaultLlm priced(LlmProviderConfig cfg, String model, Round round) {
         if (!models.isPriceable(model)) {
             return DefaultLlm.notPriceable(model);
         }
-        HarnessCredentialPool.Selection selection = pool.selectForProvider(cfg.id());
-        if (selection instanceof HarnessCredentialPool.Selection.Chosen chosen) {
-            return DefaultLlm.spendable(pack(new Spend(cfg, chosen.member(), model), workspace), model);
+        Selection selection = keyFor(round, cfg.id());
+        if (selection instanceof Selection.Chosen chosen) {
+            return DefaultLlm.spendable(pack(new Spend(cfg, chosen.member(), model), round.workspace()), model);
         }
         LOG.warnf("LLM provider '%s' has no usable key (%s), so the call is refused", cfg.name(), selection);
-        return cfg.isDefault() ? DefaultLlm.noDefaultProvider() : DefaultLlm.repositoryProviderOff(cfg.name());
+        return DefaultLlm.noUsableKey(cfg.name());
+    }
+
+    /**
+     * The round's own key while it can pay, else the next one of the provider, which becomes the round's key.
+     *
+     * <p>The recorded key is asked for under THIS provider: the operator may have given the repository another one
+     * since the round began, and a key must never go to another provider's URL.
+     */
+    private Selection keyFor(Round round, UUID provider) {
+        Optional<PoolMember> same = keyUse.keyOf(round.reviewId(), round.slot())
+                .flatMap(key -> pool.reselect(provider, key));
+        if (same.isPresent()) {
+            return new Selection.Chosen(same.orElseThrow());
+        }
+        Selection picked = pool.selectForProvider(provider);
+        if (!(picked instanceof Selection.Chosen chosen)) {
+            return picked;
+        }
+        UUID pickedKey = chosen.member().id();
+        keyUse.record(round.reviewId(), round.slot(), pickedKey);
+        // Another call of this round may have recorded its key between the read and the write above. The record kept
+        // that one, so this call is paid with it too, and the charges of both name the key that paid.
+        return keyUse.keyOf(round.reviewId(), round.slot())
+                .filter(recorded -> !recorded.equals(pickedKey))
+                .flatMap(recorded -> pool.reselect(provider, recorded))
+                .<Selection>map(Selection.Chosen::new)
+                .orElse(picked);
     }
 
     private String pack(Spend spend, String workspace) {

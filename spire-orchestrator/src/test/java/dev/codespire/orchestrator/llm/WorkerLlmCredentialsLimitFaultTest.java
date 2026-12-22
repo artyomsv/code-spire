@@ -27,14 +27,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class WorkerLlmCredentialsLimitFaultTest {
 
-    private static final String WORKSPACE = "TEST-ws";
+    private static final WorkerLlmCredentials.Round ROUND =
+            new WorkerLlmCredentials.Round("review::TEST-ws/TEST-repo#1", "TEST-commit");
 
     private final List<String> encrypted = new ArrayList<>();
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Test
     void aFailedLimitReadPacksTheLowestLimit() throws Exception {
-        DefaultLlm llm = credentialsWith(unreachableSetting()).resolveDefault(WORKSPACE);
+        DefaultLlm llm = credentialsWith(unreachableSetting()).resolveDefault(ROUND);
 
         assertTrue(llm.isSpendable(), "a failed limit read never blocks a review: " + llm.detail());
         assertEquals(ReviewDiffLimit.MIN_TOKENS, packedDiffTokenCap().asInt());
@@ -42,14 +43,14 @@ class WorkerLlmCredentialsLimitFaultTest {
 
     @Test
     void anInvalidStoredLimitPacksTheLowestLimit() throws Exception {
-        credentialsWith(holding("TEST-abc")).resolveDefault(WORKSPACE);
+        credentialsWith(holding("TEST-abc")).resolveDefault(ROUND);
 
         assertEquals(ReviewDiffLimit.MIN_TOKENS, packedDiffTokenCap().asInt());
     }
 
     @Test
     void noStoredLimitPacksNone() throws Exception {
-        credentialsWith(holding(null)).resolveDefault(WORKSPACE);
+        credentialsWith(holding(null)).resolveDefault(ROUND);
 
         JsonNode cap = packedDiffTokenCap();
 
@@ -70,6 +71,7 @@ class WorkerLlmCredentialsLimitFaultTest {
         credentials.mapper = mapper;
         credentials.inputLimits = knownWindowOver(settings);
         credentials.pool = oneKey();
+        credentials.keyUse = new InMemoryKeyUse(); // each pick is recorded for its round
         return credentials;
     }
 

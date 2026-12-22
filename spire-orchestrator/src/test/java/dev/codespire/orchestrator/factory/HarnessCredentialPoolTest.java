@@ -375,7 +375,7 @@ class HarnessCredentialPoolTest {
         sql("UPDATE harness_credential SET api_key = 'not-a-tink-ciphertext' WHERE id IN ('" + first + "', '"
                 + second + "', '" + asked + "')");
 
-        assertEquals(Optional.empty(), pool.reselect(asked));
+        assertEquals(Optional.empty(), pool.reselect(providerOf(asked), asked));
         assertNull(view(first).rejectedAt(), "the pick of one key reads no other");
         assertEquals(new HarnessCredentialPool.Selection.AllRejected(3), AnyKeyKind.select(pool));
     }
@@ -404,7 +404,7 @@ class HarnessCredentialPoolTest {
 
         assertInstanceOf(HarnessCredentialPool.Selection.Empty.class, AnyKeyKind.select(pool));
         assertInstanceOf(HarnessCredentialPool.Selection.Empty.class, pool.selectForProvider(provider));
-        assertEquals(Optional.empty(), pool.reselect(key));
+        assertEquals(Optional.empty(), pool.reselect(provider, key));
     }
 
     /**
@@ -479,16 +479,29 @@ class HarnessCredentialPoolTest {
     void oneKeyIsPickedAgainOnlyWhileItCanPay() {
         UUID key = member("again");
         member("another");
+        UUID provider = providerOf(key);
 
-        assertEquals(Optional.of(key), pool.reselect(key).map(HarnessCredentialPool.PoolMember::id));
+        assertEquals(Optional.of(key), pool.reselect(provider, key).map(HarnessCredentialPool.PoolMember::id));
 
         pool.markRejected(key);
-        assertEquals(Optional.empty(), pool.reselect(key), "a refused key is not replaced by another one");
+        assertEquals(Optional.empty(), pool.reselect(provider, key), "a refused key is not replaced by another one");
         pool.clearRejection(key);
-        assertEquals(Optional.of(key), pool.reselect(key).map(HarnessCredentialPool.PoolMember::id));
+        assertEquals(Optional.of(key), pool.reselect(provider, key).map(HarnessCredentialPool.PoolMember::id));
         pool.remove(key);
-        assertEquals(Optional.empty(), pool.reselect(key));
-        assertEquals(Optional.empty(), pool.reselect(UUID.randomUUID()));
+        assertEquals(Optional.empty(), pool.reselect(provider, key));
+        assertEquals(Optional.empty(), pool.reselect(provider, UUID.randomUUID()));
+    }
+
+    /** The caller sends the key to its provider's URL, so a usable key of another provider is no answer. */
+    @Test
+    void aKeyIsNotPickedAgainForAnotherProvider() {
+        UUID key = member("elsewhere");
+
+        assertEquals(Optional.empty(), pool.reselect(provider(GATEWAY), key));
+    }
+
+    private UUID providerOf(UUID key) {
+        return UUID.fromString(column(key, "provider_id"));
     }
 
     private static final String GATEWAY = "https://TEST-gateway.example.test/v1";

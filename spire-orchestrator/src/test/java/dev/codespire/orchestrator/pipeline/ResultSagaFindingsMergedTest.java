@@ -9,6 +9,8 @@ import dev.codespire.contract.review.LineRange;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.contract.review.Severity;
+import dev.codespire.orchestrator.llm.DefaultLlm;
+import dev.codespire.orchestrator.llm.WorkerLlmCredentials;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.repository.AgentFailurePolicy;
 import dev.codespire.orchestrator.review.restart.FailureOutlook;
@@ -97,6 +99,24 @@ class ResultSagaFindingsMergedTest extends AgentResultsFixture {
 
         assertEquals(2, merges().size(), "the lapsed merge was sent again");
         assertEquals(1, commands.stream().filter(ActionCommand.PostComments.class::isInstance).count());
+        assertTrue(fanOut.rows.isEmpty());
+    }
+
+    /** A verify refused for want of a key ends the review, so the fan-out has nothing left to hold or send again. */
+    @Test
+    void aVerifyWithNoUsableKeyEndsTheReviewAndClosesTheFanOut() {
+        answerAll(List.of("security"));
+        saga.workerLlmCredentials = new WorkerLlmCredentials() {
+            @Override
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
+                return DefaultLlm.noUsableKey("TEST-provider");
+            }
+        };
+
+        saga.on(new FindingsMerged(REVIEW_ID, PR, COMMIT, 1, result(Severity.MAJOR, List.of()), List.of(),
+                List.of("security")));
+
+        assertEquals("refused", projection.statuses.getLast());
         assertTrue(fanOut.rows.isEmpty());
     }
 

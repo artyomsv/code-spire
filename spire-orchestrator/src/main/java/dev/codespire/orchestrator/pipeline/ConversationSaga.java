@@ -8,6 +8,7 @@ import dev.codespire.contract.scm.Author;
 import dev.codespire.contract.scm.ThreadRef;
 import dev.codespire.orchestrator.caps.CapRefusal;
 import dev.codespire.orchestrator.caps.SpendGate;
+import dev.codespire.orchestrator.llm.CallRefs;
 import dev.codespire.orchestrator.llm.DefaultLlm;
 import dev.codespire.orchestrator.llm.WorkerLlmCredentials;
 import dev.codespire.orchestrator.provider.ConversationLevels;
@@ -154,7 +155,10 @@ public class ConversationSaga {
      * Resolved for the thread's review, so a reply spends the provider its review's repository names.
      */
     private Optional<ActionCommand> answerOnApi(AuthorReplied e, Answering answering, List<PriorFinding> others) {
-        DefaultLlm llm = workerLlmCredentials.resolveForReview(e.reviewId());
+        // The slot FollowUpGenerated is charged under, so the charge finds the key this reply was given.
+        ThreadRef thread = answering.target().thread();
+        DefaultLlm llm = workerLlmCredentials.resolveForReview(e.reviewId(),
+                CallRefs.followUpSlot(thread.value(), e.commentId()));
         if (!llm.isSpendable()) {
             skipUnspendable(e, llm);
             return Optional.empty();
@@ -164,10 +168,9 @@ public class ConversationSaga {
         // conversation path finite — hence AFTER that override, and after the free NotifyTurnCap above.
         dev.codespire.orchestrator.caps.SpendGate.Decision capped = spendGate.decide();
         if (capped.refused()) {
-            refuseFollowUp(e, answering.target().thread(), capped.refusal());
+            refuseFollowUp(e, thread, capped.refusal());
             return Optional.empty();
         }
-        ThreadRef thread = answering.target().thread();
         LOG.infof("Answering reply on %s — thread %s, mentioned=%b", e.reviewId(), thread.value(),
                 answering.mentioned());
         return Optional.of(new ActionCommand.AnswerFollowUp(

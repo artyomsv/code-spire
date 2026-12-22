@@ -102,7 +102,7 @@ class ResultSagaVerifyTest {
         ResultSaga saga = saga();
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 return DefaultLlm.notPriceable("TEST-model");
             }
         };

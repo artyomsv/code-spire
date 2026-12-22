@@ -1,0 +1,65 @@
+package dev.codespire.orchestrator.llm;
+
+import dev.codespire.orchestrator.factory.UsableKeys;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * The API key each review round and each reply is paid with ({@code review_key_use}), so every call of the round uses
+ * one key and each charge names it. The slot is {@link CallRefs#reviewSlot} or {@link CallRefs#followUpSlot}, never a
+ * separate agent's own slot. A harness review records nothing here: its run names its key.
+ */
+@ApplicationScoped
+public class ReviewKeyUse {
+
+    @Inject
+    DataSource dataSource;
+
+    /** The key recorded for this round, also when it can no longer pay; empty when none was picked. */
+    public Optional<UUID> keyOf(String reviewId, String slot) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT credential_id FROM review_key_use WHERE review_id = ? AND slot = ?")) {
+            ps.setString(1, reviewId);
+            ps.setString(2, slot);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(rs.getObject(1, UUID.class)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("The key of " + reviewId + " could not be read", e);
+        }
+    }
+
+    /**
+     * Records the key picked for a round. A recorded key is replaced only when it can no longer pay, or belongs to
+     * another provider than the new one. So of two calls that pick at the same moment the first to record wins, and
+     * the other reads the winner back with {@link #keyOf}.
+     */
+    public void record(String reviewId, String slot, UUID keyId) {
+        String sql = """
+                INSERT INTO review_key_use (review_id, slot, credential_id) VALUES (?, ?, ?)
+                ON CONFLICT (review_id, slot) DO UPDATE
+                   SET credential_id = EXCLUDED.credential_id, chosen_at = now()
+                 WHERE NOT EXISTS (
+                       SELECT 1 FROM harness_credential k JOIN llm_provider p ON p.id = k.provider_id
+                        WHERE k.id = review_key_use.credential_id
+                          AND k.provider_id = (SELECT picked.provider_id FROM harness_credential picked
+                                                WHERE picked.id = EXCLUDED.credential_id)
+                          AND\s""" + UsableKeys.USABLE + ")";
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, reviewId);
+            ps.setString(2, slot);
+            ps.setObject(3, keyId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("The key of " + reviewId + " could not be recorded", e);
+        }
+    }
+}

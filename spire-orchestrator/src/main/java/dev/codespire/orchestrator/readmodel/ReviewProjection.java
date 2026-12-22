@@ -2112,8 +2112,8 @@ public class ReviewProjection {
         // Named rather than left to the column default, for the reason `capability` had to be:
         // a column omitted from the INSERT takes its default silently, and a NULL here is
         // indistinguishable from a run whose key nobody recorded. Null IS the right value for a
-        // review call and for a run dispatched before the pool existed -- both genuinely have no
-        // pool member -- so the column stays nullable and the caller supplies the fact.
+        // review call or a run from before the pool paid for it -- both genuinely have no pool
+        // member -- so the column stays nullable and the caller supplies the fact.
         ps.setString(13, call.credentialRef());
         ps.setString(14, line.paidBy());
         setNullableLong(ps, 15, line.listCostMillicents());

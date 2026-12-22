@@ -1,7 +1,7 @@
 package dev.codespire.orchestrator.llm;
 
 /**
- * The default LLM provider's packed credential, or the reason a paid call must not be made with it.
+ * A review's packed LLM credential, or the reason a paid call must not be made with it.
  *
  * <p><b>One answer rather than two, on purpose.</b> "Resolve the default credential" and "confirm the
  * model can be priced" used to be separate calls, and the second was easy to forget: the review path
@@ -35,7 +35,12 @@ public record DefaultLlm(String packed, String model, String providerName, Refus
          * The repository names a provider for its reviews and that provider is switched off. Refused
          * rather than falling back to the global default, so the payer never changes silently.
          */
-        REPOSITORY_PROVIDER_OFF
+        REPOSITORY_PROVIDER_OFF,
+        /**
+         * The review's provider has no key that can pay now: each one is refused, resting or switched off, or there is
+         * none. Another provider's key never pays instead.
+         */
+        NO_USABLE_KEY
     }
 
     public DefaultLlm {
@@ -67,8 +72,23 @@ public record DefaultLlm(String packed, String model, String providerName, Refus
         return new DefaultLlm(null, "", providerName, Refusal.REPOSITORY_PROVIDER_OFF);
     }
 
+    public static DefaultLlm noUsableKey(String providerName) {
+        return new DefaultLlm(null, "", providerName, Refusal.NO_USABLE_KEY);
+    }
+
     public boolean isSpendable() {
         return refusal == null;
+    }
+
+    /**
+     * Whether the provider's keys are the reason. Such a refusal ends the review {@code refused}: a key can stop
+     * paying in the middle of a round, and the review must not wait for one that may never come back.
+     */
+    public boolean isKeyRefusal() {
+        return refusal != null && switch (refusal) {
+            case NO_USABLE_KEY -> true;
+            case NO_DEFAULT_PROVIDER, NO_DEFAULT_MODEL, MODEL_NOT_PRICEABLE, REPOSITORY_PROVIDER_OFF -> false;
+        };
     }
 
     /**
@@ -84,6 +104,8 @@ public record DefaultLlm(String packed, String model, String providerName, Refus
             case NO_DEFAULT_MODEL -> "No default review model is selected. Choose one in Settings → LLM.";
             case MODEL_NOT_PRICEABLE -> "model '" + model + "' has no usable pricing";
             case REPOSITORY_PROVIDER_OFF -> "repository LLM provider '" + providerName + "' is switched off";
+            case NO_USABLE_KEY -> "provider_key_unavailable: LLM provider '" + providerName
+                    + "' has no API key that can pay now";
         };
     }
 
@@ -102,6 +124,8 @@ public record DefaultLlm(String packed, String model, String providerName, Refus
             case REPOSITORY_PROVIDER_OFF -> "This repository reviews with LLM provider '" + providerName
                     + "', which is switched off — switch it on in Settings → LLM, or choose another"
                     + " provider in the repository's settings.";
+            case NO_USABLE_KEY -> "LLM provider '" + providerName + "' has no API key that can pay now. Add a key, or"
+                    + " switch on or check an existing one, in Settings → AI providers.";
         };
     }
 }

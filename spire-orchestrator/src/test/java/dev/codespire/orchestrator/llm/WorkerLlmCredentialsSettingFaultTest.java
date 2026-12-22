@@ -27,7 +27,8 @@ class WorkerLlmCredentialsSettingFaultTest {
             }
         };
 
-        assertThrows(IllegalStateException.class, () -> credentials.resolveDefault("TEST-ws"));
+        assertThrows(IllegalStateException.class, () -> credentials.resolveDefault(
+                new WorkerLlmCredentials.Round("review::TEST-ws/TEST-repo#1", "TEST-commit")));
     }
 
     /** Every connection attempt fails, as a database that is down does. */

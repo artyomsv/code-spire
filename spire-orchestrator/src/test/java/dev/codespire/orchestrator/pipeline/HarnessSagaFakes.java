@@ -19,6 +19,7 @@ import dev.codespire.orchestrator.caps.SpendGate;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.llm.ChargeLine;
 import dev.codespire.orchestrator.llm.DefaultLlm;
+import dev.codespire.orchestrator.llm.InMemoryKeyUse;
 import dev.codespire.orchestrator.llm.LlmModelRegistry;
 import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.llm.WorkerLlmCredentials;
@@ -183,7 +184,7 @@ final class HarnessSagaFakes {
     static void wireCalls(ResultSaga saga) {
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 return DefaultLlm.spendable("TEST-packed-llm", "TEST-model");
             }
         };
@@ -207,8 +208,9 @@ final class HarnessSagaFakes {
         saga.agentSettings = SagaRepositoryFakes.defaultAgentSettings();
     }
 
-    /** What a charge reaches: a price and the round it is filed under. */
+    /** What a charge reaches: a price, the round it is filed under and the key it names. */
     private static void wireCharges(ResultSaga saga) {
+        saga.keyUse = new InMemoryKeyUse();
         saga.llmModels = new LlmModelRegistry() {
             @Override
             public List<ChargeLine> priceCall(String model, ModelUsage usage) {

@@ -81,8 +81,10 @@ class WorkerLlmCredentialsDefaultPairTest {
         credentials.mapper = mapper;
         credentials.inputLimits = inputLimits; // pack reads the input limits: an unset field would NPE there
         credentials.pool = pool;
+        credentials.keyUse = new InMemoryKeyUse(); // each pick is recorded for its round
 
-        DefaultLlm llm = credentials.resolveDefault(WORKSPACE);
+        DefaultLlm llm = credentials.resolveDefault(
+                new WorkerLlmCredentials.Round("review::" + WORKSPACE + "/TEST-repo#1", "TEST-commit"));
 
         assertTrue(llm.isSpendable(), llm.detail());
         assertEquals(openaiModel, llm.model(), "the model read with the provider");

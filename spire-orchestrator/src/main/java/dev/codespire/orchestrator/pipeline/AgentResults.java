@@ -19,6 +19,8 @@ import dev.codespire.orchestrator.llm.ChargeCall;
 import dev.codespire.orchestrator.llm.ChargeKind;
 import dev.codespire.orchestrator.llm.DefaultLlm;
 import dev.codespire.orchestrator.llm.LlmModelRegistry;
+import dev.codespire.orchestrator.llm.ReviewKeyUse;
+import dev.codespire.orchestrator.llm.ReviewSpend;
 import dev.codespire.orchestrator.llm.WorkerLlmCredentials;
 import dev.codespire.orchestrator.pipeline.AgentFanOut.Answer;
 import dev.codespire.orchestrator.pipeline.AgentFanOut.Entry;
@@ -41,6 +43,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * The orchestrator's half of separate agent runs on the API (review agents, increment 2, Decisions 3, 5 and 7). A plan
@@ -70,6 +73,7 @@ public class AgentResults {
     @Inject LlmModelRegistry llmModels;
     @Inject ReviewAgentSettings agentSettings;
     @Inject WorkerLlmCredentials workerLlmCredentials;
+    @Inject ReviewKeyUse keyUse;
     @Inject WorkerCredentials workerCredentials;
     @Inject SpendGate spendGate;
     @Inject WorkerPromptTemplates promptTemplates;
@@ -86,8 +90,8 @@ public class AgentResults {
 
     Clock clock = Clock.systemUTC();
 
-    /** Which paid call a charge is for. */
-    private record Charge(String reviewId, String slot, ChargeKind kind) {
+    /** Which paid call a charge is for. {@code roundSlot} finds the round's key, which pays every agent of it. */
+    private record Charge(String reviewId, String roundSlot, String slot, ChargeKind kind) {
     }
 
     /** The credentials one dispatch carries, or why it may not be paid for. */
@@ -98,8 +102,8 @@ public class AgentResults {
     public void planned(AgentsPlanned e) {
         if (e.reconcileUsage() != null) {
             // Outside the guard, as ReviewGenerated's charge is: the call was paid whatever happened since.
-            charge(new Charge(e.reviewId(), CallRefs.reviewSlot(e.commit(), e.run()), ChargeKind.RECONCILE),
-                    e.reconcileUsage());
+            String slot = CallRefs.reviewSlot(e.commit(), e.run());
+            charge(new Charge(e.reviewId(), slot, slot, ChargeKind.RECONCILE), e.reconcileUsage());
         }
         rounds.holding(e.reviewId(), () -> {
             if (current(new FanOutKey(e.reviewId(), e.commit(), e.run()), "AgentsPlanned")) {
@@ -128,8 +132,8 @@ public class AgentResults {
     /** One agent answered or failed: charge its call, then mark its entry and merge when it was the last. */
     public void answered(AgentReviewGenerated e) {
         if (e.usage() != null) {
-            charge(new Charge(e.reviewId(), AgentCallSlots.of(e.commit(), e.run(), e.agent()), ChargeKind.REVIEW),
-                    e.usage());
+            charge(new Charge(e.reviewId(), CallRefs.reviewSlot(e.commit(), e.run()),
+                    AgentCallSlots.of(e.commit(), e.run(), e.agent()), ChargeKind.REVIEW), e.usage());
         }
         FanOutKey key = new FanOutKey(e.reviewId(), e.commit(), e.run());
         rounds.holding(e.reviewId(), () -> {
@@ -197,7 +201,7 @@ public class AgentResults {
             return;
         }
         for (Entry entry : calls.silent(key, silence)) {
-            Dispatch dispatch = dispatchable(key.reviewId());
+            Dispatch dispatch = dispatchable(key);
             if (dispatch.refusal() == null) {
                 agentCommands.emit(command(held.get(), entry, dispatch));
                 calls.markResent(key, entry.agent(), silence.now());
@@ -212,7 +216,7 @@ public class AgentResults {
             return;
         }
         for (Entry entry : calls.undispatched(key, now)) {
-            Dispatch dispatch = dispatchable(key.reviewId());
+            Dispatch dispatch = dispatchable(key);
             if (dispatch.refusal() != null) {
                 calls.fail(key, entry.agent(), dispatch.refusal());
                 continue;
@@ -224,8 +228,10 @@ public class AgentResults {
     }
 
     /** The pre-spend checks every paid call passes, run before each dispatch (first and retry). */
-    private Dispatch dispatchable(String reviewId) {
-        DefaultLlm llm = workerLlmCredentials.resolveForReview(reviewId);
+    private Dispatch dispatchable(FanOutKey key) {
+        // The round's slot, never the agent's: every agent of a round is paid with one key.
+        DefaultLlm llm = workerLlmCredentials.resolveForReview(key.reviewId(),
+                CallRefs.reviewSlot(key.commit(), key.run()));
         // Fixed reasons: the figures behind a refusal are on the dashboard's own notes, never on an agent's line.
         if (!llm.isSpendable()) {
             return new Dispatch(null, null, AgentFailureReasons.REFUSED_MODEL);
@@ -233,7 +239,7 @@ public class AgentResults {
         if (spendGate.decide().refused()) {
             return new Dispatch(null, null, AgentFailureReasons.REFUSED_CAP);
         }
-        return workerCredentials.packForReview(reviewId).map(scm -> new Dispatch(scm, llm.packed(), null))
+        return workerCredentials.packForReview(key.reviewId()).map(scm -> new Dispatch(scm, llm.packed(), null))
                 .orElse(new Dispatch(null, null, AgentFailureReasons.REFUSED_ACCOUNT));
     }
 
@@ -293,8 +299,9 @@ public class AgentResults {
     }
 
     private void charge(Charge request, ModelUsage usage) {
-        projection.recordCharges(ChargeCall.forReview(request.reviewId(),
-                CallRefs.of(request.reviewId(), request.slot(), request.kind()), request.kind(), usage.model(),
+        String key = keyUse.keyOf(request.reviewId(), request.roundSlot()).map(UUID::toString).orElse(null);
+        projection.recordCharges(ChargeCall.forReview(new ReviewSpend(request.reviewId(),
+                CallRefs.of(request.reviewId(), request.slot(), request.kind()), request.kind(), key), usage.model(),
                 llmModels.priceCall(usage.model(), usage)));
     }
 }

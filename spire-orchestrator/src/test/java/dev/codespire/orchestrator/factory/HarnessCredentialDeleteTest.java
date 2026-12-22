@@ -1,5 +1,11 @@
 package dev.codespire.orchestrator.factory;
 
+import dev.codespire.contract.review.TokenType;
+import dev.codespire.orchestrator.llm.CallRefs;
+import dev.codespire.orchestrator.llm.ChargeCall;
+import dev.codespire.orchestrator.llm.ChargeKind;
+import dev.codespire.orchestrator.llm.ChargeLine;
+import dev.codespire.orchestrator.llm.ReviewSpend;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -10,6 +16,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.UUID;
 
 import static io.restassured.RestAssured.given;
@@ -25,6 +32,7 @@ class HarnessCredentialDeleteTest {
     @Inject HarnessCredentialPool pool;
     @Inject SeatUsageStore usage;
     @Inject FactoryRunProjection runs;
+    @Inject dev.codespire.orchestrator.readmodel.ReviewProjection reviews;
     @Inject HarnessSignIns signIns;
     @Inject dev.codespire.encryption.EncryptionService encryption;
     @Inject DataSource dataSource;
@@ -86,6 +94,31 @@ class HarnessCredentialDeleteTest {
         signIns.cancel(signIn.view().id(), "TEST: only the name was checked");
         UUID again = TestPoolKeys.add(label, "openai", "TEST-key-again");
         pool.remove(again);
+    }
+
+    /** A review's charge names the key that paid. Without the row the spending page could not say whose spend it was. */
+    @Test
+    void aMemberAChargeNamesIsErasedAndKeptForTheCharge() throws SQLException {
+        UUID id = switchedOffKey(label());
+        String reviewId = "review::TEST-delete/TEST-repo#" + UUID.randomUUID();
+        reviews.recordCharges(ChargeCall.forReview(new ReviewSpend(reviewId,
+                CallRefs.of(reviewId, "TEST-commit", ChargeKind.REVIEW), ChargeKind.REVIEW, id.toString()),
+                "TEST-model", List.of(ChargeLine.unmetered(TokenType.INPUT, 1))));
+        try {
+            assertEquals(HarnessCredentialPool.Deletion.ERASED, pool.delete(id));
+
+            assertEquals(1, rows("SELECT count(*) FROM harness_credential WHERE id = ? AND api_key IS NULL"
+                    + " AND erased_at IS NOT NULL", id));
+        } finally {
+            rowsDeleted("DELETE FROM llm_charge WHERE credential_ref = CAST(CAST(? AS uuid) AS text)", id);
+        }
+    }
+
+    private void rowsDeleted(String sql, UUID id) throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setObject(1, id);
+            ps.executeUpdate();
+        }
     }
 
     /**

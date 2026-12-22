@@ -1,0 +1,87 @@
+package dev.codespire.orchestrator.pipeline;
+
+import dev.codespire.orchestrator.factory.ProviderKeys;
+import dev.codespire.orchestrator.factory.ProviderKeys.StoredKey;
+import dev.codespire.orchestrator.llm.LlmKeyValidator;
+import dev.codespire.orchestrator.llm.LlmProviderConfig;
+import dev.codespire.orchestrator.llm.LlmProviderRegistry;
+import dev.codespire.orchestrator.llm.ReviewKeyUse;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import org.jboss.logging.Logger;
+
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.Executor;
+
+/**
+ * Takes a refused API key out of the pool after a review failed on it. The review worker does not say that a vendor
+ * refused an LLM key, so the vendor is asked about the round's key, with a call that costs nothing. Without this, a dead
+ * key of a two-key provider would fail every second review.
+ *
+ * <p>Only the vendor's own refusal marks a key. An outage, and a check that fails itself, change nothing.
+ */
+@ApplicationScoped
+public class ReviewKeyFeedback {
+
+    private static final Logger LOG = Logger.getLogger(ReviewKeyFeedback.class);
+
+    /** The phase of a failure that can come from the key: the review worker's own model calls. */
+    static final String GENERATE = "generate";
+
+    @Inject
+    ReviewKeyUse keyUse;
+
+    @Inject
+    ProviderKeys keys;
+
+    @Inject
+    LlmProviderRegistry providers;
+
+    @Inject
+    LlmKeyValidator validator;
+
+    /**
+     * Off the results consumer, which is ordered per partition: the vendor may take seconds to answer, and every other
+     * review of the partition would wait. A test runs it on the caller.
+     */
+    Executor checks = task -> Thread.ofVirtual().name("review-key-check").start(task);
+
+    /** A round failed in {@link #GENERATE}: checks its key in the background. Never throws. */
+    public void generateFailed(String reviewId, String slot) {
+        try {
+            checks.execute(() -> checkKeyOf(reviewId, slot));
+        } catch (RuntimeException e) {
+            LOG.warnf(e, "The API key of %s could not be checked", reviewId);
+        }
+    }
+
+    /** Each read takes its own connection, so none is held while the vendor answers. */
+    private void checkKeyOf(String reviewId, String slot) {
+        try {
+            keyUse.keyOf(reviewId, slot).ifPresent(this::check);
+        } catch (RuntimeException e) {
+            LOG.warnf(e, "The API key of %s could not be checked", reviewId);
+        }
+    }
+
+    private void check(UUID keyId) {
+        Optional<LlmProviderConfig> found = keys.providerOf(keyId).flatMap(providers::resolveById);
+        if (found.isEmpty()) {
+            return; // erased, or its provider is gone: it pays for nothing any more
+        }
+        LlmProviderConfig provider = found.orElseThrow();
+        Optional<StoredKey> stored = keys.stored(provider.id(), keyId);
+        Optional<String> secret = stored.flatMap(keys::secretOf);
+        if (secret.isEmpty()) {
+            return; // the pool marks a key it cannot read at the next pick
+        }
+        LlmKeyValidator.CheckOutcome outcome =
+                validator.check(provider.type(), provider.baseUrl(), secret.orElseThrow());
+        // Recorded only while the row holds the secret that was checked: one entered meanwhile was not refused.
+        if (outcome.isRejected() && keys.recordRefused(stored.orElseThrow())) {
+            LOG.warnf("API key %s was refused by its vendor (HTTP %d) after a review failed; it leaves the pool", keyId,
+                    outcome.status());
+        }
+    }
+}

@@ -122,23 +122,15 @@ class ResultSagaPricingTest {
     }
 
     /**
-     * The review spends the credential resolved for ITS repository, not the global default.
-     *
-     * <p>{@code resolveDefault} answers too, with a different value, so a saga that still asks for the
-     * default fails this assertion instead of opening a database from a unit test.
+     * The review spends the credential resolved for ITS repository, and names its round's key slot.
      */
     @Test
     void contextAssembledSpendsTheCredentialResolvedForThisReview() {
         ResultSaga saga = sagaFor("TEST-MODEL", true);
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
-                return DefaultLlm.spendable("TEST-REPOSITORY-CRED-" + reviewId, "TEST-MODEL");
-            }
-
-            @Override
-            public DefaultLlm resolveDefault(String workspace) {
-                return DefaultLlm.spendable("TEST-DEFAULT-CRED", "TEST-MODEL");
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
+                return DefaultLlm.spendable("TEST-CRED-" + reviewId + "|" + keySlot, "TEST-MODEL");
             }
         };
 
@@ -147,8 +139,8 @@ class ResultSagaPricingTest {
         assertEquals(1, emitted.size());
         ActionCommand.GenerateReview command =
                 assertInstanceOf(ActionCommand.GenerateReview.class, emitted.get(0));
-        assertEquals("TEST-REPOSITORY-CRED-" + REVIEW_ID, command.llmCredential(),
-                "the review must carry the credential resolved for its own repository");
+        assertEquals("TEST-CRED-" + REVIEW_ID + "|" + COMMIT, command.llmCredential(),
+                "the review must carry the credential resolved for its own repository and round");
     }
 
     /** A repository whose named provider is switched off refuses; the default is never spent instead. */
@@ -157,13 +149,8 @@ class ResultSagaPricingTest {
         ResultSaga saga = sagaFor("TEST-MODEL", true);
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 return DefaultLlm.repositoryProviderOff("TEST-PROVIDER-OFF");
-            }
-
-            @Override
-            public DefaultLlm resolveDefault(String workspace) {
-                return DefaultLlm.spendable("TEST-DEFAULT-CRED", "TEST-MODEL");
             }
         };
 
@@ -467,11 +454,12 @@ class ResultSagaPricingTest {
         // longer resolve a credential without being told whether spending it can be priced.
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 return priceable ? DefaultLlm.spendable("packed-llm-cred", model)
                         : DefaultLlm.notPriceable(model);
             }
         };
+        saga.keyUse = new dev.codespire.orchestrator.llm.InMemoryKeyUse(); // every charge reads the round's key
         saga.llmModels = new LlmModelRegistry() {
             @Override
             public List<ChargeLine> priceCall(String candidate, ModelUsage usage) {

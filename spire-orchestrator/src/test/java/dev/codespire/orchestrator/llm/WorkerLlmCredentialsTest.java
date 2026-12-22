@@ -5,6 +5,7 @@ import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.llm.LlmCredential;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.orchestrator.factory.HarnessCredentialPool;
 import dev.codespire.orchestrator.factory.TestPoolKeys;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.repository.RepositoryInput;
@@ -20,12 +21,16 @@ import org.junit.jupiter.api.Test;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -51,8 +56,14 @@ class WorkerLlmCredentialsTest {
     @Inject AppSettingRepository settings;
     @Inject EncryptionService encryption;
     @Inject ObjectMapper mapper;
+    @Inject HarnessCredentialPool pool;
+    @Inject ReviewKeyUse keyUse;
+
+    /** The slot of a review's first round. */
+    private static final String ROUND = "TEST-commit";
 
     private final List<UUID> createdProviders = new ArrayList<>();
+    private final Map<String, UUID> keyIds = new HashMap<>();
     private String workspace;
     private String defaultModel;
     private String namedModel;
@@ -76,6 +87,7 @@ class WorkerLlmCredentialsTest {
     @AfterEach
     void removeFixture() throws Exception {
         execute("DELETE FROM review_status WHERE workspace=?", workspace);
+        execute("DELETE FROM review_key_use WHERE review_id LIKE ?", "review::" + workspace + "/%");
         execute("DELETE FROM repository_registration_bridge WHERE target=?", workspace + "/TEST-repo");
         execute("DELETE FROM repository_account WHERE repository_id IN (SELECT id FROM repository WHERE workspace=?)", workspace);
         execute("DELETE FROM repository WHERE workspace=?", workspace);
@@ -91,7 +103,7 @@ class WorkerLlmCredentialsTest {
         UUID named = provider("TEST-named", "openai", true);
         String reviewId = reviewOn(repository(named, namedModel));
 
-        DefaultLlm llm = credentials.resolveForReview(reviewId);
+        DefaultLlm llm = credentials.resolveForReview(reviewId, ROUND);
 
         assertTrue(llm.isSpendable(), "an enabled, priceable named choice is spendable: " + llm.detail());
         assertEquals(namedModel, llm.model(), "the review must spend the model its repository names");
@@ -104,7 +116,7 @@ class WorkerLlmCredentialsTest {
         TestPoolKeys.eraseOf(dataSource, named);
         TestPoolKeys.addTo(named, "TEST-own-" + UUID.randomUUID(), "TEST-own-key");
 
-        DefaultLlm llm = credentials.resolveForReview(reviewOn(repository(named, namedModel)));
+        DefaultLlm llm = credentials.resolveForReview(reviewOn(repository(named, namedModel)), ROUND);
 
         LlmCredential packed = mapper.readValue(
                 encryption.decryptString(llm.packed(), LlmCredential.aad(workspace)), LlmCredential.class);
@@ -119,9 +131,11 @@ class WorkerLlmCredentialsTest {
         TestPoolKeys.eraseOf(dataSource, named);
         String reviewId = reviewOn(repository(named, namedModel));
 
-        DefaultLlm llm = credentials.resolveForReview(reviewId);
+        DefaultLlm llm = credentials.resolveForReview(reviewId, ROUND);
 
-        assertEquals(DefaultLlm.Refusal.REPOSITORY_PROVIDER_OFF, llm.refusal());
+        assertEquals(DefaultLlm.Refusal.NO_USABLE_KEY, llm.refusal());
+        assertTrue(llm.isKeyRefusal());
+        assertTrue(llm.detail().startsWith("provider_key_unavailable"), llm.detail());
         assertTrue(llm.note().contains("TEST-keyless"), llm.note());
     }
 
@@ -129,16 +143,95 @@ class WorkerLlmCredentialsTest {
     void theDefaultProviderWithNoUsableKeyRefuses() throws Exception {
         TestPoolKeys.eraseOf(dataSource, createdProviders.getFirst());
 
-        DefaultLlm llm = credentials.resolveForReview(reviewOn(repository(null, null)));
+        DefaultLlm llm = credentials.resolveForReview(reviewOn(repository(null, null)), ROUND);
 
-        assertEquals(DefaultLlm.Refusal.NO_DEFAULT_PROVIDER, llm.refusal());
+        assertEquals(DefaultLlm.Refusal.NO_USABLE_KEY, llm.refusal());
+        assertTrue(llm.note().contains("TEST-default-"), "the note names the default provider: " + llm.note());
+    }
+
+    // ---- one key for each round -----------------------------------------------
+
+    /** Two keys in rotation: without the round's record the second call would be paid with the other one. */
+    @Test
+    void everyCallOfARoundIsPaidWithOneKey() throws Exception {
+        String reviewId = reviewOn(repository(providerWithKeys("TEST-key-a", "TEST-key-b"), namedModel));
+
+        String first = keyPackedFor(reviewId, ROUND);
+
+        assertEquals(first, keyPackedFor(reviewId, ROUND));
+        assertEquals(first, keyPackedFor(reviewId, ROUND));
+        assertEquals(idOf(first), keyUse.keyOf(reviewId, ROUND).orElseThrow(), "the record names the key that pays");
+    }
+
+    @Test
+    void aNewRoundTakesTheNextKey() throws Exception {
+        String reviewId = reviewOn(repository(providerWithKeys("TEST-key-a", "TEST-key-b"), namedModel));
+
+        String first = keyPackedFor(reviewId, ROUND);
+        String second = keyPackedFor(reviewId, ROUND + "#run2");
+
+        assertNotEquals(first, second);
+        assertEquals(first, keyPackedFor(reviewId, ROUND), "the first round keeps its own");
+    }
+
+    @Test
+    void aRoundWhoseKeyWasRefusedGoesOnWithAnotherOne() throws Exception {
+        String reviewId = reviewOn(repository(providerWithKeys("TEST-key-a", "TEST-key-b"), namedModel));
+        String first = keyPackedFor(reviewId, ROUND);
+        pool.markRejected(idOf(first));
+
+        String second = keyPackedFor(reviewId, ROUND);
+
+        assertNotEquals(first, second);
+        assertEquals(idOf(second), keyUse.keyOf(reviewId, ROUND).orElseThrow(), "the round's later charges name it");
+        assertEquals(second, keyPackedFor(reviewId, ROUND));
+    }
+
+    @Test
+    void aRoundWhoseOnlyKeyWasRefusedIsRefused() throws Exception {
+        String reviewId = reviewOn(repository(providerWithKeys("TEST-key-only"), namedModel));
+        pool.markRejected(idOf(keyPackedFor(reviewId, ROUND)));
+
+        assertEquals(DefaultLlm.Refusal.NO_USABLE_KEY, credentials.resolveForReview(reviewId, ROUND).refusal());
+    }
+
+    /** The recorded key still works, but it is the old provider's: at the new provider's URL it would be given away. */
+    @Test
+    void aRoundMovedToAnotherProviderLeavesTheOldProvidersKeyBehind() throws Exception {
+        UUID repository = repository(providerWithKeys("TEST-key-old"), namedModel);
+        String reviewId = reviewOn(repository);
+        assertEquals("TEST-key-old", keyPackedFor(reviewId, ROUND));
+        execute("UPDATE repository SET review_llm_provider_id=? WHERE id=?", providerWithKeys("TEST-key-new"), repository);
+
+        assertEquals("TEST-key-new", keyPackedFor(reviewId, ROUND));
+        assertEquals(idOf("TEST-key-new"), keyUse.keyOf(reviewId, ROUND).orElseThrow());
+    }
+
+    /** Priceability comes first: a pick for a call that is then refused would take another review's turn. */
+    @Test
+    void anUnpriceableModelTakesNoPlaceInTheRotation() throws Exception {
+        UUID named = providerWithKeys("TEST-key-unspent");
+        String reviewId = reviewOn(repository(named, "TEST-uncatalogued-" + UUID.randomUUID()));
+
+        assertEquals(DefaultLlm.Refusal.MODEL_NOT_PRICEABLE, credentials.resolveForReview(reviewId, ROUND).refusal());
+
+        assertEquals(0L, count("SELECT count(*) FROM harness_credential WHERE provider_id=?"
+                + " AND last_used_at IS NOT NULL", named));
+        assertEquals(Optional.empty(), keyUse.keyOf(reviewId, ROUND));
+    }
+
+    private String keyPackedFor(String reviewId, String slot) throws Exception {
+        DefaultLlm llm = credentials.resolveForReview(reviewId, slot);
+        assertTrue(llm.isSpendable(), llm.detail());
+        return mapper.readValue(encryption.decryptString(llm.packed(), LlmCredential.aad(workspace)), LlmCredential.class)
+                .apiKey();
     }
 
     @Test
     void theDefaultProviderUsesTheDefaultModel() throws Exception {
         String reviewId = reviewOn(repository(null, null));
 
-        DefaultLlm llm = credentials.resolveForReview(reviewId);
+        DefaultLlm llm = credentials.resolveForReview(reviewId, ROUND);
 
         assertTrue(llm.isSpendable(), llm.detail());
         assertEquals(defaultModel, llm.model(), "a repository naming no provider spends the default review model");
@@ -152,9 +245,9 @@ class WorkerLlmCredentialsTest {
         execute("INSERT INTO review_status(review_id,workspace,slug,pr_id,status) VALUES (?,?,?,?,'received')",
                 legacy, repo.workspace(), repo.slug(), 7L);
 
-        assertEquals(defaultModel, credentials.resolveForReview(legacy).model(),
+        assertEquals(defaultModel, credentials.resolveForReview(legacy, ROUND).model(),
                 "a review row without a repository keeps the global default");
-        assertEquals(defaultModel, credentials.resolveForReview(ReviewIds.reviewId(repo, 8)).model(),
+        assertEquals(defaultModel, credentials.resolveForReview(ReviewIds.reviewId(repo, 8), ROUND).model(),
                 "a review with no row at all keeps the global default");
     }
 
@@ -163,7 +256,7 @@ class WorkerLlmCredentialsTest {
         execute("DELETE FROM app_setting WHERE key=?", LlmDefaultModel.KEY);
         String reviewId = reviewOn(repository(null, null));
 
-        DefaultLlm llm = credentials.resolveForReview(reviewId);
+        DefaultLlm llm = credentials.resolveForReview(reviewId, ROUND);
 
         assertEquals(DefaultLlm.Refusal.NO_DEFAULT_MODEL, llm.refusal(),
                 "a default provider without a default model must refuse, not spend some other model");
@@ -175,7 +268,7 @@ class WorkerLlmCredentialsTest {
         UUID named = provider("TEST-switched-off", "openai", false);
         String reviewId = reviewOn(repository(named, namedModel));
 
-        DefaultLlm llm = credentials.resolveForReview(reviewId);
+        DefaultLlm llm = credentials.resolveForReview(reviewId, ROUND);
 
         assertEquals(DefaultLlm.Refusal.REPOSITORY_PROVIDER_OFF, llm.refusal(),
                 "a switched-off named provider must refuse, never fall back to the default");
@@ -189,7 +282,7 @@ class WorkerLlmCredentialsTest {
         String rateless = "TEST-uncatalogued-" + UUID.randomUUID().toString().substring(0, 8);
         String reviewId = reviewOn(repository(named, rateless));
 
-        DefaultLlm llm = credentials.resolveForReview(reviewId);
+        DefaultLlm llm = credentials.resolveForReview(reviewId, ROUND);
 
         assertEquals(DefaultLlm.Refusal.MODEL_NOT_PRICEABLE, llm.refusal());
         assertEquals(rateless, llm.model(), "the refusal names the repository's model, not the default's");
@@ -201,7 +294,7 @@ class WorkerLlmCredentialsTest {
         UUID named = provider("TEST-gateway", "anthropic", true);
         String reviewId = reviewOn(repository(named, namedModel));
 
-        DefaultLlm llm = credentials.resolveForReview(reviewId);
+        DefaultLlm llm = credentials.resolveForReview(reviewId, ROUND);
 
         assertTrue(llm.isSpendable(), "a vendor mismatch is a warning, not a refusal: " + llm.detail());
         assertEquals(namedModel, llm.model());
@@ -214,7 +307,7 @@ class WorkerLlmCredentialsTest {
         UUID named = provider("TEST-named-off-model", "openai", true);
         String reviewId = reviewOn(repository(named, off));
 
-        DefaultLlm llm = credentials.resolveForReview(reviewId);
+        DefaultLlm llm = credentials.resolveForReview(reviewId, ROUND);
 
         assertTrue(llm.isSpendable(), "a switched-off chosen model still runs: " + llm.detail());
         assertEquals(off, llm.model());
@@ -228,7 +321,7 @@ class WorkerLlmCredentialsTest {
     void theReviewDiffLimitRidesTheCredential() throws Exception {
         diffLimit.set(90_000);
         try {
-            DefaultLlm llm = credentials.resolveForReview(reviewOn(repository(null, null)));
+            DefaultLlm llm = credentials.resolveForReview(reviewOn(repository(null, null)), ROUND);
 
             LlmCredential packed = mapper.readValue(
                     encryption.decryptString(llm.packed(), LlmCredential.aad(workspace)), LlmCredential.class);
@@ -249,7 +342,7 @@ class WorkerLlmCredentialsTest {
     void anInvalidStoredLimitPacksTheLowestLimit() throws Exception {
         settings.set(ReviewDiffLimit.KEY, "TEST-abc");
         try {
-            DefaultLlm llm = credentials.resolveForReview(reviewOn(repository(null, null)));
+            DefaultLlm llm = credentials.resolveForReview(reviewOn(repository(null, null)), ROUND);
 
             assertTrue(llm.isSpendable(), "an invalid limit never blocks a review");
             LlmCredential packed = mapper.readValue(
@@ -261,6 +354,30 @@ class WorkerLlmCredentialsTest {
     }
 
     // ---- fixture -------------------------------------------------------------
+
+    /** An enabled provider whose only keys have these secrets. */
+    private UUID providerWithKeys(String... secrets) throws Exception {
+        UUID id = provider("TEST-rotating", "openai", true);
+        TestPoolKeys.eraseOf(dataSource, id);
+        for (String secret : secrets) {
+            keyIds.put(secret, TestPoolKeys.addTo(id, "TEST-round-" + UUID.randomUUID(), secret));
+        }
+        return id;
+    }
+
+    private UUID idOf(String secret) {
+        return keyIds.get(secret);
+    }
+
+    private long count(String sql, Object parameter) throws Exception {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setObject(1, parameter);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getLong(1);
+            }
+        }
+    }
 
     private String catalogued(String name, boolean enabled) {
         models.create(new LlmModelInput("openai", name, name, "UNMETERED", Map.of(),
