@@ -354,7 +354,7 @@ its call was sent with. A row goes with its key.
 
 `key_budget_start(day, at)` and `key_budget_next(day, at)` give the first instant of the period that holds `at` and of
 the next one. What a key spent is a sum over `llm_charge`, never a stored value; the index
-`llm_charge_credential_idx (credential_ref, priced_at)` serves it.
+`llm_charge_credential_idx (credential_ref, priced_at) INCLUDE (cost_millicents)` serves it without a read of the table.
 
 `llm_provider.api_key` is nullable. V157 links each live API key to a switched-on provider of the same type and base URL,
 and makes one that is not the default where none exists. SQL cannot move the provider's own key, because a ciphertext is

@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** V157 on a populated database, in a private schema: migrate to V156, seed, migrate to V157. */
 @QuarkusTest
@@ -171,6 +172,16 @@ class ProviderKeysMigrationTest {
                         () -> run(c, "UPDATE harness_credential SET " + refused), refused).getSQLState());
             }
             run(c, "UPDATE harness_credential SET budget_millicents = 1, budget_reset_day = 31");
+        });
+    }
+
+    /** The budget is summed each time a key is chosen, so the index holds each column that the sum reads. */
+    @Test
+    void theIndexOfAKeysSpendingHoldsItsCost() throws SQLException {
+        inStagedSchema(c -> { }, c -> {
+            String index = one(c, "SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema()"
+                    + " AND indexname = 'llm_charge_credential_idx'");
+            assertTrue(index.contains("(credential_ref, priced_at) INCLUDE (cost_millicents)"), index);
         });
     }
 

@@ -76,8 +76,10 @@ CREATE TABLE review_key_use (
     PRIMARY KEY (review_id, slot)
 );
 
--- What a key spent since its last reset is read each time a key is chosen.
-CREATE INDEX llm_charge_credential_idx ON llm_charge (credential_ref, priced_at) WHERE credential_ref IS NOT NULL;
+-- What a key spent since its last reset is read each time a key is chosen. The cost is in the index, so that sum needs
+-- no read of the table.
+CREATE INDEX llm_charge_credential_idx ON llm_charge (credential_ref, priced_at) INCLUDE (cost_millicents)
+    WHERE credential_ref IS NOT NULL;
 
 -- A key's budget period: midnight UTC of the reset day, or of the month's last day when the month is shorter. The
 -- instant goes to UTC wall time and back explicitly, so the session's time zone changes nothing and the functions are
