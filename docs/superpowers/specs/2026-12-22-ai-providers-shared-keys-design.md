@@ -1,7 +1,7 @@
 # AI providers: one key pool, key update, key budgets and seat usage
 
-Status: built on branch `feat/ai-provider-keys`, not live-proven (docs/UNVERIFIED.md). The proxy default shipped before it
-(artyomsv/code-spire#662). Operator decisions 2026-12-20 to 2026-12-22.
+Status: built on branch `feat/ai-provider-keys`, not live-proven (docs/UNVERIFIED.md). The proxy default is
+in artyomsv/code-spire#662, which merges first. Operator decisions 2026-12-20 to 2026-12-22.
 
 ## Why
 

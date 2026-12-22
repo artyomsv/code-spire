@@ -38,8 +38,8 @@ evidence would settle it**.
 **The claim.** One pool of keys pays for reviews and agent runs. A key can be replaced in place, stops at its budget, and
 starts again on its reset day. A refused key leaves the pool. The page shows each key's spending and each seat's usage.
 
-**Nothing of this ran live.** There are tests, but no person or environment has done any of these:
-- **The upgrade of a real database.** V157 and the key move at startup have run on test databases only.
+**No test of this has run yet, in CI or live.** The tests are written, and nobody has done any of these by hand:
+- **The upgrade of a real database**, with V157 and the key move at startup.
 - **One key that pays for both.** No review and no harness run were paid live with the same key.
 - **A budget.** No key reached its budget live, and none was raised or passed a reset day.
 - **A replaced key.** No new secret was saved while a run used the old one.

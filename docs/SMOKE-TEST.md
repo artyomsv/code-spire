@@ -2049,20 +2049,21 @@ SELECT subject_kind, subject_id, kind, cost_millicents FROM llm_charge
 
 ### 3. Replace the key in place
 
-1. Revoke the key at the vendor and re-run the review. **Expected:** the review fails, and shortly after the key reads
-   rejected and the bell has a `CREDENTIAL_REJECTED` row that opens this page.
+1. Revoke the key at the vendor, then push a commit or use "Re-run as full review". (A plain Re-run of the same commit
+   with no open finding makes no model call, so it does not meet the key.) **Expected:** the review fails, and shortly
+   after the key reads rejected and the bell has a `CREDENTIAL_REJECTED` row that opens this page.
 2. Press Edit, enter a wrong key and press "Test and save". **Expected:** refused, and nothing changed.
-3. Enter a good key. **Expected:** the key is available again under the same label, and its spending is still there. Re-run
-   the review: it works.
+3. Enter a good key. **Expected:** the key is available again under the same label, and its spending is still there. Review
+   again in the same way: it works.
 
 ### 4. The budget
 
 1. Edit the key and set its budget to `0.01`, which must be below what the key spent (run one more
    review if it is not). **Expected:** "Budget reached" with the
    reset date. When the provider has no other usable key, the bell shows `KEY_BUDGET_REACHED`.
-2. Re-run the review, then dispatch a run. **Expected:** the review is **Refused** with the reset date and nothing is posted.
-   The run is refused with `409`. Neither starts again by itself.
-3. Raise the budget and re-run. **Expected:** it works at once. The next period cannot be waited for here: the reset day
+2. Push a commit or use "Re-run as full review", then dispatch a run. **Expected:** the review is **Refused** with
+   the reset date and nothing is posted. The run is refused with `409`. Neither starts again by itself.
+3. Raise the budget and do step 2 again. **Expected:** it works at once. The next period cannot be waited for here: the reset day
    is proven by tests only.
 
 ### 5. A gateway's key

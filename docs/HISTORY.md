@@ -4364,15 +4364,17 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   4. Read its log for keys it could not move, and open Settings → AI providers to check the result.
 
   What can be different after the upgrade:
-  - A key that could not be decrypted is named in the log at every start. Its provider has no key from it, so its
-    reviews are refused. Enter the key again on the page.
-  - A key of a provider that is switched off no longer pays for builds. No screen switches a provider on: send
-    `PUT /api/llm-providers/{id}` with `"enabled": true` and the provider's other fields.
+  - Keys are shared at once. A review key at the vendor's own address now pays for builds too, and a build key pays for
+    the reviews of the provider it is linked to.
+  - A key that could not be decrypted is named in the log at every start. Its provider's reviews are refused, unless the
+    provider has another usable key. Enter the key again on the page.
+  - A build key whose only matching provider is switched off gets a new provider and still pays for builds. If a provider
+    is switched off later, its keys stop paying for builds too.
   - A build key saved with an address that is not the vendor's own stops paying for builds. A harness always calls the
     vendor, whatever the address says. The key still pays for reviews of its provider.
-  - A provider whose own key is the same as a build key that is switched off or rejected has no usable key until that
-    build key is switched on or passes a Check. The log names both. The upgrade does not switch it on: somebody
-    switched it off.
+  - A provider whose own key is the same as a build key that is switched off or rejected has no usable key, unless
+    it has another one, until that build key is switched on or passes a Check. The log names both. The upgrade does not
+    switch it on: somebody switched it off.
   - Build keys at an address no switched-on provider had get a new provider, named after the first of them. It is not
     the default.
   - A script that called `POST /api/harness-credentials` must use `POST /api/llm-providers/{id}/keys`. A script that
