@@ -50,7 +50,7 @@ public class ProviderKeys {
     AttentionBroadcaster attention;
 
     /**
-     * What an operator sends. {@code apiKey} is write-only: a blank one keeps the stored secret. No budget means no
+     * What is stored of a key. {@code apiKey} is write-only: a blank one keeps the stored secret. No budget means no
      * limit, and no reset day means the first of the month.
      */
     public record KeyInput(String label, String apiKey, Long budgetMillicents, Integer budgetResetDay) {
@@ -86,7 +86,7 @@ public class ProviderKeys {
     public static class AddressChangedException extends IllegalStateException {
         AddressChangedException() {
             super("The address of this provider changed while the key was tested, so the key was not saved."
-                    + " Save it again to test it at the new address.");
+                    + " Reload the page and check the address.");
         }
     }
 

@@ -4453,6 +4453,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - A script that called `POST /api/harness-credentials` must use `POST /api/llm-providers/{id}/keys`. A script that
     changed a key with `PUT /api/llm-providers/{id}` must use `PUT /api/llm-providers/{id}/keys/{keyId}`. The check of a
     provider, `POST /api/llm-providers/{id}/check`, is now a check of a key, `POST …/keys/{keyId}/check`.
+  - A script that sends an `apiKey` to one of the two `keys` addresses must also send `baseUrl`, the address of the
+    provider as `GET /api/llm-providers` shows it. Without it the answer is 400. When the provider has another address by
+    now it is 409, and the key is sent nowhere. A change of the label or the budget alone needs no `baseUrl`.
   - A provider's reviews now use its keys in turn. A key whose account has no credit left stays Available and passes a
     Check, so each review that gets it fails. Switch such a key off, or add credit.
   - No key has a budget until you set one. An API review from before the upgrade names no key, so "Spent by this app" starts

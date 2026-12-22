@@ -8,9 +8,9 @@ import KeyForm from './KeyForm';
 import ProviderForm from './ProviderForm';
 import type { AddressChanges } from './useAddressChanges';
 
-/** The key an operator adds (`initial` null) or edits, and the provider it belongs to. */
+/** The key an operator adds (`initial` null) or edits, and the provider it belongs to, as shown at that moment. */
 interface KeyTarget {
-  providerId: string;
+  provider: LlmProviderView;
   initial: KeyView | null;
 }
 
@@ -57,11 +57,11 @@ interface KeyPanelProps {
 function KeyPanel({ target, addressChanges, onClose }: KeyPanelProps) {
   /** A saved secret was tested at the current address, so the "old address" hint no longer names that key. */
   function keySaved(saved: KeyView, tested: boolean) {
-    if (tested) addressChanges.keyPassed(target.providerId, saved.id);
+    if (tested) addressChanges.keyPassed(target.provider.id, saved.id);
     onClose();
   }
 
-  return <KeyForm providerId={target.providerId} initial={target.initial} onClose={onClose} onSaved={keySaved} />;
+  return <KeyForm provider={target.provider} initial={target.initial} onClose={onClose} onSaved={keySaved} />;
 }
 
 function DeleteProviderDialog({ provider, onClose }: { provider: LlmProviderView; onClose: () => void }) {
@@ -104,7 +104,7 @@ export default function ProviderDialogs({ open, providers, models, addressChange
       {keyTarget && (
         // Keyed: the panel does not trap focus, so another row's Edit can be pressed behind it. A form kept for that
         // row would save what was typed for the first key to the second.
-        <KeyPanel key={`${keyTarget.providerId}/${keyTarget.initial?.id ?? 'new'}`} target={keyTarget}
+        <KeyPanel key={`${keyTarget.provider.id}/${keyTarget.initial?.id ?? 'new'}`} target={keyTarget}
           addressChanges={addressChanges} onClose={() => setKeyTarget(null)} />
       )}
       {deleting && <DeleteProviderDialog provider={deleting} onClose={() => setDeleting(null)} />}

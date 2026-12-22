@@ -64,8 +64,14 @@ abstract class ProviderKeyResourceFixture {
         return "/api/llm-providers/" + provider + "/keys";
     }
 
+    /** What the form sends while the provider is still at the stand-in vendor. */
     Map<String, Object> input(String apiKey) {
+        return inputAt(vendor.baseUrl(), apiKey);
+    }
+
+    Map<String, Object> inputAt(String baseUrl, String apiKey) {
         Map<String, Object> input = new HashMap<>();
+        input.put("baseUrl", baseUrl);
         input.put("label", label);
         input.put("apiKey", apiKey);
         return input;

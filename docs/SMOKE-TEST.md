@@ -1688,8 +1688,12 @@ against a forge, authenticated as a machine account.
 
    ```bash
    curl -sS -X POST http://localhost:34080/api/llm-providers/<providerId>/keys \
-     -H 'content-type: application/json' -d '{"label":"codex-primary","apiKey":"<sk-...>"}'
+     -H 'content-type: application/json' \
+     -d '{"label":"codex-primary","apiKey":"<sk-...>","baseUrl":"<the address GET /api/llm-providers shows>"}'
    ```
+
+   `baseUrl` says where you want the key to go. Without it the answer is 400. When the provider has another address by
+   now it is 409, and the key is sent nowhere.
 
    Register two or more to see the rotation: the pool hands out the member that has rested
    longest, so repeated dispatches alternate. For the codex arm the key must be an OpenAI API key.
@@ -1697,7 +1701,7 @@ against a forge, authenticated as a machine account.
    `GET /api/harness-credentials` lists the pool — never the keys. A member can be rested
    (`POST /{id}/rest`, which answers until when and never shortens a rest), disabled (`DELETE /{id}`), brought back (`POST /{id}/enable`), or returned
    after a refusal (`POST /{id}/clear-rejection`). A key's secret is replaced in place with
-   `PUT /api/llm-providers/<providerId>/keys/<keyId>`.
+   `PUT /api/llm-providers/<providerId>/keys/<keyId>`, with `baseUrl` in the same way.
 
    **`llmProviderId` on a dispatch is now a `400`.** The pool rotates, so a request that pinned a
    key would defeat it; refusing is deliberate, because honouring it silently would be worse.
@@ -2056,6 +2060,9 @@ SELECT subject_kind, subject_id, kind, cost_millicents FROM llm_charge
 2. Press Edit, enter a wrong key and press "Test and save". **Expected:** refused, and nothing changed.
 3. Enter a good key. **Expected:** the key is available again under the same label, and its spending is still there. Review
    again in the same way: it works.
+4. Press Edit again. **Expected:** the panel shows the address the key goes to. Leave it open, change the provider's
+   address in a second browser window, then enter a key in the first and press "Test and save". **Expected:** refused with
+   "Reload the page and check the address", and the new address gets no request. Set the address back.
 
 ### 4. The budget
 

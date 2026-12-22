@@ -41,6 +41,8 @@ export interface KeyInput {
   label: string;
   /** Write-only. Null on an edit keeps the stored secret; a new key needs one. */
   apiKey: string | null;
+  /** The provider's address as the operator saw it. The server needs it with an `apiKey`, and refuses another one. */
+  baseUrl: string | null;
   /** Null means no budget. */
   budgetMillicents: number | null;
   /** 1 to 31, UTC. */

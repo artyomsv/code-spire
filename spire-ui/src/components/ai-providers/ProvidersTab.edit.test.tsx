@@ -1,6 +1,8 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../api';
+import { createQueryClient } from '../../queryClient';
 import { llmProvider as provider } from '../../test/llmSettingsFixtures';
 import { keyBudget, providerKey } from '../../test/providerKeyFixtures';
 import { enabledButton, renderTab, stubProvidersTabReads } from '../../test/providersTab';
@@ -133,6 +135,25 @@ describe('ProvidersTab — the provider panel', () => {
 });
 
 describe('ProvidersTab — the key panel', () => {
+  it('sends a key for the address it showed when the list brings another one, and shows the refusal', async () => {
+    const add = vi.spyOn(keysApi, 'addProviderKey').mockRejectedValue(new Error('TEST-reload and check the address'));
+    const client = createQueryClient();
+    renderTab(undefined, ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>);
+    fireEvent.click(await enabledButton('Add key to TEST-provider'));
+    const panel = await screen.findByRole('dialog', { name: 'Add key' });
+    fireEvent.change(within(panel).getByLabelText('Label'), { target: { value: 'TEST-second' } });
+    fireEvent.change(within(panel).getByLabelText('API key'), { target: { value: 'TEST-secret' } });
+
+    vi.mocked(api.fetchLlmProviders).mockResolvedValue([provider({ baseUrl: 'https://moved.example.test/v1' })]);
+    await act(() => client.invalidateQueries({ queryKey: api.llmProvidersKey }));
+    await screen.findByText(/https:\/\/moved\.example\.test\/v1/);
+
+    expect(within(panel).getByText(`The key you enter is sent to ${provider().baseUrl}`)).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Test and save' }));
+    expect(await within(panel).findByRole('alert')).toHaveTextContent('TEST-reload and check the address');
+    expect(add).toHaveBeenCalledWith('TEST-provider-1', expect.objectContaining({ baseUrl: provider().baseUrl }));
+  });
+
   it('starts again for another key, so what was typed for one is never saved to the other', async () => {
     vi.mocked(keysApi.fetchProviderKeys).mockResolvedValue([
       providerKey(),

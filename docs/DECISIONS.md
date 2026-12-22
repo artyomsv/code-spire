@@ -3570,8 +3570,10 @@ day). `llm_provider.api_key` is emptied at the first start and a later release d
 - A reply refused for want of a key writes `FollowUpRefused` in its thread and leaves the review's note alone.
 - One refused key is one bell row. When no key of its provider can pay, that provider's row is the one; when no key of
   its vendor can pay for a run, the vendor's.
-- A key is changed in place, `PUT /api/llm-providers/{providerId}/keys/{keyId}`. A new secret is tested first, and is
-  stored only while the provider still has the address it was tested at (409 otherwise). A secret and its address are
+- A key is changed in place, `PUT /api/llm-providers/{providerId}/keys/{keyId}`. A new or added secret comes with `baseUrl`,
+  the provider's address as the operator saw it (400 without it). When the provider has another one by now the answer is
+  409 and the secret is sent nowhere: another session can move a provider while the form is open. The secret is then
+  tested, and is stored only while the provider still has that address (409 otherwise). A secret and its address are
   always read together, for a call and for a check. The id stays, so older runs and charges keep their link. `PUT /api/llm-providers/{id}` refuses an `apiKey`.
 - A provider with a switched-on key cannot be deleted (409, `provider_has_active_keys`).
 

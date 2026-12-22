@@ -8,11 +8,16 @@ import KeyForm from './KeyForm';
 const add = () => vi.mocked(keysApi.addProviderKey);
 const update = () => vi.mocked(keysApi.updateProviderKey);
 
+const SHOWN = 'https://shown.example.test/v1';
+
 function renderForm(initial: keysApi.KeyView | null) {
   const onClose = vi.fn();
   const onSaved = vi.fn();
-  renderWithQuery(<KeyForm providerId="TEST-provider-1" initial={initial} onClose={onClose} onSaved={onSaved} />);
-  return { onClose, onSaved };
+  const form = (baseUrl: string) => (
+    <KeyForm provider={{ id: 'TEST-provider-1', baseUrl }} initial={initial} onClose={onClose} onSaved={onSaved} />
+  );
+  const { rerender } = renderWithQuery(form(SHOWN));
+  return { onClose, onSaved, moveProvider: (baseUrl: string) => rerender(form(baseUrl)) };
 }
 
 const type = (label: string, value: string) =>
@@ -40,7 +45,7 @@ describe('KeyForm — edit', () => {
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(providerKey(), false));
     expect(update()).toHaveBeenCalledWith('TEST-provider-1', 'TEST-key-1',
-      { label: 'TEST-key', apiKey: null, budgetMillicents: 2_500_000, budgetResetDay: 15 });
+      { label: 'TEST-key', apiKey: null, baseUrl: null, budgetMillicents: 2_500_000, budgetResetDay: 15 });
     expect(keysApi.invalidateProviderKeys).toHaveBeenCalledWith(expect.anything(), 'TEST-provider-1');
   });
 
@@ -186,6 +191,25 @@ describe('KeyForm — edit', () => {
   });
 });
 
+describe('KeyForm — where the key goes', () => {
+  it.each<[string, keysApi.KeyView | null]>([
+    ['API key', null],
+    ['New key', providerKey()],
+  ])('keeps the address it opened with for "%s", whatever the provider has later', async (field, initial) => {
+    const { onSaved, moveProvider } = renderForm(initial);
+    type('Label', 'TEST-key');
+    type(field, 'TEST-secret');
+    moveProvider('https://moved.example.test/v1');
+
+    expect(screen.getByLabelText(field)).toHaveAccessibleDescription(`The key you enter is sent to ${SHOWN}`);
+    fireEvent.click(button('Test and save'));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const sent = initial ? update().mock.calls[0][2] : add().mock.calls[0][1];
+    expect(sent).toMatchObject({ apiKey: 'TEST-secret', baseUrl: SHOWN });
+  });
+});
+
 describe('KeyForm — add', () => {
   it('needs a label and a secret before Save', async () => {
     const { onSaved } = renderForm(null);
@@ -199,7 +223,7 @@ describe('KeyForm — add', () => {
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(providerKey({ id: 'TEST-key-new' }), true));
     expect(add()).toHaveBeenCalledWith('TEST-provider-1',
-      { label: 'TEST-second', apiKey: 'TEST-key', budgetMillicents: null, budgetResetDay: 1 });
+      { label: 'TEST-second', apiKey: 'TEST-key', baseUrl: SHOWN, budgetMillicents: null, budgetResetDay: 1 });
     expect(screen.queryByText(/^Key last changed on/)).toBeNull();
   });
 });

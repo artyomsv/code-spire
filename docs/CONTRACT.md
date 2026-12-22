@@ -178,6 +178,11 @@ service, and on a run the watchdog reports, which has no command to read it from
 ends `refused` with `key_budget_reached` and the reset date, a manual run is refused with 409, and a work item stops
 with the reason `key_budget_reached:<yyyy-mm-dd>`. A provider with no usable key ends a review `refused` too.
 
+A key is added with `POST /api/llm-providers/{id}/keys` and changed with `PUT …/keys/{keyId}`: `label`, `apiKey`
+(write-only), `baseUrl`, `budgetMillicents`, `budgetResetDay`. `baseUrl` is the provider's address as the caller saw it,
+required with an `apiKey` (400). It must equal the stored address exactly, or the answer is 409 and the secret is sent
+nowhere.
+
 An API review's answer (`ReviewGenerated`, `FindingsVerified`) is charged first. The check that it is not an earlier run's,
 and everything it then does, happen under the review's round lock, which a forced re-run takes too. The current run is the
 round of the loaded history.

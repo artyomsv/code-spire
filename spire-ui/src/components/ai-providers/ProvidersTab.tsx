@@ -52,8 +52,8 @@ function cardActions(dialogs: OpenDialogs, addressChanges: AddressChanges): Prov
     onEdit: dialogs.setForm,
     onDelete: dialogs.setDeleting,
     onSetDefault: dialogs.setDefaultFor,
-    onAddKey: provider => dialogs.setKeyTarget({ providerId: provider.id, initial: null }),
-    onEditKey: (provider, key) => dialogs.setKeyTarget({ providerId: provider.id, initial: key }),
+    onAddKey: provider => dialogs.setKeyTarget({ provider, initial: null }),
+    onEditKey: (provider, key) => dialogs.setKeyTarget({ provider, initial: key }),
     onKeyPassed: (provider, keyId) => addressChanges.keyPassed(provider.id, keyId),
   };
 }

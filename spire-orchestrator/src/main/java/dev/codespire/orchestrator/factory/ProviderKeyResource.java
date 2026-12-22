@@ -33,7 +33,8 @@ import java.util.function.Supplier;
  * {@link HarnessCredentialResource}, which seats use too.
  *
  * <p>No response carries a secret: {@link KeyView} has no field for one. A new secret is sent to the vendor before
- * anything is written, so a refused one changes nothing. It is stored only for the address it was tested at.
+ * anything is written, so a refused one changes nothing. It goes only to the address the operator saw, and it is stored
+ * only for that address.
  */
 @Path("/api/llm-providers/{providerId}/keys")
 @RolesAllowed("spire-admin")
@@ -66,6 +67,23 @@ public class ProviderKeyResource {
     @Inject
     LlmKeyValidator validator;
 
+    /**
+     * What an operator sends. {@code baseUrl} is the provider's address as the operator saw it, and is needed with an
+     * {@code apiKey}: somebody else can move the provider while the form is open, and the secret must not follow.
+     */
+    public record KeyRequest(String label, String apiKey, String baseUrl, Long budgetMillicents,
+                             Integer budgetResetDay) {
+
+        KeyInput toKey() {
+            return new KeyInput(label, apiKey, budgetMillicents, budgetResetDay);
+        }
+
+        @Override
+        public String toString() {
+            return "KeyRequest[key=" + toKey() + ", baseUrl=" + baseUrl + "]";
+        }
+    }
+
     /** Result of {@link #check}: a safe {@code detail} on failure, null on success. */
     public record CheckResult(boolean ok, String detail) {
     }
@@ -76,12 +94,13 @@ public class ProviderKeyResource {
     }
 
     @POST
-    public Response add(@PathParam("providerId") String providerId, KeyInput in) {
+    public Response add(@PathParam("providerId") String providerId, KeyRequest in) {
         KeyInput wanted = valid(in);
         if (!wanted.hasSecret()) {
             throw badRequest("apiKey is required");
         }
         LlmProviderConfig provider = provider(providerId);
+        requireShownAddress(in, provider.baseUrl());
         validator.ping(provider.type(), provider.baseUrl(), wanted.apiKey());
         KeyView added = refusingConflicts(() -> keys.add(new TestedAt(provider.id(), provider.baseUrl()), wanted))
                 .orElseThrow(() -> notFound("No LLM provider " + providerId));
@@ -91,12 +110,14 @@ public class ProviderKeyResource {
 
     @PUT
     @Path("/{keyId}")
-    public KeyView update(@PathParam("providerId") String providerId, @PathParam("keyId") String keyId, KeyInput in) {
+    public KeyView update(@PathParam("providerId") String providerId, @PathParam("keyId") String keyId,
+                          KeyRequest in) {
         KeyInput wanted = valid(in);
         // Before the ping: a wrong id must not send the secret anywhere.
         StoredKey stored = stored(providerId, keyId);
         KeyProvider provider = stored.provider();
         if (wanted.hasSecret()) {
+            requireShownAddress(in, provider.baseUrl());
             validator.ping(provider.type(), provider.baseUrl(), wanted.apiKey());
         }
         TestedAt tested = new TestedAt(provider.id(), provider.baseUrl());
@@ -135,10 +156,11 @@ public class ProviderKeyResource {
     }
 
     /** The input with its text trimmed, or a 400 that names the wrong field. */
-    private static KeyInput valid(KeyInput in) {
-        if (in == null || in.label() == null || in.label().isBlank()) {
+    private static KeyInput valid(KeyRequest request) {
+        if (request == null || request.label() == null || request.label().isBlank()) {
             throw badRequest("label is required");
         }
+        KeyInput in = request.toKey();
         String label = in.label().strip();
         if (label.length() > MAX_LABEL) {
             throw badRequest("label must be at most " + MAX_LABEL + " characters");
@@ -153,6 +175,22 @@ public class ProviderKeyResource {
             throw badRequest("budgetResetDay must be from 1 to " + LAST_RESET_DAY);
         }
         return new KeyInput(label, in.hasSecret() ? in.apiKey().strip() : null, in.budgetMillicents(), in.resetDay());
+    }
+
+    /**
+     * Refuses a secret that was typed for another address than the provider has now. Call it before the secret is sent
+     * anywhere. The two are compared as they are: the row holds an address exactly as it was sent, and a read returns it
+     * so.
+     */
+    private static void requireShownAddress(KeyRequest in, String current) {
+        if (in.baseUrl() == null || in.baseUrl().isBlank()) {
+            throw badRequest("baseUrl is required with apiKey: send the address of the provider that you want the key"
+                    + " to go to");
+        }
+        if (!in.baseUrl().equals(current)) {
+            throw refusal(Response.Status.CONFLICT, "The address of this provider is not the one you saw, so the key"
+                    + " was not sent and not saved. Reload the page and check the address.");
+        }
     }
 
     private LlmProviderConfig provider(String id) {

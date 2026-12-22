@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
@@ -120,7 +121,7 @@ class ProviderKeyCheckResourceTest extends ProviderKeyResourceFixture {
         String id = added();
         String ciphertext = column(id, "api_key");
 
-        whileTheProviderMoves(() -> answered(given().contentType("application/json").body(input(NEW_SECRET))
+        whileTheProviderMoves(shown -> answered(given().contentType("application/json").body(inputAt(shown, NEW_SECRET))
                 .when().put(path() + "/" + id).then().statusCode(409).body(containsString("address"))));
 
         assertEquals(ciphertext, column(id, "api_key"), "the old secret stays");
@@ -128,7 +129,7 @@ class ProviderKeyCheckResourceTest extends ProviderKeyResourceFixture {
 
     @Test
     void anAddedKeyWhoseProviderMovedDuringItsTestIsAConflict() throws Exception {
-        whileTheProviderMoves(() -> answered(given().contentType("application/json").body(input(SECRET))
+        whileTheProviderMoves(shown -> answered(given().contentType("application/json").body(inputAt(shown, SECRET))
                 .when().post(path()).then().statusCode(409).body(containsString("address"))));
 
         given().when().get(path()).then().statusCode(200).body("$", hasSize(0));
@@ -145,9 +146,10 @@ class ProviderKeyCheckResourceTest extends ProviderKeyResourceFixture {
 
     /**
      * Runs a request against a vendor that moves the provider before it accepts the secret. The app read the address
-     * to make that call, and it stores nothing before the answer, so the move is always between the two.
+     * to make that call, and it stores nothing before the answer, so the move is always between the two. The request
+     * gets the address the operator saw, which is the one before the move.
      */
-    private void whileTheProviderMoves(Runnable request) throws Exception {
+    private void whileTheProviderMoves(Consumer<String> request) throws Exception {
         AtomicInteger tried = new AtomicInteger();
         HttpServer moving = HttpServer.create(new InetSocketAddress(0), 0);
         moving.createContext("/", exchange -> {
@@ -165,9 +167,9 @@ class ProviderKeyCheckResourceTest extends ProviderKeyResourceFixture {
         });
         moving.start();
         try {
-            sql("UPDATE llm_provider SET base_url = ? WHERE id = ?", "http://localhost:" + moving.getAddress().getPort(),
-                    provider);
-            request.run();
+            String shown = "http://localhost:" + moving.getAddress().getPort();
+            sql("UPDATE llm_provider SET base_url = ? WHERE id = ?", shown, provider);
+            request.accept(shown);
         } finally {
             moving.stop(0);
         }

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addProviderKey, checkProviderKey, fetchProviderKeys, updateProviderKey, type KeyInput } from './aiProvidersApi';
 import { providerKey } from '../../test/providerKeyFixtures';
 
-const input: KeyInput = { label: 'TEST-key', apiKey: null, budgetMillicents: 1000, budgetResetDay: 1 };
+const input: KeyInput = { label: 'TEST-key', apiKey: null, baseUrl: null, budgetMillicents: 1000, budgetResetDay: 1 };
 
 function answer(body: unknown, status = 200) {
   const text = typeof body === 'string' ? body : JSON.stringify(body);
