@@ -36,6 +36,9 @@ final class LaneResults {
         if (publish(result)) {
             return true;
         }
+        if (Thread.currentThread().isInterrupted()) {
+            return false; // The worker stops. The broker refused nothing, so nothing may say that it did.
+        }
         if (result instanceof RunResult.RunFinished finished && publish(compact(finished))) {
             return true;
         }

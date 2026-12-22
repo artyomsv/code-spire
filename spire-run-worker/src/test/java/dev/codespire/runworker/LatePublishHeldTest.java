@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
@@ -30,6 +31,7 @@ class LatePublishHeldTest {
     /** Prints the gate's lines when asked to publish, and records the gate and the park in {@code lifecycle}. */
     private static final class GateArm extends HeldRunLauncherTest.HeldRuntime {
         List<String> gate = List.of(HeldRunLauncherTest.CHECKPOINT);
+        Runnable duringTheGate = () -> { };
         PublishEnd end = PublishEnd.ended();
         RuntimeException gateFails;
         RuntimeException parkFails;
@@ -43,6 +45,7 @@ class LatePublishHeldTest {
         public PublishEnd publish(RunHandle handle, Consumer<String> lines) {
             lifecycle.add("gate");
             gate.forEach(lines);
+            duringTheGate.run();
             if (gateFails != null) {
                 throw gateFails;
             }
@@ -67,9 +70,17 @@ class LatePublishHeldTest {
 
     private static final class Observer extends NoOpRunObserver {
         boolean stopped;
+        volatile boolean abandoned;
+        Runnable whenAsked = () -> { };
+
+        @Override
+        public boolean isAbandoned() {
+            return abandoned;
+        }
 
         @Override
         public boolean mayPublish() {
+            whenAsked.run();
             return !stopped;
         }
     }
@@ -97,6 +108,27 @@ class LatePublishHeldTest {
 
     private RunResult launch() {
         return launcher.launchHeld(HeldRunLauncherTest.COMMAND, observer, unit -> { });
+    }
+
+    @Test
+    void aGateThatAStopInterruptedIsNeitherParkedNorCalledAFailure() {
+        arm.duringTheGate = () -> observer.abandoned = true;
+        arm.gateFails = new IllegalStateException("TEST interrupted");
+
+        assertThrows(WorkerStopped.class, this::launch);
+
+        assertEquals(List.of("create-held", "salvage", "gate"), arm.lifecycle);
+        assertTrue(arm.destroyed.isEmpty());
+    }
+
+    /** The records are read, a report is sent and the database is asked, all before the gate starts. */
+    @Test
+    void noGateStartsOnceTheWorkerStops() {
+        observer.whenAsked = () -> observer.abandoned = true;
+
+        assertThrows(WorkerStopped.class, this::launch);
+
+        assertEquals(List.of("create-held", "salvage"), arm.lifecycle);
     }
 
     @Test

@@ -229,9 +229,10 @@ public class RunAckBudget {
                     + lane.queueSizeFactor() + ". A prefetched record ages behind the running unit for its whole "
                     + "wall clock and fails the channel however promptly the handler acks.");
         }
-        // The handler holds the ordered channel for the wall clock, then the publisher's drain
-        // window, then the allowance for the ack to land. The drain is part of the budget: it went
-        // from 30s to 300s once and the guard did not notice.
+        // A run holds its slot for the wall clock, then the publisher's drain window, then the
+        // allowance for the ack to land, and a record polled while every slot is taken waits that
+        // long for the first free one, however many slots there are. The drain is part of the
+        // budget: it went from 30s to 300s once and the guard did not notice.
         Duration needed = wallClock.plus(hold).plus(drain).plus(ACK_ALLOWANCE);
         if (maxAge.compareTo(needed) < 0) {
             throw new IllegalStateException(lane.channel() + " throttled.unprocessed-record-max-age.ms is "

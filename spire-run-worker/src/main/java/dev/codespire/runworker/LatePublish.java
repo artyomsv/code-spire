@@ -73,7 +73,9 @@ final class LatePublish {
         if (!late) {
             return;
         }
-        if (!observer.mayPublish()) {
+        boolean isAllowed = observer.mayPublish();
+        WorkerStopped.check(observer::isAbandoned); // The records were read and a report was sent since the last look.
+        if (!isAllowed) {
             end = PublishEnd.notStarted(STOPPED);
             return;
         }
@@ -82,6 +84,7 @@ final class LatePublish {
         } catch (RuntimeException e) {
             end = PublishEnd.unread(e.getClass().getSimpleName() + ": " + e.getMessage());
         }
+        WorkerStopped.check(observer::isAbandoned); // The wait for this publisher may have been interrupted.
         if (end.state() == PublishEnd.State.ENDED && !answered()) {
             end = PublishEnd.unread("the publisher ended and did not say how");
         }

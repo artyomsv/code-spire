@@ -15,10 +15,10 @@ import java.util.Optional;
 /**
  * Control that must not queue behind the run it controls.
  *
- * <p>The command channel is ordered and blocking on purpose — the launcher holds it for the run's
- * whole duration, because an hour-long run cannot ride a channel that acks on completion. A cancel
- * delivered there would therefore be read when the run it cancels had already finished, which is
- * indistinguishable from the no-op this replaces.
+ * <p>The command channel is blocking on purpose and has few slots — a run holds one for its whole
+ * duration ({@link BuildSlots}). A cancel delivered there would wait for a free slot. With one slot
+ * that is the slot of the run it cancels, so it would be read when that run had already finished,
+ * which is indistinguishable from the no-op this replaces.
  *
  * <p>So control has its own topic and its own listener, running beside the executor rather than
  * behind it. <b>{@code ordered = false} is load-bearing and is the reactive-messaging annotation,

@@ -406,6 +406,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (`CheckProxyEnvironment`). A refused verify is `verify_could_not_run`; only the run worker's log names why.
   A permit lasts `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 on Docker, 300 from the chart). Two build-lane workers on
   one run namespace are not supported: a sibling's watchdog can cancel a live verify.
+  **Several factory runs at a time** (artyomsv/code-spire#668, 2026-12-22; in CI, not live-proven; the chart value comes
+  with artyomsv/code-spire#669): `SPIRE_RUN_BUILD_CONCURRENCY` slots (default 1) on the pool `build-runs`. A stop interrupts
+  those threads, so after every new blocking wait of a build, a `/fix` or a check ask `isAbandoned` (`WorkerStopped`)
+  before you remove, record or report anything: an interrupted wait looks like a failed run.
   **Step 7, production** (branch `feat/k8s-production`, 2026-12-19; live-proven the same day with a stand-in agent
   on a local kind cluster with the run worker from the chart, and with a host-run worker on the home cluster (Longhorn)
   and on DOKS staging, in docs/factory/M5-K8S-FACTORY-ACCEPTANCE.md): a new block volume holds `lost+found`, so the

@@ -240,7 +240,7 @@ public class BuildDefaults {
         return preparation;
     }
 
-    /** At most the deployment's wall clock: a verify holds the run worker's one slot and its ack window. */
+    /** At most the deployment's wall clock: a verify holds one of the run worker's build slots and its ack window. */
     private long verifyTimeout(Long typed) {
         long timeout = typed == null ? Math.min(DEFAULT_VERIFY_SECONDS, config.wallClockSeconds()) : typed;
         if (timeout < MIN_VERIFY_SECONDS || timeout > config.wallClockSeconds()) throw new Refused("verify_timeout_out_of_range");

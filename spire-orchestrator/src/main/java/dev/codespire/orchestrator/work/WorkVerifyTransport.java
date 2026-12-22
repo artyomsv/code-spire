@@ -8,8 +8,8 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
 /**
- * Sends a verify to the run worker on the WORK topic (M4): it takes the worker's one execution slot like a
- * build, so it queues behind a running build rather than racing it.
+ * Sends a verify to the run worker on the WORK topic (M4): it takes one of the worker's build slots like a
+ * build, so it waits when every slot is taken.
  */
 @ApplicationScoped
 public class WorkVerifyTransport {

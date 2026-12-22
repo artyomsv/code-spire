@@ -38,9 +38,14 @@ final class UnitRelease {
      * operator can read what the agent was doing, and throwing that away is the loss salvage prevents. A held build is
      * parked, whatever its result: its pods and credentials go, its work stays.
      *
+     * <p>The last look for a stop: a run that is left keeps its unit, which is all that names it. From here the run has
+     * its result, and it is said ({@link RunObserver#resultDecided}).
+     *
      * @return the result, or the failure of a ready build that could not be parked
      */
     RunResult settle(Ending ending, RunResult result, RunFailures failures) {
+        WorkerStopped.check(ending.observer()::isAbandoned);
+        ending.observer().resultDecided();
         if (!ending.finalization().salvaged()) {
             stopPreserved(ending.handle(), ending.finalization());
             return result;

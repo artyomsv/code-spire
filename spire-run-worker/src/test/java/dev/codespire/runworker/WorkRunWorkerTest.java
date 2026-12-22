@@ -21,6 +21,7 @@ class WorkRunWorkerTest {
     final List<RunResult> pending=new ArrayList<>(),reported=new ArrayList<>();
     RunResult terminal;
     String state="ready";
+    RunCommand.ExecuteWorkRun stored=command; // What the store holds for the run.
     boolean claim=true,permitAllowed=true,cancelled,claimFails,leaseAvailable=true,reportAccepted=true,present=true,held=true,lateCancel;
     /** Whether the fake launch reaches creation, and whether creation reports a unit. */
     boolean attemptsCreation=true,createsUnit=true,saveFails;
@@ -42,7 +43,7 @@ class WorkRunWorkerTest {
         // These unit decisions supplement the durable-store and actual killed-JVM proof.
         @Override public boolean revoked(RunCommand.ExecuteWorkRun execution){return revoked;}
         @Override HeldClaim claim(RunCommand.ExecuteWorkRun execution){events.add("claim");if(claimFails)throw new IllegalStateException("TEST store unavailable");return claim?HeldClaim.claimed(List.of()):HeldClaim.REDELIVERED;}
-        @Override public Optional<Held> find(String id){return Optional.of(new Held(command,null,"TEST-unit",state,ready,terminal,permit,Instant.now().minusSeconds(120)));}
+        @Override public Optional<Held> find(String id){return Optional.of(new Held(stored,null,"TEST-unit",state,ready,terminal,permit,Instant.now().minusSeconds(120)));}
         @Override public void buildResult(RunResult result){events.add("build-result");pending.add(result);if(!(result instanceof RunResult.RunWorkReady))terminal=result;}
         @Override public void terminal(RunResult result){events.add("terminal");terminal=result;state="finished";pending.add(result);}
         @Override public List<RunResult> pendingResults(){return List.copyOf(pending);}
@@ -146,6 +147,13 @@ class WorkRunWorkerTest {
         worker.execute(Message.of((RunCommand)paid,()->CompletableFuture.completedFuture(null)),paid).toCompletableFuture().join();
         assertEquals(payer,reported.stream().filter(RunResult.RunStarted.class::isInstance).map(RunResult.RunStarted.class::cast).findFirst().orElseThrow().payer());
         assertEquals(payer,assertInstanceOf(RunResult.RunWorkReady.class,reported.getLast()).payer(),"the result is charged, and the start may never arrive");
+    }
+    /** The publisher's result is charged like the build's, so it names the payer of the build it publishes. */
+    @Test void aPublishedBuildsResultNamesThePayerOfItsCommand(){
+        var payer=new dev.codespire.contract.work.HarnessPayer("TEST-member-id",3);
+        stored=new RunCommand.ExecuteWorkRun(command.execution().paidWith(payer),command.work());
+        worker.publish(permit);
+        assertEquals(payer,assertInstanceOf(RunResult.RunFinished.class,terminal).payer());
     }
     @Test void aRetryWhoseCheckpointUnitIsGoneStartsFromTheBase(){
         var retry=new RunCommand.ExecuteWorkRun(command.execution().fromCheckpoint("TEST-gone",ready.head()),command.work());
