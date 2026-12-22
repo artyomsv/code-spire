@@ -55,11 +55,11 @@ describe('HarnessesTab — the seats', () => {
     await waitFor(() => expect(button('Delete TEST-seat')).toBeEnabled());
   });
 
-  it('says plainly when no seat is signed in, and what pays then', async () => {
+  it('says plainly when no seat is signed in, and that no API key pays instead', async () => {
     serveSeats();
     renderWithQuery(<HarnessesTab />);
     expect(await screen.findByText('No seat yet')).toBeInTheDocument();
-    expect(screen.getByText(/paid with an API key only/)).toBeInTheDocument();
+    expect(screen.getByText(/set to pay with a subscription are refused until you sign one in/)).toBeInTheDocument();
   });
 
   it('shows a failed read as an error, never as an empty list, and reads again on Retry', async () => {

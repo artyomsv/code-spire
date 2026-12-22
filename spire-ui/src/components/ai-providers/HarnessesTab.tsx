@@ -104,7 +104,10 @@ export default function HarnessesTab() {
         <div className="wh-empty" role="status">
           <div className="wh-empty-icon"><KeyRound size={20} aria-hidden="true" /></div>
           <p className="an-empty-title">No seat yet</p>
-          <p className="prov-note">Until one is signed in, reviews and builds are paid with an API key only.</p>
+          <p className="prov-note">
+            Reviews and builds that are set to pay with a subscription are refused until you sign one in, or set them to pay
+            with an API key.
+          </p>
         </div>
       )}
       {seats !== undefined && seats.length > 0 && (
