@@ -219,7 +219,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   internal network through an egress proxy that always enforces. A 401 on a model call fails the run as
   `CREDENTIAL_REJECTED` (its first producer) and marks the pool member; a 403 does not; a refused path is
   `BLOCKED_EGRESS`; a missing image fails only proxied runs, as `IMAGE_UNAVAILABLE`. Codex and Claude Code declare a
-  route; any other harness runs unproxied. Tested in CI, seven guards mutation-checked (#395 to #401). Live on `spire-test` (Codex `gpt-6-astra`,
+  route; any other harness runs unproxied on a seat and is refused on an API key. Tested in CI, seven guards mutation-checked (#395 to #401). Live on `spire-test` (Codex `gpt-6-astra`,
   2026-11-09): #98 on a seat and #99 on an API key were reviewed with no credential in the agent and only the declared
   host in the egress record. The model proxy log was read for #99 and #100 and named only declared paths; #98's was
   not captured. #100 (40 files) on a seat did not compact (compaction is proven by the spike only); a key OpenAI
