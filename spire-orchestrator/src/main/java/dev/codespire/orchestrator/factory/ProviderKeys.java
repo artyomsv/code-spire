@@ -35,6 +35,12 @@ public class ProviderKeys {
             + " k.rate_limited_until, k.last_used_at, k.key_changed_at, " + KeyBudgets.COLUMNS
             + " FROM harness_credential k " + KeyBudgets.SPENT + " WHERE " + LIVE_KEY;
 
+    /** A live key with its provider's address, from one row version of each: a secret is never paired with another URL. */
+    private static final String STORED = "SELECT k.id, k.label, k.api_key, p.id AS provider_id, p.name, p.type, p.base_url"
+            + " FROM harness_credential k JOIN llm_provider p ON p.id = k.provider_id"
+            + " WHERE k.id = ? AND k.auth_mode = 'API_KEY' AND k.erased_at IS NULL"
+            + " AND (CAST(? AS uuid) IS NULL OR k.provider_id = CAST(? AS uuid))";
+
     private static final String UNIQUE_VIOLATION = "23505";
 
     private static final int DEFAULT_RESET_DAY = 1;
@@ -75,13 +81,35 @@ public class ProviderKeys {
                           Instant rateLimitedUntil, Instant lastUsedAt, Instant keyChangedAt, KeyBudget budget) {
     }
 
-    /** The secret a check reads, still encrypted. The outcome is recorded only while the row holds this ciphertext. */
-    public record StoredKey(UUID id, String label, String ciphertext) {
+    /**
+     * A provider and the address at which a new secret was tested. The secret is stored only while the provider still
+     * has that address: at another one it is not tested, and must not be sent.
+     */
+    public record TestedAt(UUID providerId, String baseUrl) {
+    }
+
+    /** The provider got another address while a new secret was tested, so the caller can answer 409. */
+    public static class AddressChangedException extends IllegalStateException {
+        AddressChangedException() {
+            super("The address of this provider changed while the key was tested, so the key was not saved."
+                    + " Save it again to test it at the new address.");
+        }
+    }
+
+    /**
+     * What a check needs: the secret, still encrypted, and the provider it is sent to. The outcome is recorded only
+     * while the key holds this ciphertext and its provider has this address.
+     */
+    public record StoredKey(UUID id, String label, String ciphertext, KeyProvider provider) {
 
         @Override
         public String toString() {
             return "StoredKey[" + id + "]";
         }
+    }
+
+    /** The provider of a {@link StoredKey}: which vendor's API it speaks, and where. */
+    public record KeyProvider(UUID id, String name, String type, String baseUrl) {
     }
 
     public List<KeyView> list(UUID providerId) {
@@ -113,30 +141,24 @@ public class ProviderKeys {
         }
     }
 
-    /** The provider a live API key belongs to; empty for a seat, an erased key and an unknown id. */
-    public Optional<UUID> providerOf(UUID keyId) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT k.provider_id FROM harness_credential k"
-                        + " WHERE k.id = ? AND k.auth_mode = 'API_KEY' AND k.erased_at IS NULL")) {
-            ps.setObject(1, keyId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(rs.getObject(1, UUID.class)) : Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("The provider of key " + keyId + " could not be read", e);
-        }
+    /** A live API key of any provider, for a check; empty for a seat, an erased key and an unknown id. */
+    public Optional<StoredKey> stored(UUID keyId) {
+        return stored(null, keyId);
     }
 
-    /** The key's encrypted secret, for a check; empty when this provider has no such key. */
+    /** The same, only when it is this provider's; null is any provider. */
     public Optional<StoredKey> stored(UUID providerId, UUID keyId) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT k.id, k.label, k.api_key FROM harness_credential k WHERE " + LIVE_KEY + " AND k.id = ?")) {
-            ps.setObject(1, providerId);
-            ps.setObject(2, keyId);
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(STORED)) {
+            ps.setObject(1, keyId);
+            ps.setObject(2, providerId);
+            ps.setObject(3, providerId);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next()
-                        ? Optional.of(new StoredKey(keyId, rs.getString("label"), rs.getString("api_key")))
-                        : Optional.empty();
+                if (!rs.next()) {
+                    return Optional.empty();
+                }
+                KeyProvider provider = new KeyProvider(rs.getObject("provider_id", UUID.class), rs.getString("name"),
+                        rs.getString("type"), rs.getString("base_url"));
+                return Optional.of(new StoredKey(keyId, rs.getString("label"), rs.getString("api_key"), provider));
             }
         } catch (SQLException e) {
             throw new IllegalStateException("The key " + keyId + " could not be read", e);
@@ -157,12 +179,14 @@ public class ProviderKeys {
      *
      * @return the new key, or empty when the provider does not exist, also when it was deleted a moment ago
      * @throws HarnessCredentialPool.DuplicateLabelException when a live key has this label
+     * @throws AddressChangedException when the provider has another address than the secret was tested at
      */
     @Transactional
-    public Optional<KeyView> add(UUID providerId, KeyInput in) {
+    public Optional<KeyView> add(TestedAt tested, KeyInput in) {
+        UUID providerId = tested.providerId();
         UUID id = UUID.randomUUID();
         try (Connection c = dataSource.getConnection()) {
-            if (!lockProvider(c, providerId)) {
+            if (!lockProvider(c, tested, in)) {
                 return Optional.empty();
             }
             try (PreparedStatement ps = c.prepareStatement("""
@@ -194,11 +218,14 @@ public class ProviderKeys {
      *
      * @return the key, or empty when this provider has no such key
      * @throws HarnessCredentialPool.DuplicateLabelException when another live key has this label
+     * @throws AddressChangedException when there is a new secret and the provider has another address than it was
+     *                                 tested at
      */
     @Transactional
-    public Optional<KeyView> update(UUID providerId, UUID keyId, KeyInput in) {
+    public Optional<KeyView> update(TestedAt tested, UUID keyId, KeyInput in) {
+        UUID providerId = tested.providerId();
         try (Connection c = dataSource.getConnection()) {
-            if (!lockProvider(c, providerId)) {
+            if (!lockProvider(c, tested, in)) {
                 return Optional.empty();
             }
             try (PreparedStatement ps = c.prepareStatement("UPDATE harness_credential k SET label = ?,"
@@ -241,7 +268,8 @@ public class ProviderKeys {
     /**
      * The vendor refused this secret, so the key leaves the pool.
      *
-     * @return whether the key was marked now; false when it was refused already or holds another secret by now
+     * @return whether the key was marked now; false when it was refused already, or when it holds another secret or its
+     *         provider has another address by now
      */
     public boolean recordRefused(StoredKey checked) {
         return record(VendorAnswer.REFUSED, checked);
@@ -255,19 +283,18 @@ public class ProviderKeys {
         return record(VendorAnswer.ACCEPTED, checked);
     }
 
-    /** What the vendor said about a secret, with the statement that records it. Each binds the id and the ciphertext. */
+    /** The row still holds what was checked. Binds the id, the ciphertext and the address. */
+    private static final String AS_CHECKED = " WHERE id = ? AND api_key = ?"
+            + " AND (SELECT p.base_url FROM llm_provider p WHERE p.id = provider_id) = ? AND ";
+
+    /** What the vendor said about a secret, with the statement that records it. */
     private enum VendorAnswer {
 
-        REFUSED("""
-                UPDATE harness_credential
-                   SET rejected_at = now(), rate_limited_until = NULL, exhausted_at = now(), updated_at = now()
-                 WHERE id = ? AND api_key = ? AND rejected_at IS NULL
-                """),
+        REFUSED("UPDATE harness_credential SET rejected_at = now(), rate_limited_until = NULL, exhausted_at = now(),"
+                + " updated_at = now()" + AS_CHECKED + "rejected_at IS NULL"),
 
-        ACCEPTED("""
-                UPDATE harness_credential SET rejected_at = NULL, rate_limited_until = NULL, updated_at = now()
-                 WHERE id = ? AND api_key = ? AND (rejected_at IS NOT NULL OR rate_limited_until IS NOT NULL)
-                """);
+        ACCEPTED("UPDATE harness_credential SET rejected_at = NULL, rate_limited_until = NULL, updated_at = now()"
+                + AS_CHECKED + "(rejected_at IS NOT NULL OR rate_limited_until IS NOT NULL)");
 
         private final String sql;
 
@@ -281,6 +308,7 @@ public class ProviderKeys {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(answer.sql)) {
             ps.setObject(1, checked.id());
             ps.setString(2, checked.ciphertext());
+            ps.setString(3, checked.provider().baseUrl());
             changed = ps.executeUpdate() == 1;
         } catch (SQLException e) {
             throw new IllegalStateException("The check of key " + checked.id() + " could not be recorded", e);
@@ -340,13 +368,24 @@ public class ProviderKeys {
         }
     }
 
-    /** The lock an UPDATE of the provider takes: a delete waits for it, and a repository save that names it does not. */
-    private static boolean lockProvider(Connection c, UUID providerId) throws SQLException {
+    /**
+     * The lock an UPDATE of the provider takes: a delete waits for it, and a repository save that names it does not. The
+     * address is compared under it, so it cannot change before the secret is stored.
+     *
+     * @return false when there is no such provider
+     */
+    private static boolean lockProvider(Connection c, TestedAt tested, KeyInput in) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM llm_provider WHERE id = ? FOR NO KEY UPDATE")) {
-            ps.setObject(1, providerId);
+                "SELECT base_url FROM llm_provider WHERE id = ? FOR NO KEY UPDATE")) {
+            ps.setObject(1, tested.providerId());
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
+                if (!rs.next()) {
+                    return false;
+                }
+                if (in.hasSecret() && !rs.getString("base_url").equals(tested.baseUrl())) {
+                    throw new AddressChangedException();
+                }
+                return true;
             }
         }
     }

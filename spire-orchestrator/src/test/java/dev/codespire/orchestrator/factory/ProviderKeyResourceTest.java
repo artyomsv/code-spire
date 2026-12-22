@@ -21,6 +21,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
@@ -40,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The keys of one provider, over the API and against a stand-in vendor: a new secret is tried before it is stored, a
@@ -51,6 +54,7 @@ class ProviderKeyResourceTest {
 
     private static final String SECRET = "TEST-secret-never-returned";
     private static final String NEW_SECRET = "TEST-new-secret-never-returned";
+    private static final String ELSEWHERE = "https://moved.example.invalid";
 
     @Inject
     HarnessCredentialPool pool;
@@ -141,7 +145,8 @@ class ProviderKeyResourceTest {
         UUID gone = aProvider();
         sql("DELETE FROM llm_provider WHERE id = ?", gone);
 
-        assertEquals(Optional.empty(), keys.add(gone, new ProviderKeys.KeyInput(label, SECRET, null, null)));
+        assertEquals(Optional.empty(), keys.add(new ProviderKeys.TestedAt(gone, vendor.baseUrl()),
+                new ProviderKeys.KeyInput(label, SECRET, null, null)));
     }
 
     /** Settings alone say nothing about the secret, so nothing is sent and an earlier refusal stands. */
@@ -297,6 +302,50 @@ class ProviderKeyResourceTest {
         assertNull(column(id, "rejected_at"));
     }
 
+    /** The provider got another address while the vendor answered: a refusal there says nothing about the new one. */
+    @Test
+    void anAnswerFromAnOldAddressIsNotRecorded() throws SQLException {
+        String id = added();
+        ProviderKeys.StoredKey checked = keys.stored(provider, UUID.fromString(id)).orElseThrow();
+        moveTheProvider();
+
+        assertFalse(keys.recordRefused(checked));
+        assertNull(column(id, "rejected_at"));
+
+        ProviderKeys.StoredKey again = keys.stored(provider, UUID.fromString(id)).orElseThrow();
+        assertEquals(ELSEWHERE, again.provider().baseUrl(), "the next check goes to the new address");
+        assertTrue(keys.recordRefused(again));
+    }
+
+    /** The secret was accepted at the old address only, so it is not stored for the new one. */
+    @Test
+    void aNewSecretWhoseProviderMovedDuringItsTestIsAConflict() throws Exception {
+        String id = added();
+        String ciphertext = column(id, "api_key");
+
+        whileTheProviderMoves(() -> answered(given().contentType("application/json").body(input(NEW_SECRET))
+                .when().put(path() + "/" + id).then().statusCode(409).body(containsString("address"))));
+
+        assertEquals(ciphertext, column(id, "api_key"), "the old secret stays");
+    }
+
+    @Test
+    void anAddedKeyWhoseProviderMovedDuringItsTestIsAConflict() throws Exception {
+        whileTheProviderMoves(() -> answered(given().contentType("application/json").body(input(SECRET))
+                .when().post(path()).then().statusCode(409).body(containsString("address"))));
+
+        given().when().get(path()).then().statusCode(200).body("$", hasSize(0));
+    }
+
+    /** With no new secret nothing was tested, so a new address is no reason to refuse a new name. */
+    @Test
+    void aRenameDoesNotAskWhereTheKeyWasTested() {
+        UUID id = UUID.fromString(added());
+
+        assertTrue(keys.update(new ProviderKeys.TestedAt(provider, ELSEWHERE), id,
+                new ProviderKeys.KeyInput(label + "-renamed", null, null, null)).isPresent());
+    }
+
     /** The listing names an endpoint and its keys, so a viewer reads none of it. */
     @Test
     @TestSecurity(user = "TEST-viewer", roles = "spire-viewer")
@@ -309,6 +358,29 @@ class ProviderKeyResourceTest {
     }
 
     // ---- fixture -------------------------------------------------------------
+
+    /** Runs a request whose vendor call answers slowly, and moves the provider once the vendor has that call. */
+    private void whileTheProviderMoves(Runnable request) throws Exception {
+        vendor.resetRequests();
+        vendor.stubFor(get(urlEqualTo("/models")).willReturn(aResponse().withStatus(200).withFixedDelay(3_000)
+                .withHeader("Content-Type", "application/json").withBody("{\"data\":[]}")));
+        CompletableFuture<Void> moving = CompletableFuture.runAsync(() -> {
+            try {
+                // A request is in the journal only once it is answered, so the delay's start is all there is to wait for.
+                Thread.sleep(1_000);
+                moveTheProvider();
+            } catch (SQLException | InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        request.run();
+        moving.get(10, TimeUnit.SECONDS);
+        assertEquals(1, vendor.getAllServeEvents().size(), "the secret was tried at the old address");
+    }
+
+    private void moveTheProvider() throws SQLException {
+        sql("UPDATE llm_provider SET base_url = ? WHERE id = ?", ELSEWHERE, provider);
+    }
 
     private String path() {
         return "/api/llm-providers/" + provider + "/keys";

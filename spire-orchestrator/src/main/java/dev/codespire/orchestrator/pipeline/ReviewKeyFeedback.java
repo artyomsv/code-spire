@@ -3,11 +3,10 @@ package dev.codespire.orchestrator.pipeline;
 import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.contract.review.FailedAgent;
 import dev.codespire.orchestrator.factory.ProviderKeys;
+import dev.codespire.orchestrator.factory.ProviderKeys.KeyProvider;
 import dev.codespire.orchestrator.factory.ProviderKeys.StoredKey;
 import dev.codespire.orchestrator.llm.CallRefs;
 import dev.codespire.orchestrator.llm.LlmKeyValidator;
-import dev.codespire.orchestrator.llm.LlmProviderConfig;
-import dev.codespire.orchestrator.llm.LlmProviderRegistry;
 import dev.codespire.orchestrator.llm.ReviewKeyUse;
 import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.pipeline.AgentFanOut.FanOutKey;
@@ -47,9 +46,6 @@ public class ReviewKeyFeedback {
 
     @Inject
     ProviderKeys keys;
-
-    @Inject
-    LlmProviderRegistry providers;
 
     @Inject
     LlmKeyValidator validator;
@@ -109,27 +105,24 @@ public class ReviewKeyFeedback {
         }
     }
 
-    /** Each read takes its own connection, so none is held while the vendor answers. */
+    /** The key and its provider's address are one read, so the secret goes nowhere else. No connection is held after it. */
     void check(UUID keyId) {
-        Optional<LlmProviderConfig> found = keys.providerOf(keyId).flatMap(providers::resolveById);
-        if (found.isEmpty()) {
-            return; // erased, or its provider is gone: it pays for nothing any more
-        }
-        LlmProviderConfig provider = found.orElseThrow();
-        Optional<StoredKey> stored = keys.stored(provider.id(), keyId);
-        Optional<String> secret = stored.flatMap(keys::secretOf);
+        Optional<StoredKey> found = keys.stored(keyId);
+        Optional<String> secret = found.flatMap(keys::secretOf);
         if (secret.isEmpty()) {
-            return; // the pool marks a key it cannot read at the next pick
+            return; // erased, so it pays for nothing any more; or unreadable, which the pool marks at the next pick
         }
+        StoredKey stored = found.orElseThrow();
+        KeyProvider provider = stored.provider();
         LlmKeyValidator.CheckOutcome outcome =
                 validator.check(provider.type(), provider.baseUrl(), secret.orElseThrow());
         if (outcome.status() == FORBIDDEN) {
             LOG.warnf("The vendor answered HTTP 403 to a check of API key \"%s\" of LLM provider \"%s\" after a review"
                     + " failed; the key stays in use, so check it if reviews keep failing",
-                    stored.orElseThrow().label(), provider.name());
+                    stored.label(), provider.name());
         }
-        // Recorded only while the row holds the secret that was checked: one entered meanwhile was not refused.
-        if (outcome.status() == UNAUTHORIZED && keys.recordRefused(stored.orElseThrow())) {
+        // Recorded only while the row holds the secret that was checked, at the address it was checked at.
+        if (outcome.status() == UNAUTHORIZED && keys.recordRefused(stored)) {
             LOG.warnf("API key %s was refused by its vendor (HTTP %d) after a review failed; it leaves the pool", keyId,
                     outcome.status());
         }

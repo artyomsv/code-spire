@@ -32,6 +32,8 @@ class WorkerLlmCredentialsKeyRaceTest {
     private static final UUID PICKED = UUID.fromString("00000000-0000-4000-8000-0000000000a2");
     private static final UUID THIRD = UUID.fromString("00000000-0000-4000-8000-0000000000a3");
 
+    private static final String OLD_URL = "https://old.example.invalid";
+
     private final ObjectMapper mapper = new ObjectMapper();
     private final List<String> encrypted = new ArrayList<>();
     private final List<UUID> records = new ArrayList<>();
@@ -63,6 +65,14 @@ class WorkerLlmCredentialsKeyRaceTest {
         kept = List.of(WINNER, THIRD);
 
         assertEquals("TEST-key-" + THIRD, packedKey());
+    }
+
+    /** The provider's address changed after it was read and before the key was picked: the pick's own address is used. */
+    @Test
+    void theSecretGoesToTheAddressThatWasReadWithIt() throws Exception {
+        packedKey();
+
+        assertEquals("https://llm.example.invalid", sent("baseUrl"));
     }
 
     /** Every recorded key dies at once: no call is sent with a key the record does not name. */
@@ -126,7 +136,7 @@ class WorkerLlmCredentialsKeyRaceTest {
             @Override
             public Optional<ResolvedDefault> resolveDefaultWithModel() {
                 return Optional.of(new ResolvedDefault(new LlmProviderConfig(PROVIDER, "TEST-provider", "openai",
-                        "https://llm.example.invalid", 0.2, null, true, true), "TEST-model"));
+                        OLD_URL, 0.2, null, true, true), "TEST-model"));
             }
         };
         credentials.models = new LlmModelRegistry() {

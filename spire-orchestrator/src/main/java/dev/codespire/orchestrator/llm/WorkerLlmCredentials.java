@@ -203,7 +203,8 @@ public class WorkerLlmCredentials {
         // Every pack site (review, reconcile, reply) carries the same limits; only REVIEW and RECONCILE size by them.
         // A failed read of the Review diff limit packs the lowest limit (24,000), never none (PR 456).
         ReviewInputLimits.Limits limits = inputLimits.forModel(model, cfg.maxTokens());
-        LlmCredential cred = new LlmCredential(cfg.type(), cfg.baseUrl(), spend.key().apiKey(),
+        // The address comes with the key, from the pick's one statement: the provider's own, read before it, may be old.
+        LlmCredential cred = new LlmCredential(cfg.type(), spend.key().baseUrl(), spend.key().apiKey(),
                 model, cfg.temperature(), cfg.maxTokens(), profile, limits.maxInputTokens(), limits.diffTokenCap(),
                 spend.key().id().toString());
         try {

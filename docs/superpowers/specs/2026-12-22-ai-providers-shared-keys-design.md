@@ -83,7 +83,8 @@ two providers. **The table stays `harness_credential`**, with a `provider_id`: `
 Switch on, switch off and delete stay their own actions.
 
 - A blank `apiKey` keeps the stored secret.
-- A new secret is checked first with `LlmKeyValidator.ping`, as the LLM page does on create and update.
+- A new secret is checked first with `LlmKeyValidator.ping`, as the LLM page does on create and update. When the
+  provider's address changes during that check, the answer is 409 and nothing is stored.
 - A new secret that passed, and a passing Check, clears `rejected_at` and `rate_limited_until`. Only a new secret sets
   `key_changed_at`: a Check changes no secret, and that time decides whether a late refusal is about this secret.
 - The id does not change, so `factory_run.harness_credential_id` and `llm_charge.credential_ref` keep pointing at

@@ -147,7 +147,7 @@ class KeyBudgetsTest {
         charge(key, new Charge("a", "INPUT", 100L, IN_THIS_PERIOD));
         assertInstanceOf(Selection.OverBudget.class, pool.selectForProvider(provider));
 
-        keys.update(provider, key, new KeyInput("TEST-budget-raised-" + key, null, 101L, null));
+        keys.update(TestPoolKeys.at(provider), key, new KeyInput("TEST-budget-raised-" + key, null, 101L, null));
 
         assertPays(key);
     }
@@ -181,8 +181,8 @@ class KeyBudgetsTest {
     }
 
     private UUID key(Long budgetMillicents) {
-        return keys.add(provider, new KeyInput("TEST-budget-" + UUID.randomUUID(), "TEST-key", budgetMillicents, null))
-                .orElseThrow().id();
+        KeyInput key = new KeyInput("TEST-budget-" + UUID.randomUUID(), "TEST-key", budgetMillicents, null);
+        return keys.add(TestPoolKeys.at(provider), key).orElseThrow().id();
     }
 
     private KeyBudget budget(UUID key) {

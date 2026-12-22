@@ -7,7 +7,6 @@ import dev.codespire.orchestrator.factory.ProviderKeys;
 import dev.codespire.orchestrator.factory.TestPoolKeys;
 import dev.codespire.orchestrator.llm.InMemoryKeyUse;
 import dev.codespire.orchestrator.llm.LlmKeyValidator;
-import dev.codespire.orchestrator.llm.LlmProviderRegistry;
 import dev.codespire.orchestrator.llm.ReviewKeyUse;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -58,7 +57,6 @@ class ReviewKeyFeedbackTest {
 
     @Inject HarnessCredentialPool pool;
     @Inject ProviderKeys keys;
-    @Inject LlmProviderRegistry providers;
     @Inject LlmKeyValidator validator;
     @Inject DataSource dataSource;
 
@@ -230,7 +228,6 @@ class ReviewKeyFeedbackTest {
         ReviewKeyFeedback feedback = new ReviewKeyFeedback();
         feedback.keyUse = use;
         feedback.keys = keys;
-        feedback.providers = providers;
         feedback.validator = validator;
         feedback.checks = Runnable::run;
         return feedback;

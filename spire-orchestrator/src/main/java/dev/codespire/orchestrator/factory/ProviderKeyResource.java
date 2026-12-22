@@ -1,8 +1,10 @@
 package dev.codespire.orchestrator.factory;
 
 import dev.codespire.orchestrator.factory.ProviderKeys.KeyInput;
+import dev.codespire.orchestrator.factory.ProviderKeys.KeyProvider;
 import dev.codespire.orchestrator.factory.ProviderKeys.KeyView;
 import dev.codespire.orchestrator.factory.ProviderKeys.StoredKey;
+import dev.codespire.orchestrator.factory.ProviderKeys.TestedAt;
 import dev.codespire.orchestrator.llm.LlmKeyValidator;
 import dev.codespire.orchestrator.llm.LlmProviderConfig;
 import dev.codespire.orchestrator.llm.LlmProviderRegistry;
@@ -31,7 +33,7 @@ import java.util.function.Supplier;
  * {@link HarnessCredentialResource}, which seats use too.
  *
  * <p>No response carries a secret: {@link KeyView} has no field for one. A new secret is sent to the vendor before
- * anything is written, so a refused one changes nothing.
+ * anything is written, so a refused one changes nothing. It is stored only for the address it was tested at.
  */
 @Path("/api/llm-providers/{providerId}/keys")
 @RolesAllowed("spire-admin")
@@ -72,7 +74,7 @@ public class ProviderKeyResource {
         }
         LlmProviderConfig provider = provider(providerId);
         validator.ping(provider.type(), provider.baseUrl(), wanted.apiKey());
-        KeyView added = refusingDuplicates(() -> keys.add(provider.id(), wanted))
+        KeyView added = refusingConflicts(() -> keys.add(new TestedAt(provider.id(), provider.baseUrl()), wanted))
                 .orElseThrow(() -> notFound("No LLM provider " + providerId));
         LOG.infof("API key %s was added to LLM provider %s", added.id(), provider.id());
         return Response.status(Response.Status.CREATED).entity(added).build();
@@ -82,13 +84,14 @@ public class ProviderKeyResource {
     @Path("/{keyId}")
     public KeyView update(@PathParam("providerId") String providerId, @PathParam("keyId") String keyId, KeyInput in) {
         KeyInput wanted = valid(in);
-        LlmProviderConfig provider = provider(providerId);
         // Before the ping: a wrong id must not send the secret anywhere.
-        StoredKey stored = stored(provider, keyId);
+        StoredKey stored = stored(providerId, keyId);
+        KeyProvider provider = stored.provider();
         if (wanted.hasSecret()) {
             validator.ping(provider.type(), provider.baseUrl(), wanted.apiKey());
         }
-        KeyView updated = refusingDuplicates(() -> keys.update(provider.id(), stored.id(), wanted))
+        TestedAt tested = new TestedAt(provider.id(), provider.baseUrl());
+        KeyView updated = refusingConflicts(() -> keys.update(tested, stored.id(), wanted))
                 .orElseThrow(() -> notFound("No key " + keyId + " under LLM provider " + providerId));
         LOG.infof("API key %s was changed (%s)", updated.id(), wanted.hasSecret() ? "new secret" : "same secret");
         return updated;
@@ -102,8 +105,8 @@ public class ProviderKeyResource {
     @Path("/{keyId}/check")
     @Consumes(MediaType.WILDCARD) // no request body, so no JSON content type is asked for
     public CheckResult check(@PathParam("providerId") String providerId, @PathParam("keyId") String keyId) {
-        LlmProviderConfig provider = provider(providerId);
-        StoredKey stored = stored(provider, keyId);
+        StoredKey stored = stored(providerId, keyId);
+        KeyProvider provider = stored.provider();
         Optional<String> secret = keys.secretOf(stored);
         if (secret.isEmpty()) {
             LOG.warnf("API key %s cannot be decrypted, so it was not checked", stored.id());
@@ -144,16 +147,16 @@ public class ProviderKeyResource {
         return providers.resolveById(uuid(id)).orElseThrow(() -> notFound("No LLM provider " + id));
     }
 
-    private StoredKey stored(LlmProviderConfig provider, String keyId) {
-        return keys.stored(provider.id(), uuid(keyId))
-                .orElseThrow(() -> notFound("No key " + keyId + " under LLM provider " + provider.id()));
+    private StoredKey stored(String providerId, String keyId) {
+        return keys.stored(uuid(providerId), uuid(keyId))
+                .orElseThrow(() -> notFound("No key " + keyId + " under LLM provider " + providerId));
     }
 
-    private static <T> T refusingDuplicates(Supplier<T> write) {
+    private static <T> T refusingConflicts(Supplier<T> write) {
         try {
             return write.get();
-        } catch (HarnessCredentialPool.DuplicateLabelException taken) {
-            throw refusal(Response.Status.CONFLICT, taken.getMessage());
+        } catch (HarnessCredentialPool.DuplicateLabelException | ProviderKeys.AddressChangedException conflict) {
+            throw refusal(Response.Status.CONFLICT, conflict.getMessage());
         }
     }
 

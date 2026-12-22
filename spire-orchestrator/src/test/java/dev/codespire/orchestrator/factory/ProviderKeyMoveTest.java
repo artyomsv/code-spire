@@ -341,14 +341,14 @@ class ProviderKeyMoveTest {
         UUID key = poolKey(provider, label, "TEST-secret");
 
         leaveUnreadable(provider);
-        keys.update(provider, key, new ProviderKeys.KeyInput(label, null, null, null));
+        keys.update(TestPoolKeys.at(provider), key, new ProviderKeys.KeyInput(label, null, null, null));
         assertEquals("TEST-not-a-ciphertext", columnOf(provider), "no secret was entered");
 
-        keys.update(provider, key, new ProviderKeys.KeyInput(label, "TEST-replaced", null, null));
+        keys.update(TestPoolKeys.at(provider), key, new ProviderKeys.KeyInput(label, "TEST-replaced", null, null));
         assertNull(columnOf(provider), "a replaced secret");
 
         leaveUnreadable(provider);
-        keys.add(provider, new ProviderKeys.KeyInput(aName(), "TEST-added", null, null));
+        keys.add(TestPoolKeys.at(provider), new ProviderKeys.KeyInput(aName(), "TEST-added", null, null));
         assertNull(columnOf(provider), "an added key");
     }
 

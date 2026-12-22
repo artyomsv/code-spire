@@ -31,7 +31,21 @@ public final class TestPoolKeys {
     }
 
     public static UUID addTo(UUID provider, String label, String secret) {
-        return bean(ProviderKeys.class).add(provider, new KeyInput(label, secret, null, null)).orElseThrow().id();
+        return bean(ProviderKeys.class).add(at(provider), new KeyInput(label, secret, null, null)).orElseThrow().id();
+    }
+
+    /** The provider with the address it has now, as the API passes it after the vendor accepted a secret there. */
+    public static ProviderKeys.TestedAt at(UUID provider) {
+        try (Connection c = bean(DataSource.class).getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT base_url FROM llm_provider WHERE id = ?")) {
+            ps.setObject(1, provider);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return new ProviderKeys.TestedAt(provider, rs.getString(1));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("could not read the TEST provider " + provider, e);
+        }
     }
 
     /** For a suite that needs a provider another suite may have left with no key. */
