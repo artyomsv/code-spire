@@ -15,7 +15,8 @@ import java.util.UUID;
 /**
  * The API key each review round and each reply is paid with ({@code review_key_use}), so every call of the round uses
  * one key and each charge names it. The slot is {@link CallRefs#reviewSlot} or {@link CallRefs#followUpSlot}, never a
- * separate agent's own slot. A harness review records nothing here: its run names its key.
+ * separate agent's own slot; what an agent's call was sent with is kept beside it ({@link #recordSent}). A harness
+ * review records nothing here: its run names its key.
  */
 @ApplicationScoped
 public class ReviewKeyUse {
@@ -53,6 +54,24 @@ public class ReviewKeyUse {
                           AND k.provider_id = (SELECT picked.provider_id FROM harness_credential picked
                                                 WHERE picked.id = EXCLUDED.credential_id)
                           AND\s""" + UsableKeys.USABLE + ")";
+        write(sql, reviewId, slot, keyId);
+    }
+
+    /**
+     * Records the key one call is sent with, whatever was recorded before: the round can go on with another key while
+     * the call is out, and its charge must name the key that paid.
+     *
+     * @param callSlot {@link AgentCallSlots#sentWith}
+     */
+    public void recordSent(String reviewId, String callSlot, UUID keyId) {
+        write("""
+                INSERT INTO review_key_use (review_id, slot, credential_id) VALUES (?, ?, ?)
+                ON CONFLICT (review_id, slot) DO UPDATE
+                   SET credential_id = EXCLUDED.credential_id, chosen_at = now()
+                """, reviewId, callSlot, keyId);
+    }
+
+    private void write(String sql, String reviewId, String slot, UUID keyId) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, reviewId);
             ps.setString(2, slot);

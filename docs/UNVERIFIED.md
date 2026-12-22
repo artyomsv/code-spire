@@ -33,6 +33,25 @@ evidence would settle it**.
 
 ---
 
+## Reviews paid from the shared pool (2026-12-22)
+
+**The claim.** Every call of a review round is paid with one key, each charge names the key that paid, and a key its vendor
+refuses leaves the pool after the first review that fails on it.
+
+**Why nothing catches it today.**
+- **A dead key that only a verify call or a reply meets is not checked.** The review is posted unverified, or the reply
+  fails, and the key stays in the pool until a review call or a separate agent's call fails on it.
+- **A late answer of an earlier run can name the wrong key.** `ReviewGenerated` carries no run. When run 1's answer comes
+  after a Re-run on the same commit, it is charged under run 2's slot and names run 2's key. The slot fault is older than
+  the pool.
+- **An agent's call sent a second time names the second key.** The sweep sends a silent call again near its deadline. If the
+  round changed its key since, and the worker answers from its stored result, the first key paid.
+
+**What evidence would settle it.** `ReviewGenerated` with its run, and each answer with the key it was paid with. For the
+first point, a live reply on a key revoked at the vendor, then the next review, which must mark the key.
+
+---
+
 ## No API key in an agent (2026-12-22, artyomsv/code-spire#662)
 
 **The claim.** `SPIRE_RUN_CREDENTIAL_PROXY_MODE` is `ALL` by default, so on Docker every build, `/fix`, specification and

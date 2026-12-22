@@ -571,22 +571,17 @@ public class ResultSaga {
      * check, one {@code VerifyFindings} call, under the same pre-spend checks as the review call; its
      * {@code FindingsVerified} then posts. With nothing to check the review posts at once. A verify that may not be
      * paid for, or has no SCM credential, posts the review unverified with a note: the review was already paid for, and
-     * losing it costs more than an unchecked finding. A provider with no key left is the exception: it ends the review
-     * {@code refused}, as it does at the review call.
+     * losing it costs more than an unchecked finding.
      */
-    boolean verifyThenPost(ReviewGenerated e) { // true: posted, held for the sweep, or refused; false: nothing sent
+    boolean verifyThenPost(ReviewGenerated e) { // true: posted, or held for the verify sweep; false: nothing sent
         if (e.result().degraded() || e.result().findings().stream().noneMatch(ResultSaga::verifiable)) {
             return onReviewGenerated(e);
         }
         int run = runs.currentRun(e.reviewId());
         DefaultLlm llm = workerLlmCredentials.resolveForReview(e.reviewId(), CallRefs.reviewSlot(e.commit(), run));
-        if (llm.isKeyRefusal()) {
-            refusals().stopUnspendable(new ReviewRefusals.Call(e.reviewId(), e.commit(), "VerifyFindings",
-                    ReviewProjection.STAGE_REVIEW), llm);
-            return true;
-        }
         if (!llm.isSpendable()) {
-            return postUnverified(e, "the review's model may not be paid for now", llm.detail());
+            return postUnverified(e, llm.isKeyRefusal() ? "the review's provider has no API key that can pay now"
+                    : "the review's model may not be paid for now", llm.detail());
         }
         dev.codespire.orchestrator.caps.SpendGate.Decision spendDecision = spendGate.decide();
         if (spendDecision.refused()) {
@@ -845,7 +840,7 @@ public class ResultSaga {
         refusals().refuse(new ReviewRefusals.Call(reviewId, commit, phase, stage), ReviewRefusals.Reason.of(refusal));
     }
 
-    private ReviewRefusals refusals() {
+    ReviewRefusals refusals() {
         return new ReviewRefusals(new ReviewRefusals.Sinks(projection, postPending, timeline, lifecycle));
     }
 

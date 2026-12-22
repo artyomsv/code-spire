@@ -5,7 +5,6 @@ import dev.codespire.contract.command.ActionCommand.MergeFindings;
 import dev.codespire.contract.event.IntegrationEvent.AgentReviewGenerated;
 import dev.codespire.contract.event.IntegrationEvent.AgentsPlanned;
 import dev.codespire.contract.event.IntegrationEvent.FindingsMerged;
-import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.review.FailedAgent;
@@ -74,6 +73,7 @@ public class AgentResults {
     @Inject ReviewAgentSettings agentSettings;
     @Inject WorkerLlmCredentials workerLlmCredentials;
     @Inject ReviewKeyUse keyUse;
+    @Inject ReviewKeyFeedback keyFeedback;
     @Inject WorkerCredentials workerCredentials;
     @Inject SpendGate spendGate;
     @Inject WorkerPromptTemplates promptTemplates;
@@ -90,12 +90,12 @@ public class AgentResults {
 
     Clock clock = Clock.systemUTC();
 
-    /** Which paid call a charge is for. {@code roundSlot} finds the round's key, which pays every agent of it. */
-    private record Charge(String reviewId, String roundSlot, String slot, ChargeKind kind) {
+    /** Which paid call a charge is for, and the key that paid when one is recorded. */
+    private record Charge(String reviewId, String slot, ChargeKind kind, Optional<UUID> key) {
     }
 
     /** The credentials one dispatch carries, or why it may not be paid for. */
-    private record Dispatch(String scmCredential, String llmCredential, String refusal) {
+    private record Dispatch(String scmCredential, DefaultLlm llm, String refusal) {
     }
 
     /** The lead planned separate agents: charge its reconcile, then open the fan-out and send its entries. */
@@ -103,7 +103,8 @@ public class AgentResults {
         if (e.reconcileUsage() != null) {
             // Outside the guard, as ReviewGenerated's charge is: the call was paid whatever happened since.
             String slot = CallRefs.reviewSlot(e.commit(), e.run());
-            charge(new Charge(e.reviewId(), slot, slot, ChargeKind.RECONCILE), e.reconcileUsage());
+            charge(new Charge(e.reviewId(), slot, ChargeKind.RECONCILE, keyUse.keyOf(e.reviewId(), slot)),
+                    e.reconcileUsage());
         }
         rounds.holding(e.reviewId(), () -> {
             if (current(new FanOutKey(e.reviewId(), e.commit(), e.run()), "AgentsPlanned")) {
@@ -132,8 +133,8 @@ public class AgentResults {
     /** One agent answered or failed: charge its call, then mark its entry and merge when it was the last. */
     public void answered(AgentReviewGenerated e) {
         if (e.usage() != null) {
-            charge(new Charge(e.reviewId(), CallRefs.reviewSlot(e.commit(), e.run()),
-                    AgentCallSlots.of(e.commit(), e.run(), e.agent()), ChargeKind.REVIEW), e.usage());
+            charge(new Charge(e.reviewId(), AgentCallSlots.of(e.commit(), e.run(), e.agent()), ChargeKind.REVIEW,
+                    keyThatPaid(e)), e.usage());
         }
         FanOutKey key = new FanOutKey(e.reviewId(), e.commit(), e.run());
         rounds.holding(e.reviewId(), () -> {
@@ -145,6 +146,12 @@ public class AgentResults {
             }
             return true;
         });
+    }
+
+    /** The key the agent's call was sent with; the round's for a call sent before each call's key was recorded. */
+    private Optional<UUID> keyThatPaid(AgentReviewGenerated e) {
+        return keyUse.keyOf(e.reviewId(), AgentCallSlots.sentWith(e.commit(), e.run(), e.agent()))
+                .or(() -> keyUse.keyOf(e.reviewId(), CallRefs.reviewSlot(e.commit(), e.run())));
     }
 
     /**
@@ -162,8 +169,7 @@ public class AgentResults {
             }
             List<FailedAgent> failed = e.result().failedAgents();
             if (e.answered().isEmpty() || (!failed.isEmpty() && held.get().policy() == AgentFailurePolicy.FAIL_REVIEW)) {
-                saga.onReviewFailed(new ReviewFailed(key.reviewId(), key.commit(), "agents",
-                        AgentFailureReasons.text(failed), false, 1), AgentFailureReasons.outlook(failed));
+                endings().end(key, failed);
             } else if (!saga.verifyThenPost(e.asGenerated())) {
                 // Nothing was sent (no account): the row keeps the review, and the sweep sends the merge again later.
                 timeline.record("result", "kept:FindingsMerged", e.reviewId(), "the post was not sent");
@@ -203,7 +209,7 @@ public class AgentResults {
         for (Entry entry : calls.silent(key, silence)) {
             Dispatch dispatch = dispatchable(key);
             if (dispatch.refusal() == null) {
-                agentCommands.emit(command(held.get(), entry, dispatch));
+                send(held.get(), entry, dispatch);
                 calls.markResent(key, entry.agent(), silence.now());
             }
         }
@@ -221,10 +227,18 @@ public class AgentResults {
                 calls.fail(key, entry.agent(), dispatch.refusal());
                 continue;
             }
-            agentCommands.emit(command(held.get(), entry, dispatch));
+            send(held.get(), entry, dispatch);
             // Only after the send: a redelivered plan or the sweep never sends this entry again.
             calls.markDispatched(key, entry.agent(), now);
         }
+    }
+
+    /** The key is recorded before the send: the answer, and its charge, can arrive at once. */
+    private void send(Held held, Entry entry, Dispatch dispatch) {
+        FanOutKey key = held.key();
+        keyUse.recordSent(key.reviewId(), AgentCallSlots.sentWith(key.commit(), key.run(), entry.agent()),
+                dispatch.llm().keyId());
+        agentCommands.emit(command(held, entry, dispatch));
     }
 
     /** The pre-spend checks every paid call passes, run before each dispatch (first and retry). */
@@ -234,12 +248,13 @@ public class AgentResults {
                 CallRefs.reviewSlot(key.commit(), key.run()));
         // Fixed reasons: the figures behind a refusal are on the dashboard's own notes, never on an agent's line.
         if (!llm.isSpendable()) {
-            return new Dispatch(null, null, AgentFailureReasons.REFUSED_MODEL);
+            return new Dispatch(null, null, llm.isKeyRefusal() ? AgentFailureReasons.REFUSED_KEY
+                    : AgentFailureReasons.REFUSED_MODEL);
         }
         if (spendGate.decide().refused()) {
             return new Dispatch(null, null, AgentFailureReasons.REFUSED_CAP);
         }
-        return workerCredentials.packForReview(key.reviewId()).map(scm -> new Dispatch(scm, llm.packed(), null))
+        return workerCredentials.packForReview(key.reviewId()).map(scm -> new Dispatch(scm, llm, null))
                 .orElse(new Dispatch(null, null, AgentFailureReasons.REFUSED_ACCOUNT));
     }
 
@@ -250,7 +265,7 @@ public class AgentResults {
         return new GenerateAgentReview(key.reviewId(), repo, held.prId(), key.commit(), key.run(),
                 AgentFanOut.wire(entry.agent()), entry.attempt(), held.contextRef(), held.agents(),
                 projection.priorRunFor(key.reviewId()).orElse(null), held.verdicts(), prompts.review(),
-                prompts.lensAdditions(), held.deadline(), dispatch.scmCredential(), dispatch.llmCredential(), false)
+                prompts.lensAdditions(), held.deadline(), dispatch.scmCredential(), dispatch.llm().packed(), false)
                 .withReviewRound(saga.reviewRoundOf(key.reviewId()));
     }
 
@@ -266,9 +281,12 @@ public class AgentResults {
         MergeReady merge = ready.get();
         List<FailedAgent> failed = merge.failed().stream()
                 .map(f -> new FailedAgent(f.agent().isEmpty() ? FailedAgent.COMBINED : f.agent(), f.reason())).toList();
+        if (AgentFailureReasons.anyCallFailed(failed)) {
+            // Also when others answered: a dead key fails every review it is picked for until it leaves the pool.
+            keyFeedback.generateFailed(key.reviewId(), CallRefs.reviewSlot(key.commit(), key.run()));
+        }
         if (merge.answered().isEmpty() || (!failed.isEmpty() && merge.held().policy() == AgentFailurePolicy.FAIL_REVIEW)) {
-            saga.onReviewFailed(new ReviewFailed(key.reviewId(), key.commit(), "agents", AgentFailureReasons.text(failed),
-                    false, 1), AgentFailureReasons.outlook(failed));
+            endings().end(key, failed);
             fanOut.close(key);
             return;
         }
@@ -298,8 +316,12 @@ public class AgentResults {
         return false;
     }
 
+    private AgentEndings endings() {
+        return new AgentEndings(new AgentEndings.Sinks(saga, workerLlmCredentials));
+    }
+
     private void charge(Charge request, ModelUsage usage) {
-        String key = keyUse.keyOf(request.reviewId(), request.roundSlot()).map(UUID::toString).orElse(null);
+        String key = request.key().map(UUID::toString).orElse(null);
         projection.recordCharges(ChargeCall.forReview(new ReviewSpend(request.reviewId(),
                 CallRefs.of(request.reviewId(), request.slot(), request.kind()), request.kind(), key), usage.model(),
                 llmModels.priceCall(usage.model(), usage)));

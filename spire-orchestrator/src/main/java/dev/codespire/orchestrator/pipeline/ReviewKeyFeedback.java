@@ -26,7 +26,7 @@ public class ReviewKeyFeedback {
 
     private static final Logger LOG = Logger.getLogger(ReviewKeyFeedback.class);
 
-    /** The phase of a failure that can come from the key: the review worker's own model calls. */
+    /** The phase of a failure that can come from the key: the review worker's own model calls, except an agent's. */
     static final String GENERATE = "generate";
 
     @Inject
@@ -47,7 +47,10 @@ public class ReviewKeyFeedback {
      */
     Executor checks = task -> Thread.ofVirtual().name("review-key-check").start(task);
 
-    /** A round failed in {@link #GENERATE}: checks its key in the background. Never throws. */
+    /**
+     * A round failed in {@link #GENERATE}, or a separate agent's call of it failed: checks the round's key in the
+     * background. Never throws.
+     */
     public void generateFailed(String reviewId, String slot) {
         try {
             checks.execute(() -> checkKeyOf(reviewId, slot));

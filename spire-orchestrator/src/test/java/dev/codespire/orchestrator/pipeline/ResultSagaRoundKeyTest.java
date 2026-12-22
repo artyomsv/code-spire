@@ -42,8 +42,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * One key for each round, through {@link ResultSaga}: each paid call asks for its round's key and its charge names it;
- * a provider with no key left ends the review {@code refused}, at the review call and at verify; and a failure to
- * generate has the round's key checked. The round is 2, so a slot without its run cannot pass.
+ * a provider with no key left ends the review {@code refused} at the review call, and posts it unverified at verify; and
+ * a failure to generate has the round's key checked. The round is 2, so a slot without its run cannot pass.
  */
 class ResultSagaRoundKeyTest {
 
@@ -172,29 +172,28 @@ class ResultSagaRoundKeyTest {
         saga.on(contextAssembled());
 
         assertTrue(emitted.isEmpty(), emitted.toString());
-        assertRefusedAt("GenerateReview");
+        assertEquals("refused", projection.statuses.getLast());
+        assertTrue(projection.notes.getLast().contains("TEST-provider"), projection.notes.toString());
+        assertTrue(timelineLines.contains("refused:GenerateReview"), timelineLines.toString());
+        assertEquals(List.of(new RecordCommand.RecordFailure(COMMIT, "GenerateReview", false)), recorded,
+                "the aggregate leaves REVIEWING");
     }
 
-    /** The round's only key was refused between the review call and its verify: the review must not wait for ever. */
+    /** The round's only key was refused between the review call and its verify: the paid review is posted, not lost. */
     @Test
-    void noUsableKeyAtVerifyEndsTheReviewRefused() {
+    void noUsableKeyAtVerifyPostsTheReviewUnverifiedAndSaysWhy() {
         saga.on(contextAssembled());
         emitted.clear();
         llm = DefaultLlm.noUsableKey("TEST-provider");
 
         saga.on(generated(null));
 
-        assertTrue(emitted.isEmpty(), "neither verified nor posted: " + emitted);
-        assertRefusedAt("VerifyFindings");
-        assertEquals(1, projection.charges.size(), "the review call was paid for, so it is still charged");
-    }
-
-    private void assertRefusedAt(String phase) {
-        assertEquals("refused", projection.statuses.getLast());
-        assertTrue(projection.notes.getLast().contains("TEST-provider"), projection.notes.toString());
-        assertTrue(timelineLines.contains("refused:" + phase), timelineLines.toString());
-        assertEquals(List.of(new RecordCommand.RecordFailure(COMMIT, phase, false)), recorded,
-                "the aggregate leaves REVIEWING");
+        assertEquals(1, emitted.size(), emitted.toString());
+        ActionCommand.PostComments post = assertInstanceOf(ActionCommand.PostComments.class, emitted.getFirst());
+        assertEquals(1, post.findings().findings().size(), "nothing is dropped unverified");
+        assertEquals(List.of("The findings were not verified: the review's provider has no API key that can pay now."),
+                post.findings().inputNotes());
+        assertTrue(projection.statuses.isEmpty(), "not refused: " + projection.statuses);
     }
 
     /** The older causes keep their path: skipped with a note, and the review stays open. */

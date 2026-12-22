@@ -143,7 +143,8 @@ public class WorkerLlmCredentials {
         }
         Selection selection = keyFor(round, cfg.id());
         if (selection instanceof Selection.Chosen chosen) {
-            return DefaultLlm.spendable(pack(new Spend(cfg, chosen.member(), model), round.workspace()), model);
+            return DefaultLlm.spendable(pack(new Spend(cfg, chosen.member(), model), round.workspace()), model)
+                    .paidBy(cfg.name(), chosen.member().id());
         }
         LOG.warnf("LLM provider '%s' has no usable key (%s), so the call is refused", cfg.name(), selection);
         return DefaultLlm.noUsableKey(cfg.name());
@@ -169,11 +170,17 @@ public class WorkerLlmCredentials {
         keyUse.record(round.reviewId(), round.slot(), pickedKey);
         // Another call of this round may have recorded its key between the read and the write above. The record kept
         // that one, so this call is paid with it too, and the charges of both name the key that paid.
-        return keyUse.keyOf(round.reviewId(), round.slot())
-                .filter(recorded -> !recorded.equals(pickedKey))
-                .flatMap(recorded -> pool.reselect(provider, recorded))
-                .<Selection>map(Selection.Chosen::new)
-                .orElse(picked);
+        Optional<UUID> other = keyUse.keyOf(round.reviewId(), round.slot()).filter(kept -> !kept.equals(pickedKey));
+        if (other.isEmpty()) {
+            return picked;
+        }
+        Optional<PoolMember> winner = pool.reselect(provider, other.orElseThrow());
+        if (winner.isPresent()) {
+            return new Selection.Chosen(winner.orElseThrow());
+        }
+        // The winner's key stopped paying in that same moment, so the record gives way to the key that pays.
+        keyUse.record(round.reviewId(), round.slot(), pickedKey);
+        return picked;
     }
 
     private String pack(Spend spend, String workspace) {

@@ -6,7 +6,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * A {@link ReviewKeyUse} test fake: the round's key in memory, none unless a test records one. Both methods are
+ * A {@link ReviewKeyUse} test fake: the round's key in memory, none unless a test records one. Every method is
  * overridden because every charge and every key pick reaches them, and the real ones open a database.
  */
 public class InMemoryKeyUse extends ReviewKeyUse {
@@ -16,6 +16,11 @@ public class InMemoryKeyUse extends ReviewKeyUse {
     @Override
     public Optional<UUID> keyOf(String reviewId, String slot) {
         return Optional.ofNullable(keys.get(reviewId + "|" + slot));
+    }
+
+    @Override
+    public void recordSent(String reviewId, String callSlot, UUID keyId) {
+        keys.put(reviewId + "|" + callSlot, keyId);
     }
 
     @Override

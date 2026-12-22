@@ -72,6 +72,8 @@ abstract class AgentResultsFixture {
     RuntimeException sendFailure;
     /** The round's key each charge names; none unless a test records one. */
     final InMemoryKeyUse keyUse = new InMemoryKeyUse();
+    /** The rounds whose key a failed agent call had checked. */
+    final RecordingKeyFeedback keyFeedback = new RecordingKeyFeedback();
     /** The key slot each dispatch resolved its credential under. */
     final List<String> keySlots = new ArrayList<>();
     /** What every dispatch may spend, or why it may not. */
@@ -115,6 +117,7 @@ abstract class AgentResultsFixture {
             }
         };
         results.keyUse = keyUse;
+        results.keyFeedback = keyFeedback;
         results.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
             public DefaultLlm resolveForReview(String reviewId, String keySlot) {
@@ -170,7 +173,7 @@ abstract class AgentResultsFixture {
 
     /** The saga's terminal failure, recorded instead of run: it projects and records through real collaborators. */
     private ResultSaga recordingSaga() {
-        return new ResultSaga() {
+        ResultSaga saga = new ResultSaga() {
             // Round-aware re-review: the command's round is read through the saga; this fake has no readers, so none.
             @Override
             public dev.codespire.contract.review.ReviewRound reviewRoundOf(String reviewId) {
@@ -183,6 +186,11 @@ abstract class AgentResultsFixture {
                 outlooks.add(outlook);
             }
         };
+        // A refusal runs for real: what it writes to is recorded here.
+        saga.projection = projection;
+        saga.timeline = results.timeline;
+        saga.lifecycle = results.lifecycle;
+        return saga;
     }
 
     static AgentsPlanned planned(List<String> separate, boolean combined) {

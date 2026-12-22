@@ -102,9 +102,9 @@ class ResultSagaFindingsMergedTest extends AgentResultsFixture {
         assertTrue(fanOut.rows.isEmpty());
     }
 
-    /** A verify refused for want of a key ends the review, so the fan-out has nothing left to hold or send again. */
+    /** The agents were paid for, so a verify refused for want of a key posts their findings and says why. */
     @Test
-    void aVerifyWithNoUsableKeyEndsTheReviewAndClosesTheFanOut() {
+    void aVerifyWithNoUsableKeyPostsUnverifiedAndClosesTheFanOut() {
         answerAll(List.of("security"));
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
@@ -116,7 +116,8 @@ class ResultSagaFindingsMergedTest extends AgentResultsFixture {
         saga.on(new FindingsMerged(REVIEW_ID, PR, COMMIT, 1, result(Severity.MAJOR, List.of()), List.of(),
                 List.of("security")));
 
-        assertEquals("refused", projection.statuses.getLast());
+        assertEquals(1, commands.stream().filter(ActionCommand.PostComments.class::isInstance).count());
+        assertTrue(projection.statuses.isEmpty(), projection.statuses.toString());
         assertTrue(fanOut.rows.isEmpty());
     }
 

@@ -122,6 +122,9 @@ class WorkerLlmCredentialsTest {
                 encryption.decryptString(llm.packed(), LlmCredential.aad(workspace)), LlmCredential.class);
         assertEquals("TEST-own-key", packed.apiKey());
         assertEquals("https://llm.example.invalid", packed.baseUrl());
+        assertEquals(keyUse.keyOf(ReviewIds.reviewId(new RepoRef(workspace, "TEST-repo"), 1), ROUND).orElseThrow(),
+                llm.keyId(), "it names the key it carries");
+        assertEquals("TEST-named", llm.providerName());
     }
 
     /** Another provider's key never pays: the payer would change without the operator choosing it. */

@@ -75,6 +75,17 @@ class ReviewKeyUseTest {
         assertEquals(Optional.of(first), keyUse.keyOf(reviewId, SLOT));
     }
 
+    /** What a call is sent with is a fact, not a choice: a second send replaces it although the first key can pay. */
+    @Test
+    void theKeyOfACallsLastSendIsKept() {
+        keyUse.recordSent(reviewId, SLOT + "@TEST-agent", first);
+
+        keyUse.recordSent(reviewId, SLOT + "@TEST-agent", second);
+
+        assertEquals(Optional.of(second), keyUse.keyOf(reviewId, SLOT + "@TEST-agent"));
+        assertEquals(Optional.empty(), keyUse.keyOf(reviewId, SLOT), "the round's own key is not touched");
+    }
+
     @Test
     void aRefusedKeyIsReplaced() {
         keyUse.record(reviewId, SLOT, first);

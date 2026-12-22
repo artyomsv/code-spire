@@ -1,5 +1,7 @@
 package dev.codespire.orchestrator.llm;
 
+import java.util.UUID;
+
 /**
  * A review's packed LLM credential, or the reason a paid call must not be made with it.
  *
@@ -11,10 +13,11 @@ package dev.codespire.orchestrator.llm;
  *
  * @param packed       the encrypted credential, null exactly when {@code refusal} is set
  * @param model        the model that would have been spent on; blank when there is no provider to name
- * @param providerName the provider a refusal names; blank unless the refusal is about a named provider
+ * @param providerName the provider whose key is packed or that a refusal names; blank when neither names one
+ * @param keyId        the pool's id of the packed key, never the key itself; null when refused
  * @param refusal      why it must not be spent, null exactly when {@code packed} is set
  */
-public record DefaultLlm(String packed, String model, String providerName, Refusal refusal) {
+public record DefaultLlm(String packed, String model, String providerName, UUID keyId, Refusal refusal) {
 
     /** Why a paid call is refused. Two causes with different fixes, so they are never conflated. */
     public enum Refusal {
@@ -53,27 +56,32 @@ public record DefaultLlm(String packed, String model, String providerName, Refus
     }
 
     public static DefaultLlm spendable(String packed, String model) {
-        return new DefaultLlm(packed, model, null, null);
+        return new DefaultLlm(packed, model, null, null, null);
+    }
+
+    /** The same credential, naming whose key is packed in it, so a caller can record what a call was sent with. */
+    public DefaultLlm paidBy(String provider, UUID key) {
+        return new DefaultLlm(packed, model, provider, key, refusal);
     }
 
     public static DefaultLlm noDefaultProvider() {
-        return new DefaultLlm(null, "", null, Refusal.NO_DEFAULT_PROVIDER);
+        return new DefaultLlm(null, "", null, null, Refusal.NO_DEFAULT_PROVIDER);
     }
 
     public static DefaultLlm noDefaultModel() {
-        return new DefaultLlm(null, "", null, Refusal.NO_DEFAULT_MODEL);
+        return new DefaultLlm(null, "", null, null, Refusal.NO_DEFAULT_MODEL);
     }
 
     public static DefaultLlm notPriceable(String model) {
-        return new DefaultLlm(null, model, null, Refusal.MODEL_NOT_PRICEABLE);
+        return new DefaultLlm(null, model, null, null, Refusal.MODEL_NOT_PRICEABLE);
     }
 
     public static DefaultLlm repositoryProviderOff(String providerName) {
-        return new DefaultLlm(null, "", providerName, Refusal.REPOSITORY_PROVIDER_OFF);
+        return new DefaultLlm(null, "", providerName, null, Refusal.REPOSITORY_PROVIDER_OFF);
     }
 
     public static DefaultLlm noUsableKey(String providerName) {
-        return new DefaultLlm(null, "", providerName, Refusal.NO_USABLE_KEY);
+        return new DefaultLlm(null, "", providerName, null, Refusal.NO_USABLE_KEY);
     }
 
     public boolean isSpendable() {
@@ -81,8 +89,9 @@ public record DefaultLlm(String packed, String model, String providerName, Refus
     }
 
     /**
-     * Whether the provider's keys are the reason. Such a refusal ends the review {@code refused}: a key can stop
-     * paying in the middle of a round, and the review must not wait for one that may never come back.
+     * Whether the provider's keys are the reason. Before anything was paid for, such a refusal ends the review
+     * {@code refused}: a key can stop paying in the middle of a round, and the review must not wait for one that may
+     * never come back.
      */
     public boolean isKeyRefusal() {
         return refusal != null && switch (refusal) {

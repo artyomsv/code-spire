@@ -30,11 +30,13 @@ class WorkerLlmCredentialsKeyRaceTest {
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final List<String> encrypted = new ArrayList<>();
+    private final List<UUID> records = new ArrayList<>();
     private boolean winnerCanPay = true;
 
     @Test
     void theCallThatRecordsSecondIsPaidWithTheFirstOnesKey() throws Exception {
         assertEquals("TEST-key-" + WINNER, packedKey());
+        assertEquals(List.of(PICKED), records, "this call's own record, which the winner's outlived");
     }
 
     /** The winner died in the same moment: the call goes on with the key it picked rather than fail. */
@@ -43,6 +45,7 @@ class WorkerLlmCredentialsKeyRaceTest {
         winnerCanPay = false;
 
         assertEquals("TEST-key-" + PICKED, packedKey());
+        assertEquals(List.of(PICKED, PICKED), records, "recorded again, so the charge does not name the dead key");
     }
 
     private String packedKey() throws Exception {
@@ -52,7 +55,7 @@ class WorkerLlmCredentialsKeyRaceTest {
     }
 
     /** Empty at the first read; then the other call's record, which this call's own does not replace. */
-    private static ReviewKeyUse recordedMeanwhile() {
+    private ReviewKeyUse recordedMeanwhile() {
         return new ReviewKeyUse() {
             private boolean recorded;
 
@@ -64,6 +67,7 @@ class WorkerLlmCredentialsKeyRaceTest {
             @Override
             public void record(String reviewId, String slot, UUID keyId) {
                 recorded = true;
+                records.add(keyId);
             }
         };
     }
