@@ -14,4 +14,7 @@ refs: artyomsv/code-spire#681
   enter that key again. If it names one key stored twice, each copy has a budget of its own: split it, or remove one copy.
 - Your keys are shared at once: a review key can now pay for builds, and a build key for reviews. A build key saved with an
   address other than the vendor's own no longer pays for builds.
+- A provider's keys are used in turn. Switch off a key whose account has no credit left: it stays available, and each review
+  that gets it fails.
+- Spending from API reviews before the upgrade is not counted for a key, so a first budget can allow too much in that month.
 - A script that called `POST /api/harness-credentials` must use `POST /api/llm-providers/{id}/keys`.

@@ -4355,8 +4355,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   reviews and once for agent runs, and a run's key could not be replaced in place. Settings → AI providers now replaces
   the two screens. Each provider has its keys, and one key can pay for reviews and for runs (ADR-031, amended). A key is
   replaced in place, is tested before it is saved, and can have a monthly budget with a reset day (ADR-023, amended). A
-  subscription seat shows its usage and when each window starts again. The old addresses redirect. Built, not live-proven
-  (docs/UNVERIFIED.md; PR artyomsv/code-spire#681).
+  subscription seat shows its usage and when each window starts again. The old addresses redirect. Live-proven
+  2026-12-22 on a copy of the dev stack on Docker, except for the points in docs/UNVERIFIED.md
+  (PR artyomsv/code-spire#681).
 
   **Upgrading (one pool of provider keys):**
   1. Back up the database, and keep the encryption keyset with it. **There is no rollback without this backup**: the new
@@ -4388,4 +4389,7 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - A script that called `POST /api/harness-credentials` must use `POST /api/llm-providers/{id}/keys`. A script that
     changed a key with `PUT /api/llm-providers/{id}` must use `PUT /api/llm-providers/{id}/keys/{keyId}`. The check of a
     provider, `POST /api/llm-providers/{id}/check`, is now a check of a key, `POST …/keys/{keyId}/check`.
-  - No key has a budget until you set one.
+  - A provider's reviews now use its keys in turn. A key whose account has no credit left stays Available and passes a
+    Check, so each review that gets it fails. Switch such a key off, or add credit.
+  - No key has a budget until you set one. An API review from before the upgrade names no key, so "Spent by this app" starts
+    too low: set the first budget lower, or count on it from the next reset.

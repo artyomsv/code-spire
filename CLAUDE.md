@@ -526,7 +526,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   step summary (nothing pushed); Stop (`REVIEW_FIX_STOPPED`) ends a handed-over item. A `/fix` and a batch never run at once: both
   take `WorkReviewFixRows.lock`. The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
 
-- **AI providers: shared keys** (V157, ADR-018/023/031 amended 2026-12-22; built, not live-proven). `harness_credential` is the one
+- **AI providers: shared keys** (V157, ADR-018/023/031 amended 2026-12-22; live-proven the same day on an isolated copy of the dev stack on Docker). `harness_credential` is the one
   pool of API keys for reviews and runs; a key belongs to a provider. `UsableKeys` is the one rule for "can pay": never
   test it another way. A harness takes keys only at the vendor's own address. One key per review round (`review_key_use`),
   named by each charge. A key's budget is a sum over `llm_charge` since its reset day, never stored; `key_budget_reached`

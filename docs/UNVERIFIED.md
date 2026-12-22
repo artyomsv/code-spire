@@ -38,14 +38,22 @@ evidence would settle it**.
 **The claim.** One pool of keys pays for reviews and agent runs. A key can be replaced in place, stops at its budget, and
 starts again on its reset day. A refused key leaves the pool. The page shows each key's spending and each seat's usage.
 
-**The tests pass in CI, and nine guards were broken on purpose there: each made a test fail.** Nobody has done any of these live:
-- **The upgrade of a real database**, with V157 and the key move at startup.
-- **One key that pays for both.** No review and no harness run were paid live with the same key.
-- **A budget.** No key reached its budget live, and none was raised or passed a reset day.
-- **A replaced key.** No new secret was saved while a run used the old one.
-- **The page.** Nobody has looked at it with real keys, or at a seat's windows on it.
+**The tests pass in CI, and nine guards were broken on purpose there: each made a test fail.** **What ran live** (2026-12-22, a copy of the dev database on its own Docker stack, artyomsv/spire-test#177):
+the upgrade from 0.3.6, with every key still able to pay; an API review and a Claude Code review paid by one key; a wrong
+new key that was refused and changed nothing; a budget that refused both kinds of review with its date and, once raised, let
+them run; the page with real keys, in a browser.
+
+**What is still not proven live.**
+- **A replaced real key.** Only a fake secret at a mock vendor was saved in place, and never while a run used the old one.
+- **A build, and a refused run,** on a key that reviews share.
+- **A reset day that passes,** and a real 401 that takes a key out of the pool.
+- **A seat's numbers after a run.** The page showed numbers copied from another database.
+- **Kubernetes.**
 
 **Known limits, each without a fix here.**
+- **A key with no credit stays in the pool.** Only a 401 marks a key, and the vendor answers this case with another status. Seen
+  live: each review that got the key failed, and the next one used the other key.
+- **Older API reviews name no key,** so a key's spending starts too low in the month of the upgrade.
 - **A dead key that only a verify call or a reply meets is not checked.** The review is posted unverified, or the reply
   fails. The key stays in the pool until a review call or a separate agent's call fails on it.
 - **A vendor that answers 401 for a missing scope would mark a working key.** After a failed review the app asks the
