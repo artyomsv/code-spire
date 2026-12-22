@@ -215,7 +215,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
     /** A build here could download packages before its credential moved to a model proxy, and must still. */
     @Override
     public boolean keepsInstalledInternet() {
-        return true;
+        return false;
     }
 
     @Override
@@ -770,7 +770,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
         for (Container container : containersOf(handle.runId())) {
             String role = container.getLabels().get(ROLE_LABEL);
             if (DELIVERY.equals(role) || VERIFY.equals(role) || DockerRunNetworks.PROXY.equals(role)
-                    || ModelProxyContainer.ROLE.equals(role) || DockerRunNetworks.WEB.equals(role)) {
+                    || ModelProxyContainer.ROLE.equals(role)) {
                 killQuietly(container.getId());
             }
         }

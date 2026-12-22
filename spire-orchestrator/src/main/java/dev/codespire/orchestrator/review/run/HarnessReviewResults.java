@@ -53,7 +53,7 @@ public class HarnessReviewResults implements ReviewRunResults {
     static final String BAD_COMMAND = "BAD_COMMAND";
 
     private static final List<String> PROXY_REFUSALS =
-            List.of("fork_requires_credential_proxy", "credential_proxy_required");
+            List.of("fork_requires_credential_proxy");
 
     /** What the run worker's launcher puts before a refusal's text: the exception's simple name. */
     private static final String LAUNCHER_PREFIX = "IllegalStateException: ";
