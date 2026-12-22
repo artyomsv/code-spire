@@ -26,9 +26,9 @@ import java.util.Optional;
  * handed.</b> Nothing downstream can restore a property this method gives away:
  *
  * <ul>
- *   <li>the agent gets the model credential and the workspace, and NO write credential — so it
- *       physically cannot push, gate or no gate. In a proxied unit (harness reviews step 3) it holds a
- *       placeholder instead, and only the model proxy beside it holds the credential;</li>
+ *   <li>the agent gets the workspace and NO write credential — so it physically cannot push, gate or no gate.
+ *       It never gets an API key: the model proxy beside it holds the credential, and a unit with none is refused
+ *       ({@link #PROXY_REQUIRED}). Only a subscription seat may sit in an agent;</li>
  *   <li>the publisher gets the write credential and the gate's rules, and NOT the workspace — so it
  *       can never reach agent-authored git config or hooks;</li>
  *   <li>{@code /handoff} is writable by the agent and read-only to the publisher;</li>
@@ -77,16 +77,13 @@ public class RunUnitBuilder {
     EgressPolicy.Mode egressMode;
 
     /**
-     * Which units hold their model credential in a model proxy (harness reviews step 3). OFF until configuration says
-     * otherwise, so a builder made by hand in a test builds today's unit; the deployment's default is REVIEWS.
+     * Which units hold their model credential in a model proxy (harness reviews step 3). OFF in a builder made by hand;
+     * the deployment's default is ALL.
      */
     @ConfigProperty(name = "spire.run.credential-proxy.mode")
     CredentialProxyMode credentialProxyMode = CredentialProxyMode.OFF;
 
-    /**
-     * The model proxy's image. {@link ModelProxyImageCheck} refuses to start a worker with none set, and logs one it
-     * cannot find; a proxied run then fails as IMAGE_UNAVAILABLE.
-     */
+    /** Checked at startup by {@link ModelProxyImageCheck}; a proxied run fails as IMAGE_UNAVAILABLE without it. */
     @ConfigProperty(name = "spire.run.credential-proxy.image")
     String modelProxyImage;
 
@@ -173,9 +170,9 @@ public class RunUnitBuilder {
      * ({@link UntrustedReviewUnits}). Init is given the pull ref to fetch the head from.
      */
     BuiltUnit builtUntrustedReview(RunCommand.ExecuteUntrustedReviewRun review, HarnessAdapter adapter) {
-        // Decided before the adapter is asked: Claude Code refuses an unproxied run with its own detail, and a fork's
-        // refusal must say what it is whatever the harness.
-        if (!proxies(UnitTopology.REVIEW)) {
+        // Decided before the unit is built: an API key and Claude Code each refuse an unproxied run in words of their
+        // own, and a fork's refusal must say what it is whatever the harness and the payment.
+        if (proxiedCredential(review.execution(), adapter, UnitTopology.REVIEW).isEmpty()) {
             throw new IllegalStateException(FORK_PROXY_REQUIRED);
         }
         return builtReview(review.asReview(), adapter)
@@ -190,11 +187,11 @@ public class RunUnitBuilder {
 
     static final String CLONE_DEPTH = "SPIRE_CLONE_DEPTH"; // a review's first clone depth (CloneMain); unset: all
 
-    /**
-     * The detail of a fork review refused because no model proxy would hold its credential. Carries no credential
-     * text.
-     */
+    /** The detail of a fork review refused because no model proxy would hold its credential. */
     static final String FORK_PROXY_REQUIRED = "fork_requires_credential_proxy";
+
+    /** The detail of any other run refused because its agent would hold an API key ({@link AgentCredential#direct}). */
+    static final String PROXY_REQUIRED = "credential_proxy_required";
 
     /** The same container with one more environment variable. */
     static ContainerSpec withVariable(ContainerSpec container, String name, String value) {
@@ -259,29 +256,31 @@ public class RunUnitBuilder {
                 && runtimeName.filter(name -> WorkerRuntimes.selected(name) == RuntimeType.DOCKER).isPresent();
     }
 
-    /**
-     * Where the run's model credential goes. When the unit may be proxied the adapter is asked for a route holding
-     * placeholders only, so it cannot leak what it was never handed; an arm with no route, or a unit that is not
-     * proxied, runs as before with the real credential in the agent.
-     */
+    /** Where the run's model credential goes: a model proxy when one can hold it, else the agent, which takes a seat only. */
     private AgentCredential agentCredential(RunCommand.ExecuteRun command, HarnessAdapter adapter, UnitTopology topology) {
-        Map<String, String> harnessEnv = credentials.harnessEnv(command.runId(), command.harnessCredential(),
-                command.harnessSignIn());
-        HarnessInvocation direct = invocation(command, topology, harnessEnv);
-        if (!proxies(topology)) {
-            return AgentCredential.direct(direct);
-        }
-        HarnessInvocation placeholders =
-                invocation(command, topology, ModelProxyEnvironment.placeholders(harnessEnv)).proxied();
-        return adapter.credentialRoute(placeholders)
-                .map(route -> AgentCredential.proxied(placeholders, route, harnessEnv))
-                .orElseGet(() -> AgentCredential.direct(direct));
+        return proxiedCredential(command, adapter, topology)
+                .orElseGet(() -> AgentCredential.direct(invocation(command, topology, harnessEnv(command))));
     }
 
     /**
-     * Whether this unit's model credential is held by a model proxy, before the harness says whether it can run behind
-     * one: the configured mode names its kind, and the egress proxy is on (the model proxy's only way out).
+     * The credential in a model proxy, or empty when none can hold it: the mode, egress off, or an arm with no route.
+     * The adapter is asked with placeholders only, so it cannot leak what it was never handed.
      */
+    Optional<AgentCredential> proxiedCredential(RunCommand.ExecuteRun command, HarnessAdapter adapter,
+                                                UnitTopology topology) {
+        if (!proxies(topology)) {
+            return Optional.empty();
+        }
+        Map<String, String> real = harnessEnv(command);
+        HarnessInvocation placeholders = invocation(command, topology, ModelProxyEnvironment.placeholders(real)).proxied();
+        return adapter.credentialRoute(placeholders).map(route -> AgentCredential.proxied(placeholders, route, real));
+    }
+
+    private Map<String, String> harnessEnv(RunCommand.ExecuteRun command) {
+        return credentials.harnessEnv(command.runId(), command.harnessCredential(), command.harnessSignIn());
+    }
+
+    /** Whether the mode names this unit's kind and the egress proxy, the model proxy's only way out, is on. */
     private boolean proxies(UnitTopology topology) {
         boolean byMode = topology == UnitTopology.REVIEW ? credentialProxyMode.proxiesReviewUnits()
                 : credentialProxyMode.proxiesBuildUnits();

@@ -6,8 +6,8 @@ import dev.codespire.runtime.RunUnitSpec;
 /**
  * The checks and the init variable that make a built review unit a fork's (harness reviews, step 8). The fork's code
  * runs in the agent, so the agent must never be beside a real model credential: the unit is refused unless its model
- * proxy holds it. The refusal tests the built unit, because the three ways {@code RunUnitBuilder} falls back to a
- * direct credential (a mode that does not proxy reviews, egress off, an arm with no route) all leave it without one.
+ * proxy holds it. {@code RunUnitBuilder} refuses the three ways to a direct credential (a mode that does not proxy
+ * reviews, egress off, an arm with no route) before it builds; this tests the unit it built, whatever made it.
  */
 final class UntrustedReviewUnits {
 
@@ -16,7 +16,6 @@ final class UntrustedReviewUnits {
 
     /** Refuses a unit with no model proxy and gives init the pull ref its head is fetched from. */
     static RunUnitSpec sealed(RunUnitSpec unit, String pullRef) {
-        // The arm with no route is only known once built.
         if (unit.modelProxy() == null) {
             throw new IllegalStateException(RunUnitBuilder.FORK_PROXY_REQUIRED);
         }

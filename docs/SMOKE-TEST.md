@@ -1931,7 +1931,7 @@ The worker's `SPIRE_RUN_EGRESS_MODE` is `report` by default. Dispatch a run, the
 ```bash
 docker ps -a --filter label=dev.codespire.runId --format '{{.Names}} {{.Label "dev.codespire.role"}}'
 docker inspect --format '{{json .NetworkSettings.Networks}}' <agent id>   # only spire-<digest>-agent
-docker inspect --format '{{json .Config.Env}}' <agent id>                 # HTTPS_PROXY=http://spire-egress:8888, NO_PROXY empty
+docker inspect --format '{{json .Config.Env}}' <agent id>                 # a placeholder credential, never the key
 docker logs <egress-proxy id>                                             # every CONNECT and GET, and the upstream used
 ```
 
@@ -1939,10 +1939,16 @@ docker logs <egress-proxy id>                                             # ever
 SELECT host, port, allowed, first_seen_at FROM orchestrator.run_egress WHERE run_id = '<runId>';
 ```
 
+By default the unit has a model proxy, which holds the model credential, so build that image too (`CLAUDE.md`, "Build & run").
+A build's agent then has `HTTPS_PROXY=http://spire-web:8891`, the web proxy, and `NO_PROXY` names `spire-model`. A review's
+agent has no proxy variable at all. An agent with no model proxy (a seat's, with `SPIRE_RUN_CREDENTIAL_PROXY_MODE=OFF`) has
+`HTTPS_PROXY=http://spire-egress:8888` and an empty `NO_PROXY`.
+
 The agent must be on its internal network **only**, with no `bridge`. init and the publisher must keep
 the corporate proxy and must not be on the agent's network. With a corporate proxy configured, the
 egress proxy's log shows requests leaving through it. A model call that fails here, while a run with
-`SPIRE_RUN_EGRESS_MODE=off` succeeds, means the chain to the corporate proxy is wrong: check the URL
+`SPIRE_RUN_EGRESS_MODE=off` succeeds (on a subscription seat only: with `off` a run on an API key is refused,
+`credential_proxy_required`), means the chain to the corporate proxy is wrong: check the URL
 form (`http://[user:pass@]host:port`) and `NO_PROXY`.
 
 To try enforce, set `SPIRE_RUN_EGRESS_MODE=enforce`. A run whose agent asks for an undeclared host

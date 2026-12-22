@@ -47,8 +47,13 @@ class RunUnitBuilderInternetTest extends ModelProxyUnitFixture {
         return proxying(proxy, REPORT).builtRun(command(setting), new CodexAdapter());
     }
 
+    /** A seat's build, the only one whose agent may hold its credential. */
+    private BuiltUnit unproxied(AgentInternet setting) {
+        return proxying(CredentialProxyMode.REVIEWS, REPORT).builtRun(command(setting).paidBySignIn(), new CodexAdapter());
+    }
+
     private EgressPolicy direct(AgentInternet setting) {
-        RunUnitSpec unit = built(CredentialProxyMode.REVIEWS, setting).unit();
+        RunUnitSpec unit = unproxied(setting).unit();
         assertNull(unit.modelProxy(), "guards the guard: this agent holds its credential");
         assertNull(unit.web());
         return unit.egress();
@@ -148,11 +153,13 @@ class RunUnitBuilderInternetTest extends ModelProxyUnitFixture {
         }
     }
 
+    /** Paid by a seat, which every mode accepts: mode REVIEWS leaves a draft unproxied. */
     private RunCommand.ExecuteRun draftCommand(AgentInternet setting) {
         return new RunCommand.ExecuteRun(RUN_ID, new RepoRef("acme", "app"), "https://github.com/acme/app.git",
                 "main", "abc1234", DRAFT_BRANCH, "TEST-write", "codex", "gpt-5.6", "spire-agent-codex:1", List.of(), 3600,
                 packedScm(SCM_LOGIN, SCM_TOKEN),
-                encryption.encryptString(HARNESS_KEY, RunCommand.harnessCredentialAad(RUN_ID))).withAgentInternet(setting);
+                encryption.encryptString(seatFile(), RunCommand.harnessCredentialAad(RUN_ID)))
+                .paidBySignIn().withAgentInternet(setting);
     }
 
     /** With the kill switch on there is no proxy, so a setting could only be ignored. */
@@ -161,7 +168,7 @@ class RunUnitBuilderInternetTest extends ModelProxyUnitFixture {
         for (AgentInternet setting : List.of(OFF, LISTED, OPEN)) {
             IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
                     () -> proxying(CredentialProxyMode.REVIEWS, EgressPolicy.Mode.OFF)
-                            .builtRun(command(setting), new CodexAdapter()));
+                            .builtRun(command(setting).paidBySignIn(), new CodexAdapter()));
             assertEquals("agent_internet_needs_egress_proxy", refused.getMessage());
         }
     }
@@ -173,15 +180,15 @@ class RunUnitBuilderInternetTest extends ModelProxyUnitFixture {
     /** One proxy serves both here, so what the harness does not declare was asked for under the setting. */
     @Test
     void onOneProxyAHostTheHarnessDoesNotDeclareIsTheSettings() {
-        String model = built(CredentialProxyMode.REVIEWS, null).unit().egress().hosts().iterator().next();
+        String model = unproxied(null).unit().egress().hosts().iterator().next();
         SidecarRecords seen = new SidecarRecords(List.of(refused(model, "model"), refused("other.example.test", "model")),
                 ModelProxyReport.NONE);
 
-        List<RunResult.EgressAttempt> under = built(CredentialProxyMode.REVIEWS, LISTED).sourced(seen).egress();
+        List<RunResult.EgressAttempt> under = unproxied(LISTED).sourced(seen).egress();
 
         assertEquals(List.of(refused(model, "model"), refused("other.example.test", "web")), under);
         assertEquals(List.of(model), EgressResults.refusedHosts(under), "only the harness's own host explains a failure");
-        assertEquals(seen, built(CredentialProxyMode.REVIEWS, null).sourced(seen));
+        assertEquals(seen, unproxied(null).sourced(seen));
         assertEquals(seen, built(CredentialProxyMode.ALL, LISTED).sourced(seen));
         assertTrue(EgressResults.refusedHosts(seen.egress()).contains("other.example.test"), "with no setting it does");
     }

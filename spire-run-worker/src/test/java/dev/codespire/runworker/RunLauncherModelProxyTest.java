@@ -67,7 +67,7 @@ class RunLauncherModelProxyTest {
                 Map.of("SPIRE_MODEL_SECRET", "TEST-model-key"), List.of()));
     }
 
-    /** A unit as the builder makes it without a model proxy: every factory build under REVIEWS. */
+    /** A unit as the builder makes it without a model proxy: a seat's, where the mode does not proxy it. */
     static dev.codespire.runtime.RunUnitSpec directUnit() {
         dev.codespire.runtime.ContainerSpec init = new dev.codespire.runtime.ContainerSpec("TEST-publisher",
                 List.of("spire-clone"), Map.of(), List.of(dev.codespire.runtime.Mount.writable("workspace", "/workspace")));
@@ -100,11 +100,20 @@ class RunLauncherModelProxyTest {
             BuiltUnit builtReview(RunCommand.ExecuteReviewRun review, dev.codespire.harness.HarnessAdapter adapter) {
                 return new BuiltUnit(unit, modelCallPaths);
             }
+
+            /** Says yes for a fork, so what refuses one here is the check on the unit these fakes built. */
+            @Override
+            java.util.Optional<AgentCredential> proxiedCredential(RunCommand.ExecuteRun command,
+                    dev.codespire.harness.HarnessAdapter adapter, UnitTopology topology) {
+                return java.util.Optional.of(AgentCredential.direct(anInvocation()));
+            }
         };
-        // The mode that proxies reviews, so a fork reaches the built-unit check (an arm with no route) these fake.
-        builder.credentialProxyMode = CredentialProxyMode.REVIEWS;
-        builder.egressMode = dev.codespire.runtime.EgressPolicy.Mode.ENFORCE;
         launcher.builder = builder;
+    }
+
+    private static dev.codespire.harness.HarnessInvocation anInvocation() {
+        return new dev.codespire.harness.HarnessInvocation("TEST-run", "TEST prompt", "/workspace", "TEST-model",
+                Map.of(), java.time.Duration.ofSeconds(60));
     }
 
     /** What the model proxy logs for every request it refused: a fixed token, never the target. */
@@ -205,8 +214,7 @@ class RunLauncherModelProxyTest {
     /** A unit whose agent holds the credential has no model proxy, so no route of it can be a refused credential. */
     @Test
     void aDirectUnitNamesNoModelCallPath() {
-        dev.codespire.harness.HarnessInvocation invocation = new dev.codespire.harness.HarnessInvocation("TEST-run",
-                "TEST prompt", "/workspace", "TEST-model", Map.of(), java.time.Duration.ofSeconds(60));
+        dev.codespire.harness.HarnessInvocation invocation = anInvocation();
         dev.codespire.harness.CredentialRoute route = new dev.codespire.harness.CredentialRoute(
                 "https://TEST-vendor.example.test", dev.codespire.harness.CredentialRoute.Injection.BEARER,
                 Set.of(MODEL_CALL, OTHER_ROUTE), List.of(), Set.of(MODEL_CALL));

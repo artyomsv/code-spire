@@ -4328,3 +4328,20 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   The [request comparison](factory/REQUEST-BASELINE.md) checks repeated traces by
   caller, item and endpoint. Only the comparator ran on synthetic inputs here.
   The Java suites, controlled counts and both live windows remain pending.
+
+- **No API key in an agent (2026-12-22, artyomsv/code-spire#662).** A Docker build ran with its API key in the agent's
+  environment, where code the agent runs could read it. `SPIRE_RUN_CREDENTIAL_PROXY_MODE` now defaults to `ALL`, so
+  every run keeps its credential in the model proxy. A run on an API key with no model proxy is refused,
+  `credential_proxy_required`, before a container exists; a review and a reply are then refused, not failed, and the
+  run page says what to change. A subscription seat is not refused, and a fork keeps `fork_requires_credential_proxy`.
+  Before that, the Docker arm got a web proxy beside the model proxy, so a build still downloads packages and the
+  List and Open internet settings work there. Not live-proven with an API key (docs/UNVERIFIED.md).
+
+  Upgrading (run worker on Docker; the Helm chart already sets `ALL`):
+  - The run worker's host needs the `spire-model-proxy` image. From GHCR the worker pulls it. For a local build run
+    `./gradlew :spire-model-proxy:installDist && docker build -t spire-model-proxy:latest spire-model-proxy`, and rebuild
+    the egress proxy image with `./deploy/egress/build.sh`. Without the image every run now fails `IMAGE_UNAVAILABLE`,
+    builds included.
+  - Remove `SPIRE_RUN_CREDENTIAL_PROXY_MODE` from `.env` if it is `REVIEWS` or `OFF`. Under `REVIEWS` every build on an
+    API key is refused, and under `OFF` every run on one.
+  - `SPIRE_RUN_EGRESS_MODE=off` refuses every run on an API key. Use `report` or `enforce`.

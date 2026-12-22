@@ -243,8 +243,9 @@ public class ResultSaga {
     }
 
     /**
-     * A harness review run the run worker refused to start (an unproxied fork): the review is refused with the
-     * attention row, as a start's refusal is, never retried as a failure. Same guards as {@link #acceptHarnessOutcome}.
+     * A harness review run the run worker refused to start (no model proxy for its credential): the review is
+     * refused with the attention row, as a start's refusal is, never retried as a failure. Same guards as
+     * {@link #acceptHarnessOutcome}.
      */
     /**
      * The round of the review being made now (round-aware re-review), read from this saga's own collaborators; null

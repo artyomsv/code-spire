@@ -76,9 +76,6 @@ public class HarnessReplyResults {
         ReplyCall call = ReplyCall.ofSlot(binding.callSlot());
         switch (result) {
             case RunReviewArtifact answer -> post(answer, binding, call);
-            case RunResult.RunFailed failed when HarnessReviewResults.isUnproxiedFork(failed) -> refuse(binding, call,
-                    runRows.harnessOf(failed.runId()).orElse(HarnessReviewResults.UNRECORDED_HARNESS) + ": "
-                            + HarnessReviewResults.FORK_PROXY_REQUIRED);
             case RunResult.RunFailed failed -> failOrRefuse(failed, binding, call);
             default -> LOG.debugf("reply run %s for %s: %s", result.runId(), binding.reviewId(),
                     result.getClass().getSimpleName());
@@ -102,12 +99,11 @@ public class HarnessReplyResults {
                 new ReplyRetry(levels.maxAttempts(), levels.backoffBaseMs(), levels.backoffFactor())));
     }
 
-    /** A seat's usage limit is a refusal that names the seat and its return; any other failure is said as a failure. */
+    /** The same refusals as a review's ({@link HarnessReviewResults#proxyRefusal}); any other failure is said as a failure. */
     private void failOrRefuse(RunResult.RunFailed failed, ReviewRunBinding binding, ReplyCall call) {
-        Optional<String> limit = seatLimits.reasonFor(failed);
-        if (limit.isPresent()) {
-            refuse(binding, call, harnessLabel(failed.runId())
-                    + ": " + limit.orElseThrow());
+        Optional<String> refusal = HarnessReviewResults.proxyRefusal(failed).or(() -> seatLimits.reasonFor(failed));
+        if (refusal.isPresent()) {
+            refuse(binding, call, harnessLabel(failed.runId()) + ": " + refusal.orElseThrow());
             return;
         }
         fail(binding, call, HarnessReviewResults.CANCELLED.equals(failed.cause())
@@ -124,7 +120,7 @@ public class HarnessReplyResults {
         }
     }
 
-    /** The run worker refused an unproxied fork: said as a refusal under the thread, as the start's refusals are. */
+    /** Said as a refusal under the thread, as the start's refusals are. */
     private void refuse(ReviewRunBinding binding, ReplyCall call, String reason) {
         String why = "harness reply refused: " + reason;
         timeline.record("result", "refused:HarnessReply", binding.reviewId(), reason);

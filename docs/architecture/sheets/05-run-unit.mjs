@@ -53,7 +53,7 @@ export default {
   sections: [
     { h: 'Who holds what', wide: true, head: ['Container', 'Image', 'Mounts', 'Network', 'Credential'], rows: [
       ['Init', '`spire-publisher`, script `spire-clone`', '`/workspace` and `/inputs` read-write', 'default bridge', 'The clone secret. Today this is the same machine-account secret as the write one.'],
-      ['Agent', '`spire-agent-codex` or `spire-agent-claude-code`', '`/workspace` and `/handoff` read-write, `/inputs` read-only', 'the agent network only, when the egress mode is not `off`. It is internal and has no route out.', 'A placeholder when the model proxy is on. The model key or seat in a build run.'],
+      ['Agent', '`spire-agent-codex` or `spire-agent-claude-code`', '`/workspace` and `/handoff` read-write, `/inputs` read-only', 'the agent network only, when the egress mode is not `off`. It is internal and has no route out.', 'A placeholder when the model proxy is on. A seat when it is not. Never an API key.'],
       ['Publisher', '`spire-publisher`', '`/handoff` read-only. It never mounts `/workspace` or `/inputs`.', 'default bridge', 'The git write secret in a build run. None on a review (`spire-publish-none`). On Kubernetes the publisher of a run that pushes starts after the agent, in its own pod (sheet 16).'],
       ['Model proxy', '`spire-model-proxy`', 'none', 'the agent network and the model network', 'The real model key, or the access token and account id of a seat.'],
       ['Egress proxy', '`spire-egress-proxy`', 'none', 'default bridge, and the agent network or the model network', 'None.'],
@@ -65,14 +65,14 @@ export default {
       'The publisher, then the agent.',
     ] },
     { h: 'Why it is built this way', items: [
-      'The agent runs code and reads text that a stranger may have written. So it gets no git credential, and on a review no model credential.',
+      'The agent runs code and reads text that a stranger may have written. So it gets no git credential and no API key.',
       'Work leaves the agent only as git bundles in `/handoff`. The publisher checks each bundle before it pushes.',
       'The model proxy lets through only the model paths that the harness declares. A stolen placeholder is worth nothing.',
       'A fork pull request is refused (`fork_requires_credential_proxy`) when no model proxy can hold the credential.',
     ] },
     { h: 'Settings that change the picture', head: ['Setting', 'Values', 'Effect'], rows: [
       ['`SPIRE_RUN_EGRESS_MODE`', '`off`, `report`, `enforce`', '`report` logs every host. `enforce` refuses a host that the harness did not declare. A proxied unit always enforces.'],
-      ['`SPIRE_RUN_CREDENTIAL_PROXY_MODE`', '`OFF`, `REVIEWS`, `ALL`', '`REVIEWS` is the default: review runs get a model proxy.'],
+      ['`SPIRE_RUN_CREDENTIAL_PROXY_MODE`', '`OFF`, `REVIEWS`, `ALL`', '`ALL` is the default: every run gets a model proxy. A run on an API key without one is refused (`credential_proxy_required`).'],
     ] },
     { h: 'Coupling to watch', items: [
       'The init container and the publisher reach the forge directly, on the default bridge. The egress proxy does not see them.',

@@ -7,12 +7,15 @@ import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.RunUnitSpec;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -62,14 +65,39 @@ class RunUnitBuilderModelProxyTest extends ModelProxyUnitFixture {
         assertTheAgentNeverHolds(SEAT_ACCOUNT, unit, arm);
     }
 
-    /** REVIEWS means review units: a factory build keeps today's unit, its agent holding the key. */
-    @Test
-    void aFactoryBuildIsNotProxiedInReviewsMode() {
-        RunUnitSpec unit = proxying(CredentialProxyMode.REVIEWS, EgressPolicy.Mode.REPORT)
-                .builtRun(command(), new CodexAdapter()).unit();
+    private static void assertRefused(String why, Executable built) {
+        assertEquals("credential_proxy_required", assertThrows(IllegalStateException.class, built, why).getMessage(), why);
+    }
 
-        assertEquals(null, unit.modelProxy());
-        assertEquals(HARNESS_KEY, unit.agent().environment().get("OPENAI_API_KEY"));
+    /** An API key is shared by every run it pays for, so no build may put it beside the code an agent runs. */
+    @Test
+    void anApiKeysBuildWithNoModelProxyIsRefused() {
+        EgressPolicy.Mode report = EgressPolicy.Mode.REPORT;
+        assertRefused("mode OFF", () -> proxying(CredentialProxyMode.OFF, report).builtRun(command(), new CodexAdapter()));
+        assertRefused("mode REVIEWS",
+                () -> proxying(CredentialProxyMode.REVIEWS, report).builtRun(command(), new CodexAdapter()));
+        assertRefused("egress off", () -> proxying(CredentialProxyMode.ALL, EgressPolicy.Mode.OFF)
+                .builtRun(command(), new CodexAdapter()));
+        assertRefused("a harness with no route",
+                () -> proxying(CredentialProxyMode.ALL, report).builtRun(command(), new RunLauncherTest.FakeAdapter()));
+    }
+
+    @Test
+    void anApiKeysReviewWithNoModelProxyIsRefused() {
+        assertRefused("mode OFF", () -> proxying(CredentialProxyMode.OFF, EgressPolicy.Mode.REPORT)
+                .builtReview(review(reviewExecution(HARNESS_KEY)), new CodexAdapter()));
+    }
+
+    /** A seat is one person's and its agent never holds a refresh token, so its build still starts with no proxy. */
+    @Test
+    void aSeatsBuildInReviewsModeHasNoModelProxy() {
+        String file = seatFile();
+        RunUnitSpec unit = proxying(CredentialProxyMode.REVIEWS, EgressPolicy.Mode.REPORT)
+                .builtRun(reviewExecution(file).paidBySignIn(), new CodexAdapter()).unit();
+
+        assertNull(unit.modelProxy());
+        assertEquals(file, unit.agent().environment().get("CODEX_SIGN_IN_FILE"));
+        assertFalse(unit.agent().environment().containsKey("OPENAI_API_KEY"));
     }
 
     @Test
@@ -86,12 +114,12 @@ class RunUnitBuilderModelProxyTest extends ModelProxyUnitFixture {
     void withEgressOffNoUnitIsProxied() {
         for (CredentialProxyMode mode : CredentialProxyMode.values()) {
             RunUnitBuilder builder = proxying(mode, EgressPolicy.Mode.OFF);
-            RunUnitSpec reviewUnit = builder.builtReview(review(reviewExecution(HARNESS_KEY)), new CodexAdapter()).unit();
-            RunUnitSpec buildUnit = builder.builtRun(command(), new CodexAdapter()).unit();
+            RunCommand.ExecuteRun seat = reviewExecution(seatFile()).paidBySignIn();
 
-            assertEquals(null, reviewUnit.modelProxy(), mode.name());
-            assertEquals(null, buildUnit.modelProxy(), mode.name());
-            assertEquals(HARNESS_KEY, reviewUnit.agent().environment().get("OPENAI_API_KEY"), mode.name());
+            assertNull(builder.builtReview(review(seat), new CodexAdapter()).unit().modelProxy(), mode.name());
+            assertNull(builder.builtRun(seat, new CodexAdapter()).unit().modelProxy(), mode.name());
+            assertRefused(mode.name(),
+                    () -> builder.builtReview(review(reviewExecution(HARNESS_KEY)), new CodexAdapter()));
         }
     }
 

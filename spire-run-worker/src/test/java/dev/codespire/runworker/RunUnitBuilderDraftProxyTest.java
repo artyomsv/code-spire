@@ -9,9 +9,10 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Where a specification or plan run's credentials are: behind the model proxy in mode ALL, which Kubernetes needs. */
@@ -47,9 +48,12 @@ class RunUnitBuilderDraftProxyTest extends ModelProxyUnitFixture {
         }
     }
 
-    /** The default mode proxies reviews only, so Docker's specification and plan runs are unchanged. */
+    /** Mode REVIEWS leaves a draft unproxied, and its agent reads a ticket a stranger may have written. */
     @Test
-    void inModeReviewsADraftIsNotProxied() {
-        assertNull(unit(CredentialProxyMode.REVIEWS).modelProxy());
+    void inModeReviewsADraftOnAnApiKeyIsRefused() {
+        IllegalStateException refused =
+                assertThrows(IllegalStateException.class, () -> unit(CredentialProxyMode.REVIEWS));
+
+        assertEquals(RunUnitBuilder.PROXY_REQUIRED, refused.getMessage());
     }
 }
