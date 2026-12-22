@@ -117,6 +117,33 @@ class StoppingWorkerTest extends HeldBuildCase {
         assertTrue(verifies.running().stream().anyMatch(row -> row.attemptId().equals(check.attemptId())));
     }
 
+    /** The wait for an older check of the same build can be minutes. */
+    @Test
+    void aRetryThatWaitedForACheckIsNotLaunchedAfterTheStop() throws Exception {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        Future<?> checking = startsChecking(HeldBuildFixture.checkOf(held));
+        RunCommand.ExecuteWorkRun retry = fixture.retryOf(held);
+        fixture.runtime.duringRemoval = attempt -> stops();
+
+        fixture.build(retry);
+
+        checking.get(30, TimeUnit.SECONDS);
+        assertLeftBuilding(retry);
+        assertTrue(fixture.events.stream().noneMatch(event -> event.startsWith("launched")), fixture.events.toString());
+    }
+
+    @Test
+    void aCheckThatWaitedForAnOlderOneIsNotStartedAfterTheStop() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        leavesSomethingBehind(held);
+        fixture.runtime.removalFails = false;
+        fixture.runtime.duringRemoval = attempt -> stops();
+
+        fixture.check(HeldBuildFixture.checkOf(held));
+
+        assertEquals(1, fixture.events.stream().filter("check started"::equals).count(), fixture.events.toString());
+    }
+
     @Test
     void aPublicationThatEndsDuringTheStopIsLeftToBeObservedAgain() {
         RunCommand.ExecuteWorkRun held = fixture.waiting();

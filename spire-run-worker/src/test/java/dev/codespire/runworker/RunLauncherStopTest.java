@@ -27,7 +27,14 @@ class RunLauncherStopTest {
 
     private Runnable duringSalvage = () -> { };
 
+    private Runnable whenTheAgentEnded = () -> { };
+
     private final RunObserver observer = new NoOpRunObserver() {
+        @Override
+        public void agentEnded() {
+            whenTheAgentEnded.run();
+        }
+
         @Override
         public boolean isAbandoned() {
             return isStopping;
@@ -122,6 +129,15 @@ class RunLauncherStopTest {
 
         assertThrows(WorkerStopped.class, this::build);
         assertEquals(List.of("create-held", "salvage"), runtime.lifecycle);
+    }
+
+    /** The logs are read after the agent, and that wait is interrupted too. */
+    @Test
+    void aStopWhileTheLogsAreReadLeavesTheUnit() {
+        whenTheAgentEnded = this::stops;
+
+        assertThrows(WorkerStopped.class, this::fix);
+        assertEquals(List.of(), runtime.destroyed);
     }
 
     @Test

@@ -47,6 +47,27 @@ class RunLeftAtStopTest {
         assertEquals(List.of(), fixture.runtime.cancelled);
     }
 
+    /** Its result was decided before the stop, and the broker did not take it: only an untouched lease reports the run. */
+    @Test
+    void aFixWhoseReportFailsDuringTheStopKeepsItsLease() {
+        fixture.dispatcher.results = new RunDispatcherTest.FakeEmitter() {
+            @Override
+            public java.util.concurrent.CompletionStage<Void> send(Record<String, RunResult> record) {
+                if (!(record.value() instanceof RunResult.RunStarted)) {
+                    fixture.registry.stop();
+                    refuseAll = true;
+                }
+                return super.send(record);
+            }
+        };
+
+        dispatch();
+
+        assertFalse(fixture.leases.released);
+        assertFalse(fixture.leases.preserved);
+        assertTrue(fixture.registry.isExecuting(RUN));
+    }
+
     /** The interrupt can reach a thread that waits for the broker: the broker refused nothing, so nothing says it did. */
     @Test
     void anInterruptedReportIsNotReplacedByAShorterOne() {
