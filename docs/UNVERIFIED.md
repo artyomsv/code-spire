@@ -36,7 +36,8 @@ evidence would settle it**.
 ## No API key in an agent (2026-12-22, artyomsv/code-spire#662)
 
 **The claim.** `SPIRE_RUN_CREDENTIAL_PROXY_MODE` is `ALL` by default, so on Docker every build, `/fix`, specification and
-plan keeps its model credential in the model proxy and still downloads packages through the web proxy. A run on an API key
+plan keeps its model credential in the model proxy. A build or a fix that writes code still downloads packages, through the
+web proxy; a specification or a plan has no web proxy. A run on an API key
 that would have no model proxy is refused, `credential_proxy_required`, before a container exists.
 
 **Why nothing catches it today.**
@@ -1346,8 +1347,9 @@ upgrade.
 ## Model proxy for run credentials (harness reviews step 3, PR #394, 2026-11-09)
 
 **The claim.** In a model-proxied unit (review-lane units under `SPIRE_RUN_CREDENTIAL_PROXY_MODE=REVIEWS`,
-every unit under `ALL`, the default since 2026-12-22) the agent holds only placeholder credentials and reaches only the model proxy; the model
-proxy holds the real API key, or a seat's access token and account id, injects it, lets through only the harness's
+every unit under `ALL`, the default since 2026-12-22) the agent holds only placeholder credentials and, in a unit without
+web access, reaches only the model proxy (a unit with web access has a web proxy too); the model proxy
+holds the real API key, or a seat's access token and account id, injects it, lets through only the harness's
 declared model paths, and reaches the vendor through an egress proxy that enforces. A 401 on a model call fails the
 run as `CREDENTIAL_REJECTED` and marks the pool member; a refused path fails it as `BLOCKED_EGRESS`
 (docs/factory/RUN-TOPOLOGY.md §6B.1).

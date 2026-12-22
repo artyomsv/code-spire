@@ -458,7 +458,7 @@ passes). A review is then `refused` with an attention row, a reply is `FollowUpR
 change. A run on a subscription seat is not refused: without a model proxy its agent holds the sign-in file, which has no
 refresh token. A fork keeps its own refusal (§6B.2).
 
-A proxied unit gets one more container, the model proxy
+A proxied unit without web access gets one more container, the model proxy
 (`spire-model-proxy`, image `SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`, default `spire-model-proxy:latest`), and a second
 internal network:
 
@@ -467,9 +467,12 @@ agent network (internal):   agent ── model proxy ("spire-model:8080")
 model network (internal):            model proxy ── egress proxy ("spire-egress") ── vendor
 ```
 
-- The **agent** is on the agent network only. It is handed placeholder credential values and no proxy variables, only
-  the deployment's trust; its harness calls `http://spire-model:8080` in plain HTTP. It cannot reach the egress proxy:
-  the egress proxy is not on its network.
+A unit with web access gets a web proxy too, `spire-web:8891` on the agent network (below, "On Docker the web proxy").
+
+- The **agent** is on the agent network only. It is handed placeholder credential values and the deployment's trust. It
+  gets no proxy variables, unless the unit has a web proxy: then `HTTPS_PROXY=http://spire-web:8891` and
+  `NO_PROXY=spire-model,localhost,127.0.0.1,::1`; its harness calls `http://spire-model:8080` in plain HTTP. It
+  cannot reach the egress proxy: the egress proxy is not on its network.
 - The **model proxy** is on both. It drops every credential header the agent sends (`Authorization`, `x-api-key`,
   `chatgpt-account-id`, `Cookie`, `Proxy-Authorization`), injects the real one (a bearer API key, an `x-api-key`, or a
   seat's access token with its account id), and forwards only the route's paths: exact paths for an API key
@@ -497,7 +500,7 @@ model network (internal):            model proxy ── egress proxy ("spire-egr
   60 minutes for one response (a stalled or endless body breaks the agent's response). The run's wall clock, which
   kills the whole unit, stays the outer bound.
 - The **egress proxy** is on the model network only, and for a proxied unit it **enforces** the harness's declared
-  hosts whatever the global egress mode, so `report` does not open a proxied unit.
+  hosts whatever the global egress mode, so `report` does not open the way to the model.
 
 Since PR #485 (2026-12-02) it also writes `spire-limit <route> <status> at=<epochSeconds> [<name>=<number> ...]` for every 429 and for a changed set of `x-codex-*` numbers: plain numbers only, at most 16 pairs, never a token, an account id or a body (docs/CONTRACT.md). An old run worker ignores the line.
 
@@ -736,7 +739,8 @@ failure cause. Off adds no pod.
 
 **On Docker** the web proxy is one more container of the unit, label role `web`, from the egress proxy's image, with the same
 address `http://spire-web:8891`. It is on the default bridge and the agent's network, never on the model proxy's second network,
-and holds no credential. It stops with the run. What it lets through, for a run that writes code:
+and holds no model or forge credential. Its configuration can hold the corporate proxy's authentication.
+It stops with the run. What it lets through, for a run that writes code:
 
 | Repository setting | Egress mode `report` | Egress mode `enforce` |
 |---|---|---|

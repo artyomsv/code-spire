@@ -411,7 +411,8 @@ save, a plan the factory wrote and that still waits is refused; a task copied fr
   addresses that the host can reach: the Docker proxy filters by host name only. The agent of a run on a seat holds the
   seat's sign-in file, and could send it, where the deployment left the run without a model proxy.
 - **What an open web proxy reaches on Docker.** Beside a model proxy, the agent's way to the web is a proxy container of its
-  own, which holds no credential. When it is open it takes `CONNECT` (HTTPS) to ports 80 and 443, and plain HTTP to **any** port.
+  own. It holds no model or forge credential, but its configuration can hold the corporate proxy's authentication. When it is
+  open it takes `CONNECT` (HTTPS) to ports 80 and 443, and plain HTTP to **any** port.
   It checks no address, so private addresses that the host can reach are included. A Docker build had the same reach through
   its one egress proxy in `report`. On Kubernetes a policy blocks the private addresses.
 - **A list makes that harder, not impossible.** The proxy sees a host name only. A host that takes uploads or serves anyone's
@@ -430,8 +431,10 @@ anywhere undeclared, but a declared model host is exactly where a stolen key wor
 `spire.run.credential-proxy.mode` `REVIEWS` (review-lane units) or `ALL` (the default: every unit), a unit's agent is
 handed **placeholder** credential values, and the real one goes to a per-run model proxy (`spire-model-proxy`)
 in its own container. The agent's network holds only the agent and the model proxy, and the model proxy reaches the
-egress proxy on a second internal network the agent is not on, so the agent has no way out but the model proxy. The
-model proxy drops every credential header the agent sends, injects the real one, forwards only the harness's declared
+egress proxy on a second internal network the agent is not on, so the agent has no way out but the model proxy. A unit
+with web access is the exception: a web proxy joins the agent's network and leads out to the sites it lets through, with
+no way to the model proxy's second network. The model proxy drops every
+credential header the agent sends, injects the real one, forwards only the harness's declared
 model paths (a path with `..`, `%` escapes or reserved characters is refused before matching), refuses methods
 other than GET and POST, absolute-form targets and upgrades, and replaces a 401 or 403 body (OpenAI's 401 echoes part
 of the refused key). Every other answer is passed on failing closed: response headers are an allowlist and a listed
@@ -645,7 +648,8 @@ live-proven (docs/UNVERIFIED.md).
 - **Egress is only partly restricted on the Docker arm.** The agent is behind its proxy (above), but
   `report` is the default and lets every host through until enforce is switched on. Enforce is global,
   so a build that needs a package registry needs the repository's internet setting beside it. A model-proxied
-  unit enforces whatever the mode (above). The verify check
+  unit enforces whatever the mode on the way to its model (above). A web proxy beside it follows the repository's setting, and
+  with no setting under `report` it lets every host through. The verify check
   containers of a repository with no internet setting, and the operator's sign-in container, are still on the default
   bridge. With the setting Off a check container has no network; with a list or Open it is on an internal network of its
   attempt, behind an egress proxy that filters by host name (Open filters nothing, private addresses included). On the Kubernetes arm a verify's
