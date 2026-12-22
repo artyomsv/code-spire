@@ -63,7 +63,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   parity. Jira, Confluence, GitHub/GitLab Issues, repository rules and rung-2 code knowledge supply
   context. Repository prompts, /finding and learned memory remain.
   An LLM provider is a connection (name, type, base URL) with no model; its keys are in the shared key pool
-  (V157); the review model is chosen where it is used: the default review model (app setting `llm.default-model`) beside the default
+  (V158); the review model is chosen where it is used: the default review model (app setting `llm.default-model`) beside the default
   provider, changed with it in one request, or a repository's provider and `review_llm_model` together
   (Settings → Repositories → Settings → Review with). A named provider that is switched off refuses
   rather than falls back. Chat models, their capabilities and prices come from the public catalog file
@@ -381,10 +381,12 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 
   **Step 5, verify** (branch `feat/k8s-verify`, ADR-052 amended 2026-12-18; built, in CI on kind; live-proven the same day
   on a local kind cluster with a stand-in agent, ticket to pull request, in docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md):
-  a parked build is checked on Kubernetes (`VerifyUnits`). One attempt is a claim `unit-<d>-verify-<a>` and two pods, one
+  a parked build is checked on Kubernetes (`VerifyUnits`). A held build has one user at a time (artyomsv/code-spire#667,
+  2026-12-22): every claim that uses its kept work takes `HeldBuildRows.lock` first, and ends the checks it was told of
+  through `HeldBuildUsers`. Never use a held build's work, or write `cleaned_at` without a removal that succeeded. One attempt is a claim `unit-<d>-verify-<a>` and two pods, one
   after the other: the prepare pod holds the forge credential and rebuilds the checkpoint; the checks pod runs the
   operator's commands as init containers, with no Secret, no token, no handoff and a policy that opens DNS only. Never make
-  the checks pod while the Secret `unit-<d>-env-verify` may exist: that token can push. A timeout or a stop reads the
+  the checks pod while the Secret `unit-<d>-env-verify-<a>` may exist: that token can push. A timeout or a stop reads the
   statuses and the tails before it deletes the pod. A permit removes a verify's leftovers before its mark.
   **Step 6, a build that continues** (branch `feat/k8s-continued-builds`, ADR-052 amended 2026-12-19; in CI on kind;
   live-proven the same day on a local kind cluster for Retry build to a pull request, with a stand-in agent, in
@@ -526,7 +528,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   step summary (nothing pushed); Stop (`REVIEW_FIX_STOPPED`) ends a handed-over item. A `/fix` and a batch never run at once: both
   take `WorkReviewFixRows.lock`. The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
 
-- **AI providers: shared keys** (V157, ADR-018/023/031 amended 2026-12-22; live-proven the same day on an isolated copy of the dev stack on Docker). `harness_credential` is the one
+- **AI providers: shared keys** (V158, ADR-018/023/031 amended 2026-12-22; live-proven the same day on an isolated copy of the dev stack on Docker). `harness_credential` is the one
   pool of API keys for reviews and runs; a key belongs to a provider. `UsableKeys` is the one rule for "can pay": never
   test it another way. A harness takes keys only at the vendor's own address. One key per review round (`review_key_use`),
   named by each charge. A key's budget is a sum over `llm_charge` since its reset day, never stored; `key_budget_reached`

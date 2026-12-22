@@ -181,7 +181,7 @@ class VerifyGuardsTest {
         held.seedParked(RUN);
         CompletableFuture<VerifyRun> verifying = verify.verifying(VerifyMocks.spec("TEST-one"), () -> true);
         verify.units.awaitPod(VerifyMocks.preparePod());
-        refuseTheDeleteOf("/api/v1/namespaces/" + NAMESPACE + "/secrets/" + VerifyNames.secret(RUN));
+        refuseTheDeleteOf("/api/v1/namespaces/" + NAMESPACE + "/secrets/" + VerifyNames.secret(RUN, VerifyMocks.ATTEMPT));
         verify.prepares(VerifyMocks.HEAD);
 
         RuntimeException failed = VerifyMocks.failureOf(verifying);

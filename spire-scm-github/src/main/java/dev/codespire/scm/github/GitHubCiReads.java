@@ -1,6 +1,7 @@
 package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.codespire.contract.scm.CheckAnnotation;
 import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.LogTail;
 import dev.codespire.contract.scm.RepoRef;
@@ -32,7 +33,13 @@ final class GitHubCiReads {
     /** An Actions job page; group 1 is the job id. */
     private static final Pattern JOB_PAGE = Pattern.compile("/actions/runs/[0-9]+/jobs?/([0-9]{1,20})(?:[/?#]|$)");
 
+    /** The forge's own number, the only thing that may reach a URL path from a handle. */
+    private static final Pattern ID = Pattern.compile("[0-9]{1,20}");
+
     private final GitHubClient client;
+
+    /** The path the runner gives its own annotations, such as the exit code: no place in the code. */
+    private static final String RUNNER = ".github";
 
     GitHubCiReads(GitHubClient client) {
         this.client = client;
@@ -83,11 +90,36 @@ final class GitHubCiReads {
     /** The end of an Actions job's log: {@code GET /actions/jobs/{id}/logs}, a redirect to the log's storage. */
     LogTail logTail(RepoRef repo, CheckRun check, int maxBytes) {
         String ref = check.logRef();
-        if (ref == null || !ref.matches("[0-9]{1,20}")) {
+        if (ref == null || !ID.matcher(ref).matches()) {
             return null;
         }
-        GitHubClient.Tail tail = client.getTail("/repos/" + repo.full() + "/actions/jobs/" + ref + "/logs", maxBytes);
-        return new LogTail(tail.text(), tail.reachedEnd());
+        return client.getTail("/repos/" + repo.full() + "/actions/jobs/" + ref + "/logs", maxBytes);
+    }
+
+    /**
+     * {@code GET /check-runs/{id}/annotations}: the failures among the first {@value #PAGE_SIZE}. A warning, such as a
+     * linter's or the runner's own, is not why the check failed. An answer that is not a list, and a full page without a
+     * failed place when more may follow, throw: "read, and nothing named" would be untrue.
+     */
+    List<CheckAnnotation> annotations(RepoRef repo, String runRef) {
+        if (runRef == null || !ID.matcher(runRef).matches()) {
+            return List.of();
+        }
+        String path = "/repos/" + repo.full() + "/check-runs/" + runRef + "/annotations?per_page=" + PAGE_SIZE;
+        JsonNode rows = client.getJson(path);
+        if (rows == null || !rows.isArray()) {
+            throw new IllegalStateException("GitHub API GET " + path + " did not answer with a list");
+        }
+        List<CheckAnnotation> places = new ArrayList<>();
+        for (JsonNode row : rows) {
+            if ("failure".equals(row.path("annotation_level").asText(""))) {
+                places.add(new CheckAnnotation(row.path("path").asText(""), row.path("start_line").asInt(0)));
+            }
+        }
+        if (rows.size() >= PAGE_SIZE && places.stream().allMatch(place -> RUNNER.equals(place.path()))) {
+            throw new IllegalStateException("GitHub API GET " + path + " filled its page without a failed place");
+        }
+        return places;
     }
 
     private static String commitPath(RepoRef repo, String commit) {

@@ -78,7 +78,7 @@ class WorkRunStoreRetentionTest {
     /** A build that was claimed and whose unit was about to be created. */
     private String building(RunCommand.ExecuteWorkRun command) {
         ContainerSpec part = new ContainerSpec("TEST-image", List.of("TEST-command"), Map.of(), List.of());
-        assertTrue(store.claim(command));
+        assertTrue(store.claim(command).isClaimed());
         store.saveUnit(command.runId(), new RunUnitSpec(command.runId(), part, part, part, EnterpriseEnvironment.NONE,
                 EgressPolicy.OFF, 64 * 1024 * 1024, 500_000_000, 16 * 1024 * 1024, Duration.ofSeconds(60)));
         return command.runId();
@@ -152,7 +152,7 @@ class WorkRunStoreRetentionTest {
     @Test
     void aBuildThatNeverGotAsFarAsAUnitIsNeverDue() throws Exception {
         RunCommand.ExecuteWorkRun command = build(execution());
-        assertTrue(store.claim(command));
+        assertTrue(store.claim(command).isClaimed());
         store.terminal(new RunResult.RunFailed(command.runId(), "CANCELLED", "TEST before the start", false, null, List.of()));
         set(command.runId(), "updated_at=now() - interval '30 days'");
 

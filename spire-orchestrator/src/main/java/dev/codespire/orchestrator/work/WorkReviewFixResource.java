@@ -22,6 +22,7 @@ import java.util.List;
 public class WorkReviewFixResource {
     @Inject WorkItemStore store;
     @Inject WorkReviewFixRows rows;
+    @Inject CheckLogNotices logNotices;
 
     /**
      * One batch: the round, the head the review held, what the batch was asked to fix, the last run that fixed it and the
@@ -38,8 +39,10 @@ public class WorkReviewFixResource {
      * @param inProgress a review fix runs or waits for its review; readmit and resume are refused
      * @param handedOver a review fix handed the item to the operator: Recheck observes the review again
      * @param stoppable Stop may end the item now, through {@code POST /api/work-items/{id}/stop-land}
+     * @param logNotice the latest read of failed checks met logs longer than the CI log limit; null when they fitted
      */
-    public record View(boolean inProgress, boolean handedOver, boolean stoppable, List<Round> rounds) {}
+    public record View(boolean inProgress, boolean handedOver, boolean stoppable, List<Round> rounds,
+                       CheckLogNotice logNotice) {}
 
     /** What a batch's span holds: its last run and its last verify outcome. */
     private record Span(String runId, String verification) {}
@@ -60,7 +63,7 @@ public class WorkReviewFixResource {
         }
         boolean inProgress = WorkReviewFixLifecycle.inProgress(facts);
         return new View(inProgress, !inProgress && WorkReviewFixLifecycle.holdsPullRequest(facts),
-                WorkReviewFixLifecycle.stoppable(item, facts), rounds);
+                WorkReviewFixLifecycle.stoppable(item, facts), rounds, logNotices.find(id, item.generation()));
     }
 
     /** Only the target number is public for a check: CI wrote the job's name, and it can hold what a viewer may not read. */

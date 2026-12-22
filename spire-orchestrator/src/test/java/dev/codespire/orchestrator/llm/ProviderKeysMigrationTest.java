@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** V157 on a populated database, in a private schema: migrate to V156, seed, migrate to V157. */
+/** V158 on a populated database, in a private schema: migrate to V157, seed, migrate to V158. */
 @QuarkusTest
 class ProviderKeysMigrationTest {
     private static final String URL = "https://TEST-llm.example.test/v1";
@@ -296,13 +296,13 @@ class ProviderKeysMigrationTest {
 
     private void inStagedSchema(Step seed, Step check) throws SQLException {
         String schema = "test_provider_keys_" + UUID.randomUUID().toString().replace("-", "");
-        migrate(schema, "156");
+        migrate(schema, "157");
         try (Connection c = dataSource.getConnection()) {
             String previous = c.getSchema();
             try {
                 c.setSchema(schema);
                 seed.run(c);
-                migrate(schema, "157");
+                migrate(schema, "158");
                 check.run(c);
             } finally {
                 c.setSchema(previous);

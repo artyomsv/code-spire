@@ -4351,7 +4351,34 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - `SPIRE_RUN_EGRESS_MODE=off` refuses every run on an API key. Use `report` or `enforce`. `deploy/compose.yml` and
     `deploy/compose.ghcr.yml` now pass this setting to the worker. They ignored it before, so check the value in `.env`.
 
-- **One pool of provider keys, budgets, and one page (2026-12-22, V157).** A vendor key was entered twice, once for
+- **Check repair evidence (2026-12-22, artyomsv/code-spire#663).** The first two items the check repair woke by itself
+  were handed over although their logs name the error: the reader took the last 100 lines of 16 KiB, and the error stood
+  209 to 1351 lines from the end. It now takes 256 KiB, looks only at the steps that failed, and reads the check run's
+  annotations as a second source, their places without their messages. A hand-off tells a failed read
+  (`review_fix_checks_insufficient`) from checks that were read and name no place (`review_fix_checks_unlocated`).
+  The size is a setting (Settings → General, "CI log limit", 16 to 4096 KiB), and the item warns when a log is longer,
+  with the largest log's real size. The scan runs the scrub only on lines that have a fact: twelve 1.8 MB logs took 27 s
+  on two cores before that, over the 20-second budget.
+  Upgrading: V157 adds `work_check_log_notice`; roll the orchestrator. Recheck an item that was handed over before.
+
+- **One user of a held build at a time (2026-12-22, artyomsv/code-spire#667).** A held build keeps its commits on one
+  disk. A check, a retry, a later plan step, a delivery and a removal all use it, and only the one build slot kept
+  them apart. Now each claim takes one database lock for the held build and is refused when another user is there. A
+  permit is judged whole before it ends a check. A check whose removal failed is remembered, in
+  `work_verify.cleaned_at`, and the next user removes it. On Kubernetes each verify attempt has Secrets of its own:
+  one shared name let a late removal of one attempt delete the credential of the next. Not live-proven
+  (docs/UNVERIFIED.md, "The factory on Kubernetes, step 5").
+
+  Upgrading (run worker only; no setting, no message and no orchestrator change):
+  - Migration run worker V7 adds `runworker.work_verify.cleaned_at` and an index, and makes the index
+    `work_run_started_from` again. It runs when the new worker starts. A finished check of a build whose work is still
+    kept is removed once more by the next user, because an older worker did not record a removal that failed.
+  - Stop the old run worker before the new one starts when you can: an old worker takes no part in the new refusals, so
+    the two can still use one held build at the same time. A check that an old worker finishes after the migration is
+    removed once more by the next user, which does no harm.
+  - Going back needs no database change: an older worker ignores the new column.
+
+- **One pool of provider keys, budgets, and one page (2026-12-22, V158).** A vendor key was entered twice, once for
   reviews and once for agent runs, and a run's key could not be replaced in place. Settings → AI providers now replaces
   the two screens. Each provider has its keys, and one key can pay for reviews and for runs (ADR-031, amended). A key is
   replaced in place, is tested before it is saved, and can have a monthly budget with a reset day (ADR-023, amended). A

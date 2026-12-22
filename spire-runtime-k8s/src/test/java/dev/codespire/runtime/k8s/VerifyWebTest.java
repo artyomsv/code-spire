@@ -111,7 +111,8 @@ class VerifyWebTest {
         verify.checksAre(VerifyMocks.Phase.SUCCEEDED, VerifyMocks.exited(0, 0));
         VerifyMocks.resultOf(verifying);
         assertTrue(verify.left().contains("Pod/" + VerifyMocks.webPod()), verify.left().toString());
-        assertTrue(verify.left().contains("Secret/" + VerifyNames.webSecret(VerifyMocks.RUN)), verify.left().toString());
+        assertTrue(verify.left().contains("Secret/" + VerifyNames.webSecret(VerifyMocks.RUN, VerifyMocks.ATTEMPT)),
+                verify.left().toString());
 
         verify.units.runtime().removeVerify(MockUnits.handle(VerifyMocks.RUN), VerifyMocks.ATTEMPT);
 

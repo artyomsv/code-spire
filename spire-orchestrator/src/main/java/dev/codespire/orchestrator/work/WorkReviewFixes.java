@@ -93,14 +93,14 @@ public class WorkReviewFixes {
         WorkReviewChecks.Evidence evidence = repair.evidence();
         List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
         WorkItemEvent item = facts.getLast();
-        if (evidence.outcome() != WorkReviewChecks.Outcome.READY && evidence.outcome() != WorkReviewChecks.Outcome.INSUFFICIENT)
-            throw new IllegalArgumentException("Only a current failed check can request a repair");
         String head = item.progress().execution().head();
         WorkReviewFixRows.forgetLimitHandOff(c, item, head);
         WorkReviewFixPush.ciFailed(c, facts, repair.reviewId());
+        CheckLogNotices.record(c, item, evidence.logs());
         boolean made = WorkReviewFixRows.made(c, item, head);
-        if (made || evidence.outcome() == WorkReviewChecks.Outcome.INSUFFICIENT || evidence.targets().isEmpty()) {
-            String reason = made ? "review_fix_already_made" : "review_fix_checks_insufficient";
+        if (made || evidence.outcome() != WorkReviewChecks.Outcome.READY || evidence.targets().isEmpty()) {
+            String reason = made ? "review_fix_already_made" : evidence.outcome() == WorkReviewChecks.Outcome.UNLOCATED
+                    ? "review_fix_checks_unlocated" : "review_fix_checks_insufficient";
             WorkItemEvent next = WorkReviewFixLifecycle.handed(item, reason, item.progress().execution());
             store.appendDecision(c, history, next, "review-fix-evidence:" + item.progress().attemptId());
             return new WorkItemTransitions.Outcome(200, next.reason(), next);
