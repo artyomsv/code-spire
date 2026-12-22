@@ -10,3 +10,4 @@ refs: artyomsv/code-spire#662
 - **Before you upgrade the run worker on Docker:** make sure that its host has, or can pull, the
   model proxy image, because builds need it now too. Remove `SPIRE_RUN_CREDENTIAL_PROXY_MODE` from your
   settings if it is `REVIEWS` or `OFF`. Do not set `SPIRE_RUN_EGRESS_MODE` to `off` if you pay with an API key.
+  The compose files now give that setting to the run worker. Before, they ignored it.

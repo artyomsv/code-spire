@@ -4346,4 +4346,5 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     builds included.
   - Remove `SPIRE_RUN_CREDENTIAL_PROXY_MODE` from `.env` if it is `REVIEWS` or `OFF`. Under `REVIEWS` every build on an
     API key is refused, and under `OFF` every run on one.
-  - `SPIRE_RUN_EGRESS_MODE=off` refuses every run on an API key. Use `report` or `enforce`.
+  - `SPIRE_RUN_EGRESS_MODE=off` refuses every run on an API key. Use `report` or `enforce`. `deploy/compose.yml` and
+    `deploy/compose.ghcr.yml` now pass this setting to the worker. They ignored it before, so check the value in `.env`.
