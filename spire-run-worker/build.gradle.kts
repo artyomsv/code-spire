@@ -102,6 +102,9 @@ tasks.register<Test>("kindTest") {
     description = "Runs the launcher on a real Kubernetes cluster (kind). Part of testKubernetes."
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
+    // By name too, not by the tag alone: Quarkus builds an application for each @QuarkusTest profile it is handed,
+    // before the tag filter drops the class. KindTestsAreNamedForTheirTaskTest refuses a tagged class of another name.
+    include("**/*OnKindIT.class")
     useJUnitPlatform {
         includeTags("kind")
     }
