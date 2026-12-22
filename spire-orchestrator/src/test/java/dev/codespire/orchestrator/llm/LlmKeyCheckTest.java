@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.llm;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import dev.codespire.orchestrator.factory.TestPoolKeys;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -60,6 +61,9 @@ class LlmKeyCheckTest {
     @Inject
     LlmModelRegistry models;
 
+    @Inject
+    javax.sql.DataSource dataSource;
+
     @BeforeAll
     static void startLlm() {
         llm = new WireMockServer(WireMockConfiguration.options().dynamicPort());
@@ -73,6 +77,7 @@ class LlmKeyCheckTest {
 
     @BeforeEach
     void reset() {
+        TestPoolKeys.eraseAll(dataSource);
         registry.list().forEach(v -> registry.delete(UUID.fromString(v.id())));
         catalogue("openai", "TEST-MODEL");
         catalogue("anthropic", "claude-sonnet-4");

@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.attention;
 
 import io.quarkus.test.security.TestSecurity;
 import dev.codespire.contract.attention.AttentionView;
+import dev.codespire.orchestrator.factory.TestPoolKeys;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
@@ -57,6 +58,7 @@ class AttentionQueriesTest {
 
     @BeforeEach
     void reset() {
+        TestPoolKeys.eraseAll(dataSource);
         sql("DELETE FROM llm_provider");
         sql("DELETE FROM app_setting WHERE key = 'llm.default-model'");
         // Providers before the catalog they reference, matching the in-use guard's own direction.

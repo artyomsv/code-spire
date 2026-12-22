@@ -116,7 +116,8 @@ class RunResourceTest {
         sql("DELETE FROM llm_model WHERE name = '" + MODEL + "'");
         sql("INSERT INTO llm_model (id, type, name, label, pricing_mode) VALUES ('" + UUID.randomUUID()
                 + "', 'openai', '" + MODEL + "', '" + MODEL + "', 'UNMETERED')");
-        return UUID.fromString(llmProviders.create(new LlmProviderInput("TEST-run-llm", "openai", "https://api.openai.com",
+        // Not the pool keys' URL: a key added there would belong to this provider, and the delete above would fail.
+        return UUID.fromString(llmProviders.create(new LlmProviderInput("TEST-run-llm", "openai", "https://llm.example.invalid",
                 "TEST-harness-key", null, null, true, true, MODEL)).id());
     }
 

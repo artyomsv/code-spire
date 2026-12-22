@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -377,6 +378,35 @@ class HarnessCredentialPoolTest {
                 HarnessCredentialPool.Selection.Chosen.class, AnyKeyKind.select(pool)).member().apiKey());
         assertFalse(column(id, "api_key").contains("TEST-agent-key-crypto"),
                 "the stored form is ciphertext, not the key");
+    }
+
+    /** Every live key belongs to a provider: two keys of one vendor and URL share it, whatever the trailing slash. */
+    @Test
+    void aNewKeyJoinsTheProviderOfItsUrlAndMakesOneWhenThereIsNone() {
+        String url = "https://TEST-" + UUID.randomUUID() + ".invalid/v1";
+        String label = "TEST-pool-first-" + UUID.randomUUID();
+        UUID first = pool.add(label, "openai", url, "TEST-agent-key").id();
+        UUID second = pool.add("TEST-pool-second-" + UUID.randomUUID(), "openai", url + "/", "TEST-agent-key").id();
+        UUID otherVendor = pool.add("TEST-pool-other-" + UUID.randomUUID(), "anthropic", url, "TEST-agent-key").id();
+
+        String provider = column(first, "provider_id");
+        assertEquals(provider, column(second, "provider_id"));
+        assertNotEquals(provider, column(otherVendor, "provider_id"));
+        assertEquals(label + "|" + url + "|true|false", column(first, "(SELECT p.name || '|' || p.base_url || '|'"
+                + " || p.enabled || '|' || p.is_default FROM llm_provider p WHERE p.id = provider_id)"));
+    }
+
+    /** The provider and the key are one statement, so a refused label leaves no empty provider behind. */
+    @Test
+    void aRefusedLabelLeavesNoProviderBehind() {
+        String label = "TEST-pool-taken-" + UUID.randomUUID();
+        UUID holder = pool.add(label, "openai", "https://api.openai.com", "TEST-agent-key").id();
+        String url = "https://TEST-" + UUID.randomUUID() + ".invalid/v1";
+
+        assertThrows(HarnessCredentialPool.DuplicateLabelException.class,
+                () -> pool.add(label, "openai", url, "TEST-agent-key"));
+
+        assertEquals("0", column(holder, "(SELECT count(*) FROM llm_provider p WHERE p.base_url = '" + url + "')"));
     }
 
     private String column(UUID id, String name) {

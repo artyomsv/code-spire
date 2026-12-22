@@ -192,7 +192,7 @@ public class LlmProviderRegistry {
      * <p>Deleting the default provider clears the default model in the same transaction: the model was chosen for
      * this provider's vendor, and while it stays set the model-in-use guard would keep it from being deleted.
      *
-     * @throws ProviderInUse when a repository names this provider; nothing is deleted
+     * @throws ProviderInUse when a repository names this provider, or a key still belongs to it; nothing is deleted
      */
     @Transactional
     public boolean delete(UUID id) {
@@ -202,6 +202,11 @@ public class LlmProviderRegistry {
             List<String> naming = LlmProviderRows.repositoriesNaming(c, id);
             if (!naming.isEmpty()) {
                 throw new ProviderInUse(naming);
+            }
+            // The schema refuses this delete too (V157), but as a constraint violation the operator cannot act on.
+            List<String> keys = LlmProviderRows.liveKeysOf(c, id);
+            if (!keys.isEmpty()) {
+                throw ProviderInUse.byKeys(keys);
             }
             boolean deleted;
             try (PreparedStatement ps = c.prepareStatement("DELETE FROM llm_provider WHERE id = ?")) {
@@ -223,6 +228,15 @@ public class LlmProviderRegistry {
         public ProviderInUse(List<String> repositories) {
             super("This LLM provider is used by repositories: " + String.join(", ", repositories)
                     + ". Choose another provider in their settings first, or switch this one off.");
+        }
+
+        private ProviderInUse(String message) {
+            super(message);
+        }
+
+        static ProviderInUse byKeys(List<String> labels) {
+            return new ProviderInUse("This LLM provider has harness keys: " + String.join(", ", labels)
+                    + ". Delete them first, or switch this provider off.");
         }
     }
 

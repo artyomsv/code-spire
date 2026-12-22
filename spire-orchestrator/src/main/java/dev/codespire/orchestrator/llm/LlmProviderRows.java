@@ -126,6 +126,21 @@ final class LlmProviderRows {
         }
     }
 
+    /** The labels of the keys that still hold a secret under this provider, switched off ones included. */
+    static List<String> liveKeysOf(Connection c, UUID id) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT label FROM harness_credential WHERE provider_id = ? AND erased_at IS NULL ORDER BY label")) {
+            ps.setObject(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<String> out = new ArrayList<>();
+                while (rs.next()) {
+                    out.add(rs.getString(1));
+                }
+                return out;
+            }
+        }
+    }
+
     static double temperatureOf(LlmProviderInput in) {
         return in.temperature() == null ? DEFAULT_TEMPERATURE : in.temperature();
     }

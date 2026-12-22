@@ -401,6 +401,30 @@ public class HarnessCredentialPool {
     }
 
     /**
+     * A new key under the provider of its vendor and base URL, made when there is none: V157's own rule, in one
+     * statement, so a refused label leaves no provider behind. An API key with no provider is refused by the schema.
+     */
+    private static final String ADD_KEY = """
+            WITH asked AS (
+                SELECT CAST(? AS uuid) AS id, CAST(? AS text) AS label, CAST(? AS text) AS type,
+                       CAST(? AS text) AS base_url, CAST(? AS text) AS api_key
+            ), found AS (
+                SELECT p.id FROM llm_provider p JOIN asked a ON p.type = a.type
+                 WHERE p.enabled AND provider_base_url(p.type, p.base_url) = provider_base_url(a.type, a.base_url)
+                 ORDER BY p.is_default DESC, p.created_at, p.id
+                 LIMIT 1
+            ), made AS (
+                INSERT INTO llm_provider (id, name, type, base_url)
+                SELECT gen_random_uuid(), a.label, a.type, provider_base_url(a.type, a.base_url) FROM asked a
+                 WHERE NOT EXISTS (SELECT 1 FROM found)
+                RETURNING id
+            )
+            INSERT INTO harness_credential (id, label, type, base_url, api_key, provider_id)
+            SELECT a.id, a.label, a.type, a.base_url, a.api_key, p.id
+              FROM asked a CROSS JOIN (SELECT id FROM found UNION ALL SELECT id FROM made) p
+            """;
+
+    /**
      * Add a member. The key is Tink-encrypted with its AAD bound to the row, like every registry.
      *
      * @throws DuplicateLabelException when the label is taken. The unique label is load-bearing — the
@@ -409,11 +433,7 @@ public class HarnessCredentialPool {
      */
     public MemberView add(String label, String type, String baseUrl, String apiKey) {
         UUID id = UUID.randomUUID();
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("""
-                     INSERT INTO harness_credential (id, label, type, base_url, api_key)
-                     VALUES (?, ?, ?, ?, ?)
-                     """)) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(ADD_KEY)) {
             ps.setObject(1, id);
             ps.setString(2, label);
             ps.setString(3, type);

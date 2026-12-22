@@ -1,5 +1,7 @@
 package dev.codespire.orchestrator.llm;
 
+import dev.codespire.orchestrator.factory.HarnessCredentialPool;
+import dev.codespire.orchestrator.factory.TestPoolKeys;
 import io.quarkus.test.security.TestSecurity;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
@@ -46,6 +48,9 @@ class LlmProviderResourceTest {
     LlmModelRegistry models;
 
     @Inject
+    HarnessCredentialPool pool;
+
+    @Inject
     dev.codespire.orchestrator.repository.RepositoryRegistry repositories;
 
     @Inject
@@ -66,6 +71,7 @@ class LlmProviderResourceTest {
 
     @BeforeEach
     void reset() {
+        TestPoolKeys.eraseAll(dataSource);
         registry.list().forEach(v -> registry.delete(UUID.fromString(v.id())));
         clearDefaultModel();
         // The default model must be catalogued and priced (LlmProviderModelGuardTest) — idempotent, since
@@ -250,6 +256,23 @@ class LlmProviderResourceTest {
         given().when().delete("/api/llm-providers/" + id)
                 .then().statusCode(409).body(org.hamcrest.Matchers.containsString(NAMING_WORKSPACE + "/TEST-repo"));
         when().get("/api/llm-providers/" + id).then().statusCode(200).body("hasApiKey", is(true));
+    }
+
+    /** A key with no provider has no endpoint, so the answer names the key; deleting the key frees the provider. */
+    @Test
+    void deletingAProviderAKeyBelongsToIsRefusedAndNamesTheKey() {
+        String id = given().contentType("application/json").body(body("sk-TEST-keyed"))
+                .when().post("/api/llm-providers").then().statusCode(201).extract().path("id");
+        String label = "TEST-provider-key-" + UUID.randomUUID();
+        UUID key = pool.add(label, "openai", llm.baseUrl(), "TEST-agent-key").id();
+
+        given().when().delete("/api/llm-providers/" + id)
+                .then().statusCode(409).body(containsString(label));
+        when().get("/api/llm-providers/" + id).then().statusCode(200);
+
+        pool.remove(key);
+        assertEquals(HarnessCredentialPool.Deletion.DELETED, pool.delete(key));
+        given().when().delete("/api/llm-providers/" + id).then().statusCode(204);
     }
 
     /** The repository goes first: the next reset deletes every provider, and this one is still named. */
