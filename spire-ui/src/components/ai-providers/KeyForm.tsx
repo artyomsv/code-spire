@@ -9,7 +9,7 @@ import { utcDay } from './KeyBudgetMeter';
 
 const MILLICENTS_PER_USD = 100_000;
 const MILLICENTS_PER_CENT = 1_000;
-const BAD_BUDGET = 'Enter an amount above 0 with no more than 2 decimals, or leave it empty.';
+const BAD_BUDGET = 'Enter an amount above 0 and at most 90 billion, with no more than 2 decimals, or leave it empty.';
 const BAD_DAY = 'Enter a day from 1 to 31.';
 
 interface KeyFields {
@@ -38,6 +38,16 @@ function budgetOf(text: string): number | null | undefined {
   return millicents > 0 && Number.isSafeInteger(millicents) ? millicents : undefined;
 }
 
+/**
+ * The budget to send; undefined when it cannot be sent. An amount nobody touched goes back as it was read, also one the
+ * field would refuse when typed. One above the safe integers was already rounded by the read, so it does not go back.
+ */
+function budgetToSend(text: string, initial: KeyView | null): number | null | undefined {
+  const stored = initial?.budget.limitMillicents ?? null;
+  if (text !== budgetText(stored)) return budgetOf(text);
+  return stored === null || Number.isSafeInteger(stored) ? stored : undefined;
+}
+
 function resetDayOf(text: string): number | undefined {
   const day = /^\d{1,2}$/.test(text.trim()) ? Number(text.trim()) : 0;
   return day >= 1 && day <= 31 ? day : undefined;
@@ -46,9 +56,7 @@ function resetDayOf(text: string): number | undefined {
 /** What the server gets beside the secret, or null while a field cannot be sent. */
 function settingsOf(fields: KeyFields, initial: KeyView | null, secretTyped: boolean): Omit<KeyInput, 'apiKey'> | null {
   const label = fields.label.trim();
-  const stored = initial?.budget.limitMillicents ?? null;
-  // An amount nobody touched goes back as it was read, also one the field would refuse when typed.
-  const budgetMillicents = fields.budget === budgetText(stored) ? stored : budgetOf(fields.budget);
+  const budgetMillicents = budgetToSend(fields.budget, initial);
   const budgetResetDay = resetDayOf(fields.resetDay);
   if (!label || (!initial && !secretTyped) || budgetMillicents === undefined || budgetResetDay === undefined) return null;
   return { label, budgetMillicents, budgetResetDay };
@@ -78,8 +86,7 @@ export default function KeyForm({ providerId, initial, onClose, onSaved }: KeyFo
   const [error, setError] = useState<string | null>(null);
   const patch = (change: Partial<KeyFields>) => setFields(previous => ({ ...previous, ...change }));
   const settings = settingsOf(fields, initial, secretTyped);
-  const badBudget = budgetOf(fields.budget) === undefined
-    && fields.budget !== budgetText(initial?.budget.limitMillicents ?? null);
+  const badBudget = budgetToSend(fields.budget, initial) === undefined;
   const badDay = resetDayOf(fields.resetDay) === undefined;
 
   async function save(wantedSettings: Omit<KeyInput, 'apiKey'>) {

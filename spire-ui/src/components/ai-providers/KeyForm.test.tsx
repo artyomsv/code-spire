@@ -105,6 +105,18 @@ describe('KeyForm — edit', () => {
     expect(update().mock.calls[0][2].budgetMillicents).toBe(2_500_500);
   });
 
+  it('does not send back a budget that the read may have rounded, and takes a new amount', async () => {
+    renderForm(providerKey({ budget: keyBudget({ limitMillicents: Number.MAX_SAFE_INTEGER + 1 }) }));
+    type('Label', 'TEST-renamed');
+    expect(screen.getByRole('alert')).toHaveTextContent('at most 90 billion');
+    expect(button('Save')).toBeDisabled();
+
+    type('Budget (USD)', '25.00');
+    fireEvent.click(button('Save'));
+    await waitFor(() => expect(update()).toHaveBeenCalled());
+    expect(update().mock.calls[0][2].budgetMillicents).toBe(2_500_000);
+  });
+
   it.each(['0', '32', '', '1.5'])('refuses the reset day "%s"', typed => {
     renderForm(providerKey());
     type('Reset day', typed);
