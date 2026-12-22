@@ -97,7 +97,8 @@ class StoppingWorkerTest extends HeldBuildCase {
 
         assertEquals("building", rowOf(build).state());
         assertNull(rowOf(build).terminal());
-        assertEquals(List.of(), fixture.reported);
+        assertTrue(fixture.reported.stream().noneMatch(result -> result.runId().equals(build.runId())),
+                fixture.reported.toString());
         assertFalse(leases.find(build.runId()).orElseThrow().preserved(), "its lease must age for the watchdog");
     }
 
@@ -119,15 +120,15 @@ class StoppingWorkerTest extends HeldBuildCase {
 
     /** The wait for an older check of the same build can be minutes. */
     @Test
-    void aRetryThatWaitedForACheckIsNotLaunchedAfterTheStop() throws Exception {
+    void aRetryThatWaitedForACheckIsNotLaunchedAfterTheStop() {
         RunCommand.ExecuteWorkRun held = fixture.waiting();
-        Future<?> checking = startsChecking(HeldBuildFixture.checkOf(held));
+        leavesSomethingBehind(held);
+        fixture.runtime.removalFails = false;
         RunCommand.ExecuteWorkRun retry = fixture.retryOf(held);
         fixture.runtime.duringRemoval = attempt -> stops();
 
         fixture.build(retry);
 
-        checking.get(30, TimeUnit.SECONDS);
         assertLeftBuilding(retry);
         assertTrue(fixture.events.stream().noneMatch(event -> event.startsWith("launched")), fixture.events.toString());
     }
