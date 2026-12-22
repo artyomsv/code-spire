@@ -1,0 +1,15 @@
+---
+headline: Enter an API key once for reviews and agent runs, and give it a monthly budget
+---
+- **Settings → AI providers** replaces the two pages for models and build keys. Each provider lists its keys. One key can
+  pay for reviews and for agent runs, and the app uses the keys of a provider in turn. Old links still work.
+- You can replace a key in place. The app tests the new key before it saves it, and the key keeps its history.
+- A key can have a budget in USD and a reset day. The app stops using the key when it has spent the budget, and starts
+  again on the reset day or when you raise the budget. A review with no other key is then refused, with the date. The
+  last call or run can go over the budget, and the app does not see what the key spends elsewhere.
+- Each subscription seat shows how much of its limit is used and when the limit starts again.
+- **Before you upgrade:** back up the database and its encryption keyset, because you cannot go back without the backup. Stop
+  every orchestrator, start the new one, then update the run workers. If the log names a key that could not be read,
+  enter that key again.
+- Keys of a provider that is switched off, or that has an address other than the vendor's own, no longer pay for builds.
+- A script that called `POST /api/harness-credentials` must use `POST /api/llm-providers/{id}/keys`.

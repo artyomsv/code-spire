@@ -33,22 +33,35 @@ evidence would settle it**.
 
 ---
 
-## Reviews paid from the shared pool (2026-12-22)
+## AI providers: shared keys, budgets and the page (2026-12-22)
 
-**The claim.** Every call of a review round is paid with one key, each charge names the key that paid, and a key its vendor
-refuses leaves the pool after the first review that fails on it.
+**The claim.** One pool of keys pays for reviews and agent runs. A key can be replaced in place, stops at its budget, and
+starts again on its reset day. A refused key leaves the pool. The page shows each key's spending and each seat's usage.
 
-**Why nothing catches it today.**
+**Nothing of this ran live.** There are tests, but no person or environment has done any of these:
+- **The upgrade of a real database.** V157 and the key move at startup have run on test databases only.
+- **One key that pays for both.** No review and no harness run were paid live with the same key.
+- **A budget.** No key reached its budget live, and none was raised or passed a reset day.
+- **A replaced key.** No new secret was saved while a run used the old one.
+- **The page.** Nobody has looked at it with real keys, or at a seat's windows on it.
+
+**Known limits, each without a fix here.**
 - **A dead key that only a verify call or a reply meets is not checked.** The review is posted unverified, or the reply
-  fails, and the key stays in the pool until a review call or a separate agent's call fails on it.
+  fails. The key stays in the pool until a review call or a separate agent's call fails on it.
 - **A late answer of an earlier run can name the wrong key.** `ReviewGenerated` carries no run. When run 1's answer comes
   after a Re-run on the same commit, it is charged under run 2's slot and names run 2's key. The slot fault is older than
   the pool.
-- **An agent's call sent a second time names the second key.** The sweep sends a silent call again near its deadline. If the
-  round changed its key since, and the worker answers from its stored result, the first key paid.
+- **An agent's call sent a second time names the second key.** The sweep sends a silent call again near its deadline. If
+  the round changed its key since, and the worker answers from its stored result, the first key paid.
+- **A run dispatched again after an unconfirmed send loses its key's id** (`FactoryRunProjection`, on purpose: either
+  send can be the one that runs). Its charge counts against no budget, so that key can go over its budget by the cost of
+  that run. No test covers it.
+- **An overrun is possible and unmeasured.** Charges are written after the call, and two calls can choose the same key
+  at once.
 
-**What evidence would settle it.** `ReviewGenerated` with its run, and each answer with the key it was paid with. For the
-first point, a live reply on a key revoked at the vendor, then the next review, which must mark the key.
+**What evidence would settle it.** On a copy of a real database: the upgrade, then the steps of SMOKE-TEST Mode T. For the
+first limit, a live reply on a key revoked at the vendor, then the next review, which must mark the key. For the second
+and third, `ReviewGenerated` with its run, and each answer with the key it was paid with.
 
 ---
 
@@ -2796,9 +2809,3 @@ authorized label to one idle item and withhold delivery for another until the li
 scan finds it. Replay each route and check for a single gate under an approval
 policy. Confirm a denied actor cannot admit either fresh control item. Record both
 account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-comparison).
-
-## Provider key budgets (2026-12-22)
-
-A run that is dispatched again after an unconfirmed send loses the id of its API key (`FactoryRunProjection`, on
-purpose: either of the two sends can be the one that runs). Its charge then names no key and counts against no budget,
-so that key can spend more than its budget by the cost of that run. This is rare, and no test covers it.

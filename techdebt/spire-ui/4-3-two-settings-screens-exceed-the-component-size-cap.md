@@ -40,8 +40,7 @@ Each file holds a page, a table and one or more modals in one module:
 Low, and maintainability-only. Both screens work, both are covered by their own test files, and
 nothing here is a correctness or credential risk.
 
-The costs are the ones `techdebt/spire-ui/4-3-settings-llm-providers-exceeds-the-component-size-cap.md`
-already sets out for the LLM screen, and they apply unchanged:
+The costs are the ones the LLM screen had until it was split into `components/ai-providers/` (2026-12-22):
 
 - **Every change to webhooks or to context sources serialises on one file**, so parallel work
   collides there.

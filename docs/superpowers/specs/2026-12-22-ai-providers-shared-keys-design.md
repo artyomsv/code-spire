@@ -1,6 +1,7 @@
 # AI providers: one key pool, key update, key budgets and seat usage
 
-Status: design, not built. Branch `feat/harness-limits`. Operator decisions 2026-12-20 to 2026-12-22.
+Status: built on branch `feat/ai-provider-keys`, not live-proven (docs/UNVERIFIED.md). The proxy default shipped before it
+(artyomsv/code-spire#662). Operator decisions 2026-12-20 to 2026-12-22.
 
 ## Why
 
@@ -107,7 +108,8 @@ Switch on, switch off and delete stay their own actions.
   for the next run. A run is never cut in the middle. The overrun is at most one run's or one review's cost per
   concurrent use; the page shows spent above budget as it is.
 - **All keys of a provider at budget.** The review is `refused` and the run is refused, with the reason
-  `key_budget_reached` and the next reset time. A new attention row, `KEY_BUDGET_REACHED`, names the provider.
+  `key_budget_reached` and the next reset time. When only the verify step is left, the review is paid for already, so it
+  is posted unverified with that reason. A new attention row, `KEY_BUDGET_REACHED`, names the provider.
   There is no automatic restart: a refusal is never scheduled (ADR-016), and a reset can be weeks away. Raise the
   budget, then use Re-run.
 - **Unknown price.** A charge with a null cost adds nothing to spent. The deployment call cap (`caps.calls`) still
@@ -120,8 +122,8 @@ Switch on, switch off and delete stay their own actions.
 
 The model proxy already records a seat's `x-codex-*` numbers (`LimitLine`), measured live on 2026-12-14
 (artyomsv/spire-test#122), and the dashboard shows them (`DashboardLimits.tsx`, `seatWindows.ts`). Each seat row
-on the Harnesses tab shows the same windows: "5 h window 40 %, resets in 2 h 05 m", plus credits when present,
-with "as of <time>". The numbers change only when a run calls the model.
+on the Harnesses tab shows the same windows: "5 h window 40 %, resets in 2 h 05 m", with "as of <time>". Credits and any
+other number the vendor sends are under "other values", as raw numbers: their unit is not known. The numbers change only when a run calls the model.
 
 ## The page
 
@@ -131,7 +133,11 @@ Settings → AI providers replaces Settings → LLM and Settings → Harness cre
    (available, switched off, rejected, rate-limited, budget reached), spent this period of budget, reset date, last
    used. Actions: Add key, Edit, Check, Switch off or on, Delete, Clear rejection.
 2. **Models.** The current models tabs, unchanged.
-3. **Harnesses.** Harness images, seats with their usage windows, seat sign-in.
+3. **Harnesses.** Subscription seats with their usage windows, and the seat sign-in. No harness images: they come from the
+   deployment's settings and nothing on this page could change them (amended while building).
+
+No screen switches a provider on or off. Its keys have that switch, and a second one beside it would only hide which one
+stopped the reviews. The API still can (`PUT /api/llm-providers/{id}`, `enabled`), and the card then says so.
 
 Every read goes through React Query and keys declared in `api.ts`, as the settings batches do today.
 

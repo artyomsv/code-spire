@@ -4348,3 +4348,34 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     API key is refused, and under `OFF` every run on one.
   - `SPIRE_RUN_EGRESS_MODE=off` refuses every run on an API key. Use `report` or `enforce`. `deploy/compose.yml` and
     `deploy/compose.ghcr.yml` now pass this setting to the worker. They ignored it before, so check the value in `.env`.
+
+- **One pool of provider keys, budgets, and one page (2026-12-22, V157).** A vendor key was entered twice, once for
+  reviews and once for agent runs, and a run's key could not be replaced in place. Settings → AI providers now replaces
+  the two screens. Each provider has its keys, and one key can pay for reviews and for runs (ADR-031, amended). A key is
+  replaced in place, is tested before it is saved, and can have a monthly budget with a reset day (ADR-023, amended). A
+  subscription seat shows its usage and when each window starts again. The old addresses redirect. Built, not live-proven
+  (docs/UNVERIFIED.md).
+
+  **Upgrading (one pool of provider keys):**
+  1. Back up the database, and keep the encryption keyset with it. **There is no rollback without this backup**: the new
+     version moves the keys, and an older orchestrator then finds none.
+  2. Stop every orchestrator. An old one that still runs reads the column that the new one empties.
+  3. Start the new orchestrator. It moves the keys before it does any other work. Then roll the run workers.
+  4. Read its log for keys it could not move, and open Settings → AI providers to check the result.
+
+  What can be different after the upgrade:
+  - A key that could not be decrypted is named in the log at every start. Its provider has no key from it, so its
+    reviews are refused. Enter the key again on the page.
+  - A key of a provider that is switched off no longer pays for builds. No screen switches a provider on: send
+    `PUT /api/llm-providers/{id}` with `"enabled": true` and the provider's other fields.
+  - A build key saved with an address that is not the vendor's own stops paying for builds. A harness always calls the
+    vendor, whatever the address says. The key still pays for reviews of its provider.
+  - A provider whose own key is the same as a build key that is switched off or rejected has no usable key until that
+    build key is switched on or passes a Check. The log names both. The upgrade does not switch it on: somebody
+    switched it off.
+  - Build keys at an address no switched-on provider had get a new provider, named after the first of them. It is not
+    the default.
+  - A script that called `POST /api/harness-credentials` must use `POST /api/llm-providers/{id}/keys`. A script that
+    changed a key with `PUT /api/llm-providers/{id}` must use `PUT /api/llm-providers/{id}/keys/{keyId}`. The check of a
+    provider, `POST /api/llm-providers/{id}/check`, is now a check of a key, `POST …/keys/{keyId}/check`.
+  - No key has a budget until you set one.

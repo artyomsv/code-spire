@@ -160,6 +160,10 @@ only a time after now and within 8 days) and does not rest an API key. A harness
 with `subscription_resting` (and the time) instead of `subscription_unavailable`, and never falls back to a key. Header
 names are recalled, not measured (docs/UNVERIFIED.md).
 
+API keys and budgets (V157, 2026-12-22) change no wire record. When a call finds only keys over their budget, a review
+ends `refused` with `key_budget_reached` and the reset date, a manual run is refused with 409, and a work item stops
+with the reason `key_budget_reached:<yyyy-mm-dd>`. A provider with no usable key ends a review `refused` too.
+
 `WorkItemEvent` gains the component `draft` (`WorkDraft`, M4 slice 3, A4), carried by every wither:
 `mode` (`generated`), the stored `specification` and `plan` references (`STORED` only), the revision counts (at most
 3 per phase), the two approvals, the `baseCommit` the specification read and the `setupRevision` it was written

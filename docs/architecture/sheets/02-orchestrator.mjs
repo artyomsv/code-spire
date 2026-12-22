@@ -83,7 +83,7 @@ export default {
       'Its sagas read what happened (`cs.results`, `cs.run-results`) and send the next command (`cs.commands`, `cs.agent-reviews`, `cs.run-commands`, `cs.review-runs`).',
       'It runs the factory pipeline for a work item: intake, specification and plan, approval gates, build, verify, deliver, land.',
       'It keeps the read models that the dashboard shows, and pushes changes over WebSockets.',
-      'It keeps settings: accounts, repositories, LLM providers, harness credentials, prompts, spend caps.',
+      'It keeps settings: accounts, repositories, AI providers with their keys and budgets, subscription seats, prompts, spend caps.',
     ] },
     { h: 'What it does not do', items: [
       'It makes no review-time LLM call. The review worker and the run worker do that.',
@@ -98,7 +98,7 @@ export default {
       ['Review waits for CI', '`review/checks`', 'On GitHub, a review of a new head can wait as `waiting_for_checks`. `ChecksChanged` or a 5-minute sweep wakes it. Green starts it, red skips it (`skipped`), and checks still pending after 60 minutes start a review that never approves. A skipped head that turns green on a CI re-run is revived: `SkippedRunRevival` sends `ReviveReview`, and the next round starts (V135).'],
       ['Automatic restart', '`review/restart`', 'A review that failed for a cause that can go away is put in `review_restart` (V139). `ReviewRestartSweep` claims it when it is due, and `FailedReviewRestart` sends `RestartReview`. The next round starts on the same commit. Settings → General sets the switch, the interval, the window and the maximum.'],
       ['Review agents', '`review/agents`, `pipeline`', 'Reads the review depth of a repository. `AgentReviewEmitter` sends one `GenerateAgentReview` for each separate agent on `cs.agent-reviews`, then `MergeFindings`. `ResultSaga` sends `VerifyFindings` before a post.'],
-      ['Run dispatch', '`factory` (71 files)', '`RunCommandEmitter` sends run commands. `RunResultSaga` reads results. It also keeps harness credentials, seats, and the model catalogue of each agent image.'],
+      ['Run dispatch', '`factory` (71 files)', '`RunCommandEmitter` sends run commands. `RunResultSaga` reads results. It also keeps the API keys that pay for reviews and runs, seats, and the model catalogue of each agent image.'],
       ['Read models', '`readmodel`, `view`, `dashboard`, `memory`', 'Projections built from `cs.events`. The dashboard reads these tables.'],
       ['Settings and accounts', '`provider`, `repository`, `settings`, `prompt`, `context`, `operator`', 'Forge accounts, repositories and their roles, prompts, context providers. Credentials are encrypted with Tink.'],
       ['Cost ledger and caps', '`llm`, `caps`, `usage`', 'Prices each model call, records one charge per call slot, and refuses a review when a cap is reached. `/usage` shows caps, spending and the usage of each seat.'],
@@ -107,7 +107,7 @@ export default {
       ['Dashboard API', '`web`, `ws`, and each package above', 'REST under `/api`. WebSockets: reviews, runs, run transcript, work items, attention, timeline.'],
     ] },
     { h: 'Data it owns', p: [
-      'Postgres schema `orchestrator`, migrations V1 to V156. The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs and harness credentials, work items, and dead letters.',
+      'Postgres schema `orchestrator`, migrations V1 to V157. The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs, API keys and seats, work items, and dead letters.',
       'Sensitive fields (findings, context, credentials, work outbox) are encrypted with Tink before they are stored.',
     ] },
     { h: 'Calls to outside systems', items: [
