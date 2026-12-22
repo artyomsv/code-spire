@@ -166,6 +166,7 @@ public class ProviderKeys {
                 ps.setObject(6, providerId);
                 ps.executeUpdate();
             }
+            dropHeldKey(c, providerId);
         } catch (SQLException e) {
             throw refused(in.label(), e);
         }
@@ -200,6 +201,7 @@ public class ProviderKeys {
             }
             if (in.hasSecret()) {
                 replaceSecret(c, keyId, in.apiKey());
+                dropHeldKey(c, providerId);
             }
         } catch (SQLException e) {
             throw refused(in.label(), e);
@@ -284,6 +286,18 @@ public class ProviderKeys {
             for (int number = 2; ps.executeUpdate() == 0; number++) {
                 ps.setString(3, " (" + number + ")");
             }
+        }
+    }
+
+    /**
+     * Empties the place where a provider held its own key. After {@link ProviderKeyMove} only a key it could not
+     * decrypt is left there, and it is reported at every start until the operator enters a secret again.
+     */
+    static void dropHeldKey(Connection c, UUID providerId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE llm_provider SET api_key = NULL, updated_at = now() WHERE id = ? AND api_key IS NOT NULL")) {
+            ps.setObject(1, providerId);
+            ps.executeUpdate();
         }
     }
 

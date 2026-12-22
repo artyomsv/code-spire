@@ -5,6 +5,7 @@ import dev.codespire.orchestrator.llm.LlmProviderRows;
 import io.quarkus.runtime.StartupEvent;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.annotation.Priority;
+import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import jakarta.interceptor.Interceptor;
 import org.junit.jupiter.api.AfterEach;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import javax.sql.DataSource;
+import java.lang.reflect.Parameter;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -36,13 +38,14 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The move of each provider's own key into the pool, called by hand: the startup run finds nothing in a new database. */
+/** The move of each provider's own key into the pool, called here: at the start of a new database it finds nothing. */
 @QuarkusTest
 class ProviderKeyMoveTest {
 
     private static final String URL = "https://TEST-move.example.test/v1";
 
     @Inject ProviderKeyMove move;
+    @Inject ProviderKeys keys;
     @Inject DataSource dataSource;
     @Inject EncryptionService encryption;
 
@@ -231,6 +234,31 @@ class ProviderKeyMoveTest {
         assertTrue(logged.stream().anyMatch(line -> line.contains(brokenName)), "the log must name the provider");
         assertTrue(logged.stream().noneMatch(line -> line.contains(ciphertext) || line.contains("-secret")),
                 String.join("\n", logged));
+        assertTrue(logged.stream().noneMatch(line -> line.contains("no usable key")),
+                "the move did not look for the provider's other keys, so it must not say there are none");
+    }
+
+    /** The error repeats at every start, so entering a secret must end it; a change of the settings enters none. */
+    @Test
+    void aNewSecretRemovesTheOneThatCouldNotBeMoved() throws SQLException {
+        UUID provider = provider(aName(), null);
+        String label = aName();
+        UUID key = poolKey(provider, label, "TEST-secret");
+
+        leaveUnreadable(provider);
+        keys.update(provider, key, new ProviderKeys.KeyInput(label, null, null, null));
+        assertEquals("TEST-not-a-ciphertext", columnOf(provider), "no secret was entered");
+
+        keys.update(provider, key, new ProviderKeys.KeyInput(label, "TEST-replaced", null, null));
+        assertNull(columnOf(provider), "a replaced secret");
+
+        leaveUnreadable(provider);
+        keys.add(provider, new ProviderKeys.KeyInput(aName(), "TEST-added", null, null));
+        assertNull(columnOf(provider), "an added key");
+    }
+
+    private void leaveUnreadable(UUID provider) throws SQLException {
+        sql("UPDATE llm_provider SET api_key = 'TEST-not-a-ciphertext' WHERE id = ?", provider);
     }
 
     @Test
@@ -267,11 +295,27 @@ class ProviderKeyMoveTest {
         assertEquals(1, keysOf(provider).size());
     }
 
+    /** Without this run an upgraded deployment has every key in the old place and none in the pool. */
+    @Test
+    void theStartupRunMovesTheKeys() throws SQLException, NoSuchMethodException {
+        String name = aName();
+        UUID provider = provider(name, "TEST-secret");
+
+        move.onStart(new StartupEvent());
+
+        assertNull(columnOf(provider));
+        assertEquals(List.of(new Moved(name, "openai", URL, true, "TEST-secret")), keysOf(provider));
+        assertNotNull(startupParameter().getAnnotation(Observes.class), "nothing calls it when it observes nothing");
+    }
+
+    private static Parameter startupParameter() throws NoSuchMethodException {
+        return ProviderKeyMove.class.getDeclaredMethod("onStart", StartupEvent.class).getParameters()[0];
+    }
+
     /** The scheduler starts at {@code PLATFORM_BEFORE} and the channels later: neither may find a key half moved. */
     @Test
     void theMoveRunsBeforeAnythingThatAsksForAKey() throws NoSuchMethodException {
-        Priority priority = ProviderKeyMove.class.getDeclaredMethod("onStart", StartupEvent.class)
-                .getParameters()[0].getAnnotation(Priority.class);
+        Priority priority = startupParameter().getAnnotation(Priority.class);
 
         assertNotNull(priority);
         assertTrue(priority.value() < Interceptor.Priority.PLATFORM_BEFORE);

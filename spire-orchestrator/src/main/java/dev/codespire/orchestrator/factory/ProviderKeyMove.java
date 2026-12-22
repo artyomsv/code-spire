@@ -117,7 +117,7 @@ public class ProviderKeyMove {
                         + " \"%s\"; switch that key on or check it, or the provider's reviews have no key",
                         held.providerName(), same.orElseThrow().label());
             }
-            emptyColumn(c, held.providerId());
+            ProviderKeys.dropHeldKey(c, held.providerId());
             moved++;
         }
         return moved;
@@ -142,8 +142,9 @@ public class ProviderKeyMove {
             return Optional.of(encryption.decryptString(held.ciphertext(), LlmProviderRows.aad(held.providerId())));
         } catch (RuntimeException undecryptable) {
             // The exception is not logged: a decoder's message can quote the stored value.
-            LOG.errorf("The key of LLM provider \"%s\" could not be decrypted, so it was not moved and the provider"
-                    + " has no usable key; add its key again", held.providerName());
+            LOG.errorf("An old key of LLM provider \"%s\" could not be decrypted, so it was not moved into the key"
+                    + " pool; add a key to this provider, or replace one it has, and this message stops",
+                    held.providerName());
             return Optional.empty();
         }
     }
@@ -173,14 +174,6 @@ public class ProviderKeyMove {
                 }
                 return poolKeys;
             }
-        }
-    }
-
-    private static void emptyColumn(Connection c, UUID providerId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE llm_provider SET api_key = NULL, updated_at = now() WHERE id = ?")) {
-            ps.setObject(1, providerId);
-            ps.executeUpdate();
         }
     }
 }
