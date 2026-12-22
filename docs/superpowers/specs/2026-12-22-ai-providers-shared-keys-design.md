@@ -63,6 +63,9 @@ two providers. **The table stays `harness_credential`**, with a `provider_id`: `
   (`WorkerLlmCredentials`, ADR-018). A harness review or a factory run takes a key of **its harness's vendor**, from
   every switched-on provider of that vendor, as today. Both use one selector: enabled, not rejected, not rate-limited,
   under budget, provider switched on, ordered by `exhausted_at NULLS FIRST, last_used_at NULLS FIRST`.
+- **A harness takes keys only from a provider at the vendor's own address.** A harness never reads the base URL: it
+  always calls the vendor's host. A key for an OpenAI-compatible gateway must not go to OpenAI, and must not be marked
+  rejected because OpenAI refuses it. Such a key pays reviews on the API path only.
 - **One key for each review round.** The key is recorded in `review_key_use` under the review and the round's slot
   (`CallRefs.reviewSlot`, or `followUpSlot` for a reply). The review, reconcile and verify calls of a round use it, and
   their charges name it in `llm_charge.credential_ref`. If the key stops being usable, the next call takes another.
