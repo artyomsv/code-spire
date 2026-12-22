@@ -350,6 +350,12 @@ rests the seat once.
 - `provider_id` (UUID, `llm_provider`, set null when the provider goes): the provider an API key belongs to. The CHECK
   `harness_credential_key_has_provider` lets only a seat or an erased key have none.
 - `budget_millicents` (above zero, and at most 2^53 - 1 through the API, so a browser reads it exactly; null is no budget) and `budget_reset_day` (1 to 31, default 1).
+- `base_url` of an API key has a new meaning: the address its secret was accepted at. No statement picks a key whose
+  `provider_base_url(type, base_url)` differs from its provider's (`UsableKeys`). V159 sets it to the address of the
+  provider each key is joined to; adding, replacing and a passing Check set it later. The address a key is sent to is read
+  from the provider. A seat's `base_url` is not touched.
+- `llm_provider.api_key_base_url`: the address of a provider's own key that is still to move. It is kept apart because the
+  move can wait for a restored keyset, and the provider can get another address meanwhile.
 - `key_changed_at`: when an operator last replaced the secret of an API key.
 - `secret_version` (1 for every row at first): counted up by a trigger each time `api_key` changes, a seat's renewed
   sign-in included. `factory_run.credential_version` is the version a run was given, so a run's 401 marks the key only

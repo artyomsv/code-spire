@@ -7,6 +7,8 @@ refs: artyomsv/code-spire#681
 - You can replace a key in place. The app tests the new key before it saves it, and the key keeps its history.
 - The form shows the address a key goes to. If somebody changes that address while the form is open, the app refuses the
   key and sends it nowhere.
+- A key is only sent to the address it was accepted at. If you change the address of a provider, its keys wait until you
+  press **Check** on each one, and reviews are refused until then. If you set the old address back, they work at once.
 - A key can have a budget in USD and a reset day. The app stops using the key when it has spent the budget, and starts
   again on the reset day or when you raise the budget. A review with no other key is then refused, with the date. The
   last call or run can go over the budget, and the app does not see what the key spends elsewhere.
@@ -20,4 +22,4 @@ refs: artyomsv/code-spire#681
   that gets it fails.
 - Spending from API reviews before the upgrade is not counted for a key, so a first budget can allow too much in that month.
 - A script that called `POST /api/harness-credentials` must use `POST /api/llm-providers/{id}/keys`, and send
-  the provider's address with the key as `baseUrl`.
+  the provider's address with the key as `baseUrl`. A script that checks a key must send `baseUrl` too.

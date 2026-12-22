@@ -3562,7 +3562,8 @@ day). `llm_provider.api_key` is emptied at the first start and a later release d
   reply (`review_key_use`), so a round's calls share one key. If the key stops being usable, the next call takes another.
   Each command carries the key's id, and each answer names it (`ModelUsage.paidBy`), so a charge names the key that paid
   and not the key the round uses by then.
-- A provider with no usable key ends the review `refused` (`NO_USABLE_KEY` or `KEY_BUDGET_REACHED`). It never falls back
+- A provider with no usable key ends the review `refused` (`NO_USABLE_KEY`, `KEY_BUDGET_REACHED` or
+  `KEY_ADDRESS_CHANGED`). It never falls back
   to another provider: the operator chose who reads the code. If the refusal comes at the verify step, the review is
   already paid for, so it is posted unverified with the reason.
 - The review worker does not say that a vendor refused a key. When a review or a separate agent fails, the
@@ -3576,6 +3577,14 @@ day). `llm_provider.api_key` is emptied at the first start and a later release d
   409 and the secret is sent nowhere: another session can move a provider while the form is open. The secret is then
   tested, and is stored only while the provider still has that address (409 otherwise). A secret and its address are
   always read together, for a call and for a check. The id stays, so older runs and charges keep their link. `PUT /api/llm-providers/{id}` refuses an `apiKey`.
+- **A stored key belongs to the address it was accepted at, and does not follow its provider to a new one.** The rule is one
+  predicate, `UsableKeys`, in every statement that picks or counts a key, so it holds for reviews, a round's own key,
+  harness runs and builds. After an address change the keys wait. Setting the address back frees them. A passing Check at
+  the address on the operator's card, or a new secret, accepts the new address; a label or a budget does not. The Check
+  is refused with 409 when the card is out of date. A refused Check at a new address does not mark the key rejected: the
+  key may still be good at the old one. The background check of a failed review asks nobody about a key that is
+  switched off, erased or waiting. Rejected: a hint on the card that asks for a Check. The next review could still send
+  the vendor's key to a gateway before anybody read it.
 - A provider with a switched-on key cannot be deleted (409, `provider_has_active_keys`).
 
 ---

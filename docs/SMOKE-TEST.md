@@ -2063,6 +2063,12 @@ SELECT subject_kind, subject_id, kind, cost_millicents FROM llm_charge
 4. Press Edit again. **Expected:** the panel shows the address the key goes to. Leave it open, change the provider's
    address in a second browser window, then enter a key in the first and press "Test and save". **Expected:** refused with
    "Reload the page and check the address", and the new address gets no request. Set the address back.
+5. Change the provider's address again, to a server whose request log you can read. **Expected:** the form says that no key
+   is used until you check it. After the save each key reads "Address changed". Start a review of a new commit: it is
+   **Refused** and the note says to press Check. The bell shows `KEY_ADDRESS_CHANGED`. The new address gets no request.
+6. Press Check on one key. **Expected:** only now one request arrives there. When it passes, the key is Available. When it
+   does not, the key still reads "Address changed". Set the address back. **Expected:** the keys that you did not check are
+   Available at once, with no action. A key that passed at the new address now waits: press Check on it.
 
 ### 4. The budget
 

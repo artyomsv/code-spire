@@ -47,6 +47,8 @@ them run; the page with real keys, in a browser.
 - **A replaced real key.** Only a fake secret at a mock vendor was saved in place, and never while a run used the old one.
 - **A build, and a refused run,** on a key that reviews share.
 - **A reset day that passes,** and a real 401 that takes a key out of the pool.
+- **A key that waits after its provider moved.** That it goes to no new address before a Check, and comes back when the old
+  address is set, is proven by tests only (docs/SMOKE-TEST.md, Mode T, step 3).
 - **A seat's numbers after a run.** The page showed numbers copied from another database.
 - **Kubernetes.**
 

@@ -177,7 +177,10 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   disabled accounts resolve no context credentials. Account deletion is refused while sources
   refer to it. Scope reports are advisory metadata and confer no authorization. Deployment
   bootstrap secrets keep their existing boundaries. Vendor API keys and seats are in
-  `harness_credential` under AAD `harness-credential:<id>` (V159). No API returns a key.
+  `harness_credential` under AAD `harness-credential:<id>` (V159). No API returns a key. A stored key is
+  sent only to the address it was accepted at: when its provider gets another address the key waits, and only an
+  operator's Check at the address on their screen, or a new secret, releases it. So who can change a provider's
+  address cannot receive its stored keys by that change alone. An admin can still press Check there on purpose.
 - **Event payloads are encrypted** in the event log — events don't carry diffs (ADR-011: metadata
   only, diffs re-fetched), but **findings and context items may quote source code**, which must not
   sit in the DB in cleartext. Randomized (AES-GCM) by default; where an encrypted value must

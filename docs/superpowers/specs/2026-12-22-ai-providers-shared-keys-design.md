@@ -63,7 +63,7 @@ two providers. **The table stays `harness_credential`**, with a `provider_id`: `
 - A review on the API path takes a key of **its provider** when the orchestrator brokers the `LlmCredential`
   (`WorkerLlmCredentials`, ADR-018). A harness review or a factory run takes a key of **its harness's vendor**, from
   every switched-on provider of that vendor, as today. Both use one selector: enabled, not rejected, not rate-limited,
-  under budget, provider switched on, ordered by `exhausted_at NULLS FIRST, last_used_at NULLS FIRST`.
+  under budget, provider switched on, accepted at the provider's address of now, ordered by `exhausted_at NULLS FIRST, last_used_at NULLS FIRST`.
 - **A harness takes keys only from a provider at the vendor's own address.** A harness never reads the base URL: it
   always calls the vendor's host. A key for an OpenAI-compatible gateway must not go to OpenAI, and must not be marked
   rejected because OpenAI refuses it. Such a key pays reviews on the API path only.
@@ -74,6 +74,10 @@ two providers. **The table stays `harness_credential`**, with a `provider_id`: `
 - **A refused key leaves the pool.** The review worker does not say that a vendor refused an LLM key. When a review
   fails in `generate`, the orchestrator checks the key it used with `LlmKeyValidator.check` and marks it rejected only
   when the vendor refuses it. Without this a dead key would fail every second review of a two-key provider.
+- **A stored key is bound to the address it was accepted at** (amended 2026-12-22, after review). The first design let a
+  key follow its provider and showed a hint. The next review could then send a vendor's key to a gateway. Now each key
+  keeps its accepted address, compared with `provider_base_url`. After a change its keys wait until a Check passes at the
+  new address, a new secret is saved, or the address is set back. Only waiting keys left: `key_address_changed`.
 - An API key's 429 still does not rest the key (operator decision B, 2026-12-02).
 - A provider with no usable key refuses the review (`refused`). It never falls back to another provider.
 
@@ -133,7 +137,7 @@ other number the vendor sends are under "other values", as raw numbers: their un
 Settings → AI providers replaces Settings → LLM and Settings → Harness credentials. Old routes redirect.
 
 1. **Providers and keys.** One card per provider: type, base URL, default marker. Under it, its keys: label, state
-   (available, switched off, rejected, rate-limited, budget reached), spent this period of budget, reset date, last
+   (available, switched off, rejected, address changed, rate-limited, budget reached), spent this period of budget, reset date, last
    used. Actions: Add key, Edit, Check, Switch off or on, Delete, Clear rejection.
 2. **Models.** The current models tabs, unchanged.
 3. **Harnesses.** Subscription seats with their usage windows, and the seat sign-in. No harness images: they come from the
