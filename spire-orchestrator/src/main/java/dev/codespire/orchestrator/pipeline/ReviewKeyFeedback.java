@@ -108,7 +108,7 @@ public class ReviewKeyFeedback {
                     stored.orElseThrow().label(), provider.name());
         }
         // Recorded only while the row holds the secret that was checked: one entered meanwhile was not refused.
-        if (outcome.isRejected() && keys.recordRefused(stored.orElseThrow())) {
+        if (outcome.status() == UNAUTHORIZED && keys.recordRefused(stored.orElseThrow())) {
             LOG.warnf("API key %s was refused by its vendor (HTTP %d) after a review failed; it leaves the pool", keyId,
                     outcome.status());
         }

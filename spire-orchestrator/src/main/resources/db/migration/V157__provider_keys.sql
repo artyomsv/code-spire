@@ -90,7 +90,7 @@ CREATE FUNCTION key_budget_start(reset_day INT, at TIMESTAMPTZ) RETURNS TIMESTAM
                     * interval '1 day') AT TIME ZONE 'UTC' AS reset
           FROM (VALUES (date_trunc('month', at AT TIME ZONE 'UTC')),
                        (date_trunc('month', at AT TIME ZONE 'UTC') - interval '1 month')) months(m)) resets
-     WHERE reset < at
+     WHERE reset <= at
 $$;
 
 CREATE FUNCTION key_budget_next(reset_day INT, at TIMESTAMPTZ) RETURNS TIMESTAMPTZ LANGUAGE sql IMMUTABLE AS $$

@@ -38,7 +38,7 @@ public final class KeyBudgets {
      * with no budget, whose charges are then not read, nor for a seat, which costs nothing.
      */
     static final String REACHED = "(k.auth_mode = 'API_KEY' AND k.budget_millicents IS NOT NULL"
-            + " AND k.budget_millicents < (SELECT " + SUM + CHARGES + "))";
+            + " AND k.budget_millicents <= (SELECT " + SUM + CHARGES + "))";
 
     /**
      * @param limitMillicents null when the key has no budget
