@@ -19,6 +19,7 @@ import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -45,27 +46,31 @@ public class HarnessReviewResults implements ReviewRunResults {
     static final String CANCELLED_ERROR = "Harness review run cancelled";
 
     /**
-     * The run worker's own refusal to start an untrusted run with no credential proxy (harness reviews, step 8): its
-     * cause and the text its detail carries. Duplicated from the run worker, which the orchestrator does not depend on.
+     * The run worker's own refusals to start a run with no credential proxy: their cause and the text their detail
+     * carries, for a fork's review (harness reviews, step 8) and for any other run on an API key. Duplicated from the run
+     * worker, which the orchestrator does not depend on.
      */
     static final String BAD_COMMAND = "BAD_COMMAND";
 
-    static final String FORK_PROXY_REQUIRED = "fork_requires_credential_proxy";
+    private static final List<String> PROXY_REFUSALS =
+            List.of("fork_requires_credential_proxy", "credential_proxy_required");
+
+    /** What the run worker's launcher puts before a refusal's text: the exception's simple name. */
+    private static final String LAUNCHER_PREFIX = "IllegalStateException: ";
 
     /**
-     * True when the run worker refused to start the run because a fork review would have run unproxied. The run worker
-     * throws {@code IllegalStateException(FORK_PROXY_REQUIRED)} and {@code RunLauncher} reports it as
-     * {@code <simple class name>: <message>}, so the detail is exactly one of the two forms below; anything longer, such
-     * as another prefix before the constant, is still a failure.
+     * The refusal's text when the run worker did not start the run because no model proxy would hold its credential;
+     * empty for any other failure. The detail is exactly the text, with or without the launcher's prefix; anything
+     * longer, such as another prefix before it, is still a failure.
      */
-    static boolean isUnproxiedFork(RunResult.RunFailed failed) {
-        String detail = failed.detail();
-        return BAD_COMMAND.equals(failed.cause())
-                && (FORK_PROXY_REQUIRED.equals(detail) || LAUNCHER_FORK_PROXY_REQUIRED.equals(detail));
+    static Optional<String> proxyRefusal(RunResult.RunFailed failed) {
+        if (!BAD_COMMAND.equals(failed.cause())) {
+            return Optional.empty();
+        }
+        return PROXY_REFUSALS.stream()
+                .filter(text -> text.equals(failed.detail()) || (LAUNCHER_PREFIX + text).equals(failed.detail()))
+                .findFirst();
     }
-
-    /** The detail the run worker's launcher gives the refusal: the exception's simple name, then its message. */
-    private static final String LAUNCHER_FORK_PROXY_REQUIRED = "IllegalStateException: " + FORK_PROXY_REQUIRED;
 
     /** The phase a failure to send the answer to the worker is recorded under, as the worker's own finish failure. */
     static final String FINISH_PHASE = "harness-finish";
@@ -186,21 +191,21 @@ public class HarnessReviewResults implements ReviewRunResults {
     private void act(RunResult result, ReviewRunBinding binding) {
         switch (result) {
             case RunReviewArtifact answer -> finish(answer, binding);
-            case RunResult.RunFailed failed when isUnproxiedFork(failed) -> saga.acceptHarnessRefusal(binding.reviewId(),
-                    binding.commit(), new HarnessReviewStart.Refused(
-                            runRows.harnessOf(failed.runId()).orElse(UNRECORDED_HARNESS), FORK_PROXY_REQUIRED));
             case RunResult.RunFailed failed -> failOrRefuse(failed, binding);
             default -> throw new IllegalStateException("A review run's outcome is an answer or a failure, not "
                     + result.getClass().getSimpleName());
         }
     }
 
-    /** A seat's usage limit is a refusal that names the seat and its return; any other failure fails the review. */
+    /**
+     * A run with no model proxy for its credential, and a seat's usage limit, which names the seat and its return, are
+     * refusals; any other failure fails the review.
+     */
     private void failOrRefuse(RunResult.RunFailed failed, ReviewRunBinding binding) {
-        Optional<String> limit = seatLimits.reasonFor(failed);
-        if (limit.isPresent()) {
+        Optional<String> refusal = proxyRefusal(failed).or(() -> seatLimits.reasonFor(failed));
+        if (refusal.isPresent()) {
             saga.acceptHarnessRefusal(binding.reviewId(), binding.commit(), new HarnessReviewStart.Refused(
-                    runRows.harnessOf(failed.runId()).orElse(UNRECORDED_HARNESS), limit.orElseThrow()));
+                    runRows.harnessOf(failed.runId()).orElse(UNRECORDED_HARNESS), refusal.orElseThrow()));
             return;
         }
         saga.acceptHarnessFailure(failure(failed, binding), FailureOutlook.ofRunCause(failed.cause()));

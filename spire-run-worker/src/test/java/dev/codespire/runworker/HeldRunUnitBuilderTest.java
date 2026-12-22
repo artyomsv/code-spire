@@ -22,7 +22,7 @@ class HeldRunUnitBuilderTest {
     HeldRunUnitBuilderTest(){
         builder.credentials=new Credentials();builder.credentials.encryption=encryption;builder.credentials.mapper=mapper;
         builder.enterprise=RunLauncherTest.noCorporateEnvironment();builder.publisherImage="TEST-original-publisher";builder.maxWallClockSeconds=3600;
-        builder.egressMode=EgressPolicy.Mode.OFF;
+        builder.egressMode=EgressPolicy.Mode.OFF;builder.runtime=new RunLauncherTest.FakeRuntime();
         successors.credentials=builder.credentials;successors.enterprise=builder.enterprise;successors.publisherImage=builder.publisherImage;successors.maxWallClockSeconds=builder.maxWallClockSeconds;
     }
     String scm(String id,String secret) throws Exception {return encryption.encryptString(mapper.writeValueAsString(new MachineAccountCredential("TEST-bot",secret)),RunCommand.scmCredentialAad(id));}

@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static dev.codespire.runworker.LauncherBuilderFakes.anInvocation;
+import static dev.codespire.runworker.LauncherBuilderFakes.building;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -67,7 +69,7 @@ class RunLauncherModelProxyTest {
                 Map.of("SPIRE_MODEL_SECRET", "TEST-model-key"), List.of()));
     }
 
-    /** A unit as the builder makes it without a model proxy: every factory build under REVIEWS. */
+    /** A unit as the builder makes it without a model proxy: a seat's, where the mode does not proxy it. */
     static dev.codespire.runtime.RunUnitSpec directUnit() {
         dev.codespire.runtime.ContainerSpec init = new dev.codespire.runtime.ContainerSpec("TEST-publisher",
                 List.of("spire-clone"), Map.of(), List.of(dev.codespire.runtime.Mount.writable("workspace", "/workspace")));
@@ -81,30 +83,6 @@ class RunLauncherModelProxyTest {
                 new dev.codespire.runtime.EgressPolicy(dev.codespire.runtime.EgressPolicy.Mode.ENFORCE,
                         java.util.Set.of("TEST-vendor.example.test")),
                 1L << 30, 1_000_000_000L, 1L << 30, java.time.Duration.ofSeconds(60));
-    }
-
-    /** The launcher's builder answering every kind of unit with the given one, whose harness named no model call. */
-    static void building(RunLauncher launcher, dev.codespire.runtime.RunUnitSpec unit) {
-        building(launcher, unit, Set.of());
-    }
-
-    /** The same, with the model call paths the builder took from the harness's route. */
-    static void building(RunLauncher launcher, dev.codespire.runtime.RunUnitSpec unit, Set<String> modelCallPaths) {
-        RunUnitBuilder builder = new RunUnitBuilder() {
-            @Override
-            BuiltUnit builtRun(RunCommand.ExecuteRun command, dev.codespire.harness.HarnessAdapter adapter) {
-                return new BuiltUnit(unit, modelCallPaths);
-            }
-
-            @Override
-            BuiltUnit builtReview(RunCommand.ExecuteReviewRun review, dev.codespire.harness.HarnessAdapter adapter) {
-                return new BuiltUnit(unit, modelCallPaths);
-            }
-        };
-        // The mode that proxies reviews, so a fork reaches the built-unit check (an arm with no route) these fake.
-        builder.credentialProxyMode = CredentialProxyMode.REVIEWS;
-        builder.egressMode = dev.codespire.runtime.EgressPolicy.Mode.ENFORCE;
-        launcher.builder = builder;
     }
 
     /** What the model proxy logs for every request it refused: a fixed token, never the target. */
@@ -205,8 +183,7 @@ class RunLauncherModelProxyTest {
     /** A unit whose agent holds the credential has no model proxy, so no route of it can be a refused credential. */
     @Test
     void aDirectUnitNamesNoModelCallPath() {
-        dev.codespire.harness.HarnessInvocation invocation = new dev.codespire.harness.HarnessInvocation("TEST-run",
-                "TEST prompt", "/workspace", "TEST-model", Map.of(), java.time.Duration.ofSeconds(60));
+        dev.codespire.harness.HarnessInvocation invocation = anInvocation();
         dev.codespire.harness.CredentialRoute route = new dev.codespire.harness.CredentialRoute(
                 "https://TEST-vendor.example.test", dev.codespire.harness.CredentialRoute.Injection.BEARER,
                 Set.of(MODEL_CALL, OTHER_ROUTE), List.of(), Set.of(MODEL_CALL));

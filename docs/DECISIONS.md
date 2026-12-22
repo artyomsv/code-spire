@@ -158,7 +158,7 @@ cluster ([record](factory/M5-K8S-DRAFTS-ACCEPTANCE.md)).
   command, `spire-publish-none`; a unit with inputs and a publisher that can push is refused.
 - **The refusal is per kind of work** (`RunRuntime.refusalOf(LaneWork)`), `kubernetes_cannot_build` for a pushing run and a
   held build. It replaces `kubernetes_reviews_only`.
-- **The chart proxies every unit** (`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`). The application default stays `REVIEWS`.
+- **The chart proxies every unit** (`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`). The application default stayed `REVIEWS` until 2026-12-22 (ADR-050).
 - **`SPIRE_RUN_BUILD_LANE=off`** is for a Kubernetes worker beside a Docker one. All run workers share one consumer group on
   `cs.run-commands`, so the Kubernetes worker took some builds and refused them, and its recovery sweep ended the Docker
   worker's running verifies. Rejected: a topic of its own for drafts (a wire change that a later step makes useless) and a
@@ -327,6 +327,15 @@ part below), merged to master with PR #394 on 2026-11-10 as `a36424c0`; its live
 Claude Code reviews on an API key (the "Step 3b" part below), is on PR #404; its live proof was made on 2026-11-12
 (docs/factory/HARNESS-REVIEWS-3B-ACCEPTANCE.md). Supersedes ADR-018's rule for a review that runs on a harness: such a review's call is not
 brokered to the review worker as an `LlmCredential`; it runs as a factory run.
+
+**Amended 2026-12-22 (artyomsv/code-spire#662, no API key in an agent).** Replaces "Which units" of the "Step 3" part
+below where they differ. `spire.run.credential-proxy.mode` defaults to `ALL` on every arm. A run on an API key whose unit
+would have no model proxy (the mode, egress `off`, or a harness with no route) no longer runs with the key in its agent: the
+run worker refuses it, `credential_proxy_required`, before a container or a secret exists. An API key is shared by every run
+it pays for, and the agent runs code that could send it anywhere. A subscription seat is not refused: its file holds no
+refresh token. Rejected: a warning in place of the refusal, because nobody reads it before the key is gone, and a setting
+that allows the old behaviour, because it would be set once and forgotten. A Docker build keeps its package downloads
+through a web proxy of its own (docs/factory/RUN-TOPOLOGY.md §6B.3).
 
 **Amended 2026-12-02 (PR #485, seat limits).** A seat that reaches its vendor limit rests until the vendor's reset; an API key that answers 429 is not rested (operator decision B). When every seat rests, a harness review is refused with the reset time and never falls back to a key. See docs/CONTRACT.md and docs/superpowers/specs/2026-12-02-seat-limits-and-usage-view-design.md.
 

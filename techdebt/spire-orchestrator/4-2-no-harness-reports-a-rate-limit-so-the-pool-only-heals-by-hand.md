@@ -13,7 +13,7 @@
 The pool has two exhaustion states. Until harness reviews step 3 **neither had an automatic producer**.
 
 **The refusal half now has one, for proxied units only.** A run unit whose model credential sits in a
-model proxy (`spire.run.credential-proxy.mode`, default `REVIEWS`: harness review units) reports
+model proxy (`spire.run.credential-proxy.mode`, default `ALL`: every unit) reports
 `CREDENTIAL_REJECTED` when the model proxy saw the vendor answer **401 on a model call path**
 (`/v1/responses`, `/backend-api/codex/responses`) and the agent then failed (`ModelProxyResults`,
 `RunLauncher.agentFailure`). `RunResultSaga` hands it to `RunCredentialFeedback`, which marks the member
@@ -24,7 +24,7 @@ nothing.
 
 **What is still open:**
 
-- An **unproxied** unit (factory builds under `REVIEWS`, any unit with the mode `OFF` or
+- An **unproxied** unit (a seat's only since 2026-12-22; a build under `REVIEWS`, any unit with the mode `OFF` or
   `spire.run.egress.mode=off`) has no producer. A provider refusing a key there surfaces as the harness's
   own failure (`HARNESS_EXIT_NONZERO` for Codex, exit 120; or `PROVIDER_ERROR` → `MODEL_UNAVAILABLE`),
   which the feedback rule deliberately ignores, so a dead key stays in rotation. `ALL` closes this once

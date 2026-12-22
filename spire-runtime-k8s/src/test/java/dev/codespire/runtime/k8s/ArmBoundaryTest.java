@@ -58,6 +58,12 @@ class ArmBoundaryTest {
         }
     }
 
+    /** A build here had no internet before a repository asked for it, so nothing may open one by itself. */
+    @Test
+    void aBuildWithNoInternetSettingGetsNone() {
+        org.junit.jupiter.api.Assertions.assertFalse(runtime.keepsInstalledInternet());
+    }
+
     /** A held unit carries its hold from its first object, so neither door takes the other's unit. No object is made. */
     @Test
     void aHeldUnitIsMadeOnlyWithAHoldAndAHoldOnlyForAHeldUnit() {
