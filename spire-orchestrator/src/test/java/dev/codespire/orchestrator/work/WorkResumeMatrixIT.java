@@ -89,6 +89,7 @@ class WorkResumeMatrixIT extends WorkDeliveredPlanFixture {
         control.suspend(id, "scm", "TEST-takeover", "900123", head);
         forgeAt(id, branch, head);
         var suspended = store.history(id);
+        long priorGates = milestones(id, "GATE_OPENED");
         var preview = previews.preview(id);
         assertEquals(head, preview.targets().workBranch().head());
         assertEquals(HEAD, preview.targets().configuredBase().head());
@@ -145,6 +146,13 @@ class WorkResumeMatrixIT extends WorkDeliveredPlanFixture {
         assertEquals(resumed.generation(), item.generation());
         assertEquals(refused ? 0 : 1, milestones(id, "OPERATOR_RESUMED"));
         boolean built = !refused && (fix || restart);
+        boolean newGate = !refused && (choice == Choice.BACK_TO_PLAN
+                || choice == Choice.CONTINUE && phase.equals("land") && !push);
+        assertEquals(priorGates + (newGate ? 1 : 0), milestones(id, "GATE_OPENED"));
+        assertEquals(built ? "build" : resumed.phase(), item.phase());
+        if (refused) assertEquals(suspended, store.history(id));
+        if (reviewNext) assertEquals("active", item.workflowStatus());
+        if (newGate && !restart) assertEquals(resumed.gate(), item.gate());
         assertEquals(before.progress().runs() + (built ? 1 : 0), item.progress().runs());
         assertEquals(item.progress().runs(), heldCommands.size());
         assertEquals(choice == Choice.START_OVER && !refused ? 4 : 2, draftRuns.size());
