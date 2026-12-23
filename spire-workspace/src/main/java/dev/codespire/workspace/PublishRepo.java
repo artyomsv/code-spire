@@ -9,6 +9,7 @@ import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
@@ -296,6 +297,40 @@ public final class PublishRepo implements AutoCloseable {
             }
         }
         return agents;
+    }
+
+    /** A file the merge gave marks is a text file under this size: JGit merges nothing larger as text. */
+    private static final int MARKED_FILE_MAX_BYTES = 50 * 1024 * 1024;
+
+    /**
+     * The files of {@code sha} that still hold a conflict mark of the init's merge of {@code mergedBaseTip}
+     * ({@link BaseMerge}). Only files that differ from both sides are read: a side's own file holds no such mark.
+     *
+     * @throws BaseTipUnavailableException when the tip is not in this clone
+     */
+    public List<String> conflictMarksLeft(String approved, String sha, String mergedBaseTip) throws IOException {
+        Repository repo = git.getRepository();
+        List<String> left = new ArrayList<>();
+        try (RevWalk walk = new RevWalk(repo); TreeWalk tree = new TreeWalk(repo)) {
+            tree.setRecursive(true);
+            tree.addTree(walk.parseCommit(ObjectId.fromString(approved)).getTree());
+            tree.addTree(baseTip(walk, mergedBaseTip).getTree());
+            tree.addTree(walk.parseCommit(ObjectId.fromString(sha)).getTree());
+            while (tree.next()) {
+                FileMode mode = tree.getFileMode(2);
+                ObjectId file = tree.getObjectId(2);
+                boolean regular = FileMode.REGULAR_FILE.equals(mode) || FileMode.EXECUTABLE_FILE.equals(mode);
+                if (!regular || file.equals(tree.getObjectId(0)) || file.equals(tree.getObjectId(1))) {
+                    continue;
+                }
+                ObjectLoader blob = repo.open(file);
+                if (blob.getSize() <= MARKED_FILE_MAX_BYTES
+                        && BaseMerge.hasMarks(blob.getBytes(MARKED_FILE_MAX_BYTES), mergedBaseTip)) {
+                    left.add(tree.getPathString());
+                }
+            }
+        }
+        return left;
     }
 
     /**

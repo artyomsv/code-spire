@@ -287,6 +287,9 @@ public class RunLauncher {
             result = new HeldResults(failures, live.launch().work())
                     .of(finished, observed.outcome(), live.activeStarted());
         }
+        if (live.launch().work() != null) {
+            result = StepSummaries.attached(result, observed.outcome(), () -> failures.scrubFor(live.command()));
+        }
         return ReadOnlyShaping.of(failures, live.launch(), new ReadOnlyShaping.Interpreted(result, observed,
                 live.activeStarted()));
     }

@@ -42,6 +42,8 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     private static final ObjectMapper MESSAGES = new ObjectMapper();
     /** GitHub's merge state of a pull request that conflicts with its base. */
     static final String DIRTY = "dirty";
+    /** The merge states whose land fix merges the base branch. */
+    private static final Set<String> MERGES_BASE = Set.of(DIRTY, "behind");
 
     private final GitHubClient client;
 
@@ -57,7 +59,19 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     @Override
     public LandState read(RepoRef repo, long pullRequest) {
         JsonNode pull = pull(repo, pullRequest);
-        return landState(pull, checks(repo, headOf(pull)));
+        CheckSummary checks = checks(repo, headOf(pull));
+        return landState(MERGES_BASE.contains(pull.path("mergeable_state").asText("")) ? onCurrentBase(repo, pull) : pull, checks);
+    }
+
+    /**
+     * A land fix merges the base branch, so it needs its commit of now, as {@link #atBaseTip} says for a review. A branch
+     * that cannot be found keeps GitHub's older commit.
+     */
+    private JsonNode onCurrentBase(RepoRef repo, JsonNode pull) {
+        if (!(pull.path("base") instanceof ObjectNode base)) return pull;
+        String tip = refSha(repo, encodeBranch(base.path("ref").asText("")));
+        if (tip != null) base.put("sha", tip);
+        return pull;
     }
 
     /**

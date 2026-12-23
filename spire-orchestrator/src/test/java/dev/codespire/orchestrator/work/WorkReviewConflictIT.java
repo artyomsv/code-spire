@@ -7,7 +7,10 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -15,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user = "TEST-review-fix-admin", roles = "spire-admin")
 class WorkReviewConflictIT extends WorkReviewChecksFixture {
-    private static final String MERGE = "merge commit `" + TIP + "` into this branch";
+    private static final String MERGE = "finish the merge of commit `" + TIP + "` into this branch";
 
     private String conflicting() throws Exception {
         String id = delivered(61);
@@ -36,6 +39,8 @@ class WorkReviewConflictIT extends WorkReviewChecksFixture {
         assertEquals(TIP, fix.mergedBaseTip(), "the base branch as it is now, not the commit the pull request names");
         assertTrue(fix.execution().prompt().contains("T1 [blocking conflict]: " + MERGE), fix.execution().prompt());
         assertFalse(fix.execution().prompt().contains("CI failed"));
+        assertTrue(fix.execution().prompt().contains("the build merged the base branch's commit `" + TIP + "`"), fix.execution().prompt());
+        assertTrue(fix.execution().prompt().contains("git show " + HEAD + ":"), fix.execution().prompt());
         RunCommand.PublishWorkRun permit = pushed(id, fix, built(id, fix, FIXED));
         assertEquals(TIP, permit.permit().mergedBaseTip());
         assertEquals(HEAD, permit.permit().expectedRemoteHead());
@@ -100,9 +105,59 @@ class WorkReviewConflictIT extends WorkReviewChecksFixture {
         String id = conflicting();
         observer.advance(id);
         RunCommand.ExecuteWorkRun fix = dispatchedFix();
-        saga.on(new RunResult.RunFailed(fix.runId(), "BASE_TIP_UNAVAILABLE", "TEST not merged", false, Map.of("INPUT", 1L), List.of()));
+        saga.on(new RunResult.RunFailed(fix.runId(), "AGENT_FAILED", "TEST agent failure", false, Map.of("INPUT", 1L), List.of()));
         handedAtReview(id, "review_fix_conflict_run_failed", HEAD);
         assertEquals("review_fix_conflict_run_failed", batchColumn(id, 1, "reason"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"BASE_TIP_UNAVAILABLE", "MERGE_UNRESOLVED"})
+    void anUnfinishedMergeIsNamedAndARecheckTriesTheSameHeadAgain(String cause) throws Exception {
+        String id = conflicting();
+        observer.advance(id);
+        RunCommand.ExecuteWorkRun fix = dispatchedFix();
+        saga.on(new RunResult.RunFailed(fix.runId(), cause, "TEST not merged", false, Map.of("INPUT", 1L), List.of()));
+        handedAtReview(id, "review_fix_merge_missing", HEAD);
+        observer.advance(id);
+        handedAtReview(id, "review_fix_merge_missing", HEAD);
+        recheckStartsAnotherRepair(id, fix);
+    }
+
+    @Test void aRefusedRepairNamesTheProtectedFilesAndARecheckTriesAgain() throws Exception {
+        String id = conflicting();
+        observer.advance(id);
+        RunCommand.ExecuteWorkRun fix = dispatchedFix();
+        saga.on(refused(fix, 12));
+        handedAtReview(id, "review_fix_protected_paths", HEAD);
+        String note = batchColumn(id, 1, "note");
+        assertTrue(note.startsWith("TEST/protected-0.yml, TEST/protected-1.yml") && note.endsWith(" and 2 more"), note);
+        recheckStartsAnotherRepair(id, fix);
+    }
+
+    /** What the fixer left is shown even though the gate refused the build, beside what refused it. */
+    @Test void aRefusedRepairStillShowsWhatTheFixerLeft() throws Exception {
+        String id = conflicting();
+        observer.advance(id);
+        saga.on(refused(dispatchedFix(), 1).withStepSummary(new StepSummary(List.of(), List.of(), List.of("LEFT T1: TEST reason"))));
+        handedAtReview(id, "review_fix_conflict_left", HEAD);
+        assertEquals("TEST/protected-0.yml", batchColumn(id, 1, "note"));
+        assertEquals("Conflict unresolved", fixResource.get(id).rounds().getFirst().left().getFirst().reason());
+    }
+
+    private static RunResult.RunFinished refused(RunCommand.ExecuteWorkRun fix, int files) {
+        List<RunResult.BlockedChange> blocked = IntStream.range(0, files)
+                .mapToObj(n -> new RunResult.BlockedChange("TEST/protected-" + n + ".yml", "DELETED")).toList();
+        return new RunResult.RunFinished(fix.runId(), null, List.of(), blocked, Map.of("INPUT", 1L), false, List.of());
+    }
+
+    private void recheckStartsAnotherRepair(String id, RunCommand.ExecuteWorkRun first) throws Exception {
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        observer.advance(id);
+        assertEquals("fixing", batchColumn(id, 1, "state"));
+        RunCommand.ExecuteWorkRun again = dispatchedFix();
+        assertNotEquals(first.runId(), again.runId());
+        assertEquals(HEAD, again.execution().baseCommit());
+        assertEquals(TIP, again.mergedBaseTip());
     }
 
     @Test void aConflictTheFixerLeavesPublishesNothing() throws Exception {

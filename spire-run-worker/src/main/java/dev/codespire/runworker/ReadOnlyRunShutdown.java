@@ -161,7 +161,7 @@ public class ReadOnlyRunShutdown {
 
     private RunResult.RunFailed stoppedResult(String runId) {
         return new RunResult.RunFailed(runId, RunFailureCause.WORKER_FAILED.name(), DETAIL,
-                RunFailureCause.WORKER_FAILED.isRetryable(), null, List.of(), registry.payerOf(runId).orElse(null));
+                RunFailureCause.WORKER_FAILED.isRetryable(), null, List.of()).withPayer(registry.payerOf(runId).orElse(null));
     }
 
     /** Only once the result is out: the preserved lease and the claim tell the watchdog to remove, not to report. */

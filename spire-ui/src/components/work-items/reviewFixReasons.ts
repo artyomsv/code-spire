@@ -1,7 +1,9 @@
 /** Why the review fix loop waits or handed an item over, in the operator's words (artyomsv/code-spire#623). */
 export const REVIEW_FIX_REASONS: Record<string, string> = {
   review_fix_conflict_left: 'The pull request still conflicts with its base branch. The fixer left a problem open or did not report on its work, so nothing was pushed. See what it left under Review. Resolve the conflict and what is left by hand, or stop the item.',
-  review_fix_conflict_run_failed: 'The pull request conflicts with its base branch, and the run that had to resolve the conflict failed. Nothing was pushed. Inspect the run, then resolve the conflict by hand or stop the item.',
+  review_fix_conflict_run_failed: 'The pull request conflicts with its base branch, and the run that had to resolve the conflict failed. Nothing was pushed. Inspect the run, then recheck to try again, resolve the conflict by hand or stop the item.',
+  review_fix_merge_missing: 'The pull request conflicts with its base branch, and the repair did not finish the merge. Nothing was pushed. The run names the files that still hold conflict marks. Recheck to try again, resolve the conflict by hand or stop the item.',
+  review_fix_protected_paths: 'The repair changed protected files, so nothing was pushed. The files are listed under Review. If the repair had to merge the base branch, recheck to try again. Otherwise finish by hand or stop the item.',
   review_fix_conflict_already_tried: 'The pull request conflicts with its base branch, and the factory already attempted a repair on this commit. Resolve the conflict by hand, or stop the item.',
   review_fix_conflict_limit_reached: 'The pull request conflicts with its base branch, and a repair would go over a limit of this item. See the limit under Review. Raise it and recheck, resolve the conflict by hand or stop the item.',
   review_fix_requested: 'The factory is repairing a merge conflict, failed checks or review findings on this pull request. Review runs again after the push.',
@@ -23,4 +25,5 @@ export const REVIEW_FIX_REASONS: Record<string, string> = {
 /** Why the review fix loop hands an item to the operator. workReasons.test.ts reads WorkReviewFixLifecycle.REVIEW_FIX_HANDOFF_REASONS. */
 export const REVIEW_FIX_HANDOFF_REASONS: readonly string[] = ['review_fix_findings_left', 'review_fix_run_failed', 'review_fix_stopped',
   'review_fix_already_made', 'review_fix_checks_insufficient', 'review_fix_checks_unlocated', 'review_fix_checks_left', 'review_fix_checks_unreported', 'review_fix_item_limit_reached', 'review_fix_manual_fix_pushed',
-  'review_fix_conflict_left', 'review_fix_conflict_run_failed', 'review_fix_conflict_already_tried', 'review_fix_conflict_limit_reached'];
+  'review_fix_conflict_left', 'review_fix_conflict_run_failed', 'review_fix_conflict_already_tried', 'review_fix_conflict_limit_reached',
+  'review_fix_protected_paths', 'review_fix_merge_missing'];

@@ -133,6 +133,29 @@ class GitHubPullRequestLanderTest {
         assertEquals("unknown", state.mergeableState());
     }
 
+    /** GitHub's base.sha is the base as it was at an earlier push, and a merge of that would leave the conflict. */
+    @ParameterizedTest
+    @ValueSource(strings = {"dirty", "behind"})
+    void aPullRequestThatNeedsABaseMergeNamesTheBaseBranchsCommitOfNow(String state) {
+        needsBaseMerge(state);
+        api.stubFor(get(urlEqualTo(REPO + "/git/ref/heads/main")).willReturn(okJson(
+                "{\"ref\":\"refs/heads/main\",\"object\":{\"type\":\"commit\",\"sha\":\"" + "d".repeat(40) + "\"}}")));
+        assertEquals("d".repeat(40), lander.read(repo, 42).baseSha());
+    }
+
+    @Test
+    void aBaseBranchThatIsNotFoundKeepsGitHubsOwnCommit() {
+        needsBaseMerge("dirty");
+        api.stubFor(get(urlEqualTo(REPO + "/git/ref/heads/main")).willReturn(aResponse().withStatus(404)));
+        assertEquals(other, lander.read(repo, 42).baseSha());
+    }
+
+    private void needsBaseMerge(String state) {
+        pull(openPull().replace("\"mergeable_state\":\"unknown\"", "\"mergeable_state\":\"" + state + "\""));
+        statuses("[]");
+        runs(1, rows());
+    }
+
     @Test
     void annotationsAreReadOnlyForFailedRuns() {
         pull(openPull());

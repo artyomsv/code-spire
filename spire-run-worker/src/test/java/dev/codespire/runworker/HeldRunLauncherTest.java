@@ -113,6 +113,25 @@ class HeldRunLauncherTest {
         runtime.publisherLines=List.of(CHECKPOINT,"{\"event\":\"gate_refused\",\"blocked\":[{\"path\":\"TEST-file\",\"kind\":\"MODIFIED\"}]}");
         assertTrue(assertInstanceOf(RunResult.RunFinished.class,launch()).refused());
     }
+    static final String SUMMARY="{\"event\":\"step_summary\",\"json\":\"{\\\"deviations\\\":[\\\"LEFT T1: TEST-reason\\\"]}\"}";
+    static final String MARKS_LEFT="{\"event\":\"failed\",\"cause\":\"MERGE_UNRESOLVED\",\"detail\":\"TEST-file\"}";
+    /** What the agent left explains a build nobody publishes, so it travels with the refusal (artyomsv/code-spire#694). */
+    @Test void aRefusedBuildCarriesTheSummary(){
+        runtime.publisherLines=List.of(SUMMARY,"{\"event\":\"gate_refused\",\"blocked\":[{\"path\":\"TEST-file\",\"kind\":\"MODIFIED\"}]}");
+        assertEquals(List.of("LEFT T1: TEST-reason"),assertInstanceOf(RunResult.RunFinished.class,launch()).stepSummary().deviations());
+    }
+    @Test void anUnfinishedMergeFailsWithTheSummary(){
+        runtime.publisherLines=List.of(SUMMARY,MARKS_LEFT);
+        var result=assertInstanceOf(RunResult.RunFailed.class,launch());
+        assertEquals("MERGE_UNRESOLVED",result.cause());assertEquals(List.of("LEFT T1: TEST-reason"),result.stepSummary().deviations());
+    }
+    /** The marks were there before the agent started, so they never hide why the agent itself failed. */
+    @Test void anAgentThatFailedKeepsItsCauseWhenMarksAreLeft(){
+        runtime.finalization=Finalization.salvaged(3,"TEST exit");runtime.publisherLines=List.of(MARKS_LEFT);
+        assertEquals("HARNESS_EXIT_NONZERO",assertInstanceOf(RunResult.RunFailed.class,launch()).cause());
+        runtime.finalization=Finalization.faulted("TEST unknown agent");
+        assertEquals("SALVAGE_FAILED",assertInstanceOf(RunResult.RunFailed.class,launch()).cause());
+    }
     @Test void anUnobservedAgentCannotBecomeReadiness(){
         runtime.finalization=Finalization.faulted("TEST unknown agent");
         assertFalse(launch() instanceof RunResult.RunWorkReady);assertFalse(runtime.cancelled.isEmpty());

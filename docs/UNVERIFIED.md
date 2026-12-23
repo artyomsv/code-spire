@@ -2851,8 +2851,15 @@ hand: the first continues by itself, the other two after Recheck, and each pull 
 conflicts and a review. Unproven: that a model resolves a larger conflict well; a base branch that moves between the read
 and the push (the run merges the commit that was read, so the push can conflict again and gets its own batch); two
 stuck items whose repairs conflict with each other. A repository that starts reviews at once has no wait: its review
-runs on the conflicting head and land repairs the conflict. Land still takes GitHub's `base.sha`, which was measured
-stale on 2026-12-22 (artyomsv/code-spire#648 named `ebfd33042` while `master` was at `e76852db0`).
+runs on the conflicting head and land repairs the conflict.
+
+**The merge made by init (2026-12-23, artyomsv/code-spire#694): built, not live-proven.** The first live repairs of
+artyomsv/code-spire#642 and artyomsv/code-spire#646 failed: the base changed 15 protected files, so one agent put the
+old ones back and the other did not merge. `BaseMergeRepairTest` runs init's merge, a git agent and the held gate on
+a local origin. Not proven: a model that resolves the marks; a merge of a large history inside the run unit; Recheck on
+those two items, which must push and get a CI run; a land fix on the base branch's current commit (its `base.sha` was
+measured stale on 2026-12-22). Known limits: JGit follows no rename in a merge, so a file one side moved is a "no
+marks" conflict. The gate finds a mark only by its end line, and it cannot tell whether a "no marks" file was looked at.
 
 ### Check repair evidence and fallback (unverified live)
 

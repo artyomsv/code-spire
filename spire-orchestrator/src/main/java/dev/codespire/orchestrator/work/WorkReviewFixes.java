@@ -31,7 +31,8 @@ import java.util.UUID;
  *
  * <p>A batch reuses the land fix's path through build and delivery: {@link #current} gives the run dispatcher, the run
  * assembly and delivery the same {@link WorkLandFixes.Fix} a land fix does. One batch is made per item, generation and
- * reviewed head (V152's unique key), so a recheck, a redelivered event or a restart never fixes one head twice.
+ * reviewed head (V152's unique key), so a redelivered event or a restart never fixes one head twice; a Recheck may, where
+ * {@link WorkReviewFixRows#forgetRetryable} says so.
  */
 @ApplicationScoped
 public class WorkReviewFixes {
@@ -70,7 +71,7 @@ public class WorkReviewFixes {
             if (!WorkReview.sameAttempt(seen, item))
                 return new WorkItemTransitions.Outcome(409, "work_item_changed", item);
             if (!WorkReview.reviewAuto(item)) return new WorkItemTransitions.Outcome(409, "review_fix_not_auto", item);
-            WorkReviewFixRows.forgetLimitHandOff(c, item, head);
+            WorkReviewFixRows.forgetRetryable(c, item, head);
             if (WorkReviewFixRows.made(c, item, head)) return new WorkItemTransitions.Outcome(200, "review_fix_already_made", item);
             // Taken before the person's /fix is looked for and held until the batch's row commits (FixRunDispatcher).
             WorkReviewFixRows.lock(c, request.reviewId());
@@ -114,7 +115,7 @@ public class WorkReviewFixes {
         List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
         WorkItemEvent item = facts.getLast();
         String head = item.progress().execution().head();
-        WorkReviewFixRows.forgetLimitHandOff(c, item, head);
+        WorkReviewFixRows.forgetRetryable(c, item, head);
         if (repair.cause() == CheckRepair.Cause.CONFLICT_WAIT) WorkReviewFixPush.conflicted(c, facts, repair.reviewId());
         else WorkReviewFixPush.ciFailed(c, facts, repair.reviewId());
         CheckLogNotices.record(c, item, evidence.logs());
@@ -191,53 +192,70 @@ public class WorkReviewFixes {
     }
 
     /**
-     * The fixer cancelled a check repair, repaired checks without saying which, left a blocking target or left targets in
+     * The push gate refused the build ({@link WorkReviewFixRefusal}), the fixer cancelled a check repair, repaired
+     * checks without saying which, left a blocking target or left targets in
      * a summary too full to tell (option A of the design): the build is charged, the item is handed to the operator at
      * review on the reviewed execution, and nothing is published; the held run keeps the work for inspection until the
      * held retention releases it. Lesser targets left alone are recorded on the batch and the build goes on: the next
      * review sees them again, and no person is asked. Null lets the ordinary result path settle the build.
      */
     WorkItemTransitions.Outcome blockedBuild(String itemId, WorkItemTransitions.PhaseResult usage, RunResult result) {
-        StepSummary summary = result instanceof RunResult.RunWorkReady ready ? ready.stepSummary() : null;
+        StepSummary summary = summaryOf(result);
         boolean cancelled = result instanceof RunResult.RunFailed failed && "CANCELLED".equals(failed.cause());
-        if (!cancelled && !(result instanceof RunResult.RunWorkReady)) return null;
+        WorkReviewFixRefusal refusal = WorkReviewFixRefusal.of(result);
+        boolean ready = result instanceof RunResult.RunWorkReady;
+        if (!cancelled && refusal == null && !ready && summary == null) return null;
         // Most builds have a summary or no batch: only a batch's missing summary is a question for the lock.
         if (!cancelled && summary == null && !rows.anyFixing(itemId, store.load(itemId).generation())) return null;
         return transitions.underLock(itemId, (c, history, item) -> {
             Finished build = finished(c, WorkItemTransitions.facts(history), usage);
-            if (build == null) return null;
-            String reason = cancelled ? "review_fix_stopped" : unresolved(c, build, summary);
-            return reason == null ? null : handBlocked(c, history, new Blocked(build, reason));
+            // A findings fix that failed has its own path, but one the gate refused says what refused it.
+            if (build == null || !build.strict() && !usage.successful() && refusal == null) return null;
+            // A build that failed can still name what its fixer left; that it reported nothing is no news then.
+            String reason = cancelled ? "review_fix_stopped" : ready || summary != null ? unresolved(c, build, new Report(summary, ready)) : null;
+            if (reason == null && refusal != null) reason = refusal.reason();
+            return reason == null ? null : handBlocked(c, history, new Blocked(build, reason, refusal == null ? null : refusal.note()));
         });
     }
 
-    /** Null when the result is not of the build a review fix has in progress, or a findings fix failed: that has its own path. */
+    private static StepSummary summaryOf(RunResult result) {
+        return switch (result) {
+            case RunResult.RunWorkReady ready -> ready.stepSummary();
+            case RunResult.RunFailed failed -> failed.stepSummary();
+            case RunResult.RunFinished finished -> finished.stepSummary();
+            default -> null;
+        };
+    }
+
+    /** What the fixer reported. @param ready whether its build reached a checkpoint, so silence would let it be pushed */
+    private record Report(StepSummary summary, boolean ready) {}
+
+    /** Null when the result is not of the build a review fix has in progress. */
     private Finished finished(Connection c, List<WorkItemEvent> facts, WorkItemTransitions.PhaseResult usage) throws SQLException {
         WorkItemEvent item = facts.getLast();
         if (!"build".equals(item.phase()) || !"active".equals(item.workflowStatus()) || !Objects.equals(usage.attemptId(), item.progress().attemptId())
                 || !WorkReviewFixLifecycle.inProgress(facts)) return null;
         WorkItemEvent requested = WorkReviewFixLifecycle.request(facts);
         WorkReviewFixRows.Stored stored = rows.stored(c, requested.progress().attemptId(), true);
-        if (stored == null) return null;
-        Finished build = new Finished(requested, stored, usage);
-        return build.strict() || usage.successful() ? build : null;
+        return stored == null ? null : new Finished(requested, stored, usage);
     }
 
     /** Why the build must not be published, by the fixer's own report; null when it reports nothing that holds it. */
-    private String unresolved(Connection c, Finished build, StepSummary summary) throws SQLException, IOException {
+    private String unresolved(Connection c, Finished build, Report reported) throws SQLException, IOException {
+        StepSummary summary = reported.summary();
         // A summary that is missing or could not be read may have named a check the fixer did not repair.
         if (summary == null) return build.strict() && build.usage().successful() ? WorkReviewFixReport.unreported(build.stored()) : null;
         WorkReviewFixReport report = WorkReviewFixReport.of(build.stored(), summary);
         if (!report.left().isEmpty()) rows.recordLeft(c, build.fixId(), report.left());
-        return report.reason();
+        return reported.ready() || !report.left().isEmpty() ? report.reason() : null;
     }
 
-    private record Blocked(Finished build, String reason) {}
+    private record Blocked(Finished build, String reason, String note) {}
 
     private WorkItemTransitions.Outcome handBlocked(Connection c, List<EventEnvelope> history, Blocked blocked) throws SQLException, IOException {
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         WorkItemTransitions.PhaseResult usage = blocked.build().usage();
-        WorkReviewFixRows.handed(c, blocked.build().fixId(), blocked.reason(), null);
+        WorkReviewFixRows.handed(c, blocked.build().fixId(), blocked.reason(), blocked.note());
         var progress = item.progress().finish(usage.wallSeconds(), usage.costMillicents(), usage.calls());
         if (!usage.usageKnown()) progress = progress.unknownUsage();
         WorkItemEvent charged = WorkItemLifecycle.state(item, item.workflowStatus(), item.reason(), item.milestone(), item.gate(), progress);

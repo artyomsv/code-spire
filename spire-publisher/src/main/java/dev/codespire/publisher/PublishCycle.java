@@ -29,6 +29,9 @@ import java.util.Optional;
  */
 public final class PublishCycle {
 
+    /** How many files with conflict marks a failure names. */
+    private static final int MARKED_FILES_NAMED = 10;
+
     private final PublishRepo repo;
 
     private final String baseCommit;
@@ -52,6 +55,9 @@ public final class PublishCycle {
 
     /** Whether any bundle reached this cycle, readable or not: only a run with none may be reported empty. */
     private boolean bundleSeen;
+
+    /** The files of the last read bundle that still hold conflict marks; a later bundle may have resolved them. */
+    private List<String> unresolved = List.of();
 
     public PublishCycle(PublishRepo repo, String baseCommit, String branch, List<String> profileGlobs,
                         long bundleMaxBytes, GitCredential credential, OutcomeWriter outcome) {
@@ -172,6 +178,7 @@ public final class PublishCycle {
         bundleSeen = true;
         ChangeSet changes;
         String sha;
+        List<String> marks;
         try {
             sha = repo.fetchBundle(bundle, bundleMaxBytes);
             // A fresh permitted publisher sees every old checkpoint. Only its exact authorized
@@ -180,6 +187,8 @@ public final class PublishCycle {
                 return Judged.SKIP;
             }
             changes = repo.changesSince(baseCommit, sha, new PublishRepo.BaseTips(publication.mergedBaseTip(), landingTip()));
+            marks = publication.mergedBaseTip() == null ? List.of()
+                    : repo.conflictMarksLeft(baseCommit, sha, publication.mergedBaseTip());
         } catch (BaseTipUnavailableException unavailable) {
             // Not an unreadable bundle to skip: the permit's base tip cannot excuse anything, so nothing is pushed.
             outcome.failed("BASE_TIP_UNAVAILABLE", unavailable.getMessage());
@@ -200,6 +209,12 @@ public final class PublishCycle {
         if (!decision.allowed()) {
             outcome.refused(decision.blocked(), changes.paths());
             return Judged.STOP;
+        }
+        unresolved = marks;
+        if (!marks.isEmpty()) {
+            // The init commits a conflict with its marks, so the agent's first saves hold them. They are no checkpoint,
+            // and no reason to stop the agent either: finish() decides on the last bundle.
+            return Judged.SKIP;
         }
         return new Judged(true, sha, changes);
     }
@@ -272,8 +287,16 @@ public final class PublishCycle {
         }
     }
 
-    /** No agent will produce another bundle during permitted publication. Missing work is visible. */
+    /**
+     * The last word, once no bundle can follow. A merge whose last state still holds conflict marks fails, and permitted
+     * publication that pushed nothing is visible as missing work.
+     */
     boolean finish() {
+        if (!unresolved.isEmpty()) {
+            outcome.failed("MERGE_UNRESOLVED", "Conflict marks are left in " + unresolved.size() + " file(s): "
+                    + String.join(", ", unresolved.subList(0, Math.min(unresolved.size(), MARKED_FILES_NAMED))));
+            return false;
+        }
         if (publication.mode() == PublicationPolicy.Mode.PERMITTED && !published) {
             outcome.failed("PERMITTED_HEAD_UNAVAILABLE", "The retained handoff has no publishable permitted head");
             return false;

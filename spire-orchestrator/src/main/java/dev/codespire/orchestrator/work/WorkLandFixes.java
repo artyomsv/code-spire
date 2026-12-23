@@ -27,8 +27,6 @@ import java.util.UUID;
  */
 @ApplicationScoped
 public class WorkLandFixes {
-    static final String MERGE_BASE = "refs/spire-base/";
-
     @Inject EncryptionService encryption;
     @Inject ObjectMapper mapper;
     @Inject WorkReviewFixes reviewFixes;
@@ -94,10 +92,10 @@ public class WorkLandFixes {
         String base = pr.baseBranch();
         return switch (reason) {
             case "land_checks_failed" -> new Payload(base, null, failedChecks(pr.checks()));
-            case "land_conflict" -> new Payload(base, pr.baseSha(), "The pull request conflicts with its base branch " + base + ". Merge `"
-                    + MERGE_BASE + base + "` into this branch and resolve the conflicts; commit the merge.\n");
-            case "land_branch_behind" -> new Payload(base, pr.baseSha(), "The pull request is behind its base branch " + base + ". Merge `"
-                    + MERGE_BASE + base + "` into this branch; there are no conflicts to resolve. Commit the merge.\n");
+            case "land_conflict" -> new Payload(base, pr.baseSha(), "The pull request conflicts with its base branch " + base + ".\n"
+                    + MergedBasePrompt.of(pr.headSha(), pr.baseSha()));
+            case "land_branch_behind" -> new Payload(base, pr.baseSha(), "The pull request is behind its base branch " + base + ".\n"
+                    + MergedBasePrompt.of(pr.headSha(), pr.baseSha()));
             default -> throw new IllegalArgumentException("Not a land fix reason " + reason);
         };
     }

@@ -4489,3 +4489,13 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     Check, so each review that gets it fails. Switch such a key off, or add credit.
   - No key has a budget until you set one. An API review from before the upgrade names no key, so "Spent by this app" starts
     too low: set the first budget lower, or count on it from the next reset.
+
+- **The base merge of a conflict repair is made by init (2026-12-23, artyomsv/code-spire#694).** The prompt told the agent
+  to merge the base and also never to change a protected file. A merge changes every file the base changed, so one agent
+  kept the old protected files and the gate refused it, and another did not merge. Now the trusted init merges the exact
+  commit the gate excuses and commits it, conflict marks included; the agent resolves what is listed in
+  `.git/spire-conflicts`, and the gate publishes nothing while a mark is left (`MERGE_UNRESOLVED`). A land fix does the
+  same and now merges the base branch's current commit, not GitHub's older `base.sha`. The trap: a conflict's marks are
+  in the first bundle, so an agent that failed for its own reason would report them; the agent's cause goes first.
+  **Upgrading:** roll the run worker and the publisher image before the orchestrator. The other way round, a repair is told
+  that a merge is there which nobody made; it is handed over as `review_fix_merge_missing` and a Recheck tries again.

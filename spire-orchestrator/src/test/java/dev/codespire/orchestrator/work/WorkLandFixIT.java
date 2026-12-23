@@ -145,16 +145,18 @@ class WorkLandFixIT extends WorkLandFixture {
         assertFalse(resource.get(id).land().fixInProgress(),"the new land gate ends the fix");
         assertEquals(0,merges());
     }
-    @Test void aConflictAsksForABaseMerge() throws Exception {
-        String id=approved();openAt(HEAD,"dirty",null);
+    @Test void aConflictIsMergedFromTheBaseBranchAsItIsNow() throws Exception {
+        String id=approved();openAt(HEAD,"dirty",null);String tip="7".repeat(40);
+        forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/git/ref/heads/main")).willReturn(okJson("{\"object\":{\"sha\":\""+tip+"\"}}")));
         land.drain();
         assertEquals(1,fixes(id));assertEquals("land_conflict",latestEffect(id,"reason"));
         RunCommand.ExecuteWorkRun fix=dispatchedFix();
-        assertTrue(fix.execution().prompt().contains("refs/spire-base/main"),"the agent is told to merge the fetched base");
+        assertTrue(fix.execution().prompt().contains("the build merged the base branch's commit `"+tip+"`"),fix.execution().prompt());
+        assertTrue(fix.execution().prompt().contains("Do not merge, rebase, reset or undo it"),fix.execution().prompt());
         assertEquals("main",fix.execution().protectedBranch(),"the run unit fetches the pull request's base");
-        assertEquals(BASE,fix.mergedBaseTip(),"the base tip the land effect read");
+        assertEquals(tip,fix.mergedBaseTip(),"not GitHub's older base.sha");
         RunCommand.PublishWorkRun permit=pushed(id,fix,built(id,fix,FIXED));
-        assertEquals(BASE,permit.permit().mergedBaseTip());assertEquals(HEAD,permit.permit().expectedRemoteHead());
+        assertEquals(tip,permit.permit().mergedBaseTip());assertEquals(HEAD,permit.permit().expectedRemoteHead());
     }
     @Test void aFailedCheckFixCarriesNoBaseTip() throws Exception {
         String id=approved();openAt(HEAD,"unstable","failure");
