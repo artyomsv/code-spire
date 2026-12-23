@@ -15,6 +15,10 @@ class FakeDeclinedPermits extends DeclinedPermits {
         return owed.add(reportOf(request));
     }
 
+    @Override boolean giveBack(RunCommand.PublishWorkRun request) {
+        return decline(request);
+    }
+
     @Override boolean isDeclined(RunCommand.PublishWorkRun request) {
         return known.contains(reportOf(request));
     }

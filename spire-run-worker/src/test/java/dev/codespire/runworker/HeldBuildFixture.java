@@ -28,8 +28,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import org.eclipse.microprofile.reactive.messaging.Message;
 
 /**
@@ -38,6 +40,7 @@ import org.eclipse.microprofile.reactive.messaging.Message;
  */
 final class HeldBuildFixture {
     static final String HEAD = "b".repeat(40);
+    static final String PUSHED = "{\"event\":\"pushed\",\"ref\":\"refs/heads/spire/TEST-build\"}";
 
     final WorkRunStore runs;
     final List<String> ids = new CopyOnWriteArrayList<>();
@@ -50,6 +53,8 @@ final class HeldBuildFixture {
     final WorkRunWorker builds = new WorkRunWorker();
     /** When set, a check that has claimed waits here, before it has made anything. */
     volatile CountDownLatch beforeTheFirstObject = new CountDownLatch(0);
+    /** When set, no link to a build in a store can be made. */
+    volatile RuntimeException linkFailure;
     final CountDownLatch checkClaimed = new CountDownLatch(1);
 
     HeldBuildFixture(WorkRunStore runs, WorkVerifyStore verifies, HeldBuildUsers users) {
@@ -120,6 +125,14 @@ final class HeldBuildFixture {
 
             @Override public RunUnitSpec publication(RunUnitSpec held, RunCommand.ExecuteWorkRun original,
                     RunCommand.PublishWorkRun request) {
+                if (linkFailure != null) {
+                    throw linkFailure;
+                }
+                return held;
+            }
+
+            @Override RunUnitSpec withoutItsBuild(RunUnitSpec held, RunCommand.ExecuteWorkRun original,
+                    RunCommand.PublishWorkRun request) {
                 return held;
             }
         };
@@ -136,9 +149,7 @@ final class HeldBuildFixture {
 
     static void await(CountDownLatch latch) {
         try {
-            if (!latch.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
-                throw new AssertionError("TEST waited 30 s for something that never happened");
-            }
+            org.junit.jupiter.api.Assertions.assertTrue(latch.await(30, TimeUnit.SECONDS), "TEST waited 30 s in vain");
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
         }
@@ -154,6 +165,10 @@ final class HeldBuildFixture {
         volatile Consumer<UUID> duringRemoval = attempt -> { };
         /** Runs while the publisher of a permit works. */
         volatile Runnable duringPublication = () -> { };
+        /** The last line of the publisher, which is told whether a new one may start. */
+        volatile Function<Boolean, String> publisher = mayStart -> PUSHED;
+        /** Runs when a permit is taken back. An arm that cannot do it has none. */
+        volatile Consumer<UUID> takesBack;
         /** Runs while the kept work of a build is removed. */
         volatile Runnable duringDestroy = () -> { };
         /** What a check that did not pass exits with: the code of a kill, as on Docker for a removed container. */
@@ -200,9 +215,14 @@ final class HeldBuildFixture {
                 Consumer<String> lines, BooleanSupplier mayStart) {
             events.add("published with " + live.size() + " checks");
             duringPublication.run();
-            lines.accept("{\"event\":\"pushed\",\"ref\":\"refs/heads/spire/TEST-build\"}");
-            return Finalization.salvaged(0, "TEST exited");
+            String line = publisher.apply(mayStart.getAsBoolean());
+            lines.accept(line);
+            boolean isStarted = !line.contains("PUBLICATION_CANCELLED");
+            return isStarted ? Finalization.salvaged(0, "TEST exited") : Finalization.faulted("TEST not started");
         }
+
+        @Override public boolean takesBackPermits() { return takesBack != null; }
+        @Override public void takeBackPermit(RunHandle run, PublicationKey key, UUID permit) { takesBack.accept(permit); }
 
         @Override public void destroyHeld(RunHandle run, PublicationKey key) {
             events.add("destroyed with " + live.size() + " checks");

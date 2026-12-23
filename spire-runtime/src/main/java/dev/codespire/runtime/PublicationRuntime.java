@@ -34,6 +34,22 @@ public interface PublicationRuntime extends RunRuntime {
     Finalization publishHeld(RunHandle handle,PublicationKey binding,UUID permitId,
                              RunUnitSpec publication,Consumer<String> lines,java.util.function.BooleanSupplier mayStart);
 
+    /** Whether this arm can do {@link #takeBackPermit}. While it cannot, a publication that found no build is over. */
+    default boolean takesBackPermits() {
+        return false;
+    }
+
+    /**
+     * Frees the unit of a permit whose publisher said that it could not get the build, and so pushed nothing. The next
+     * permit then makes a new publisher. The caller has read that end, and has written down that this permit is over: a
+     * publisher that may have pushed must never be made twice. A permit that the unit does not carry changes nothing.
+     *
+     * @throws IllegalStateException when the publisher has not ended
+     */
+    default void takeBackPermit(RunHandle handle, PublicationKey binding, UUID permitId) {
+        throw new UnsupportedOperationException("this arm takes no permit back");
+    }
+
     /**
      * Called once a held build's result is decided and its proxies' records are read, where an ordinary unit would be
      * destroyed. An arm whose held unit is more than its kept work removes the rest here, every credential included, and

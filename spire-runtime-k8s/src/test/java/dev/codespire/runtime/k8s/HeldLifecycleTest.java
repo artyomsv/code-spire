@@ -78,7 +78,7 @@ class HeldLifecycleTest {
 
         IllegalStateException refused = assertThrows(IllegalStateException.class, () -> runtime.destroy(HANDLE));
 
-        assertTrue(refused.getMessage().startsWith(KubernetesRunRuntime.HELD), refused.getMessage());
+        assertTrue(refused.getMessage().startsWith(HeldUnits.HELD), refused.getMessage());
         assertEquals(before, held.left(RUN));
     }
 

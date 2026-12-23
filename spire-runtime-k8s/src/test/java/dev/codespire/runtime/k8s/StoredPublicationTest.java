@@ -2,13 +2,18 @@ package dev.codespire.runtime.k8s;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.RuntimeCallFailedException;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodBuilder;
+import io.fabric8.kubernetes.api.model.StatusBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
@@ -114,6 +119,76 @@ class StoredPublicationTest {
 
         assertTrue(publishing.get(30, TimeUnit.SECONDS).salvaged());
         assertEquals(List.of(missing), lines, "nothing says that it may have pushed");
+    }
+
+    // ---- a permit that goes back
+
+    private Finalization endedWith(int exit) throws Exception {
+        CompletableFuture<Finalization> publishing = publishing();
+        units.awaitPod(UnitNames.publisherPod(RUN));
+        markEnded(exit);
+        return publishing.get(30, TimeUnit.SECONDS);
+    }
+
+    private void takeBack(UUID permit) {
+        units.runtime().takeBackPermit(MockUnits.handle(RUN), HeldMocks.BINDING, permit);
+    }
+
+    @Test
+    void aPermitThatGoesBackLeavesNothingAndTheSameDeliveryStartsANewPublisher() throws Exception {
+        publisherPrints(PublicationEnds.failedLine("STORE_UNAVAILABLE", "TEST") + "\n");
+        endedWith(1);
+        assertTrue(units.runtime().takesBackPermits());
+
+        takeBack(PERMIT);
+
+        assertNull(pod());
+        assertNull(permitOnTheAnchor());
+        assertTrue(units.runtime().publicationHeld(MockUnits.handle(RUN)), "the hold stays");
+        assertTrue(endedWith(0).salvaged(), "and there is a pod again");
+        assertEquals(PERMIT.toString(), permitOnTheAnchor());
+    }
+
+    /** The mark of a permit whose publisher may still push must stay. */
+    @Test
+    void aPublisherThatHasNotEndedKeepsItsPermit() throws Exception {
+        publisherPrints(PUSHED + "\n");
+        CompletableFuture<Finalization> publishing = publishing();
+        units.awaitPod(UnitNames.publisherPod(RUN));
+
+        assertThrows(IllegalStateException.class, () -> takeBack(PERMIT));
+
+        assertNotNull(pod());
+        assertEquals(PERMIT.toString(), permitOnTheAnchor());
+        markEnded(0);
+        publishing.get(30, TimeUnit.SECONDS);
+    }
+
+    @Test
+    void anotherPermitOrAnotherBindingTakesNothingBack() throws Exception {
+        publisherPrints(PUSHED + "\n");
+        endedWith(0);
+
+        takeBack(UUID.fromString("00000000-0000-4000-8000-000000000004"));
+        assertThrows(IllegalStateException.class, () -> units.runtime().takeBackPermit(MockUnits.handle(RUN),
+                new PublicationKey("d".repeat(64)), PERMIT));
+
+        assertNotNull(pod());
+        assertEquals(PERMIT.toString(), permitOnTheAnchor());
+    }
+
+    /** The other order would leave a mark with no pod, and that reads as "may have pushed" for ever. */
+    @Test
+    void theMarkGoesBeforeThePod() throws Exception {
+        publisherPrints(PUSHED + "\n");
+        endedWith(0);
+        server.expect().delete().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + UnitNames.publisherPod(RUN))
+                .andReturn(403, new StatusBuilder().withCode(403).withReason("Forbidden").build()).always();
+
+        assertThrows(RuntimeCallFailedException.class, () -> takeBack(PERMIT));
+
+        assertNotNull(pod());
+        assertNull(permitOnTheAnchor());
     }
 
     /** What a worker asks when it cannot make a link: the pod of an earlier call is read to its end, and none is made. */

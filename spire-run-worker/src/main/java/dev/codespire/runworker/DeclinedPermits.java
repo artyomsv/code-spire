@@ -62,6 +62,51 @@ public class DeclinedPermits {
         }
     }
 
+    /**
+     * Takes back a permit that was claimed and whose publisher could not get the build: the build waits again, and the
+     * permit is declined, in one commit. After it the next permit may publish, so call this only when it is certain that
+     * nothing was pushed.
+     *
+     * @return false when the build is no longer being published with this permit; then nothing was changed
+     */
+    boolean giveBack(RunCommand.PublishWorkRun request) {
+        try (Connection c = dataSource.getConnection()) {
+            c.setAutoCommit(false);
+            boolean isGivenBack = givenBackOrRolledBack(c, request);
+            c.commit();
+            return isGivenBack;
+        } catch (SQLException failure) {
+            throw failed(failure);
+        }
+    }
+
+    private boolean givenBackOrRolledBack(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
+        try {
+            // Not by the permit, which may have expired: a wait that is over throws, and the recovery tries again.
+            HeldBuildRows.limitLockWaits(c, HeldBuildUsers.LIMIT);
+            HeldBuildRows.lock(c, request.runId());
+            if (!waitsAgain(c, request)) {
+                return false;
+            }
+            insert(c, request);
+            return true;
+        } catch (SQLException failure) {
+            c.rollback();
+            throw failure;
+        }
+    }
+
+    private static boolean waitsAgain(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                UPDATE runworker.work_run SET state='ready',updated_at=now()
+                WHERE run_id=? AND permit_id=? AND state='publishing'
+                """)) {
+            ps.setString(1, request.runId());
+            ps.setObject(2, request.permit().deliveryAttemptId());
+            return ps.executeUpdate() == 1;
+        }
+    }
+
     /** A permit lives for minutes. After a day neither its copy nor its report can change anything. */
     private static void deleteOld(Connection c) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(

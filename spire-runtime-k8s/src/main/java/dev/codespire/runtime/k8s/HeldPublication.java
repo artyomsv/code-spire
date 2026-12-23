@@ -27,6 +27,7 @@ import java.util.function.Consumer;
  */
 final class HeldPublication {
     static final String ANOTHER_PERMIT = "The publisher instance does not match its permit";
+    static final String PUBLISHER_NOT_ENDED = "the publisher of this permit has not ended";
     static final String BUILD_NOT_ENDED = "a pod of the build has not ended";
     static final String CLAIM_GONE = "the claim is gone";
     static final String CLAIM_LOST = "the claim lost its volume";
@@ -120,6 +121,36 @@ final class HeldPublication {
         return Optional.empty();
     }
 
+    /**
+     * Only after this permit's publisher said that it could not get the build. The mark goes before the pod: a mark without
+     * its pod reads as "may have pushed" for ever, and a pod without a mark is removed by the next permit.
+     */
+    void takeBack(String runId, ConfigMap anchor, UUID permitId) {
+        if (UnitAnchor.permitOf(anchor).filter(permitId.toString()::equals).isEmpty()) {
+            return;
+        }
+        LatePod.Target target = new LatePod.Target(runId, LatePublisher.PERMITTED);
+        Pod pod = pods.podOf(target.podName(), System.nanoTime() + UnitTeardown.PARK_WAIT.toNanos());
+        if (pod != null && !UnitOutcome.hasEnded(pod)) {
+            throw new IllegalStateException(PUBLISHER_NOT_ENDED);
+        }
+        anchors.clearPermit(runId);
+        pods.removed(target).ifPresent(kept -> {
+            throw new RuntimeCallFailedException(kept);
+        });
+    }
+
+    /** The publisher of a permit that was taken back, when the worker died before it removed the pod: the name is taken. */
+    private Optional<Finalization> leftPublisher(String runId, long deadline) {
+        LatePod.Target target = new LatePod.Target(runId, LatePublisher.PERMITTED);
+        Pod pod = pods.podOf(target.podName(), deadline);
+        if (pod == null) {
+            return Optional.empty();
+        }
+        return (UnitOutcome.hasEnded(pod) ? pods.removed(target) : Optional.of(PUBLISHER_NOT_ENDED))
+                .map(Finalization::faulted);
+    }
+
     /** Nothing exists yet, so a read that fails here ends nothing: the permit is tried again. */
     private Optional<Finalization> refusedBeforeTheMark(String runId, Call call) {
         if (!call.mayStart().getAsBoolean()) {
@@ -136,7 +167,7 @@ final class HeldPublication {
             // A verify pod that a failed removal left on another node holds the claim, and the publisher pod would
             // wait for the volume. A removal that fails here leaves the permit unmarked, so it is tried again.
             verifyLeftovers.remove(runId, null);
-            return Optional.empty();
+            return leftPublisher(runId, call.deadline());
         } catch (KubernetesClientException unreadable) {
             return Optional.of(Finalization.faulted("could not read the claim of run " + runId + ": "
                     + ApiServerFault.describe(unreadable)));

@@ -4,6 +4,7 @@ import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.client.KubernetesClient;
@@ -22,6 +23,8 @@ import java.util.function.Consumer;
  */
 final class HeldUnits {
     static final String NOT_THIS_BINDING = "The retained resources do not match the publication binding";
+    static final String CHECKPOINT_GONE = "the checkpoint this build starts from is gone: run ";
+    static final String HELD = "Publication is held; ordinary teardown cannot discard run ";
     static final String WRONG_RUN = "A publication must name its retained run";
 
     /** One permit as the port hands it over. */
@@ -68,9 +71,29 @@ final class HeldUnits {
         }
     }
 
-    /** A parked unit is found by its anchor alone: the claim with the agent's work must be there too. */
+    /** A held unit goes only through {@link #release} with its binding. */
+    void requireNotHeld(String runId) {
+        if (isHeld(runId)) {
+            throw new IllegalStateException(HELD + runId);
+        }
+    }
+
+    /**
+     * A parked unit is found by its anchor alone, so the anchor must still be held and the claim with the agent's work
+     * must still be there. An API fault is thrown, never read as a missing checkpoint.
+     */
     boolean keepsItsWork(String runId) {
-        return isHeld(runId) && handoff.isKept(runId);
+        try {
+            return isHeld(runId) && handoff.isKept(runId);
+        } catch (KubernetesClientException refused) {
+            throw ApiServerFault.failed("read of the checkpoint of run " + runId, refused);
+        }
+    }
+
+    void requireCheckpoint(String previousRun) {
+        if (!keepsItsWork(previousRun)) {
+            throw UnitNotStartedException.runtime(CHECKPOINT_GONE + previousRun);
+        }
     }
 
     /** The unit's anchor, when it carries exactly this binding. A unit that is gone matches none. */
@@ -94,6 +117,15 @@ final class HeldUnits {
         ConfigMap anchor = requireHeld(request.handle(), request.binding());
         return publication.publish(new HeldPublication.Permit(anchor, request.permitId(), request.publication()),
                 lines, mayStart);
+    }
+
+    void takeBack(RunHandle handle, PublicationKey binding, UUID permitId) {
+        ConfigMap anchor = requireHeld(handle, binding);
+        try {
+            publication.takeBack(handle.runId(), anchor, permitId);
+        } catch (KubernetesClientException refused) {
+            throw ApiServerFault.failed("take-back of the permit of run " + handle.runId(), refused);
+        }
     }
 
     /** The anchor goes, and the claim with it. */

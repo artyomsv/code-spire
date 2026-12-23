@@ -5,12 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.work.WorkPublicationPermit;
 import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -149,6 +151,20 @@ abstract class HeldBuildCase {
 
     static RunResult.RunFailed superseded(RunCommand.ExecuteWorkRun build) {
         return new RunResult.RunFailed(build.runId(), "CANCELLED", "TEST superseded", false, null, List.of());
+    }
+
+    /** As the orchestrator issues it: the database has no smaller part of a second. */
+    static RunCommand.PublishWorkRun permitOf(RunCommand.ExecuteWorkRun held) {
+        WorkPublicationPermit permit = HeldBuildFixture.permitOf(held).permit();
+        return HeldBuildFixture.permitOf(held).withPermit(new WorkPublicationPermit(permit.work(), permit.deliveryAttemptId(),
+                permit.head(), permit.issuedAt().truncatedTo(ChronoUnit.MICROS), permit.expiresAt(), permit.protectedPaths()));
+    }
+
+    /** The next permit of the same delivery. */
+    static RunCommand.PublishWorkRun later(RunCommand.PublishWorkRun declined) {
+        WorkPublicationPermit permit = declined.permit();
+        return declined.withPermit(new WorkPublicationPermit(permit.work(), permit.deliveryAttemptId(), permit.head(),
+                permit.issuedAt().plusSeconds(1), permit.expiresAt(), permit.protectedPaths()));
     }
 
     /** The checks of the build that the next user must end or remove. */

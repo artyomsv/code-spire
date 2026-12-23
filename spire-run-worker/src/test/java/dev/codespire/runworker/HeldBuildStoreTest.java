@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.contract.store.SealedBuildStore;
-import dev.codespire.contract.work.WorkPublicationPermit;
 import dev.codespire.encryption.EncryptionService;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -82,20 +81,6 @@ class HeldBuildStoreTest extends HeldBuildCase {
         assertTrue(publications.claim(HeldBuildFixture.permitOf(held).withStore(STORE)));
 
         assertNull(rowOf(held).permit().store());
-    }
-
-    private RunCommand.PublishWorkRun permitOf(RunCommand.ExecuteWorkRun held) {
-        // As the orchestrator issues it: the database has no smaller part of a second.
-        WorkPublicationPermit permit = HeldBuildFixture.permitOf(held).permit();
-        return HeldBuildFixture.permitOf(held).withPermit(new WorkPublicationPermit(permit.work(), permit.deliveryAttemptId(),
-                permit.head(), permit.issuedAt().truncatedTo(java.time.temporal.ChronoUnit.MICROS), permit.expiresAt(),
-                permit.protectedPaths()));
-    }
-
-    private static RunCommand.PublishWorkRun later(RunCommand.PublishWorkRun declined) {
-        WorkPublicationPermit permit = declined.permit();
-        return declined.withPermit(new WorkPublicationPermit(permit.work(), permit.deliveryAttemptId(), permit.head(),
-                permit.issuedAt().plusSeconds(1), permit.expiresAt(), permit.protectedPaths()));
     }
 
     @Test
