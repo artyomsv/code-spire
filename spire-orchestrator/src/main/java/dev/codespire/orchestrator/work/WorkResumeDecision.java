@@ -1,0 +1,55 @@
+package dev.codespire.orchestrator.work;
+
+import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.work.WorkExecution;
+import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkProgress;
+import dev.codespire.orchestrator.work.WorkItemControl.ResumeRequest;
+import dev.codespire.orchestrator.work.WorkItemTransitions.Observation;
+import dev.codespire.orchestrator.work.WorkItemTransitions.Outcome;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.List;
+
+/** A submitted choice and the evidence read again for this command. Apply only under the item lock. */
+record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePreview.Checked checked) {
+    WorkResumeDecision {
+        if (subject == null || subject.isBlank()) throw new jakarta.ws.rs.ForbiddenException();
+    }
+
+    Outcome refusal(Connection connection, List<EventEnvelope> history, WorkItemEvent item) throws SQLException {
+        WorkResumePreview.Preview preview = checked.preview();
+        if (history.size() != request.expectedRevision() || history.size() != preview.revision()
+                || !history.getLast().eventId().equals(checked.eventId()))
+            return new Outcome(409, "work_item_changed", item);
+        if (!"suspended".equals(item.workflowStatus()) || !item.phase().equals(preview.phase()))
+            return new Outcome(409, "resume_requires_suspended_item", item);
+        Outcome refused = WorkReadmission.resumeRefusal(connection, history, item);
+        if (refused != null) return refused;
+        ResumeOptions.Option option = preview.choices().stream()
+                .filter(o -> o.choice() == request.choice()).findFirst().orElseThrow();
+        if (!option.isAvailable()) return new Outcome(409, option.refusals().getFirst(), item);
+        if (!request.binding().equals(preview.binding())) return new Outcome(409, "resume_preview_changed", item);
+        if (request.choice() != ResumeOptions.Choice.CONTINUE || !"review".equals(item.phase()))
+            return new Outcome(409, "resume_choice_not_supported", item);
+        return null;
+    }
+
+    WorkItemEvent continued(WorkItemEvent item, WorkItemTransitions transitions) {
+        Observation observed = checked.observation();
+        String head = checked.preview().targets().workBranch().head();
+        WorkExecution prior = item.progress().execution();
+        boolean same = head.equals(prior.head());
+        WorkExecution execution = new WorkExecution(prior.runId(), prior.build(), head,
+                same ? prior.verificationAttempt() : null, same ? prior.verification() : null,
+                prior.pullRequest(), null, null, same ? prior.acceptance() : null);
+        // V87 permits one started attempt per phase and generation. Retire the interrupted review
+        // in the audit event before starting its replacement, without recording another charge.
+        WorkProgress progress = item.progress();
+        if ("review".equals(progress.attemptPhase()) && "started".equals(progress.attemptState()))
+            progress = progress.finish(0, 0, 0);
+        return item.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
+                transitions.select(observed, item), "review", "awaiting_input", "resume_continue", "OPERATOR_RESUMED",
+                null, progress.withExecution(execution)).controlled(item.control().action(subject, request.note(), head));
+    }
+}

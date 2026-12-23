@@ -37,7 +37,7 @@ public class WorkItemControl {
             return new WorkItemTransitions.Outcome(409, "resume_requires_suspended_item", reference);
         if (store.history(id).size() != request.expectedRevision())
             return new WorkItemTransitions.Outcome(409, "work_item_changed", reference);
-        return transitions.resumeControlled(id, subject, request, previews.observe(id));
+        return transitions.resumeControlled(id, new WorkResumeDecision(subject, request, previews.observe(id)));
     }
 
     /**

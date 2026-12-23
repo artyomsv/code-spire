@@ -37,7 +37,7 @@ public class WorkResumePreview {
         return observe(id).preview();
     }
 
-    record Checked(Preview preview, Observation observation, long setupRevision) {}
+    record Checked(Preview preview, Observation observation, long setupRevision, java.util.UUID eventId) {}
 
     Checked observe(String id) {
         List<EventEnvelope> history = history(id);
@@ -56,7 +56,7 @@ public class WorkResumePreview {
         String binding = binding(history.getLast(), observed, new Snapshot(setup.revision(), evidence.targets(), choices));
         if (history(id).size() != history.size()) throw conflict("work_item_changed");
         return new Checked(new Preview(history.size(), binding, item.phase(), item.generation(), evidence.targets(), options.budget(),
-                "Each additional retry or fix uses another build run. Usage carries across generations.", choices), observed, setup.revision());
+                "Each additional retry or fix uses another build run. Usage carries across generations.", choices), observed, setup.revision(), history.getLast().eventId());
     }
 
     private WorkItemEvent checked(WorkItemEvent item, Observation observed) {

@@ -1619,18 +1619,8 @@ public class ReviewProjection {
         }
     }
 
-    /**
-     * Reset the row to an in-progress state for a manual re-run of {@code round}, clearing any prior terminal error;
-     * once per round, never over a header this or a later round wrote (V121).
-     *
-     * <p>Deliberately does NOT touch {@code attempt}, which is NOT the run identity a charge is keyed under: only the
-     * ADR-016 auto-retry paths ({@link #retryPipeline}, {@link #scheduleRetry}) write it, and they keep the worker's
-     * claims, so one paid call dispatched more than once must COLLAPSE its charges. A re-run clears the claims, so its
-     * charges must SEPARATE; the run number comes from {@link dev.codespire.orchestrator.llm.ReviewRuns} instead.
-     */
-    public void markRerunStarted(String reviewId, int round) {
-        markRerunStarted(reviewId, round, null);
-    }
+    /** Keep the retry attempt. A paid rerun separates claims and charges by round and fresh token (V121). */
+    public void markRerunStarted(String reviewId, int round) { markRerunStarted(reviewId, round, null); }
 
     /** A factory resume supplies a freshly verified branch tip, which may precede its push webhook. */
     public void markRerunStarted(String reviewId, int round, String head) {

@@ -56,7 +56,10 @@ public final class ResumeOptions {
         List<String> reasons = common();
         String phase = item.phase();
         if (!"review".equals(phase)) reasons.add("resume_choice_not_supported");
-        if ("review".equals(phase)) add(reasons, evidence.restartHold());
+        if ("review".equals(phase)) {
+            add(reasons, evidence.restartHold());
+            if (item.steps() != null && !item.steps().done()) reasons.add("plan_steps_incomplete");
+        }
         ResumeBudget.Cost cost = budget.continuing(phase, item.steps(), mode);
         if (!Set.of("build", "land", "review").contains(phase)) reasons.add("unsupported_resume_phase");
         else requirePhase(reasons, phase);
@@ -74,14 +77,15 @@ public final class ResumeOptions {
 
     private String description() {
         String action = switch (item.phase()) {
-            case "review" -> "Request fresh review of the current head.";
+            case "review" -> "approve".equals(item.policy().effective().get(WorkPolicy.Phase.REVIEW))
+                    ? "Open a new review decision before requesting fresh review." : "Request fresh review of the current head.";
             case "land" -> "Recheck the head and request a new land decision without merging.";
             case "build" -> "Retry only the interrupted build, then finish any remaining steps.";
             default -> "Continuation is unavailable for this phase.";
         };
         String target = evidence.targets().pullRequest() == null
                 ? "Keep usable checkpoints and the planned branch."
-                : "Keep the branch and pull request open. Use its current head instead of an old checkpoint.";
+                : "Keep the branch and pull request open. Retain usable checkpoints and use the current branch head.";
         return "Keep this generation, approved drafts and completed steps. " + target + " " + action;
     }
 

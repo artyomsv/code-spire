@@ -65,43 +65,26 @@ public class WorkItemTransitions {
         return advance(id,expectedRevision,observe(item),readmit,null);
     }
 
-    Outcome resumeControlled(String id, String subject, WorkItemControl.ResumeRequest request, WorkResumePreview.Checked checked) {
-        Observation observed = checked.observation();
-        var preview = checked.preview();
+    Outcome resumeControlled(String id, WorkResumeDecision command) {
+        Observation observed = command.checked().observation();
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
                 if (!current(c, observed)) return new Outcome(503, "authority_changed_during_read", require(id));
-                if (defaults.get(c, observed.source().repositoryId(), true).revision() != checked.setupRevision())
+                if (defaults.get(c, observed.source().repositoryId(), true).revision() != command.checked().setupRevision())
                     return new Outcome(409, "build_defaults_changed", require(id));
                 lockItem(c, id);
-                var history = store.history(id);
-                var item = (WorkItemEvent) history.getLast().payload();
-                if (history.size() != request.expectedRevision() || history.size() != preview.revision())
-                    return new Outcome(409, "work_item_changed", item);
-                if (!"suspended".equals(item.workflowStatus()) || !item.phase().equals(preview.phase()))
-                    return new Outcome(409, "resume_requires_suspended_item", item);
-                Outcome refused = WorkReadmission.resumeRefusal(c, history, item);
+                List<EventEnvelope> history = store.history(id);
+                WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
+                Outcome refused = command.refusal(c, history, item);
                 if (refused != null) return refused;
-                var option = preview.choices().stream().filter(o -> o.choice() == request.choice()).findFirst().orElseThrow();
-                if (!option.isAvailable()) return new Outcome(409, option.refusals().getFirst(), item);
-                if (!request.binding().equals(preview.binding())) return new Outcome(409, "resume_preview_changed", item);
-                if (request.choice() != ResumeOptions.Choice.CONTINUE || !"review".equals(item.phase()))
-                    return new Outcome(409, "resume_choice_not_supported", item);
-                String head = option.startHead();
-                WorkExecution prior = item.progress().execution();
-                boolean same = head.equals(prior.head());
-                WorkExecution execution = new WorkExecution(prior.runId(), prior.build(), head,
-                        same ? prior.verificationAttempt() : null, same ? prior.verification() : null,
-                        prior.pullRequest(), null, null, same ? prior.acceptance() : null);
-                var resumed = item.decision(observed.policy().revision(), authority(observed.source()), select(observed,item),
-                        "review", "awaiting_input", "resume_continue", "OPERATOR_RESUMED", null,
-                        item.progress().withExecution(execution)).controlled(item.control().action(subject, request.note(), head));
+                WorkItemEvent resumed = command.continued(item, this);
                 if (!capability.available(resumed, "review")) return new Outcome(409, "review_capability_unavailable", item);
                 UUID decision = UUID.randomUUID();
-                String cause = "operator-resume:" + request.choice() + ":" + decision;
+                String cause = "operator-resume:" + command.request().choice() + ":" + decision;
                 store.appendDecision(c, history, resumed, cause);
-                var next = WorkItemLifecycle.enter(resumed, item, store.history(id).size(), false, clock.now(), true, decision, entryMode(history));
-                store.appendDecision(c, store.history(id), next, cause + ":review");
+                history = store.history(id);
+                WorkItemEvent next = WorkItemLifecycle.enter(resumed, resumed, history.size(), false, clock.now(), true, decision, entryMode(history));
+                store.appendDecision(c, history, next, cause + ":review");
                 return new Outcome(200, next.reason(), next);
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
             catch (java.io.IOException failure) { throw new IllegalStateException("Cannot persist operator resume", failure); }

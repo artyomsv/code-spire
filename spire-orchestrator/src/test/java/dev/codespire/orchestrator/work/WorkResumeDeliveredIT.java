@@ -82,6 +82,38 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
         checks(head, "success");
     }
 
+    @Test void changedPolicyBetweenObservationAndLockCannotStartReview() throws Exception {
+        String id = delivered(61);
+        control.suspend(id, "scm", "TEST-takeover", "900123", HEAD);
+        tip(id, HEAD);
+        var checked = previews.observe(id);
+        var preview = checked.preview();
+        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, preview.revision(), preview.binding(), "TEST-ready");
+        var command = new WorkResumeDecision("TEST-operator", request, checked);
+        saveCeiling("suggest");
+        assertEquals("authority_changed_during_read", transitions.resumeControlled(id, command).reason());
+        assertEquals("review_off", control.resume(id, "TEST-operator", request).reason());
+        assertEquals(preview.revision(), store.history(id).size());
+        assertEquals("suspended", store.load(id).workflowStatus());
+    }
+
+    @Test void aReviewApprovalPolicyNeedsANewDecision() throws Exception {
+        String id = delivered(61, "autonomous-land-review-approve");
+        control.suspend(id, "scm", "TEST-takeover", "900123", HEAD);
+        tip(id, HEAD);
+        var preview = previews.preview(id);
+        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, preview.revision(), preview.binding(), "TEST-ready");
+        assertEquals(200, control.resume(id, "TEST-admin", request).status());
+        var item = store.load(id);
+        assertEquals("review", item.phase());
+        assertEquals("OPEN", item.gate().state());
+        observer.advance(id);
+        forge.verify(0, postRequestedFor(urlEqualTo(pulls() + "/requested_reviewers")));
+        approve(id);
+        observer.advance(id);
+        forge.verify(1, postRequestedFor(urlEqualTo(pulls() + "/requested_reviewers")));
+    }
+
     @Test void staleEvidenceAndLostEligibilityLeaveTheDecisionUntouched() throws Exception {
         String id = delivered(61);
         control.suspend(id, "scm", "TEST-takeover", "900123", HEAD);
@@ -125,14 +157,19 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
         assertEquals("TEST-reviewed", resumed.control().note());
         assertEquals(head, resumed.control().observedHead());
         assertNotEquals(before.progress().attemptId(), resumed.progress().attemptId());
+        assertEquals(1, count("SELECT count(*) FROM work_phase_attempt WHERE id=? AND state='completed'", before.progress().attemptId()));
+        assertEquals(1, count("SELECT count(*) FROM work_phase_attempt WHERE work_item_id=? AND phase='review' AND state='started'", id));
         if (blocked) assertNull(resumed.progress().execution().verification());
+        var broker = new dev.codespire.orchestrator.lifecycle.InMemoryReviewLifecycle(state -> {});
+        io.quarkus.test.junit.QuarkusMock.installMockForType(broker.using(events),
+                dev.codespire.orchestrator.lifecycle.ReviewLifecycleService.class);
         var sent = new java.util.ArrayList<dev.codespire.contract.command.ActionCommand>();
         io.quarkus.test.junit.QuarkusMock.installMockForType(new dev.codespire.orchestrator.pipeline.CommandsEmitter() {
             @Override public void emit(dev.codespire.contract.command.ActionCommand command) { sent.add(command); }
         }, dev.codespire.orchestrator.pipeline.CommandsEmitter.class);
         observer.advance(id);
         domain.on(old);
-        observer.advance(id);
+        freshObserver().advance(id);
         assertEquals(1, sent.size());
         assertEquals(head, ((dev.codespire.contract.command.ActionCommand.FetchDiff) sent.getFirst()).commit());
         assertNotEquals(token, runToken());
