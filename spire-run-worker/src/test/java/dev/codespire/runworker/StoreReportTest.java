@@ -27,6 +27,17 @@ class StoreReportTest {
         assertTrue(report.bytes().isEmpty());
     }
 
+    @Test
+    void aProvedBundleCountsForItsOwnHeadOnly() {
+        String head = "a".repeat(40);
+        report.accept("{\"event\":\"store_bundle\",\"head\":\"" + head + "\",\"sha256\":\"" + "b".repeat(64) + "\"}");
+
+        assertEquals(Optional.of("b".repeat(64)), report.bundleOf(head));
+        assertTrue(report.bundleOf("c".repeat(40)).isEmpty());
+        report.accept("{\"event\":\"store_bundle\",\"head\":\"" + head + "\",\"sha256\":\"TEST\"}");
+        assertTrue(report.bundleOf(head).isEmpty(), "what is no digest names no bundle");
+    }
+
     /** The cause goes to a screen, so only a word of the known form is passed on. */
     @Test
     void aCauseThatIsNoWordIsNotRepeated() {

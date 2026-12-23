@@ -94,7 +94,7 @@ public final class PublisherMain {
                 new OutcomeWriter(System.out, config.credential().username(), config.credential().secret())
                         .hiding(StoreSettings.secretsIn(System.getenv()));
         int exitCode = mode == PublicationPolicy.Mode.PERMITTED
-                ? publishPermitted(System.getenv(), config, publication, outcome)
+                ? publishPermitted(System.getenv(), new Permitted(config, publication), outcome)
                 : how.publish(config, publication, outcome);
         if (exitCode != 0) {
             System.exit(exitCode);
@@ -102,11 +102,15 @@ public final class PublisherMain {
     }
 
     /** A permitted publication may read its build from the build store; nothing is pushed when it cannot be read. */
-    static int publishPermitted(Map<String, String> env, PublisherConfig config, PublicationPolicy permit,
-                                OutcomeWriter outcome) {
+    static int publishPermitted(Map<String, String> env, Permitted publication, OutcomeWriter outcome) {
+        PublisherConfig config = publication.config();
         int fetched = StoredHandoff.fetchOrReport(env,
-                new StoredHandoff.Wanted(permit.head(), config.handoffDir()), outcome);
-        return fetched != 0 ? fetched : publish(config, permit, outcome);
+                new StoredHandoff.Wanted(publication.permit().head(), config.handoffDir()), outcome);
+        return fetched != 0 ? fetched : publish(config, publication.permit(), outcome);
+    }
+
+    /** What is published, and the permit for it. */
+    record Permitted(PublisherConfig config, PublicationPolicy permit) {
     }
 
     /** One publication from start to finish, as an exit code; separated from {@link #run} so a test can drive it. */
@@ -114,7 +118,8 @@ public final class PublisherMain {
         PublicationPolicy.Mode mode = publication.mode();
         int exitCode = 0;
         try (PublishRepo repo = PublishRepo.cloneBranch(config.remoteUri(), config.baseBranch(),
-                Files.createTempDirectory("spire-publish-clone-"), config.credential())) {
+                Files.createTempDirectory("spire-publish-clone-"), config.credential());
+             StoreBundle bundle = StoreBundle.of(config, publication, repo)) {
 
             PublishCycle cycle = new PublishCycle(repo, config.baseCommit(), config.branch(),
                     config.protectedPaths(), config.bundleMaxBytes(), config.credential(), outcome, publication,
@@ -143,6 +148,8 @@ public final class PublisherMain {
             }
             if (!carryOn || !cycle.finish()) {
                 exitCode = 1;
+            } else {
+                bundle.report(cycle.checkpoint(), outcome);
             }
         } catch (IOException | GitAPIException | InterruptedException | RuntimeException e) {
             // The process boundary: every failure that reaches here is reported on stdout as the
@@ -182,11 +189,16 @@ public final class PublisherMain {
             throw new IllegalArgumentException("only a held publication is gated after its agent");
         }
         try (PublishRepo repo = PublishRepo.cloneBranch(config.remoteUri(), config.baseBranch(),
-                Files.createTempDirectory("spire-publish-clone-"), config.credential())) {
+                Files.createTempDirectory("spire-publish-clone-"), config.credential());
+             StoreBundle bundle = StoreBundle.of(config, held, repo)) {
             PublishCycle cycle = new PublishCycle(repo, config.baseCommit(), config.branch(),
                     config.protectedPaths(), config.bundleMaxBytes(), config.credential(), outcome, held,
                     config.landingBranch());
-            return EndedGate.gate(config.handoffDir(), cycle, outcome) ? 0 : 1;
+            if (!EndedGate.gate(config.handoffDir(), cycle, outcome)) {
+                return 1;
+            }
+            bundle.report(cycle.checkpoint(), outcome);
+            return 0;
         } catch (IOException | GitAPIException | RuntimeException e) {
             // The same process boundary as publish above.
             outcome.failed("PUBLISHER_FAILED", e.getClass().getSimpleName() + ": " + e.getMessage());

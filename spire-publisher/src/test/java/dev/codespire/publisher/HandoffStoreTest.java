@@ -31,14 +31,12 @@ class HandoffStoreTest extends StoredHandoffCase {
     }
 
     @Test
-    void theBundleWithTheReadyCommitIsSentAndNotANewerOne() throws Exception {
+    void theProvedBundleIsSentAndNotANewerOne() throws Exception {
         String ready = git.agentHead();
         byte[] wanted = Files.readAllBytes(git.handoff.resolve("1.bundle"));
         git.commitAndBundle("two.txt", "TEST two");
-        Map<String, String> env = upload();
-        env.put(StoreSettings.HEAD, ready);
 
-        assertEquals(0, HandoffStoreMain.run(env, stdout), output());
+        assertEquals(0, HandoffStoreMain.run(upload(), stdout), output());
 
         Path read = dir.resolve("read");
         StoredHandoff.fetch(download(), new StoredHandoff.Wanted(ready, read));
@@ -46,9 +44,9 @@ class HandoffStoreTest extends StoredHandoffCase {
     }
 
     @Test
-    void aBuildWithoutTheReadyCommitIsNotStored() throws Exception {
+    void aBuildWithoutTheProvedBundleIsNotStored() throws Exception {
         Map<String, String> env = upload();
-        env.put(StoreSettings.HEAD, "c".repeat(40));
+        env.put(StoreSettings.BUNDLE, "c".repeat(64));
 
         assertStoreFailed(env, HandoffUpload.BUNDLE_MISSING);
         assertEquals(0, store.requests);
@@ -104,15 +102,30 @@ class HandoffStoreTest extends StoredHandoffCase {
         now[0] = Duration.ofSeconds(5).toNanos();
         assertThrows(StoreUnavailableException.class, budget::left);
 
-        assertFalse(new HandoffUpload(upload(), budget).run(git.agentHead(), new OutcomeWriter(stdout)));
+        assertFalse(new HandoffUpload(upload(), budget).run(upload().get(StoreSettings.BUNDLE), new OutcomeWriter(stdout)));
 
         assertEquals("{\"event\":\"store_failed\",\"cause\":\"no_time\"}", output().strip());
         assertEquals(0, store.requests);
     }
 
+    /** The time ends inside the local work, before a request is made: in the search, the copy or the encryption. */
+    @Test
+    void localWorkStopsAtTheEndOfTheTimeToo() throws Exception {
+        for (int asks = 1; asks <= 6; asks++) {
+            captured.reset();
+            long[] asked = {0};
+            StoreBudget budget = StoreBudget.of(Duration.ofNanos(asks), () -> asked[0]++);
+
+            assertFalse(new HandoffUpload(upload(), budget).run(upload().get(StoreSettings.BUNDLE), new OutcomeWriter(stdout)));
+
+            assertEquals("{\"event\":\"store_failed\",\"cause\":\"no_time\"}", output().strip(), "after " + asks);
+        }
+        assertEquals(0, store.requests);
+    }
+
     @Test
     void aWrongSettingIsNamedButNotQuoted() throws Exception {
-        for (String name : List.of(StoreSettings.PUT_URL, StoreSettings.KEY, StoreSettings.RUN, StoreSettings.HEAD)) {
+        for (String name : List.of(StoreSettings.PUT_URL, StoreSettings.KEY, StoreSettings.RUN, StoreSettings.BUNDLE)) {
             Map<String, String> env = upload();
             env.remove(name);
             assertStoreFailed(env, HandoffUpload.MISCONFIGURED);

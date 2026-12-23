@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.store.BuildStoreNotice;
+import dev.codespire.secrets.WithoutText;
 import io.quarkus.kafka.client.serialization.ObjectMapperDeserializer;
 import org.jboss.logging.Logger;
 
@@ -18,7 +19,7 @@ public class BuildStoreNoticeDeserializer extends ObjectMapperDeserializer<Build
         try {
             return super.deserialize(topic, data);
         } catch (RuntimeException unreadable) {
-            LOG.errorf("a record on %s could not be read (%s) and is dropped", topic, unreadable.getClass().getSimpleName());
+            LOG.errorf(WithoutText.of(unreadable), "a record on %s could not be read and is dropped", topic);
             return null;
         }
     }

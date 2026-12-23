@@ -1,5 +1,7 @@
 package dev.codespire.orchestrator.work;
 
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -47,6 +49,24 @@ class WorkBuildStoreIT extends WorkBuildStoreCase {
 
         assertNull(command.store());
         assertEquals(1, count("SELECT count(*) FROM factory_run WHERE run_id = ? AND asked_store_id IS NULL", command.runId()));
+    }
+
+    /** The keyset of the installation was replaced. The run page must not say that disk was selected. */
+    @Test
+    void aSelectedStoreWhoseKeysCannotBeReadIsNamedOnTheRun() throws Exception {
+        UUID store = select("a");
+        execute("UPDATE build_store SET secret_key_enc = access_key_enc WHERE id = ?", store);
+
+        RunCommand.ExecuteWorkRun command = dispatch(55);
+
+        assertNull(command.store());
+        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE run_id = ? AND asked_store_id = ?", command.runId(), store));
+        assertNull(runs.find(command.runId()).orElseThrow().publication().heldWhy(), "it is not finished");
+        selectDisk();
+        given().get(SETTING).then().body("earlier[0].waitingBuilds", equalTo(0));
+        ready(command, HeldIn.disk(null));
+        assertEquals("DISK", runs.find(command.runId()).orElseThrow().publication().heldIn());
+        assertEquals("keys_unreadable", runs.find(command.runId()).orElseThrow().publication().heldWhy());
     }
 
     /** The check and the delivery need the store that has the build, whatever is selected by then. */
@@ -155,6 +175,7 @@ class WorkBuildStoreIT extends WorkBuildStoreCase {
         assertNotEquals(first, permits.getLast().permit().issuedAt());
         saga.on(new RunWorkStoreUnavailable(command.runId(), attempt, first));
         assertEquals(1, effects(attempt, "state = 'publishing'"), "a late message took back a newer permit");
+        assertEquals(Set.of(), silent, "a late message says nothing about the store as it is now");
         assertTrue(cancelled.isEmpty());
     }
 

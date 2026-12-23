@@ -17,8 +17,9 @@ import java.util.concurrent.TimeoutException;
 import javax.net.ssl.SSLException;
 
 /**
- * One request to a signed link, with one time limit for all of it. It follows no redirect and tries nothing twice. It uses
- * this process's own proxy, credentials and trusted certificates ({@link CorporateTransport}).
+ * One request to a signed link, with one time limit for all of it. It follows no redirect and tries nothing twice. It goes
+ * where {@link StoreRoute} allows, and else uses this process's own proxy, credentials and trusted certificates
+ * ({@link CorporateTransport}).
  */
 final class StoreTransfer implements AutoCloseable {
 
@@ -27,24 +28,45 @@ final class StoreTransfer implements AutoCloseable {
     private static final int FORBIDDEN = 403;
     private static final int NOT_FOUND = 404;
 
+    static {
+        // For the name that a link was signed for, when the connection is made to a checked address. The client reads this
+        // once, so it is set before the first one is made.
+        System.setProperty("jdk.httpclient.allowRestrictedHeaders", "host");
+    }
+
+    private final StoreRoute.Hop hop;
+
     private final HttpClient client;
 
-    StoreTransfer() {
+    /** @throws StoreUnavailableException when the link leads to an address that must not be called */
+    StoreTransfer(URI link) throws StoreUnavailableException {
+        this(link, StoreRoute.ofThisProcess());
+    }
+
+    StoreTransfer(URI link, StoreRoute route) throws StoreUnavailableException {
+        hop = route.to(link);
         HttpClient.Builder builder = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .followRedirects(HttpClient.Redirect.NEVER);
         Authenticator proxy = Authenticator.getDefault();
-        if (proxy != null) {
+        if (hop.isDirect()) {
+            builder.proxy(HttpClient.Builder.NO_PROXY);
+        } else if (proxy != null) {
             builder.authenticator(proxy);
         }
         client = builder.build();
     }
 
+    private HttpRequest.Builder request() {
+        HttpRequest.Builder request = HttpRequest.newBuilder(hop.target());
+        return hop.hostHeader() == null ? request : request.header("Host", hop.hostHeader());
+    }
+
     /** Writes the file as the object. A file has a known length, which the store asks for. */
-    void put(URI link, Path file, StoreBudget budget) throws StoreUnavailableException {
+    void put(Path file, StoreBudget budget) throws StoreUnavailableException {
         HttpResponse<Void> answer;
         try {
-            HttpRequest request = HttpRequest.newBuilder(link).PUT(HttpRequest.BodyPublishers.ofFile(file)).build();
+            HttpRequest request = request().PUT(HttpRequest.BodyPublishers.ofFile(file)).build();
             answer = sent(request, HttpResponse.BodyHandlers.discarding(), budget.left());
         } catch (FileNotFoundException gone) {
             throw new StoreUnavailableException(StoreUnavailableException.NOT_WRITTEN);
@@ -63,8 +85,8 @@ final class StoreTransfer implements AutoCloseable {
      *
      * @return false only when the store answered that there is no such object
      */
-    boolean get(URI link, Target target, StoreBudget budget) throws StoreUnavailableException {
-        HttpRequest request = HttpRequest.newBuilder(link).GET().build();
+    boolean get(Target target, StoreBudget budget) throws StoreUnavailableException {
+        HttpRequest request = request().GET().build();
         HttpResponse<Path> answer = sent(request, head -> isWanted(head, target)
                 ? BodySubscribers.ofFile(target.file()) : BodySubscribers.replacing(null), budget.left());
         if (answer.statusCode() == NOT_FOUND) {

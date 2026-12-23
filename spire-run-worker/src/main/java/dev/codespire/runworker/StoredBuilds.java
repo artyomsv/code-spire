@@ -6,6 +6,7 @@ import jakarta.inject.Inject;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 
 /** What {@link WorkRunWorker} and {@link WorkVerifyWorker} need to know about finished builds in a build store. */
 @ApplicationScoped
@@ -22,6 +23,9 @@ public class StoredBuilds {
     @Inject
     BuildStoreCalls calls;
 
+    @Inject
+    HeldDisks disks;
+
     /** How long a second and a third question wait. Not final: a test does not wait. */
     Duration pause = Duration.ofSeconds(2);
 
@@ -35,8 +39,8 @@ public class StoredBuilds {
     }
 
     /** The object of a build that its store confirmed. */
-    Optional<HeldObject> confirmed(String runId) {
-        return objects.find(runId).filter(HeldObject::isStored);
+    Optional<HeldObject.Place> confirmed(String runId) {
+        return objects.confirmed(runId);
     }
 
     /** Asks the store that has the build of this run, once. */
@@ -65,10 +69,11 @@ public class StoredBuilds {
     }
 
     List<String> owedDrops() {
-        return objects.owedDrops();
+        return disks.owed();
     }
 
-    void dropped(String runId) {
-        objects.dropped(runId);
+    /** @see HeldDisks#drop */
+    boolean drop(String runId, BooleanSupplier removal) {
+        return disks.drop(runId, removal);
     }
 }

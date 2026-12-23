@@ -47,7 +47,7 @@ public class WorkRunStore {
      * @return claimed with the checks of the held build that must end before this build starts
      */
     HeldClaim claim(RunCommand.ExecuteWorkRun execution) {
-        byte[] payload = encode(execution.runId(), "execution", execution);
+        byte[] payload = encode(execution.runId(), "execution", execution.withoutStores());
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
             // The start the command asked for, even when the build later starts from the base: that run is retired too.

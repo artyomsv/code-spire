@@ -199,8 +199,13 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   encrypted in `runworker.work_run`, so who can read the bucket reads no code, and an object of another run does not open. The
   store's keys go to the run worker encrypted, in each command and on `cs.build-stores`; the broker sees no key. The link and the data
   key are secrets of a run: `OutcomeWriter` and the log filter remove them, and no exception holds them. A deleted store loses its
-  keys in the orchestrator at once and in each run worker with the next `BuildStoresCurrent` it reads. Its objects stay in
-  the bucket.
+  keys in the orchestrator at once and in each run worker with the next `BuildStoresCurrent` it reads. No other row holds them:
+  every command is saved without its stores. Two copies are not removed by a delete, both encrypted: records in Kafka until
+  their retention ends, and a command in `dlq_entry` after it failed. If one of them is sent again, the run worker refuses a store
+  that it knows as deleted. To be sure, change the keys at the store. Its objects stay in the bucket.
+  The publisher follows an `http` link only to a private address, at the connection itself and with no proxy. It follows an
+  `https` link through the container's proxy if there is one, because an installation behind a corporate proxy must work; there the
+  certificate proves the name, and the proxy decides which addresses it reaches.
 - **The build storage calls an address that an admin types.** A save checks the host that is really called, which holds the
   bucket when the path style is off. The client's own name lookup refuses loopback, link-local and
   unspecified addresses, also inside an IPv6 address, at every connect, and connects to the addresses it checked, so a name

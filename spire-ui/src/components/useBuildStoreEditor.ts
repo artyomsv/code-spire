@@ -92,11 +92,14 @@ export function useBuildStoreEditor(initial: BuildStoreSetting) {
     return { tested: await testBuildStore(saved.revision, valuesOf(form, keys.read())) };
   }
 
-  /** What is typed stays. A test spoke about keys that may be deleted now, so it does not count any more. */
+  /**
+   * What is typed stays. A test spoke about keys that may be deleted now, so it does not count any more. The delete is one
+   * change. If the setting is further on than that, somebody else changed it too.
+   */
   function deleted(left: BuildStoreSetting) {
     writeLive(client, buildStoreKey, left);
-    setState(current => ({ ...current, saved: { ...current.saved, earlier: left.earlier }, tested: null,
-      notice: 'The S3 place is deleted.', error: null }));
+    setState(current => ({ ...current, saved: left, tested: null, notice: 'The S3 place is deleted.', error: null,
+      stale: current.stale || left.revision !== current.saved.revision + 1 }));
   }
 
   return {

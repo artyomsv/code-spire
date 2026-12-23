@@ -500,7 +500,7 @@ public class FactoryRunProjection {
                             rs.getString("review_id"), rs.getString("finding_ref"),
                             rs.getString("failure_cause"), instant(rs, "started_at"),
                             instant(rs, "ended_at"), costOf(rs), rs.getString("pr_url"),
-                            rs.getString("pr_error"), instant(rs, "agent_started_at"), publicationOf(rs),
+                            rs.getString("pr_error"), instant(rs, "agent_started_at"), RunPlaces.publicationOf(rs),
                             RunSpendReader.listCost(rs.getLong("seat_lines"), rs.getLong("unlisted_lines"),
                                     rs.getLong("list_cost"))));
                 }
@@ -1461,18 +1461,6 @@ public class FactoryRunProjection {
                 rs.getString("base_branch"), rs.getString("base_commit"), rs.getString("branch"),
                 rs.getString("pushed_as"), rs.getString("review_id"), rs.getString("finding_ref"),
                 rs.getString("task_summary"), instant(rs, "started_at"), instant(rs, "ended_at"),
-                spend.cost(), spend, publicationOf(rs));
-    }
-
-    private static RunPublication publicationOf(ResultSet rs) throws SQLException {
-        String item=rs.getString("work_item_id");
-        return item==null?null:new RunPublication(item,rs.getString("checkpoint_head"),instant(rs,"work_ready_at"),rs.getObject("active_wall_seconds",Long.class),
-                stepIndexOf(rs),stepIndexOf(rs)==null?null:rs.getObject("step_total",Integer.class),
-                RunPlaces.heldIn(rs),RunPlaces.heldWhy(rs));
-    }
-
-    /** The plan step a run built, read once as a nullable column: getInt would turn "no step" into step 1. */
-    private static Integer stepIndexOf(ResultSet rs) throws SQLException {
-        return rs.getObject("step_index",Integer.class);
+                spend.cost(), spend, RunPlaces.publicationOf(rs));
     }
 }

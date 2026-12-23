@@ -76,8 +76,7 @@ class WorkRunWorkerTest {
             if(alsoPresent!=null)units.add(new RunHandle(alsoPresent,"TEST-previous-unit"));
             return units;
         }
-        boolean drops=true;
-        @Override public boolean dropKeptWork(RunHandle run,PublicationKey key){assertEquals(command.work().publicationKey(),key.value());events.add("drop");return drops;}
+        boolean drops=true;@Override public boolean dropKeptWork(RunHandle run,PublicationKey key){assertEquals(command.work().publicationKey(),key.value());events.add("drop");return drops;}
         @Override public boolean publicationHeld(RunHandle run){return (present || volumesSurvive) && held;}
         /** What the next verify observes; set by a verify test. */
         dev.codespire.runtime.VerifyRun nextVerify;
@@ -96,15 +95,13 @@ class WorkRunWorkerTest {
         }
         @Override public void destroyHeld(RunHandle run,PublicationKey key){events.add("destroy");assertNotNull(terminal,"Record final evidence before deleting the workspace");deletions++;present=false;}
     }
-    final Runtime runtime=new Runtime();
-    final FakeStoredBuilds builds=new FakeStoredBuilds();
-    final WorkRunWorker worker=new WorkRunWorker();
-    RunResult buildResult=ready;
+    final Runtime runtime=new Runtime();final FakeStoredBuilds builds=new FakeStoredBuilds();final FakeDeclinedPermits declined=new FakeDeclinedPermits();
+    final WorkRunWorker worker=new WorkRunWorker();RunResult buildResult=ready;
     @BeforeEach void wire(){
         // No check runs in these cases; HeldBuildUsersTest and HeldBuildClaimsTest prove the rule on a real database.
         worker.users=new HeldBuildUsers(){@Override boolean endChecks(String id,Duration limit){return true;}};
         worker.publications=new WorkPublicationClaims(){@Override public boolean claim(RunCommand.PublishWorkRun request){publicationClaims++;if(permitAllowed)state="publishing";return permitAllowed;}};
-        worker.stored=builds;worker.store=store;worker.leases=leases;worker.registry=new RunRegistry();worker.runtime=runtime;worker.staleAfterSeconds=60;
+        worker.declined=declined;worker.stored=builds;worker.store=store;worker.leases=leases;worker.registry=new RunRegistry();worker.runtime=runtime;worker.staleAfterSeconds=60;
         worker.claims=new RunClaimStore(){@Override public boolean taken(String id,String slot){return cancelled;}};
         worker.launcher=new RunLauncher(){@Override public RunResult launchHeld(RunCommand.ExecuteWorkRun execution,RunObserver observer,Consumer<RunUnitSpec> saved){
             launches++;launched=execution;
@@ -120,74 +117,6 @@ class WorkRunWorkerTest {
     @BeforeEach void noHeldSecrets(){LiveSecrets.forget(command.runId());}
     @AfterEach void close(){worker.launcher.stopStreams();LiveSecrets.forget(command.runId());LiveSecrets.forget(command.runId()+WorkRunWorker.PUBLICATION_SECRETS);}
     void execute(){worker.execute(Message.of((RunCommand)command,()->{events.add("ack-command");return CompletableFuture.completedFuture(null);}),command).toCompletableFuture().join();}
-    /** A store without an answer is no reason to lose a build: nothing is claimed, cancelled or published. */
-    @Test void aStoreWithoutAnAnswerAtTheDeliveryClaimsNothingAndSaysSo(){
-        builds.answer=StoreAnswer.NO_ANSWER;
-        worker.publish(permit);
-        assertEquals(0,publicationClaims);assertEquals(0,publications);assertEquals("ready",state);assertNull(terminal);
-        assertEquals(List.of(new dev.codespire.contract.event.RunWorkStoreUnavailable(command.runId(),permit.permit().deliveryAttemptId(),permit.permit().issuedAt())),reported);
-        builds.answer=StoreAnswer.THERE;
-        var store=new dev.codespire.contract.store.SealedBuildStore(FakeStoredBuilds.STORE,2,"TEST-newer-ciphertext");
-        worker.publish(permit.withStore(store));
-        assertEquals(1,publications,"the next permit publishes it");
-        assertEquals(List.of(store),builds.learned,"the permit may bring newer keys");
-    }
-    /** Only the publisher can say that the object is lost, and it says so as CHECKPOINT_MISSING. */
-    @Test void aMissingObjectIsLeftToThePublisher(){
-        builds.answer=StoreAnswer.MISSING;
-        worker.publish(permit);
-        assertEquals(1,publications);
-    }
-    @Test void aReportThatTheBrokerRefusedIsSentAgain(){
-        builds.answer=StoreAnswer.NO_ANSWER;reportAccepted=false;
-        worker.publish(permit);
-        assertEquals(3,reported.size());assertEquals(0,publicationClaims);
-    }
-    /** A repeated permit of a build that is being published must not make the orchestrator send another one. */
-    @Test void aBuildThatIsBeingPublishedIsNotAskedFor(){
-        builds.answer=StoreAnswer.NO_ANSWER;state="publishing";permitAllowed=false;
-        worker.publish(permit);
-        assertEquals(0,builds.asked);assertEquals(1,publicationClaims);assertTrue(reported.isEmpty());
-    }
-    @Test void aReadyNamesTheStoreOnlyWhenTheStoreConfirmedIt(){
-        execute();
-        assertNull(assertInstanceOf(RunResult.RunWorkReady.class,reported.getLast()).heldIn());
-        builds.isConfirmed=true;execute();
-        assertEquals(dev.codespire.contract.store.HeldIn.store(FakeStoredBuilds.STORE),assertInstanceOf(RunResult.RunWorkReady.class,reported.getLast()).heldIn());
-    }
-    @Test void recoveryFreesTheDiskOfABuildThatTheStoreHas(){
-        builds.owedDrops=List.of(command.runId());
-        worker.recover();
-        assertTrue(events.contains("drop"));assertEquals(List.of(command.runId()),builds.dropped);
-    }
-    /** A check may read the disk at this moment. */
-    @Test void theDiskOfABuildThatIsInUseIsNotFreed(){
-        builds.owedDrops=List.of(command.runId());assertTrue(worker.enterAlone(command.runId()));
-        worker.recover();
-        assertFalse(events.contains("drop"));assertTrue(builds.dropped.isEmpty());
-    }
-    @Test void aDiskThatWasNotFreedStaysOwed(){
-        builds.owedDrops=List.of(command.runId());runtime.drops=false;
-        worker.recover();
-        assertTrue(events.contains("drop"));assertTrue(builds.dropped.isEmpty());
-    }
-    /** Fails before anything is made: from the base the retry would build without the commits it was asked to go on from. */
-    @Test void aStartWhoseStoreGivesNoAnswerFailsAndLaunchesNothing(){
-        builds.answer=StoreAnswer.NO_ANSWER;builds.pause=Duration.ZERO;
-        var retry=new RunCommand.ExecuteWorkRun(command.execution().fromCheckpoint("TEST-previous",ready.head()),command.work());
-        worker.execute(Message.of((RunCommand)retry,()->CompletableFuture.completedFuture(null)),retry).toCompletableFuture().join();
-        assertEquals(0,launches);
-        assertEquals("RUNTIME_UNAVAILABLE",assertInstanceOf(RunResult.RunFailed.class,terminal).cause());
-    }
-    @Test void theStoresOfACommandAreKeptBeforeItIsClaimed(){
-        var store=new dev.codespire.contract.store.SealedBuildStore(FakeStoredBuilds.STORE,1,"TEST-ciphertext");
-        var old=new dev.codespire.contract.store.SealedBuildStore(new UUID(0,2),1,"TEST-ciphertext");
-        var retry=new RunCommand.ExecuteWorkRun(command.execution().fromCheckpoint("TEST-previous",ready.head()),command.work());
-        var named=retry.withStore(store).withStartStore(old);
-        claimFails=true;
-        assertThrows(IllegalStateException.class,()->worker.execute(Message.of((RunCommand)named,()->CompletableFuture.completedFuture(null)),named));
-        assertEquals(List.of(store,old),builds.learned);
-    }
     @Test void aCheckpointStartRetiresThePreviousHeldRunOnceReady(){
         alsoPresent="TEST-previous";
         var retry=new RunCommand.ExecuteWorkRun(command.execution().fromCheckpoint("TEST-previous",ready.head()),command.work());

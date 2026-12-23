@@ -14,12 +14,13 @@ ALTER TABLE build_store
 -- A deleted place that is saved again is a new row with a new id.
 CREATE UNIQUE INDEX build_store_place ON build_store (endpoint, bucket, path_prefix) WHERE deleted_at IS NULL;
 
--- asked_store_id: the store that the build was sent with, so it is not deleted under a build that still runs.
--- held_in and the rest: where the run worker says it kept the finished build. held_why is why it is on a disk although a
---   store was asked for. No foreign keys: these ids come back in a message.
+-- asked_store_id: the store that was selected when the build was sent, so it is not deleted under a build that still runs.
+-- held_in and the rest: where the run worker says it kept the finished build; NONE for a plan step that committed nothing.
+--   held_why is why it is on a disk although a store was selected. It is set at the start when the saved keys of the store
+--   could not be read, so that the build was sent without it. No foreign keys: these ids come back in a message.
 ALTER TABLE factory_run
     ADD COLUMN asked_store_id UUID,
-    ADD COLUMN held_in TEXT CHECK (held_in IN ('DISK', 'STORE')),
+    ADD COLUMN held_in TEXT CHECK (held_in IN ('DISK', 'STORE', 'NONE')),
     ADD COLUMN held_store_id UUID,
     ADD COLUMN held_host TEXT,
     ADD COLUMN held_why TEXT,
@@ -27,3 +28,6 @@ ALTER TABLE factory_run
 
 CREATE INDEX factory_run_held_store_idx ON factory_run (held_store_id) WHERE held_store_id IS NOT NULL;
 CREATE INDEX factory_run_asked_store_idx ON factory_run (asked_store_id) WHERE asked_store_id IS NOT NULL;
+
+-- A delivery whose build store gives no answer is not looked at again before this time, so it holds back no other one.
+ALTER TABLE work_delivery_effect ADD COLUMN not_before TIMESTAMPTZ;

@@ -4,6 +4,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.*;
+import dev.codespire.secrets.WithoutText;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -27,6 +28,7 @@ public class WorkRunWorker {
     @Inject HeldUnitSuccessors successors;
     @Inject HeldBuildUsers users;
     @Inject WorkPublicationClaims publications;
+    @Inject DeclinedPermits declined;
     @Inject RunRuntime runtime;
     @Inject RunFailures failures;
     @Inject RunResultReporter results;
@@ -112,14 +114,17 @@ public class WorkRunWorker {
         if(!active.enterAlone(request.runId()))return;
         try {
             stored.learn(request.runId(),request.store());
-            if(new StoredWork(this).isUnanswered(request))return;
-            if(!publications.claim(request)) {
-                LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
-                return;
-            }
-            new HeldPublication(this,publication).publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit.orElseThrow());
+            if(!new StoredWork(this).isUnanswered(request))claimed(request,publication,unit.orElseThrow());
         } finally {active.leave(request.runId());}
         flushResults();
+    }
+
+    private void claimed(RunCommand.PublishWorkRun request,PublicationRuntime publication,RunHandle unit) {
+        if(!publications.claim(request)) {
+            LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
+            return;
+        }
+        new HeldPublication(this,publication).publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
     }
 
     @Scheduled(every="${spire.run.work-recovery:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP,skipExecutionIf=Scheduled.ApplicationNotRunning.class)
@@ -169,7 +174,7 @@ public class WorkRunWorker {
     /** Its own failure must not hold up the removals that follow it. */
     private void dropFromDisk(PublicationRuntime publication) {
         try {new StoredWork(this).dropFromDisk(publication);}
-        catch(RuntimeException failure){LOG.warnf("the builds that are in a build store could not be read (%s)",failure.getClass().getSimpleName());}
+        catch(RuntimeException failure){LOG.warn("the builds that are in a build store could not be read",WithoutText.of(failure));}
     }
 
     /**
@@ -219,6 +224,7 @@ public class WorkRunWorker {
         for(RunResult result:store.pendingResults()) {
             if(!active.contains(result.runId()) && results.report(result))store.acknowledged(result);
         }
+        for(var unanswered:declined.unreported())if(results.report(unanswered))declined.reported(unanswered);
     }
 
     /**
@@ -255,10 +261,6 @@ public class WorkRunWorker {
     private Optional<RunHandle> localUnit(String id) {
         return runtime.discoverUnits().stream().filter(handle->handle.runId().equals(id)).findFirst();
     }
-
-    boolean enterAlone(String id) {return active.enterAlone(id);}
-
-    void leave(String id) {active.leave(id);}
 
     boolean cancelled(String id) {return registry.wasCancelled(id) || claims.taken(id,RunDispatcher.CANCEL_SLOT);}
 

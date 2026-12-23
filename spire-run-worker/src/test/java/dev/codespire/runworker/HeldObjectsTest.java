@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.store.BuildStoresCurrent;
 import dev.codespire.contract.store.HeldObjectName;
 import dev.codespire.contract.store.SealedBuildStore;
 import dev.codespire.contract.work.WorkRunBinding;
@@ -29,6 +30,9 @@ class HeldObjectsTest extends BuildStoreCase {
 
     @Inject
     HeldObjects objects;
+
+    @Inject
+    HeldDisks disks;
 
     @Inject
     WorkRunStore runs;
@@ -92,7 +96,7 @@ class HeldObjectsTest extends BuildStoreCase {
         HeldObject object = objects.find(build.runId()).orElseThrow();
         assertEquals(store, object.storeId());
         assertEquals(HeldObjectName.of(build.runId()), object.name());
-        assertFalse(object.isStored(), "nothing was uploaded");
+        assertTrue(objects.confirmed(build.runId()).isEmpty(), "nothing was uploaded");
         assertFalse(object.dataKey().isBlank());
         assertFalse(object.toString().contains(object.dataKey()));
     }
@@ -134,6 +138,28 @@ class HeldObjectsTest extends BuildStoreCase {
         assertTrue(objects.find(build.runId()).isEmpty());
     }
 
+    /** A command that was sent before the delete, and the worker had no keys to upload with. */
+    @Test
+    void aDeletedStoreGetsNoObject() {
+        UUID store = knownStore();
+        stores.apply(new BuildStoresCurrent(List.of(), List.of(store)));
+        RunCommand.ExecuteWorkRun build = command(store);
+
+        assertTrue(runs.claim(build).isClaimed());
+
+        assertTrue(objects.find(build.runId()).isEmpty());
+    }
+
+    /** Asking the store needs no key of the build, so a build with an unreadable one is still found where it is. */
+    @Test
+    void thePlaceOfABuildIsReadWithoutItsKey() throws SQLException {
+        UUID store = knownStore();
+        String build = stored(store).runId();
+        execute("UPDATE runworker.work_run SET data_key='TEST-unreadable'::bytea WHERE run_id=?", build);
+
+        assertEquals(new HeldObject.Place(store, HeldObjectName.of(build)), objects.confirmed(build).orElseThrow());
+    }
+
     @Test
     void onlyAConfirmedBuildThatWaitsIsRemovedFromTheDisk() throws SQLException {
         UUID store = knownStore();
@@ -144,12 +170,14 @@ class HeldObjectsTest extends BuildStoreCase {
         String ofAnotherArm = stored(store).runId();
         execute("UPDATE runworker.work_run SET held_by='KUBERNETES' WHERE run_id=?", ofAnotherArm);
 
-        List<String> owed = ofThisTest(objects.owedDrops());
+        List<String> owed = ofThisTest(disks.owed());
 
         assertEquals(List.of(inStore), owed);
         assertFalse(owed.contains(onDisk));
-        objects.dropped(inStore);
-        assertEquals(List.of(), ofThisTest(objects.owedDrops()));
+        assertFalse(disks.drop(inStore, () -> false), "the arm did not remove it");
+        assertEquals(List.of(inStore), ofThisTest(disks.owed()));
+        assertTrue(disks.drop(inStore, () -> true));
+        assertEquals(List.of(), ofThisTest(disks.owed()));
     }
 
     private List<String> ofThisTest(List<String> found) {
@@ -205,10 +233,11 @@ class HeldObjectsTest extends BuildStoreCase {
 
     /** Its keys are gone here, so nobody could delete it: the row waits and takes no place in a pass. */
     @Test
-    void anObjectOfAForgottenStoreIsNotTried() throws SQLException {
-        String build = finished(knownStore()).runId();
+    void anObjectOfAForgottenStoreIsNotTried() {
+        UUID store = knownStore();
+        String build = finished(store).runId();
         runs.released(build);
-        execute("DELETE FROM runworker.build_store s USING runworker.work_run w WHERE s.id=w.store_id AND w.run_id=?", build);
+        stores.apply(new BuildStoresCurrent(List.of(), List.of(store)));
 
         assertEquals(List.of(), owedDeletes());
     }

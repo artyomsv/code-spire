@@ -55,6 +55,7 @@ export default {
     lib(6, 'spire-secrets', 'SecretScrub'),
     lib(7, 'spire-encryption', 'Tink'),
     lib(8, 'spire-runtime-k8s', 'pods, policies, secrets'),
+    lib(9, 'spire-object-store', 'one S3 bucket'),
   ],
   edges: [
     e('inbus', 'rw', 'async', 'reads', { ao: 0, bo: -114 }),

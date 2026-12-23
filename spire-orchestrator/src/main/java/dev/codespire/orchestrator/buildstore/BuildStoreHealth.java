@@ -4,6 +4,7 @@ import dev.codespire.contract.store.HeldObjectName;
 import dev.codespire.objectstore.ObjectStore;
 import dev.codespire.objectstore.ObjectStoreException;
 import dev.codespire.objectstore.StoreConnection;
+import dev.codespire.secrets.WithoutText;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.time.Duration;
@@ -41,9 +42,9 @@ public class BuildStoreHealth {
         if (last != null && nanoTime() - last.atNanos() < COUNTS_FOR.toNanos()) {
             return last.isAnswering();
         }
-        boolean isAnswering = ask(storeId, HeldObjectName.of(runId));
-        answers.put(storeId, new Answer(isAnswering, nanoTime()));
-        return isAnswering;
+        Answer found = new Answer(ask(storeId, HeldObjectName.of(runId)), nanoTime());
+        // What a run worker reported while this service asked is newer than the question.
+        return answers.compute(storeId, (id, now) -> now == last ? found : now).isAnswering();
     }
 
     /** A run worker had no answer, so for a minute this service asks for none and sends nothing that needs one. */
@@ -64,8 +65,8 @@ public class BuildStoreHealth {
                 return true;
             }
         } catch (RuntimeException unanswered) {
-            LOG.warnf("Build store %s gives no answer: %s", storeId, unanswered instanceof ObjectStoreException named
-                    ? named.fault().wireName() : unanswered.getClass().getSimpleName());
+            LOG.warnf(WithoutText.of(unanswered), "Build store %s gives no answer: %s", storeId,
+                    unanswered instanceof ObjectStoreException named ? named.fault().wireName() : "it could not be asked");
             return false;
         }
     }

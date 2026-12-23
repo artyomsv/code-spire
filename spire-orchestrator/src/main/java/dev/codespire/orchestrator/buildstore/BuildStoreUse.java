@@ -18,12 +18,13 @@ import javax.sql.DataSource;
 class BuildStoreUse {
 
     /**
-     * A finished build that is in the store, or a build that was sent with it and has not said yet where it is. An item that
-     * was stopped or failed has ended: a Retry of it starts again from the base.
+     * A finished build that is in the store, or a build that was sent with it and has not said yet where it is. A run that
+     * has a reason from its start was sent without the store, whose keys could not be read. An item that was stopped or
+     * failed has ended: a Retry of it starts again from the base.
      */
     private static final String NEEDS_IT = """
-            (r.held_store_id = s.id OR (r.asked_store_id = s.id AND r.held_in IS NULL AND r.work_ready_at IS NULL
-                AND r.ended_at IS NULL))
+            (r.held_store_id = s.id OR (r.asked_store_id = s.id AND r.held_in IS NULL AND r.held_why IS NULL
+                AND r.work_ready_at IS NULL AND r.ended_at IS NULL))
             AND w.workflow_status NOT IN ('completed', 'retired', 'stopped', 'failed', 'not_eligible')
             """;
 

@@ -2,6 +2,7 @@ package dev.codespire.publisher;
 
 import dev.codespire.encryption.KeptWorkCipher;
 import dev.codespire.workspace.CheckpointMissingException;
+import dev.codespire.workspace.ScratchFiles;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -43,17 +44,17 @@ final class StoredHandoff {
         StoreBudget budget = StoreBudget.startedNow(env);
         long maxBytes = HandoffDirectory.maxBundleBytes(env);
         Path directory = temporary();
-        try (StoreTransfer transfer = new StoreTransfer()) {
+        try (StoreTransfer transfer = new StoreTransfer(settings.link())) {
             Path sealed = directory.resolve("object");
-            boolean isThere = transfer.get(settings.link(),
+            boolean isThere = transfer.get(
                     new StoreTransfer.Target(sealed, KeptWorkCipher.sealedLimit(maxBytes)), budget);
             if (!isThere) {
                 throw new CheckpointMissingException(wanted.head());
             }
-            Path bundle = opened(settings.cipher(), sealed, maxBytes);
+            Path bundle = opened(settings.cipher(), sealed, new Limits(maxBytes, budget));
             place(bundle, wanted.directory());
         } finally {
-            TemporaryFiles.delete(directory);
+            ScratchFiles.delete(directory);
         }
     }
 
@@ -85,11 +86,17 @@ final class StoredHandoff {
         }
     }
 
-    private static Path opened(KeptWorkCipher cipher, Path sealed, long maxBytes) throws StoreUnavailableException {
+    /** How large and how long an object may be read. */
+    record Limits(long maxBytes, StoreBudget budget) {
+    }
+
+    static Path opened(KeptWorkCipher cipher, Path sealed, Limits limits) throws StoreUnavailableException {
         Path bundle = sealed.resolveSibling(BUNDLE);
-        try (InputStream in = Files.newInputStream(sealed); OutputStream out = Files.newOutputStream(bundle)) {
-            cipher.open(in, out, maxBytes);
+        try (InputStream in = new TimedStream(Files.newInputStream(sealed), limits.budget()::left);
+             OutputStream out = Files.newOutputStream(bundle)) {
+            cipher.open(in, out, limits.maxBytes());
         } catch (IOException refused) {
+            limits.budget().left(); // The cipher does not pass on why a read failed, and the end of the time is no bad object.
             throw new StoreUnavailableException(StoreUnavailableException.NOT_DECRYPTED);
         }
         return bundle;

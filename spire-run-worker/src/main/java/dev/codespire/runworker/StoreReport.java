@@ -7,7 +7,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Optional;
 import java.util.OptionalLong;
 
-/** How the upload of a finished build ended, as the container that did it says: {@code stored} or {@code store_failed}. */
+/**
+ * What a unit says about a build for the build store: which bundle may go there ({@code store_bundle}, from the gate), and
+ * how the upload ended ({@code stored} or {@code store_failed}).
+ */
 final class StoreReport {
 
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -15,6 +18,10 @@ final class StoreReport {
     private long bytes = -1;
 
     private String failure;
+
+    private String head;
+
+    private String bundle;
 
     /** One line of a container's output; everything but the two events is passed over. */
     void accept(String line) {
@@ -30,10 +37,17 @@ final class StoreReport {
 
     void accept(JsonNode node) {
         switch (node.path("event").asText("")) {
+            case "store_bundle" -> bundle(node.path("head").asText(""), node.path("sha256").asText(""));
             case "stored" -> stored(node.path("bytes"));
             case "store_failed" -> failed(node.path("cause").asText(""));
             default -> { }
         }
+    }
+
+    private void bundle(String itsHead, String sha256) {
+        boolean isNamed = itsHead.matches("[0-9a-f]{40}") && sha256.matches("[0-9a-f]{64}");
+        head = isNamed ? itsHead : null;
+        bundle = isNamed ? sha256 : null;
     }
 
     private void stored(JsonNode size) {
@@ -48,6 +62,11 @@ final class StoreReport {
     private void failed(String cause) {
         bytes = -1;
         failure = cause.matches("[a-z_]{1,64}") ? cause : "other";
+    }
+
+    /** The SHA-256 of the bundle that rebuilds this head alone; empty when the gate proved none for it. */
+    Optional<String> bundleOf(String wantedHead) {
+        return wantedHead.equals(head) ? Optional.of(bundle) : Optional.empty();
     }
 
     /** The size of the object that was sent. */

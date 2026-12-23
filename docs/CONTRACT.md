@@ -79,12 +79,40 @@ older command, an older stored spec and an older result keep their meaning. `Exe
 finished build is to go to; `startStore` is the store of the build it starts from, which can be another one.
 `VerifyWork.store` and `PublishWorkRun.store` are the store that has the build, whatever is selected by then. Each is a
 `SealedBuildStore(id, revision, connection)`: `connection` holds the address and both keys, encrypted with the AAD
-`build-store:<runId>`, so a run worker that never saw a `BuildStoresCurrent` can still work. Every wither of these commands keeps them.
+`run-store:<runId>`, so a run worker that never saw a `BuildStoresCurrent` can still work. Every wither of these commands keeps them,
+with one exception: `ExecuteWorkRun.withExecution` drops `startStore` when the new execution starts from the base. No service saves
+a command with its stores: each row keeps `withStore(null)` or `withoutStores()`, so a deleted store leaves no copy of its keys.
 `RunWorkReady.heldIn` is `HeldIn(kind, storeId, host, why)`: `DISK` or `STORE`. `why` is one word for why the build is on a
-disk although a store was asked for: a cause of the upload, `store_unreadable`, `no_report`, `not_confirmed` or `not_supported`.
+disk although a store was asked for: a cause of the upload, `bundle_not_proved`, `store_unreadable`, `no_report`, `not_confirmed` or `not_supported`. The orchestrator adds
+`keys_unreadable` itself when it could not open the saved keys and sent no store. A ready of a plan step that committed nothing
+(`empty`) names no place.
 `RunWorkStoreUnavailable(runId, attemptId, permitIssuedAt)` on `cs.run-results` is no outcome: the run worker asked the store
 before it claimed the permit, got no answer and claimed nothing. The orchestrator takes back that one permit, found by its
-`issuedAt`, and the delivery is `pending` again with the reason `build_store_unavailable`. It never cancels the run.
+`issuedAt`, and the delivery is `pending` again with the reason `build_store_unavailable`. It never cancels the run. The run worker
+records the permit as declined, so a second copy of it publishes nothing, and repeats the report until the broker has it.
+
+**Which file goes to the store.** Two containers of the publisher image share the work, because only one of them has a clone
+to prove a bundle with and only the other one has the link:
+
+- The gate of a held build (`spire-publish-held`) with `SPIRE_STORE_WANTED=1` rebuilds the checkpoint's head from one bundle in a
+  repository that has only the forge's objects. It prints `{"event":"store_bundle","head":…,"sha256":…}`, or `store_failed` with
+  the cause `bundle_not_proved`. Neither changes the result of the build.
+- `spire-handoff-store` uploads exactly the file with that SHA-256. It gets no forge credential.
+
+Their environment is made for each container by the run worker. An operator sets none of it:
+
+| Variable | Read by | Meaning |
+|---|---|---|
+| `SPIRE_STORE_WANTED` | the held gate | `1`: name the bundle that may go to the store |
+| `SPIRE_STORE_BUNDLE` | `spire-handoff-store` | the SHA-256 from `store_bundle` |
+| `SPIRE_STORE_PUT_URL` | `spire-handoff-store` | a signed link to write one object. A secret |
+| `SPIRE_STORE_GET_URL` | `spire-clone`, `spire-verify-prepare`, `spire-publish-permitted` | a signed link to read one object. A secret. Without it the bundles are read from the disk |
+| `SPIRE_STORE_KEY` | all that read or write the object | the data key of this one build. A secret |
+| `SPIRE_STORE_RUN` | all that read or write the object | the run whose work the object is |
+| `SPIRE_STORE_BUDGET_SECONDS` | all that read or write the object | whole seconds for the copy, the encryption and the transfer together; 600 when it is not set |
+
+A transfer that fails for any cause but a 404 is `STORE_UNAVAILABLE`; a 404 is `CHECKPOINT_MISSING`. A link with `http` is
+followed only to a private address and never through a proxy. A link with `https` may go through the proxy of the container.
 
 `ExecuteWorkDraftRun(runId, execution, draft)` (M4 slice 3) is a specification or plan run, also on
 `cs.run-commands`. `draft` is a `WorkDraftBinding(workItemId, generation, attemptId, kind, provisionalDigest)`:
@@ -938,7 +966,7 @@ active `LlmProvider`/`DiffSource`. Adding a plugin = new bean, no core edit.
 | `cs.run-control` | CancelRun, SteerRun, PublishWorkRun and HoldWorkRun; each worker consumes control independently |
 | `cs.run-results` | RunStarted, RunWorkReady, RunCredentialObserved, RunWorkStoreUnavailable and terminal RunFinished/RunWorkArtifact/RunReviewArtifact/RunFailed facts |
 | `cs.run-worker-status` | `RunWorkerStatus(workerId, arm, buildSlots, sequence, at)`, keyed by worker ID: how many factory runs one run worker takes at a time. Sent after its startup checks, every 30 s, and with 0 slots when it stops; a worker whose build lane is off always says 0. The orchestrator stores the last one of each worker with its own database's time (V160 `run_worker`), and only when its `sequence` is higher than the stored one: the worker counts its statuses from 1 and has a new ID after each start, so a record read twice changes nothing. A worker not seen for 90 s has no slots; one not seen for 24 h is forgotten when another one reports. The consumer ignores a failure and never dead-letters: the next status is 30 s away |
-| `cs.build-stores` | `BuildStoresCurrent(stores, deleted)`, always with the key `build-stores`: every build store with its keys, the retired ones too, each encrypted with the AAD `build-store:<storeId>`, and the ids of the deleted ones. Sent after every change of the setting and again every 10 minutes, so a run worker that was down during a key change has the new keys within one repeat. Every run worker instance reads every record, from now on. It keeps a store with a higher `revision` than its own, and removes one only when its id is in `deleted`: a store that is merely not named stays. A record that cannot be read is dropped |
+| `cs.build-stores` | `BuildStoresCurrent(stores, deleted)`, always with the key `build-stores`: every build store with its keys, the retired ones too, each encrypted with the AAD `build-store:<storeId>`, and the ids of the deleted ones. Sent after every change of the setting and again every 10 minutes, in as many records as it needs (at most 20 stores or 1000 deleted ids in one), so a run worker that was down during a key change has the new keys within one repeat. Every run worker instance reads every record, from now on. It keeps a store with a higher `revision` than its own, and removes the keys of one only when its id is in `deleted`: a store that is merely not named stays. A deleted id is remembered, so no late record or command brings the store back. A record that cannot be read is dropped |
 | `cs.run-events` | Bounded run transcript facts, independent of workflow decisions |
 | `cs.integration` | Retained legacy SCM ingress; new consumers dead-letter it with a provenance repair reason |
 | `cs.commands` | action + record commands |

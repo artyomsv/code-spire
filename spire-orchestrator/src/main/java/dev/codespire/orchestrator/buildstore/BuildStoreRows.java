@@ -116,6 +116,16 @@ class BuildStoreRows {
         ps.setObject(5, store.id());
     }
 
+    /** For a change that selects nothing: a page that was read before it is refused. */
+    void raiseRevision() {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("UPDATE build_store_selection SET revision = revision + 1")) {
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("failed to raise the revision of the build storage setting", e);
+        }
+    }
+
     /** Selects a place, or disk for null, raises the setting's revision, and retires the place that was selected. */
     void select(UUID id) {
         try (Connection c = dataSource.getConnection()) {

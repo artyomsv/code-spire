@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /** Nothing is in a build store, unless a case says so. The parent would open a database. */
 class FakeStoredBuilds extends StoredBuilds {
@@ -22,8 +23,8 @@ class FakeStoredBuilds extends StoredBuilds {
         Arrays.stream(sent).filter(store -> store != null).forEach(learned::add);
     }
 
-    @Override Optional<HeldObject> confirmed(String runId) {
-        return isConfirmed ? Optional.of(new HeldObject(runId, STORE, "TEST-object", "TEST-data-key", true)) : Optional.empty();
+    @Override Optional<HeldObject.Place> confirmed(String runId) {
+        return isConfirmed ? Optional.of(new HeldObject.Place(STORE, "TEST-object")) : Optional.empty();
     }
 
     @Override StoreAnswer ask(String runId) {
@@ -35,7 +36,8 @@ class FakeStoredBuilds extends StoredBuilds {
         return owedDrops;
     }
 
-    @Override void dropped(String runId) {
-        dropped.add(runId);
+    /** Nobody uses the build here; HeldBuildStoreTest proves who is in the way. */
+    @Override boolean drop(String runId, BooleanSupplier removal) {
+        return removal.getAsBoolean() && dropped.add(runId);
     }
 }

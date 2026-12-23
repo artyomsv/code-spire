@@ -11,4 +11,5 @@ refs: artyomsv/code-spire#694
   What the fixer left is shown even when the build was refused.
 - Recheck tries a failed conflict repair again on the same commit, within the limits of the item.
   The failed round stays visible beside the new one.
-- Upgrading: update the run worker, its publisher image and the agent images before the orchestrator.
+- Upgrading: let the factory work end first, a conflict repair above all. Then update everything to one version, the
+  orchestrator before the run worker. The steps are in docs/HISTORY.md, "Upgrading from v0.4.0".

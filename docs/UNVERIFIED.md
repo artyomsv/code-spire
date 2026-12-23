@@ -49,8 +49,13 @@ worker's calls against a real SeaweedFS, the rows on both sides against a real d
 - **Several run workers.** Each keeps its own copy of the stores in one shared table. Two that learn at the same time are tested on rows only.
 - **A bucket that is gone looks like a build that is gone.** The question for an object has no body in its answer, so a store
   answers "404" for both. A build in a deleted bucket is reported as lost, and that is what it is.
-- **A permit that is read twice.** If a run worker says "no answer", dies before it acknowledges the record, and reads it again within
-  the life of the permit, it can publish with a permit that was taken back. The branch is then right, but the item stops.
+- **A broker that is down for longer than a permit.** The run worker keeps the report "no answer" and repeats it, but if the
+  orchestrator reads it only after the permit expired, the item has stopped by then. Raising the permit's time is the only help.
+- **The proof of a bundle.** The gate has one minute for it, and it looks at the time between files and blocks. The last check of git,
+  that every object is there, runs without a look at the time. Repositories of many gigabytes were not tried. A build that
+  is not proved in time stays on its disk, and the run page says so.
+- **Keys in a dead-letter row.** A command that failed is kept in `dlq_entry` with its encrypted store. A delete of the store does
+  not reach it.
 - **A large bundle.** The size limit and the time limit of a transfer were tested with small files.
 
 **What would settle it.** artyomsv/code-spire#682 and one work item from ticket to pull request with S3 selected, with the store stopped once
@@ -66,7 +71,11 @@ rows and the answers against a real database, the card with fake reads.
 
 **What is open.**
 - **Nothing uses the store.** Every build is still on disk (artyomsv/code-spire#682).
-- **Nothing is live-proven.** Nobody has seen the card in a browser.
+- **The live check was small.** On 2026-12-23 the card ran on a local Compose stack at master `1575ceddc`, in headless Chrome, with
+  SeaweedFS 4.58 over plain HTTP at a private address. A wrong secret was refused and nothing was saved. The right values were
+  tested, saved and shown after a reload without the keys, and the bucket was empty again. Another bucket asked for new keys. The
+  stored keys were ciphertext, no key and no address was in the log, and keys that could not be read were named. Not tried: a
+  viewer, two admins at once, "Replace the keys", the other causes of a failed test, and logs below INFO.
 - **One real server.** AWS S3, Garage, Cloudflare R2, DigitalOcean Spaces and others were not tried. Their error codes for a wrong
   region or a missing bucket come from the S3 documentation, and an unknown one is shown as "not expected".
 - **Virtual-host addresses** (path style off) were called at the stand-in only, not at a real store.

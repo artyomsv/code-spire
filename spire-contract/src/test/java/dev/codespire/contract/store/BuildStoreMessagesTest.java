@@ -41,10 +41,15 @@ class BuildStoreMessagesTest {
                 execution().fromCheckpoint("TEST-previous", "b".repeat(40)), WORK).withStore(STORE).withStartStore(EARLIER);
 
         RunCommand.ExecuteWorkRun rebuilt = build.withExecution(build.execution()).requiringCheckpoint().allowingEmpty()
-                .withMergedBaseTip(null).withStore(build.store()).withStartStore(build.startStore());
+                .withMergedBaseTip(null);
 
         assertEquals(STORE, rebuilt.store());
         assertEquals(EARLIER, rebuilt.startStore());
+        assertNull(rebuilt.withStore(null).store());
+        assertEquals(EARLIER, rebuilt.withStore(null).startStore(), "one store does not take the other with it");
+        assertNull(rebuilt.withoutStores().store());
+        assertNull(rebuilt.withoutStores().startStore());
+        assertEquals(rebuilt, rebuilt.withoutStores().withStore(STORE).withStartStore(EARLIER), "and nothing else goes");
         assertEquals(rebuilt, JSON.readValue(JSON.writeValueAsString((RunCommand) rebuilt), RunCommand.class));
     }
 
@@ -93,6 +98,16 @@ class BuildStoreMessagesTest {
 
         assertEquals(HeldIn.store(STORE.id()), rebuilt.heldIn());
         assertEquals(rebuilt, JSON.readValue(JSON.writeValueAsString((RunResult) rebuilt), RunResult.class));
+    }
+
+    /** Callers from before a build could be in a build store still compile, and say no place. */
+    @Test
+    void aReadyWithoutAPlaceIsStillMade() {
+        RunResult.RunWorkReady ready = new RunResult.RunWorkReady("TEST-run", WORK, "b".repeat(40), List.of(), null, 7,
+                null, null, false, List.of(), null);
+
+        assertNull(ready.heldIn());
+        assertEquals(7, ready.activeWallSeconds());
     }
 
     @Test

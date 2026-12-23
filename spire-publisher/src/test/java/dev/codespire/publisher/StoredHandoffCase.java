@@ -9,8 +9,11 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -47,11 +50,15 @@ abstract class StoredHandoffCase {
     Map<String, String> upload() {
         try {
             return new HashMap<>(Map.of(StoreSettings.PUT_URL, store.link(OBJECT), StoreSettings.KEY, key,
-                    StoreSettings.RUN, RUN, StoreSettings.HEAD, git.agentHead(),
+                    StoreSettings.RUN, RUN, StoreSettings.BUNDLE, digestOf(git.handoff.resolve("1.bundle")),
                     HandoffDirectory.VARIABLE, git.handoff.toString()));
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    static String digestOf(Path bundle) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(bundle)));
     }
 
     Map<String, String> download() {

@@ -1,9 +1,11 @@
 package dev.codespire.orchestrator.work;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.store.BuildStoreConnection;
 import dev.codespire.contract.store.HeldIn;
 import dev.codespire.contract.store.SealedBuildStore;
@@ -11,6 +13,8 @@ import dev.codespire.encryption.EncryptionService;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -25,6 +29,22 @@ class WorkStepStoreIT extends WorkStepsFixture {
     @AfterEach
     void forgetTheStores() throws Exception {
         new SelectedStores(dataSource).clear();
+    }
+
+    /** There is no build, so the run page names no place and no reason. */
+    @Test
+    void aStepThatCommittedNothingIsKeptNowhere() throws Exception {
+        new SelectedStores(dataSource).select("a");
+        building("autonomous", 202, 2);
+        RunCommand.ExecuteWorkRun first = last();
+
+        saga.on(new RunResult.RunWorkReady(first.runId(), first.work(), first.execution().baseCommit(), List.of(),
+                Map.of("INPUT", 1L), 9).withEmpty(true));
+
+        var publication = runs.find(first.runId()).orElseThrow().publication();
+        assertNotNull(publication.readyAt());
+        assertNull(publication.heldIn());
+        assertNull(publication.heldWhy());
     }
 
     @Test

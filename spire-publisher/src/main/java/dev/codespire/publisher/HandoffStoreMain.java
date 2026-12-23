@@ -21,15 +21,15 @@ public final class HandoffStoreMain {
     static int run(Map<String, String> env, PrintStream stdout) {
         OutcomeWriter outcome = new OutcomeWriter(stdout).hiding(StoreSettings.secretsIn(env));
         StoreBudget budget;
-        String head;
+        String bundle;
         try {
             budget = StoreBudget.startedNow(env);
-            head = Env.required(env, StoreSettings.HEAD);
+            bundle = Env.required(env, StoreSettings.BUNDLE);
             CorporateTransport.apply(env);
         } catch (RuntimeException misconfigured) {
             outcome.storeFailed(HandoffUpload.MISCONFIGURED);
             return 1;
         }
-        return new HandoffUpload(env, budget).run(head, outcome) ? 0 : 1;
+        return new HandoffUpload(env, budget).run(bundle, outcome) ? 0 : 1;
     }
 }

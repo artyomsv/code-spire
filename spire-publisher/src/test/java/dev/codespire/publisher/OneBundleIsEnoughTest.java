@@ -1,8 +1,11 @@
 package dev.codespire.publisher;
 
 import dev.codespire.encryption.KeptWorkCipher;
+import dev.codespire.workspace.BundleProof;
 import dev.codespire.workspace.GitCredential;
 import dev.codespire.workspace.PublishRepo;
+import dev.codespire.workspace.TimeLimit;
+import dev.codespire.workspace.WorkspaceClone;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -60,7 +63,7 @@ class OneBundleIsEnoughTest {
         f.commitAndBundle("two.txt", "TEST two");
         String head = f.agentHead();
 
-        Path bundles = throughTheStore("TEST-run-1", f.handoff, head);
+        Path bundles = throughTheStore(f, "TEST-run-1", f.handoff, head);
         Path workspace = dir.resolve("check");
         int exit = VerifyPrepareMain.prepare(f.originUri(), f.base, head, CREDENTIAL, workspace, bundles, MAX_BYTES, outcome);
 
@@ -85,7 +88,7 @@ class OneBundleIsEnoughTest {
             Path handoff = Files.createDirectories(dir.resolve("handoff-" + step));
             commitTwice(f, workspace, handoff, step);
             head = f.out(workspace, "git", "rev-parse", "HEAD");
-            bundles = throughTheStore("TEST-run-" + step, handoff, head);
+            bundles = throughTheStore(f, "TEST-run-" + step, handoff, head);
         }
 
         PublisherConfig config = new PublisherConfig(f.originUri(), "main", f.base, BRANCH, List.of(), MAX_BYTES, null,
@@ -96,6 +99,28 @@ class OneBundleIsEnoughTest {
         assertEquals(0, PublisherMain.publish(config, permit, outcome), output());
         assertEquals(head, f.out(f.bare, "git", "rev-parse", "refs/heads/" + BRANCH));
         assertEquals("7", f.out(f.bare, "git", "rev-list", "--count", BRANCH), "the base and two commits of each step");
+    }
+
+    /** A repair starts from the stored build and then merges the base, as from the disk (artyomsv/code-spire#694). */
+    @Test
+    void aBuildThatStartsFromTheStoreStillMergesItsBaseFirst() throws Exception {
+        GitFixture f = new GitFixture(dir);
+        f.commitAndBundle("one.txt", "TEST one");
+        String head = f.agentHead();
+        Path bundles = throughTheStore(f, "TEST-run-1", f.handoff, head);
+        Path seed = f.root.resolve("seed");
+        Files.writeString(seed.resolve("base.txt"), "TEST the base moved\n");
+        f.run(seed, "git", "add", "-A");
+        f.run(seed, "git", "commit", "-m", "TEST base moved");
+        f.run(seed, "git", "push", "origin", "main");
+        String moved = f.out(seed, "git", "rev-parse", "HEAD");
+
+        Path workspace = dir.resolve("repair");
+        CloneMain.populate(new WorkspaceClone.CloneRequest(f.originUri(), f.base, BRANCH, workspace, CREDENTIAL,
+                "TEST-user", "TEST-user@factory.invalid", "main", null), new CloneMain.Checkpoint(head, bundles, MAX_BYTES), moved);
+
+        assertEquals(head + " " + moved, f.out(workspace, "git", "log", "-1", "--format=%P"));
+        assertTrue(Files.exists(workspace.resolve("one.txt")) && Files.exists(workspace.resolve("base.txt")));
     }
 
     /** As the agent image does it: every bundle goes from the run's base, also in a step that started later. */
@@ -110,12 +135,20 @@ class OneBundleIsEnoughTest {
         }
     }
 
+    /** As the gate does it, with a clone of its own. */
+    private String proved(GitFixture f, Path handoff, String head) throws Exception {
+        try (PublishRepo clone = PublishRepo.cloneBranch(f.originUri(), "main", Files.createTempDirectory(dir, "gate-"), CREDENTIAL);
+             BundleProof proof = BundleProof.beforeAnyBundle(clone, f.base)) {
+            return proof.digestOfOneThatRebuilds(new BundleProof.Question(handoff, head, MAX_BYTES, TimeLimit.NONE)).orElseThrow();
+        }
+    }
+
     /** Uploads the build, reads it back into a new directory and says where: that directory has one bundle only. */
-    private Path throughTheStore(String run, Path handoff, String head) throws Exception {
+    private Path throughTheStore(GitFixture f, String run, Path handoff, String head) throws Exception {
         String object = run + "-object";
         boolean stored = new HandoffUpload(Map.of(
                 StoreSettings.PUT_URL, store.link(object), StoreSettings.KEY, key, StoreSettings.RUN, run,
-                HandoffDirectory.VARIABLE, handoff.toString()), StoreBudget.startedNow(Map.of())).run(head, outcome);
+                HandoffDirectory.VARIABLE, handoff.toString()), StoreBudget.startedNow(Map.of())).run(proved(f, handoff, head), outcome);
         assertTrue(stored, output());
 
         Path read = dir.resolve("read-" + run);

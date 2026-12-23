@@ -67,9 +67,9 @@ function DeleteDialog({ place, onDeleted, onClose }: DeleteDialogProps) {
           <p>S3, {nameOf(place)}. Its keys are deleted too. The bucket and what is in it stay.</p>
           {place.newestKeptAt && (
             <p>
-              The newest build there is from {formatEventTime(place.newestKeptAt)}. The run worker deletes the objects of
-              ended work items for as long as <code>SPIRE_RUN_HELD_RETENTION</code> says, 7 days by default. Wait at least
-              that long after the last work item ended, or those objects stay in the bucket.
+              The newest build there is from {formatEventTime(place.newestKeptAt)}. The run worker starts to delete the
+              object of an ended work item after <code>SPIRE_RUN_HELD_RETENTION</code>, 7 days by default. With 0 it deletes
+              none. Look into the bucket first: what is there when the keys are deleted stays there.
             </p>
           )}
         </>

@@ -96,6 +96,13 @@ export function hidesKeyFields(form: BuildStoreForm, usable: SavedPlace | null):
   return usable !== null && usable.secretSet && !form.replacing && !form.keysTyped;
 }
 
+export const KEYS_UNREADABLE = 'The saved keys cannot be read. Enter both keys again.';
+
+/** Whether the key fields say so already. The server says the same sentence when such a store is tested. */
+export function saysKeysUnreadable(form: BuildStoreForm, saved: BuildStoreSetting): boolean {
+  return form.kind === 'S3' && savedKeysFor(form, saved)?.secretSet === false;
+}
+
 export function isPlainHttp(form: BuildStoreForm): boolean {
   return /^http:\/\//i.test(form.endpoint.trim());
 }

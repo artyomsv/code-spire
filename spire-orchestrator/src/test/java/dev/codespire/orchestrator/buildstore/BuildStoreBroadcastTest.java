@@ -20,8 +20,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -116,6 +118,35 @@ class BuildStoreBroadcastTest extends BuildStoreFixture {
             }
         };
         assertDoesNotThrow(broken::send);
+    }
+
+    @Test
+    void aLongListIsSentInParts() {
+        List<SealedBuildStore> many = IntStream.range(0, BuildStoreBroadcast.STORES_IN_ONE + 1)
+                .mapToObj(number -> new SealedBuildStore(new UUID(0, number), 1, "TEST-sealed")).toList();
+        List<UUID> gone = IntStream.range(0, BuildStoreBroadcast.DELETED_IN_ONE + 1)
+                .mapToObj(number -> new UUID(1, number)).toList();
+
+        List<BuildStoresCurrent> parts = BuildStoreBroadcast.parts(new BuildStoresCurrent(many, gone));
+
+        assertEquals(List.of(BuildStoreBroadcast.STORES_IN_ONE, 1, 0, 0), parts.stream().map(part -> part.stores().size()).toList());
+        assertEquals(List.of(0, 0, BuildStoreBroadcast.DELETED_IN_ONE, 1), parts.stream().map(part -> part.deleted().size()).toList());
+        assertEquals(many, parts.stream().flatMap(part -> part.stores().stream()).toList());
+        assertEquals(gone, parts.stream().flatMap(part -> part.deleted().stream()).toList());
+        assertEquals(List.of(), BuildStoreBroadcast.parts(new BuildStoresCurrent(List.of(), List.of())));
+    }
+
+    /** Its keys are gone. A page that still shows it would else use the keys of the selected place for it. */
+    @Test
+    void aPageThatWasReadBeforeADeleteIsRefused() throws Exception {
+        save(store("test-bucket", "a")).statusCode(200);
+        String id = idOf("a");
+        save(store("test-bucket", "b")).statusCode(200);
+        Map<String, Object> read = withoutKeys(store("test-bucket", "a"));
+        delete(id).statusCode(200).body("revision", equalTo((Integer) read.get("revision") + 1));
+
+        save(read).statusCode(409);
+        test(read).statusCode(409);
     }
 
     @Test

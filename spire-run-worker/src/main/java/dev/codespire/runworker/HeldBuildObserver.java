@@ -58,7 +58,7 @@ final class HeldBuildObserver implements RunObserver {
                 || !(worker.runtime instanceof PublicationRuntime publication) || !mayPublish()) {
             return decided;
         }
-        return ready.withHeldIn(worker.uploads.keep(publication, new KeptWorkUploads.Kept(handle, ready), seen));
+        return ready.withHeldIn(worker.uploads.keep(publication, new KeptWorkUploads.Kept(handle, ready, seen)));
     }
 
     @Override

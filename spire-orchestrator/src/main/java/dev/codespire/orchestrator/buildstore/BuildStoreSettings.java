@@ -120,6 +120,7 @@ class BuildStoreSettings {
             throw new StoreInUseException(waiting + " build(s) of work items that have not ended need this build store.");
         }
         rows.delete(id);
+        rows.raiseRevision(); // A page that still shows the place would use the keys of another one for it.
         return Optional.of(shown());
     }
 

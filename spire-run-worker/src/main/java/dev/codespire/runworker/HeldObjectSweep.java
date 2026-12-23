@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.objectstore.ObjectStoreException;
 import dev.codespire.objectstore.StoreFault;
+import dev.codespire.secrets.WithoutText;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -33,8 +34,7 @@ public class HeldObjectSweep {
         try {
             owed = objects.owedDeletes();
         } catch (RuntimeException unreadable) {
-            LOG.warnf("the objects of released builds could not be read (%s); the next sweep tries again",
-                    unreadable.getClass().getSimpleName());
+            LOG.warn("the objects of released builds could not be read; the next sweep tries again", WithoutText.of(unreadable));
             return;
         }
         Set<UUID> silent = new HashSet<>();
@@ -52,7 +52,7 @@ public class HeldObjectSweep {
             objects.deleted(object.runId());
             return true;
         } catch (RuntimeException failure) {
-            LOG.warnf("run %s: its object was not deleted from build store %s (%s); a later sweep tries again",
+            LOG.warnf(WithoutText.of(failure), "run %s: its object was not deleted from build store %s (%s); a later sweep tries again",
                     object.runId(), object.storeId(), BuildStoreCalls.nameOf(failure));
             return !(failure instanceof ObjectStoreException named && named.fault() == StoreFault.UNREACHABLE);
         }

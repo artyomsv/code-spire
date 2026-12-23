@@ -86,10 +86,10 @@ public class WorkRunDispatcher {
             if(!runs.queued(prepared.row(),"Prepared work item "+item.issue().issueKey(),item.repositoryId())) {
                 refuse(c,attempt,"run_already_recorded");return null;
             }
-            try(PreparedStatement ps=c.prepareStatement("UPDATE factory_run SET work_item_id=?,work_phase_attempt_id=?,asked_store_id=? WHERE run_id=? AND (work_item_id IS NULL OR (work_item_id=? AND work_phase_attempt_id=?))")) {
+            try(PreparedStatement ps=c.prepareStatement("UPDATE factory_run SET work_item_id=?,work_phase_attempt_id=?,asked_store_id=?,held_why=? WHERE run_id=? AND (work_item_id IS NULL OR (work_item_id=? AND work_phase_attempt_id=?))")) {
                 ps.setString(1,id);ps.setObject(2,attempt);
-                ps.setObject(3,prepared.command().store()==null?null:prepared.command().store().id(),Types.OTHER);
-                ps.setString(4,prepared.command().runId());ps.setString(5,id);ps.setObject(6,attempt);
+                ps.setObject(3,prepared.store()==null?null:prepared.store().id(),Types.OTHER);ps.setString(4,prepared.store()==null?null:prepared.store().why());
+                ps.setString(5,prepared.command().runId());ps.setString(6,id);ps.setObject(7,attempt);
                 if(ps.executeUpdate()!=1)throw new IllegalStateException("Run association already exists");
             }
             // A plan step's required start (M4 slice 3, A2): its ready must name it, and its loss is recorded against it.

@@ -51,13 +51,34 @@ public class SealedBuildStores {
     }
 
     /**
+     * What the setting says for a new build.
+     *
+     * @param sealed the store for the command, or null when its saved keys cannot be read
+     */
+    public record Selected(UUID id, SealedBuildStore sealed) {
+
+        /** On the run while nobody else says why its build is on a disk. */
+        public static final String KEYS_UNREADABLE = "keys_unreadable";
+
+        /** Why the build will be on a disk although a store is selected, or null. */
+        public String why() {
+            return sealed == null ? KEYS_UNREADABLE : null;
+        }
+    }
+
+    /**
      * The selected store for the command of this run, or empty for disk. The row is held to the end of the transaction:
      * the caller records that the run asked for it, and a delete must see that.
      */
-    public Optional<SealedBuildStore> selected(Connection c, String runId) throws SQLException {
+    public Optional<Selected> selected(Connection c, String runId) throws SQLException {
         String sql = ROW + "JOIN build_store_selection c ON c.selected_id = s.id WHERE s.deleted_at IS NULL FOR SHARE OF s";
-        try (PreparedStatement ps = c.prepareStatement(sql)) {
-            return sealed(ps, SealedBuildStore.aadForRun(runId));
+        try (PreparedStatement ps = c.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+            if (!rs.next()) {
+                return Optional.empty();
+            }
+            Versioned store = versioned(rs);
+            return Optional.of(new Selected(store.row().id(),
+                    sealed(store, SealedBuildStore.aadForRun(runId)).orElse(null)));
         }
     }
 

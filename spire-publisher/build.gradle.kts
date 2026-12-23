@@ -33,6 +33,8 @@ dependencies {
 
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
+    // TestAddresses: a stand-in store must be at a private address, because loopback is refused.
+    testImplementation(testFixtures(project(":spire-object-store")))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

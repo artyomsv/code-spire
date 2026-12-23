@@ -191,10 +191,7 @@ public sealed interface RunCommand {
             }
             protectedBranch = protectedBranch == null ? "" : protectedBranch;
             // Both or neither: a run id without its head would start from whatever that run last wrote.
-            if ((startFromRunId == null) != (startFromHead == null)
-                    || startFromRunId != null && (startFromRunId.isBlank() || !startFromHead.matches("[0-9a-f]{40}"))) {
-                throw new IllegalArgumentException("A checkpoint start names its held run and its full head");
-            }
+            WorkCommandRules.requireWholeStart(startFromRunId, startFromHead);
             // Refused HERE rather than left to the publisher. The publisher does refuse it, and
             // that refusal is the floor -- but it fires inside a container after an image pull
             // and a clone, and reports as a misconfigured publisher rather than as a command that
@@ -341,20 +338,9 @@ public sealed interface RunCommand {
             this(runId,execution,work,null);
         }
         public ExecuteWorkRun {
-            Objects.requireNonNull(execution,"Build execution is required");
-            Objects.requireNonNull(work,"A work binding is required");
-            if(!execution.runId().equals(runId))throw new IllegalArgumentException("The work command must name its execution run");
-            // A land fix (M4 slice 7a) pushes to the item's own pull request branch; never to any other existing branch.
-            if(execution.existingBranch() && !execution.branch().startsWith(ITEM_BRANCH_PREFIX))
-                throw new IllegalArgumentException("Prepared item builds may push only to their own existing "+ITEM_BRANCH_PREFIX+" branch");
-            if(mergedBaseTip!=null && !execution.existingBranch())
-                throw new IllegalArgumentException("Only a build on the item's own branch merges its pull request base");
-            if(mergedBaseTip!=null && !mergedBaseTip.matches("[0-9a-f]{40}"))
-                throw new IllegalArgumentException("A merged base tip must be a full commit sha");
-            if(checkpointRequired && execution.startFromRunId()==null)
-                throw new IllegalArgumentException("Only a build that starts from a checkpoint can require it");
-            if(startStore!=null && execution.startFromRunId()==null)
-                throw new IllegalArgumentException("Only a build that starts from a checkpoint reads one from a build store");
+            WorkCommandRules.requireBuild(runId,execution,work);
+            WorkCommandRules.requireMergedBase(execution,mergedBaseTip);
+            WorkCommandRules.requireStart(execution,checkpointRequired,startStore);
         }
         public ExecuteWorkRun withMergedBaseTip(String tip){return new ExecuteWorkRun(runId,execution,work,tip,checkpointRequired,emptyAllowed,store,startStore);}
         /**
@@ -372,6 +358,8 @@ public sealed interface RunCommand {
         public ExecuteWorkRun withStore(SealedBuildStore selected){return new ExecuteWorkRun(runId,execution,work,mergedBaseTip,checkpointRequired,emptyAllowed,selected,startStore);}
         /** The build store that holds the checkpoint this build starts from, null for the worker's disk. */
         public ExecuteWorkRun withStartStore(SealedBuildStore holder){return new ExecuteWorkRun(runId,execution,work,mergedBaseTip,checkpointRequired,emptyAllowed,store,holder);}
+        /** What a service may keep: a deleted build store must leave no copy of its keys behind. */
+        public ExecuteWorkRun withoutStores(){return withStore(null).withStartStore(null);}
         @Override public String scmCredential(){return execution.scmCredential();}
         @Override public String harnessCredential(){return execution.harnessCredential();}
     }
@@ -388,16 +376,7 @@ public sealed interface RunCommand {
             implements RunCommand {
         public static final String DRAFT_BRANCH_PREFIX = "spire/draft-";
         public ExecuteWorkDraftRun {
-            Objects.requireNonNull(execution, "A draft execution is required");
-            Objects.requireNonNull(draft, "A draft binding is required");
-            if (!execution.runId().equals(runId)) throw new IllegalArgumentException("The draft command must name its execution run");
-            // Refused here rather than left to the read-only publisher, which could not push either: a draft reads the
-            // base, so a checkpoint start or a push target is a command that should never have been built.
-            if (execution.startFromRunId() != null) throw new IllegalArgumentException("A draft run starts from the base, never a checkpoint");
-            if (execution.existingBranch()) throw new IllegalArgumentException("A draft run pushes nothing, so it names no existing branch");
-            if (!execution.branch().equals(DRAFT_BRANCH_PREFIX + draft.attemptId()))
-                throw new IllegalArgumentException("A draft run clones onto " + DRAFT_BRANCH_PREFIX + draft.attemptId()
-                        + ", not " + execution.branch());
+            WorkCommandRules.requireDraft(runId, execution, draft);
         }
         @Override public String scmCredential(){return execution.scmCredential();}
         @Override public String harnessCredential(){return execution.harnessCredential();}
@@ -412,13 +391,7 @@ public sealed interface RunCommand {
                             dev.codespire.contract.review.HarnessReviewInputs inputs)
             implements RunCommand {
         public ExecuteReviewRun {
-            Objects.requireNonNull(execution, "A review execution is required");
-            Objects.requireNonNull(review, "A review binding is required");
-            if (!execution.runId().equals(runId)) throw new IllegalArgumentException("The review command must name its execution run");
-            // Refused here for the reason a draft run refuses them: a review reads the head it was asked about and
-            // pushes nothing, so a checkpoint start or a push target is a command that should never have been built.
-            if (execution.startFromRunId() != null) throw new IllegalArgumentException("A review run reads its head, never a checkpoint");
-            if (execution.existingBranch()) throw new IllegalArgumentException("A review run pushes nothing, so it names no existing branch");
+            WorkCommandRules.requireReview(runId, execution, review);
             // A step 5 command still in flight has no inputs member: it runs, and its agent finds /inputs empty.
             if (inputs == null) inputs = dev.codespire.contract.review.HarnessReviewInputs.NONE;
         }
@@ -456,9 +429,7 @@ public sealed interface RunCommand {
             this(runId,permit,scmCredential,null);
         }
         public PublishWorkRun {
-            if(runId==null || runId.isBlank())throw new IllegalArgumentException("A publication run is required");
-            Objects.requireNonNull(permit,"A publication permit is required");
-            if(scmCredential==null || scmCredential.isBlank())throw new IllegalArgumentException("A publication credential is required");
+            WorkCommandRules.requirePublication(runId,permit,scmCredential);
         }
         @Override public String toString(){return "PublishWorkRun[runId="+runId+", permit="+permit+", scmCredential=***, store="+store+"]";}
         /** The same publication under a land fix's permit, enumerating the components once. */
@@ -488,13 +459,9 @@ public sealed interface RunCommand {
             this(runId, work, attemptId, head, commands, timeoutSeconds, null);
         }
         public VerifyWork {
-            if (runId == null || runId.isBlank()) throw new IllegalArgumentException("A verify names its held run");
-            Objects.requireNonNull(work, "A verify binds the exact build");
-            Objects.requireNonNull(attemptId, "A verify names its attempt");
-            if (head == null || !head.matches("[0-9a-f]{40}")) throw new IllegalArgumentException("A verify names its full head");
-            commands = List.copyOf(Objects.requireNonNull(commands, "commands"));
-            dev.codespire.contract.work.VerifyCommands.requireValid(commands);
-            if (timeoutSeconds < 1) throw new IllegalArgumentException("A verify needs a time limit");
+            WorkCommandRules.requireVerify(runId, work, attemptId, head);
+            commands = WorkCommandRules.commands(commands);
+            WorkCommandRules.requireTime(timeoutSeconds);
         }
 
         /** The build store that holds the build, null for the worker's disk. */
@@ -528,15 +495,7 @@ public sealed interface RunCommand {
 
         public SteerRun {
             Objects.requireNonNull(runId, "runId");
-            if (instruction == null || instruction.isBlank()) {
-                throw new IllegalArgumentException("a steer must carry an instruction; an empty one"
-                    + " would reach the agent as a turn that says nothing and cost a model call");
-            }
-            if (instruction.length() > MAX_INSTRUCTION_CHARS) {
-                throw new IllegalArgumentException("a steer instruction of " + instruction.length()
-                    + " characters is over the " + MAX_INSTRUCTION_CHARS + " limit; it rides every copy"
-                    + " of the command, the dead-letter row and the transcript");
-            }
+            WorkCommandRules.requireInstruction(instruction);
         }
     }
 }

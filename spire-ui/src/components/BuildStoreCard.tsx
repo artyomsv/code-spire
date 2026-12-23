@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { buildStoreKey, getBuildStore, type BuildStoreSetting } from '../buildStoreApi';
 import BuildStoreFields from './BuildStoreFields';
 import EarlierBuildStores from './EarlierBuildStores';
-import { describe, isChanged, testMessage } from './buildStoreForm';
+import { describe, isChanged, KEYS_UNREADABLE, saysKeysUnreadable, testMessage } from './buildStoreForm';
 import { messageOf, useBuildStoreEditor, type EditorState } from './useBuildStoreEditor';
 
 /** The form starts from a read made on this visit. The first one stays: a later read never replaces what is typed. */
@@ -77,7 +77,7 @@ function StatusNotes({ state, onShowSaved }: { state: EditorState; onShowSaved: 
       )}
       {state.stale && <StaleNote saved={saved} busy={state.busy !== null} onShowSaved={onShowSaved} />}
       {notice && <div className="modal-msg modal-ok" role="status">{notice}</div>}
-      {error && <p className="prov-error" role="alert">{error}</p>}
+      {error && !(error === KEYS_UNREADABLE && saysKeysUnreadable(form, saved)) && <p className="prov-error" role="alert">{error}</p>}
     </>
   );
 }

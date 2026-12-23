@@ -1,9 +1,6 @@
 package dev.codespire.orchestrator.work;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
-import dev.codespire.encryption.EncryptionService;
 import dev.codespire.orchestrator.buildstore.BuildStoreHealth;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -37,10 +34,7 @@ public class WorkDeliveryStores {
     BuildStoreHealth health;
 
     @Inject
-    EncryptionService encryption;
-
-    @Inject
-    ObjectMapper mapper;
+    WorkDeliveryPermits permits;
 
     /** Asked before a permit is made. @return whether this delivery must wait */
     boolean mustWait(UUID attempt, String runId) {
@@ -54,8 +48,10 @@ public class WorkDeliveryStores {
 
     /** The run worker had no answer and claimed nothing: its permit is taken back, and a later pass sends another. */
     public void onUnavailable(RunWorkStoreUnavailable unanswered) {
-        storeOf(unanswered.runId()).ifPresent(health::notAnswering);
         boolean isBack = QuarkusTransaction.requiringNew().call(() -> takenBack(unanswered));
+        if (isBack) { // A late message about an earlier permit says nothing about the store as it is now.
+            storeOf(unanswered.runId()).ifPresent(health::notAnswering);
+        }
         LOG.infof("Run %s: the run worker had no answer from the build store; its delivery %s", unanswered.runId(),
                 isBack ? "waits" : "is not the one that it asked for, so nothing changed");
     }
@@ -72,14 +68,16 @@ public class WorkDeliveryStores {
         }
     }
 
-    /** Only on a change: a delivery that waits comes here on every pass. The sweep of the bell finds the reason. */
+    /**
+     * The delivery steps aside for as long as an answer of the store counts. A pass takes only the oldest few, so without
+     * this many that wait for one store would hold back every other delivery.
+     */
     private void note(UUID attempt) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "UPDATE work_delivery_effect SET reason = ? WHERE attempt_id = ? AND state = 'pending'"
-                        + " AND reason IS DISTINCT FROM ?")) {
+                "UPDATE work_delivery_effect SET reason = ?, not_before = now() + INTERVAL '1 minute'"
+                        + " WHERE attempt_id = ? AND state = 'pending'")) {
             ps.setString(1, REASON);
             ps.setObject(2, attempt);
-            ps.setString(3, REASON);
             ps.executeUpdate();
         } catch (SQLException e) {
             throw WorkSourceRegistry.database(e);
@@ -93,11 +91,11 @@ public class WorkDeliveryStores {
     private boolean takenBack(RunWorkStoreUnavailable unanswered) {
         try (Connection c = dataSource.getConnection()) {
             lockItem(c, unanswered);
-            if (!isPermit(c, unanswered)) {
+            if (!permits.isCurrent(c, unanswered)) {
                 return false;
             }
-            try (PreparedStatement ps = c.prepareStatement("UPDATE work_delivery_effect SET state = 'pending', reason = ?"
-                    + " WHERE attempt_id = ? AND state = 'publishing'")) {
+            try (PreparedStatement ps = c.prepareStatement("UPDATE work_delivery_effect SET state = 'pending', reason = ?,"
+                    + " not_before = now() + INTERVAL '1 minute' WHERE attempt_id = ? AND state = 'publishing'")) {
                 ps.setString(1, REASON);
                 ps.setObject(2, unanswered.attemptId());
                 return ps.executeUpdate() == 1;
@@ -114,22 +112,6 @@ public class WorkDeliveryStores {
                 + " work_delivery_effect WHERE attempt_id = ?) FOR NO KEY UPDATE")) {
             ps.setObject(1, unanswered.attemptId());
             ps.executeQuery().close();
-        }
-    }
-
-    private boolean isPermit(Connection c, RunWorkStoreUnavailable unanswered) throws SQLException, IOException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT permit FROM work_delivery_effect WHERE attempt_id = ?"
-                + " AND run_id = ? AND state = 'publishing' FOR UPDATE")) {
-            ps.setObject(1, unanswered.attemptId());
-            ps.setString(2, unanswered.runId());
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return false;
-                }
-                RunCommand.PublishWorkRun sent = mapper.readValue(encryption.decrypt(rs.getBytes(1),
-                        "work-delivery-permit:" + unanswered.attemptId()), RunCommand.PublishWorkRun.class);
-                return sent.permit().issuedAt().equals(unanswered.permitIssuedAt());
-            }
         }
     }
 }

@@ -1,5 +1,6 @@
 package dev.codespire.objectstore;
 
+import dev.codespire.secrets.NetworkAddresses;
 import org.apache.hc.client5.http.DnsResolver;
 
 import java.net.InetAddress;

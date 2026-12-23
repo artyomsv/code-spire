@@ -92,6 +92,11 @@ public final class OutcomeWriter {
         return new OutcomeWriter(out, List.copyOf(all));
     }
 
+    /** The bundle that rebuilds the head alone, named by its SHA-256: the one that may go to the build store. */
+    void storeBundle(String head, String sha256) {
+        write(entry("event", "store_bundle", "head", head, "sha256", sha256));
+    }
+
     /** The finished build is in the build store. */
     void stored(long bytes) {
         write(entry("event", "stored", "bytes", bytes));

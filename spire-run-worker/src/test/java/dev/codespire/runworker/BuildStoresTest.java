@@ -57,6 +57,32 @@ class BuildStoresTest extends BuildStoreCase {
         assertTrue(stores.find(other).isPresent());
     }
 
+    /** A command, or an older list, can arrive after the delete. The keys must not come back, with any revision. */
+    @Test
+    void aDeletedStoreNeverComesBack() throws Exception {
+        UUID known = knownStore();
+        UUID neverHeardOf = newId();
+        stores.apply(new BuildStoresCurrent(List.of(), List.of(known, neverHeardOf)));
+
+        for (UUID deleted : List.of(known, neverHeardOf)) {
+            stores.learn(sealed(connection(deleted, 9), SealedBuildStore.aadForRun("TEST-run")),
+                    SealedBuildStore.aadForRun("TEST-run"));
+
+            assertTrue(stores.find(deleted).isEmpty());
+            assertFalse(hasKeys(deleted));
+        }
+    }
+
+    private boolean hasKeys(UUID id) throws Exception {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM runworker.build_store WHERE id=? AND connection IS NOT NULL")) {
+            ps.setObject(1, id);
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
+        }
+    }
+
     /** One store that cannot be opened must not cost the others of the list. */
     @Test
     void aStoreThatCannotBeOpenedIsNotKeptAndHoldsUpNothing() {

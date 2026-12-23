@@ -5,6 +5,7 @@ import dev.codespire.objectstore.ObjectStoreException;
 import dev.codespire.objectstore.SignedLink;
 import dev.codespire.objectstore.StoreConnection;
 import dev.codespire.objectstore.StoreFault;
+import dev.codespire.secrets.WithoutText;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.time.Duration;
@@ -28,7 +29,8 @@ public class BuildStoreCalls {
         try (ObjectStore store = open(storeId)) {
             return store.size(name).isPresent() ? StoreAnswer.THERE : StoreAnswer.MISSING;
         } catch (RuntimeException failure) {
-            LOG.warnf("build store %s: it did not say whether a build is there (%s)", storeId, nameOf(failure));
+            LOG.warnf(WithoutText.of(failure), "build store %s: it did not say whether a build is there (%s)", storeId,
+                    nameOf(failure));
             return StoreAnswer.NO_ANSWER;
         }
     }

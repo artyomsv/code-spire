@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.store.HeldIn;
 import dev.codespire.contract.store.SealedBuildStore;
@@ -29,8 +30,16 @@ class KeptWorkUploadsTest {
     private static final String LINK = "https://store.example.test/TEST/object?X-Amz-Signature=" + SIGNATURE;
     private static final String DATA_KEY = "TEST-data-key-0123456789";
 
+    private static final String BUNDLE = "e".repeat(64);
+    private static final String PROVED =
+            "{\"event\":\"store_bundle\",\"head\":\"" + HeldBuildFixture.HEAD + "\",\"sha256\":\"" + BUNDLE + "\"}";
+    private static final RunCommand.ExecuteWorkRun FOR_THE_DISK = HeldRunLauncherTest.COMMAND.allowingEmpty();
+    private static final RunCommand.ExecuteWorkRun FOR_THE_STORE =
+            FOR_THE_DISK.withStore(new SealedBuildStore(FakeStoredBuilds.STORE, 1, "TEST-ciphertext"));
+
     private final HeldRunLauncherTest.HeldRuntime silent = new HeldRunLauncherTest.HeldRuntime();
     private final KeptWorkUploads uploads = new KeptWorkUploads();
+
     private boolean isNamed = true;
     private boolean linkFails;
 
@@ -63,7 +72,7 @@ class KeptWorkUploadsTest {
     void wire() {
         uploads.objects = new HeldObjects() {
             @Override Optional<HeldObject> find(String runId) {
-                return isNamed ? Optional.of(new HeldObject(runId, FakeStoredBuilds.STORE, "TEST-object", DATA_KEY, false))
+                return isNamed ? Optional.of(new HeldObject(runId, FakeStoredBuilds.STORE, "TEST-object", DATA_KEY))
                         : Optional.empty();
             }
         };
@@ -83,7 +92,14 @@ class KeptWorkUploadsTest {
     }
 
     private HeldIn keep(HeldRunLauncherTest.HeldRuntime arm) {
-        return uploads.keep(arm, new KeptWorkUploads.Kept(new RunHandle(RUN, "TEST-unit"), ready()), new StoreReport());
+        return keep(arm, PROVED);
+    }
+
+    /** @param said a line of the unit's own containers */
+    private HeldIn keep(HeldRunLauncherTest.HeldRuntime arm, String said) {
+        StoreReport seen = new StoreReport();
+        seen.accept(said);
+        return uploads.keep(arm, new KeptWorkUploads.Kept(new RunHandle(RUN, "TEST-unit"), ready(), seen));
     }
 
     private static RunResult.RunWorkReady ready() {
@@ -105,7 +121,7 @@ class KeptWorkUploadsTest {
         assertEquals(LINK, arm.environment.get("SPIRE_STORE_PUT_URL"));
         assertEquals(DATA_KEY, arm.environment.get("SPIRE_STORE_KEY"));
         assertEquals(RUN, arm.environment.get("SPIRE_STORE_RUN"));
-        assertEquals(HeldBuildFixture.HEAD, arm.environment.get("SPIRE_STORE_HEAD"));
+        assertEquals(BUNDLE, arm.environment.get("SPIRE_STORE_BUNDLE"));
         assertEquals(5, arm.environment.size(), "and nothing else");
     }
 
@@ -165,12 +181,22 @@ class KeptWorkUploadsTest {
     @Test
     void whatTheUnitAlreadyReportedIsNotDoneAgain() {
         SendingRuntime arm = new SendingRuntime("");
-        StoreReport seen = new StoreReport();
-        seen.accept("{\"event\":\"store_failed\",\"cause\":\"unreachable\"}");
 
-        HeldIn place = uploads.keep(arm, new KeptWorkUploads.Kept(new RunHandle(RUN, "TEST-unit"), ready()), seen);
+        HeldIn place = keep(arm, "{\"event\":\"store_failed\",\"cause\":\"unreachable\"}");
 
         assertEquals(HeldIn.disk("unreachable"), place);
+        assertNull(arm.environment);
+    }
+
+    /** The bundle would be the only copy of the build, so one that nobody proved, or proved for another commit, stays. */
+    @Test
+    void aBundleThatTheGateDidNotProveIsNotSent() {
+        SendingRuntime arm = new SendingRuntime("");
+
+        assertEquals(HeldIn.disk(KeptWorkUploads.NOT_PROVED), keep(arm, "plain text"));
+        assertEquals(HeldIn.disk(KeptWorkUploads.NOT_PROVED), keep(arm, PROVED.replace(HeldBuildFixture.HEAD, "d".repeat(40))));
+        assertEquals(HeldIn.disk(KeptWorkUploads.NOT_PROVED), keep(arm, PROVED.replace(BUNDLE, "TEST-no-digest")));
+
         assertNull(arm.environment);
     }
 
@@ -178,10 +204,10 @@ class KeptWorkUploadsTest {
     private boolean isRevoked;
     private int timesAsked;
 
-    private RunResult launched(boolean isStoreNamed, SendingRuntime arm, String checkpoint) {
+    private RunResult launched(RunCommand.ExecuteWorkRun command, SendingRuntime arm, String checkpoint) {
         HeldRunLauncherTest build = new HeldRunLauncherTest();
         build.fixture();
-        arm.publisherLines = List.of(checkpoint);
+        arm.publisherLines = List.of(checkpoint, PROVED);
         build.launcher.runtime = arm;
         WorkRunWorker worker = new WorkRunWorker();
         worker.runtime = arm;
@@ -193,7 +219,7 @@ class KeptWorkUploadsTest {
             }
         };
         worker.store = new WorkRunStore() {
-            @Override public boolean revoked(dev.codespire.contract.command.RunCommand.ExecuteWorkRun execution) {
+            @Override public boolean revoked(RunCommand.ExecuteWorkRun execution) {
                 return isRevoked && timesAsked++ > 0;
             }
 
@@ -207,10 +233,8 @@ class KeptWorkUploadsTest {
                 return true;
             }
         };
-        var command = HeldRunLauncherTest.COMMAND.allowingEmpty();
-        var named = isStoreNamed ? command.withStore(new SealedBuildStore(FakeStoredBuilds.STORE, 1, "TEST-ciphertext")) : command;
         try {
-            return build.launcher.launchHeld(named, new HeldBuildObserver(worker, named), unit -> { });
+            return build.launcher.launchHeld(command, new HeldBuildObserver(worker, command), unit -> { });
         } finally {
             build.threads();
         }
@@ -221,7 +245,7 @@ class KeptWorkUploadsTest {
     void aBuildIsSentBeforeItIsParked() {
         SendingRuntime arm = new SendingRuntime("{\"event\":\"store_failed\",\"cause\":\"unreachable\"}");
 
-        RunResult.RunWorkReady ready = (RunResult.RunWorkReady) launched(true, arm, HeldRunLauncherTest.CHECKPOINT);
+        RunResult.RunWorkReady ready = (RunResult.RunWorkReady) launched(FOR_THE_STORE, arm, HeldRunLauncherTest.CHECKPOINT);
 
         assertEquals(HeldIn.disk("unreachable"), ready.heldIn());
         assertTrue(arm.lifecycle.indexOf("send") > 0);
@@ -232,7 +256,7 @@ class KeptWorkUploadsTest {
     void aBuildWithoutAStoreIsNotSent() {
         SendingRuntime arm = new SendingRuntime("");
 
-        RunResult.RunWorkReady ready = (RunResult.RunWorkReady) launched(false, arm, HeldRunLauncherTest.CHECKPOINT);
+        RunResult.RunWorkReady ready = (RunResult.RunWorkReady) launched(FOR_THE_DISK, arm, HeldRunLauncherTest.CHECKPOINT);
 
         assertNull(ready.heldIn());
         assertFalse(arm.lifecycle.contains("send"));
@@ -243,7 +267,7 @@ class KeptWorkUploadsTest {
         SendingRuntime arm = new SendingRuntime("");
         isRevoked = true;
 
-        launched(true, arm, HeldRunLauncherTest.CHECKPOINT);
+        launched(FOR_THE_STORE, arm, HeldRunLauncherTest.CHECKPOINT);
 
         assertFalse(arm.lifecycle.contains("send"));
     }
@@ -252,7 +276,7 @@ class KeptWorkUploadsTest {
     void anEmptyBuildHasNothingToSend() {
         SendingRuntime arm = new SendingRuntime("");
 
-        launched(true, arm, HeldRunLauncherTest.EMPTY_CHECKPOINT);
+        launched(FOR_THE_STORE, arm, HeldRunLauncherTest.EMPTY_CHECKPOINT);
 
         assertFalse(arm.lifecycle.contains("send"));
     }

@@ -20,7 +20,7 @@ public enum StoreFault {
      * without it a lost object and a refused key look the same.
      */
     CANNOT_TELL_MISSING("cannot_tell_missing"),
-    /** The name leads to an address that must not be called, so nothing was sent ({@link NetworkAddresses}). */
+    /** The name leads to an address that must not be called, so nothing was sent ({@link dev.codespire.secrets.NetworkAddresses}). */
     ADDRESS_REFUSED("address_refused"),
     /** Any other answer. */
     OTHER("other");

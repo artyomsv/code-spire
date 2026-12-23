@@ -5,7 +5,7 @@ export default {
   slug: 'message-bus',
   title: 'The message bus',
   kicker: 'Every Kafka topic, who writes it and who reads it.',
-  summary: 'The services do not call each other. One service writes a message to a topic, and another one reads it. There are 24 topics. All names start with `cs.`.',
+  summary: 'The services do not call each other. One service writes a message to a topic, and another one reads it. There are 25 topics. All names start with `cs.`.',
   size: [1440, 0],
   matrix: {
     labelW: 232, cw: 112, cols: ['gateway', 'orchestrator', 'review worker', 'run worker'],
@@ -24,7 +24,7 @@ export default {
       row('cs.run-commands', { [O]: 'p', [W]: 'c' }, 'ExecuteRun, ExecuteWorkRun, ExecuteWorkDraftRun, VerifyWork', 'run id'),
       row('cs.review-runs', { [O]: 'p', [W]: 'c' }, 'ExecuteReviewRun, ExecuteUntrustedReviewRun', 'run id'),
       row('cs.run-control', { [O]: 'p', [W]: 'c' }, 'CancelRun, SteerRun, HoldWorkRun, PublishWorkRun', 'run id'),
-      row('cs.run-results', { [W]: 'p', [O]: 'c' }, 'RunStarted, RunWorkReady, RunReviewArtifact, RunFinished, RunFailed', 'run id'),
+      row('cs.run-results', { [W]: 'p', [O]: 'c' }, 'RunStarted, RunWorkReady, RunWorkStoreUnavailable, RunReviewArtifact, RunFinished, RunFailed', 'run id'),
       row('cs.run-worker-status', { [W]: 'p', [O]: 'c' }, 'RunWorkerStatus: the build slots of one run worker', 'worker id'),
       row('cs.build-stores', { [O]: 'p', [W]: 'c' }, 'BuildStoresCurrent: every build store with its encrypted keys, and the deleted ids', 'one fixed key'),
       row('cs.run-verifications', { [W]: 'p', [O]: 'c' }, 'RunVerification: what the verify step found', 'run id'),

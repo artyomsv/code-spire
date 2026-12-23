@@ -4500,8 +4500,10 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   A Recheck keeps the failed
   round and its run in the list (V162, `superseded`). The agent images hand the step summary over before each bundle, so a
   build that is refused while the agent runs still says what it left.
-  **Upgrading:** roll the run worker, the publisher image and the agent images before the orchestrator, which runs V162. The other way round, a repair is told
-  that a merge is there which nobody made; it is handed over as `review_fix_merge_missing` and a Recheck tries again.
+  **Upgrading:** follow "Upgrading from v0.4.0" at the end of this file. Let the factory work end first, a conflict repair
+  above all. Then update everything to one version, the orchestrator before the run worker. No order is clean for a repair in
+  progress: with the orchestrator first, a repair can be told that a merge is there which nobody made. It is then handed over
+  as `review_fix_merge_missing`, and a Recheck tries again.
 
 - **Four faults that the proof of parallel builds found (2026-12-23, after v0.4.0, artyomsv/code-spire#690).** Fixed and tested in CI, not
   live-proven.
@@ -4577,13 +4579,52 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   (`spire-handoff-store`, and a download in the clone, check and publish commands), the run worker's copy of the stores (V8), the
   store in the commands and the place in the result, the topic `cs.build-stores`, the wait of a delivery for a silent store with a
   bell row, the delete of an earlier store, and "Kept in" on the run page (V163).
-  - **One bundle is enough.** The handoff directory can hold several. A test with real git shows that the last one alone serves
-    a check, the next step after several steps, and a publication.
+  - **One bundle is enough, and it has to be proved.** The handoff directory can hold several. A test with real git shows that
+    one that carries the approved head serves a check, the next step after several steps, and a publication. But a broken bundle can name the
+    right head too: its reference is read without its content. So the gate rebuilds the head from one bundle in an empty
+    repository and reports the checksum of that file (`store_bundle`), and only that file is uploaded.
+  - **The first review found the keys in five more places.** A command with a store was saved whole in the run worker's build,
+    check and publication rows and in the orchestrator's delivery row. An admin who deleted the store deleted none of these.
+    No row holds them now, and a deleted store leaves a mark in the run worker, so that a late command does not bring it back.
+  - **A permit that is given back is a race on both sides.** The run worker records that it did not take the permit, so a second
+    copy cannot publish, and it sends the report until the broker has it. The orchestrator lets a permit expire only while the
+    row still waits for that same permit.
 
   Upgrading (orchestrator V163 and run worker V8 run at start, nothing to set):
-  - Update the publisher image and the run worker before the orchestrator, and select S3 only after all three. An older run
-    worker does not know the store in a command and keeps the build on its disk, which is right.
+  - Follow "Upgrading from v0.4.0" below: the orchestrator before the run worker. Leave Disk selected until everything is
+    updated. An older run worker does not know the store in a command and keeps the build on its disk, which is right.
   - **Before a run worker is rolled back, select Disk and wait until no stored build is left.** An older one looks only at its
     disk, sees a stored build as lost and ends it. Until artyomsv/code-spire#682 there is no stored build, so there is nothing to wait for.
   - An older orchestrator can run on this database while no store was deleted. A deleted one has no keys, and the older
     setting page cannot read it.
+
+## Upgrading from v0.4.0
+
+One order for everything after v0.4.0 up to and with artyomsv/code-spire#674. It was read in the code of both versions, and
+**neither the order nor the query was run**.
+
+1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Wait until
+   the query below gives 0 in every row. Builds that wait for a decision may stay. A row that never gets to 0 is an old
+   fault: look at that item.
+2. **Make a backup of the database.** An older orchestrator cannot read some of the new reasons, so this is the way back.
+3. **Update the orchestrator, then the dashboard, then the run worker with its publisher image, all to one version.** The
+   orchestrator names the agent image, so that image goes with it. With Helm all of this is one `helm upgrade`. In Settings →
+   General leave Build storage on Disk until this is done.
+4. **Check, then allow work again.** The orchestrator logged V160, V161, V162 and V163, and the run worker V8. The run worker is
+   Ready. `GET /api/factory-queue` gives a number in `slots`, not null.
+
+```sql
+SET search_path TO orchestrator;
+SELECT 'runs' what, count(*) FROM factory_run WHERE status IN ('queued','running','dispatch_uncertain')
+UNION ALL SELECT 'builds to send', count(*) FROM work_run_effect WHERE state IN ('pending','uncertain') AND result_payload IS NULL
+UNION ALL SELECT 'drafts', count(*) FROM work_prepare_effect WHERE state IN ('pending','uncertain','sent')
+UNION ALL SELECT 'checks', count(*) FROM work_verify_effect WHERE state IN ('pending','uncertain','sent')
+UNION ALL SELECT 'deliveries', count(*) FROM work_delivery_effect WHERE state IN ('pending','publishing','pushed','proposing')
+UNION ALL SELECT 'land fixes', count(*) FROM work_land_effect WHERE state = 'fixing'
+UNION ALL SELECT 'review fixes', count(*) FROM work_review_fix WHERE state = 'fixing';
+```
+
+**Do not switch a work source off to stop the work.** An open item then reads `source_unavailable` and loses its authority.
+
+**Do not set `runWorker.enabled=false`.** The run namespace is a part of the chart under that value, so Helm removes it, with the
+disks of all builds that wait.

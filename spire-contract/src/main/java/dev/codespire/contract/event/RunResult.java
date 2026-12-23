@@ -91,26 +91,24 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
                         HarnessPayer payer, HeldIn heldIn) implements RunResult {
         public RunWorkReady {
             egress = egressOrNone(egress);
-            if (runId == null || runId.isBlank()) throw new IllegalArgumentException("A ready run needs its identity");
-            Objects.requireNonNull(work, "A ready run needs its work binding");
-            if (head == null || !head.matches("[0-9a-f]{40}"))
-                throw new IllegalArgumentException("A ready run needs its full checkpoint head");
-            changedPaths = List.copyOf(Objects.requireNonNull(changedPaths, "changedPaths"));
-            if (tokenUsage != null) {
-                if (tokenUsage.isEmpty()) throw new IllegalArgumentException("An empty usage map is not a measurement");
-                tokenUsage = Map.copyOf(tokenUsage);
-            }
-            if (activeWallSeconds < 0) throw new IllegalArgumentException("Active wall time cannot be negative");
-            if (startFromHead != null && !startFromHead.matches("[0-9a-f]{40}"))
-                throw new IllegalArgumentException("A start head is a full checkpoint head");
-            // A build that committed nothing stands where it started; from the base, the orchestrator checks the base.
-            if (empty && startFromHead != null && !head.equals(startFromHead))
-                throw new IllegalArgumentException("An empty ready reports its start " + startFromHead + ", not " + head);
+            RunResultRules.requireIdentity(runId, work, head);
+            changedPaths = RunResultRules.paths(changedPaths);
+            tokenUsage = RunResultRules.usage(tokenUsage);
+            RunResultRules.requireTime(activeWallSeconds);
+            RunResultRules.requireStart(startFromHead, head, empty);
         }
 
         public RunWorkReady(String runId, dev.codespire.contract.work.WorkRunBinding work, String head,
                             List<String> changedPaths, Map<String, Long> tokenUsage, long activeWallSeconds) {
-            this(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, null, null, false, List.of(), null, null);
+            this(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, null, null, false, List.of(), null);
+        }
+
+        /** Every ready written before a build could be in a build store. */
+        public RunWorkReady(String runId, dev.codespire.contract.work.WorkRunBinding work, String head,
+                            List<String> changedPaths, Map<String, Long> tokenUsage, long activeWallSeconds,
+                            dev.codespire.contract.work.StepSummary stepSummary, String startFromHead, boolean empty,
+                            List<EgressAttempt> egress, HarnessPayer payer) {
+            this(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, empty, egress, payer, null);
         }
 
         /** Rebuild carrying the agent's step summary, enumerating the components once. */
@@ -246,16 +244,7 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
             egress = egressOrNone(egress);
             changedPaths = List.copyOf(Objects.requireNonNull(changedPaths, "changedPaths"));
             blocked = List.copyOf(Objects.requireNonNull(blocked, "blocked"));
-            if (tokenUsage != null) {
-                if (tokenUsage.isEmpty()) {
-                    // An empty map is not a measurement. Allowing it would make "measured nothing"
-                    // and "measured, and it was all zero" the same value — the fabricated zero
-                    // ADR-023 exists to prevent, arriving through the wire instead of the ledger.
-                    throw new IllegalArgumentException(
-                            "an empty usage map is not a measurement — use null for unknown");
-                }
-                tokenUsage = Map.copyOf(tokenUsage);
-            }
+            tokenUsage = RunResultRules.usage(tokenUsage);
             if (pushedRef != null && !blocked.isEmpty()) {
                 throw new IllegalArgumentException(
                         "a run cannot have both pushed and been refused: " + pushedRef + " / " + blocked);
@@ -339,16 +328,7 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
         public RunFailed {
             Objects.requireNonNull(runId, "runId");
             egress = egressOrNone(egress);
-            if (tokenUsage != null) {
-                if (tokenUsage.isEmpty()) {
-                    // Same rule as RunFinished: an empty map is not a measurement, and allowing
-                    // it would make "measured nothing" and "measured, and it was all zero" the
-                    // same value.
-                    throw new IllegalArgumentException(
-                            "an empty usage map is not a measurement -- use null for unknown");
-                }
-                tokenUsage = Map.copyOf(tokenUsage);
-            }
+            tokenUsage = RunResultRules.usage(tokenUsage);
             if (cause == null || cause.isBlank()) {
                 // "read the logs" is not a failure cause (FR-F9). A failure with no named cause
                 // reaches an operator as a row that says only that something went wrong.

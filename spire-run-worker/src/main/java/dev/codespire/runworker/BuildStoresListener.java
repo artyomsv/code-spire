@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.store.BuildStoreNotice;
 import dev.codespire.contract.store.BuildStoresCurrent;
+import dev.codespire.secrets.WithoutText;
 import io.smallrye.reactive.messaging.annotations.Blocking;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -29,8 +30,7 @@ public class BuildStoresListener {
                 case BuildStoresCurrent current -> stores.apply(current);
             }
         } catch (RuntimeException failure) {
-            LOG.warnf("the list of build stores was not applied (%s); the next one repeats it",
-                    failure.getClass().getSimpleName());
+            LOG.warn("the list of build stores was not applied; the next one repeats it", WithoutText.of(failure));
         }
     }
 }

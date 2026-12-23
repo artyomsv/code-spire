@@ -31,12 +31,14 @@ class BuildStoreHealthTest {
 
     private final List<UUID> asked = new ArrayList<>();
     private boolean isUp;
+    private Runnable whileAsking = () -> { };
     private long now = Long.MAX_VALUE - 5; // The clock may pass its largest value.
 
     private final BuildStoreHealth health = new BuildStoreHealth() {
         @Override
         boolean ask(UUID storeId, String name) {
             asked.add(storeId);
+            whileAsking.run();
             return isUp;
         }
 
@@ -82,6 +84,18 @@ class BuildStoreHealthTest {
         assertFalse(health.isAnswering(STORE, RUN));
         pass(Duration.ofMinutes(1));
         assertTrue(health.isAnswering(STORE, RUN));
+    }
+
+    /** The answer to an older question does not undo it. */
+    @Test
+    void whatARunWorkerReportsDuringAQuestionCounts() {
+        isUp = true;
+        whileAsking = () -> health.notAnswering(STORE);
+
+        assertFalse(health.isAnswering(STORE, RUN));
+        whileAsking = () -> { };
+        assertFalse(health.isAnswering(STORE, RUN));
+        assertEquals(List.of(STORE), asked);
     }
 
     /** A missing object is for the run worker to report. Everything that is no clear answer holds the delivery. */

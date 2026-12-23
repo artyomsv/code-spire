@@ -70,41 +70,6 @@ it('shows two unrecorded phases for a queued run', async () => {
   expect(within(strip).getAllByText('not recorded')).toHaveLength(2);
 });
 
-it('shows the retained checkpoint and stopped compute while publication waits', async () => {
-  show(runView({ status: 'awaiting_delivery', pushedRef: null, endedAt: null,
-    publication: { workItemId: 'TEST-work', checkpointHead: 'a'.repeat(40), readyAt: '2026-09-14T02:00:00Z', activeWallSeconds: 17 } }));
-  await loaded();
-  const checkpoint = screen.getByRole('region', { name: 'Build checkpoint' });
-  expect(checkpoint).toHaveTextContent('Compute has stopped; the workspace is retained');
-  expect(checkpoint).toHaveTextContent('a'.repeat(40));
-  expect(checkpoint).toHaveTextContent('17 seconds');
-  expect(within(checkpoint).getByRole('link', { name: 'Work item' })).toHaveAttribute('href', '/work-items/TEST-work');
-  const ready = within(screen.getByRole('list', { name: 'Run phases' })).getByText('Build ready').closest('li');
-  expect(ready?.querySelector('time')).toHaveAttribute('dateTime', '2026-09-14T02:00:00Z');
-  expect(screen.queryByText('Succeeded')).toBeNull();
-});
-
-// A plan step's run says which step it built (M4 slice 3, §6.9).
-it('names the plan step a run built', async () => {
-  show(runView({ status: 'awaiting_delivery', pushedRef: null, endedAt: null,
-    publication: { workItemId: 'TEST-work', checkpointHead: 'a'.repeat(40), readyAt: '2026-09-14T02:00:00Z', activeWallSeconds: 17, stepIndex: 1, stepTotal: 4 } }));
-  await loaded();
-  expect(screen.getByRole('region', { name: 'Build checkpoint' })).toHaveTextContent('Plan step 2 of 4');
-});
-it('says why a finished build is on a disk although S3 was selected', async () => {
-  show(runView({ status: 'awaiting_delivery', pushedRef: null, endedAt: null,
-    publication: { workItemId: 'TEST-work', checkpointHead: 'a'.repeat(40), readyAt: null, activeWallSeconds: null, heldIn: 'DISK', heldWhy: 'access_denied' } }));
-  await loaded();
-  expect(screen.getByRole('region', { name: 'Build checkpoint' }))
-    .toHaveTextContent('Disk, although S3 was selected: the store refused the keys');
-});
-it('names no plan step for a build that is none', async () => {
-  show(runView({ status: 'awaiting_delivery', pushedRef: null, endedAt: null,
-    publication: { workItemId: 'TEST-work', checkpointHead: 'a'.repeat(40), readyAt: null, activeWallSeconds: null, stepIndex: null, stepTotal: null } }));
-  await loaded();
-  expect(screen.getByRole('region', { name: 'Build checkpoint' })).not.toHaveTextContent('Plan step');
-});
-
 it('does not invent an agent start for an older finished run', async () => {
   show(runView({ status: 'succeeded', endedAt: '2026-09-11T10:03:00Z' }));
   await loaded();

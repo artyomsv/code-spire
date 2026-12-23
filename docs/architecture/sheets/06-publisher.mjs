@@ -10,7 +10,7 @@ export default {
   size: [1440, 720],
   groups: [
     g('pub', 452, 96, 586, 372, 'spire-publisher', { subject: true }),
-    g('libs', 452, 530, 396, 96, 'Libraries it is built from'),
+    g('libs', 452, 530, 586, 96, 'Libraries it is built from'),
   ],
   nodes: [
     n('hand', 'store', 150, 124, 190, 92, '/handoff', ['bundles, artifact,', 'DONE marker']),
@@ -27,7 +27,8 @@ export default {
     n('forge', 'ext', 1180, 124, 200, 92, 'Forge', ['clone, fetch, push']),
 
     n('l1', 'lib', 468, 552, 176, 54, 'spire-workspace', ['JGit: clone, gate, bundles']),
-    n('l2', 'lib', 656, 552, 176, 54, 'spire-secrets', ['SecretScrub']),
+    n('l2', 'lib', 656, 552, 176, 54, 'spire-secrets', ['SecretScrub, addresses']),
+    n('l3', 'lib', 844, 552, 176, 54, 'spire-encryption', ['one build, encrypted']),
   ],
   edges: [
     e('hand', 'hf', 'file', 'read-only'),
@@ -57,7 +58,7 @@ export default {
       ['`spire-publish`', '`PublisherMain`', 'A standalone fix run: push each checked bundle. With `--agent-ended` (Kubernetes): check them all once, push the last, exit.', 'git write secret'],
       ['`spire-publish-held`', '`HeldPublisherMain`', 'A work-item build: keep a checkpoint, push nothing.', 'git write secret'],
       ['`spire-publish-permitted`', '`PermittedPublisherMain`', 'Deliver a held build: push one exact commit, inside a time window.', 'git write secret'],
-      ['`spire-handoff-store`', '`HandoffStoreMain`', 'After the agent ended: encrypt the last bundle and send it to one signed link. No arm starts it yet.', 'one signed link, one data key'],
+      ['`spire-handoff-store`', '`HandoffStoreMain`', 'After the agent ended: encrypt the one bundle that the gate proved and send it to one signed link. No arm starts it yet.', 'one signed link, one data key'],
       ['`spire-publish-none`', '`ReadOnlyPublisherMain`', 'A review or a draft run: pass the artifact, push nothing.', 'none'],
       ['`spire-verify-prepare`', '`VerifyPrepareMain`', 'Prepare a clean copy of a checkpoint for the verify step.', 'clone secret'],
       ['`spire-seal`', '`SealMain`', 'Kubernetes: the first init container of every pod. Proves that the pod network is closed.', 'none'],

@@ -32,7 +32,6 @@ public final class PublishCycle {
     private final PublishRepo repo;
 
     private final String baseCommit;
-
     private final String branch;
 
     /** Compiled once here; PublisherConfig already refused a glob the gate cannot apply. */
@@ -47,9 +46,8 @@ public final class PublishCycle {
     private final PublicationPolicy publication;
 
     private final String landingBranch;
-
     private boolean published;
-
+    private String checkpoint;
     /** Whether any bundle reached this cycle, readable or not: only a run with none may be reported empty. */
     private boolean bundleSeen;
 
@@ -135,7 +133,8 @@ public final class PublishCycle {
             if (!onTheChain(judged.sha())) {
                 return false;
             }
-            outcome.checkpoint(judged.sha(), judged.changes().paths());
+            checkpoint = judged.sha();
+            outcome.checkpoint(checkpoint, judged.changes().paths());
             return true;
         }
         return push(judged);
@@ -163,6 +162,11 @@ public final class PublishCycle {
             return true;
         }
         return push(last);
+    }
+
+    /** The last checkpoint that was reported with work in it, or null. */
+    String checkpoint() {
+        return checkpoint;
     }
 
     /** A bundle that was read and gated. With no {@code changes} there is nothing to publish from it. */

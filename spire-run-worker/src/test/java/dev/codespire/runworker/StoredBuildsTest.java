@@ -15,8 +15,7 @@ import org.junit.jupiter.api.Test;
 class StoredBuildsTest {
     private static final String RUN = "TEST-run";
 
-    private boolean isStored = true;
-    private boolean isNamed = true;
+    private boolean isConfirmed = true;
     private final Deque<StoreAnswer> answers = new ArrayDeque<>();
     private int asked;
     private final StoredBuilds stored = new StoredBuilds();
@@ -25,9 +24,8 @@ class StoredBuildsTest {
     void wire() {
         stored.pause = Duration.ZERO;
         stored.objects = new HeldObjects() {
-            @Override Optional<HeldObject> find(String runId) {
-                return isNamed ? Optional.of(new HeldObject(runId, FakeStoredBuilds.STORE, "TEST-object", "TEST-key", isStored))
-                        : Optional.empty();
+            @Override Optional<HeldObject.Place> confirmed(String runId) {
+                return isConfirmed ? Optional.of(new HeldObject.Place(FakeStoredBuilds.STORE, "TEST-object")) : Optional.empty();
             }
         };
         stored.calls = new BuildStoreCalls() {
@@ -38,18 +36,10 @@ class StoredBuildsTest {
         };
     }
 
-    @Test
-    void aBuildWithoutAnObjectIsOnTheDisk() {
-        isNamed = false;
-
-        assertEquals(StoreAnswer.ON_DISK, stored.ask(RUN));
-        assertEquals(0, asked);
-    }
-
     /** The claim named an object, and the upload never happened. The store would say "missing", and the disk has the build. */
     @Test
     void anObjectThatWasNeverConfirmedIsNotAskedFor() {
-        isStored = false;
+        isConfirmed = false;
 
         assertEquals(StoreAnswer.ON_DISK, stored.ask(RUN));
         assertEquals(0, asked);

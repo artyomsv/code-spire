@@ -12,6 +12,8 @@ final class StoreUnavailableException extends IOException {
 
     static final String NO_TIME = "no_time";
     static final String UNREACHABLE = "unreachable";
+    /** The link leads to an address that must not be called, so nothing was sent ({@link StoreRoute}). */
+    static final String ADDRESS_REFUSED = "address_refused";
     static final String TLS = "tls";
     static final String ACCESS_DENIED = "access_denied";
     static final String NOT_FOUND = "not_found";

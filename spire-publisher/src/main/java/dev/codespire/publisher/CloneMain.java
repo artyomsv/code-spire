@@ -63,7 +63,9 @@ public final class CloneMain {
             outcome = new OutcomeWriter(stdout, username, secret).hiding(StoreSettings.secretsIn(env));
             Checkpoint checkpoint = checkpointOf(env);
             if (checkpoint != null) {
-                StoredHandoff.fetch(env, new StoredHandoff.Wanted(checkpoint.head(), checkpoint.bundles()));
+                int fetched = StoredHandoff.fetchOrReport(env,
+                        new StoredHandoff.Wanted(checkpoint.head(), checkpoint.bundles()), outcome);
+                if (fetched != 0) return fetched;
             }
 
             // A land fix (M4 slice 7a) names its pull request's base, kept under refs/spire-base for a merge; a
@@ -77,9 +79,6 @@ public final class CloneMain {
         } catch (CheckpointMissingException missing) {
             outcome.failed("CHECKPOINT_MISSING", missing.getMessage());
             return VerifyPrepareMain.CHECKPOINT_MISSING;
-        } catch (StoreUnavailableException unavailable) {
-            outcome.failed(StoredHandoff.UNAVAILABLE, unavailable.getMessage());
-            return 1;
         } catch (IllegalStateException | IllegalArgumentException | IOException | GitAPIException
                  | JGitInternalException e) {
             // Configuration refusals, an unreachable base commit, the filesystem, and the transport:

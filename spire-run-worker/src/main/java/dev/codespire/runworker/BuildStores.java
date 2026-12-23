@@ -8,6 +8,7 @@ import dev.codespire.encryption.EncryptionService;
 import dev.codespire.objectstore.StoreConnection;
 import dev.codespire.objectstore.StoreKeys;
 import dev.codespire.objectstore.StoreLocation;
+import dev.codespire.secrets.WithoutText;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.io.IOException;
@@ -48,9 +49,9 @@ public class BuildStores {
         try {
             keep(opened(sealed, aad));
         } catch (RuntimeException | IOException | SQLException unusable) {
-            // Class only: the text of a parser can hold a part of what it read, and that is the keys.
-            LOG.warnf("build store %s, revision %d: it could not be kept (%s)", sealed.id(), sealed.revision(),
-                    unusable.getClass().getSimpleName());
+            // Without its text: that of a parser can hold a part of what it read, and that is the keys.
+            LOG.warnf(WithoutText.of(unusable), "build store %s, revision %d: it could not be kept", sealed.id(),
+                    sealed.revision());
         }
     }
 
@@ -67,7 +68,7 @@ public class BuildStores {
     /** How to reach the store, or empty when this worker does not know it. */
     Optional<StoreConnection> find(UUID id) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT connection FROM runworker.build_store WHERE id=?")) {
+                "SELECT connection FROM runworker.build_store WHERE id=? AND deleted_at IS NULL")) {
             ps.setObject(1, id);
             try (ResultSet row = ps.executeQuery()) {
                 return row.next() ? Optional.of(connection(id, row.getBytes(1))) : Optional.empty();
@@ -79,7 +80,7 @@ public class BuildStores {
 
     /** Read in the claim's own transaction. */
     static boolean isKnown(Connection c, UUID id) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM runworker.build_store WHERE id=?")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM runworker.build_store WHERE id=? AND deleted_at IS NULL")) {
             ps.setObject(1, id);
             try (ResultSet row = ps.executeQuery()) {
                 return row.next();
@@ -102,7 +103,7 @@ public class BuildStores {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 INSERT INTO runworker.build_store(id,revision,connection) VALUES (?,?,?)
                 ON CONFLICT (id) DO UPDATE SET revision=EXCLUDED.revision,connection=EXCLUDED.connection,updated_at=now()
-                WHERE runworker.build_store.revision < EXCLUDED.revision
+                WHERE runworker.build_store.deleted_at IS NULL AND runworker.build_store.revision < EXCLUDED.revision
                 """)) {
             ps.setObject(1, store.id());
             ps.setLong(2, store.revision());
@@ -111,16 +112,23 @@ public class BuildStores {
         }
     }
 
+    /**
+     * The row stays, without the keys: a command that was sent before the delete can arrive after it, and must not bring
+     * the keys back. A store that this worker never heard of gets such a row too.
+     */
     private void forget(UUID id) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "DELETE FROM runworker.build_store WHERE id=?")) {
+                """
+                INSERT INTO runworker.build_store(id,revision,deleted_at) VALUES (?,1,now())
+                ON CONFLICT (id) DO UPDATE SET connection=NULL,deleted_at=now(),updated_at=now()
+                WHERE runworker.build_store.deleted_at IS NULL
+                """)) {
             ps.setObject(1, id);
             if (ps.executeUpdate() == 1) {
                 LOG.infof("build store %s: it was deleted, so its keys were removed here", id);
             }
         } catch (SQLException failure) {
-            LOG.warnf("build store %s: its keys could not be removed (%s); the next list removes them", id,
-                    failure.getClass().getSimpleName());
+            LOG.warnf(WithoutText.of(failure), "build store %s: its keys could not be removed; the next list removes them", id);
         }
     }
 

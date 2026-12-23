@@ -2,9 +2,9 @@ package dev.codespire.publisher;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import dev.codespire.objectstore.TestAddresses;
 
 import java.io.IOException;
-import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -31,18 +31,22 @@ final class StoreServer implements AutoCloseable {
 
     volatile int requests;
 
+    /** The name that the last request was for. */
+    volatile String host;
+
     StoreServer() throws IOException {
-        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server = HttpServer.create(new InetSocketAddress(0), 0);
         server.createContext("/", this::handle);
         server.start();
     }
 
     String link(String object) {
-        return "http://127.0.0.1:" + server.getAddress().getPort() + "/" + object + QUERY;
+        return "http://" + TestAddresses.ofThisMachine() + ":" + server.getAddress().getPort() + "/" + object + QUERY;
     }
 
     private void handle(HttpExchange exchange) throws IOException {
         requests++;
+        host = exchange.getRequestHeaders().getFirst("Host");
         if (silent) {
             return;
         }

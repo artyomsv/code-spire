@@ -1,16 +1,19 @@
 package dev.codespire.publisher;
 
+import dev.codespire.encryption.KeptWorkCipher;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What the commands that read a finished build say when the build store does not help. */
@@ -128,17 +131,49 @@ class StoredHandoffTest extends StoredHandoffCase {
                 null, dir.resolve("publish-bundles"), null);
         Instant now = Instant.now();
         PublicationPolicy permit = PublicationPolicy.permitted(head, now, now.plusSeconds(600), Clock.systemUTC());
+        PublisherMain.Permitted publication = new PublisherMain.Permitted(config, permit);
 
         assertEquals(VerifyPrepareMain.CHECKPOINT_MISSING,
-                PublisherMain.publishPermitted(download(), config, permit, new OutcomeWriter(stdout)));
+                PublisherMain.publishPermitted(download(), publication, new OutcomeWriter(stdout)));
         store.answer = 403;
-        assertEquals(ANY_FAILURE, PublisherMain.publishPermitted(download(), config, permit, new OutcomeWriter(stdout)));
+        assertEquals(ANY_FAILURE, PublisherMain.publishPermitted(download(), publication, new OutcomeWriter(stdout)));
         assertEquals("", git.out(git.bare, "git", "branch", "--list", "spire/*"));
 
         store.answer = 0;
         assertEquals(0, HandoffStoreMain.run(upload(), stdout));
-        assertEquals(0, PublisherMain.publishPermitted(download(), config, permit, new OutcomeWriter(stdout)), output());
+        assertEquals(0, PublisherMain.publishPermitted(download(), publication, new OutcomeWriter(stdout)), output());
         assertEquals(head, git.out(git.bare, "git", "rev-parse", "refs/heads/spire/TEST"));
+    }
+
+    /** Every reader has the same boundary: a wrong setting of the store is not a failed clone. */
+    @Test
+    void aWrongSettingOfTheStoreIsNamedAsTheStoreByEveryReader() throws Exception {
+        for (String name : List.of(StoreSettings.KEY, StoreSettings.RUN)) {
+            Map<String, String> env = readerEnv("SPIRE_CHECKPOINT_DIR", dir.resolve("start-bundles"));
+            env.remove(name);
+            captured.reset();
+
+            assertEquals(ANY_FAILURE, CloneMain.run(env, stdout));
+
+            assertTrue(output().contains("\"cause\":\"" + StoredHandoff.UNAVAILABLE + "\""), output());
+            assertFalse(output().contains("CLONE_FAILED"), output());
+        }
+    }
+
+    /** The cipher hides why a read failed, so the time is asked again. */
+    @Test
+    void theEndOfTheTimeIsNoDamagedObject() throws Exception {
+        assertEquals(0, HandoffStoreMain.run(upload(), stdout));
+        Path sealed = Files.write(dir.resolve("TEST-sealed"), store.objects.get(OBJECT));
+        for (int reads = 1; reads <= 2; reads++) {
+            long[] asked = {0};
+            StoreBudget budget = StoreBudget.of(Duration.ofNanos(reads), () -> asked[0]++);
+
+            StoreUnavailableException over = assertThrows(StoreUnavailableException.class, () -> StoredHandoff.opened(
+                    new KeptWorkCipher(key, RUN), sealed, new StoredHandoff.Limits(1 << 20, budget)));
+
+            assertEquals(StoreUnavailableException.NO_TIME, over.why());
+        }
     }
 
     /** The forge does not exist, so the clone after the download fails; the download is what is tested. */

@@ -156,7 +156,7 @@ public final class PublisherOutcome {
             case "artifact_part" -> artifact.part(node);
             case "step_summary" -> stepSummary = capped(node, HandoffText.STEP_SUMMARY);
             case "repository_changed" -> repositoryChanged = Math.max(0, node.path("bundles").asInt(0));
-            case "stored", "store_failed" -> stored.accept(node);
+            case "store_bundle", "stored", "store_failed" -> stored.accept(node);
             case "handoff_file_refused" -> refuse(node.path("file").asText(""), node.path("why").asText(""));
             default -> {
             }
