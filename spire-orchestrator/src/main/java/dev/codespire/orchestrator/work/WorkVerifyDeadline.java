@@ -28,7 +28,8 @@ import java.util.UUID;
  * retry or stop. A real result that arrives later matches no open row and changes nothing.
  *
  * <p>This is also what gives a silent check's slot back ({@link FactorySlots}), so no open row may be left behind. The
- * limit counts from the claim: the wait for a slot is not the check's.
+ * limit counts from the claim: the wait for a slot is not the check's. It is the limit that was sent, which is shorter
+ * than the preparation's when the item had less time left.
  */
 @ApplicationScoped
 public class WorkVerifyDeadline {
@@ -41,7 +42,7 @@ public class WorkVerifyDeadline {
     @Inject WorkItemStore store;
     @Inject WorkVerifyResults results;
 
-    private record Silent(UUID attempt, String item, String run, String head, Instant claimed) {}
+    private record Silent(UUID attempt, String item, String run, String head, Instant claimed, Long sentLimit) {}
 
     @Scheduled(every = "${spire.work-verify-deadline-interval:1m}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void sweep() {
@@ -63,8 +64,7 @@ public class WorkVerifyDeadline {
 
     private boolean giveUp(Silent silent, Instant now) {
         WorkItemEvent item = store.load(silent.item());
-        long limit = item.preparation() != null && item.preparation().verifyTimeoutSeconds() > 0
-                ? item.preparation().verifyTimeoutSeconds() : BuildDefaults.DEFAULT_VERIFY_SECONDS;
+        long limit = silent.sentLimit() != null ? silent.sentLimit() : declaredLimit(item);
         if (silent.claimed().plusSeconds(limit).plus(GRACE).isAfter(now)) return false;
         // The item began a new generation and has no build yet, so no result can name one. Nobody waits for this answer.
         if (item.progress().execution() == null) return close(silent.attempt());
@@ -72,6 +72,12 @@ public class WorkVerifyDeadline {
         results.apply(new RunVerification.RunWorkVerified(silent.run(), item.progress().execution().build(),
                 new WorkVerification(silent.attempt(), silent.head(), WorkVerification.Outcome.UNVERIFIED, "verify_could_not_run", List.of())));
         return true;
+    }
+
+    /** For a check that was sent before the limit was stored with it. */
+    private static long declaredLimit(WorkItemEvent item) {
+        return item.preparation() != null && item.preparation().verifyTimeoutSeconds() > 0
+                ? item.preparation().verifyTimeoutSeconds() : BuildDefaults.DEFAULT_VERIFY_SECONDS;
     }
 
     private boolean close(UUID attempt) {
@@ -85,11 +91,11 @@ public class WorkVerifyDeadline {
     private List<Silent> silentAttempts() {
         List<Silent> silent = new ArrayList<>();
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT attempt_id,work_item_id,run_id,head,COALESCE(sent_at,created_at) AS claimed_at FROM work_verify_effect"
+                "SELECT attempt_id,work_item_id,run_id,head,COALESCE(sent_at,created_at) AS claimed_at,sent_limit_seconds FROM work_verify_effect"
                         + " WHERE state IN ('sent','uncertain') ORDER BY claimed_at LIMIT 50");
              ResultSet rs = ps.executeQuery()) {
             while (rs.next()) silent.add(new Silent(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4),
-                    rs.getTimestamp(5).toInstant()));
+                    rs.getTimestamp(5).toInstant(), rs.getObject(6, Long.class)));
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         return silent;
     }

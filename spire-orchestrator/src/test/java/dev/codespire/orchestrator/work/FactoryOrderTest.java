@@ -1,7 +1,9 @@
 package dev.codespire.orchestrator.work;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.orchestrator.work.FactoryOrder.Kind;
 import dev.codespire.orchestrator.work.FactoryOrder.Pending;
@@ -118,6 +120,22 @@ class FactoryOrderTest {
         assertEquals(List.of(a3), order.left());
         assertEquals(Optional.of(a3), order.next());
         assertEquals(Optional.empty(), order.next());
+    }
+
+    /** Two orchestrators picked with the same counts, and the other one sent a row of A first. */
+    @Test
+    void aPickedRowIsCheckedAgainWithNewCounts() {
+        Pending a1 = row(Kind.FIRST_BUILD, A, minutes(9));
+        Pending b1 = row(Kind.FIRST_BUILD, B, minutes(8));
+        FactoryOrder order = new FactoryOrder(List.of(a1, b1), Map.of(), NOW);
+        assertEquals(Optional.of(a1), order.next());
+
+        assertTrue(order.isStillFirst(a1, Map.of()));
+        assertFalse(order.isStillFirst(a1, Map.of(A, 1)));
+        assertTrue(order.isStillFirst(a1, Map.of(A, 1, B, 1)));
+
+        FactoryOrder ranks = new FactoryOrder(List.of(row(Kind.CHECK, A, minutes(1)), b1), Map.of(), NOW);
+        assertTrue(ranks.isStillFirst(ranks.next().orElseThrow(), Map.of(A, 9)), "a check goes first whatever A has");
     }
 
     /** A repository's own rows are sorted by rank first: its fresh check goes before its older draft. */

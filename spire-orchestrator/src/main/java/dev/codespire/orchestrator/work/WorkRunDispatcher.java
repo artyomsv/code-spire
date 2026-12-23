@@ -25,15 +25,16 @@ public class WorkRunDispatcher {
     @Inject FactorySlots slots;
 
     /** @return whether the build holds a slot now: it was sent, or nobody can say that it was not
-     *  @throws NoFreeSlot when the build may go and no slot is free */
-    public boolean dispatch(UUID attempt) {
+     *  @throws NoFreeSlot when the build may go and no slot is free for it */
+    public boolean dispatch(FactoryTurn turn) {
+        UUID attempt=turn.attemptId();
         String itemId;
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT work_item_id FROM work_run_effect WHERE attempt_id=?")) {
             ps.setObject(1,attempt);try(ResultSet rs=ps.executeQuery()){if(!rs.next())return false;itemId=rs.getString(1);}
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         WorkItemEvent read=store.load(itemId);
         var observed=transitions.observe(read);
-        WorkRunAssembly.Prepared prepared=QuarkusTransaction.requiringNew().call(()->claim(itemId,attempt,read,observed));
+        WorkRunAssembly.Prepared prepared=QuarkusTransaction.requiringNew().call(()->claim(itemId,turn,read,observed));
         if(prepared==null)return false;
         RunLaunch.Outcome outcome;
         try { outcome=transport.dispatch(prepared.command()); }
@@ -44,7 +45,8 @@ public class WorkRunDispatcher {
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         return !"pending".equals(state);
     }
-    private WorkRunAssembly.Prepared claim(String id,UUID attempt,WorkItemEvent read,WorkItemTransitions.Observation observed) {
+    private WorkRunAssembly.Prepared claim(String id,FactoryTurn turn,WorkItemEvent read,WorkItemTransitions.Observation observed) {
+        UUID attempt=turn.attemptId();
         try(Connection c=dataSource.getConnection()) {
             if(!transitions.current(c,observed))return null;
             WorkItemTransitions.lockItem(c,id);
@@ -74,7 +76,7 @@ public class WorkRunDispatcher {
             WorkLandFixes.Fix fix=landFixes.current(c,history).orElse(null);
             // Here and no earlier, so that a build which may not run is refused with no slot free. Here and no later, so
             // that the key and the seat are chosen when the build goes out.
-            slots.requireFree(c);
+            slots.requireFree(c,turn);
             try { prepared=assembly.assemble(c,observed.source(),item,observed.artifacts(),fix); }
             catch(IllegalStateException | jakarta.ws.rs.BadRequestException unavailable) {
                 // The assembly names the rule that refused. Collapsing every cause into one word left an

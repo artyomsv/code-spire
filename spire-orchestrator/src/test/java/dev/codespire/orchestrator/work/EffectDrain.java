@@ -24,15 +24,20 @@ final class EffectDrain {
     }
 
     static EffectDrain ofBuilds(FactoryQueueRows rows, WorkRunDispatcher builds) {
-        return new EffectDrain(rows, Set.of(FactoryOrder.Kind.FIRST_BUILD, FactoryOrder.Kind.CONTINUATION), builds::dispatch);
+        return new EffectDrain(rows, Set.of(FactoryOrder.Kind.FIRST_BUILD, FactoryOrder.Kind.CONTINUATION), attempt -> builds.dispatch(turn(attempt)));
     }
 
     static EffectDrain ofChecks(FactoryQueueRows rows, WorkVerifyDispatcher checks) {
-        return new EffectDrain(rows, Set.of(FactoryOrder.Kind.CHECK), checks::dispatch);
+        return new EffectDrain(rows, Set.of(FactoryOrder.Kind.CHECK), attempt -> checks.dispatch(turn(attempt)));
     }
 
     static EffectDrain ofDrafts(FactoryQueueRows rows, WorkPrepareDispatcher drafts) {
-        return new EffectDrain(rows, Set.of(FactoryOrder.Kind.DRAFT), drafts::dispatch);
+        return new EffectDrain(rows, Set.of(FactoryOrder.Kind.DRAFT), attempt -> drafts.dispatch(turn(attempt)));
+    }
+
+    /** The row goes first, whatever the counts are. */
+    static FactoryTurn turn(UUID attempt) {
+        return new FactoryTurn(attempt, counts -> true);
     }
 
     void drain() {

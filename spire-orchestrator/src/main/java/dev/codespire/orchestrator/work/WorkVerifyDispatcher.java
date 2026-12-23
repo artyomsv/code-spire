@@ -34,9 +34,10 @@ public class WorkVerifyDispatcher {
     @Inject FactorySlots slots;
 
     /** @return whether the check holds a slot now: it was sent, or nobody can say that it was not
-     *  @throws NoFreeSlot when the check may go and no slot is free */
-    public boolean dispatch(UUID attempt) {
-        RunCommand.VerifyWork command = QuarkusTransaction.requiringNew().call(() -> claim(attempt));
+     *  @throws NoFreeSlot when the check may go and no slot is free for it */
+    public boolean dispatch(FactoryTurn turn) {
+        UUID attempt = turn.attemptId();
+        RunCommand.VerifyWork command = QuarkusTransaction.requiringNew().call(() -> claim(turn));
         if (command == null) return false;
         if (command.commands().isEmpty()) {
             answerWithoutCommands(command);
@@ -76,13 +77,14 @@ public class WorkVerifyDispatcher {
     }
 
     /** @return the check, claimed when it has commands to run; null when there is nothing to do */
-    private RunCommand.VerifyWork claim(UUID attempt) {
-        RunCommand.VerifyWork command = stillWaiting(attempt);
+    private RunCommand.VerifyWork claim(FactoryTurn turn) {
+        RunCommand.VerifyWork command = stillWaiting(turn.attemptId());
         if (command == null || command.commands().isEmpty()) return command;
         try (Connection c = dataSource.getConnection()) {
-            slots.requireFree(c);
-            try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='dispatch_claimed',sent_at=now() WHERE attempt_id=?")) {
-                ps.setObject(1, attempt);
+            slots.requireFree(c, turn);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='dispatch_claimed',sent_at=now(),sent_limit_seconds=? WHERE attempt_id=?")) {
+                ps.setLong(1, command.timeoutSeconds());
+                ps.setObject(2, turn.attemptId());
                 ps.executeUpdate();
             }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }

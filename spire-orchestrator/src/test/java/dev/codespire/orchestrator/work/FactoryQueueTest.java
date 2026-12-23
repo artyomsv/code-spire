@@ -8,6 +8,7 @@ import dev.codespire.orchestrator.work.FactoryOrder.Pending;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,10 @@ class FactoryQueueTest {
     private final List<UUID> withoutCommands = new ArrayList<>();
     /** Every row the pass tried to send, in order. */
     private final List<UUID> tried = new ArrayList<>();
+    /** The rows that took a slot. */
+    private final List<UUID> sent = new ArrayList<>();
+    /** What a claim counts under the lock. */
+    private final Map<UUID, Integer> countsOfTheClaim = new HashMap<>();
     /** Every check the pass only refused or answered. */
     private final List<UUID> settled = new ArrayList<>();
     private final Set<UUID> notClaimed = new HashSet<>();
@@ -42,7 +47,8 @@ class FactoryQueueTest {
         return attempt;
     }
 
-    private boolean send(UUID attempt) {
+    private boolean send(FactoryTurn turn) {
+        UUID attempt = turn.attemptId();
         assertTrue(isRearmed, "a run that is proven never to have started is put back before the pass looks");
         tried.add(attempt);
         if (failing.contains(attempt)) {
@@ -51,7 +57,16 @@ class FactoryQueueTest {
         if (withoutSlot.contains(attempt)) {
             throw new NoFreeSlot();
         }
-        return !notClaimed.contains(attempt);
+        if (notClaimed.contains(attempt)) {
+            return false;
+        }
+        if (!turn.isStillFirst().test(countsOfTheClaim)) {
+            throw new NoFreeSlot();
+        }
+        sent.add(attempt);
+        pending.stream().filter(row -> attempt.equals(row.attemptId()))
+                .forEach(row -> countsOfTheClaim.merge(row.repositoryId(), 1, Integer::sum));
+        return true;
     }
 
     private void settle(UUID check) {
@@ -73,11 +88,11 @@ class FactoryQueueTest {
             @Override public Usage usage() { return new Usage(true, capacity, 0, Map.of(), NOW); }
         };
         queue.checks = new WorkVerifyDispatcher() {
-            @Override public boolean dispatch(UUID attempt) { return send(attempt); }
+            @Override public boolean dispatch(FactoryTurn turn) { return send(turn); }
             @Override void settle(UUID attempt) { FactoryQueueTest.this.settle(attempt); }
         };
-        queue.builds = new WorkRunDispatcher() { @Override public boolean dispatch(UUID attempt) { return send(attempt); } };
-        queue.drafts = new WorkPrepareDispatcher() { @Override public boolean dispatch(UUID attempt) { return send(attempt); } };
+        queue.builds = new WorkRunDispatcher() { @Override public boolean dispatch(FactoryTurn turn) { return send(turn); } };
+        queue.drafts = new WorkPrepareDispatcher() { @Override public boolean dispatch(FactoryTurn turn) { return send(turn); } };
         queue.pass();
     }
 
@@ -90,7 +105,7 @@ class FactoryQueueTest {
 
         pass();
 
-        assertEquals(List.of(a1, b1), tried);
+        assertEquals(List.of(a1, b1), sent);
     }
 
     @Test
@@ -130,6 +145,22 @@ class FactoryQueueTest {
 
         assertEquals(List.of(check), tried);
         assertEquals(List.of(later), settled);
+    }
+
+    /** The other orchestrator claimed the first row of A after this pass had read its counts: B is next, not A again. */
+    @Test
+    void aPassWithOldCountsDoesNotSendTheSecondRowOfARepository() {
+        capacity = 2;
+        UUID a1 = waits(Kind.FIRST_BUILD, A, 9);
+        UUID a2 = waits(Kind.FIRST_BUILD, A, 8);
+        UUID b1 = waits(Kind.FIRST_BUILD, B, 7);
+        notClaimed.add(a1);
+        countsOfTheClaim.put(A, 1);
+
+        pass();
+
+        assertEquals(List.of(a1, a2), tried);
+        assertEquals(List.of(), sent, "the pass ends; the next one reads the counts again and sends " + b1);
     }
 
     /** A row that could not be sent costs its repository nothing. */

@@ -15,9 +15,17 @@ CREATE TABLE run_worker (
 -- row that was never claimed, and on one claimed before this migration, which counts from created_at.
 ALTER TABLE work_verify_effect ADD COLUMN sent_at TIMESTAMPTZ;
 
+-- The time limit that was sent with it: the smaller of the preparation's and what the item had left. Null as sent_at is;
+-- such a row counts with the preparation's limit.
+ALTER TABLE work_verify_effect ADD COLUMN sent_limit_seconds BIGINT;
+
 -- False for a check with no commands: it is answered without a run worker, so it takes no slot and has no place in the
 -- order. A row from before this migration says true and is answered all the same.
 ALTER TABLE work_verify_effect ADD COLUMN needs_slot BOOLEAN NOT NULL DEFAULT true;
+
+-- When a person dismissed the bell's row about a run past the slot limit. Not attention_ack_at: that one dismisses a
+-- refused push, and a run can refuse one after its slot row was dismissed.
+ALTER TABLE factory_run ADD COLUMN slot_ack_at TIMESTAMPTZ;
 
 -- The checks that hold a slot, read by every claim.
 CREATE INDEX work_verify_in_use ON work_verify_effect (work_item_id) WHERE state IN ('sent', 'uncertain');

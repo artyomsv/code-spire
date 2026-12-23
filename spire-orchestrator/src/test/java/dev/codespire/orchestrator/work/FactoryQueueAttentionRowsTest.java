@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.attention.AttentionView;
+import dev.codespire.orchestrator.attention.AttentionQueries;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.orchestrator.factory.FactoryRunProjection.QueuedRun;
 import io.quarkus.test.junit.QuarkusTest;
@@ -14,7 +15,9 @@ import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -33,6 +36,7 @@ class FactoryQueueAttentionRowsTest {
     @Inject javax.sql.DataSource dataSource;
     @Inject FactoryRunProjection runs;
     @Inject FactoryQueueAttentionRows attention;
+    @Inject AttentionQueries queries;
 
     private final Set<String> made = new HashSet<>();
 
@@ -94,5 +98,46 @@ class FactoryQueueAttentionRowsTest {
         given().urlEncodingEnabled(false).when().post(row.dismiss()).then().statusCode(204);
 
         assertTrue(rows().stream().noneMatch(candidate -> run.equals(candidate.subject())));
+        assertNull(acknowledgedAt("attention_ack_at", run), "a refused push has its own dismissal");
+    }
+
+    /** The run ended with a refused push while the dismissal of its slot row was on its way. */
+    @Test
+    void aLateDismissalHidesNoRefusedPush() throws SQLException {
+        String run = overdue("TEST-late");
+        String dismiss = rows().stream().filter(row -> run.equals(row.subject())).findFirst().orElseThrow().dismiss();
+        execute("UPDATE factory_run SET status='push_gate_refused',ended_at=now() WHERE run_id=?", run);
+
+        given().urlEncodingEnabled(false).when().post(dismiss).then().statusCode(204);
+
+        assertNull(acknowledgedAt("slot_ack_at", run));
+        assertTrue(queries.collect().stream().anyMatch(row -> run.equals(row.subject())), "the refusal is still in the bell");
+    }
+
+    /** Nobody saw a row about this run, so there is nothing to dismiss. */
+    @Test
+    void aRunInsideItsLimitIsNotDismissed() throws SQLException {
+        String run = overdue("TEST-inside");
+        execute("UPDATE factory_run SET agent_started_at=now() WHERE run_id=?", run);
+
+        attention.dismiss(run);
+
+        assertNull(acknowledgedAt("slot_ack_at", run));
+    }
+
+    @Test
+    void aRunThatDoesNotExistIsNotFound() {
+        given().when().post("/api/runs/TEST-none/slot-limit-ack").then().statusCode(404);
+    }
+
+    private Timestamp acknowledgedAt(String column, String run) throws SQLException {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("SELECT " + column + " FROM factory_run WHERE run_id=?")) {
+            ps.setString(1, run);
+            try (ResultSet rs = ps.executeQuery()) {
+                assertTrue(rs.next());
+                return rs.getTimestamp(1);
+            }
+        }
     }
 }

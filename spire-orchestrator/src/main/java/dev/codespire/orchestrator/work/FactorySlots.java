@@ -141,12 +141,12 @@ public class FactorySlots {
     }
 
     /**
-     * Whether the claim on {@code c} may take a slot now. The answer is good until that transaction ends, because it
+     * Whether the claim on {@code c} may take a slot for its row now. The answer is good until that transaction ends, because it
      * then holds the lock. The lock is tried and never waited for: a claim holds row locks already and takes more after
      * this, so two orchestrators that wait here could wait for each other. A claim that did not get it stays pending
      * for the next pass.
      */
-    private boolean hasFree(Connection c) throws SQLException {
+    private boolean hasFree(Connection c, FactoryTurn turn) throws SQLException {
         // Counted before the lock too: with no gate no claim may miss its turn because another one holds the lock.
         if (!usage(c).isGated()) {
             return true;
@@ -157,12 +157,13 @@ public class FactorySlots {
                 return false;
             }
         }
-        return usage(c).free() > 0;
+        Usage counted = usage(c);
+        return counted.free() > 0 && turn.isStillFirst().test(counted.byRepository());
     }
 
     /** For a claim, inside its transaction, after every check that can refuse or defer the row without a slot. */
-    void requireFree(Connection c) throws SQLException {
-        if (!hasFree(c)) {
+    void requireFree(Connection c, FactoryTurn turn) throws SQLException {
+        if (!hasFree(c, turn)) {
             throw new NoFreeSlot();
         }
     }

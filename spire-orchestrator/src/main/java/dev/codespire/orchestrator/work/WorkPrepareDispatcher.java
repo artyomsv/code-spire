@@ -51,18 +51,19 @@ public class WorkPrepareDispatcher {
     @Inject WorkItemArtifacts artifacts;
     @Inject FactorySlots slots;
 
-    /** What a claim works from: the effect row, the authority observed, and the remote reads. */
-    private record Claim(WorkPrepareReads.Effect effect, WorkItemTransitions.Observation observed, WorkPrepareReads.Reads remote) {}
+    /** What a claim works from: its turn, the effect row, the authority observed, and the remote reads. */
+    private record Claim(FactoryTurn turn, WorkPrepareReads.Effect effect, WorkItemTransitions.Observation observed, WorkPrepareReads.Reads remote) {}
 
     /** @return whether the run holds a slot now: it was sent, or nobody can say that it was not
-     *  @throws NoFreeSlot when the run may go and no slot is free */
-    public boolean dispatch(UUID attempt) {
+     *  @throws NoFreeSlot when the run may go and no slot is free for it */
+    public boolean dispatch(FactoryTurn turn) {
+        UUID attempt = turn.attemptId();
         WorkPrepareReads.Effect effect = reads.effect(attempt);
         if (effect == null) return false;
         WorkItemEvent read = store.load(effect.itemId());
         WorkItemTransitions.Observation observed = transitions.observe(read.sourceId(), read.issue());
         WorkPrepareReads.Reads remote = reads.read(read, observed);
-        WorkDraftAssembly.Prepared prepared = QuarkusTransaction.requiringNew().call(() -> claim(new Claim(effect, observed, remote)));
+        WorkDraftAssembly.Prepared prepared = QuarkusTransaction.requiringNew().call(() -> claim(new Claim(turn, effect, observed, remote)));
         if (prepared == null) return false;
         RunLaunch.Outcome outcome;
         try { outcome = transport.dispatch(prepared.command()); }
@@ -97,7 +98,7 @@ public class WorkPrepareDispatcher {
             if (defaults.get(c, item.repositoryId(), false).revision() != claim.remote().setup().revision()) return null;
             if (setupChangedSinceSpecification(claim, item)) { stop(c, history, new Stop(attempt, "draft_setup_changed")); return null; }
             // After the refusals and the deferral, so that those need no free slot.
-            slots.requireFree(c);
+            slots.requireFree(c, claim.turn());
             return claimed(c, claim, item);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         catch (java.io.IOException failure) { throw new IllegalStateException("Cannot persist the draft dispatch", failure); }

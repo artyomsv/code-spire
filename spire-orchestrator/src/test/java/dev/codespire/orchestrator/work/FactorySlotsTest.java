@@ -205,9 +205,15 @@ class FactorySlotsTest {
         statuses.keep(new RunWorkerStatus(null, "DOCKER", 2, 1, Instant.EPOCH));
         statuses.keep(new RunWorkerStatus("", "DOCKER", 0, 1, Instant.EPOCH));
         statuses.keep(new RunWorkerStatus("TEST-one", "DOCKER", -1, 1, Instant.EPOCH));
+        statuses.keep(new RunWorkerStatus("TEST-one", "DOCKER", null, 1, Instant.EPOCH));
+        statuses.keep(new RunWorkerStatus("TEST-one", "DOCKER", 0, 0, Instant.EPOCH));
+        statuses.keep(new RunWorkerStatus("TEST-one", "DOCKER", 0, -1, Instant.EPOCH));
         assertFalse(slots.usage().isGated());
         try (RunWorkerStatusDeserializer deserializer = new RunWorkerStatusDeserializer()) {
             assertNull(deserializer.deserialize("cs.run-worker-status", "not json".getBytes(StandardCharsets.UTF_8)));
+            String withoutSlots = "{\"workerId\":\"TEST-one\",\"arm\":\"DOCKER\",\"sequence\":1}";
+            statuses.keep(deserializer.deserialize("cs.run-worker-status", withoutSlots.getBytes(StandardCharsets.UTF_8)));
+            assertFalse(slots.usage().isGated(), "a status without its slots is not a worker with none");
             String json = "{\"workerId\":\"TEST-one\",\"arm\":\"KUBERNETES\",\"buildSlots\":2,\"sequence\":3,\"at\":\"1970-01-01T00:00:00Z\"}";
             assertEquals(new RunWorkerStatus("TEST-one", "KUBERNETES", 2, 3, Instant.EPOCH),
                     deserializer.deserialize("cs.run-worker-status", json.getBytes(StandardCharsets.UTF_8)));

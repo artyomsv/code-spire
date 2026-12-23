@@ -12,8 +12,9 @@ import org.jboss.logging.Logger;
  * workers have a free slot ({@link FactorySlots}).
  *
  * <p>A pass counts the slots once and only plans with that number. The claim of each row counts again under the lock
- * and decides, so two orchestrators may run a pass at the same time. The first claim that finds no slot ends the
- * sending: every row behind it would go out of order.
+ * and decides, so two orchestrators may run a pass at the same time: a claim whose row is no longer the first one by the
+ * new counts takes nothing. The first claim that finds no slot ends the sending: every row behind it would go out of
+ * order.
  */
 @ApplicationScoped
 public class FactoryQueue {
@@ -56,23 +57,24 @@ public class FactoryQueue {
                 if (next.isEmpty()) {
                     return;
                 }
-                if (isSent(next.get())) {
+                if (isSent(next.get(), order)) {
                     order.holds(next.get());
                     free--;
                 }
             }
         } catch (NoFreeSlot taken) {
-            LOG.debug("the free slots were taken while this pass was sending; the next pass goes on");
+            LOG.debug("the slots changed while this pass was sending; the next pass goes on");
         }
     }
 
     /** One row that fails must not hold back the ones behind it. */
-    private boolean isSent(FactoryOrder.Pending row) {
+    private boolean isSent(FactoryOrder.Pending row, FactoryOrder order) {
+        FactoryTurn turn = new FactoryTurn(row.attemptId(), counts -> order.isStillFirst(row, counts));
         try {
             return switch (row.kind()) {
-                case CHECK -> checks.dispatch(row.attemptId());
-                case CONTINUATION, FIRST_BUILD -> builds.dispatch(row.attemptId());
-                case DRAFT -> drafts.dispatch(row.attemptId());
+                case CHECK -> checks.dispatch(turn);
+                case CONTINUATION, FIRST_BUILD -> builds.dispatch(turn);
+                case DRAFT -> drafts.dispatch(turn);
             };
         } catch (NoFreeSlot taken) {
             throw taken;

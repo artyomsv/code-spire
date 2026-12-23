@@ -88,8 +88,9 @@ pushed ref, charges it under the run's kind, and neither proposes it nor hands i
 **What may be sent** (artyomsv/code-spire#671). `FactoryQueue` looks at every waiting draft, build and check each
 `spire.work-run-interval`, in the order of `FactoryOrder`: a check, a build that continues an item (a later step, a retry,
 a land fix, a review fix), a first build, a draft; then the repository with the fewest in use; then the oldest. A row
-moves up one rank for each 30 minutes it has waited. A row counts for its repository only when it took a slot. The first
-claim that finds no slot ends the sending of that pass, so nothing goes out of order; the checks that are left are then
+moves up one rank for each 30 minutes it has waited. A row counts for its repository only when it took a slot. The claim
+counts again under a lock, so a row that another orchestrator's work moved back takes no slot. The first claim that finds
+no slot for its row ends the sending of that pass, so nothing goes out of order; the checks that are left are then
 only refused when stale, or answered when they have no commands. The claim of each row asks `FactorySlots` for a free slot after its own
 row and item checks. Capacity is the sum of the slots of the workers seen in the last 90 s. In use are the runs that are
 `queued`, `running` or `dispatch_uncertain` and not reviews, each for at most `spire.factory-slot-hold-limit` (90 min) from its

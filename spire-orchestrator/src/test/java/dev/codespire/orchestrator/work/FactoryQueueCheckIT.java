@@ -5,12 +5,15 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunResult;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -43,9 +46,26 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
         assertEquals(1, slotsInUse());
         assertEquals(0, deadline.expire(Instant.now()));
 
-        // A row that was sent before the clock had its own column.
-        executeWith("UPDATE work_verify_effect SET sent_at=NULL WHERE attempt_id=?", check);
+        // A row that was sent before the clock and the limit had their own columns.
+        executeWith("UPDATE work_verify_effect SET sent_at=NULL,sent_limit_seconds=NULL WHERE attempt_id=?", check);
         assertEquals(1, deadline.expire(Instant.now()));
+        assertEquals(0, slotsInUse());
+    }
+
+    /** The preparation gives a check 60 s, and this item has 20 s left. */
+    @Test
+    void theDeadlineUsesTheLimitThatWasSent() throws Exception {
+        buildsWait(1);
+        queue.pass();
+        RunCommand.ExecuteWorkRun build = heldCommands.getFirst();
+        long cap = store.load(items.getFirst()).policy().limits().maxWallClockSeconds();
+        saga.on(new RunResult.RunWorkReady(build.runId(), build.work(), "b".repeat(40), List.of("TEST-file"), Map.of("INPUT", 7L), cap - 20));
+        queue.pass();
+        long sent = verifies.getFirst().timeoutSeconds();
+        assertTrue(sent <= 20, "the item had less time than the check may take: " + sent);
+
+        assertEquals(0, deadline.expire(Instant.now().plus(WorkVerifyDeadline.GRACE)));
+        assertEquals(1, deadline.expire(Instant.now().plus(WorkVerifyDeadline.GRACE).plusSeconds(30)));
         assertEquals(0, slotsInUse());
     }
 
@@ -59,7 +79,7 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
         UUID check = attempt(items.getFirst());
         assertEquals(0, slotsInUse());
         workerWithSlots(0);
-        assertThrows(NoFreeSlot.class, () -> checks.dispatch(check));
+        assertThrows(NoFreeSlot.class, () -> checks.dispatch(EffectDrain.turn(check)));
         assertEquals("pending", effect("work_verify_effect", check));
         workerWithSlots(1);
 

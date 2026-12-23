@@ -52,12 +52,12 @@ class FactoryQueueKindsIT extends WorkStepsFixture {
         UUID attempt = store.load(id).progress().attemptId();
         workerWithSlots(0);
 
-        assertThrows(NoFreeSlot.class, () -> drafts.dispatch(attempt));
+        assertThrows(NoFreeSlot.class, () -> drafts.dispatch(EffectDrain.turn(attempt)));
 
         assertEquals("pending", effectState(attempt));
         assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE attempt_id=? AND reason IS NULL AND deferrals=0", attempt));
         workerWithSlots(1);
-        assertTrue(drafts.dispatch(attempt));
+        assertTrue(drafts.dispatch(EffectDrain.turn(attempt)));
         assertEquals(1, slotsInUse());
     }
 
@@ -69,7 +69,7 @@ class FactoryQueueKindsIT extends WorkStepsFixture {
         workerWithSlots(0);
         forge.stubFor(get(urlEqualTo("/repos/" + scope + "/branches/main")).willReturn(aResponse().withStatus(503)));
 
-        assertFalse(drafts.dispatch(attempt));
+        assertFalse(drafts.dispatch(EffectDrain.turn(attempt)));
 
         assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE attempt_id=? AND deferrals=1 AND retry_after>now()", attempt));
         assertEquals(List.of(), queueKinds());

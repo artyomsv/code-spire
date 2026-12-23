@@ -29,9 +29,10 @@ public class RunWorkerStatusConsumer {
         return record.ack();
     }
 
-    /** A status that names no worker is dropped: its row would close the gate for a worker that never reports. */
+    /** A broken status is dropped: the first row closes the gate, and it would do so for a worker that never reports. */
     void keep(RunWorkerStatus status) {
-        if (status == null || isBlank(status.workerId()) || isBlank(status.arm()) || status.buildSlots() < 0) {
+        if (status == null || isBlank(status.workerId()) || isBlank(status.arm())
+                || status.buildSlots() == null || status.buildSlots() < 0 || status.sequence() < 1) {
             return;
         }
         try {

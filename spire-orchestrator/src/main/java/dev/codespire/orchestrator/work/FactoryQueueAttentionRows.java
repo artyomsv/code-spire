@@ -11,6 +11,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
+import javax.sql.DataSource;
 
 /**
  * The factory queue's rows for the bell: work waits and no run worker can take it, and a run without news whose slot
@@ -26,14 +27,23 @@ public class FactoryQueueAttentionRows {
     private static final int MAX_ROWS = 5;
 
     /**
-     * An unconfirmed dispatch has its own row already (RUN_DISPATCH_UNCERTAIN), and one cause is one row. Acknowledged
-     * like a refused push: a run left queued by a crash never ends by itself.
+     * One bind: the hold limit. An unconfirmed dispatch has its own row already (RUN_DISPATCH_UNCERTAIN), and one cause
+     * is one row.
      */
+    private static final String IS_OVERDUE = FactorySlots.OPEN_RUN + " AND r.status <> 'dispatch_uncertain' AND now() >= "
+            + FactorySlots.SLOT_ENDS_AT;
+
+    /** A person can dismiss a row, because a run left queued by a crash never ends by itself. */
     private static final String PAST_THE_LIMIT = "SELECT r.run_id, " + FactorySlots.SLOT_ENDS_AT + " AS since FROM factory_run r"
-            + " WHERE " + FactorySlots.OPEN_RUN + " AND r.status <> 'dispatch_uncertain' AND now() >= " + FactorySlots.SLOT_ENDS_AT
-            + " AND (r.attention_ack_at IS NULL OR " + FactorySlots.SLOT_ENDS_AT + " > r.attention_ack_at) ORDER BY since DESC, r.run_id LIMIT " + (MAX_ROWS + 1);
+            + " WHERE " + IS_OVERDUE
+            + " AND (r.slot_ack_at IS NULL OR " + FactorySlots.SLOT_ENDS_AT + " > r.slot_ack_at) ORDER BY since DESC, r.run_id LIMIT " + (MAX_ROWS + 1);
 
     private static final int PAST_THE_LIMIT_BINDS = 3;
+
+    private static final String DISMISS = "UPDATE factory_run r SET slot_ack_at = now() WHERE r.run_id = ? AND " + IS_OVERDUE;
+
+    @Inject
+    DataSource dataSource;
 
     @Inject
     FactorySlots slots;
@@ -41,6 +51,17 @@ public class FactoryQueueAttentionRows {
     public void collect(Connection c, List<AttentionView> rows) throws SQLException {
         noWorker(c, rows);
         runsPastTheLimit(c, rows);
+    }
+
+    /** Dismisses the row of a run past the limit. A run that ended or got a new limit since then is left alone. */
+    void dismiss(String runId) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(DISMISS)) {
+            ps.setString(1, runId);
+            ps.setLong(2, slots.holdLimit().toSeconds());
+            ps.executeUpdate();
+        } catch (SQLException failure) {
+            throw WorkSourceRegistry.database(failure);
+        }
     }
 
     /** Only while work waits: a deployment whose workers do reviews only has nothing to repair. */
@@ -70,7 +91,7 @@ public class FactoryQueueAttentionRows {
                     rows.add(new AttentionView(LIMIT_CODE, Severity.WARNING, runId,
                             "Run " + runId + " is still open after the slot limit (" + FactorySlots.VARIABLE + "). It no longer"
                                     + " counts against the build slots. Cancel the run if it does not work any more.",
-                            "/runs", RunAttentionLinks.dismiss(runId)).withSince(StoredTime.of(rs, "since")));
+                            "/runs", RunAttentionLinks.dismissSlotLimit(runId)).withSince(StoredTime.of(rs, "since")));
                 }
             }
         }

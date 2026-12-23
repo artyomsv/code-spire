@@ -38,6 +38,7 @@ class FactoryQueueGateIT extends FactoryQueueFixture {
 
     @Inject FactoryRunProjection runs;
     @Inject AttentionQueries attention;
+    @Inject FactoryQueueAttentionRows attentionRows;
 
     /** The rows with this code in the whole bell, as the dashboard gets it. */
     private List<AttentionView> bell(String code) {
@@ -105,7 +106,7 @@ class FactoryQueueGateIT extends FactoryQueueFixture {
             other.setAutoCommit(false);
             try (PreparedStatement lock = other.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended('factory-queue', 0))")) {
                 lock.execute();
-                Future<Boolean> claim = orchestrator.submit(() -> builds.dispatch(attempt));
+                Future<Boolean> claim = orchestrator.submit(() -> builds.dispatch(EffectDrain.turn(attempt)));
                 ExecutionException ended = assertThrows(ExecutionException.class, () -> claim.get(20, TimeUnit.SECONDS));
                 assertInstanceOf(NoFreeSlot.class, ended.getCause());
             } finally {
@@ -115,7 +116,26 @@ class FactoryQueueGateIT extends FactoryQueueFixture {
         }
         assertEquals("pending", effect("work_run_effect", attempt));
 
-        assertTrue(builds.dispatch(attempt));
+        assertTrue(builds.dispatch(EffectDrain.turn(attempt)));
+    }
+
+    /** Another orchestrator sent work after this pass read its counts, so the free slot belongs to another repository. */
+    @Test
+    void aRowThatIsNoLongerTheFirstTakesNoSlot() throws Exception {
+        workerWithSlots(2);
+        buildsWait(2);
+        assertTrue(builds.dispatch(EffectDrain.turn(attempt(items.getFirst()))));
+        UUID second = attempt(items.getLast());
+        List<Integer> counted = new ArrayList<>();
+
+        assertThrows(NoFreeSlot.class, () -> builds.dispatch(new FactoryTurn(second, counts -> {
+            counted.add(counts.get(repository));
+            return false;
+        })));
+
+        assertEquals(List.of(1), counted, "the claim counts what the other one took");
+        assertEquals("pending", effect("work_run_effect", second));
+        assertEquals(1, slotsInUse());
     }
 
     @Test
@@ -180,7 +200,7 @@ class FactoryQueueGateIT extends FactoryQueueFixture {
         UUID attempt = attempt(items.getFirst());
         executeWith("UPDATE work_run_effect SET generation=generation+1 WHERE attempt_id=?", attempt);
 
-        assertFalse(builds.dispatch(attempt));
+        assertFalse(builds.dispatch(EffectDrain.turn(attempt)));
 
         assertEquals("refused", effect("work_run_effect", attempt));
     }
@@ -209,7 +229,7 @@ class FactoryQueueGateIT extends FactoryQueueFixture {
         buildsWait(1);
         brokerFailure = BrokerAckFailure.rejected("TEST-never-sent", new org.apache.kafka.common.errors.SerializationException("TEST-invalid"));
 
-        assertFalse(builds.dispatch(attempt(items.getFirst())));
+        assertFalse(builds.dispatch(EffectDrain.turn(attempt(items.getFirst()))));
 
         assertEquals(0, slotsInUse());
         assertEquals("pending", effect("work_run_effect", attempt(items.getFirst())));
@@ -232,7 +252,7 @@ class FactoryQueueGateIT extends FactoryQueueFixture {
         assertEquals(2, runsOfTheTest());
         AttentionView row = bell(FactoryQueueAttentionRows.LIMIT_CODE).stream().filter(this::isOfTheTest).findFirst().orElseThrow();
         assertEquals(left, row.subject());
-        runs.acknowledgeAttention(left);
+        attentionRows.dismiss(left);
         assertTrue(bell(FactoryQueueAttentionRows.LIMIT_CODE).stream().noneMatch(this::isOfTheTest));
     }
 

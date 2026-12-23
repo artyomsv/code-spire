@@ -65,14 +65,11 @@ public final class FactoryOrder {
 
     private final Map<UUID, Integer> inUse;
 
-    private final Comparator<Deque<Ranked>> firstToGo;
+    private final Instant now;
 
     FactoryOrder(Collection<Pending> pendingRows, Map<UUID, Integer> inUseByRepository, Instant now) {
+        this.now = now;
         inUse = new HashMap<>(inUseByRepository);
-        Comparator<Ranked> heads = Comparator.comparingLong(Ranked::rank)
-                .thenComparingInt(head -> inUse.getOrDefault(head.row().repositoryId(), 0))
-                .thenComparing(Ranked::createdAt).thenComparing(Ranked::attemptId);
-        firstToGo = Comparator.comparing(Deque::getFirst, heads);
         pendingRows.stream().map(row -> new Ranked(row, rank(row, now)))
                 .sorted(Comparator.comparingLong(Ranked::rank).thenComparing(Ranked::createdAt).thenComparing(Ranked::attemptId))
                 .forEach(ranked -> queues.computeIfAbsent(ranked.row().repositoryId(), repository -> new ArrayDeque<>()).add(ranked));
@@ -99,7 +96,7 @@ public final class FactoryOrder {
 
     /** Takes the row that goes first now, or nothing when no row is left. */
     Optional<Pending> next() {
-        Optional<Deque<Ranked>> first = queues.values().stream().min(firstToGo);
+        Optional<Deque<Ranked>> first = queues.values().stream().min(Comparator.comparing(Deque::getFirst, firstToGo(inUse)));
         if (first.isEmpty()) {
             return Optional.empty();
         }
@@ -110,6 +107,17 @@ public final class FactoryOrder {
         return Optional.of(row);
     }
 
+    /**
+     * Whether the row that {@link #next()} gave would be given again with other counts.
+     *
+     * @param counts the slots in use by each repository, read later than the ones this order was made with
+     */
+    boolean isStillFirst(Pending row, Map<UUID, Integer> counts) {
+        Comparator<Ranked> firstToGo = firstToGo(counts);
+        Ranked taken = new Ranked(row, rank(row, now));
+        return queues.values().stream().map(Deque::getFirst).noneMatch(head -> firstToGo.compare(head, taken) < 0);
+    }
+
     /** The row took a slot, so its repository has one more in use. */
     void holds(Pending row) {
         inUse.merge(row.repositoryId(), 1, Integer::sum);
@@ -118,6 +126,12 @@ public final class FactoryOrder {
     /** The rows nobody took, in no order. */
     List<Pending> left() {
         return queues.values().stream().flatMap(Deque::stream).map(Ranked::row).toList();
+    }
+
+    private static Comparator<Ranked> firstToGo(Map<UUID, Integer> counts) {
+        return Comparator.comparingLong(Ranked::rank)
+                .thenComparingInt(head -> counts.getOrDefault(head.row().repositoryId(), 0))
+                .thenComparing(Ranked::createdAt).thenComparing(Ranked::attemptId);
     }
 
     private static long rank(Pending row, Instant now) {

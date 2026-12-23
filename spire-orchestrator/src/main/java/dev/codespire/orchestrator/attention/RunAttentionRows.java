@@ -203,7 +203,7 @@ public class RunAttentionRows {
                                 + ". That change was not pushed; checkpoints this run pushed earlier may "
                                 + "already be on its branch. Read the paths, then acknowledge this.",
                         "/",
-                        RunAttentionLinks.dismiss(runId))
+                        RunAttentionLinks.dismissRefusedPush(runId))
                         .withSince(StoredTime.of(rs, "ended_at")));
             }
         }
