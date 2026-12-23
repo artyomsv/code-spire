@@ -191,7 +191,11 @@ public class WorkItemStore {
             WorkRunHoldOutbox.holdExcept(c, item.workItemId(), steps.retry(c, item).checkpointRun());
         } else if(prEnded || takenOver)WorkRunHoldOutbox.holdRunsAgainOf(c,item.workItemId());
         else if(WorkRunHoldOutbox.dropsItsBuilds(item))WorkRunHoldOutbox.holdRunsOf(c,item.workItemId());
-        try(PreparedStatement ps=c.prepareStatement("UPDATE work_item SET slot_reserved=? WHERE id=?")) {
+        try(PreparedStatement ps=c.prepareStatement("""
+                UPDATE work_item SET slot_reserved=?, resumed_fix_review_id=CASE
+                  WHEN phase IN ('build','verify','deliver') AND workflow_status IN ('active','waiting_approval','awaiting_input')
+                  THEN resumed_fix_review_id END WHERE id=?
+                """)) {
             ps.setBoolean(1,item.progress().reserved());ps.setString(2,item.workItemId());ps.executeUpdate();
         }
         drafts.project(c,item);

@@ -19,7 +19,7 @@ public final class ResumeOptions {
         }
     }
 
-    record Evidence(Targets targets, WorkArtifacts.Evidence artifacts, WorkStepAssembly.Retry retry, String setupFailure,
+    record Evidence(Targets targets, WorkFixResume.Evidence fix, WorkArtifacts.Evidence artifacts, WorkStepAssembly.Retry retry, String setupFailure,
                     Set<String> capabilities, List<String> common, String restartHold) {}
 
     private final WorkItemEvent item;
@@ -55,7 +55,8 @@ public final class ResumeOptions {
     private Option continuation() {
         List<String> reasons = common();
         String phase = item.phase();
-        if (!"review".equals(phase) && evidence.retry() == null) reasons.add("resume_choice_not_supported");
+        if (!"review".equals(phase) && evidence.retry() == null && evidence.fix() == null) reasons.add("resume_choice_not_supported");
+        if (evidence.fix() != null) add(reasons, evidence.fix().refusal());
         if (evidence.retry() != null) {
             add(reasons, evidence.restartHold());
             add(reasons, evidence.retry().refusal());
@@ -80,6 +81,12 @@ public final class ResumeOptions {
     }
 
     private String description() {
+        if (evidence.fix() != null) {
+            String kind = mode == WorkItemLifecycle.EntryMode.REVIEW_FIX ? "review" : "land";
+            return "Keep this generation, approved drafts, completed steps and the open pull request. Retry the "
+                    + kind + " fix with its original targets from the current branch tip. Skip old checkpoints. "
+                    + "Verify and push to the same branch only if its head stays unchanged, then request review.";
+        }
         String action = switch (item.phase()) {
             case "review" -> "approve".equals(item.policy().effective().get(WorkPolicy.Phase.REVIEW))
                     ? "Open a new review decision before requesting fresh review." : "Request fresh review of the current head.";

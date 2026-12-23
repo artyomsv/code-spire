@@ -25,6 +25,7 @@ public class WorkRunDispatcher {
     @Inject FactorySlots slots;
     @Inject WorkDeliveryStores stores;
     @Inject WorkPreparationSweep branches;
+    @Inject ResumeTargets targets;
 
     /** @return whether the build holds a slot now: it was sent, or nobody can say that it was not
      *  @throws NoFreeSlot when the build may go and no slot is free for it */
@@ -39,9 +40,11 @@ public class WorkRunDispatcher {
         // Read forge evidence outside the claim transaction, including a resend after a definite miss.
         Optional<WorkItemEvent> resumed = facts.reversed().stream().filter(event -> "PHASE_STARTED".equals(event.milestone())
                 && attempt.equals(event.progress().attemptId())).findFirst().filter(WorkRunDispatcher::retry);
-        String base = resumed.isPresent() ? preparedHead(read) : null;
+        boolean fix = resumed.isPresent() && WorkStepLifecycle.entryMode(facts).fixesPullRequest();
+        ResumeTargets.Targets pull = fix ? targets.read(read, read.preparation().baseBranch()) : null;
+        String base = resumed.isPresent() && !fix ? preparedHead(read) : null;
         boolean available = resumed.isEmpty() || stores.checkpointAvailable(resumed.get().control().resumeCheckpointRun());
-        Claim check = new Claim(read, transitions.observe(read), base, available);
+        Claim check = new Claim(read, transitions.observe(read), base, available, pull);
         WorkRunAssembly.Prepared prepared=QuarkusTransaction.requiringNew().call(()->claim(itemId,turn,check));
         if(prepared==null)return false;
         RunLaunch.Outcome outcome;
@@ -65,7 +68,7 @@ public class WorkRunDispatcher {
         }
     }
 
-    private record Claim(WorkItemEvent read, WorkItemTransitions.Observation observed, String base, boolean available) {}
+    private record Claim(WorkItemEvent read, WorkItemTransitions.Observation observed, String base, boolean available, ResumeTargets.Targets pull) {}
     private record RetryCheck(WorkItemEvent current, WorkItemEvent admitted, Claim claim) {}
 
     private String retryRefusal(Connection c, RetryCheck retry) throws SQLException {
@@ -75,6 +78,10 @@ public class WorkRunDispatcher {
         // Admission counted this run. Late spend can still exhaust the other limits.
         String limit = item.progress().limitReached(admitted.policy().limits(), "intake");
         if (limit != null) return limit;
+        if (check.pull() != null) {
+            if (check.pull().refusal() != null) return check.pull().refusal();
+            return admitted.control().observedHead().equals(check.pull().workBranch().head()) ? null : "resume_preview_changed";
+        }
         if (!check.available()) return "checkpoint_unconfirmed";
         if (check.base() == null) return "prepared_base_unavailable";
         if (!item.preparation().baseCommit().equals(check.base())) return "prepared_base_changed";

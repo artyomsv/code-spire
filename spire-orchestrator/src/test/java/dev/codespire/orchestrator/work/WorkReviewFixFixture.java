@@ -49,11 +49,6 @@ abstract class WorkReviewFixFixture extends WorkLandFixture {
         reviews.recordPosted(review,head,"TEST-summary", null);
         domain.on(completed);
     }
-    RunCommand.ExecuteWorkRun dispatchedFix() {
-        int before=heldCommands.size();drainFix();
-        assertEquals(before+1,heldCommands.size(),"one fix run is dispatched");
-        return heldCommands.getLast();
-    }
     /** The fix reports its checkpoint and verify passes it. @return the deliver attempt */
     UUID built(String id,RunCommand.ExecuteWorkRun fix,String head) {
         saga.on(new RunResult.RunWorkReady(fix.runId(),fix.work(),head,List.of("TEST-file"),Map.of("INPUT",7L),9)

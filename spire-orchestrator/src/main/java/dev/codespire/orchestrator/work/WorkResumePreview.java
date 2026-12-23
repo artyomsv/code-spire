@@ -22,6 +22,7 @@ import javax.sql.DataSource;
 @ApplicationScoped
 public class WorkResumePreview {
     @Inject WorkItemStore store;
+    @Inject WorkFixResume fixes;
     @Inject WorkItemTransitions transitions;
     @Inject WorkPhaseCapability capability;
     @Inject WorkPreparationSweep preparation;
@@ -38,7 +39,7 @@ public class WorkResumePreview {
         return observe(id).preview();
     }
 
-    record Checked(Preview preview, Observation observation, long setupRevision, java.util.UUID eventId) {}
+    record Checked(Preview preview, Observation observation, long setupRevision, java.util.UUID eventId, WorkFixResume.Evidence fix) {}
 
     Checked observe(String id) {
         List<EventEnvelope> history = history(id);
@@ -60,15 +61,24 @@ public class WorkResumePreview {
             if (!stores.checkpointAvailable(retry.checkpointRun()))
                 retry = new WorkStepAssembly.Retry(retry.step(), retry.total(), null, null, "checkpoint_unconfirmed");
         }
-        ResumeOptions.Evidence evidence = new ResumeOptions.Evidence(targets.read(item, setup.baseBranch()),
+        ResumeTargets.Targets target = targets.read(item, setup.baseBranch());
+        WorkFixResume.Evidence fix = null;
+        if ("build".equals(item.phase()) && mode.fixesPullRequest()) {
+            try (Connection c = dataSource.getConnection()) {
+                fix = fixes.read(c, history, new WorkFixResume.Input(observed, target));
+            } catch (SQLException failure) {
+                throw WorkSourceRegistry.database(failure);
+            }
+        }
+        ResumeOptions.Evidence evidence = new ResumeOptions.Evidence(target, fix,
                 observed.artifacts(), retry, preparation.localRefusal(setup), capabilities(checked),
                 refusals(history, observed), WorkReviewFixLifecycle.holdsPullRequest(facts) ? "readmission_review_fix_pending" : null);
         ResumeOptions options = new ResumeOptions(checked, mode, evidence);
         List<ResumeOptions.Option> choices = options.choices();
-        String binding = binding(history.getLast(), observed, new Snapshot(setup.revision(), evidence.targets(), retry, choices));
+        String binding = binding(history.getLast(), observed, new Snapshot(setup.revision(), evidence.targets(), retry, fix, choices));
         if (history(id).size() != history.size()) throw conflict("work_item_changed");
         return new Checked(new Preview(history.size(), binding, item.phase(), item.generation(), evidence.targets(), options.budget(), retry,
-                "Each additional retry or fix uses another build run. Usage carries across generations.", choices), observed, setup.revision(), history.getLast().eventId());
+                "Each additional retry or fix uses another build run. Usage carries across generations.", choices), observed, setup.revision(), history.getLast().eventId(), fix);
     }
 
     private WorkItemEvent checked(WorkItemEvent item, Observation observed) {
@@ -110,7 +120,7 @@ public class WorkResumePreview {
         }
     }
 
-    private record Snapshot(long setupRevision, ResumeTargets.Targets targets, WorkStepAssembly.Retry retry, List<ResumeOptions.Option> choices) {}
+    private record Snapshot(long setupRevision, ResumeTargets.Targets targets, WorkStepAssembly.Retry retry, WorkFixResume.Evidence fix, List<ResumeOptions.Option> choices) {}
 
     /** The immutable event binds the preparation, cursor, attempts and spend. Only digests leave this service. */
     private String binding(EventEnvelope event, Observation observed, Snapshot snapshot) {

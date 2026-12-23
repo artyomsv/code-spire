@@ -39,12 +39,12 @@ final class WorkReadmission {
 
     /**
      * Why a suspended item may not resume; null when it may. A merged pull request
-     * refuses it as readmission does (spec §7.9), and so does a review fix a person took over: its pull request is still
-     * open, and Stop is the way out (artyomsv/code-spire#623).
+     * refuses it as readmission does (spec §7.9), and a review hold permits only a validated retry of its own build.
      */
     static WorkItemTransitions.Outcome resumeRefusal(Connection c, List<EventEnvelope> history, WorkItemEvent item) throws SQLException {
         if (landed(history, item)) return refused("readmission_landed", item);
-        if (reviewFixOpen(history, item)) return refused("readmission_review_fix_pending", item);
+        if (reviewFixOpen(history, item) && !WorkReviewFixLifecycle.interruptedBuild(WorkItemTransitions.facts(history)))
+            return refused("readmission_review_fix_pending", item);
         if (mergeUnconfirmed(c, item)) return refused("readmission_merge_unconfirmed", item);
         return null;
     }

@@ -60,18 +60,52 @@ public class WorkLandFixes {
         int requestedAt = lastRequest(facts);
         WorkItemEvent requested = facts.get(requestedAt);
         UUID effect = requested.progress().attemptId();
-        Set<String> runs = new HashSet<>();
-        for (WorkItemEvent event : facts.subList(requestedAt, facts.size()))
-            if ("BUILD_DISPATCH_CLAIMED".equals(event.milestone()) && event.control() != null && event.control().runId() != null) runs.add(event.control().runId());
-        try (PreparedStatement ps = c.prepareStatement("SELECT approved_head,fix_payload FROM work_land_effect WHERE effect_id=? AND state='fixing'")) {
+        Set<String> runs = runs(facts, requested);
+        try (PreparedStatement ps = c.prepareStatement("SELECT approved_head,fix_payload FROM work_land_effect WHERE effect_id=? AND state='fixing'"
+                + " AND work_item_id=? AND generation=? AND pr_number=? AND approved_head=? AND reason=?")) {
             ps.setObject(1, effect);
+            ps.setString(2, requested.workItemId());
+            ps.setLong(3, requested.generation());
+            ps.setLong(4, requested.progress().execution().pullRequest().number());
+            ps.setString(5, requested.progress().execution().head());
+            ps.setString(6, requested.reason());
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) throw new IllegalStateException("The land fix of attempt " + effect + " has no fixing effect row");
                 Payload payload = decode(effect, rs.getBytes(2));
-                return Optional.of(new Fix(effect, requested.reason(), rs.getString(1), requested.progress().execution().pullRequest(),
-                        requested.control().branch(), payload.baseBranch(), payload.baseTip(), payload.instruction(), Set.copyOf(runs)));
+                String head = lease(facts, requested, rs.getString(1));
+                String instruction = payload.instruction();
+                if (payload.baseTip() != null && !head.equals(rs.getString(1)))
+                    instruction = instruction.replace(MergedBasePrompt.of(rs.getString(1), payload.baseTip()),
+                            MergedBasePrompt.of(head, payload.baseTip()));
+                return Optional.of(new Fix(effect, requested.reason(), head, requested.progress().execution().pullRequest(),
+                        requested.control().branch(), payload.baseBranch(), payload.baseTip(), instruction, runs));
             }
         }
+    }
+
+    static Set<String> runs(List<WorkItemEvent> facts, WorkItemEvent requested) {
+        Set<String> runs = new HashSet<>();
+        boolean after = false;
+        for (WorkItemEvent event : facts) {
+            if (event == requested) after = true;
+            else if (after && "BUILD_DISPATCH_CLAIMED".equals(event.milestone()) && event.control() != null && event.control().runId() != null)
+                runs.add(event.control().runId());
+        }
+        return Set.copyOf(runs);
+    }
+
+    static WorkItemEvent request(List<WorkItemEvent> facts) {
+        return facts.get(lastRequest(facts));
+    }
+
+    /** Dispatch replaces control, so recover the durable lease from this request's own event span. */
+    static String lease(List<WorkItemEvent> facts, WorkItemEvent request, String original) {
+        for (WorkItemEvent event : facts.reversed()) {
+            if (event == request) break;
+            if ("OPERATOR_RESUMED".equals(event.milestone()) && "build".equals(event.phase()))
+                return event.control().observedHead();
+        }
+        return original;
     }
 
     private static int lastRequest(List<WorkItemEvent> facts) {
@@ -83,8 +117,8 @@ public class WorkLandFixes {
     public static String promptSection(Fix fix) {
         // A review fix's payload is its whole section: the targets, how to leave one, and the summary it must write.
         if (WorkReviewFixes.REASON.equals(fix.reason())) return fix.payload();
-        String checkout = fix.baseTip() == null ? "which is checked out at the head that was approved."
-                : "which is checked out at a merge the build made: its first parent is the head that was approved, its second the base.";
+        String checkout = fix.baseTip() == null ? "which is checked out at the selected pull request head."
+                : "which is checked out at a merge the build made: its first parent is the selected pull request head, its second the base.";
         return "\n\nThe forge refused to merge this task's pull request. This build fixes it on the pull request's own branch, "
                 + checkout + "\n" + fix.payload();
     }

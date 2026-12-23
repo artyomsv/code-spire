@@ -41,11 +41,6 @@ class WorkLandFixIT extends WorkLandFixture {
     }
 
     String itemBranch() {return heldCommands.getFirst().execution().branch();}
-    RunCommand.ExecuteWorkRun dispatchedFix() {
-        int before=heldCommands.size();drainFix();
-        assertEquals(before+1,heldCommands.size(),"one fix run is dispatched");
-        return heldCommands.getLast();
-    }
     /** The fix reports its checkpoint and verify passes it. @return the deliver attempt */
     UUID built(String id,RunCommand.ExecuteWorkRun fix,String head) {
         saga.on(new RunResult.RunWorkReady(fix.runId(),fix.work(),head,List.of("TEST-file"),Map.of("INPUT",7L),9));
@@ -102,14 +97,15 @@ class WorkLandFixIT extends WorkLandFixture {
     void fixAttempts(int attempts) {
         landSettings.save(repository,new LandSettings.Input(0,"merge","comment",attempts),"TEST-land-admin");
     }
-    long pullRequestsOpened() {return forge.countRequestsMatching(postRequestedFor(urlPathEqualTo("/repos/"+scope+"/pulls")).build()).getCount();}
     IntegrationEvent.RepositoryActivity onGitHub(String id,String kind,String sender,String mergedBy) {
         WorkItemEvent item=store.load(id);
         return new IntegrationEvent.RepositoryActivity(sources.get(source).orElseThrow().repository(),kind,sender,"refs/heads/"+item.control().branch(),
                 HEAD,item.progress().execution().pullRequest().number(),null,null,false).withMergedBy(mergedBy);
     }
 
-    @Test void aFailedCheckRunsOneFixAndOpensANewLandGate() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"ordinary","unchanged","advanced"})
+    void aFailedCheckRunsOneFixAndOpensANewLandGate(String scenario) throws Exception {
         String id=approved();String branch=itemBranch();PullRequestRef pullRequest=store.load(id).progress().execution().pullRequest();
         openAt(HEAD,"unstable","failure");
         land.drain();
@@ -122,22 +118,25 @@ class WorkLandFixIT extends WorkLandFixture {
         assertTrue(during.fixInProgress());assertEquals(1,during.attempt());assertEquals(3,during.attemptsAllowed());
         assertEquals(dev.codespire.contract.port.PullRequestLander.Checks.FAILED,during.checks().state(),"the operator still reads what failed");
 
+        String lease = "advanced".equals(scenario) ? MOVED : HEAD;
+        if (!"ordinary".equals(scenario)) resumeFix(id, lease, dispatchedFix());
         RunCommand.ExecuteWorkRun fix=dispatchedFix();
         assertEquals(branch,fix.execution().branch(),"the fix pushes to the item branch");
         assertEquals(branch,fix.execution().baseBranch(),"and clones it");
-        assertEquals(HEAD,fix.execution().baseCommit(),"at the approved head");
+        assertEquals(lease,fix.execution().baseCommit());
         assertTrue(fix.execution().pushesToAnExistingBranch());assertEquals("main",fix.execution().protectedBranch());
         assertNull(fix.execution().startFromRunId(),"a land fix starts from the forge, not a retained checkpoint");
         assertTrue(fix.execution().prompt().contains("TEST-ci"),"the prompt names the failed check");
         assertEquals(branch,store.load(id).control().branch());
 
         RunCommand.PublishWorkRun permit=pushed(id,fix,built(id,fix,FIXED));
-        assertEquals(HEAD,permit.permit().expectedRemoteHead(),"the push holds the lease on the approved head");
+        assertEquals(lease,permit.permit().expectedRemoteHead());
         assertEquals(FIXED,permit.permit().head());
         assertEquals(1,pullRequestsOpened(),"the pull request is reused, never opened again");
         WorkItemEvent reviewing=store.load(id);
         assertEquals("review",reviewing.phase());assertEquals(pullRequest,reviewing.progress().execution().pullRequest());
         assertEquals(FIXED,reviewing.progress().execution().head());
+        assertEquals(1, fixes(id));
 
         reviewedAt(id,FIXED,false);observer.advance(id);
         WorkItemEvent gated=store.load(id);

@@ -21,6 +21,7 @@ public class WorkItemTransitions {
     @Inject WorkItemStore store;
     @Inject DataSource dataSource;
     @Inject WorkClock clock;
+    @Inject WorkFixResume fixResume;
     @Inject dev.codespire.orchestrator.factory.BuildDefaults defaults;
     @Inject WorkPhaseCapability capability;
     @Inject WorkArtifacts artifacts;
@@ -79,13 +80,11 @@ public class WorkItemTransitions {
                 if (refused != null) return refused;
                 WorkItemEvent resumed = command.continued(item, this);
                 if (!capability.available(resumed, resumed.phase())) return new Outcome(409, resumed.phase() + "_capability_unavailable", item);
-                UUID decision = UUID.randomUUID();
-                String cause = "operator-resume:" + command.request().choice() + ":" + decision;
-                store.appendDecision(c, history, resumed, cause);
-                history = store.history(id);
-                WorkItemEvent next = WorkItemLifecycle.enter(resumed, resumed, history.size(), false, clock.now(), true, decision, entryMode(history));
-                store.appendDecision(c, history, next, cause + ":" + resumed.phase());
-                return new Outcome(200, next.reason(), next);
+                if (command.checked().fix() != null) {
+                    String reason = fixResume.claim(c, history, command.checked());
+                    if (reason != null) return new Outcome(409, reason, item);
+                }
+                return command.append(c, history, resumed, this);
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
             catch (java.io.IOException failure) { throw new IllegalStateException("Cannot persist operator resume", failure); }
         });

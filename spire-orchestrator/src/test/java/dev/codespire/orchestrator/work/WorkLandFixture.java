@@ -45,6 +45,8 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
     @Inject WorkLandTransitions landTransitions;
     @Inject LandSettings landSettings;
     @Inject WorkItemControl control;
+    @Inject WorkResumePreview previews;
+    @Inject WorkReviewFixRows fixOwners;
     UUID reviewer;
     String review;
     final AtomicReference<Instant> now=new AtomicReference<>();
@@ -108,6 +110,64 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
     }
     String approved() throws Exception {String id=atLandGate();approve(id);return id;}
     String approved(String profile) throws Exception {String id=atLandGate(profile);approve(id);return id;}
+
+    RunCommand.ExecuteWorkRun dispatchedFix() {
+        int before=heldCommands.size();drainFix();
+        assertEquals(before+1,heldCommands.size(),"one fix run is dispatched");
+        return heldCommands.getLast();
+    }
+    long pullRequestsOpened() {return forge.countRequestsMatching(postRequestedFor(urlPathEqualTo("/repos/"+scope+"/pulls")).build()).getCount();}
+    void stubBranch(String name, String sha) {
+        forge.stubFor(get(urlPathMatching("/repos/" + scope + "/branches/" + ("main".equals(name) ? "main" : ".+")))
+                .willReturn(okJson(mapper.createObjectNode().put("name", name)
+                        .set("commit", mapper.createObjectNode().put("sha", sha)).toString())));
+    }
+    void tip(String id, String head) {
+        String branch = store.load(id).control().branch();
+        stubBranch(branch, head);
+        stubBranch("main", BASE_NOW);
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(
+                pullJson("open", false, head, "clean", null).replace("TEST-head", branch))));
+        checks(head, "success");
+    }
+
+    void resumeFix(String id, String head, RunCommand.ExecuteWorkRun interrupted) throws Exception {
+        WorkItemEvent before = store.load(id);
+        control.suspend(id, "scm", "TEST-takeover", "900123", head);
+        tip(id, head);
+        assertEquals(409, transitions.resume(id, store.history(id).size(), true).status());
+        WorkResumePreview.Preview preview = previews.preview(id);
+        ResumeOptions.Option option = preview.choices().getFirst();
+        assertTrue(option.isAvailable(), option.refusals().toString());
+        assertEquals(new ResumeBudget.Cost(1, 1, false), option.builds());
+        assertEquals(head, option.startHead());
+        WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
+                preview.revision(), preview.binding(), "TEST-retry fix");
+        WorkItemTransitions.Outcome result = control.resume(id, "TEST-admin", request);
+        assertEquals(200, result.status(), result.reason());
+        assertEquals(409, control.resume(id, "TEST-admin", request).status());
+        WorkItemEvent queued = store.load(id);
+        assertEquals(before.generation(), queued.generation());
+        assertEquals(before.steps(), queued.steps());
+        assertEquals(before.progress().execution(), queued.progress().execution());
+        assertEquals(before.progress().runs() + 1, queued.progress().runs());
+        assertEquals(head, queued.control().observedHead());
+        assertTrue(fixOwners.fixing(review));
+        assertEquals(1, count("SELECT count(*) FROM work_run_effect WHERE work_item_id=? AND state='pending'", id));
+        assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", interrupted.runId()));
+        obsoleteFix(interrupted, queued);
+    }
+
+    private void obsoleteFix(RunCommand.ExecuteWorkRun interrupted, WorkItemEvent queued) {
+        RunResult.RunWorkReady obsolete = new RunResult.RunWorkReady(interrupted.runId(), interrupted.work(),
+                "8".repeat(40), List.of("TEST-old"), Map.of("INPUT", 7L), 9);
+        saga.on(obsolete);
+        saga.on(obsolete);
+        WorkItemEvent latest = store.load(queued.workItemId());
+        assertEquals(queued.progress().attemptId(), latest.progress().attemptId());
+        assertEquals(queued.progress().wallSeconds() + 9, latest.progress().wallSeconds());
+        assertEquals(queued.progress().runs(), latest.progress().runs());
+    }
 
     // --- GitHub ---
     String pulls() {return "/repos/"+scope+"/pulls/901";}

@@ -3,7 +3,6 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.work.WorkItemEvent;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
-import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
@@ -12,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user = "TEST-admin", roles = "spire-admin")
 class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
-    @Inject WorkResumePreview previews;
 
     @Test
     void deliveredFixUsesTheHumanHeadAndHoldsRestarts() throws Exception {
@@ -38,7 +36,37 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
         assertEquals(new ResumeBudget.Cost(1, 1, true), retry.builds());
         assertFalse(retry.refusals().contains("readmission_review_fix_pending"));
         assertTrue(preview.choices().getLast().refusals().contains("readmission_review_fix_pending"));
+        assertFalse(retry.isAvailable());
+        WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
+                preview.revision(), preview.binding(), "TEST-over-budget");
+        assertEquals("maxRunsPerItem", control.resume(id, "TEST-admin", request).reason());
         assertEquals(item, store.load(id));
+    }
+
+    @Test void anotherPushWhileQueuedStopsTheRetryBeforeDispatch() throws Exception {
+        String id = delivered(61);
+        resumeFix(id, HEAD, firstBatch(id));
+        tip(id, MOVED);
+        drainFix();
+        assertEquals(2, heldCommands.size());
+        assertEquals(1, pullRequestsOpened());
+        assertEquals("handed", batchColumn(id, 1, "state"));
+        assertEquals("review_fix_stopped", store.load(id).reason());
+    }
+
+    @Test void missingBatchCannotBeReplacedByAnOrdinaryBuild() throws Exception {
+        String id = delivered(61);
+        firstBatch(id);
+        control.suspend(id, "scm", "TEST-takeover", "900123", HEAD);
+        tip(id, HEAD);
+        execute("DELETE FROM work_review_fix WHERE work_item_id=?", id);
+        WorkResumePreview.Preview preview = previews.preview(id);
+        assertTrue(preview.choices().getFirst().refusals().contains("fix_context_missing"));
+        WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
+                preview.revision(), preview.binding(), "TEST-missing");
+        assertEquals("fix_context_missing", control.resume(id, "TEST-admin", request).reason());
+        assertEquals("suspended", store.load(id).workflowStatus());
+        assertEquals(2, store.load(id).progress().runs());
     }
 
     @Test
@@ -71,15 +99,6 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
         for (ResumeOptions.Option option : merged.choices()) {
             assertTrue(option.refusals().contains("readmission_landed"));
         }
-    }
-
-    private void tip(String id, String head) {
-        String branch = store.load(id).control().branch();
-        stubBranch(branch, head);
-        stubBranch("main", BASE_NOW);
-        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(
-                pullJson("open", false, head, "clean", null).replace("TEST-head", branch))));
-        checks(head, "success");
     }
 
     @Test void changedPolicyBetweenObservationAndLockCannotStartReview() throws Exception {
@@ -193,9 +212,4 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
         else assertEquals("waiting_approval", store.load(id).workflowStatus());
     }
 
-    private void stubBranch(String name, String sha) {
-        forge.stubFor(get(urlPathMatching("/repos/" + scope + "/branches/" + ("main".equals(name) ? "main" : ".+")))
-                .willReturn(okJson(mapper.createObjectNode().put("name", name)
-                        .set("commit", mapper.createObjectNode().put("sha", sha)).toString())));
-    }
 }

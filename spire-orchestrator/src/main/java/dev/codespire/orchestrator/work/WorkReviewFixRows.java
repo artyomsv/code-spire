@@ -122,9 +122,13 @@ public class WorkReviewFixRows {
         catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
+    private static boolean owned(Connection c, String review) throws SQLException {
+        return exists(c, OWNED, review) || exists(c, "SELECT 1 FROM work_item WHERE resumed_fix_review_id=?", review);
+    }
+
     /** Whether the factory owns this review's pull request now, so a person's {@code /fix} must wait. */
     public boolean fixing(String reviewId) {
-        try (Connection c = dataSource.getConnection()) { return exists(c, OWNED, reviewId); }
+        try (Connection c = dataSource.getConnection()) { return owned(c, reviewId); }
         catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
@@ -136,7 +140,7 @@ public class WorkReviewFixRows {
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
                 lock(c, reviewId);
-                return exists(c, OWNED, reviewId);
+                return owned(c, reviewId);
             }
         });
     }

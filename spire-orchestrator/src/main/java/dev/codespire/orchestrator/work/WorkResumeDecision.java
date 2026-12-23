@@ -10,6 +10,8 @@ import dev.codespire.orchestrator.work.WorkItemTransitions.Outcome;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.UUID;
+import dev.codespire.contract.work.WorkItemLifecycle;
 
 /** A submitted choice and the evidence read again for this command. Apply only under the item lock. */
 record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePreview.Checked checked) {
@@ -31,20 +33,33 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
                 .filter(o -> o.choice() == request.choice()).findFirst().orElseThrow();
         if (!option.isAvailable()) return new Outcome(409, option.refusals().getFirst(), item);
         if (!request.binding().equals(preview.binding())) return new Outcome(409, "resume_preview_changed", item);
-        if (request.choice() != ResumeOptions.Choice.CONTINUE || (!"review".equals(item.phase()) && preview.retry() == null))
+        if (request.choice() != ResumeOptions.Choice.CONTINUE || (!"review".equals(item.phase()) && preview.retry() == null && checked.fix() == null))
             return new Outcome(409, "resume_choice_not_supported", item);
         if (preview.retry() != null && !store.retry(connection, item).equals(preview.retry()))
             return new Outcome(409, "resume_preview_changed", item);
         return null;
     }
 
+    Outcome append(Connection c, List<EventEnvelope> history, WorkItemEvent resumed, WorkItemTransitions transitions)
+            throws SQLException, java.io.IOException {
+        UUID decision = UUID.randomUUID();
+        String cause = "operator-resume:" + request.choice() + ":" + decision;
+        transitions.store.appendDecision(c, history, resumed, cause);
+        history = transitions.store.history(resumed.workItemId());
+        WorkItemEvent next = WorkItemLifecycle.enter(resumed, resumed, history.size(), false, transitions.clock.now(), true, decision, WorkItemTransitions.entryMode(history));
+        transitions.store.appendDecision(c, history, next, cause + ":" + resumed.phase());
+        return new Outcome(200, next.reason(), next);
+    }
+
     WorkItemEvent continued(WorkItemEvent item, WorkItemTransitions transitions) {
         Observation observed = checked.observation();
         if ("build".equals(item.phase())) {
+            WorkStepAssembly.Retry retry = checked.preview().retry();
+            String start = retry == null ? checked.preview().targets().workBranch().head() : retry.head();
             return item.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
                     transitions.select(observed, item), "build", "awaiting_input", "resume_continue", "OPERATOR_RESUMED",
                     null, item.progress().supersedeBuild()).controlled(item.control().action(subject, request.note(),
-                            checked.preview().retry().head()).withBuildStart(item.generation(), checked.preview().retry().checkpointRun()));
+                            start).withBuildStart(item.generation(), retry == null ? null : retry.checkpointRun()));
         }
         String head = checked.preview().targets().workBranch().head();
         WorkExecution prior = item.progress().execution();
