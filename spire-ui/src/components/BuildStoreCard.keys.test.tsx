@@ -101,10 +101,34 @@ it('forgets typed keys when disk is chosen', async () => {
   await waitFor(() => expect(put).toHaveBeenCalledWith(3, expect.objectContaining({ accessKey: '', secretKey: '' })));
 });
 
-it('keeps the fields open while a key is typed and removed again', async () => {
+it('goes back to the saved keys when disk is chosen and left again', async () => {
   await open(ON_S3);
   press('Replace the keys');
   typeIn('Access key', 'TEST-a');
+  fireEvent.click(screen.getByRole('radio', { name: 'Disk (default)' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'S3' }));
+  expect(screen.getByText('Keys are saved. The access key ends in WXYZ.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save build storage' })).toBeDisabled();
+});
+
+/** The inputs are the same ones before and after, so nothing else would empty them. */
+it('empties the key inputs when the saved setting is shown and its keys cannot be read', async () => {
+  const { get, put } = await open({ ...ON_S3, secretSet: false, accessKeyEnd: null });
+  typeIn('Access key', 'TEST-a');
+  typeIn('Secret key', 'TEST-s');
+  put.mockRejectedValueOnce(new storeApi.StaleBuildStoreError('stale'));
+  get.mockResolvedValue({ ...ON_S3, secretSet: false, accessKeyEnd: null, revision: 9 });
+  press('Save build storage');
+  fireEvent.click(await screen.findByRole('button', { name: 'show the saved one' }));
+  expect(field('Access key').value).toBe('');
+  expect(field('Secret key').value).toBe('');
+});
+
+it('keeps the fields open while a key is typed and removed again', async () => {
+  await open(ON_S3);
+  typeIn('Bucket', 'test-other');
+  typeIn('Access key', 'TEST-a');
+  typeIn('Bucket', 'test-bucket');
   expect(screen.getByRole('button', { name: 'Save build storage' })).toBeEnabled();
   typeIn('Access key', '');
   expect(field('Secret key')).toBeInTheDocument();
