@@ -10,6 +10,8 @@ import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import java.util.*;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,6 +26,98 @@ class WorkGateChannelsIT extends WorkPolicyFixture {
     UUID reviewer;
     String recordedFactory="900001";
     static final String HEAD="b".repeat(40),OLD_HEAD="a".repeat(40),BRANCH="TEST-work-branch";
+    @Test void classifiedActivityStillRequiresLinkageAndRecognizesMachineIdsFirst() throws Exception {
+        landGate();
+        var unlinked=new IntegrationEvent.RepositoryActivity(event("push","900456").repo(),"push","900456",
+                "refs/heads/TEST-other",HEAD,42,null,null,false)
+                .withAttribution(new ActivityAttribution(true,"TEST-scanner[bot]","edited the pull request"));
+        channels.activity(repository,unlinked,"TEST-other-branch");
+        assertEquals(0,count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=? AND channel='scm'",itemId));
+
+        execute("UPDATE scm_provider SET bot_account_id='900777' WHERE id=?",account);
+        var activity=new FactoryActivity(this,consumer,itemId);
+        activity.replay(activity.webhook("push",null,900001,true,1,""));
+        activity.replay(activity.webhook("push",null,900777,true,2,""));
+        activity.receipts(2,"recorded_machine");
+        activity.receipts(0,"ignored_bot");
+        assertEquals("OPEN",store.load(itemId).gate().state());
+    }
+
+    @Test void scanningSequencePreservesOpenGateUntilHumanComment() throws Exception {
+        landGate();
+        var activity=new FactoryActivity(this,consumer,itemId);
+        int size=store.history(itemId).size();
+        activity.replay(activity.delivery(FactoryActivity.Action.REVIEW,true,1));
+        activity.replay(activity.delivery(FactoryActivity.Action.INLINE,true,2));
+        activity.replay(activity.delivery(FactoryActivity.Action.INLINE,true,3));
+        activity.receipts(3,"ignored_bot");
+        assertEquals(size,store.history(itemId).size());
+        assertEquals("OPEN",store.load(itemId).gate().state());
+        activity.replay(activity.delivery(FactoryActivity.Action.CONVERSATION,false,4));
+        assertEquals(size+1,store.history(itemId).size());
+        assertEquals("HUMAN_TAKEOVER",store.load(itemId).milestone());
+        assertEquals("SUPERSEDED",store.load(itemId).gate().state());
+    }
+
+    @ParameterizedTest @EnumSource(FactoryActivity.Action.class)
+    void linkedBotPreservesGateAndHumanStillTakesOver(FactoryActivity.Action action) throws Exception {
+        landGate();
+        var activity=new FactoryActivity(this,consumer,itemId);
+        var before=store.load(itemId);
+        int size=store.history(itemId).size();
+        String bot=activity.delivery(action,true,1);
+        activity.replay(bot);
+        activity.receipts(1,"ignored_bot");
+        assertEquals(size,store.history(itemId).size());
+        assertEquals(before.gate(),store.load(itemId).gate());
+        assertEquals("waiting_approval",store.load(itemId).workflowStatus());
+
+        activity.replay(activity.delivery(action,false,2));
+        consumer.on(bot);
+        activity.receipts(1,"suspended");
+        assertEquals(size+1,store.history(itemId).size());
+        var item=store.load(itemId);
+        assertEquals("HUMAN_TAKEOVER",item.milestone());
+        assertEquals("human_takeover",item.reason());
+        assertEquals("suspended",item.workflowStatus());
+        assertEquals("SUPERSEDED",item.gate().state());
+        assertEquals("900123",item.control().operator());
+        assertFalse(item.progress().reserved());
+    }
+
+    @Test void fixUsesStableActorPermissionBeforeBotExemption() throws Exception {
+        landGate();
+        var activity=new FactoryActivity(this,consumer,itemId);
+        assertTrue(permissions.authorize(repository,"900123").allowed());
+        activity.replay(activity.webhook("issue_comment","created",900123,true,1,"/fix"));
+        activity.receipts(1,"authorized_fix");
+        assertFalse(permissions.authorize(repository,"900456").allowed());
+        activity.replay(activity.webhook("issue_comment","created",900456,true,2,"/fix"));
+        activity.receipts(1,"ignored_bot");
+        assertEquals("OPEN",store.load(itemId).gate().state());
+        activity.replay(activity.webhook("issue_comment","created",900456,false,3,"/fix"));
+        activity.receipts(1,"suspended");
+        assertEquals("900456",store.load(itemId).control().operator());
+    }
+
+    @Test void classifiedReviewsStillRequireLiveHumanApprovalOnTheBoundHead() throws Exception {
+        landGate();
+        var activity=new FactoryActivity(this,consumer,itemId);
+        String reviewPath="/repos/"+scope+"/pulls/42/reviews/17";
+        forge.stubFor(get(urlEqualTo(reviewPath)).willReturn(okJson(
+                "{\"id\":17,\"state\":\"APPROVED\",\"commit_id\":\""+HEAD+"\",\"user\":{\"id\":900123,\"type\":\"Bot\"}}")));
+        activity.replay(activity.webhook("pull_request_review","submitted",900123,true,1,"APPROVED"));
+        forge.verify(getRequestedFor(urlEqualTo(reviewPath)));
+        assertEquals(0,resolved());
+        activity.receipts(0,"ignored_bot");
+        approval("APPROVED",OLD_HEAD);
+        activity.replay(activity.webhook("pull_request_review","submitted",900123,false,2,"APPROVED"));
+        assertEquals(0,resolved());
+        approval("APPROVED",HEAD);
+        activity.replay(activity.webhook("pull_request_review","submitted",900123,false,3,"APPROVED"));
+        assertEquals(1,resolved());
+    }
+
 
     @AfterEach void deleteReviewer() throws Exception {
         if(reviewer!=null){execute("DELETE FROM repository_account WHERE account_id=?",reviewer);execute("DELETE FROM scm_provider WHERE id=?",reviewer);}
@@ -289,13 +383,18 @@ class WorkGateChannelsIT extends WorkPolicyFixture {
         channels.activity(repository,event("approval","900123"),"TEST-too-late");assertEquals("suspended",store.load(itemId).workflowStatus());assertEquals(0,resolved());
     }
     @Test void explicitOperatorResumeRequiresVersionAndRefetchesHead()throws Exception {
-        landGate();control.suspend(itemId,"scm","TEST-takeover","900123",HEAD);
+        landGate();
+        String push=new FactoryActivity(this,consumer,itemId).delivery(FactoryActivity.Action.PUSH,false,1);
+        consumer.on(push);
         forge.stubFor(get(urlEqualTo("/repos/"+scope+"/branches/"+BRANCH)).willReturn(okJson("{\"name\":\""+BRANCH+"\",\"commit\":{\"sha\":\""+HEAD+"\"}}")));
         long version=store.history(itemId).size();
         assertEquals(409,control.resume(itemId,version+1,"TEST-operator","TEST-reviewed current head").status());
         assertEquals("suspended",store.load(itemId).workflowStatus());
         assertEquals(200,control.resume(itemId,version,"TEST-operator","TEST-reviewed current head").status());
         var resumed=store.load(itemId);assertEquals(2,resumed.generation());assertEquals("TEST-operator",resumed.control().operator());
+        consumer.on(push);
+        assertEquals(resumed.control(),store.load(itemId).control());
+        assertNotEquals("suspended",store.load(itemId).workflowStatus());
         assertEquals(HEAD,resumed.control().observedHead());assertEquals("TEST-reviewed current head",resumed.control().note());
         forge.verify(getRequestedFor(urlEqualTo("/repos/"+scope+"/branches/"+BRANCH)));
     }

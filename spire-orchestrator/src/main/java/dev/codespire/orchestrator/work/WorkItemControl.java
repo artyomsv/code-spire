@@ -1,5 +1,7 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.event.ActivityAttribution;
+import dev.codespire.contract.event.IntegrationEvent.RepositoryActivity;
 import dev.codespire.contract.work.*;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -77,11 +79,14 @@ public class WorkItemControl {
         return reference;
     }
 
+    void scmActivity(String id,RepositoryActivity activity,String delivery) {
+        change(id,new Activity("scm",delivery,activity.actorId(),activity.head(),false,activity.attribution()),null);
+    }
     public void suspend(String id,String channel,String delivery,String actor,String head) {
-        change(id,new Activity(channel,delivery,actor,head,false),null);
+        change(id,new Activity(channel,delivery,actor,head,false,null),null);
     }
     public void retire(String id,String delivery,String reason) {
-        change(id,new Activity("tracker",delivery,null,null,true),null);
+        change(id,new Activity("tracker",delivery,null,null,true,null),null);
     }
     /**
      * The repository's CURRENT reviewer and factory identities, not only the ones recorded at build claim: a
@@ -96,10 +101,10 @@ public class WorkItemControl {
     }
     void trackerActivity(String id,dev.codespire.worksource.WorkSourceActivity activity,WorkActivityPoller.Interval interval) {
         String actor=activity.retired()?null:activity.actorId();
-        change(id,new Activity("tracker",activity.id(),actor,null,activity.retired()),interval);
+        change(id,new Activity("tracker",activity.id(),actor,null,activity.retired(),null),interval);
     }
 
-    private record Activity(String channel,String delivery,String actor,String head,boolean retired) {}
+    private record Activity(String channel,String delivery,String actor,String head,boolean retired,ActivityAttribution attribution) {}
 
     private void change(String id,Activity activity,WorkActivityPoller.Interval interval) {
         String channel=activity.channel(),delivery=activity.delivery(),actor=activity.actor(),head=activity.head();
@@ -121,6 +126,10 @@ public class WorkItemControl {
                 // Tracker identities and SCM identities are separate namespaces even on one item.
                 if(currentBot || !retired && item.control()!=null && ("tracker".equals(channel)?item.control().trackerMachine(actor):item.control().machine(actor))) {
                     receipt(c,id,channel,delivery,"recorded_machine");return;
+                }
+                // Only SCM takeover receives sender attribution. It grants no command or gate authority.
+                if(activity.attribution()!=null && activity.attribution().bot()) {
+                    receipt(c,id,channel,delivery,"ignored_bot");return;
                 }
                 WorkGate gate=item.gate();
                 if(gate!=null && "OPEN".equals(gate.state()))gate=gate.resolve("SUPERSEDED",actor,channel,delivery,null);

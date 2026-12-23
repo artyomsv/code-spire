@@ -20,6 +20,26 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkLandWebhookIT extends WorkLandFixture {
     static final String PERSON="900123";
     @Inject WorkGateChannels channels;
+    @Inject WorkActivityConsumer consumer;
+
+    @Test void botMergeStillRecordsTheConfirmedMerger() throws Exception {
+        String id=atLandGate();mergedBy(PERSON);branchAt(HEAD,204);
+        var activity=new FactoryActivity(this,consumer,id);
+        activity.replay(activity.webhook("pull_request","closed",FactoryActivity.BOT,true,1,"merged"));
+        landed(id);
+        assertEquals(PERSON,store.load(id).progress().execution().landing().mergedBy());
+        assertEquals(1,landings(id));
+        assertFalse(takenOver(id));
+    }
+
+    @Test void botCloseStillStopsTheItem() throws Exception {
+        String id=atLandGate();branchAt(HEAD,204);
+        var activity=new FactoryActivity(this,consumer,id);
+        activity.replay(activity.webhook("pull_request","closed",FactoryActivity.BOT,true,1,"closed"));
+        assertEquals("stopped",store.load(id).workflowStatus());
+        assertEquals("PULL_REQUEST_CLOSED",store.load(id).milestone());
+        assertFalse(takenOver(id));
+    }
 
     /** What GitHubIngress makes of a pull request closed on GitHub: the sender stays the actor, merged_by is the merger. */
     IntegrationEvent.RepositoryActivity closedOnGitHub(String id,String kind,String sender,String mergedBy) {
