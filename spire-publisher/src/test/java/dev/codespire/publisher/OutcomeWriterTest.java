@@ -215,6 +215,7 @@ class OutcomeWriterTest {
         OutcomeWriter writer = new OutcomeWriter(new PrintStream(captured, true, StandardCharsets.UTF_8));
         writer.failed("PUSH_REJECTED", "INTERNAL");
         writer.failed("PUSH_REJECTED", "INTERNAL refs/heads/TEST-secret");
+        writer.failed("REFUSAL_UNRESOLVED", "INTERNAL refs/heads/TEST-secret");
         writer.failed("REMOTE_HEAD_MOVED", "refs/heads/TEST-secret");
         String output = captured.toString(StandardCharsets.UTF_8);
         assertTrue(output.contains("INTERNAL"));

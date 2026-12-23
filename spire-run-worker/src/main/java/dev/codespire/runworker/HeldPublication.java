@@ -94,12 +94,16 @@ final class HeldPublication {
         }
         String cause = outcome.failureCause().orElse("PUBLISHER_FAILED");
         if (repair && (!outcome.publicationReported() || switch (cause) {
-            case "PUBLISHER_FAILED", "REFUSAL_UNRESOLVED", "TRANSPORT_UNRESOLVED" -> true;
+            case "PUBLISHER_FAILED", "REFUSAL_UNRESOLVED", "MOVEMENT_UNRESOLVED", "TRANSPORT_UNRESOLVED" -> true;
             default -> false;
         })) {
             // Never start another writer, even if the runtime lost the original instance.
             if (!recovering || !end.salvaged()) return Optional.empty();
-            return reconcile(held, handle, requested, cause);
+            // Without an end report a stalled creator could still start under this permit.
+            if ("PUBLISHER_FAILED".equals(cause) && java.time.Instant.now().isBefore(permit.permit().expiresAt())) {
+                return Optional.empty();
+            }
+            return reconcile(held, handle, requested, outcome);
         }
         if (!end.salvaged() && !"PUSH_REJECTED".equals(cause)) {
             // A restarted publisher may already have written remotely. Keep its claim
@@ -119,7 +123,7 @@ final class HeldPublication {
                 env, publisher.mounts()));
     }
 
-    private Optional<RunResult> reconcile(WorkRunStore.Held held, RunHandle handle, RunUnitSpec observation, String cause) {
+    private Optional<RunResult> reconcile(WorkRunStore.Held held, RunHandle handle, RunUnitSpec observation, PublisherOutcome original) {
         PublisherOutcome answer = new PublisherOutcome();
         publication.reconcileHeld(handle, new PublicationKey(held.execution().work().publicationKey()),
                 held.permit().permit().deliveryAttemptId(), observation, answer::acceptRepair);
@@ -128,8 +132,9 @@ final class HeldPublication {
         }
         return switch (answer.failureCause().orElse("")) {
             case "REMOTE_HEAD_MOVED" -> Optional.of(failure(held, "NON_FAST_FORWARD", "The destination changed"));
-            case "REMOTE_HEAD_UNCHANGED" -> Optional.of(switch (cause) {
-                case "REFUSAL_UNRESOLVED" -> failure(held, "PUSH_REJECTED", "INTERNAL");
+            case "REMOTE_HEAD_UNCHANGED" -> Optional.of(switch (original.failureCause().orElse("")) {
+                case "REFUSAL_UNRESOLVED" -> failure(held, "PUSH_REJECTED", original.failureDetail());
+                case "MOVEMENT_UNRESOLVED" -> failure(held, "NON_FAST_FORWARD", "The destination changed");
                 case "TRANSPORT_UNRESOLVED" -> failure(held, "PUSH_TRANSPORT_FAILED", "The forge connection failed");
                 default -> failure(held, "PUBLISHER_FAILED", "The publication was not observed");
             });

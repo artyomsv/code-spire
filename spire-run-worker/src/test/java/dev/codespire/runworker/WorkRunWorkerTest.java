@@ -43,7 +43,7 @@ class WorkRunWorkerTest {
         // These unit decisions supplement the durable-store and actual killed-JVM proof.
         @Override public boolean revoked(RunCommand.ExecuteWorkRun execution){return revoked;}
         @Override HeldClaim claim(RunCommand.ExecuteWorkRun execution){events.add("claim");if(claimFails)throw new IllegalStateException("TEST store unavailable");return claim?HeldClaim.claimed(List.of()):HeldClaim.REDELIVERED;}
-        @Override public Optional<Held> find(String id){return Optional.of(new Held(stored,null,"TEST-unit",state,ready,terminal,permit,Instant.now().minusSeconds(120)));}
+        @Override public Optional<Held> find(String id){return Optional.of(new Held(stored,retained,"TEST-unit",state,ready,terminal,permit,Instant.now().minusSeconds(120)));}
         @Override public void buildResult(RunResult result){events.add("build-result");pending.add(result);if(!(result instanceof RunResult.RunWorkReady))terminal=result;}
         @Override public void terminal(RunResult result){events.add("terminal");terminal=result;state="finished";pending.add(result);}
         @Override public List<RunResult> pendingResults(){return List.copyOf(pending);}
@@ -71,6 +71,7 @@ class WorkRunWorkerTest {
     };
     List<String> observationLines = List.of();
     int probes;
+    RunUnitSpec retained;
     final class Runtime extends RunLauncherTest.FakeRuntime implements PublicationRuntime {
         @Override public List<RunHandle> discoverUnits(){
             List<RunHandle> units=new ArrayList<>();
@@ -97,7 +98,7 @@ class WorkRunWorkerTest {
         @Override public void reconcileHeld(RunHandle run, PublicationKey key, UUID attempt, RunUnitSpec spec, Consumer<String> lines) {
             assertEquals(command.work().publicationKey(), key.value());
             assertEquals(permit.permit().deliveryAttemptId(), attempt);
-            assertTrue(spec.publisher().environment().containsKey("SPIRE_OBSERVE_HEAD"));
+            assertEquals(ready.head(), spec.publisher().environment().get("SPIRE_OBSERVE_HEAD"));
             assertFalse(spec.publisher().environment().containsKey("SPIRE_PERMITTED_HEAD"));
             probes++;
             observationLines.forEach(lines);
@@ -290,22 +291,34 @@ class WorkRunWorkerTest {
     @Test void anUnheldUnitCannotClaimPublication(){held=false;worker.publish(permit);assertEquals(0,publicationClaims);assertEquals(0,publications);}
     @Test void aRefusedPermitCannotReachThePublisher(){permitAllowed=false;worker.publish(permit);assertEquals(1,publicationClaims);assertEquals(0,publications);assertNull(terminal);}
     @Test void aSuccessfulPublicationPersistsBeforeDeletingAndReporting(){worker.publish(permit);assertEquals(1,publications);assertEquals(1,deletions);var finished=assertInstanceOf(RunResult.RunFinished.class,terminal);assertEquals(ready.tokenUsage(),finished.tokenUsage());assertEquals("refs/heads/spire/TEST-held",finished.pushedRef());assertTrue(events.indexOf("terminal")<events.indexOf("destroy"));assertTrue(events.contains("released"));assertTrue(events.contains("release-lease"));assertEquals(List.of(finished),reported);}
-    @Test void anUnresolvedRepairIsObservedReadOnlyUntilDeliveryIsKnown() throws Exception {
+    private void unresolvedRepair() throws Exception {
         var fixture = new HeldRunUnitBuilderTest();
-        var original = fixture.landFix(command.runId());
-        var heldUnit = fixture.builder.builtHeld(original, new dev.codespire.harness.codex.CodexAdapter()).unit();
-        var existing = fixture.existingPermit(command.runId(), original.execution().baseCommit(), null);
-        var review = new RunCommand.PublishWorkRun(command.runId(), existing.permit().forReviewFix(), existing.scmCredential());
-        var spec = fixture.successors.publication(heldUnit, original, review);
-        worker.successors = new HeldUnitSuccessors() {
-            @Override public RunUnitSpec publication(RunUnitSpec unit, RunCommand.ExecuteWorkRun execution,
-                                                     RunCommand.PublishWorkRun request) { return spec; }
-        };
+        stored = new RunCommand.ExecuteWorkRun(fixture.landFix(command.runId()).execution(), command.work());
+        retained = fixture.builder.builtHeld(stored, new dev.codespire.harness.codex.CodexAdapter()).unit();
+        worker.successors = fixture.successors;
         permit = new RunCommand.PublishWorkRun(command.runId(), permit.permit()
-                .onExistingBranch(command.execution().baseCommit(), null).forReviewFix(), permit.scmCredential());
+                .onExistingBranch(stored.execution().baseCommit(), null).forReviewFix(),
+                fixture.scm(command.runId(), "TEST-current-secret"));
         publisherLines = List.of("""
-                {"event":"failed","cause":"REFUSAL_UNRESOLVED"}""", """
+                {"event":"failed","cause":"REFUSAL_UNRESOLVED","detail":"INTERNAL"}""", """
                 {"event":"failed","cause":"PERMITTED_HEAD_UNAVAILABLE"}""");
+    }
+
+    @Test void anUnchangedProbeRecoversTheRefusalAndUsage() throws Exception {
+        unresolvedRepair();
+        worker.publish(permit);
+        observationLines = List.of("""
+                {"event":"failed","cause":"REMOTE_HEAD_UNCHANGED"}""");
+        worker.recover();
+        var result = assertInstanceOf(RunResult.RunFailed.class, terminal);
+        assertEquals("PUSH_REJECTED", result.cause());
+        assertEquals("INTERNAL", result.detail());
+        assertEquals(ready.tokenUsage(), result.tokenUsage());
+        assertEquals(0, launches);
+    }
+
+    @Test void anUnresolvedRepairIsObservedReadOnlyUntilDeliveryIsKnown() throws Exception {
+        unresolvedRepair();
         worker.publish(permit);
         assertEquals("publishing", state);
         assertNull(terminal);
@@ -313,13 +326,13 @@ class WorkRunWorkerTest {
         assertNull(terminal);
         assertEquals(0, deletions);
         observationLines = List.of("""
-                {"event":"pushed","ref":"refs/heads/spire/TEST-held"}""", """
+                {"event":"pushed","ref":"refs/heads/spire/work-TEST"}""", """
                 {"event":"failed","cause":"PUBLISHER_FAILED"}""");
         worker.recover();
         worker.recover();
         assertEquals(2, probes);
         var finished = assertInstanceOf(RunResult.RunFinished.class, terminal);
-        assertEquals("refs/heads/spire/TEST-held", finished.pushedRef());
+        assertEquals("refs/heads/spire/work-TEST", finished.pushedRef());
         assertEquals(ready.tokenUsage(), finished.tokenUsage());
         assertEquals(List.of(finished), reported);
         assertEquals(1, deletions);

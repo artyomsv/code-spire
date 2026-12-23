@@ -153,7 +153,7 @@ public final class OutcomeWriter {
 
     public void failed(String cause, String detail) {
         String safe = switch (cause) {
-            case "PUSH_REJECTED" -> refusalCategory(detail);
+            case "PUSH_REJECTED", "REFUSAL_UNRESOLVED" -> refusalCategory(detail);
             case "PUSH_FAILED", "PUSH_TRANSPORT_FAILED" -> "The forge connection failed";
             case "NON_FAST_FORWARD", "REMOTE_HEAD_MOVED" -> "The destination changed or disappeared";
             default -> scrub.clean(detail);

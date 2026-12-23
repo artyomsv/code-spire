@@ -172,15 +172,17 @@ public final class PublisherOutcome {
     private void failed(JsonNode node) {
         String cause = node.path("cause").asText("");
         failureCause = switch (cause) {
-            case "REFUSAL_UNRESOLVED", "TRANSPORT_UNRESOLVED", "REMOTE_HEAD_UNCHANGED",
+            case "REFUSAL_UNRESOLVED", "MOVEMENT_UNRESOLVED", "TRANSPORT_UNRESOLVED", "REMOTE_HEAD_UNCHANGED",
                     "PUSH_REJECTED", "PUSH_TRANSPORT_FAILED", "PUSH_FAILED", "NON_FAST_FORWARD", "REMOTE_HEAD_MOVED",
                     "PUBLICATION_CANCELLED", "PUBLICATION_PERMIT_EXPIRED", "PERMITTED_HEAD_UNAVAILABLE",
                     "BASE_TIP_UNAVAILABLE", "BUNDLE_UNREADABLE", "START_NOT_DESCENDED", "PUBLISHER_MISCONFIGURED",
                     "CHECKPOINT_MISSING", "CLONE_FAILED", "VERIFY_PREPARE_FAILED" -> cause;
             default -> "PUBLISHER_FAILED";
         };
-        failureDetail = PushFailure.detail(failureCause,
-                "PUSH_REJECTED".equals(failureCause) ? node.path("detail").asText("") : failureCause);
+        failureDetail = switch (failureCause) {
+            case "REFUSAL_UNRESOLVED", "PUSH_REJECTED" -> PushFailure.category(node.path("detail").asText(""));
+            default -> PushFailure.detail(failureCause, failureCause);
+        };
         failedAfterPush = pushedRef != null && !NON_TERMINAL_CAUSES.contains(failureCause);
         failedAfterCheckpoint = checkpointHead != null && !NON_TERMINAL_CAUSES.contains(failureCause);
     }

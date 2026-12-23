@@ -26,8 +26,13 @@ record ReviewPush(PublicationPolicy permit, String branch, Remote remote, Pause 
             try {
                 head = remote.read(branch);
             } catch (GitAPIException unreadable) {
-                outcome.failed(refusal == Category.INTERNAL ? "REFUSAL_UNRESOLVED" : "TRANSPORT_UNRESOLVED",
-                        "The destination could not be read");
+                if (refusal == null) {
+                    outcome.failed("TRANSPORT_UNRESOLVED", "The destination could not be read");
+                } else if (refusal == Category.MOVED) {
+                    outcome.failed("MOVEMENT_UNRESOLVED", "The destination could not be read");
+                } else {
+                    outcome.failed("REFUSAL_UNRESOLVED", refusal.name());
+                }
                 return false;
             }
             if (head.filter(permit.head()::equals).isPresent()) return pushed(changes);
