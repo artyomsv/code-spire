@@ -12,9 +12,13 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
 class WorkGateTakeoverIT extends WorkGateFixture {
-    @Test void eachHumanBranchUpdateInvalidatesAnInFlightResumeWithoutReplacingTheCause() throws Exception {
+    private FactoryActivity activityAtLandGate() throws Exception {
         landGate();
-        var activity=new FactoryActivity(this,consumer,itemId);
+        return new FactoryActivity(this,consumer,itemId);
+    }
+
+    @Test void eachHumanBranchUpdateInvalidatesAnInFlightResumeWithoutReplacingTheCause() throws Exception {
+        var activity=activityAtLandGate();
         activity.replay(activity.delivery(FactoryActivity.Action.CONVERSATION,FactoryActivity.Sender.HUMAN,1));
         var first=store.load(itemId);
         long revision=store.history(itemId).size();
@@ -55,8 +59,7 @@ class WorkGateTakeoverIT extends WorkGateFixture {
     }
 
     @Test void scanningSequencePreservesOpenGateUntilHumanComment() throws Exception {
-        landGate();
-        var activity=new FactoryActivity(this,consumer,itemId);
+        var activity=activityAtLandGate();
         int size=store.history(itemId).size();
         activity.replay(activity.delivery(FactoryActivity.Action.REVIEW,FactoryActivity.Sender.BOT,1));
         activity.replay(activity.delivery(FactoryActivity.Action.INLINE,FactoryActivity.Sender.BOT,2));
@@ -73,8 +76,7 @@ class WorkGateTakeoverIT extends WorkGateFixture {
     @ParameterizedTest @EnumSource(FactoryActivity.Action.class)
     @TestSecurity(user="TEST-takeover-viewer",roles="spire-viewer")
     void linkedBotPreservesGateAndHumanStillTakesOver(FactoryActivity.Action action) throws Exception {
-        landGate();
-        var activity=new FactoryActivity(this,consumer,itemId);
+        var activity=activityAtLandGate();
         var before=store.load(itemId);
         int size=store.history(itemId).size();
         String bot=activity.delivery(action,FactoryActivity.Sender.BOT,1);
@@ -118,8 +120,7 @@ class WorkGateTakeoverIT extends WorkGateFixture {
     }
 
     @Test void fixUsesStableActorPermissionBeforeBotExemption() throws Exception {
-        landGate();
-        var activity=new FactoryActivity(this,consumer,itemId);
+        var activity=activityAtLandGate();
         assertTrue(permissions.authorize(repository,"900123").allowed());
         activity.replay(activity.webhook("issue_comment","created",900123,FactoryActivity.Sender.BOT,1,"/fix"));
         activity.receipts(1,"authorized_fix");
@@ -133,8 +134,7 @@ class WorkGateTakeoverIT extends WorkGateFixture {
     }
 
     @Test void classifiedReviewsStillRequireLiveHumanApprovalOnTheBoundHead() throws Exception {
-        landGate();
-        var activity=new FactoryActivity(this,consumer,itemId);
+        var activity=activityAtLandGate();
         String reviewPath="/repos/"+scope+"/pulls/42/reviews/17";
         forge.stubFor(get(urlEqualTo(reviewPath)).willReturn(okJson(
                 "{\"id\":17,\"state\":\"APPROVED\",\"commit_id\":\""+HEAD+"\",\"user\":{\"id\":900123,\"type\":\"Bot\"}}")));
@@ -152,8 +152,7 @@ class WorkGateTakeoverIT extends WorkGateFixture {
 
     @TestSecurity(user="TEST-takeover-viewer",roles="spire-viewer")
     @Test void explicitOperatorResumeRequiresVersionAndRefetchesHead()throws Exception {
-        landGate();
-        var activity=new FactoryActivity(this,consumer,itemId);
+        var activity=activityAtLandGate();
         String push=activity.delivery(FactoryActivity.Action.PUSH,FactoryActivity.Sender.HUMAN,1);
         activity.replay(push);
         var first=resource.get(itemId);
@@ -183,8 +182,7 @@ class WorkGateTakeoverIT extends WorkGateFixture {
         forge.verify(getRequestedFor(urlEqualTo("/repos/"+scope+"/branches/"+BRANCH)));
     }
     @Test void retiredItemNeverResumes()throws Exception {
-        landGate();
-        var activity=new FactoryActivity(this,consumer,itemId);
+        var activity=activityAtLandGate();
         activity.replay(activity.delivery(FactoryActivity.Action.REVIEW,FactoryActivity.Sender.HUMAN,1));
         control.retire(itemId,"TEST-retired","TEST-confirmed deleted");
         assertEquals("retired",store.load(itemId).workflowStatus());
