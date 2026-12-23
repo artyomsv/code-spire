@@ -25,9 +25,16 @@ export interface WorkItemSummary {
   updatedAt: string;
 }
 
+/** An item's place in the line for a build slot. `reason` is `waiting_for_slot` or `no_run_worker`; a newer server may send another. */
+export interface QueuePlace {
+  position: number;
+  waiting: number;
+  reason: string;
+}
+
 export interface WorkItemPage {
   /** The list endpoint returns each row's detail view, so a row can draw its journey and next action. */
-  items: (WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth'>>)[];
+  items: (WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth' | 'queue'>>)[];
   total: number;
   offset: number;
   limit: number;
@@ -41,6 +48,8 @@ export interface WorkItemDetail extends WorkItemSummary {
   /** The factory writes this item's specification and plan (M4 slice 3): readmit may regenerate them. */
   generated?: boolean;
   builds?: WorkBuild[];
+  /** Null when the item does not wait for a build slot; absent from an older server. */
+  queue?: QueuePlace | null;
   progress?: { execution?: WorkExecution | null; runs?: number; wallSeconds?: number; costMillicents?: number; calls?: number; usageUnknown?: boolean };
   effectiveLimits?: import('./components/work-items/workPolicyApi').Limits;
   admittedLimits?: import('./components/work-items/workPolicyApi').Limits;

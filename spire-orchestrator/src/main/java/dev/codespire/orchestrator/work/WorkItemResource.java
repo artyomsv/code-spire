@@ -21,6 +21,7 @@ import javax.sql.DataSource;
 public class WorkItemResource {
     @Inject DataSource dataSource;
     @Inject WorkItemListQuery listQuery;
+    @Inject FactoryQueueView queue;
     @Inject WorkItemStore store;
     @Inject WorkRefusalAnswers refusals;
     @Inject WorkSourceRegistry sources;
@@ -112,7 +113,9 @@ public class WorkItemResource {
                         */
                        List<dev.codespire.orchestrator.operator.OperatorDirectory.Operator> operators,
                        /** The factory writes this item's specification and plan (M4 slice 3), so readmit may regenerate them. */
-                       boolean generated, WorkRefusalAnswers.RefusalDecision refusalDecision) {}
+                       boolean generated, WorkRefusalAnswers.RefusalDecision refusalDecision,
+                       /** The item's place in the line for a build slot; null when it does not wait for one. */
+                       FactoryQueueView.Place queue) {}
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code
@@ -138,13 +141,8 @@ public class WorkItemResource {
         return allowed.stream().filter(person->referenced.contains(person.providerUserId())).toList();
     }
     /**
-     * @param composedSha256 the digest a specification composed from THIS ticket text would carry. The
-     *     screen compares it with the pinned one to say "the ticket changed after it was prepared"
-     *     without re-hashing anything in a browser, and without changing the bytes that were approved.
-     */
-    /**
      * @param composedSha256 what a specification composed from THIS ticket text would hash to, or null
-     *     when the ticket could not be one at all
+     *     when the ticket could not be one at all; the screen compares it with the pinned one
      * @param composedRefusal why it could not, when {@code composedSha256} is null. Without this an
      *     emptied or oversized ticket looked exactly like a ticket that still matches what was
      *     prepared, and the drift notice quietly disappeared at the moment it was most needed.
@@ -177,12 +175,17 @@ public class WorkItemResource {
     public ListPage<View> list(@BeanParam WorkItemListParams params) {
         PageParams page = PageParams.parse(params.offset, params.limit);
         ListPage<String> ids = listQuery.list(page, params.statuses(), params.repo);
-        return new ListPage<>(ids.items().stream().map(this::get).toList(), ids.total(),
+        Map<String, FactoryQueueView.Place> places = queue.read().places();
+        return new ListPage<>(ids.items().stream().map(id -> view(id, places)).toList(), ids.total(),
                 ids.offset(), ids.limit(), ids.counts());
     }
 
     @GET @Path("/{id}")
     public View get(@PathParam("id") String id) {
+        return view(id, queue.read().places());
+    }
+
+    private View view(String id, Map<String, FactoryQueueView.Place> places) {
         List<EventEnvelope> events;
         try { events = store.history(id); }
         catch (IllegalArgumentException invalid) { throw new NotFoundException(); }
@@ -198,7 +201,7 @@ public class WorkItemResource {
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),builds(id),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 sweep.health(id,item.generation()).orElse(null),land(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,refusals.decisionOf(item));
+                item.draft()!=null,refusals.decisionOf(item),places.get(id));
     }
 
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
@@ -274,7 +277,7 @@ public class WorkItemResource {
 
     @GET @Path("/{id}/tracker")
     public Tracker tracker(@PathParam("id") String id) {
-        get(id);
+        view(id, Map.of());
         WorkItemEvent item = store.load(id);
         WorkSourceRegistry.Source source = sources.get(item.sourceId()).orElseThrow(NotFoundException::new);
         FutureTask<WorkSource.Fetch> task = new FutureTask<>(() -> sources.client(source).fetch(item.issue()));

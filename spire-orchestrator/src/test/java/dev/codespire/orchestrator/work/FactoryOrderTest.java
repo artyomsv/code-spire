@@ -26,7 +26,7 @@ class FactoryOrderTest {
     private int made;
 
     private Pending row(Kind kind, UUID repository, Duration waited) {
-        return new Pending(kind, new UUID(1, ++made), repository, NOW.minus(waited));
+        return new Pending(kind, new UUID(1, ++made), "TEST-item-" + made, repository, NOW.minus(waited));
     }
 
     private static Duration minutes(long minutes) {

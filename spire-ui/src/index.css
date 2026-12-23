@@ -1924,6 +1924,7 @@
   }
   .jc.done { background: var(--good); color: #fff; }
   .jc.now-waiting, .jc.now-running { background: var(--iris); color: #fff; box-shadow: 0 0 0 2px var(--iris-soft); }
+  .jc.now-queued { background: var(--iris-soft); color: var(--iris-ink); border: 1px dashed var(--iris); }
   .jc.now-blocked { background: var(--warn); color: #fff; box-shadow: 0 0 0 2px var(--warn-soft); }
   .jc.now-failed { background: var(--crit); color: #fff; box-shadow: 0 0 0 2px var(--crit-soft); }
   .jc.now-stopped, .jc.now-ignored { background: var(--muted); color: #fff; }

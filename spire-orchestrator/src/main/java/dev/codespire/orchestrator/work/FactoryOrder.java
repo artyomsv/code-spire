@@ -44,8 +44,8 @@ public final class FactoryOrder {
         DRAFT
     }
 
-    /** One waiting row. {@code attemptId} is the key of its effect row. */
-    public record Pending(Kind kind, UUID attemptId, UUID repositoryId, Instant createdAt) {
+    /** One waiting row of the item {@code workItemId}. {@code attemptId} is the key of its effect row. */
+    public record Pending(Kind kind, UUID attemptId, String workItemId, UUID repositoryId, Instant createdAt) {
     }
 
     /** The rank is computed once: it holds for the whole order, which is made at one moment. */

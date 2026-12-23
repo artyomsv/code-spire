@@ -33,6 +33,29 @@ evidence would settle it**.
 
 ---
 
+## The line for a build slot on the screens (2026-12-23, artyomsv/code-spire#672)
+
+**The claim.** The list and the item say what waits for a build slot, where it stands and why, and an open screen follows
+without a reload. Proven in CI: the endpoints and the notices against a real database with written worker rows, the screens
+with fake reads and a fake socket.
+
+**What is open.**
+- **Nothing is live-proven.** Nobody has seen it in a browser. The proof to make: one slot and three tickets, where a person
+  sees 1st and 2nd in line and sees them move.
+- **A place is a forecast.** It counts each row ahead as sent and still at work. When runs end between the sends, a repository
+  whose run has ended goes by age again, so two items of different repositories can go in another order than shown. The test that
+  sends rows in the places shown uses repositories whose rows alternate.
+- **A change that comes and goes between two passes** (5 s) can stay on a screen that read in that moment, until the next notice. A pass
+  compares what it finds and what it leaves, and nothing in between.
+- **Two orchestrators.** Each compares with its own last pass, so each change is told up to twice, and each notice makes every open
+  work-item screen read again. The cost with many screens was not measured.
+- **A long line.** Each read of an item, of a page and of the line reads every waiting row. The order alone was timed with 40,000 rows, the
+  reads never.
+
+**What would settle it.** The live proof above, with two orchestrators and a run worker that is stopped while work waits.
+
+---
+
 ## Factory work waits for a free slot (2026-12-23, artyomsv/code-spire#671)
 
 **The claim.** The orchestrator sends no more drafts, builds and checks than the run workers have free build slots, in a

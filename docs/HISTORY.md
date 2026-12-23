@@ -4531,3 +4531,12 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - To go back to an older run worker, stop the new one and run `DELETE FROM orchestrator.run_worker;`. Without that no
     work is sent: the orchestrator knows of a worker and sees none.
   - While the orchestrator itself is replaced, the old one still sends without a limit. That work waits in Kafka, as before.
+- **The line for a build slot on the screens (2026-12-23, artyomsv/code-spire#672).** Part 2 of artyomsv/code-spire#666.
+  Tested in CI, not live-proven. An item that waits looked the same as one that runs. `FactoryQueueView` now gives each item its
+  place in the order that `FactoryQueue` sends with, `GET /api/factory-queue` gives the slots, and the Work items list and the
+  item say "Waiting for a slot, 3rd of 5" or that no run worker takes the work.
+  - **Found on the way.** To compare each pass only with the end of the last one misses the usual case with one slot: a build
+    ends, a screen reads the line, and the next pass gives the slot to its check. The numbers are then the old ones again, so no
+    notice would go out and the screen would keep what it read. A pass now also compares what it finds before it sends.
+
+  Upgrading: nothing to do, and no migration.

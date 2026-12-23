@@ -21,17 +21,17 @@ public class FactoryQueueRows {
      * starts a new generation with a first build. A specification whose read is deferred waits for its time, not for a slot.
      */
     private static final String PENDING = """
-            SELECT 'CHECK' AS kind, e.attempt_id, w.repository_id, e.created_at
+            SELECT 'CHECK' AS kind, e.attempt_id, e.work_item_id, w.repository_id, e.created_at
               FROM work_verify_effect e JOIN work_item w ON w.id = e.work_item_id
              WHERE e.state = 'pending' AND e.needs_slot
             UNION ALL
             SELECT CASE WHEN EXISTS (SELECT 1 FROM work_run_effect older WHERE older.work_item_id = e.work_item_id
                                         AND older.generation = e.generation AND older.created_at < e.created_at)
-                        THEN 'CONTINUATION' ELSE 'FIRST_BUILD' END, e.attempt_id, w.repository_id, e.created_at
+                        THEN 'CONTINUATION' ELSE 'FIRST_BUILD' END, e.attempt_id, e.work_item_id, w.repository_id, e.created_at
               FROM work_run_effect e JOIN work_item w ON w.id = e.work_item_id
              WHERE e.state = 'pending'
             UNION ALL
-            SELECT 'DRAFT', e.attempt_id, w.repository_id, e.created_at
+            SELECT 'DRAFT', e.attempt_id, e.work_item_id, w.repository_id, e.created_at
               FROM work_prepare_effect e JOIN work_item w ON w.id = e.work_item_id
              WHERE e.state = 'pending' AND (e.retry_after IS NULL OR e.retry_after <= now())
             """;
@@ -52,7 +52,7 @@ public class FactoryQueueRows {
         try (PreparedStatement ps = c.prepareStatement(PENDING); ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
                 rows.add(new FactoryOrder.Pending(FactoryOrder.Kind.valueOf(rs.getString(1)), rs.getObject(2, UUID.class),
-                        rs.getObject(3, UUID.class), rs.getTimestamp(4).toInstant()));
+                        rs.getString(3), rs.getObject(4, UUID.class), rs.getTimestamp(5).toInstant()));
             }
         }
         return rows;

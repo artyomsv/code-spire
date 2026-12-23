@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.orchestrator.work.FactoryOrder.Kind;
@@ -8,6 +9,8 @@ import dev.codespire.orchestrator.work.FactoryOrder.Pending;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -37,13 +40,19 @@ class FactoryQueueTest {
     private final Set<UUID> failing = new HashSet<>();
     /** The rows whose claim finds that the slot is gone. */
     private final Set<UUID> withoutSlot = new HashSet<>();
+    /** The rows that several passes sent, in order. */
+    private final List<UUID> order = new ArrayList<>();
     private int capacity = 1;
     private boolean isRearmed;
+    private boolean isRearmBroken;
+    /** What the pass gave to the notices before it sent anything, and how many rows it had sent when it told them. */
+    private final List<UUID> found = new ArrayList<>();
+    private Integer sentWhenTold;
     private int made;
 
     private UUID waits(Kind kind, UUID repository, int minutes) {
         UUID attempt = new UUID(1, ++made);
-        pending.add(new Pending(kind, attempt, repository, NOW.minus(Duration.ofMinutes(minutes))));
+        pending.add(new Pending(kind, attempt, "TEST-item-" + made, repository, NOW.minus(Duration.ofMinutes(minutes))));
         return attempt;
     }
 
@@ -80,7 +89,12 @@ class FactoryQueueTest {
         FactoryQueue queue = new FactoryQueue();
         // Each fake overrides every method that a pass reaches; the real ones open a database.
         queue.rows = new FactoryQueueRows() {
-            @Override void rearmNeverRan() { isRearmed = true; }
+            @Override void rearmNeverRan() {
+                if (isRearmBroken) {
+                    throw new IllegalStateException("TEST failure");
+                }
+                isRearmed = true;
+            }
             @Override public List<Pending> pending() { return pending; }
             @Override List<UUID> checksWithoutCommands() { return withoutCommands; }
         };
@@ -93,7 +107,60 @@ class FactoryQueueTest {
         };
         queue.builds = new WorkRunDispatcher() { @Override public boolean dispatch(FactoryTurn turn) { return send(turn); } };
         queue.drafts = new WorkPrepareDispatcher() { @Override public boolean dispatch(FactoryTurn turn) { return send(turn); } };
+        queue.notices = new FactoryQueueNotices() {
+            @Override synchronized void found(FactorySlots.Usage usage, Collection<Pending> rows) {
+                assertEquals(List.of(), sent, "a pass says what it found before it changes it");
+                rows.forEach(row -> found.add(row.attemptId()));
+            }
+            @Override synchronized void tell() { sentWhenTold = sent.size(); }
+        };
         queue.pass();
+    }
+
+    @Test
+    void theScreensAreToldWhatThePassFoundAndThenWhatItLeft() {
+        UUID first = waits(Kind.FIRST_BUILD, A, 9);
+        UUID second = waits(Kind.FIRST_BUILD, A, 8);
+
+        pass();
+
+        assertEquals(List.of(first, second), found);
+        assertEquals(1, sentWhenTold);
+    }
+
+    @Test
+    void theScreensAreToldAlsoWhenThePassFails() {
+        isRearmBroken = true;
+
+        assertThrows(IllegalStateException.class, this::pass);
+
+        assertEquals(0, sentWhenTold);
+    }
+
+    /** One slot that becomes free again and again, two repositories and every kind: the line on the screen is what goes. */
+    @Test
+    void theRowsAreSentInThePlacesThatAreShown() {
+        for (Kind kind : Kind.values()) {
+            waits(kind, A, 9);
+            waits(kind, B, 8);
+            waits(kind, A, 7);
+            waits(kind, B, 6);
+        }
+        FactorySlots.Usage full = new FactorySlots.Usage(true, 1, 1, Map.of(new UUID(0, 9), 1), NOW);
+        Map<String, FactoryQueueView.Place> shown = FactoryQueueView.Shown.of(full, pending).places();
+        List<UUID> line = pending.stream().sorted(Comparator.comparingInt(row -> shown.get(row.workItemId()).position()))
+                .map(Pending::attemptId).toList();
+
+        while (!pending.isEmpty()) {
+            sent.clear();
+            countsOfTheClaim.clear();
+            pass();
+            order.addAll(sent);
+            pending.removeIf(row -> sent.contains(row.attemptId()));
+        }
+
+        assertEquals(16, line.size());
+        assertEquals(line, order);
     }
 
     @Test

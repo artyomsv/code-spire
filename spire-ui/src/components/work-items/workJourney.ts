@@ -1,5 +1,6 @@
 import type { WorkItemDetail, WorkItemSummary } from '../../api';
 import { actorLabel } from '../actorsApi';
+import { queueHint, queuePlace } from './workQueue';
 import { landReason, workReason } from './workReasons';
 
 /**
@@ -13,10 +14,10 @@ export const JOURNEY = ['intake', 'spec', 'plan', 'build', 'verify', 'deliver', 
 export type JourneyPhase = typeof JOURNEY[number];
 
 /** What a list row carries: the summary, plus the parts of the detail view the list endpoint also returns. */
-export type WorkItemRow = WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth' | 'generated' | 'builds'>>;
+export type WorkItemRow = WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth' | 'generated' | 'builds' | 'queue'>>;
 
-/** How the current phase stands. `ignored` is an item its policy does not run at this phase; `done` is past `land`. */
-export type Standing = 'waiting' | 'blocked' | 'running' | 'stopped' | 'failed' | 'ignored' | 'done';
+/** How the current phase stands. `queued` is an active item that waits for a build slot. `ignored` is an item its policy does not run at this phase; `done` is past `land`. */
+export type Standing = 'waiting' | 'queued' | 'blocked' | 'running' | 'stopped' | 'failed' | 'ignored' | 'done';
 
 export type Cell = 'done' | `now-${Standing}` | 'later-auto' | 'later-ask' | 'later-off' | 'later-unknown';
 
@@ -57,6 +58,22 @@ export function standing(status: string): Standing {
   }
 }
 
+/** How an item stands: its status, unless it waits for a build slot. Such an item is active and nothing of it runs. */
+export function itemStanding(item: Pick<WorkItemRow, 'workflowStatus' | 'queue'>): Standing {
+  return queuePlace(item) ? 'queued' : standing(item.workflowStatus);
+}
+
+/**
+ * Why the item stands where it does, for the list. The health of the automatic preparation is more specific than the
+ * workflow reason it sits under: "a specification is required" is true of an empty ticket and of a repository with no
+ * build setup alike.
+ */
+export function rowReason(item: Pick<WorkItemRow, 'workflowStatus' | 'queue' | 'reason' | 'preparationHealth'>): string {
+  const place = queuePlace(item);
+  if (place) return queueHint(place);
+  return workReason(item.preparationHealth?.reason ?? item.reason);
+}
+
 /** The position of a phase in the journey; `complete` is past the last phase. */
 export function phaseIndex(phase: string): number {
   if (phase === 'complete') return JOURNEY.length;
@@ -71,9 +88,9 @@ function later(mode: string | undefined): Cell {
 }
 
 /** One cell per phase: done before the current one, the current one with its standing, then who decides the rest. */
-export function journeyCells(item: Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes'>): Cell[] {
+export function journeyCells(item: Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes' | 'queue'>): Cell[] {
   const current = phaseIndex(item.phase);
-  const state = standing(item.workflowStatus);
+  const state = itemStanding(item);
   return JOURNEY.map((phase, index): Cell => {
     if (index < current || state === 'done' && item.workflowStatus === 'completed') return 'done';
     if (index === current) return `now-${state}`;
