@@ -141,7 +141,7 @@ class PublisherOutcomeTest {
                 {"event":"failed","cause":"BUNDLE_UNREADABLE","detail":"IOException: short read"}""");
 
         assertEquals("BUNDLE_UNREADABLE", outcome.failureCause().orElseThrow());
-        assertTrue(outcome.failureDetail().contains("short read"));
+        assertEquals("BUNDLE_UNREADABLE", outcome.failureDetail());
     }
 
     @Test

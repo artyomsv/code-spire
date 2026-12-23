@@ -62,6 +62,8 @@ public class RunEgressRecords {
             case RunWorkArtifact artifact -> artifact.egress();
             case RunReviewArtifact review -> review.egress();
             case RunResult.RunStarted started -> List.of();
+            case dev.codespire.contract.event.RunPublicationClaimed observed -> List.of();
+            case dev.codespire.contract.event.RunPublicationParked observed -> List.of();
             case RunCredentialObserved observed -> List.of();
             case RunWorkStoreUnavailable delayed -> List.of();
         };

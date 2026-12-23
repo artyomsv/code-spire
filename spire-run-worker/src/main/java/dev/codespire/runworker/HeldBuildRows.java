@@ -75,7 +75,7 @@ final class HeldBuildRows {
      * starts from it.
      */
     static boolean isTaken(Connection c, String heldRunId) throws SQLException {
-        return exists(c, "SELECT 1 FROM runworker.work_run WHERE run_id=? AND (state='publishing' OR release_pending)", heldRunId)
+        return exists(c, "SELECT 1 FROM runworker.work_run WHERE run_id=? AND (state IN ('publishing','parked') OR release_pending)", heldRunId)
                 || hasSuccessor(c, heldRunId);
     }
 

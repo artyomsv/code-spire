@@ -39,6 +39,11 @@ public interface RunRuntime {
 
     void cancel(RunHandle handle);
 
+    /** Explicit stop or revocation. A watchdog sweep alone does not revoke a publication permit. */
+    default void cancelRequested(RunHandle handle) {
+        cancel(handle);
+    }
+
     /**
      * Deliver a new instruction to a running agent.
      *

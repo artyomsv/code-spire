@@ -16,7 +16,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 
-/** Held execution and publisher-only resumption, backed by durable claims and two independent result slots. */
+/** Held execution and publisher-only resumption, backed by durable claims and independent result slots. */
 @ApplicationScoped
 public class WorkRunWorker {
     private static final Logger LOG=Logger.getLogger(WorkRunWorker.class);
@@ -36,7 +36,7 @@ public class WorkRunWorker {
     @Inject StoredBuilds stored;
     @Inject KeptWorkUploads uploads;
     @ConfigProperty(name="spire.run.orphan-stale-after-seconds") long staleAfterSeconds;
-    private final ActiveWork<String> active=new ActiveWork<>();
+    final ActiveWork<String> active=new ActiveWork<>();
     /** Keys a publication's own credential apart from the build's, under the same run id. */
     static final String PUBLICATION_SECRETS=":publication";
 
@@ -109,22 +109,43 @@ public class WorkRunWorker {
 
     public void publish(RunCommand.PublishWorkRun request) {
         if(!(runtime instanceof PublicationRuntime publication))return;
+        if (request.permit().reviewFix() && store.find(request.runId())
+                .filter(row -> "publishing".equals(row.state()) && request.withStore(null).equals(row.permit())).isPresent()) {
+            acknowledgeClaim(request);
+            return;
+        }
+        if (request.permit().reviewFix() && !Instant.now().isBefore(request.permit().expiresAt())) {
+            if (publications.expireUnclaimed(request)) flushResults();
+            return;
+        }
         Optional<RunHandle> unit=localUnit(request.runId());
         if(unit.isEmpty() || !publication.publicationHeld(unit.orElseThrow()))return;
         if(!active.enterAlone(request.runId()))return;
         try {
             stored.learn(request.runId(),request.store());
-            if(!new StoredWork(this).isUnanswered(request))claimed(request,publication,unit.orElseThrow());
+            if (!new StoredWork(this).isUnanswered(request)) claimed(request, publication, unit.orElseThrow());
         } finally {active.leave(request.runId());}
         flushResults();
     }
 
-    private void claimed(RunCommand.PublishWorkRun request,PublicationRuntime publication,RunHandle unit) {
+    private void claimed(RunCommand.PublishWorkRun request, PublicationRuntime publication, RunHandle unit) {
+        if (request.permit().parkedAttemptId() != null && !publication.publicationRetained(unit,
+                new PublicationKey(request.permit().work().publicationKey()))) return;
         if(!publications.claim(request)) {
             LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
             return;
         }
-        new HeldPublication(this,publication).publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
+        var current = store.find(request.runId()).orElseThrow();
+        if ("publishing".equals(current.state()) && request.withStore(null).equals(current.permit())) {
+            if (request.permit().reviewFix()) acknowledgeClaim(request);
+            new HeldPublication(this, publication).publish(current, unit);
+        }
+    }
+
+    /** Do not spend the permit waiting for Kafka. Redelivery reads the committed claim again. */
+    private void acknowledgeClaim(RunCommand.PublishWorkRun request) {
+        results.send(new dev.codespire.contract.event.RunPublicationClaimed(request.runId(),
+                request.permit().deliveryAttemptId()));
     }
 
     @Scheduled(every="${spire.run.work-recovery:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP,skipExecutionIf=Scheduled.ApplicationNotRunning.class)
@@ -139,11 +160,22 @@ public class WorkRunWorker {
             try {
                 var unit=localUnit(id);
                 if("publishing".equals(held.state())) {
-                    if(unit.isPresent() && store.claimPublicationRecovery(id,horizon.orElseThrow()))
-                        new HeldPublication(this,publication).publish(store.find(id).orElseThrow(),unit.orElseThrow());
+                    if ((unit.isPresent() || held.permit().permit().reviewFix()) && store.claimPublicationRecovery(id, horizon.orElseThrow())) {
+                        var current = store.find(id).orElseThrow();
+                        if ("publishing".equals(current.state()) && held.permit().equals(current.permit()))
+                            new HeldPublication(this, publication).recover(current, unit.orElseGet(() -> new RunHandle(id, id)));
+                    }
+                } else if ("parked".equals(held.state())) {
+                    if (cancelled(id) || store.revoked(held.execution())) {
+                        store.dropParked(held, failures.of(held.execution().execution(), "CANCELLED",
+                                "The parked build was cancelled and queued for release").withUsage(held.ready().tokenUsage())
+                                .withPayer(held.execution().execution().payer()));
+                    } else {
+                        new ParkedPublication(this).check(held, publication);
+                    }
                 } else if("ready".equals(held.state()) && (cancelled(id) || store.revoked(held.execution()))) {
                     unit.ifPresent(publication::cancel);
-                    store.terminal(cancelledResult(held.execution(),held.ready()));
+                    store.cancelReady(cancelledResult(held.execution(),held.ready()));
                 } else if("building".equals(held.state()) && held.updatedAt().isBefore(horizon.orElseThrow())) {
                     var lease=leases.find(id);
                     if(lease.isPresent() && !lease.orElseThrow().preserved()
@@ -221,9 +253,7 @@ public class WorkRunWorker {
      * and a check or a permit that the result brings would lose its own. The thread sends it when it has left.
      */
     public void flushResults() {
-        for(RunResult result:store.pendingResults()) {
-            if(!active.contains(result.runId()) && results.report(result))store.acknowledged(result);
-        }
+        new ParkedPublication(this).flush();
         for(var unanswered:declined.unreported())if(results.report(unanswered))declined.reported(unanswered);
     }
 
@@ -240,6 +270,7 @@ public class WorkRunWorker {
         else if(!store.releasedWhenGone(id))return;
         leases.release(id);
         LiveSecrets.forget(id);
+        LiveSecrets.forget(id+PUBLICATION_SECRETS);
     }
 
     void releasePublished(WorkRunStore.Held held,PublicationRuntime publication) {
@@ -258,7 +289,7 @@ public class WorkRunWorker {
     /** A unit that nothing lists any more is still named by its run: its volumes may be there. */
     RunHandle unitOf(String id) {return localUnit(id).orElse(new RunHandle(id,id));}
 
-    private Optional<RunHandle> localUnit(String id) {
+    Optional<RunHandle> localUnit(String id) {
         return runtime.discoverUnits().stream().filter(handle->handle.runId().equals(id)).findFirst();
     }
 
@@ -280,6 +311,6 @@ public class WorkRunWorker {
         if(held.isEmpty() || !held.orElseThrow().execution().work().equals(command.work()))return;
         registry.cancel(command.runId());
         if(runtime instanceof PublicationRuntime publication)
-            localUnit(command.runId()).filter(publication::publicationHeld).ifPresent(publication::cancel);
+            localUnit(command.runId()).filter(publication::publicationHeld).ifPresent(publication::cancelRequested);
     }
 }

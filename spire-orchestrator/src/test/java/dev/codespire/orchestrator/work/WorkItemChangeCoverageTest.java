@@ -40,14 +40,14 @@ class WorkItemChangeCoverageTest {
 
     private static final Path SOURCES = Path.of("src/main/java/dev/codespire/orchestrator");
     private static final List<String> RESOURCES = List.of("WorkItemResource", "WorkItemRepositoryResource",
-            "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource");
+            "WorkReviewFixResource", "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource");
     private static final Pattern INJECTED = Pattern.compile(
             "@Inject\\s+(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected|private|final)\\s+)*(?:[\\w.]+\\.)?([A-Z]\\w*)(?:<[^>]*>)?\\s+\\w+\\s*;");
     private static final Pattern READ = Pattern.compile("(?i)\\b(?:from|join)\\s+([a-z_]+)");
 
     private static final Set<String> ITEM = Set.of("work_item", "work_item_gate", "work_run_effect", "work_land_effect",
             "work_item_preparation_attempt", "work_tracker_outbox", "work_step_summary", "work_item_artifact", "work_review_fix",
-            "work_check_log_notice", "factory_run", "llm_charge");
+            "work_check_log_notice", "work_delivery_effect", "factory_run", "review_status", "llm_charge");
     private static final Set<String> SHARED = Set.of("repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor",
             "scm_provider", "repository_account");
     private static final String ACTION_ONLY = "reached only by an action or a background job; no work-item GET reads it";
@@ -138,6 +138,7 @@ class WorkItemChangeCoverageTest {
     private static Map<String, String> exempt() {
         Map<String, String> exempt = new HashMap<>();
         exempt.put("event_log", "covered: WorkItemStore.append upserts work_item in the same transaction as every work-item event");
+        exempt.put("work_run_hold_outbox", "Hold insertion withdraws parked availability in the same transaction");
         exempt.put("build_store", ACTION_ONLY);
         exempt.put("build_store_selection", ACTION_ONLY);
         exempt.put("work_verify_effect", QUEUE);
@@ -155,12 +156,12 @@ class WorkItemChangeCoverageTest {
                 "harness_catalogue", "harness_credential", "llm_model", "llm_model_rate", "llm_provider", "context_provider",
                 "provider_author", "repository_fix_actor", "repository_build_defaults", "work_activity_interval", "work_activity_receipt", "work_land_observation",
                 "work_phase_attempt",
-                // A gate answer reads it to confirm a held build before it opens a replacement verify gate.
-                "work_run_hold_outbox",
                 // Deleting a key asks whether a review round recorded it.
                 "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.
-                "app_setting", "dlq_entry", "review_status", "work_delivery_effect")) {
+                "app_setting", "dlq_entry",
+                // Delivery reaches the review projection through the command path only.
+                "review_thread", "review_event", "review_deferred_finding")) {
             exempt.put(table, ACTION_ONLY);
         }
         return Map.copyOf(exempt);

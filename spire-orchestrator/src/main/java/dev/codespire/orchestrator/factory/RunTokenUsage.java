@@ -204,6 +204,8 @@ public final class RunTokenUsage {
             case dev.codespire.contract.event.RunReviewArtifact review -> review.tokenUsage();
             case RunResult.RunFailed failed -> failed.tokenUsage();
             case RunResult.RunStarted ignored -> null;
+            case dev.codespire.contract.event.RunPublicationClaimed ignored -> null;
+            case dev.codespire.contract.event.RunPublicationParked ignored -> null;
             case RunCredentialObserved ignored -> null;
             case RunWorkStoreUnavailable ignored -> null;
         };

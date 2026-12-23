@@ -108,7 +108,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
      * bundle: fetch (up to the size cap), diff, gate, and a push to a forge that may be slow. Thirty
      * seconds cut a large last checkpoint off mid-push and reported the previous one as the result.
      */
-    private static final int PUBLISHER_DRAIN_SECONDS = 300;
+    static final int PUBLISHER_DRAIN_SECONDS = 300;
 
     /** The same window as a {@link Duration}, answered through {@link #drainWindow()}. */
     private static final Duration PUBLISHER_DRAIN = Duration.ofSeconds(PUBLISHER_DRAIN_SECONDS);
@@ -599,7 +599,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
                 .exec();
     }
 
-    private String createContainer(RunUnitSpec spec, ContainerSpec container, String role,
+    String createContainer(RunUnitSpec spec, ContainerSpec container, String role,
                                    PublicationKey binding, UUID permit) {
         HostConfig host = hostConfigFor(spec, container);
 
@@ -998,6 +998,17 @@ public final class DockerRunRuntime implements PublicationRuntime {
         return resourceLabels(handle.runId()).stream().anyMatch(labels -> labels.containsKey(PUBLICATION_HOLD_LABEL));
     }
 
+    @Override
+    public boolean publicationRetained(RunHandle handle, PublicationKey binding) {
+        // These stopped containers pin the handoff volume and supply the trusted mount layout for publishHeld.
+        for (String role : List.of(AGENT, PUBLISHER)) {
+            if (containerRecordOf(handle.runId(), role)
+                    .filter(container -> binding.value().equals(container.getLabels().get(PUBLICATION_HOLD_LABEL)))
+                    .filter(container -> "exited".equals(container.getState())).isEmpty()) return false;
+        }
+        return true;
+    }
+
     private List<Map<String, String>> resourceLabels(String runId) {
         List<Map<String, String>> labels = new ArrayList<>();
         containersOf(runId).forEach(container -> labels.add(container.getLabels()));
@@ -1024,6 +1035,8 @@ public final class DockerRunRuntime implements PublicationRuntime {
         if (!handle.runId().equals(publication.runId())) {
             throw new IllegalArgumentException("A publication must name its retained run");
         }
+        if (publication.publisher().environment().containsKey("SPIRE_OBSERVE_HEAD"))
+            return new DockerPublication(this).replay(new Observation(handle, binding, permitId, publication), lines);
         requireHeld(handle, binding);
         // This operation only resumes a publisher. Both original processes must have stopped,
         // and its mounts must still be those of the trusted publisher, never the agent workspace.
@@ -1078,6 +1091,11 @@ public final class DockerRunRuntime implements PublicationRuntime {
             return Finalization.faulted("publication could not be observed; retained for recovery ("
                     + unobserved.getClass().getSimpleName() + ")");
         }
+    }
+
+    @Override
+    public void reconcileHeld(Observation request, Consumer<String> lines) {
+        new DockerPublication(this).probe(request, lines);
     }
 
     private static Finalization publicationCancelledBeforeStart(Consumer<String> lines) {

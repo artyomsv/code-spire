@@ -178,3 +178,55 @@ it.each([
   expect(warning).toHaveTextContent(said);
   expect(warning).not.toHaveTextContent(unsaid);
 });
+
+it.each([
+  ['POLICY', 'Branch policy'],
+  ['ACCESS', 'Write access denied'],
+  ['INTERNAL', 'Internal forge error'],
+  ['CHECKPOINT_MISSING', 'The finished repair is no longer available'],
+  ['refs/heads/TEST-secret', 'The forge refused the repair push'],
+])('renders only recognized publication categories for %s', async (note, message) => {
+  const reason = 'review_fix_forge_refused';
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(round({ state: 'handed', reason, note })));
+  show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason }]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent('The forge refused the repair push');
+  expect(rounds).toHaveTextContent(message);
+  expect(rounds).not.toHaveTextContent(/TEST-secret|repair stopped|refs\/heads/);
+});
+
+it.each([false, true])('explains an old publication failure with superseded=%s', async superseded => {
+  const reason = 'review_fix_stopped';
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ state: 'handed', reason, note: 'publication_failed', superseded }),
+  ));
+  show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason }]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent(superseded ? 'The forge refused the repair push' : 'Publication failed. Recheck and resume');
+  expect(rounds).not.toHaveTextContent(/repair stopped|publication_failed/);
+  if (!superseded) expect(rounds).not.toHaveTextContent('The forge refused');
+});
+
+it('keeps both runs on the same head and marks only the superseded round', async () => {
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ state: 'handed', superseded: true, reason: 'review_fix_forge_refused', note: 'INTERNAL' }),
+    round({ id: 'TEST-fix-2', round: 2, runId: 'TEST-run-2', superseded: false }),
+  ));
+  show(item([requested]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent('Round 1 · superseded by Recheck · from bbbbbbb');
+  expect(rounds).toHaveTextContent('Internal forge error');
+  expect(rounds).toHaveTextContent('Round 2 · fixing · from bbbbbbb');
+  expect(screen.getAllByRole('link', { name: 'Open run' }).map(link => link.getAttribute('href')))
+    .toEqual(['/runs/TEST-run-1', '/runs/TEST-run-2']);
+});
+
+it('keeps legacy publisher diagnostics out of a stopped round', async () => {
+  const reason = 'review_fix_stopped';
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ state: 'handed', reason, note: 'PUSH_REJECTED: PushRefusedException: refs/heads/TEST-secret' }),
+  ));
+  show(item([requested]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).not.toHaveTextContent(/TEST-secret|refs\/heads|PushRefusedException/);
+});

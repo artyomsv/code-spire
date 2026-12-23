@@ -31,7 +31,7 @@ class PublishCycleTest {
 
     private final ByteArrayOutputStream captured = new ByteArrayOutputStream();
 
-    private final OutcomeWriter outcome =
+    final OutcomeWriter outcome =
             new OutcomeWriter(new PrintStream(captured, true, StandardCharsets.UTF_8));
 
     @AfterEach
@@ -39,11 +39,11 @@ class PublishCycleTest {
         PublishRepo.releaseAllPackWindows();
     }
 
-    private String written() {
+    String written() {
         return captured.toString(StandardCharsets.UTF_8);
     }
 
-    private void git(Path cwd, String... argv) throws Exception {
+    void git(Path cwd, String... argv) throws Exception {
         Process process = new ProcessBuilder(argv).directory(cwd.toFile()).inheritIO().start();
         assertEquals(0, process.waitFor(), String.join(" ", argv));
     }
@@ -56,14 +56,14 @@ class PublishCycleTest {
      * exist" assertions compare against an error message instead of an empty string — they failed
      * while the behaviour under test was correct.
      */
-    private String rev(Path repo, String ref) throws Exception {
+    String rev(Path repo, String ref) throws Exception {
         Process process = new ProcessBuilder("git", "rev-parse", "--verify", "--quiet", ref)
                 .directory(repo.toFile()).redirectErrorStream(true).start();
         String out = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
         return process.waitFor() == 0 ? out : "";
     }
 
-    private Path origin(Path dir) throws Exception {
+    Path origin(Path dir) throws Exception {
         Path bare = dir.resolve("origin.git");
         Files.createDirectories(bare);
         git(bare, "git", "init", "--bare", "--initial-branch=main");
@@ -82,7 +82,7 @@ class PublishCycleTest {
     }
 
     /** Stands in for the agent container: its own clone, its own commit, its own bundle. */
-    private Path agentBundle(Path dir, Path bare, String base, String script) throws Exception {
+    Path agentBundle(Path dir, Path bare, String base, String script) throws Exception {
         Path ws = dir.resolve("agent-ws");
         git(dir, "git", "clone", bare.toUri().toString(), ws.toString());
         git(ws, "git", "config", "user.email", "bot@spire");
@@ -126,8 +126,8 @@ class PublishCycleTest {
         }
 
         assertTrue(written().contains("\"cause\":\"NON_FAST_FORWARD\""), written());
-        assertFalse(written().contains("\"event\":\"pushed\""),
-                "a refusal must never also report a push");
+        assertFalse(written().contains("spire/run_1"), written());
+        assertFalse(written().contains("\"event\":\"pushed\""));
     }
 
     @Test
@@ -233,15 +233,15 @@ class PublishCycleTest {
         assertEquals("", rev(bare, "refs/heads/spire/run_1"));
     }
 
-    private static final String ITEM_BRANCH = "spire/work-TEST";
+    static final String ITEM_BRANCH = "spire/work-TEST";
 
-    private static final Instant NOW = Instant.parse("2026-10-22T12:00:00Z");
+    static final Instant NOW = Instant.parse("2026-10-22T12:00:00Z");
 
     /**
      * A land fix: the item branch already exists on the origin at the approved head, which is {@code base} here,
      * and its pull request targets main.
      */
-    private PublishCycle landFix(PublishRepo repo, String base, String tip, String mergedBaseTip) {
+    PublishCycle landFix(PublishRepo repo, String base, String tip, String mergedBaseTip) {
         PublicationPolicy permit = PublicationPolicy.permitted(tip, NOW, NOW.plusSeconds(60),
                 Clock.fixed(NOW, ZoneOffset.UTC)).onExistingBranch(base, mergedBaseTip);
         return new PublishCycle(repo, base, ITEM_BRANCH, List.of(), 10_000_000L, null, outcome, permit, "main");

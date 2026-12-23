@@ -15,46 +15,37 @@ import java.util.List;
  */
 public class PushRefusedException extends RuntimeException {
 
-    private final List<String> refusals;
+    public enum Category { MOVED, ACCESS, POLICY, UNKNOWN, INTERNAL }
 
-    private final boolean nonFastForward;
+    private final Category category;
 
-    public PushRefusedException(List<String> refusals) {
-        this(refusals, false);
+    public PushRefusedException(Category category) {
+        super("The forge refused the push (" + category + ")");
+        this.category = category;
     }
 
-    /** The forge refused for reasons of its own: a ruleset, a hook, or nothing attempted. */
-    public static PushRefusedException refused(List<String> refusals) {
-        return new PushRefusedException(refusals, false);
+    public Category category() {
+        return category;
     }
 
-    /** The remote's branch moved under this run, so the push is not a fast-forward. */
-    public static PushRefusedException branchMoved(List<String> refusals) {
-        return new PushRefusedException(refusals, true);
-    }
-
-    private PushRefusedException(List<String> refusals, boolean nonFastForward) {
-        super("the forge refused the push: " + String.join("; ", refusals));
-        this.refusals = List.copyOf(refusals);
-        this.nonFastForward = nonFastForward;
-    }
-
-    /**
-     * Whether the remote's branch moved under this run, rather than the forge refusing for its own
-     * reasons.
-     *
-     * <p>A resumed run, a human commit on the run's branch, or two replicas of one run all produce
-     * it. Reported as a plain push failure it points an operator at the forge and is retried, which
-     * pushes the same stale parent again; told apart it names the divergence and stops. Never
-     * resolved by force-pushing from the publisher — the fix is to clone the branch rather than the
-     * base commit, which is what the resume work will do.
-     */
     public boolean isNonFastForward() {
-        return nonFastForward;
+        return category == Category.MOVED;
     }
 
-    /** One entry per refused ref update, each naming the ref, the status and the forge's message. */
     public List<String> refusals() {
-        return refusals;
+        return List.of(category.name());
+    }
+
+    /** Older callers supply untrusted descriptions without a structured status. */
+    public PushRefusedException(List<String> ignored) {
+        this(Category.UNKNOWN);
+    }
+
+    public static PushRefusedException refused(List<String> ignored) {
+        return new PushRefusedException(Category.UNKNOWN);
+    }
+
+    public static PushRefusedException branchMoved(List<String> ignored) {
+        return new PushRefusedException(Category.MOVED);
     }
 }

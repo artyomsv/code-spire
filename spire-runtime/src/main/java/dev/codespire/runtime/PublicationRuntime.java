@@ -5,6 +5,22 @@ import java.util.function.Consumer;
 
 /** Optional runtime capability for retaining a built workspace until trusted publication is permitted. */
 public interface PublicationRuntime extends RunRuntime {
+    record Observation(RunHandle handle, PublicationKey binding, UUID permitId, RunUnitSpec spec) {
+        public Observation {
+            var publisher = spec.publisher();
+            if (!handle.runId().equals(spec.runId()) || !publisher.environment().containsKey("SPIRE_OBSERVE_HEAD")
+                    || publisher.environment().containsKey("SPIRE_PERMITTED_HEAD"))
+                throw new IllegalArgumentException("Reconciliation requires a read-only publisher");
+            spec = spec.withPublisher(new ContainerSpec(publisher.image(), publisher.argv(),
+                    publisher.environment(), java.util.List.of(), publisher.entrypoint()));
+        }
+    }
+
+    /** Read the destination after an uncertain publication. No permit or write may be supplied. */
+    default void reconcileHeld(Observation request, Consumer<String> lines) {
+        throw new UnsupportedOperationException("This runtime cannot reconcile a publication");
+    }
+
     /** Stamp the hold on every resource before starting any part, including a partial init failure. */
     RunHandle createHeld(RunUnitSpec spec,PublicationKey binding);
 
@@ -80,6 +96,11 @@ public interface PublicationRuntime extends RunRuntime {
      */
     default boolean checkpointReadable(RunHandle handle) {
         return true;
+    }
+
+    /** A hold can survive loss of the unit. Check the retained checkpoint before reporting availability. */
+    default boolean publicationRetained(RunHandle handle, PublicationKey binding) {
+        return publicationHeld(handle) && checkpointReadable(handle);
     }
 
     /** Explicit release by the owning control plane; ordinary destroy must refuse held resources. */

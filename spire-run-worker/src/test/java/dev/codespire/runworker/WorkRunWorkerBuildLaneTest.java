@@ -39,6 +39,7 @@ class WorkRunWorkerBuildLaneTest {
             @Override HeldClaim claim(RunCommand.ExecuteWorkRun execution) { return HeldClaim.claimed(List.of()); }
             @Override public boolean revoked(RunCommand.ExecuteWorkRun execution) { return false; }
             @Override public void buildResult(RunResult result) { stored.add(result); }
+            @Override List<RunResult> pendingParked() { return List.of(); }
             @Override public List<RunResult> pendingResults() { return List.of(); }
         };
         worker.claims = new RunClaimStore() {

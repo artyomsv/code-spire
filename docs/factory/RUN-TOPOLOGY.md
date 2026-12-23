@@ -181,6 +181,77 @@ git diff --name-status -M <base> FETCH_HEAD    # the gate's input
 git push origin FETCH_HEAD:refs/heads/<branch>
 ```
 
+The publisher examines the per-ref status and both diagnostic channels in memory. Only a single
+`REJECTED_OTHER_REASON` with `fatal error in commit_refs_rules` or an internal error mentioning `commit_refs_rules` can indicate a temporary
+refusal. Evidence of branch movement, access restrictions or policy takes precedence. Missing or
+unknown responses are conservative refusals. Transport failures and local path checks stay separate.
+Only a safe category and reconciliation evidence leave the publisher on refusal. Success still reports the pushed ref and changed paths.
+
+For review repairs only, the permitted publisher retries an internal refusal twice, after one second
+and two seconds. These three seconds of waiting leave most of the minimum 30-second permit for startup,
+cloning, gating and network calls. They share the original deadline. A pause that would reach expiry
+is skipped along with its retry. Interruption ends retries. Rules, missing access, branch movement,
+transport failures and local gate refusals get no retry.
+
+The publisher gates the selected head once with the original merged base tip and both path floors.
+Before each write it reads the destination and checks the permit again. The non-force Git update
+requires the original reviewed head as its old object ID, even if a different head would allow a
+fast-forward. The intended commit already on the branch counts as delivery. A missing or moved
+branch blocks the write. The publisher also reads after the final uncertain write, including when
+time runs out. Only the original head confirms an unchanged branch.
+
+If the read fails, the worker keeps the publishing claim. Recovery observes the original writer's
+log and can launch a separate branch read with no permitted head or validity window. This uses the
+existing forge credential and never runs the build or restarts the write budget. Delivery can still
+accept success after the permit expires. The observer uses the configured publisher image and
+needs no build mounts. Both runtimes check that the writer has ended or is absent before probing.
+A missing writer without a final report also requires waiting for permit expiry. A failed observation leaves the claim pending.
+
+After a forge refusal, the publisher reports `unchanged=true` only after reading the original
+head back. A worker that sees an older report without that evidence must reconcile it. A confirmed
+internal refusal spends the permit and parks the build in one database update. The worker retains the
+encrypted execution, unit, ready result and permit, including the destination, checkpoint,
+reviewed head, gate inputs and measured usage. No recovery sweep can claim this row for a push.
+
+The worker checks storage before sending the parked result and checks again at minute intervals.
+Docker needs the stopped build containers that hold the checkpoint. Kubernetes keeps the bound
+anchor, spent permit mark and handoff claim while dropping the finished publisher pod and credentials.
+A crash before cleanup leaves the check due. A crash before acknowledgement repeats the notification.
+Loss of storage withdraws availability. Revocation after parking queues removal durably, while
+a publisher with an uncertain write keeps its claim until observation settles the write.
+
+**Push again.** An explicit administrator request gives the existing run a new delivery ID,
+current credentials and a fresh permit window. The delivery sweep sends the stored command.
+Broker acknowledgement alone leaves dispatch pending. The coordinator repeats the exact command
+until the worker acknowledges its committed claim or reports an outcome. After expiry a replay
+can only settle a never-claimed attempt under the build lock. The worker checks the database clock,
+binding and predecessor and stores the terminal result before releasing the build. The worker compares its
+predecessor to the parked permit under the build lock, checks retained storage and excludes
+revoked, expired and competing claims. Only the winning attempt can park or finish publication.
+
+Docker names the writer by delivery ID. Kubernetes replaces the previous permit annotation
+only after the old writer pod is gone and the anchor still names that attempt. The publisher
+checks the exact bundle again against both the build and current path restrictions, retaining
+the original branch, head lease and merged base evidence. It reconciles before writing and
+uses the same bounded retry and read-only recovery rules as the original publication.
+
+**Recheck.** The item revision serializes Recheck with Push again and Stop. A delivery
+still awaiting reconciliation keeps its claim even after expiry. Once the worker has parked
+the run, Recheck can retire the spent opportunity and queue a hold for that exact build in
+the same transaction as the new review attempt. A replay of the spent permit cannot claim
+the parked run. Any new repair gets a separate run and its own publication checks.
+
+**Legacy publication evidence.** In 0.3.6 a held publisher could return a per-ref refusal
+inside a failed worker result. Recheck compares the original request, dispatch, verified
+checkpoint, delivery refusal and stopped hand-off with the batch, failed run, encrypted
+result and spent permit. Both stored diagnostics must name the expected destination and match one of the two rules-service errors above. The run detail shows a safe refusal message. The reader
+never resends that permit or attempts to recover a workspace.
+
+The factory reads the branch before locking, then checks the observed item and revision
+under lock. A different, missing or unreadable head prevents replacement even if the old
+publisher reported a refusal. Neither permit expiry nor workspace removal proves delivery
+failed. A conflicting success record or outstanding claim keeps the head protected.
+
 ### 4.3 Why this is safe, one line each
 
 | Property | Why it holds |
@@ -788,6 +859,11 @@ that exists. A pod that is gone with the permit on the anchor, or whose end cann
 again; a claim that is gone, lost, or whose pod no node can mount ends it as `HANDOFF_LOST`. A publication never reads the
 cancel mark, and when the anchor carries a permit a cancel leaves pod B, and its Secret only while pod B is at work: the watchdog cancels every abandoned
 held unit at each sweep. `destroy` refuses a held unit.
+
+For a review repair, explicit Stop or revocation terminates a running publisher even when the watchdog
+would spare it. If the writer's answer is unknown, recovery waits for the writer to end and uses a
+separate `-observe` pod for the branch read. The writer's permit mark stays in place. Recovery never
+creates another writer for this repair attempt.
 
 **A verify of a parked build (step 5, 2026-12-18).** One attempt is a claim of its own, `unit-<d>-verify-<a>` (`<a>` is
 8 hex digits of the attempt id's digest), and two pods that use it one after the other. Every object carries the unit's

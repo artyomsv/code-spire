@@ -15,6 +15,8 @@ import java.util.Objects;
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
 @JsonSubTypes({
         @JsonSubTypes.Type(value = RunResult.RunStarted.class, name = "RunStarted"),
+        @JsonSubTypes.Type(value = RunPublicationClaimed.class, name = "RunPublicationClaimed"),
+        @JsonSubTypes.Type(value = RunPublicationParked.class, name = "RunPublicationParked"),
         @JsonSubTypes.Type(value = RunResult.RunWorkReady.class, name = "RunWorkReady"),
         @JsonSubTypes.Type(value = RunWorkArtifact.class, name = "RunWorkArtifact"),
         @JsonSubTypes.Type(value = RunReviewArtifact.class, name = "RunReviewArtifact"),
@@ -23,7 +25,7 @@ import java.util.Objects;
         @JsonSubTypes.Type(value = RunCredentialObserved.class, name = "RunCredentialObserved"),
         @JsonSubTypes.Type(value = RunWorkStoreUnavailable.class, name = "RunWorkStoreUnavailable")
 })
-public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
+public sealed interface RunResult permits RunResult.RunStarted, RunPublicationClaimed, RunPublicationParked, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
         RunResult.RunFinished, RunResult.RunFailed, RunCredentialObserved, RunWorkStoreUnavailable {
 
     String runId();
@@ -311,18 +313,22 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
      */
     record RunFailed(String runId, String cause, String detail, boolean retryable,
                      Map<String, Long> tokenUsage, List<EgressAttempt> egress,
-                     HarnessPayer payer, StepSummary stepSummary) implements RunResult {
+                     HarnessPayer payer, StepSummary stepSummary, java.util.UUID unpublishedAttemptId) implements RunResult {
+
+        public RunFailed unpublished(java.util.UUID attempt) {
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, stepSummary, attempt);
+        }
 
         /** A new failure that names no payer. */
         public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
                          List<EgressAttempt> egress) {
-            this(runId, cause, detail, retryable, tokenUsage, egress, null, null);
+            this(runId, cause, detail, retryable, tokenUsage, egress, null, null, null);
         }
 
         /** A failure as it was before {@code stepSummary}. */
         public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
                          List<EgressAttempt> egress, HarnessPayer payer) {
-            this(runId, cause, detail, retryable, tokenUsage, egress, payer, null);
+            this(runId, cause, detail, retryable, tokenUsage, egress, payer, null, null);
         }
 
         public RunFailed {
@@ -330,10 +336,10 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
             egress = egressOrNone(egress);
             tokenUsage = RunResultRules.usage(tokenUsage);
             if (cause == null || cause.isBlank()) {
-                // "read the logs" is not a failure cause (FR-F9). A failure with no named cause
-                // reaches an operator as a row that says only that something went wrong.
                 throw new IllegalArgumentException("a failed run must name its cause");
             }
+            detail = PushFailure.detail(cause, detail);
+            if (RunFailureCause.of(cause) == RunFailureCause.PUSH_REJECTED) retryable = false;
         }
 
         /** Whether the harness reported usage at all. Never infer this from a count. */
@@ -343,22 +349,22 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
 
         /** Rebuild carrying measured usage, enumerating the components once. */
         public RunFailed withUsage(Map<String, Long> usage) {
-            return new RunFailed(runId, cause, detail, retryable, usage, egress, payer, stepSummary);
+            return new RunFailed(runId, cause, detail, retryable, usage, egress, payer, stepSummary, unpublishedAttemptId);
         }
 
         /** Rebuild carrying what the agent asked its egress proxy for, enumerating the components once. */
         public RunFailed withEgress(List<EgressAttempt> attempts) {
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, attempts, payer, stepSummary);
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, attempts, payer, stepSummary, unpublishedAttemptId);
         }
 
         @Override
         public RunFailed withPayer(HarnessPayer member) {
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, member, stepSummary);
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, member, stepSummary, unpublishedAttemptId);
         }
 
         /** Rebuild carrying what the agent said it left, enumerating the components once. */
         public RunFailed withStepSummary(StepSummary summary) {
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, summary);
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, summary, unpublishedAttemptId);
         }
     }
 }

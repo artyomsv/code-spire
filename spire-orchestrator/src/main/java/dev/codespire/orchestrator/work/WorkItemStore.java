@@ -182,7 +182,7 @@ public class WorkItemStore {
         }
         // Apart from the block above: an item that stopped by itself refuses no delivery and no land row twice.
         if(prEnded || takenOver)WorkRunHoldOutbox.holdRunsAgainOf(c,item.workItemId());
-        else if(WorkRunHoldOutbox.dropsItsBuilds(item))WorkRunHoldOutbox.holdRunsOf(c,item.workItemId());
+        else WorkRunHoldOutbox.afterDecision(c,item);
         try(PreparedStatement ps=c.prepareStatement("UPDATE work_item SET slot_reserved=? WHERE id=?")) {
             ps.setBoolean(1,item.progress().reserved());ps.setString(2,item.workItemId());ps.executeUpdate();
         }

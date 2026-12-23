@@ -1,0 +1,47 @@
+package dev.codespire.runworker;
+
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.runtime.*;
+import org.jboss.logging.Logger;
+
+record ParkedPublication(WorkRunWorker worker) {
+    private static final Logger LOG = Logger.getLogger(ParkedPublication.class);
+
+    void check(WorkRunStore.Held held, PublicationRuntime publication) {
+        worker.store.inspect(held, current -> {
+            var binding = new PublicationKey(current.execution().work().publicationKey());
+            var retained = worker.localUnit(current.execution().runId())
+                    .filter(handle -> publication.publicationRetained(handle, binding));
+            if (retained.isEmpty()) return ParkedOutbox.Storage.LOST;
+            if (!current.parkedChecked()) publication.park(retained.orElseThrow());
+            return ParkedOutbox.Storage.RETAINED;
+        });
+    }
+
+    void flush() {
+        report(worker.store.pendingResults());
+        report(worker.store.pendingParked());
+    }
+
+    private void report(java.util.List<RunResult> pending) {
+        for(RunResult result:pending) {
+            if (worker.active.contains(result.runId())) continue;
+            if (result instanceof dev.codespire.contract.event.RunPublicationParked parked && parked.available() && !stillHeld(parked)) continue;
+            if (worker.results.report(result)) worker.store.acknowledged(result);
+        }
+    }
+
+    /** The worker may have died between a successful storage check and broker acknowledgement.
+     * Leave a missing unit for the owning arm's recovery to confirm and report. */
+    private boolean stillHeld(dev.codespire.contract.event.RunPublicationParked parked) {
+        try {
+            var binding = new PublicationKey(parked.work().publicationKey());
+            return worker.runtime instanceof PublicationRuntime publication && worker.localUnit(parked.runId())
+                    .filter(handle -> publication.publicationRetained(handle, binding)).isPresent();
+        } catch (RuntimeException failure) {
+            LOG.warnf(SafeFailure.of(failure), "run %s: parked storage check deferred (%s)", parked.runId(), failure.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+}

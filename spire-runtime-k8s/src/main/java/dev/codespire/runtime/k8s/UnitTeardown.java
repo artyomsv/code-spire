@@ -74,8 +74,10 @@ final class UnitTeardown {
         }
     }
 
+    record Sessions(PublishStep publishing, Attachments attachments) {}
+
     /**
-     * Marks the anchor, runs {@code afterMark}, then deletes every pod and every Secret. Each step is attempted
+     * Marks the anchor, closes attachments, then deletes every pod and every Secret. Each step is attempted
      * whatever failed before it: one failed read of the anchor must not leave a paid agent running, or a credential
      * in its Secret. One exception at the end names every step that failed, by its code and reason only.
      *
@@ -83,18 +85,16 @@ final class UnitTeardown {
      * pod's Secret while the pod is at work ({@link PermitSparing}). The watchdog cancels every abandoned held unit at
      * each sweep, and that pod's log is the one record of whether a worker that died meanwhile had pushed.
      */
-    void cancel(String runId, Runnable afterMark) {
+    void cancel(String runId, Sessions sessions, PermitSparing.Reason reason) {
+        sessions.publishing().forget(runId);
         List<String> faults = new ArrayList<>();
         Set<String> spared = Set.of();
         try {
-            ConfigMap anchor = markCancelled(runId);
-            if (anchor != null && UnitAnchor.permitOf(anchor).isPresent()) {
-                spared = PermitSparing.of(client, namespace, runId);
-            }
+            spared = new PermitSparing(client, namespace).of(runId, reason, markCancelled(runId));
         } catch (KubernetesClientException unmarked) {
             faults.add("the anchor " + UnitNames.anchor(runId) + ": " + ApiServerFault.describe(unmarked));
         }
-        afterMark.run();
+        sessions.attachments().closeAll(runId);
         deleteEvery(runId, spared, faults::add);
         if (!faults.isEmpty()) {
             throw new RuntimeCallFailedException("cancel of run " + runId + ": " + faults.size()

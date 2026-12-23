@@ -12,6 +12,9 @@ import java.util.function.Predicate;
 public final class WorkReviewFixLifecycle {
     private WorkReviewFixLifecycle() {}
 
+    /** A fresh delivery of the latest round resumes that request without another build. */
+    public static final String PUSH_AGAIN = "review_fix_push_again";
+
     /** The fact a review fix starts with. */
     public static final String REVIEW_FIX_REQUESTED = "REVIEW_FIX_REQUESTED";
     /** The fact a review fix hands its item to the operator with. */
@@ -26,7 +29,8 @@ public final class WorkReviewFixLifecycle {
             "review_fix_checks_left", "review_fix_checks_unreported", "review_fix_checks_insufficient", "review_fix_checks_unlocated",
             "review_fix_already_made", "review_fix_stopped", "review_fix_item_limit_reached", "review_fix_manual_fix_pushed",
             "review_fix_conflict_left", "review_fix_conflict_run_failed", "review_fix_conflict_already_tried",
-            "review_fix_conflict_limit_reached", "review_fix_protected_paths", "review_fix_merge_missing");
+            "review_fix_conflict_limit_reached", "review_fix_forge_refused", "review_fix_publication_failed",
+            "review_fix_protected_paths", "review_fix_merge_missing");
     /** What ends a review fix, beside the completed review of a later head and the next land gate. */
     public static final Set<String> REVIEW_FIX_ENDS = Set.of(REVIEW_FIX_HANDED, REVIEW_FIX_STOPPED, "LAND_FIX_REQUESTED",
             "WORK_ITEM_LANDED", "LAND_HANDED", "PULL_REQUEST_CLOSED", "READMITTED");
@@ -64,7 +68,9 @@ public final class WorkReviewFixLifecycle {
         boolean fixing = false;
         for (WorkItemEvent event : history) {
             if (event.generation() != generation) continue;
-            if (REVIEW_FIX_REQUESTED.equals(event.milestone())) fixing = true;
+            if (REVIEW_FIX_REQUESTED.equals(event.milestone())
+                    || "PHASE_STARTED".equals(event.milestone()) && "deliver".equals(event.phase())
+                    && PUSH_AGAIN.equals(event.reason())) fixing = true;
             else if (ends(event)) fixing = false;
         }
         return fixing;

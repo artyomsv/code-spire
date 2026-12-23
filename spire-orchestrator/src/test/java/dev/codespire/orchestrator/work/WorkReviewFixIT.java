@@ -47,7 +47,11 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
 
         RunCommand.PublishWorkRun permit=pushed(id,fix,built(id,fix,FIXED));
         assertEquals(HEAD,permit.permit().expectedRemoteHead(),"the push holds the lease on the reviewed head");
+        assertTrue(permit.permit().reviewFix());
         assertEquals(FIXED,permit.permit().head());
+        long deliveredVersion = store.history(id).size();
+        delivery.advance(permit.permit().deliveryAttemptId());
+        assertEquals(deliveredVersion, store.history(id).size());
         assertEquals("review",store.load(id).phase());assertEquals(FIXED,store.load(id).progress().execution().head());
 
         // Round 2: the same finding is still open on the fixed head, so a second batch starts from it.
@@ -84,7 +88,7 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals(200,stop(id).status());stoppedByTheOperator(id);
     }
 
-    /** The item's run limit ends the loop; a Recheck at the same limit hands over again with no second row for the head. */
+    /** The item's run limit ends the loop; a Recheck at the same limit hands over again and retains both decisions. */
     @Test void anItemLimitEndsTheLoop() throws Exception {
         String id=delivered(61,"autonomous-two-runs");
         RunCommand.ExecuteWorkRun fix=firstBatch(id);pushed(id,fix,built(id,fix,FIXED));
@@ -95,7 +99,8 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertFalse(reviewFixes.fixing(review),"a person's /fix is answered again");
         assertEquals(200,transitions.resume(id,store.history(id).size(),false).status());observer.advance(id);
         handedAtReview(id,"review_fix_item_limit_reached",FIXED);
-        assertEquals(2,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=?",id),"the limit's row is asked again, not added");
+        assertEquals(3,fixResource.get(id).rounds().size());
+        assertTrue(fixResource.get(id).rounds().get(1).superseded());
     }
 
     /** Option A: a blocking finding the fixer leaves hands the item over; nothing is verified or pushed. */
@@ -250,6 +255,24 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         queuedSince(fixRun,31);observer.advance(id);
         assertEquals("build",store.load(id).phase(),store.load(id).reason());
         assertEquals("failed",runs.find(fixRun).orElseThrow().status());
+    }
+
+    @Test void expiryWhileAwaitingReconciliationStillAcceptsThePublishedHead() throws Exception {
+        String id = delivered(61);
+        var fix = firstBatch(id);
+        var attempt = built(id, fix, FIXED);
+        delivery.advance(attempt);
+        int count = publications.size();
+        var expiry = publications.getLast().permit().expiresAt();
+        QuarkusMock.installMockForType(new WorkClock() {
+            @Override public java.time.Instant now() { return expiry; }
+        }, WorkClock.class);
+        delivery.advance(attempt);
+        assertEquals("deliver", store.load(id).phase());
+        pushed(id, fix, attempt);
+        assertEquals(count, publications.size());
+        assertEquals("review", store.load(id).phase());
+        assertEquals(FIXED, store.load(id).progress().execution().head());
     }
 
     /** A confirmed push stays evidence after its delivery is refused: a stop then keeps the pushed head. */

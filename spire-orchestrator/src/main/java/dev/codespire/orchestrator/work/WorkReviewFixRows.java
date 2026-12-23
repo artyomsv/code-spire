@@ -34,7 +34,7 @@ public class WorkReviewFixRows {
     /** One batch as the item's journey shows it. */
     public record Batch(UUID id, int round, long pullRequest, String reviewedHead, String fixedHead, String state, String reason,
                         String note, List<WorkReviewFixPrompt.Target> targets, List<WorkReviewFixPrompt.Left> left, Integer stillOpen,
-                        boolean sameModel, Instant createdAt, String targetKind) {}
+                        boolean sameModel, Instant createdAt, String targetKind, boolean superseded) {}
 
     /** What a batch merges to repair a conflict: the pull request's base branch and its commit when the conflict was read. */
     record Base(String branch, String tip) {}
@@ -64,11 +64,14 @@ public class WorkReviewFixRows {
      */
     private static final String OWNED = """
             SELECT 1 FROM work_review_fix f
-             WHERE f.review_id = ?
+             WHERE f.review_id = ? AND NOT f.superseded
                AND (f.state = 'fixing'
                     OR EXISTS (SELECT 1 FROM factory_run r
                                 WHERE r.work_item_id = f.work_item_id AND r.kind <> 'FIX' AND r.started_at >= f.created_at
-                                  AND r.status IN ('queued', 'running', 'dispatch_uncertain', 'awaiting_delivery')))
+                                  AND r.status IN ('queued', 'running', 'dispatch_uncertain', 'awaiting_delivery')
+                                  AND NOT EXISTS (SELECT 1 FROM work_delivery_effect d
+                                      JOIN work_review_fix retired ON retired.fix_id=d.parked_fix_id
+                                      WHERE d.run_id=r.run_id AND retired.superseded)))
              LIMIT 1""";
     /** How long a queued {@code /fix} that never started counts as live. */
     static final String STALE_QUEUED = "interval '30 minutes'";
@@ -235,7 +238,7 @@ public class WorkReviewFixRows {
         List<Batch> batches = new ArrayList<>();
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
-                     SELECT fix_id,pr_number,reviewed_head,fixed_head,state,reason,note,targets,left_targets,still_open,same_model,created_at,target_kind
+                     SELECT fix_id,pr_number,reviewed_head,fixed_head,state,reason,note,targets,left_targets,still_open,same_model,created_at,target_kind,superseded
                        FROM work_review_fix WHERE work_item_id=? AND generation=? ORDER BY created_at, fix_id
                      """)) {
             ps.setString(1, itemId);
@@ -248,7 +251,7 @@ public class WorkReviewFixRows {
                             rs.getString(6), rs.getString(7), decodeTargets(id, rs.getBytes(8)),
                             leftStored == null ? List.of() : decode(leftStored, "work-review-fix-left:" + id,
                                     new TypeReference<List<WorkReviewFixPrompt.Left>>() {}),
-                            rs.getObject(10, Integer.class), rs.getBoolean(11), rs.getTimestamp(12).toInstant(), rs.getString(13)));
+                            rs.getObject(10, Integer.class), rs.getBoolean(11), rs.getTimestamp(12).toInstant(), rs.getString(13), rs.getBoolean(14)));
                 }
             }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }

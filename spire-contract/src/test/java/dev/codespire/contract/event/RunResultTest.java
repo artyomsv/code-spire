@@ -105,6 +105,19 @@ class RunResultTest {
                 new RunResult.RunFailed("run::github:a/b:s:1", "SANDBOX_LOST", "gone", true, null, List.of()).cause());
     }
 
+    @Test
+    void failedRunKeepsBothTheMergeReportAndPublicationEvidence() throws Exception {
+        var summary = new dev.codespire.contract.work.StepSummary(List.of(), List.of(), List.of("LEFT T1: TEST merge"));
+        UUID attempt = UUID.randomUUID();
+        var failed = new RunResult.RunFailed("TEST-run", "GATE_REFUSED", "TEST gate", false, null, List.of())
+                .withStepSummary(summary).unpublished(attempt).withUsage(Map.of("INPUT", 1L))
+                .withEgress(List.of()).withPayer(new HarnessPayer("TEST-member-id", 3)).withStepSummary(summary);
+        assertEquals(summary, failed.stepSummary());
+        assertEquals(attempt, failed.unpublishedAttemptId());
+        ObjectMapper mapper = new ObjectMapper();
+        assertEquals(failed, mapper.readValue(mapper.writeValueAsBytes(failed), RunResult.class));
+    }
+
     /** Each charged result, rebuilt every way it can be, on the wire and from a worker that names no payer. */
     @Test
     void everyChargedResultCarriesItsPayer() throws Exception {

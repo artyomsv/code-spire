@@ -26,7 +26,7 @@ final class HeldResults {
         RunCommand.ExecuteRun command = work.execution();
         if (finished.pushedRef() != null) {
             return failures.of(command, "PUBLISHER_FAILED",
-                    "Publication escaped the initial hold at " + finished.pushedRef()).withUsage(finished.tokenUsage());
+                    "Publication escaped the initial hold").withUsage(finished.tokenUsage());
         }
         if (outcome.checkpointHead().isPresent() && !emptyRefused(outcome)) {
             return new RunResult.RunWorkReady(command.runId(), work.work(), outcome.checkpointHead().orElseThrow(),

@@ -144,6 +144,17 @@ class HeldRunUnitBuilderTest {
         assertThrows(IllegalArgumentException.class,()->successors.publication(held,original,otherHead));
         RunCommand.ExecuteWorkRun merging=original.withMergedBaseTip("e".repeat(40));RunUnitSpec heldMerging=builder.builtHeld(merging,new CodexAdapter()).unit();
         RunUnitSpec resumed=successors.publication(heldMerging,merging,existingPermit(original.runId(),"b".repeat(40),"e".repeat(40)));
+        assertFalse(resumed.publisher().environment().containsKey("SPIRE_REVIEW_FIX"));
+        var land = existingPermit(original.runId(),"b".repeat(40),"e".repeat(40));
+        var review = new RunCommand.PublishWorkRun(land.runId(), land.permit().forReviewFix(), land.scmCredential());
+        var previous = java.util.UUID.randomUUID();
+        var retry = new RunCommand.PublishWorkRun(land.runId(), review.permit().afterParking(previous), land.scmCredential());
+        var env = successors.publication(heldMerging, merging, retry).publisher().environment();
+        assertEquals(previous.toString(), env.get("SPIRE_PARKED_ATTEMPT"));
+        assertEquals("1", env.get("SPIRE_REVIEW_FIX"));
+        assertEquals(land.permit().head(), env.get("SPIRE_PERMITTED_HEAD"));
+        assertEquals(land.permit().mergedBaseTip(), env.get("SPIRE_MERGED_BASE_TIP"));
+        assertEquals("1", successors.publication(heldMerging, merging, review).publisher().environment().get("SPIRE_REVIEW_FIX"));
         assertEquals("b".repeat(40),resumed.publisher().environment().get("SPIRE_EXPECTED_REMOTE_HEAD"));
         assertEquals("e".repeat(40),resumed.publisher().environment().get("SPIRE_MERGED_BASE_TIP"));
         RunUnitSpec noTip=successors.publication(held,original,existingPermit(original.runId(),"b".repeat(40),null));

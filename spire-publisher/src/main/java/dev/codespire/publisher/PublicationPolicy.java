@@ -26,7 +26,20 @@ import java.util.Map;
  */
 record PublicationPolicy(Mode mode, String head, Instant issuedAt, Instant expiresAt, Clock clock,
                          String expectedRemoteHead, String mergedBaseTip, String startHead, boolean emptyAllowed,
-                         boolean forStore) {
+                         boolean forStore, boolean reviewFix) {
+    private PublicationPolicy(Mode mode, String head, Instant issuedAt, Instant expiresAt, Clock clock,
+                              String expectedRemoteHead, String mergedBaseTip, String startHead, boolean emptyAllowed, boolean forStore) {
+        this(mode, head, issuedAt, expiresAt, clock, expectedRemoteHead, mergedBaseTip, startHead, emptyAllowed, forStore, false);
+    }
+
+    PublicationPolicy forReviewFix() {
+        if (mode != Mode.PERMITTED || expectedRemoteHead == null) {
+            throw new IllegalStateException("A review fix needs a permitted existing branch");
+        }
+        return new PublicationPolicy(mode, head, issuedAt, expiresAt, clock, expectedRemoteHead, mergedBaseTip,
+                startHead, emptyAllowed, forStore, true);
+    }
+
     enum Mode { AUTOMATIC, HELD, PERMITTED, READ_ONLY }
 
     static PublicationPolicy automatic() {
@@ -128,7 +141,8 @@ record PublicationPolicy(Mode mode, String head, Instant issuedAt, Instant expir
                     if (expected == null && tip != null) {
                         throw new IllegalStateException("SPIRE_MERGED_BASE_TIP needs SPIRE_EXPECTED_REMOTE_HEAD");
                     }
-                    yield expected == null ? permit : permit.onExistingBranch(expected, tip);
+                    if (expected != null) permit = permit.onExistingBranch(expected, tip);
+                    yield "1".equals(env.get("SPIRE_REVIEW_FIX")) ? permit.forReviewFix() : permit;
                 } catch (DateTimeParseException e) {
                     throw new IllegalStateException("Publication permit timestamps must be UTC instants");
                 }

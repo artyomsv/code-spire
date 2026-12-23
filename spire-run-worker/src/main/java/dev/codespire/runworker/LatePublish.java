@@ -82,7 +82,7 @@ final class LatePublish {
         try {
             end = runtime.publish(handle, outcome::accept);
         } catch (RuntimeException e) {
-            end = PublishEnd.unread(e.getClass().getSimpleName() + ": " + e.getMessage());
+            end = PublishEnd.unread("The publisher could not be observed");
         }
         WorkerStopped.check(observer::isAbandoned); // The wait for this publisher may have been interrupted.
         if (end.state() == PublishEnd.State.ENDED && !answered()) {

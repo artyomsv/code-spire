@@ -16,26 +16,7 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
-class WorkRunStoreTest {
-    @Inject WorkRunStore store;
-    @Inject WorkPublicationClaims publications;
-    @Inject RunClaimStore claims;
-    @Inject DataSource dataSource;
-    @Inject com.fasterxml.jackson.databind.ObjectMapper mapper;
-    @Inject dev.codespire.encryption.EncryptionService encryption;
-    final List<String> ids = new ArrayList<>();
-
-    @AfterEach void deleteExactFixtures() throws Exception {
-        try(Connection c=dataSource.getConnection()) {
-            for(String id:ids) {
-                try(PreparedStatement ps=c.prepareStatement("DELETE FROM runworker.work_publication_revocation WHERE run_id=?")){ps.setString(1,id);ps.executeUpdate();}
-                try(PreparedStatement ps=c.prepareStatement("DELETE FROM runworker.work_run WHERE run_id=?")){ps.setString(1,id);ps.executeUpdate();}
-                try(PreparedStatement ps=c.prepareStatement("DELETE FROM runworker.run_claim WHERE run_id=?")){ps.setString(1,id);ps.executeUpdate();}
-                try(PreparedStatement ps=c.prepareStatement("DELETE FROM runworker.run_lease WHERE run_id=?")){ps.setString(1,id);ps.executeUpdate();}
-            }
-        }
-    }
-
+class WorkRunStoreTest extends WorkStoreFixture {
     @Test void revocationCanCommitBeforeExecutionAndRedeliverIdempotently() {
         var command=command();var hold=new RunCommand.HoldWorkRun(command.runId(),command.work());
         store.revoke(hold);store.revoke(hold);assertTrue(store.find(command.runId()).isEmpty());
@@ -229,19 +210,4 @@ class WorkRunStoreTest {
         assertTrue(store.awaitingRelease().stream().noneMatch(held->held.execution().runId().equals(command.runId())));
     }
 
-    private List<RunResult> pending(String id){return store.pendingResults().stream().filter(r->r.runId().equals(id)).toList();}
-    private RunCommand.ExecuteWorkRun prepared(){var command=command();store.claim(command);store.saveUnit(command.runId(),unit(command.runId()));return command;}
-    private RunResult.RunWorkReady ready(RunCommand.ExecuteWorkRun command){return new RunResult.RunWorkReady(command.runId(),command.work(),"b".repeat(40),List.of("TEST-file"),Map.of("INPUT",7L),12);}
-    private RunCommand.PublishWorkRun permit(RunCommand.ExecuteWorkRun command,WorkRunBinding work,String head,Instant issued,Instant expiry){return new RunCommand.PublishWorkRun(command.runId(),new WorkPublicationPermit(work,UUID.randomUUID(),head,issued,expiry,List.of("TEST-protected/**")),"TEST-rotated-ciphertext");}
-    private RunCommand.ExecuteWorkRun command() {
-        String id="TEST-work-store-"+UUID.randomUUID();ids.add(id);
-        var execution=new RunCommand.ExecuteRun(id,new dev.codespire.contract.scm.RepoRef("TEST-workspace","TEST-repo"),
-                "https://example.invalid/TEST/repo.git","main","a".repeat(40),"spire/TEST-build",
-                "TEST-private-prompt","TEST-harness","TEST-model","TEST-agent-image",List.of(),60,"TEST-scm-ciphertext","TEST-harness-ciphertext");
-        return new RunCommand.ExecuteWorkRun(execution,new WorkRunBinding("TEST-item",1,UUID.randomUUID(),"a".repeat(64)));
-    }
-    private RunUnitSpec unit(String id) {
-        var part=new ContainerSpec("TEST-image",List.of("TEST-command"),Map.of("TEST_SECRET","TEST-private-key"),List.of());
-        return new RunUnitSpec(id,part,part,part,EnterpriseEnvironment.NONE, EgressPolicy.OFF,64*1024*1024,500_000_000,16*1024*1024,Duration.ofSeconds(60));
-    }
 }

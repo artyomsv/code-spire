@@ -23,7 +23,8 @@ final class WorkRunHoldOutbox {
     /** A review fix handed over on the reviewed head leaves its fix's build unpublished (artyomsv/code-spire#623). */
     private static final Set<String> UNPUBLISHED_HAND_OFFS = Set.of("review_fix_findings_left", "review_fix_checks_left",
             "review_fix_checks_unreported", "review_fix_run_failed", "review_fix_stopped", "review_fix_conflict_left",
-            "review_fix_conflict_run_failed", WorkReviewFixRefusal.PROTECTED_PATHS, WorkReviewFixRefusal.MERGE_MISSING);
+            "review_fix_conflict_run_failed", "review_fix_forge_refused", "review_fix_publication_failed",
+            WorkReviewFixRefusal.PROTECTED_PATHS, WorkReviewFixRefusal.MERGE_MISSING);
 
     private WorkRunHoldOutbox() {}
 
@@ -35,6 +36,44 @@ final class WorkRunHoldOutbox {
         return OVER.contains(item.workflowStatus())
                 || "LAND_HANDED".equals(item.milestone()) && "land_fix_stopped".equals(item.reason())
                 || WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(item.milestone()) && UNPUBLISHED_HAND_OFFS.contains(item.reason());
+    }
+
+    /** Only the hand-off of this exact delivery can leave its build parked. Stop and readmission always revoke. */
+    static void afterDecision(Connection c, WorkItemEvent item) throws SQLException {
+        if ("READMITTED".equals(item.milestone())) {
+            holdRunsAgainOf(c, item.workItemId());
+        } else if (dropsItsBuilds(item)) {
+            if (WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(item.milestone())
+                    && "review_fix_forge_refused".equals(item.reason())) {
+                try (var ps = c.prepareStatement("SELECT 1 FROM work_delivery_effect WHERE attempt_id=? AND parked_available")) {
+                    ps.setObject(1, item.progress().attemptId());
+                    try (var rows = ps.executeQuery()) { if (rows.next()) return; }
+                }
+            }
+            holdRunsOf(c, item.workItemId());
+        }
+    }
+
+    /** Losing storage after the hand-off retires only that run, even if its item has since moved on. */
+    static void withdraw(Connection c, WorkDelivery.Effect effect) throws SQLException {
+        withdraw(c, new Retirement(effect.item(), effect.run(), effect.attempt()));
+    }
+
+    record Retirement(String item, String run, java.util.UUID attempt) {}
+
+    static void withdraw(Connection c, Retirement retirement) throws SQLException {
+        var item = retirement.item();
+        var run = retirement.run();
+        var attempt = retirement.attempt();
+        try (var ps = c.prepareStatement("UPDATE work_delivery_effect SET parked_available=false WHERE attempt_id=? AND parked_available")) {
+            ps.setObject(1, attempt);
+            if (ps.executeUpdate() == 0) return;
+        }
+        try (var ps = c.prepareStatement(HOLD_EACH_RUN + " AND run_id=? ON CONFLICT DO NOTHING")) {
+            ps.setString(1, item);
+            ps.setString(2, run);
+            ps.executeUpdate();
+        }
     }
 
     private static final String HOLD_EACH_RUN = """
@@ -61,6 +100,11 @@ final class WorkRunHoldOutbox {
     }
 
     private static void insert(Connection connection, String sql, String workItemId) throws SQLException {
+        try (var ps = connection.prepareStatement(
+                "UPDATE work_delivery_effect SET parked_available=false WHERE work_item_id=? AND parked_available")) {
+            ps.setString(1, workItemId);
+            ps.executeUpdate();
+        }
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, workItemId);
             statement.executeUpdate();

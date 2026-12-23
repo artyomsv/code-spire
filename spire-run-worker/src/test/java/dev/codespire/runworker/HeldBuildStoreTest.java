@@ -113,6 +113,22 @@ class HeldBuildStoreTest extends HeldBuildCase {
         assertTrue(publications.claim(later(permit)));
     }
 
+    @Test
+    void expiryOfAReturnedReviewPermitCannotDiscardTheWaitingBuild() {
+        var held = fixture.waiting();
+        var first = permitOf(held);
+        var permit = first.permit().onExistingBranch("a".repeat(40), null).forReviewFix();
+        assertTrue(declined.decline(first.withPermit(permit)));
+        // Model expiry with the same (attempt, issue time) that the worker returned.
+        var expired = new WorkPublicationPermit(permit.work(), permit.deliveryAttemptId(), permit.head(),
+                permit.issuedAt(), permit.issuedAt().plusNanos(1000), permit.protectedPaths())
+                .onExistingBranch(permit.expectedRemoteHead(), null).forReviewFix();
+        assertFalse(publications.expireUnclaimed(first.withPermit(expired)));
+        assertEquals("ready", rowOf(held).state());
+        assertTrue(publications.claim(later(first).withPermit(later(first).permit()
+                .onExistingBranch(permit.expectedRemoteHead(), null).forReviewFix())));
+    }
+
     /** Another worker's copy of the same permit was faster: the build is being published, and nothing may take that back. */
     @Test
     void aPermitThatWasClaimedCannotBeDeclined() {

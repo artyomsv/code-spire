@@ -20,6 +20,8 @@ import java.util.List;
 @RolesAllowed({"spire-viewer", "spire-admin"})
 @Produces(MediaType.APPLICATION_JSON)
 public class WorkReviewFixResource {
+    @Inject WorkPushAgain pushes;
+    @Inject io.quarkus.security.identity.SecurityIdentity identity;
     @Inject WorkItemStore store;
     @Inject WorkReviewFixRows rows;
     @Inject CheckLogNotices logNotices;
@@ -31,7 +33,7 @@ public class WorkReviewFixResource {
      */
     public record Round(String id, int round, long pullRequest, String reviewedHead, String fixedHead, String state, String reason,
                         String note, List<WorkReviewFixPrompt.Target> targets, List<WorkReviewFixPrompt.Left> left, Integer stillOpen,
-                        boolean sameModel, Instant createdAt, String runId, String verification, String targetKind) {}
+                        boolean sameModel, Instant createdAt, String runId, String verification, String targetKind, boolean superseded) {}
 
     /**
      * The item's review fix state and its rounds.
@@ -42,7 +44,20 @@ public class WorkReviewFixResource {
      * @param logNotice the latest read of failed checks met logs longer than the CI log limit; null when they fitted
      */
     public record View(boolean inProgress, boolean handedOver, boolean stoppable, List<Round> rounds,
-                       CheckLogNotice logNotice) {}
+                       CheckLogNotice logNotice, WorkPushAgain.Opportunity pushAgain) {}
+
+    @jakarta.ws.rs.POST
+    @Path("/push-again")
+    @RolesAllowed("spire-admin")
+    @jakarta.ws.rs.Consumes(MediaType.APPLICATION_JSON)
+    public jakarta.ws.rs.core.Response pushAgain(@PathParam("id") String id, WorkPushAgain.Opportunity expected) {
+        String subject = dev.codespire.orchestrator.security.OidcSubjects.of(identity);
+        if (subject.isBlank()) throw new jakarta.ws.rs.ForbiddenException();
+        if (expected == null || expected.fixId() == null || expected.parkedAttemptId() == null || expected.revision() < 1)
+            throw new jakarta.ws.rs.BadRequestException();
+        var result = pushes.push(id, expected, subject);
+        return jakarta.ws.rs.core.Response.status(result.status()).entity(result.body()).build();
+    }
 
     /** What a batch's span holds: its last run and its last verify outcome. */
     private record Span(String runId, String verification) {}
@@ -59,11 +74,11 @@ public class WorkReviewFixResource {
             Span span = spanOf(facts, item.generation(), batch);
             rounds.add(new Round(batch.id().toString(), batch.round(), batch.pullRequest(), batch.reviewedHead(), batch.fixedHead(),
                     batch.state(), batch.reason(), batch.note(), targets(batch), left(batch), batch.stillOpen(), batch.sameModel(),
-                    batch.createdAt(), span.runId(), span.verification(), batch.targetKind()));
+                    batch.createdAt(), span.runId(), span.verification(), batch.targetKind(), batch.superseded()));
         }
         boolean inProgress = WorkReviewFixLifecycle.inProgress(facts);
         return new View(inProgress, !inProgress && WorkReviewFixLifecycle.holdsPullRequest(facts),
-                WorkReviewFixLifecycle.stoppable(item, facts), rounds, logNotices.find(id, item.generation()));
+                WorkReviewFixLifecycle.stoppable(item, facts), rounds, logNotices.find(id, item.generation()), identity.hasRole("spire-admin") ? pushes.offer(facts) : null);
     }
 
     /** Only the target number is public for a check: CI wrote the job's name, and it can hold what a viewer may not read. */

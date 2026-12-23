@@ -78,15 +78,14 @@ public final class PublisherMain {
         // Before the config, so a corporate deployment gets the same transport the init clone
         // got. The push is the other git call that meets the proxy, and it is the one whose
         // failure costs an entire agent run.
-        CorporateTransport.apply(System.getenv());
         PublisherConfig config;
         PublicationPolicy publication;
         try {
+            CorporateTransport.apply(System.getenv());
             config = PublisherConfig.fromEnv(System.getenv());
             publication = PublicationPolicy.fromEnv(mode, System.getenv());
-        } catch (IllegalStateException e) {
-            // A refusal names the variable, never its value.
-            new OutcomeWriter().failed("PUBLISHER_MISCONFIGURED", e.getMessage());
+        } catch (RuntimeException e) {
+            new OutcomeWriter().failed("PUBLISHER_MISCONFIGURED", Env.diagnostic(e, "The publisher configuration is invalid"));
             System.exit(2);
             return;
         }
@@ -117,10 +116,12 @@ public final class PublisherMain {
     static int publish(PublisherConfig config, PublicationPolicy publication, OutcomeWriter outcome) {
         PublicationPolicy.Mode mode = publication.mode();
         int exitCode = 0;
+        boolean cloned = false;
         try (PublishRepo repo = PublishRepo.cloneBranch(config.remoteUri(), config.baseBranch(),
                 Files.createTempDirectory("spire-publish-clone-"), config.credential());
              StoreBundle bundle = StoreBundle.of(config, publication, repo)) {
 
+            cloned = true;
             PublishCycle cycle = new PublishCycle(repo, config.baseCommit(), config.branch(),
                     config.protectedPaths(), config.bundleMaxBytes(), config.credential(), outcome, publication,
                     config.landingBranch());
@@ -156,7 +157,7 @@ public final class PublisherMain {
             // run worker expects, then the sidecar exits non-zero. Each source is named -- the clone,
             // the temp directory, the poll sleep, the watcher, and anything the cycle raises --
             // rather than caught as Exception, so a new checked type cannot slip in unannounced.
-            outcome.failed("PUBLISHER_FAILED", e.getClass().getSimpleName() + ": " + e.getMessage());
+            outcome.failed(cloned ? "PUBLISHER_FAILED" : "CLONE_FAILED", "The operation failed");
             exitCode = 1;
         } finally {
             // Runs on BOTH paths. System.exit inside the catch skipped this block, so a failed
@@ -176,7 +177,7 @@ public final class PublisherMain {
             return EndedHandoff.publish(config.handoffDir(), cycle) ? 0 : 1;
         } catch (IOException | GitAPIException | RuntimeException e) {
             // The same process boundary as publish above.
-            outcome.failed("PUBLISHER_FAILED", e.getClass().getSimpleName() + ": " + e.getMessage());
+            outcome.failed("PUBLISHER_FAILED", "The operation failed");
             return 1;
         } finally {
             PublishRepo.releaseAllPackWindows();
@@ -201,7 +202,7 @@ public final class PublisherMain {
             return 0;
         } catch (IOException | GitAPIException | RuntimeException e) {
             // The same process boundary as publish above.
-            outcome.failed("PUBLISHER_FAILED", e.getClass().getSimpleName() + ": " + e.getMessage());
+            outcome.failed("PUBLISHER_FAILED", "The operation failed");
             return 1;
         } finally {
             PublishRepo.releaseAllPackWindows();

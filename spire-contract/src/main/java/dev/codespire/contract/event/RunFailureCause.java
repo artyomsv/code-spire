@@ -111,11 +111,11 @@ public enum RunFailureCause {
     /** The push gate refused the change. It refuses the same tree the same way (ADR-037). */
     GATE_REFUSED(false, true),
 
-    /** The forge rejected the push for a reason that is not a stale parent. It will reject it again. */
+    /** The forge refused the push. Even a temporary refusal never authorizes a new build. */
     PUSH_REJECTED(false, true),
 
     /**
-     * The push never reached the forge — a network, DNS or TLS fault on the way out.
+     * A network, DNS or TLS fault prevented a definitive response. Delivery may be unknown.
      *
      * <p>Distinct from {@link #PUSH_REJECTED} because the forge never answered, so the same push
      * may well succeed. Collapsing the two answered "never retry" for a transient fault, which is
@@ -210,6 +210,14 @@ public enum RunFailureCause {
             // The agent left conflict marks of the init's base merge, so the gate published nothing.
             Map.entry("MERGE_UNRESOLVED", GATE_REFUSED),
             Map.entry("PUSH_FAILED", PUSH_TRANSPORT_FAILED),
+            // These classify the reported fault only. Held publication still reconciles the
+            // original outcome before deciding whether the commit reached the branch.
+            Map.entry("REFUSAL_UNRESOLVED", PUSH_REJECTED),
+            Map.entry("MOVEMENT_UNRESOLVED", NON_FAST_FORWARD),
+            Map.entry("TRANSPORT_UNRESOLVED", PUSH_TRANSPORT_FAILED),
+            // An unchanged head alone has no more specific cause than PUBLISHER_FAILED.
+            Map.entry("REMOTE_HEAD_UNCHANGED", WORKER_FAILED),
+            Map.entry("HANDOFF_LOST", CHECKPOINT_MISSING),
             Map.entry("PUBLISHER_FAILED", WORKER_FAILED),
             Map.entry("VERIFY_PREPARE_FAILED", CLONE_FAILED));
 

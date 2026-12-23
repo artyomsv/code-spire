@@ -91,9 +91,21 @@ final class HeldUnits {
     }
 
     Finalization publish(Request request, Consumer<String> lines, BooleanSupplier mayStart) {
+        if (request.publication().publisher().environment().containsKey("SPIRE_OBSERVE_HEAD")
+                && anchors.read(request.handle().runId()).isEmpty())
+            return publication.replay(request.handle().runId(), lines);
         ConfigMap anchor = requireHeld(request.handle(), request.binding());
         return publication.publish(new HeldPublication.Permit(anchor, request.permitId(), request.publication()),
                 lines, mayStart);
+    }
+
+    void reconcile(Request request, Consumer<String> lines) {
+        if (anchors.read(request.handle().runId()).isEmpty()) {
+            publication.standalone(request.publication(), lines);
+            return;
+        }
+        ConfigMap anchor = requireHeld(request.handle(), request.binding());
+        publication.reconcile(new HeldPublication.Permit(anchor, request.permitId(), request.publication()), lines);
     }
 
     /** The anchor goes, and the claim with it. */

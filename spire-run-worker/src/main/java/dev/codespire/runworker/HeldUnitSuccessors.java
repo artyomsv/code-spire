@@ -31,6 +31,8 @@ public class HeldUnitSuccessors {
     @ConfigProperty(name = "spire.run.publisher-image")
     String publisherImage;
 
+    String observerImage() { return publisherImage; }
+
     /** A verify may not ask for more than a run may: the channel's ack budget is sized to this. */
     @ConfigProperty(name = "spire.run.max-wall-clock-seconds")
     long maxWallClockSeconds;

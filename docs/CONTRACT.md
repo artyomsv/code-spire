@@ -2,6 +2,10 @@
 
 ## Work-item channels and policy (M3, ADR-043/045)
 
+On publication failure, `RunFailed.cause=PUSH_REJECTED` carries only `INTERNAL`, `ACCESS`, `POLICY` or
+`UNKNOWN` in `detail`. None authorizes a build retry. The worker preserves measured usage and ignores
+subsequent finish errors. A moved branch, transport failure and local gate remain separate outcomes.
+
 Signed issue delivery produces `WorkSourceDelivery` on `cs.work-integration`, keyed by the
 stable `WorkItemIds` digest. Its coordinates bind the registration, repository, source, SCM
 origin and external scope; a webhook hint is not proof of complete current-label history.
@@ -33,6 +37,18 @@ the exact run binding before stopping compute. The revocation survives restart a
 independently of M1 cancellation. Ordinary `ExecuteRun` and standalone /fix retain their automatic
 publication path. Readiness and terminal results use `cs.run-results`; transcript facts remain
 on `cs.run-events` and do not become work-item domain events.
+
+The worker acknowledges a committed review publication claim with
+`RunPublicationClaimed(runId, deliveryAttemptId)`. Repeated commands can repeat that acknowledgement.
+Only a matching publishing attempt stops dispatch. The acknowledgement carries no charge.
+A terminal `RunFailed.unpublishedAttemptId` identifies a delivery proven unclaimed, refused before
+writing or rejected with the original head observed. A missing field supplies no such evidence.
+
+A review repair whose last internal refusal left the reviewed head unchanged emits
+`RunPublicationParked(runId, work, deliveryAttemptId, head, reviewedHead, available)` on
+`cs.run-results`. Readiness already accounted for usage. The delivery attempt ends and the run
+stays in `awaiting_delivery`. A later report of lost storage withdraws availability for that attempt.
+Deploy consumers that recognize this result before producers send it.
 
 `RunWorkReady.stepSummary` (M4 slice 8) is the `StepSummary(decisions, alternativesRejected, deviations, deviationsIncomplete)` a build's
 agent wrote to `$SPIRE_STEP_SUMMARY`, reported by the publisher as a `step_summary` line. The step's prompt
@@ -436,6 +452,11 @@ Wire changes, each through a wither or an enumerating constructor next to its re
   a person's method, and the repository's setting is no evidence of it.
 - `RepositoryActivity.mergedBy`, for kind `merged` only, is GitHub's `pull_request.merged_by.id`, not the
   sender. GitHub's `pull_request closed` maps to kind `merged` or `closed` instead of `push`.
+- `WorkPublicationPermit.reviewFix` is true only when delivery holds the item lock and identifies an
+  active review repair with an existing branch lease. Older permits default to false. Only that repair
+  can retry the gated commit after a temporary refusal. An uncertain write keeps delivery pending,
+  including after permit expiry, until the worker can report the branch observation. A confirmed push
+  follows the ordinary delivery path back to review on the same pull request.
 - `WorkPublicationPermit.expectedRemoteHead` and `mergedBaseTip` (set together by `onExistingBranch`): a land
   fix pushes to the item's existing branch only while the remote branch still points at the expected head,
   and paths the merged base brought are not blamed on the agent. `ExecuteWorkRun.mergedBaseTip` carries the
@@ -461,16 +482,15 @@ milestones, decided in `WorkReviewFixLifecycle` and appended under `WorkItemTran
 
 | Milestone | Item after it | When |
 |---|---|---|
-| `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review or a checks-failed skip of the delivered head, Review `auto`, no batch made for this generation and head, and no item limit reached. The execution and its pull request are kept; a land fix in progress ends |
-| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_already_made`, `review_fix_checks_insufficient` (a failed check could not be read), `review_fix_checks_unlocated` (every failed check was read and none names a place), `review_fix_checks_left`, `review_fix_checks_unreported` (a check repair ended without its step summary, or its deviations were not read whole), `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it) |
+| `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review or a checks-failed skip of the delivered head, Review `auto`, no current batch for this generation and head, and no item limit reached. The execution and its pull request are kept; a land fix in progress ends |
+| `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_already_made`, `review_fix_checks_insufficient` (a failed check could not be read), `review_fix_checks_unlocated` (every failed check was read and none names a place), `review_fix_checks_left`, `review_fix_checks_unreported` (a check repair ended without its step summary, or its deviations were not read whole), `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_forge_refused`, `review_fix_publication_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it) |
 | `REVIEW_FIX_STOPPED` | `stopped / review_fix_stopped_by_operator` | an operator's Stop (`POST …/stop-land`) on an item a batch handed over, or one a person took over while a batch ran. The pull request stays open |
 
 A batch is in progress from its request until the review phase completes, a land gate opens, or one of
 `REVIEW_FIX_HANDED`, `REVIEW_FIX_STOPPED`, `LAND_FIX_REQUESTED`, `WORK_ITEM_LANDED`, `LAND_HANDED`, `PULL_REQUEST_CLOSED` or
 `READMITTED` is written. It runs as a land fix does (`EntryMode.REVIEW_FIX`, `fixesPullRequest()`): the build and
 deliver `approve` gates are skipped, verify keeps its gate, and the run clones the item branch at the reviewed head
-and pushes to it with that head as the lease. What the rule blocks on starts a batch; every open finding of the review is a target, the blocking ones first, so none is left for a person. A batch is made
-at most once per generation and reviewed head (`work_review_fix`, V152); a second blocking review of the same head
+and pushes to it with that head as the lease. What the rule blocks on starts a batch; every open finding of the review is a target, the blocking ones first, so none is left for a person. One batch protects each generation and reviewed head (`work_review_fix`, V162). A second blocking review of a protected head
 waits with `review_blockers_open`. A person's `/fix` is refused while a batch is fixing, and a batch waits with `review_fix_waits_for_manual_fix` while a
 `/fix` run of the review may still push. Both read under one transaction lock per review
 (`WorkReviewFixRows.lock`), and a `/fix` checks again after its run is queued. A `/fix` run
@@ -485,6 +505,40 @@ takeover after it, until a later head's review clears it, land, a close, a merge
 `readmission_review_fix_pending` (readmit or resume while it holds); Stop ends such an item while it waits at review or
 is suspended. A stop whose fix push delivery confirmed keeps the pushed head. `GET /api/work-items/{id}/review-fixes` returns `inProgress`, `handedOver`, `stoppable` and the
 current generation's batches with their run and verify outcome.
+
+When a review repair exhausts its retries after an internal refusal and confirms the original
+head, the item waits at review with `review_fix_forge_refused`. The round records `INTERNAL`.
+The delivery row links the retained build to the round. Its encrypted permit remains spent.
+The factory still owns the pull request while the build waits. Stop, takeover, retirement and
+a generation change revoke the build. A refusal category alone cannot establish non-delivery.
+
+For an administrator the review-fixes response can include a `pushAgain` object containing
+`generation`, `fixId`, `parkedAttemptId` and item `revision`. POST that object unchanged to
+`/api/work-items/{id}/review-fixes/push-again`. The command requires a verified administrator.
+A stale or unavailable offer returns 409. A 202 records the operator, consumes the offer and
+starts a new deliver attempt in the same transaction as the encrypted permit. Its
+`PHASE_STARTED` reason is `review_fix_push_again`. The original request remains the round identity.
+
+**Recheck.** An explicit resume with the current revision locks the item and review. V162 keeps
+all earlier batches protected by default. Recheck can mark a handed batch `superseded` when
+its exact delivery was parked after observing the original head, or its linked terminal run
+records a gate refusal through either `push_gate_refused` or `GATE_REFUSED`. A push, an
+unresolved delivery or conflicting evidence prevents replacement. Recheck also supersedes
+a limit hand-off so the current limits can be checked again. The rounds response retains
+each ID, reason and run and exposes `superseded`. Only current rows participate in head uniqueness.
+The new review attempt evaluates today's findings, failed checks and conflicts under the ordinary
+locks and limits. A sweep cannot retire a batch. Prior usage stays charged.
+
+For a 0.3.6 `review_fix_stopped` hand-off, the preceding delivery must have failed with
+`publication_failed`. The same attempt must have a failed `WORKER_FAILED` projection,
+the original held publisher's internal rejection for that branch, a matching spent lease
+and no evidence of publication. Recheck requires a fresh read of the original reviewed
+head. The original reason stays in history. This path never offers Push again.
+
+The optional `WorkPublicationPermit.parkedAttemptId` names the exact spent permit replaced by
+a review repair. Ordinary delivery has no predecessor. Upgrade workers before enabling the
+command so every consumer understands the parked claim.
+
 **A conflict (artyomsv/code-spire#664, V158).** GitHub starts no `pull_request` workflow on a pull request that conflicts
 with its base. The review wait's own read of the pull request stores `review_checks_wait.conflicting` (null until GitHub
 has said; an unknown answer keeps the last one), and the item sweep reads that row, never the forge. With Review `auto`
@@ -502,7 +556,7 @@ of the batch left, or not reported: nothing was pushed, so the conflict stands),
 and `review_fix_merge_missing` (marks are left, or the base's commit is not in the build). `review_fix_protected_paths`
 is for every kind of batch: the gate refused it, and the batch's note names the files. A batch that merges the base and
 was handed over for a failed run, a missing merge or protected files does not use its head up: a Recheck makes a new
-one, and the earlier one stays in the list, superseded (`WorkReviewFixHeads.release`, V162). One whose fixer left a target does. A push
+one, and the earlier one stays in the list, superseded (`WorkReviewRecheck`, V162). One whose fixer left a target does. A push
 that conflicts again ends its batch as `conflicted`. With another Review mode the item waits with
 `review_waits_on_conflict`; `waitsOnConflict` on the review's list row and detail says the same for every pull request. A
 conflict just found holds a start that is not green once per round, until the next read (`conflicting_since`, asked for in
@@ -546,7 +600,7 @@ statement as the wait row. A claimed revival takes precedence. Pending or green 
 review to the check resolver.
 
 The same transaction records `ci_failed` on the matching delivered batch and requests the
-next batch or hands over. Findings and checks share one attempt per generation and head.
+next batch or hands over. Findings and checks share one current attempt per generation and head.
 A skip on a head already attempted hands over with `review_fix_already_made`. A check repair
 uses the bound build settings and verify policy, pushes to the original branch with the
 failed head as the lease and returns to review with a new attempt and reviewer request.
@@ -603,8 +657,8 @@ provider exceptions stay out of events, notes, logs and hand-off reasons.
 the matching failed push before handing over or starting a new batch. Insufficient evidence
 produces `REVIEW_FIX_HANDED` with `review_fix_checks_insufficient`, or `review_fix_checks_unlocated` for `UNLOCATED`, and no batch. Recheck can
 read fresh evidence. With targets, the same cumulative limits apply as for findings. The
-handed round names the exhausted policy limit in `note`. Only a limit hand-off can be removed
-on recheck. Neither outcome dispatches a run or charges the skipped review.
+handed round names the exhausted policy limit in `note`. Recheck preserves the limit
+hand-off in history. Neither outcome dispatches a run or charges the skipped review.
 
 Every check blocks publication. A check repair that ends without a step summary, or with
 `deviationsIncomplete` or an unclear `LEFT` (one that names no check of the batch) and no `LEFT` that could be read, did not say what it repaired, so it is handed over with
@@ -613,8 +667,8 @@ without a reason or a commit. The round records `review_fix_checks_left` and kee
 explanation encrypted. The dashboard shows only the unresolved numbers.
 A failed run uses `review_fix_run_failed` and a cancelled check repair uses `review_fix_stopped`.
 These outcomes hold the unpublished build, account for its usage once (including unknown cost)
-and return to `review / awaiting_input` on the delivered execution. Recheck cannot dispatch
-another batch on that head. Stop ends the item and leaves the pull request open.
+and return to `review / awaiting_input` on the delivered execution. Another batch on that
+head requires the Recheck evidence above. Stop ends the item and leaves the pull request open.
 
 `cs.registry-integration` carries `RepositoryRegistration`, keyed by registration UUID (not a
 review id). Its `type` discriminator is `RepositoryRegistration`; fields are `registrationId`,
@@ -966,7 +1020,7 @@ active `LlmProvider`/`DiffSource`. Adding a plugin = new bean, no core edit.
 | `cs.review-runs` | Read-only ExecuteReviewRun, keyed by run ID: the run-worker's review lane, never behind a build |
 | `cs.agent-reviews` | `GenerateAgentReview`, keyed by reviewId: the review worker's agent lane, read unordered on its own pool (`SPIRE_REVIEW_AGENT_CONCURRENCY`, default 4) and acked only once the record's work is done: its answer or failure announced, or a live claim of another delivery answering it. A failed read, call or announcement nacks it (`cs.dlq`), and the orchestrator's next replay or re-send asks again; a worker that dies leaves its record for Kafka to deliver again. AgentLaneBudget requires the ack threshold to exceed two calls (a thread's, then its own) plus 300 s. So one review's agents run side by side instead of holding its `cs.commands` partition in turn |
 | `cs.run-control` | CancelRun, SteerRun, PublishWorkRun and HoldWorkRun; each worker consumes control independently |
-| `cs.run-results` | RunStarted, RunWorkReady, RunCredentialObserved, RunWorkStoreUnavailable and terminal RunFinished/RunWorkArtifact/RunReviewArtifact/RunFailed facts |
+| `cs.run-results` | RunStarted, RunWorkReady, RunPublicationClaimed, RunPublicationParked, RunCredentialObserved, RunWorkStoreUnavailable and terminal RunFinished/RunWorkArtifact/RunReviewArtifact/RunFailed facts |
 | `cs.run-worker-status` | `RunWorkerStatus(workerId, arm, buildSlots, sequence, at)`, keyed by worker ID: how many factory runs one run worker takes at a time. Sent after its startup checks, every 30 s, and with 0 slots when it stops; a worker whose build lane is off always says 0. The orchestrator stores the last one of each worker with its own database's time (V160 `run_worker`), and only when its `sequence` is higher than the stored one: the worker counts its statuses from 1 and has a new ID after each start, so a record read twice changes nothing. A worker not seen for 90 s has no slots; one not seen for 24 h is forgotten when another one reports. The consumer ignores a failure and never dead-letters: the next status is 30 s away |
 | `cs.build-stores` | `BuildStoresCurrent(stores, deleted)`, always with the key `build-stores`: every build store with its keys, the retired ones too, each encrypted with the AAD `build-store:<storeId>`, and the ids of the deleted ones. Sent after every change of the setting and again every 10 minutes, in as many records as it needs (at most 20 stores or 1000 deleted ids in one), so a run worker that was down during a key change has the new keys within one repeat. Every run worker instance reads every record, from now on. It keeps a store with a higher `revision` than its own, and removes the keys of one only when its id is in `deleted`: a store that is merely not named stays. A deleted id is remembered, so no late record or command brings the store back. A record that cannot be read is dropped |
 | `cs.run-events` | Bounded run transcript facts, independent of workflow decisions |

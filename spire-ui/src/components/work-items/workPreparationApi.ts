@@ -135,6 +135,7 @@ export interface ReviewFixTarget { number: number; key: string; severity: string
 export interface ReviewFixLeft { number: number; reason: string }
 /** One review fix batch: one round of the loop on the delivered pull request. */
 export interface ReviewFixView {
+  superseded?: boolean;
   id: string;
   round: number;
   pullRequest: number;
@@ -153,8 +154,14 @@ export interface ReviewFixView {
   runId: string | null;
   verification: string | null;
 }
+export interface PushOpportunity { generation: number; fixId: string; parkedAttemptId: string; revision: number }
+export const pushAgain = (id: string, offer: PushOpportunity) =>
+  read<{ reason: string }>(`/api/work-items/${encodeURIComponent(id)}/review-fixes/push-again`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(offer) });
+
 /** The item's review fix state and rounds. `stoppable`: Stop (`/stop-land`) ends the item; readmit and resume are refused meanwhile. */
 export interface ReviewFixesView { inProgress: boolean; handedOver: boolean; stoppable: boolean; rounds: ReviewFixView[];
+  pushAgain?: PushOpportunity | null;
   /** Set when the latest failed checks had logs longer than the CI log limit. */
   logNotice?: CheckLogNotice | null }
 /** `largestBytes` is the real size of the largest log; null when GitHub did not say it. */

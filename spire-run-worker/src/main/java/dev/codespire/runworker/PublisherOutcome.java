@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.PushFailure;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunReviewArtifact;
 import org.jboss.logging.Logger;
@@ -100,6 +101,8 @@ public final class PublisherOutcome {
 
     private String failureDetail;
 
+    private boolean unchanged;
+
     private boolean failedAfterPush;
 
     private boolean nothingToPublish;
@@ -114,28 +117,38 @@ public final class PublisherOutcome {
         try {
             node = JSON.readTree(line);
         } catch (JsonProcessingException e) {
-            LOG.debugf("publisher wrote a non-JSON line, skipped: %s", e.getOriginalMessage());
+            LOG.debug("publisher wrote a non-JSON line, skipped");
             return;
         }
         if (node == null || !node.isObject()) {
             return;
         }
+        // A publisher can report a generic finish/close error after a terminal refusal.
+        if ("PUSH_REJECTED".equals(failureCause)) return;
+        report(node);
+    }
+
+    boolean unchanged() { return unchanged; }
+
+    private void checkpoint(JsonNode node) {
+        String head = node.path("head").asText("");
+        if (!head.matches("[0-9a-f]{40}")) {
+            checkpointHead = null;
+            checkpointEmpty = false;
+            failureCause = "PUBLISHER_FAILED";
+            failureDetail = "The publisher checkpoint did not carry a full head";
+            failedAfterCheckpoint = true;
+            return;
+        }
+        checkpointHead = head;
+        checkpointEmpty = node.path("empty").asBoolean(false);
+        paths.changed(node.path("changed"));
+        failedAfterCheckpoint = false;
+    }
+
+    private void report(JsonNode node) {
         switch (node.path("event").asText("")) {
-            case "checkpoint" -> {
-                String head = node.path("head").asText("");
-                if (!head.matches("[0-9a-f]{40}")) {
-                    checkpointHead = null;
-                    checkpointEmpty = false;
-                    failureCause = "PUBLISHER_FAILED";
-                    failureDetail = "The publisher checkpoint did not carry a full head";
-                    failedAfterCheckpoint = true;
-                    break;
-                }
-                checkpointHead = head;
-                checkpointEmpty = node.path("empty").asBoolean(false);
-                paths.changed(node.path("changed"));
-                failedAfterCheckpoint = false;
-            }
+            case "checkpoint" -> checkpoint(node);
             case "pushed" -> {
                 pushedRef = node.path("ref").asText(null);
                 paths.changed(node.path("changed"));
@@ -145,12 +158,7 @@ public final class PublisherOutcome {
                 paths.blocked(node.path("blocked"));
                 paths.changed(node.path("changed"));
             }
-            case "failed" -> {
-                failureCause = node.path("cause").asText("PUBLISHER_FAILED");
-                failureDetail = node.path("detail").asText("");
-                failedAfterPush = pushedRef != null && !NON_TERMINAL_CAUSES.contains(failureCause);
-                failedAfterCheckpoint = checkpointHead != null && !NON_TERMINAL_CAUSES.contains(failureCause);
-            }
+            case "failed" -> failed(node);
             case "nothing_to_publish" -> nothingToPublish = true;
             case "artifact" -> artifact.single(node);
             case "artifact_part" -> artifact.part(node);
@@ -161,6 +169,25 @@ public final class PublisherOutcome {
             default -> {
             }
         }
+    }
+
+    private void failed(JsonNode node) {
+        String cause = node.path("cause").asText("");
+        failureCause = switch (cause) {
+            case "REFUSAL_UNRESOLVED", "MOVEMENT_UNRESOLVED", "TRANSPORT_UNRESOLVED", "REMOTE_HEAD_UNCHANGED",
+                    "PUSH_REJECTED", "PUSH_TRANSPORT_FAILED", "PUSH_FAILED", "NON_FAST_FORWARD", "REMOTE_HEAD_MOVED",
+                    "PUBLICATION_CANCELLED", "PUBLICATION_PERMIT_EXPIRED", "PERMITTED_HEAD_UNAVAILABLE",
+                    "BASE_TIP_UNAVAILABLE", "BUNDLE_UNREADABLE", "START_NOT_DESCENDED", "PUBLISHER_MISCONFIGURED",
+                    "HANDOFF_LOST", "CHECKPOINT_MISSING", "CLONE_FAILED", "VERIFY_PREPARE_FAILED" -> cause;
+            default -> "PUBLISHER_FAILED";
+        };
+        unchanged = node.path("unchanged").isBoolean() && node.path("unchanged").booleanValue();
+        failureDetail = switch (failureCause) {
+            case "REFUSAL_UNRESOLVED", "PUSH_REJECTED" -> PushFailure.category(node.path("detail").asText(""));
+            default -> PushFailure.detail(failureCause, failureCause);
+        };
+        failedAfterPush = pushedRef != null && !NON_TERMINAL_CAUSES.contains(failureCause);
+        failedAfterCheckpoint = checkpointHead != null && !NON_TERMINAL_CAUSES.contains(failureCause);
     }
 
     /**

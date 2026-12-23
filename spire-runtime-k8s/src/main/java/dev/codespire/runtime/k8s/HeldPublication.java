@@ -36,6 +36,11 @@ final class HeldPublication {
 
     /** One permit for one parked unit: its anchor as read, the permit, and the unit to publish with the permit's credential. */
     record Permit(ConfigMap anchor, UUID id, RunUnitSpec publication) {
+        boolean replaces(String mark) {
+            var env = publication.publisher().environment();
+            return "1".equals(env.get("SPIRE_REVIEW_FIX")) && mark.equals(env.get("SPIRE_PARKED_ATTEMPT"));
+        }
+
         String runId() {
             return publication.runId();
         }
@@ -63,17 +68,71 @@ final class HeldPublication {
         Call call = new Call(lines, mayStart, System.nanoTime() + config.publishWindow().toNanos());
         LatePod.Target target = new LatePod.Target(permit.runId(), LatePublisher.PERMITTED);
         Optional<String> marked = UnitAnchor.permitOf(permit.anchor());
-        if (marked.isPresent() && !marked.orElseThrow().equals(permit.id().toString())) {
+        if (marked.filter(permit::replaces).isPresent()) {
+            // Parking removes the old writer before advertising the checkpoint.
+            if (pods.podOf(target.podName(), call.deadline()) != null) throw new IllegalStateException(ANOTHER_PERMIT);
+            marked = Optional.empty();
+        } else if (marked.isPresent() && !marked.orElseThrow().equals(permit.id().toString())) {
             throw new IllegalStateException(ANOTHER_PERMIT);
         }
         try {
             if (marked.isPresent()) {
                 return observed(target, call);
             }
+            if (permit.publication().publisher().environment().containsKey("SPIRE_OBSERVE_HEAD")) {
+                return Finalization.salvaged(1, "No original publisher was marked");
+            }
             return created(permit, call).orElseGet(() -> followed(target, call));
         } catch (RuntimeCallFailedException unreadable) {
             // After the mark a publisher may be at work, so a read that failed is an end nobody knows.
             return PublicationEnds.of(PublishEnd.unread(unreadable.getMessage()), lines);
+        }
+    }
+
+    Finalization replay(String run, Consumer<String> lines) {
+        var call = new Call(lines, () -> false, System.nanoTime() + config.publishWindow().toNanos());
+        return observed(new LatePod.Target(run, LatePublisher.PERMITTED), call);
+    }
+
+    /** A lost anchor cannot own the probe. Give the read its own short-lived owner. */
+    void standalone(RunUnitSpec spec, Consumer<String> lines) {
+        long deadline = System.nanoTime() + config.publishWindow().toNanos();
+        Pod writer = pods.podOf(LatePublisher.PERMITTED.podName(spec.runId()), deadline);
+        if (writer != null && !UnitOutcome.hasEnded(writer)) return;
+        String id = "observe-" + UUID.randomUUID();
+        var probe = new RunUnitSpec(id, spec.init(), spec.agent(), spec.publisher(), spec.enterprise(), spec.egress(),
+                spec.modelProxy(), spec.memoryBytes(), spec.nanoCpus(), spec.diskBytes(), spec.wallClock(),
+                spec.inputs(), spec.fetchHosts(), spec.web());
+        var owner = anchors.create(probe);
+        try {
+            observe(new UnitContext(probe, config, owner), deadline, lines);
+        } finally {
+            new UnitTeardown(client, config.namespace()).destroy(id);
+        }
+    }
+
+    /** Keep the writer's mark and log. A separate pod can only read, even on an older image. */
+    void reconcile(Permit permit, Consumer<String> lines) {
+        var env = permit.publication().publisher().environment();
+        if (!env.containsKey("SPIRE_OBSERVE_HEAD") || env.containsKey("SPIRE_PERMITTED_HEAD")
+                || UnitAnchor.permitOf(permit.anchor()).filter(id -> !id.equals(permit.id().toString()) && !permit.replaces(id)).isPresent()) {
+            throw new IllegalArgumentException(ANOTHER_PERMIT);
+        }
+        long deadline = System.nanoTime() + config.publishWindow().toNanos();
+        Pod writer = pods.podOf(LatePublisher.PERMITTED.podName(permit.runId()), deadline);
+        if (writer != null && !UnitOutcome.hasEnded(writer)) return;
+        observe(new UnitContext(permit.publication(), config, UnitAnchor.ownerOf(permit.anchor())), deadline, lines);
+    }
+
+    private void observe(UnitContext unit, long deadline, Consumer<String> lines) {
+        var target = new LatePod.Target(unit.runId(), LatePublisher.OBSERVE);
+        try {
+            if (pods.podOf(target.podName(), deadline) == null) {
+                pods.create(unit, LatePublisher.OBSERVE);
+            }
+            if (pods.started(target).isEmpty()) pods.ended(target, deadline, lines);
+        } finally {
+            pods.withdrawn(target, "The read-only observation ended");
         }
     }
 
@@ -96,7 +155,8 @@ final class HeldPublication {
             return refused;
         }
         try {
-            anchors.markPermit(runId, permit.id());
+            anchors.markPermit(runId, permit.id(), UnitAnchor.permitOf(permit.anchor())
+                    .map(UnitAnchor.ExpectedMark::spent).orElseGet(UnitAnchor.ExpectedMark::unmarked));
             pods.create(new UnitContext(permit.publication(), config, UnitAnchor.ownerOf(permit.anchor())),
                     LatePublisher.PERMITTED);
         } catch (KubernetesClientException notMade) {

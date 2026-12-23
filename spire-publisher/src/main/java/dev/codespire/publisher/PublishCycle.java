@@ -46,7 +46,13 @@ public final class PublishCycle {
     private final PublicationPolicy publication;
 
     private final String landingBranch;
+
+    private ReviewPush.Remote remote;
+    private ReviewPush.Pause pause = Thread::sleep;
+
     private boolean published;
+    private boolean pushFailed;
+
     private String checkpoint;
     /** Whether any bundle reached this cycle, readable or not: only a run with none may be reported empty. */
     private boolean bundleSeen;
@@ -87,6 +93,13 @@ public final class PublishCycle {
         this.publication = publication;
         this.landingBranch = landingBranch;
         this.merge = new MergeResolution(repo, baseCommit, publication.mergedBaseTip());
+        remote = new GitReviewRemote(repo, credential);
+    }
+
+    PublishCycle withRemote(ReviewPush.Remote remote, ReviewPush.Pause pause) {
+        this.remote = remote;
+        this.pause = pause;
+        return this;
     }
 
     /**
@@ -113,10 +126,10 @@ public final class PublishCycle {
                 return true;
             }
         } catch (IOException unreadable) {
-            outcome.failed("START_NOT_DESCENDED", "The ancestry of " + sha + " could not be read: " + unreadable.getMessage());
+            outcome.failed("START_NOT_DESCENDED", "The commit ancestry could not be read");
             return false;
         }
-        outcome.failed("START_NOT_DESCENDED", sha + " does not descend from the start " + start);
+        outcome.failed("START_NOT_DESCENDED", "The checkpoint does not descend from the start");
         return false;
     }
 
@@ -125,7 +138,9 @@ public final class PublishCycle {
      *         TERMINATES the run — the next bundle would carry the same refused commit plus more.
      */
     public boolean handle(Path bundle) {
+        if (publication.mode() == PublicationPolicy.Mode.PERMITTED && (published || pushFailed)) return published;
         Judged judged = judge(bundle);
+        if (!judged.carryOn()) pushFailed = true;
         if (judged.changes() == null) {
             return judged.carryOn();
         }
@@ -189,7 +204,7 @@ public final class PublishCycle {
             return gated(new Judged(true, sha, changes), merge.marksIn(sha));
         } catch (BaseTipUnavailableException unavailable) {
             // Not an unreadable bundle to skip: the permit's base tip cannot excuse anything, so nothing is pushed.
-            outcome.failed("BASE_TIP_UNAVAILABLE", unavailable.getMessage());
+            outcome.failed("BASE_TIP_UNAVAILABLE", "The base tip is unavailable");
             return Judged.STOP;
         } catch (GitAPIException | IOException | BundleTooLargeException | EmptyBundleException
                  | AmbiguousBundleException | UnsafeTreePathException e) {
@@ -197,7 +212,7 @@ public final class PublishCycle {
             // the agent is still working, and the next checkpoint may be fine. Named rather than
             // caught as Exception so that a NEW failure mode surfaces as a crash to be classified,
             // not as one more "unreadable bundle" nobody looks at.
-            outcome.failed("BUNDLE_UNREADABLE", e.getClass().getSimpleName() + ": " + e.getMessage());
+            outcome.failed("BUNDLE_UNREADABLE", "The bundle could not be read");
             return Judged.SKIP;
         }
     }
@@ -218,6 +233,12 @@ public final class PublishCycle {
     private boolean push(Judged judged) {
         // Check after reading/diffing/gating, immediately before the network write. A permit
         // that expired during an expensive bundle read is no longer authority to publish it.
+        pushFailed = true;
+        if (publication.reviewFix()) {
+            published = new ReviewPush(publication, branch, remote, pause, outcome).deliver(judged.changes());
+            pushFailed = !published;
+            return published;
+        }
         if (!publication.validNow()) {
             outcome.failed("PUBLICATION_PERMIT_EXPIRED", "The publication permit is not currently valid");
             return false;
@@ -227,27 +248,21 @@ public final class PublishCycle {
             if (remoteHeadMoved()) {
                 return false;
             }
-            outcome.pushed(repo.pushRef(judged.sha(), branch, credential), judged.changes().paths());
+            if (!publication.validNow()) {
+                outcome.failed("PUBLICATION_PERMIT_EXPIRED", "The publication permit is not currently valid");
+                return false;
+            }
+            outcome.pushed(repo.pushRef(new PublishRepo.LeasedUpdate(judged.sha(), branch, publication.expectedRemoteHead()), credential), judged.changes().paths());
+            pushFailed = false;
             published = true;
             return true;
         } catch (PushRefusedException refusal) {
-            // The forge answering no, which JGit reports as a per-ref status rather than by
-            // throwing. A branch that moved under the run is its own cause: reported as a generic
-            // push failure it sends an operator to the forge's ruleset, when the actual remedy is
-            // to clone the branch rather than the base commit — the resume work's job. Never a
-            // force-push from here, which would discard whatever moved the branch.
             outcome.failed(refusal.isNonFastForward() ? "NON_FAST_FORWARD" : "PUSH_REJECTED",
-                    refusal.getClass().getSimpleName() + ": " + refusal.getMessage());
-            return false;
+                    refusal.category().name());
         } catch (GitAPIException transport) {
-            // The forge never answered. Retryable, unlike a refusal, because the same push may well
-            // succeed — which is the answer CLONE_FAILED already gives for the identical condition
-            // on the way in. Collapsing this into the refusal above said "never retry" for a
-            // network fault.
-            outcome.failed("PUSH_TRANSPORT_FAILED",
-                    transport.getClass().getSimpleName() + ": " + transport.getMessage());
-            return false;
+            outcome.failed("PUSH_TRANSPORT_FAILED", "The forge connection failed");
         }
+        return false;
     }
 
     /**
@@ -264,8 +279,7 @@ public final class PublishCycle {
         if (remote.filter(expected::equals).isPresent()) {
             return false;
         }
-        outcome.failed("REMOTE_HEAD_MOVED", "Expected " + branch + " at " + expected + " but the remote has "
-                + remote.orElse("no such branch"));
+        outcome.failed("REMOTE_HEAD_MOVED", "The destination changed or disappeared");
         return true;
     }
 
@@ -288,6 +302,7 @@ public final class PublishCycle {
      * publication that pushed nothing is visible as missing work.
      */
     boolean finish() {
+        if (pushFailed) return false;
         if (!merge.finish(outcome)) {
             return false;
         }

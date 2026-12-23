@@ -180,8 +180,31 @@ public final class OutcomeWriter {
         write(entry("event", "handoff_file_refused", "file", file, "why", why));
     }
 
+    /** Only the repair loop can attest that it read back the original lease after the final refusal. */
+    void refusalOnOriginalHead(String category) {
+        write(entry("event", "failed", "cause", "PUSH_REJECTED", "detail", refusalCategory(category), "unchanged", true));
+    }
+
+    void transportOnOriginalHead() {
+        write(entry("event", "failed", "cause", "PUSH_TRANSPORT_FAILED",
+                "detail", "The forge connection failed", "unchanged", true));
+    }
+
     public void failed(String cause, String detail) {
-        write(entry("event", "failed", "cause", cause, "detail", scrub.clean(detail)));
+        String safe = switch (cause) {
+            case "PUSH_REJECTED", "REFUSAL_UNRESOLVED" -> refusalCategory(detail);
+            case "PUSH_FAILED", "PUSH_TRANSPORT_FAILED" -> "The forge connection failed";
+            case "NON_FAST_FORWARD", "REMOTE_HEAD_MOVED" -> "The destination changed or disappeared";
+            default -> scrub.clean(detail);
+        };
+        write(entry("event", "failed", "cause", cause, "detail", safe));
+    }
+
+    private static String refusalCategory(String detail) {
+        return switch (detail) {
+            case "INTERNAL", "POLICY", "ACCESS" -> detail;
+            case null, default -> "UNKNOWN";
+        };
     }
 
     private static List<Map<String, String>> describe(List<ChangedPath> paths) {
