@@ -25,6 +25,8 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What the commands of the publisher image do with the build store, and what they say when it does not help. */
@@ -129,7 +131,7 @@ class StoredHandoffTest {
         Map<String, String> env = upload();
         env.put(StoreBudget.VARIABLE, "1");
 
-        assertStoreFailed(env, StoreUnavailableException.NO_TIME);
+        assertTimeout(Duration.ofSeconds(20), () -> assertStoreFailed(env, StoreUnavailableException.NO_TIME));
     }
 
     @Test
@@ -137,6 +139,7 @@ class StoredHandoffTest {
         long[] now = {0};
         StoreBudget budget = StoreBudget.of(Duration.ofSeconds(5), () -> now[0]);
         now[0] = Duration.ofSeconds(5).toNanos();
+        assertThrows(StoreUnavailableException.class, budget::left);
 
         assertFalse(new HandoffUpload(upload(), budget).run(git.agentHead(), new OutcomeWriter(stdout)));
 
@@ -215,6 +218,16 @@ class StoredHandoffTest {
         assertEquals(ANY_FAILURE, fetchedBy(env));
         assertTrue(output().contains(StoreUnavailableException.WRONG_SIZE), output());
         assertFalse(output().contains("CHECKPOINT_MISSING"), output());
+    }
+
+    /** Without a size, an answer that was cut looks whole. */
+    @Test
+    void anObjectOfAnUnsaidSizeIsNotRead() {
+        assertEquals(0, HandoffStoreMain.run(upload(), stdout));
+        store.sizeUnsaid = true;
+
+        assertEquals(ANY_FAILURE, fetchedBy(download()));
+        assertTrue(output().contains(StoreUnavailableException.WRONG_SIZE), output());
     }
 
     @Test

@@ -138,6 +138,8 @@ class WorkItemChangeCoverageTest {
     private static Map<String, String> exempt() {
         Map<String, String> exempt = new HashMap<>();
         exempt.put("event_log", "covered: WorkItemStore.append upserts work_item in the same transaction as every work-item event");
+        exempt.put("build_store", ACTION_ONLY);
+        exempt.put("build_store_selection", ACTION_ONLY);
         exempt.put("factory_run", "step_index is set once when a run is dispatched and never updated; a run in a build slot is " + QUEUE);
         exempt.put("work_verify_effect", QUEUE);
         exempt.put("work_prepare_effect", QUEUE);

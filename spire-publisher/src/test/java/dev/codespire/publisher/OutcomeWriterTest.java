@@ -219,12 +219,14 @@ class OutcomeWriterTest {
         String link = "https://store.invalid/TEST-object" + StoreServer.QUERY;
         OutcomeWriter writer = new OutcomeWriter(new PrintStream(captured, true, StandardCharsets.UTF_8),
                 "TEST-user", "TEST-git-secret").hiding(StoreSettings.secretsIn(
-                        Map.of(StoreSettings.GET_URL, link, StoreSettings.KEY, "TEST-data-key")));
+                        Map.of(StoreSettings.GET_URL, link, StoreSettings.PUT_URL, "https://store.invalid/TEST-put?X-Amz-Signature=TEST0000put",
+                                StoreSettings.KEY, "TEST-data-key")));
 
-        writer.failed("PUBLISHER_FAILED", "GET " + link + " with TEST-data-key and TEST-git-secret");
+        writer.failed("PUBLISHER_FAILED", "GET " + link + " PUT https://store.invalid/TEST-put?X-Amz-Signature=TEST0000put with TEST-data-key and TEST-git-secret");
 
         String line = captured.toString(StandardCharsets.UTF_8);
-        assertFalse(line.contains("X-Amz-Signature") || line.contains(StoreServer.SIGNATURE), line);
+        assertFalse(line.contains("X-Amz-Signature") || line.contains(StoreServer.SIGNATURE)
+                || line.contains("TEST0000put"), line);
         assertFalse(line.contains("TEST-data-key") || line.contains("TEST-git-secret"), line);
     }
 }

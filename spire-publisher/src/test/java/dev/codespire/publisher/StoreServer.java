@@ -26,6 +26,9 @@ final class StoreServer implements AutoCloseable {
     /** Whether an answer waits until the server stops. */
     volatile boolean silent;
 
+    /** Whether an answer names no size. */
+    volatile boolean sizeUnsaid;
+
     volatile int requests;
 
     StoreServer() throws IOException {
@@ -51,7 +54,7 @@ final class StoreServer implements AutoCloseable {
             objects.put(object, sent);
             exchange.sendResponseHeaders(200, -1);
         } else if (objects.containsKey(object)) {
-            exchange.sendResponseHeaders(200, objects.get(object).length);
+            exchange.sendResponseHeaders(200, sizeUnsaid ? 0 : objects.get(object).length);
             exchange.getResponseBody().write(objects.get(object));
         } else {
             exchange.sendResponseHeaders(404, -1);
