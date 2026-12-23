@@ -23,7 +23,7 @@ public class WorkRunDispatcher {
     @Inject WorkRunTransport transport;
     @Inject WorkLandFixes landFixes;
     @Inject FactorySlots slots;
-    @Inject WorkStepAssembly steps;
+    @Inject WorkDeliveryStores stores;
     @Inject WorkPreparationSweep branches;
 
     /** @return whether the build holds a slot now: it was sent, or nobody can say that it was not
@@ -34,14 +34,15 @@ public class WorkRunDispatcher {
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT work_item_id FROM work_run_effect WHERE attempt_id=?")) {
             ps.setObject(1,attempt);try(ResultSet rs=ps.executeQuery()){if(!rs.next())return false;itemId=rs.getString(1);}
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-        var facts = WorkItemTransitions.facts(store.history(itemId));
+        List<WorkItemEvent> facts = WorkItemTransitions.facts(store.history(itemId));
         WorkItemEvent read = facts.getLast();
         // Read forge evidence outside the claim transaction, including a resend after a definite miss.
-        boolean resumed = facts.reversed().stream().filter(event -> "PHASE_STARTED".equals(event.milestone())
-                && attempt.equals(event.progress().attemptId())).findFirst().filter(WorkRunDispatcher::retry).isPresent();
-        String base = resumed ? preparedHead(read) : null;
-        var observed=transitions.observe(read);
-        WorkRunAssembly.Prepared prepared=QuarkusTransaction.requiringNew().call(()->claim(itemId,turn,read,observed,base));
+        Optional<WorkItemEvent> resumed = facts.reversed().stream().filter(event -> "PHASE_STARTED".equals(event.milestone())
+                && attempt.equals(event.progress().attemptId())).findFirst().filter(WorkRunDispatcher::retry);
+        String base = resumed.isPresent() ? preparedHead(read) : null;
+        boolean available = resumed.isEmpty() || stores.checkpointAvailable(resumed.get().control().resumeCheckpointRun());
+        Claim check = new Claim(read, transitions.observe(read), base, available);
+        WorkRunAssembly.Prepared prepared=QuarkusTransaction.requiringNew().call(()->claim(itemId,turn,check));
         if(prepared==null)return false;
         RunLaunch.Outcome outcome;
         try { outcome=transport.dispatch(prepared.command()); }
@@ -64,8 +65,23 @@ public class WorkRunDispatcher {
         }
     }
 
-    private WorkRunAssembly.Prepared claim(String id, FactoryTurn turn, WorkItemEvent read,
-                                            WorkItemTransitions.Observation observed, String base) {
+    private record Claim(WorkItemEvent read, WorkItemTransitions.Observation observed, String base, boolean available) {}
+
+    private String retryRefusal(Connection c, Claim check, WorkItemEvent admitted) throws SQLException {
+        WorkItemEvent item = check.read();
+        if (!check.available()) return "checkpoint_unconfirmed";
+        if (check.base() == null) return "prepared_base_unavailable";
+        if (!item.preparation().baseCommit().equals(check.base())) return "prepared_base_changed";
+        WorkStepAssembly.Retry start = store.retry(c, item);
+        if (start.refusal() != null) return start.refusal();
+        if (!Objects.equals(start.checkpointRun(), admitted.control().resumeCheckpointRun())
+                || !Objects.equals(start.head(), admitted.control().observedHead())) return "resume_preview_changed";
+        return null;
+    }
+
+    private WorkRunAssembly.Prepared claim(String id, FactoryTurn turn, Claim check) {
+        WorkItemTransitions.Observation observed = check.observed();
+        WorkItemEvent read = check.read();
         UUID attempt=turn.attemptId();
         try(Connection c=dataSource.getConnection()) {
             if(!transitions.current(c,observed))return null;
@@ -90,16 +106,9 @@ public class WorkRunDispatcher {
             String refusal=observed.evidence().failure()!=null?observed.evidence().failure():observed.artifacts().failure();
             if(refusal==null && (!transitions.select(observed,item).equals(admitted.policy()) || observed.policy().revision()!=admitted.policyRevision()))refusal="policy_changed_before_dispatch";
             if (refusal == null && retry(admitted)) {
-                // The attempt already spent its run at admission. Recheck any late wall, call or cost charges.
+                // Admission counted this run. Late spend can still exhaust the other limits.
                 refusal = item.progress().limitReached(admitted.policy().limits(), "intake");
-                if (refusal == null && base == null) return null;
-                if (refusal == null && !item.preparation().baseCommit().equals(base)) refusal = "prepared_base_changed";
-                if (refusal == null) {
-                    var start = steps.retry(c, item);
-                    refusal = start.refusal();
-                    if (refusal == null && (!Objects.equals(start.checkpointRun(), admitted.control().resumeCheckpointRun())
-                            || !Objects.equals(start.head(), admitted.control().observedHead()))) refusal = "resume_preview_changed";
-                }
+                if (refusal == null) refusal = retryRefusal(c, new Claim(item, observed, check.base(), check.available()), admitted);
             }
             if(refusal==null && !transport.available())refusal="publication_hold_unavailable";
             if(refusal!=null) { stop(c,history,item,attempt,refusal);return null; }
@@ -116,8 +125,8 @@ public class WorkRunDispatcher {
                 stop(c,history,item,attempt,WorkRunAssemblyRefusals.reasonOf(unavailable));return null;
             }
             if (retry(admitted)) {
-                var command = prepared.command();
-                var execution = command.execution();
+                dev.codespire.contract.command.RunCommand.ExecuteWorkRun command = prepared.command();
+                dev.codespire.contract.command.RunCommand.ExecuteRun execution = command.execution();
                 if (!Objects.equals(execution.startFromRunId(), admitted.control().resumeCheckpointRun())
                         || !Objects.equals(execution.startFromRunId() == null ? execution.baseCommit() : execution.startFromHead(),
                                 admitted.control().observedHead())) {

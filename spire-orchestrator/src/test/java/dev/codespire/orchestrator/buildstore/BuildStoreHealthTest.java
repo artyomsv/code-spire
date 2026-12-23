@@ -108,7 +108,9 @@ class BuildStoreHealthTest {
             server.stubFor(head(anyUrl()).willReturn(aResponse().withStatus(status).withHeader("Content-Length", "3")));
             StoreLocation place = new StoreLocation("http://" + TestAddresses.ofThisMachine() + ":" + server.port(), "",
                     "test-bucket", "", true);
-            assertEquals(goesOn, asking(new StoreConnection(place, new StoreKeys("TEST-access", "TEST-secret"))));
+            var probe = asking(new StoreConnection(place, new StoreKeys("TEST-access", "TEST-secret")));
+            assertEquals(goesOn, probe.isAnswering(STORE, RUN));
+            assertEquals(status == 200, probe.hasCheckpoint(STORE, RUN));
         } finally {
             server.stop();
         }
@@ -116,10 +118,11 @@ class BuildStoreHealthTest {
 
     @Test
     void aStoreWhoseKeysCannotBeReadHoldsTheDelivery() {
-        assertFalse(asking(null));
+        assertFalse(asking(null).isAnswering(STORE, RUN));
+        assertFalse(asking(null).hasCheckpoint(STORE, RUN));
     }
 
-    private static boolean asking(StoreConnection connection) {
+    private static BuildStoreHealth asking(StoreConnection connection) {
         BuildStoreHealth real = new BuildStoreHealth();
         real.stores = new SealedBuildStores() {
             @Override
@@ -127,6 +130,6 @@ class BuildStoreHealthTest {
                 return Optional.ofNullable(connection);
             }
         };
-        return real.isAnswering(STORE, RUN);
+        return real;
     }
 }

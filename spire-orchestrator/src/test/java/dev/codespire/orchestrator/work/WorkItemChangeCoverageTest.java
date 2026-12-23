@@ -138,9 +138,10 @@ class WorkItemChangeCoverageTest {
     private static Map<String, String> exempt() {
         Map<String, String> exempt = new HashMap<>();
         exempt.put("event_log", "covered: WorkItemStore.append upserts work_item in the same transaction as every work-item event");
-        exempt.put("build_store", ACTION_ONLY);
+        exempt.put("build_store", "uncached checkpoint probe repeated on resume and before dispatch");
         exempt.put("build_store_selection", ACTION_ONLY);
         // The uncached resume preview is a snapshot. The command and queue claim reread parked evidence.
+        exempt.put("work_delivery_effect", "resume preview excludes previously authorized checkpoints and rechecks on submit");
         exempt.put("work_phase_attempt", "attempt changes accompany a work_item event");
         exempt.put("work_run_hold_outbox", "takeover and release decisions accompany a work_item event");
         exempt.put("factory_run", "step_index is set once when a run is dispatched and never updated; a run in a build slot is " + QUEUE);
@@ -160,7 +161,7 @@ class WorkItemChangeCoverageTest {
                 // Deleting a key asks whether a review round recorded it.
                 "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.
-                "app_setting", "dlq_entry", "llm_charge", "review_status", "work_delivery_effect")) {
+                "app_setting", "dlq_entry", "llm_charge", "review_status")) {
             exempt.put(table, ACTION_ONLY);
         }
         for (String table : List.of("autonomy_profile", "autonomy_profile_version", "work_label_mapping",

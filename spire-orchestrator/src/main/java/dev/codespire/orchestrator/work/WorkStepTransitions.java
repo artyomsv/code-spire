@@ -9,6 +9,8 @@ import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkPolicy;
 import dev.codespire.contract.work.WorkStepLifecycle;
+import dev.codespire.contract.work.WorkSteps;
+import dev.codespire.contract.work.WorkExecution;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -16,6 +18,9 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -150,56 +155,74 @@ public class WorkStepTransitions {
         }
     }
 
-    /** Replay the completed prefix against its original dispatches. Only the selected bundle must still be parked. */
-    static boolean validPrefix(Connection c, WorkItemEvent item) throws SQLException {
-        var steps = item.steps();
+    record Dispatch(UUID attempt, Integer index, String head, String parent, String parentHead, boolean parked) {}
+
+    /** One read of the completed builds for this preparation. A released run can prove ancestry but cannot start work. */
+    static Map<String, Dispatch> dispatches(Connection c, WorkItemEvent item) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(DISPATCHES)) {
+            ps.setString(1, item.workItemId());
+            ps.setLong(2, item.generation());
+            ps.setString(3, item.preparation().binding());
+            ps.setString(4, item.preparation().baseBranch());
+            ps.setString(5, item.preparation().baseCommit());
+            Map<String, Dispatch> runs = new HashMap<>();
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) runs.put(rs.getString(1), new Dispatch(rs.getObject(2, UUID.class),
+                        rs.getObject(3, Integer.class), rs.getString(4), rs.getString(5), rs.getString(6), rs.getBoolean(7)));
+            }
+            return runs;
+        }
+    }
+
+    private static final String DISPATCHES = """
+            SELECT r.run_id, b.attempt_id, r.step_index, r.checkpoint_head, b.required_start_run_id, b.required_start_head,
+                   r.status='awaiting_delivery' AND b.result_payload IS NULL AND r.held_in IS DISTINCT FROM 'NONE'
+                   AND NOT EXISTS (SELECT 1 FROM work_run_hold_outbox h WHERE h.run_id=r.run_id)
+                   AND NOT EXISTS (SELECT 1 FROM work_delivery_effect d WHERE d.run_id=r.run_id)
+                   AND NOT EXISTS (SELECT 1 FROM work_run_effect s JOIN factory_run successor ON successor.run_id=s.run_id
+                                   WHERE s.work_item_id=b.work_item_id AND s.required_start_run_id=r.run_id
+                                   AND (s.ready_payload IS NOT NULL OR successor.failure_cause='CHECKPOINT_MISSING'))
+            FROM factory_run r JOIN work_run_effect b ON b.run_id=r.run_id
+                AND b.attempt_id=r.work_phase_attempt_id AND b.work_item_id=r.work_item_id
+            JOIN work_phase_attempt a ON a.id=b.attempt_id AND a.state='completed' AND a.phase='build'
+                AND a.generation=b.generation AND a.work_item_id=b.work_item_id
+            WHERE r.work_item_id=? AND r.kind='BUILD' AND b.generation=? AND b.preparation_binding=?
+              AND b.ready_processed AND b.ready_payload IS NOT NULL AND r.base_branch=? AND r.base_commit=?
+            FOR SHARE OF r,b
+            """;
+
+    static boolean validPrefix(WorkItemEvent item, Map<String, Dispatch> runs) {
+        WorkSteps steps = item.steps();
         if (steps == null) return true;
         if (item.progress().steps() != steps.index()) return false;
         String head = item.preparation().baseCommit();
-        boolean bundle = false;
-        for (var step : steps.completed()) {
-            var execution = step.execution();
-            var binding = execution.build();
-            if (!binding.workItemId().equals(item.workItemId()) || binding.generation() != item.generation()
-                    || !binding.preparationBinding().equals(item.preparation().binding()) || execution.pullRequest() != null
-                    || step.empty() != head.equals(execution.head()) || step.holdsBundle() != (bundle || !step.empty())
-                    || !dispatchMatches(c, item, execution.runId(), execution.head(), step.index(), binding.buildAttemptId()))
-                return false;
+        String bundle = null;
+        for (WorkSteps.StepResult step : steps.completed()) {
+            WorkExecution execution = step.execution();
+            Dispatch dispatch = runs.get(execution.runId());
+            if (dispatch == null || !Objects.equals(dispatch.index(), step.index())
+                    || !dispatch.attempt().equals(execution.build().buildAttemptId()) || !execution.head().equals(dispatch.head())
+                    || !execution.build().workItemId().equals(item.workItemId()) || execution.build().generation() != item.generation()
+                    || !execution.build().preparationBinding().equals(item.preparation().binding()) || execution.pullRequest() != null
+                    || step.empty() != head.equals(execution.head()) || step.holdsBundle() != (bundle != null || !step.empty())
+                    || !descendsFrom(runs, dispatch, bundle)) return false;
             head = execution.head();
-            bundle = step.holdsBundle();
+            if (step.holdsBundle()) bundle = execution.runId();
         }
         return true;
     }
 
-    /** A null attempt checks the live start. Historical dispatches can already have been released. */
-    static boolean dispatchMatches(Connection c, WorkItemEvent item, String run, String head, Integer index,
-                                   UUID historicalAttempt) throws SQLException {
-        try (var ps = c.prepareStatement("""
-                SELECT b.attempt_id, r.status, b.result_payload IS NULL,
-                       NOT EXISTS (SELECT 1 FROM work_run_hold_outbox h WHERE h.run_id=r.run_id),
-                       NOT EXISTS (SELECT 1 FROM work_run_effect s WHERE s.required_start_run_id=r.run_id
-                                   AND s.ready_payload IS NOT NULL)
-                FROM factory_run r JOIN work_run_effect b ON b.run_id=r.run_id
-                    AND b.attempt_id=r.work_phase_attempt_id AND b.work_item_id=r.work_item_id
-                JOIN work_phase_attempt a ON a.id=b.attempt_id AND a.state='completed'
-                WHERE r.run_id=? AND r.work_item_id=? AND r.kind='BUILD' AND r.checkpoint_head=?
-                  AND r.step_index IS NOT DISTINCT FROM ? AND b.generation=? AND b.preparation_binding=?
-                  AND b.ready_processed AND b.ready_payload IS NOT NULL
-                FOR SHARE OF r,b
-                """)) {
-            ps.setString(1, run);
-            ps.setString(2, item.workItemId());
-            ps.setString(3, head);
-            ps.setObject(4, index, java.sql.Types.INTEGER);
-            ps.setLong(5, item.generation());
-            ps.setString(6, item.preparation().binding());
-            try (var rs = ps.executeQuery()) {
-                if (!rs.next()) return false;
-                if (historicalAttempt != null) return historicalAttempt.equals(rs.getObject(1));
-                return "awaiting_delivery".equals(rs.getString(2)) && rs.getBoolean(3)
-                        && rs.getBoolean(4) && rs.getBoolean(5);
-            }
+    /** A verified retry may have one or more failed builds of its own step between it and the previous step. */
+    static boolean descendsFrom(Map<String, Dispatch> runs, Dispatch child, String bundle) {
+        HashSet<String> visited = new HashSet<>();
+        while (child.parent() != null) {
+            Dispatch parent = runs.get(child.parent());
+            if (!visited.add(child.parent()) || parent == null || !Objects.equals(child.parentHead(), parent.head())) return false;
+            if (child.parent().equals(bundle)) return true;
+            if (!Objects.equals(child.index(), parent.index())) return false;
+            child = parent;
         }
+        return bundle == null;
     }
 
     static boolean completed(Connection c, UUID attempt) throws SQLException {

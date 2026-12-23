@@ -61,7 +61,7 @@ final class WorkRunHoldOutbox {
     }
 
     static void holdExcept(Connection connection, String workItemId, String parked) throws SQLException {
-        try (var ps = connection.prepareStatement(HOLD_EACH_RUN
+        try (PreparedStatement ps = connection.prepareStatement(HOLD_EACH_RUN
                 + " AND run_id IS DISTINCT FROM ? ON CONFLICT (run_id) DO UPDATE SET created_at=now()")) {
             ps.setString(1, workItemId);
             ps.setString(2, parked);

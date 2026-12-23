@@ -27,7 +27,7 @@ public class WorkResumePreview {
     @Inject WorkPreparationSweep preparation;
     @Inject BuildDefaults defaults;
     @Inject ResumeTargets targets;
-    @Inject WorkStepAssembly steps;
+    @Inject WorkDeliveryStores stores;
     @Inject DataSource dataSource;
     @Inject ObjectMapper mapper;
 
@@ -49,14 +49,16 @@ public class WorkResumePreview {
         Observation observed = transitions.observe(item);
         WorkItemEvent checked = checked(item, observed);
         BuildDefaults.Defaults setup = defaults.get(item.repositoryId());
-        var mode = WorkStepLifecycle.entryMode(facts);
+        WorkItemLifecycle.EntryMode mode = WorkStepLifecycle.entryMode(facts);
         WorkStepAssembly.Retry retry = null;
         if (WorkStepAssembly.ordinaryBuild(checked) && !mode.fixesPullRequest()) {
-            try (var c = dataSource.getConnection()) {
-                retry = steps.retry(c, checked);
+            try (Connection c = dataSource.getConnection()) {
+                retry = store.retry(c, checked);
             } catch (SQLException failure) {
                 throw WorkSourceRegistry.database(failure);
             }
+            if (!stores.checkpointAvailable(retry.checkpointRun()))
+                retry = new WorkStepAssembly.Retry(retry.step(), retry.total(), null, null, "checkpoint_unconfirmed");
         }
         ResumeOptions.Evidence evidence = new ResumeOptions.Evidence(targets.read(item, setup.baseBranch()),
                 observed.artifacts(), retry, preparation.localRefusal(setup), capabilities(checked),

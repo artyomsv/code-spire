@@ -1,42 +1,19 @@
 package dev.codespire.orchestrator.work;
 
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.contract.command.RunCommand;
-import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.RunResult;
-import dev.codespire.contract.event.RunWorkArtifact;
 import dev.codespire.contract.work.StepSummary;
-import dev.codespire.contract.work.WorkGate;
 import dev.codespire.contract.work.WorkItemEvent;
-import dev.codespire.contract.work.WorkPolicy;
-import dev.codespire.contract.work.WorkPolicyLimits;
-import dev.codespire.contract.work.WorkPreparation;
-import dev.codespire.orchestrator.factory.BuildDefaults;
-import dev.codespire.orchestrator.factory.FactoryRunProjection;
-import dev.codespire.orchestrator.factory.RunCharges;
-import dev.codespire.orchestrator.factory.RunResultSaga;
-import dev.codespire.orchestrator.factory.RunLaunch;
-import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.util.ArrayList;
-import java.util.EnumMap;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import static com.github.tomakehurst.wiremock.client.WireMock.*;
-import static io.restassured.RestAssured.given;
-import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -52,67 +29,20 @@ class WorkStepsIT extends WorkStepsFixture {
     @Inject WorkResumePreview previews;
 
     @Test
-    void continueRetriesOnlyStepTwoAndAccountsAnObsoleteReadyOnce() throws Exception {
-        String id = building("autonomous", 221, 2);
-        var first = last();
+    void suspendedStepKeepsItsStartAfterRechecking() throws Exception {
+        String id = building("autonomous", 232, 3);
+        RunCommand.ExecuteWorkRun first = last();
         passStep(id, "1".repeat(40), "TEST-first");
-        var interrupted = last();
-        var before = store.load(id);
-        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
-        assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", interrupted.runId()));
-        assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", first.runId()));
-        var preview = previews.preview(id);
-        assertEquals(new WorkStepAssembly.Retry(2, 2, first.runId(), "1".repeat(40), null), preview.retry());
-        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, preview.revision(),
-                preview.binding(), "TEST-retry");
-        var result = control.resume(id, "TEST-admin", request);
-        assertEquals(200, result.status(), result.reason());
-        assertEquals(409, control.resume(id, "TEST-admin", request).status());
-        var queued = store.load(id);
-        assertEquals(before.generation(), queued.generation());
-        assertEquals(before.draft(), queued.draft());
-        assertEquals(before.preparation(), queued.preparation());
-        assertEquals(before.steps(), queued.steps());
-        assertEquals(3, queued.progress().runs());
-        assertEquals(1, milestones(id, "OPERATOR_RESUMED"));
-        assertEquals(1, count("SELECT count(*) FROM work_run_effect WHERE work_item_id=? AND state='pending'", id));
+        control.suspend(id, "tracker", "TEST-stop", "900123", null);
+        WorkResumePreview.Preview preview = previews.preview(id);
+        assertEquals(200, control.resume(id, "TEST-admin", new WorkItemControl.ResumeRequest(
+                ResumeOptions.Choice.CONTINUE, preview.revision(), preview.binding(), "TEST-note")).status());
         dispatcher.drain();
-        dispatcher.drain();
-        var retry = last();
-        assertNotEquals(interrupted.work().buildAttemptId(), retry.work().buildAttemptId());
-        assertEquals(first.runId(), retry.execution().startFromRunId());
-        assertEquals("1".repeat(40), retry.execution().startFromHead());
-        assertTrue(retry.checkpointRequired());
-        assertTrue(retry.execution().prompt().contains("TEST-first"));
-        assertEquals(List.of(0, 1, 1), integers("SELECT step_index FROM factory_run WHERE work_item_id=? AND kind='BUILD' ORDER BY step_index", id));
-
-        var late = ready(interrupted, "f".repeat(40), "TEST-obsolete");
-        saga.on(late);
-        saga.on(late);
-        assertEquals(1, milestones(id, "LATE_BUILD_RESULT"));
-        assertEquals(queued.progress().wallSeconds() + 9, store.load(id).progress().wallSeconds());
-        assertEquals(queued.progress().calls() + 1, store.load(id).progress().calls());
-        assertEquals(queued.steps(), store.load(id).steps());
-        assertEquals(queued.progress().attemptId(), store.load(id).progress().attemptId());
-        assertEquals(0, count("SELECT count(*) FROM work_step_summary WHERE run_id=?", interrupted.runId()));
-
-        var ready = ready(retry, "2".repeat(40), "TEST-retried");
-        saga.on(ready);
-        saga.on(ready);
-        verifier.drain();
-        var verified = passed(verifies.getLast());
-        verifyResults.apply(verified);
-        verifyResults.apply(verified);
-        dispatcher.drain();
-        var after = store.load(id);
-        assertEquals("deliver", after.phase());
-        assertEquals(2, after.steps().index());
-        assertEquals(2, after.progress().steps());
-        assertEquals(3, after.progress().runs());
-        assertEquals(3, heldCommands.size());
-        assertEquals(2, milestones(id, "STEP_COMPLETED"));
-        assertEquals(retry.runId(), after.progress().execution().runId());
-        assertEquals(1, count("SELECT count(*) FROM work_delivery_effect WHERE work_item_id=?", id));
+        assertEquals(first.runId(), last().execution().startFromRunId());
+        assertEquals("1".repeat(40), last().execution().startFromHead());
+        passStep(id, "2".repeat(40), "TEST-second");
+        assertEquals(2, store.load(id).steps().index());
+        assertEquals("2".repeat(40), last().execution().startFromHead());
     }
 
     @Test

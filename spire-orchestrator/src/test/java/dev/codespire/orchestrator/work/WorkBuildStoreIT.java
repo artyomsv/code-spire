@@ -27,6 +27,19 @@ import org.junit.jupiter.api.Test;
 @TestSecurity(user = "TEST-delivery-admin", roles = {"spire-viewer", "spire-admin"})
 class WorkBuildStoreIT extends WorkBuildStoreCase {
 
+    @jakarta.inject.Inject WorkDeliveryStores stored;
+
+    @Test
+    void checkpointAvailabilityUsesTheStoreThatHoldsTheBundle() throws Exception {
+        UUID prior = select("a");
+        RunCommand.ExecuteWorkRun command = dispatch(55);
+        ready(command, HeldIn.store(prior));
+        select("b");
+        assertTrue(stored.checkpointAvailable(command.runId()));
+        silent.add(prior);
+        assertFalse(stored.checkpointAvailable(command.runId()));
+    }
+
     @Test
     void aBuildIsSentWithTheSelectedStoreAndRemembersThatItAsked() throws Exception {
         UUID store = select("a");

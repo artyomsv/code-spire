@@ -1,6 +1,10 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.work.WorkItemEvent;
+import java.sql.Connection;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -29,9 +33,9 @@ class WorkStepAssemblyIT extends WorkStepsFixture {
     }
 
     private void refused(String id, WorkResumePreview.Preview preview, String reason) {
-        var before = store.history(id);
+        List<EventEnvelope> before = store.history(id);
         assertTrue(previews.preview(id).choices().getFirst().refusals().contains(reason));
-        var outcome = resume(id, preview);
+        WorkItemTransitions.Outcome outcome = resume(id, preview);
         assertEquals(409, outcome.status());
         assertEquals(reason, outcome.reason());
         assertEquals(before, store.history(id));
@@ -40,7 +44,7 @@ class WorkStepAssemblyIT extends WorkStepsFixture {
 
     @Test void firstStepUsesThePinnedBase() throws Exception {
         String id = building("autonomous", 222, 2);
-        var preview = suspend(id);
+        WorkResumePreview.Preview preview = suspend(id);
         assertEquals(new WorkStepAssembly.Retry(1, 2, null, HEAD, null), preview.retry());
         assertEquals(200, resume(id, preview).status());
         dispatcher.drain();
@@ -54,7 +58,7 @@ class WorkStepAssemblyIT extends WorkStepsFixture {
         saga.on(new RunResult.RunWorkReady(last().runId(), last().work(), HEAD, List.of(), Map.of("INPUT", 1L), 9)
                 .withEmpty(true));
         dispatcher.drain();
-        var preview = suspend(id);
+        WorkResumePreview.Preview preview = suspend(id);
         assertEquals(new WorkStepAssembly.Retry(2, 3, null, HEAD, null), preview.retry());
         assertEquals(new ResumeBudget.Cost(1, 2, false), preview.choices().getFirst().builds());
         assertEquals(200, resume(id, preview).status());
@@ -67,10 +71,10 @@ class WorkStepAssemblyIT extends WorkStepsFixture {
     @Test void anEmptyStepOnAChainHoldsTheNewestBundle() throws Exception {
         String id = building("autonomous", 224, 3);
         passStep(id, "1".repeat(40), "TEST-first");
-        var empty = last();
+        RunCommand.ExecuteWorkRun empty = last();
         saga.on(ready(empty, "1".repeat(40), "TEST-empty"));
         dispatcher.drain();
-        var preview = suspend(id);
+        WorkResumePreview.Preview preview = suspend(id);
         assertEquals(new WorkStepAssembly.Retry(3, 3, empty.runId(), "1".repeat(40), null), preview.retry());
         assertEquals(200, resume(id, preview).status());
         dispatcher.drain();
@@ -81,11 +85,11 @@ class WorkStepAssemblyIT extends WorkStepsFixture {
     @Test void aRetryOfAFailedVerifyUsesItsOwnParkedRun() throws Exception {
         String id = building("autonomous", 225, 2);
         passStep(id, "1".repeat(40), "TEST-first");
-        var failed = last();
+        RunCommand.ExecuteWorkRun failed = last();
         failVerify(id, "2".repeat(40), "TEST-second");
         assertEquals(200, retry(id).status());
         dispatcher.drain();
-        var preview = suspend(id);
+        WorkResumePreview.Preview preview = suspend(id);
         assertEquals(failed.runId(), preview.retry().checkpointRun());
         assertEquals(200, resume(id, preview).status());
         dispatcher.drain();
@@ -97,7 +101,7 @@ class WorkStepAssemblyIT extends WorkStepsFixture {
     @Test void oneRemainingRunCannotPayForTwoSteps() throws Exception {
         String id = building("three-runs", 226, 3);
         passStep(id, "1".repeat(40), "TEST-first");
-        var preview = suspend(id);
+        WorkResumePreview.Preview preview = suspend(id);
         assertEquals(new ResumeBudget(2, 3, 1), preview.runs());
         assertEquals(new ResumeBudget.Cost(1, 2, true), preview.choices().getFirst().builds());
         refused(id, preview, "maxRunsPerItem");
@@ -106,7 +110,7 @@ class WorkStepAssemblyIT extends WorkStepsFixture {
     @Test void aMovedBaseCannotReplaceTheApprovedChain() throws Exception {
         String id = building("autonomous", 227, 2);
         passStep(id, "1".repeat(40), "TEST-first");
-        var preview = suspend(id);
+        WorkResumePreview.Preview preview = suspend(id);
         forge.stubFor(get(urlEqualTo("/repos/" + scope + "/branches/main")).willReturn(okJson(
                 mapper.createObjectNode().put("name", "main").set("commit",
                         mapper.createObjectNode().put("sha", "e".repeat(40))).toString())));
@@ -115,11 +119,11 @@ class WorkStepAssemblyIT extends WorkStepsFixture {
 
     @Test void lostOrCrossedEvidenceNeverFallsBackToTheBase() throws Exception {
         String id = building("autonomous", 228, 2);
-        var first = last();
+        RunCommand.ExecuteWorkRun first = last();
         passStep(id, "1".repeat(40), "TEST-first");
-        var preview = suspend(id);
-        var item = store.load(id);
-        try (var c = dataSource.getConnection()) {
+        WorkResumePreview.Preview preview = suspend(id);
+        WorkItemEvent item = store.load(id);
+        try (Connection c = dataSource.getConnection()) {
             assertEquals("step_checkpoint_lost", steps.retry(c, item.stepped(
                     item.steps().lostCheckpoint(first.runId()))).refusal());
         }
@@ -127,10 +131,21 @@ class WorkStepAssemblyIT extends WorkStepsFixture {
         refused(id, preview, "step_chain_mismatch");
     }
 
+    @Test void aCrossedParentInvalidatesTheCompletedChain() throws Exception {
+        String id = building("autonomous", 231, 3);
+        passStep(id, "1".repeat(40), "TEST-first");
+        String second = last().runId();
+        passStep(id, "2".repeat(40), "TEST-second");
+        WorkResumePreview.Preview preview = suspend(id);
+        assertTrue(preview.choices().getFirst().isAvailable());
+        execute("UPDATE work_run_effect SET required_start_head=repeat('f',40) WHERE run_id=?", second);
+        refused(id, preview, "step_chain_mismatch");
+    }
+
     @Test void lateLossBetweenPreviewAndPostBlocksTheRetry() throws Exception {
         String id = building("autonomous", 229, 2);
         passStep(id, "1".repeat(40), "TEST-first");
-        var preview = suspend(id);
+        WorkResumePreview.Preview preview = suspend(id);
         execute("UPDATE factory_run SET status='cancelled', ended_at=now() WHERE run_id=?", preview.retry().checkpointRun());
         refused(id, preview, "checkpoint_unconfirmed");
     }
@@ -138,7 +153,7 @@ class WorkStepAssemblyIT extends WorkStepsFixture {
     @Test void aCheckpointLostInTheQueueStopsBeforeDispatch() throws Exception {
         String id = building("autonomous", 230, 2);
         passStep(id, "1".repeat(40), "TEST-first");
-        var preview = suspend(id);
+        WorkResumePreview.Preview preview = suspend(id);
         assertEquals(200, resume(id, preview).status());
         execute("UPDATE factory_run SET status='cancelled', ended_at=now() WHERE run_id=?", preview.retry().checkpointRun());
         dispatcher.drain();

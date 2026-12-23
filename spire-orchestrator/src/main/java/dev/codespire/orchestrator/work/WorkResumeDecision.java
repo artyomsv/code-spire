@@ -17,7 +17,8 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
         if (subject == null || subject.isBlank()) throw new jakarta.ws.rs.ForbiddenException();
     }
 
-    Outcome refusal(Connection connection, List<EventEnvelope> history, WorkItemEvent item) throws SQLException {
+    Outcome refusal(Connection connection, List<EventEnvelope> history, WorkItemStore store) throws SQLException {
+        WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         WorkResumePreview.Preview preview = checked.preview();
         if (history.size() != request.expectedRevision() || history.size() != preview.revision()
                 || !history.getLast().eventId().equals(checked.eventId()))
@@ -32,6 +33,8 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
         if (!request.binding().equals(preview.binding())) return new Outcome(409, "resume_preview_changed", item);
         if (request.choice() != ResumeOptions.Choice.CONTINUE || (!"review".equals(item.phase()) && preview.retry() == null))
             return new Outcome(409, "resume_choice_not_supported", item);
+        if (preview.retry() != null && !store.retry(connection, item).equals(preview.retry()))
+            return new Outcome(409, "resume_preview_changed", item);
         return null;
     }
 

@@ -29,6 +29,10 @@ public class WorkItemStore {
     @Inject WorkDraftProjection drafts;
     @Inject WorkStepAssembly steps;
 
+    WorkStepAssembly.Retry retry(Connection c, WorkItemEvent item) throws SQLException {
+        return steps.retry(c, item);
+    }
+
     private static void validateId(String id) {
         if (!id.matches("work-v1-[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid work item id");
     }

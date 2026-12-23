@@ -54,6 +54,17 @@ public class BuildStoreHealth {
 
     /** Overridden by a test, which has no store. */
     boolean ask(UUID storeId, String name) {
+        return probe(storeId, name, Probe.STORE);
+    }
+
+    /** Resume requires a fresh answer about this particular bundle, even when the store is healthy. */
+    public boolean hasCheckpoint(UUID storeId, String runId) {
+        return probe(storeId, HeldObjectName.of(runId), Probe.CHECKPOINT);
+    }
+
+    private enum Probe { STORE, CHECKPOINT }
+
+    private boolean probe(UUID storeId, String name, Probe probe) {
         try {
             Optional<StoreConnection> connection = stores.connection(storeId);
             if (connection.isEmpty()) {
@@ -61,8 +72,8 @@ public class BuildStoreHealth {
                 return false;
             }
             try (ObjectStore store = ObjectStore.open(connection.orElseThrow())) {
-                store.size(name);
-                return true;
+                java.util.OptionalLong size = store.size(name);
+                return probe == Probe.STORE || size.orElse(0) > 0;
             }
         } catch (RuntimeException unanswered) {
             LOG.warnf(WithoutText.of(unanswered), "Build store %s gives no answer: %s", storeId,

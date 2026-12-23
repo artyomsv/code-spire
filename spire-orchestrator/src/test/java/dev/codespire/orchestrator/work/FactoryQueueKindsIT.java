@@ -31,15 +31,15 @@ class FactoryQueueKindsIT extends WorkStepsFixture {
     @Test
     void resumedStepWaitsForCapacityAndClaimsOnce() throws Exception {
         String id = building("autonomous", 95, 2);
-        var parked = last();
+        dev.codespire.contract.command.RunCommand.ExecuteWorkRun parked = last();
         passStep(id, "1".repeat(40), "TEST-first");
         control.suspend(id, "tracker", "TEST-takeover", "900123", null);
-        var preview = previews.preview(id);
-        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, preview.revision(),
+        WorkResumePreview.Preview preview = previews.preview(id);
+        WorkItemControl.ResumeRequest request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, preview.revision(),
                 preview.binding(), "TEST-retry");
         assertEquals(200, control.resume(id, "TEST-admin", request).status());
         assertEquals(List.of(Kind.CONTINUATION), queueKinds());
-        var turn = EffectDrain.turn(store.load(id).progress().attemptId());
+        FactoryTurn turn = EffectDrain.turn(store.load(id).progress().attemptId());
         workerWithSlots(0);
         assertThrows(NoFreeSlot.class, () -> builds.dispatch(turn));
         assertEquals(2, heldCommands.size());
