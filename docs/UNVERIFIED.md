@@ -3101,6 +3101,7 @@ On the detail page, follow Run history links for specification, plan, build and 
 attempts. Compare each price and tooltip with Runs, including an unlisted subscription run. Check
 that pending dispatches have no price and held builds retain their links. When a missing price
 arrives, verify the row and the item total refresh together without a manual reload.
-Check that a finished run missing its charge marks only its payer incomplete. In a test deployment,
+Check that a missing charge marks only its payer incomplete both while a build awaits delivery
+and after the run finishes. In a test deployment,
 reassign a run before a price edit commits and verify the new owner refreshes after publication.
 Confirm a failed publication leaves spend intact and a retry delivers the queued change.

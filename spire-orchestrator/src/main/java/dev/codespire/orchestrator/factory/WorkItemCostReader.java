@@ -57,11 +57,12 @@ public class WorkItemCostReader {
         return result;
     }
 
-    // RunCharges expects one agent call per terminal non-review run unless failure preceded the agent.
+    // RunWorkReady charges the agent call at checkpoint handoff, before delivery finishes.
     private static boolean missingCharge(ResultSet row) throws SQLException {
         if (!row.getBoolean("absent") || RunKind.valueOf(row.getString("kind")).isReview()) return false;
         return switch (row.getString("status")) {
-            case FactoryRunProjection.SUCCEEDED, FactoryRunProjection.PUSH_GATE_REFUSED,
+            case FactoryRunProjection.AWAITING_DELIVERY, FactoryRunProjection.SUCCEEDED,
+                 FactoryRunProjection.PUSH_GATE_REFUSED,
                  FactoryRunProjection.DELIVERED_NOTHING, FactoryRunProjection.DELIVERED_UNFINISHED -> true;
             case FactoryRunProjection.FAILED, FactoryRunProjection.CANCELLED ->
                     RunFailureCause.of(row.getString("failure_cause")).agentMayHaveSpent();

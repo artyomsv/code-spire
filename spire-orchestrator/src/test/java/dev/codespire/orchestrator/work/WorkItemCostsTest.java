@@ -116,6 +116,24 @@ class WorkItemCostsTest extends WorkCostFixture {
     }
 
     @Test
+    void heldStepExpectsItsChargeBeforeDelivery() throws Exception {
+        intake.accept(signed("900123"));
+        seat(finished(itemId, "SPEC", 1), new Dimension("spec", "INPUT"), 20_000L);
+        String held = finished(itemId, "BUILD", 2);
+        executeWith("""
+                UPDATE factory_run SET status='awaiting_delivery', ended_at=NULL, paid_by='SUBSCRIPTION',
+                    work_ready_at=now(), checkpoint_head=repeat('b',40) WHERE run_id=?
+                """, held);
+
+        Costs partial = bothReads();
+        assertEquals(new SeatCost(2, 0, 20_000, 1, 0), partial.seatCost());
+        assertEquals(new Run(held, "BUILD", RunCost.unknown(), RunCost.unknown()), partial.runs().getLast());
+
+        seat(held, new Dimension("held", "INPUT"), 49_000L);
+        assertEquals(new SeatCost(2, 0, 69_000, 0, 0), bothReads().seatCost());
+    }
+
+    @Test
     void missingTerminalChargesMarkOnlyTheirOwnPayerIncomplete() throws Exception {
         intake.accept(signed("900123"));
         seat(finished(itemId, "SPEC", 1), new Dimension("spec", "INPUT"), 20_000L);

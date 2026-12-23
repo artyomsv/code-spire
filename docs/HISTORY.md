@@ -4766,8 +4766,9 @@ Both work-item GETs return a display-only `costs` object. Its `costMillicents` i
 lists each associated run by start time and ID with its kind, cost and list price. The orchestrator reads
 one page of run charges together, including specification, plan and retry runs across generations.
 Archived and review charges are excluded. Workflow progress and limits still use recorded usage.
-A terminal run missing its entire charge counts as one unpriced call for its recorded payer. Pending runs,
-review runs and failures known to precede the agent do not add a missing call.
+If a terminal run or a build awaiting delivery has no charge, the item counts one unpriced call
+for the recorded payer. Pending dispatches, review runs and failures known to precede the agent
+do not add a missing call.
 V164 queues run and charge changes durably. After commit, the publisher locks the affected runs to
 identify their current owners and notifies the existing change feed. Reassignments queue both owners.
 If publication fails, the changes stay queued for retry and the recorded spend remains committed.
