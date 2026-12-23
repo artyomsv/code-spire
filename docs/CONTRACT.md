@@ -646,6 +646,9 @@ cs.work-integration rather than the SCM review path.
 FACTORY `RepositoryActivity` carries optional `attribution` with `bot`, a nullable account `login` and a
 controlled `action` description. Missing attribution on older deliveries or other adapters supplies no
 bot evidence. Authorization and machine matching still use `actorId`. The routing `kind` is unchanged.
+For verified GitHub activity, only root `sender.type` equal to `Bot` qualifies. Only when the field is
+absent can an exact terminal `[bot]` on the sender login qualify. The adapter distinguishes reviews,
+inline and conversation comments, branch pushes and pull request updates without copying comment text.
 
 New deliveries for unknown repositories produce Attention with their incoming registration and
 prefilled coordinates. Unknown origins remain repairable, never inferred from namespace equality.

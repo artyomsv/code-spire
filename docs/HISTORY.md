@@ -4758,3 +4758,10 @@ artyomsv/code-spire#682 there is none.
 
 **To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
 an older one cannot read. A deleted place has no keys, and the older setting page cannot read it. Then use the backup.
+
+## 2026-12-23 — Factory activity sender attribution
+
+The review on artyomsv/code-spire#652 exposed a gap in factory activity delivery. A submitted review,
+an inline comment and a conversation comment could all arrive as `comment` with only a numeric sender id.
+Verified GitHub deliveries now carry the root sender's bot classification, optional login and a controlled
+action description alongside that id. Existing routing, authorization and takeover decisions remain unchanged.

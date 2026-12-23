@@ -3085,3 +3085,10 @@ authorized label to one idle item and withhold delivery for another until the li
 scan finds it. Replay each route and check for a single gate under an approval
 policy. Confirm a denied actor cannot admit either fresh control item. Record both
 account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-comparison).
+
+## Factory activity attribution on a live scanning review
+
+Pending a deployed build and a real scanning review. Record the factory pull request, account, UTC
+delivery times and work item state before and after the review and inline comments. Check that each
+verified delivery carries the expected sender id, login, bot flag and distinct action without retaining
+comment text. This wire change alone leaves the takeover decision unchanged.
