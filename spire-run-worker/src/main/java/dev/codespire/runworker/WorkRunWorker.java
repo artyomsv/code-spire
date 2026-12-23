@@ -113,7 +113,9 @@ public class WorkRunWorker {
                 LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
                 return;
             }
-            new HeldPublication(this,publication).publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit.orElseThrow(),false);
+            var current = store.find(request.runId()).orElseThrow();
+            if ("publishing".equals(current.state()) && request.equals(current.permit()))
+                new HeldPublication(this, publication).publish(current, unit.orElseThrow(), false);
         } finally {active.leave(request.runId());}
         flushResults();
     }

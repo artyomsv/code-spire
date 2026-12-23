@@ -92,6 +92,25 @@ class ReviewPublicationIT extends WorkReviewFixFixture {
         assertEquals(409, fixResource.pushAgain(id, second).getStatus());
     }
 
+    @Test void stopAndPushFromOneRevisionCannotBothWin() throws Exception {
+        String id = delivered(61);
+        var parked = exhausted(id);
+        saga.on(parked);
+        var offer = fixResource.get(id).pushAgain();
+        var stop = new WorkItemControl.LandRequest(id, offer.revision(), "TEST-admin", "TEST-stop");
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var push = pool.submit(() -> pushes.push(id, offer, "TEST-admin").status());
+            var stopping = pool.submit(() -> control.stopLand(stop).status());
+            int stopped = stopping.get();
+            assertTrue(stopped == 200 || stopped == 409);
+            assertEquals(stopped == 200 ? 409 : 202, push.get().intValue());
+            assertEquals(stopped == 200 ? 1 : 0,
+                    count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", parked.runId()));
+            assertEquals(stopped == 200 ? 0 : 1,
+                    count("SELECT count(*) FROM work_delivery_effect WHERE run_id=? AND state='publishing'", parked.runId()));
+        }
+    }
+
     @Test void aChangedGateCannotLeaveAnotherOpportunity() throws Exception {
         String id = delivered(61);
         var parked = exhausted(id);

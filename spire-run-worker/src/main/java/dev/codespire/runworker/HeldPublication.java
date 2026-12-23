@@ -88,7 +88,9 @@ final class HeldPublication {
         WorkerStopped.check(() -> worker.registry.isAbandoned(id)); // The claim may have waited minutes for a check.
         Finalization end = WorkerStopped.after(() -> worker.registry.isAbandoned(id), () -> publication.publishHeld(handle,
                 new PublicationKey(held.execution().work().publicationKey()), permit.permit().deliveryAttemptId(), requested,
-                repair ? outcome::acceptRepair : outcome::accept, () -> worker.publicationAllowed(held.execution())));
+                repair ? outcome::acceptRepair : outcome::accept, () -> worker.publicationAllowed(held.execution())
+                        && (!repair || worker.store.find(id).filter(row -> "publishing".equals(row.state())
+                            && permit.equals(row.permit())).isPresent())));
         if (outcome.pushedRef().isPresent() && !outcome.refused()) {
             return Optional.of(finished(held, outcome.pushedRef().orElseThrow(), List.of()));
         }

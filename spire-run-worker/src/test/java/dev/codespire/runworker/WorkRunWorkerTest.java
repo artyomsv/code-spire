@@ -319,6 +319,20 @@ class WorkRunWorkerTest {
                 {"event":"failed","cause":"PERMITTED_HEAD_UNAVAILABLE"}""");
     }
 
+    @Test void aDelayedClaimantCannotStartTheWriterOfAnotherAttempt() throws Exception {
+        unresolvedRepair();
+        var delayed = permit;
+        permit = new RunCommand.PublishWorkRun(command.runId(), new WorkPublicationPermit(command.work(),
+                UUID.randomUUID(), ready.head(), Instant.now(), Instant.now().plusSeconds(60), List.of())
+                .onExistingBranch(stored.execution().baseCommit(), null).forReviewFix()
+                .afterParking(delayed.permit().deliveryAttemptId()), delayed.scmCredential());
+        // The fake claim succeeds, but the durable read already names the next attempt.
+        worker.publish(delayed);
+        assertEquals(1, publicationClaims);
+        assertEquals(0, publications);
+        assertNull(terminal);
+    }
+
     @Test void anUnchangedProbeRecoversTheRefusalAndUsage() throws Exception {
         unresolvedRepair();
         worker.publish(permit);
