@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The publisher sidecar.
@@ -90,11 +91,22 @@ public final class PublisherMain {
             return;
         }
         OutcomeWriter outcome =
-                new OutcomeWriter(System.out, config.credential().username(), config.credential().secret());
-        int exitCode = how.publish(config, publication, outcome);
+                new OutcomeWriter(System.out, config.credential().username(), config.credential().secret())
+                        .hiding(StoreSettings.secretsIn(System.getenv()));
+        int exitCode = mode == PublicationPolicy.Mode.PERMITTED
+                ? publishPermitted(System.getenv(), config, publication, outcome)
+                : how.publish(config, publication, outcome);
         if (exitCode != 0) {
             System.exit(exitCode);
         }
+    }
+
+    /** A permitted publication may read its build from the build store; nothing is pushed when it cannot be read. */
+    static int publishPermitted(Map<String, String> env, PublisherConfig config, PublicationPolicy permit,
+                                OutcomeWriter outcome) {
+        int fetched = StoredHandoff.fetchOrReport(env,
+                new StoredHandoff.Wanted(permit.head(), config.handoffDir()), outcome);
+        return fetched != 0 ? fetched : publish(config, permit, outcome);
     }
 
     /** One publication from start to finish, as an exit code; separated from {@link #run} so a test can drive it. */

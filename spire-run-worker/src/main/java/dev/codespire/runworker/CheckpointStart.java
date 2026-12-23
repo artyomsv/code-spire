@@ -22,8 +22,20 @@ final class CheckpointStart {
 
     private final RunRuntime runtime;
 
-    CheckpointStart(RunRuntime runtime) {
+    private final StoredBuilds stored;
+
+    CheckpointStart(RunRuntime runtime, StoredBuilds stored) {
         this.runtime = runtime;
+        this.stored = stored;
+    }
+
+    /**
+     * The checkpoint is in a build store that gives no answer. It may well be there, so it is not gone, and a retry must
+     * not start from the base for it.
+     */
+    boolean isUnanswered(RunCommand.ExecuteWorkRun command) {
+        String previous = command.execution().startFromRunId();
+        return previous != null && stored.askAgain(previous) == StoreAnswer.NO_ANSWER;
     }
 
     /** A plan step's required start that cannot be read (decision 11). */
@@ -44,8 +56,17 @@ final class CheckpointStart {
         return command.withExecution(command.execution().fromBaseInstead(BASE_FALLBACK_NOTE));
     }
 
-    /** The unit that the build starts from is here, and its arm says that the work it kept is too. */
     private boolean isReadable(RunCommand.ExecuteWorkRun command) {
+        return switch (stored.ask(command.execution().startFromRunId())) {
+            // No answer after isUnanswered had one: the launch asks again, and fails if there is still none.
+            case THERE, NO_ANSWER -> true;
+            // The disk may still have what the store lost.
+            case MISSING, ON_DISK -> isOnDisk(command);
+        };
+    }
+
+    /** The unit that the build starts from is here, and its arm says that the work it kept is too. */
+    private boolean isOnDisk(RunCommand.ExecuteWorkRun command) {
         String previous = command.execution().startFromRunId();
         Optional<RunHandle> unit = runtime.discoverUnits().stream()
                 .filter(handle -> handle.runId().equals(previous)).findFirst();

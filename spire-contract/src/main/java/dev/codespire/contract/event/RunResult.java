@@ -3,6 +3,7 @@ package dev.codespire.contract.event;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 
+import dev.codespire.contract.store.HeldIn;
 import dev.codespire.contract.work.HarnessPayer;
 
 import java.util.List;
@@ -18,10 +19,11 @@ import java.util.Objects;
         @JsonSubTypes.Type(value = RunReviewArtifact.class, name = "RunReviewArtifact"),
         @JsonSubTypes.Type(value = RunResult.RunFinished.class, name = "RunFinished"),
         @JsonSubTypes.Type(value = RunResult.RunFailed.class, name = "RunFailed"),
-        @JsonSubTypes.Type(value = RunCredentialObserved.class, name = "RunCredentialObserved")
+        @JsonSubTypes.Type(value = RunCredentialObserved.class, name = "RunCredentialObserved"),
+        @JsonSubTypes.Type(value = RunWorkStoreUnavailable.class, name = "RunWorkStoreUnavailable")
 })
 public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
-        RunResult.RunFinished, RunResult.RunFailed, RunCredentialObserved {
+        RunResult.RunFinished, RunResult.RunFailed, RunCredentialObserved, RunWorkStoreUnavailable {
 
     String runId();
 
@@ -77,12 +79,15 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
      * nothing, reported at the head it started from. Only a step started from the base can be empty this way; a
      * checkpoint-started idle step still bundles its start and is judged empty by the orchestrator. A ready written
      * before the field existed reads as false. Set through {@link #withEmpty}.
+     *
+     * <p>{@code heldIn} says where the build is kept. Null, from an older worker, means a disk. Set through
+     * {@link #withHeldIn}.
      */
     record RunWorkReady(String runId, dev.codespire.contract.work.WorkRunBinding work, String head,
                         List<String> changedPaths, Map<String, Long> tokenUsage,
                         long activeWallSeconds, dev.codespire.contract.work.StepSummary stepSummary,
                         String startFromHead, boolean empty, List<EgressAttempt> egress,
-                        HarnessPayer payer) implements RunResult {
+                        HarnessPayer payer, HeldIn heldIn) implements RunResult {
         public RunWorkReady {
             egress = egressOrNone(egress);
             if (runId == null || runId.isBlank()) throw new IllegalArgumentException("A ready run needs its identity");
@@ -104,32 +109,37 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
 
         public RunWorkReady(String runId, dev.codespire.contract.work.WorkRunBinding work, String head,
                             List<String> changedPaths, Map<String, Long> tokenUsage, long activeWallSeconds) {
-            this(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, null, null, false, List.of(), null);
+            this(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, null, null, false, List.of(), null, null);
         }
 
         /** Rebuild carrying the agent's step summary, enumerating the components once. */
         public RunWorkReady withStepSummary(dev.codespire.contract.work.StepSummary summary) {
-            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, summary, startFromHead, empty, egress, payer);
+            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, summary, startFromHead, empty, egress, payer, heldIn);
         }
 
         /** Rebuild carrying the head the build started from, enumerating the components once. */
         public RunWorkReady withStartFromHead(String start) {
-            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, start, empty, egress, payer);
+            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, start, empty, egress, payer, heldIn);
         }
 
         /** Rebuild saying whether the build committed nothing, enumerating the components once. */
         public RunWorkReady withEmpty(boolean nothingCommitted) {
-            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, nothingCommitted, egress, payer);
+            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, nothingCommitted, egress, payer, heldIn);
         }
 
         /** Rebuild carrying what the agent asked its egress proxy for, enumerating the components once. */
         public RunWorkReady withEgress(List<EgressAttempt> attempts) {
-            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, empty, attempts, payer);
+            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, empty, attempts, payer, heldIn);
+        }
+
+        /** Rebuild saying where the build is kept, enumerating the components once. Null reads as a disk that nobody named. */
+        public RunWorkReady withHeldIn(HeldIn place) {
+            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, empty, egress, payer, place);
         }
 
         @Override
         public RunWorkReady withPayer(HarnessPayer member) {
-            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, empty, egress, member);
+            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, empty, egress, member, heldIn);
         }
     }
 

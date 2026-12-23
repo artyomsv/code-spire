@@ -3,6 +3,7 @@ package dev.codespire.contract.command;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.contract.store.SealedBuildStore;
 import dev.codespire.contract.work.HarnessPayer;
 
 import java.util.List;
@@ -315,13 +316,22 @@ public sealed interface RunCommand {
      * must be read, and the worker fails the step with {@code CHECKPOINT_MISSING} rather than starting from the base.
      * {@code emptyAllowed} says a plan step may finish with no commit (decision 14). Both are false for every other build,
      * and for a command decoded from before they existed.
+     *
+     * <p>{@code store} is where this build is to be kept, and {@code startStore} is where the build it starts from is
+     * kept. They differ after the setting was changed. Null means the worker's disk, also in an older command.
      */
     record ExecuteWorkRun(String runId,ExecuteRun execution,dev.codespire.contract.work.WorkRunBinding work,
-                          String mergedBaseTip,boolean checkpointRequired,boolean emptyAllowed) implements RunCommand {
+                          String mergedBaseTip,boolean checkpointRequired,boolean emptyAllowed,
+                          SealedBuildStore store,SealedBuildStore startStore) implements RunCommand {
         static final String ITEM_BRANCH_PREFIX="spire/work-";
         /** Every build written before plan steps (M4 slice 3) starts where its command says and may not finish empty. */
         public ExecuteWorkRun(String runId,ExecuteRun execution,dev.codespire.contract.work.WorkRunBinding work,String mergedBaseTip) {
             this(runId,execution,work,mergedBaseTip,false,false);
+        }
+        /** Every build written before a build store could be selected: it is kept on the worker's disk, and so is its start. */
+        public ExecuteWorkRun(String runId,ExecuteRun execution,dev.codespire.contract.work.WorkRunBinding work,
+                              String mergedBaseTip,boolean checkpointRequired,boolean emptyAllowed) {
+            this(runId,execution,work,mergedBaseTip,checkpointRequired,emptyAllowed,null,null);
         }
         public ExecuteWorkRun(ExecuteRun execution,dev.codespire.contract.work.WorkRunBinding work) {
             this(execution.runId(),execution,work,null);
@@ -343,14 +353,20 @@ public sealed interface RunCommand {
                 throw new IllegalArgumentException("A merged base tip must be a full commit sha");
             if(checkpointRequired && execution.startFromRunId()==null)
                 throw new IllegalArgumentException("Only a build that starts from a checkpoint can require it");
+            if(startStore!=null && execution.startFromRunId()==null)
+                throw new IllegalArgumentException("Only a build that starts from a checkpoint reads one from a build store");
         }
-        public ExecuteWorkRun withMergedBaseTip(String tip){return new ExecuteWorkRun(runId,execution,work,tip,checkpointRequired,emptyAllowed);}
+        public ExecuteWorkRun withMergedBaseTip(String tip){return new ExecuteWorkRun(runId,execution,work,tip,checkpointRequired,emptyAllowed,store,startStore);}
         /** The same build over another execution of the same run; the base tip and both step flags are the orchestrator's and stay. */
-        public ExecuteWorkRun withExecution(ExecuteRun next){return new ExecuteWorkRun(runId,next,work,mergedBaseTip,checkpointRequired,emptyAllowed);}
+        public ExecuteWorkRun withExecution(ExecuteRun next){return new ExecuteWorkRun(runId,next,work,mergedBaseTip,checkpointRequired,emptyAllowed,store,startStore);}
         /** A later plan step's start, which must be read and is never replaced by the base (A2). */
-        public ExecuteWorkRun requiringCheckpoint(){return new ExecuteWorkRun(runId,execution,work,mergedBaseTip,true,emptyAllowed);}
+        public ExecuteWorkRun requiringCheckpoint(){return new ExecuteWorkRun(runId,execution,work,mergedBaseTip,true,emptyAllowed,store,startStore);}
         /** A plan step, which may finish with no commit (decision 14). */
-        public ExecuteWorkRun allowingEmpty(){return new ExecuteWorkRun(runId,execution,work,mergedBaseTip,checkpointRequired,true);}
+        public ExecuteWorkRun allowingEmpty(){return new ExecuteWorkRun(runId,execution,work,mergedBaseTip,checkpointRequired,true,store,startStore);}
+        /** The build store that is selected now, null for the worker's disk. */
+        public ExecuteWorkRun withStore(SealedBuildStore selected){return new ExecuteWorkRun(runId,execution,work,mergedBaseTip,checkpointRequired,emptyAllowed,selected,startStore);}
+        /** The build store that holds the checkpoint this build starts from, null for the worker's disk. */
+        public ExecuteWorkRun withStartStore(SealedBuildStore holder){return new ExecuteWorkRun(runId,execution,work,mergedBaseTip,checkpointRequired,emptyAllowed,store,holder);}
         @Override public String scmCredential(){return execution.scmCredential();}
         @Override public String harnessCredential(){return execution.harnessCredential();}
     }
@@ -429,13 +445,21 @@ public sealed interface RunCommand {
 
     /** Resume only the trusted publisher, with the currently selected FACTORY credential. */
     record PublishWorkRun(String runId,dev.codespire.contract.work.WorkPublicationPermit permit,
-                          String scmCredential) implements RunCommand {
+                          String scmCredential,SealedBuildStore store) implements RunCommand {
+        /** A publication of a build on the worker's disk. */
+        public PublishWorkRun(String runId,dev.codespire.contract.work.WorkPublicationPermit permit,String scmCredential) {
+            this(runId,permit,scmCredential,null);
+        }
         public PublishWorkRun {
             if(runId==null || runId.isBlank())throw new IllegalArgumentException("A publication run is required");
             Objects.requireNonNull(permit,"A publication permit is required");
             if(scmCredential==null || scmCredential.isBlank())throw new IllegalArgumentException("A publication credential is required");
         }
-        @Override public String toString(){return "PublishWorkRun[runId="+runId+", permit="+permit+", scmCredential=***]";}
+        @Override public String toString(){return "PublishWorkRun[runId="+runId+", permit="+permit+", scmCredential=***, store="+store+"]";}
+        /** The same publication under a land fix's permit, enumerating the components once. */
+        public PublishWorkRun withPermit(dev.codespire.contract.work.WorkPublicationPermit next){return new PublishWorkRun(runId,next,scmCredential,store);}
+        /** The build store that holds the build, null for the worker's disk. */
+        public PublishWorkRun withStore(SealedBuildStore holder){return new PublishWorkRun(runId,permit,scmCredential,holder);}
     }
 
     /** Irreversible for this build identity, including permits queued before human takeover. */
@@ -452,7 +476,12 @@ public sealed interface RunCommand {
      * held build's own read credential, and the check containers receive none.
      */
     record VerifyWork(String runId, dev.codespire.contract.work.WorkRunBinding work, java.util.UUID attemptId, String head,
-                      List<String> commands, long timeoutSeconds) implements RunCommand {
+                      List<String> commands, long timeoutSeconds, SealedBuildStore store) implements RunCommand {
+        /** A check of a build on the worker's disk. */
+        public VerifyWork(String runId, dev.codespire.contract.work.WorkRunBinding work, java.util.UUID attemptId, String head,
+                          List<String> commands, long timeoutSeconds) {
+            this(runId, work, attemptId, head, commands, timeoutSeconds, null);
+        }
         public VerifyWork {
             if (runId == null || runId.isBlank()) throw new IllegalArgumentException("A verify names its held run");
             Objects.requireNonNull(work, "A verify binds the exact build");
@@ -461,6 +490,11 @@ public sealed interface RunCommand {
             commands = List.copyOf(Objects.requireNonNull(commands, "commands"));
             dev.codespire.contract.work.VerifyCommands.requireValid(commands);
             if (timeoutSeconds < 1) throw new IllegalArgumentException("A verify needs a time limit");
+        }
+
+        /** The build store that holds the build, null for the worker's disk. */
+        public VerifyWork withStore(SealedBuildStore holder) {
+            return new VerifyWork(runId, work, attemptId, head, commands, timeoutSeconds, holder);
         }
     }
 

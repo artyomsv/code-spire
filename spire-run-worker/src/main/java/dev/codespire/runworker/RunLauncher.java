@@ -238,7 +238,8 @@ public class RunLauncher {
         RunOutcomes.Observed observed = new RunOutcomes.Observed(readers.seen(), outcome, finalization,
                 sidecars.egress(), sidecars.modelProxy());
         RunResult decided = readers.late().shaped(decide(live, observed), failures, live.launch());
-        RunResult result = EgressResults.attach(decided, sidecars.egress());
+        RunResult result = live.watchers().observer().workKept(live.handle(),
+                EgressResults.attach(decided, sidecars.egress()), outcome.stored());
         return new UnitRelease(runtime, live.command().runId()).settle(new UnitRelease.Ending(live.handle(),
                 live.watchers().observer(), finalization, live.launch()), result, failures);
     }

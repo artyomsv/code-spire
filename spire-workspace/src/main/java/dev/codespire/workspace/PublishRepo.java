@@ -205,6 +205,15 @@ public final class PublishRepo implements AutoCloseable {
      * database and no error to notice.
      */
     static String soleRefOf(Path bundle) throws GitAPIException, IOException {
+        return soleRef(bundle).getName();
+    }
+
+    /** The commit that the bundle's one ref names. */
+    static String soleHeadOf(Path bundle) throws GitAPIException, IOException {
+        return soleRef(bundle).getObjectId().name();
+    }
+
+    private static Ref soleRef(Path bundle) throws GitAPIException, IOException {
         List<Ref> offered = new ArrayList<>(Git.lsRemoteRepository()
                 .setRemote(bundle.toAbsolutePath().toString())
                 .setHeads(false)
@@ -220,7 +229,7 @@ public final class PublishRepo implements AutoCloseable {
             // database, and the branch that won would be the one nobody chose.
             throw new AmbiguousBundleException(offered.stream().map(Ref::getName).toList());
         }
-        return offered.getFirst().getName();
+        return offered.getFirst();
     }
 
     /**

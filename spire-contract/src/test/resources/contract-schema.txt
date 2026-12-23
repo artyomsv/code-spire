@@ -67,11 +67,11 @@ ExecuteReviewRun(runId: java.lang.String, execution: dev.codespire.contract.comm
 ExecuteRun(runId: java.lang.String, repo: dev.codespire.contract.scm.RepoRef, remoteUri: java.lang.String, baseBranch: java.lang.String, baseCommit: java.lang.String, branch: java.lang.String, prompt: java.lang.String, harness: java.lang.String, model: java.lang.String, agentImage: java.lang.String, protectedPaths: java.util.List<java.lang.String>, maxWallClockSeconds: long, scmCredential: java.lang.String, harnessCredential: java.lang.String, existingBranch: boolean, protectedBranch: java.lang.String, reasoningEffort: java.lang.String, harnessSignIn: boolean, startFromRunId: java.lang.String, startFromHead: java.lang.String, agentInternet: dev.codespire.contract.work.AgentInternet, payer: dev.codespire.contract.work.HarnessPayer)
 ExecuteUntrustedReviewRun(runId: java.lang.String, execution: dev.codespire.contract.command.RunCommand$ExecuteRun, review: dev.codespire.contract.review.ReviewRunBinding, inputs: dev.codespire.contract.review.HarnessReviewInputs, pullRef: java.lang.String)
 ExecuteWorkDraftRun(runId: java.lang.String, execution: dev.codespire.contract.command.RunCommand$ExecuteRun, draft: dev.codespire.contract.work.WorkDraftBinding)
-ExecuteWorkRun(runId: java.lang.String, execution: dev.codespire.contract.command.RunCommand$ExecuteRun, work: dev.codespire.contract.work.WorkRunBinding, mergedBaseTip: java.lang.String, checkpointRequired: boolean, emptyAllowed: boolean)
+ExecuteWorkRun(runId: java.lang.String, execution: dev.codespire.contract.command.RunCommand$ExecuteRun, work: dev.codespire.contract.work.WorkRunBinding, mergedBaseTip: java.lang.String, checkpointRequired: boolean, emptyAllowed: boolean, store: dev.codespire.contract.store.SealedBuildStore, startStore: dev.codespire.contract.store.SealedBuildStore)
 HoldWorkRun(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunBinding)
-PublishWorkRun(runId: java.lang.String, permit: dev.codespire.contract.work.WorkPublicationPermit, scmCredential: java.lang.String)
+PublishWorkRun(runId: java.lang.String, permit: dev.codespire.contract.work.WorkPublicationPermit, scmCredential: java.lang.String, store: dev.codespire.contract.store.SealedBuildStore)
 SteerRun(runId: java.lang.String, instruction: java.lang.String)
-VerifyWork(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunBinding, attemptId: java.util.UUID, head: java.lang.String, commands: java.util.List<java.lang.String>, timeoutSeconds: long)
+VerifyWork(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunBinding, attemptId: java.util.UUID, head: java.lang.String, commands: java.util.List<java.lang.String>, timeoutSeconds: long, store: dev.codespire.contract.store.SealedBuildStore)
 
 # RunResult
 RunCredentialObserved(runId: java.lang.String, observedAt: java.time.Instant, numbers: java.util.Map<java.lang.String, java.lang.Double>)
@@ -80,7 +80,8 @@ RunFinished(runId: java.lang.String, pushedRef: java.lang.String, changedPaths: 
 RunReviewArtifact(runId: java.lang.String, review: dev.codespire.contract.review.ReviewRunBinding, text: java.lang.String, overCap: boolean, tokenUsage: java.util.Map<java.lang.String, java.lang.Long>, activeWallSeconds: long, egress: java.util.List<dev.codespire.contract.event.RunResult$EgressAttempt>, payer: dev.codespire.contract.work.HarnessPayer)
 RunStarted(runId: java.lang.String, providerRunId: java.lang.String, payer: dev.codespire.contract.work.HarnessPayer)
 RunWorkArtifact(runId: java.lang.String, draft: dev.codespire.contract.work.WorkDraftBinding, text: java.lang.String, repositoryChanged: boolean, tokenUsage: java.util.Map<java.lang.String, java.lang.Long>, activeWallSeconds: long, egress: java.util.List<dev.codespire.contract.event.RunResult$EgressAttempt>, payer: dev.codespire.contract.work.HarnessPayer)
-RunWorkReady(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunBinding, head: java.lang.String, changedPaths: java.util.List<java.lang.String>, tokenUsage: java.util.Map<java.lang.String, java.lang.Long>, activeWallSeconds: long, stepSummary: dev.codespire.contract.work.StepSummary, startFromHead: java.lang.String, empty: boolean, egress: java.util.List<dev.codespire.contract.event.RunResult$EgressAttempt>, payer: dev.codespire.contract.work.HarnessPayer)
+RunWorkReady(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunBinding, head: java.lang.String, changedPaths: java.util.List<java.lang.String>, tokenUsage: java.util.Map<java.lang.String, java.lang.Long>, activeWallSeconds: long, stepSummary: dev.codespire.contract.work.StepSummary, startFromHead: java.lang.String, empty: boolean, egress: java.util.List<dev.codespire.contract.event.RunResult$EgressAttempt>, payer: dev.codespire.contract.work.HarnessPayer, heldIn: dev.codespire.contract.store.HeldIn)
+RunWorkStoreUnavailable(runId: java.lang.String, attemptId: java.util.UUID, permitIssuedAt: java.time.Instant)
 
 # RunVerification
 RunWorkVerified(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunBinding, verification: dev.codespire.contract.work.WorkVerification)
@@ -94,6 +95,9 @@ Prompted(signInId: java.lang.String, verificationUri: java.lang.String, userCode
 # HarnessSignInCommand
 Cancel(signInId: java.lang.String, reason: java.lang.String)
 Start(signInId: java.lang.String, harness: java.lang.String, image: java.lang.String, maxWaitSeconds: long, requestedAt: java.time.Instant, startWithinSeconds: long)
+
+# BuildStoreNotice
+BuildStoresCurrent(stores: java.util.List<dev.codespire.contract.store.SealedBuildStore>, deleted: java.util.List<java.util.UUID>)
 
 # ContextCredential
 ContextCredential(type: java.lang.String, platform: java.lang.String, baseUrl: java.lang.String, authKind: java.lang.String, username: java.lang.String, secret: java.lang.String, projectKeys: java.lang.String, providerId: java.lang.String)
@@ -184,3 +188,12 @@ Refusal(source: java.lang.String, resource: java.lang.String, refusedAt: java.ti
 
 # RunWorkerStatus
 RunWorkerStatus(workerId: java.lang.String, arm: java.lang.String, buildSlots: java.lang.Integer, sequence: long, at: java.time.Instant)
+
+# SealedBuildStore
+SealedBuildStore(id: java.util.UUID, revision: long, connection: java.lang.String)
+
+# BuildStoreConnection
+BuildStoreConnection(id: java.util.UUID, revision: long, endpoint: java.lang.String, region: java.lang.String, bucket: java.lang.String, pathPrefix: java.lang.String, pathStyle: boolean, accessKey: java.lang.String, secretKey: java.lang.String)
+
+# HeldIn
+HeldIn(kind: dev.codespire.contract.store.HeldIn$Kind, storeId: java.util.UUID, host: java.lang.String, why: java.lang.String)

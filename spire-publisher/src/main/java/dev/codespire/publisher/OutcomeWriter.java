@@ -6,6 +6,7 @@ import dev.codespire.workspace.ChangedPath;
 import dev.codespire.secrets.SecretScrub;
 
 import java.io.PrintStream;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +54,9 @@ public final class OutcomeWriter {
      */
     private final SecretScrub scrub;
 
+    /** What {@link #scrub} was made from, so {@link #hiding} can add to it. */
+    private final List<SecretScrub.Credential> hidden;
+
     public OutcomeWriter() {
         this(System.out);
     }
@@ -72,10 +76,30 @@ public final class OutcomeWriter {
     }
 
     public OutcomeWriter(PrintStream out, String username, String secret) {
+        this(out, List.of(new SecretScrub.Credential(username, secret)));
+    }
+
+    private OutcomeWriter(PrintStream out, List<SecretScrub.Credential> hidden) {
         this.out = out;
-        this.scrub = secret == null || secret.isEmpty()
-                ? SecretScrub.none()
-                : SecretScrub.of(List.of(new SecretScrub.Credential(username, secret)));
+        this.hidden = hidden;
+        this.scrub = SecretScrub.of(hidden);
+    }
+
+    /** The same writer, which also removes these: a signed link and the key of a finished build. */
+    OutcomeWriter hiding(List<SecretScrub.Credential> more) {
+        List<SecretScrub.Credential> all = new ArrayList<>(hidden);
+        all.addAll(more);
+        return new OutcomeWriter(out, List.copyOf(all));
+    }
+
+    /** The finished build is in the build store. */
+    void stored(long bytes) {
+        write(entry("event", "stored", "bytes", bytes));
+    }
+
+    /** The finished build did not go to the build store. It stays where it was. */
+    void storeFailed(String cause) {
+        write(entry("event", "store_failed", "cause", cause));
     }
 
     public void pushed(String ref, List<ChangedPath> changed) {

@@ -1104,6 +1104,7 @@ public class FactoryRunProjection {
             case RunResult.RunFailed failed -> failed(failed);
             // Neither an outcome nor a charge: the credential feedback keeps it on the pool member.
             case dev.codespire.contract.event.RunCredentialObserved observed -> { }
+            case dev.codespire.contract.event.RunWorkStoreUnavailable delayed -> { }
         }
         RunEgressRecords.record(dataSource, result);
         push(result.runId());

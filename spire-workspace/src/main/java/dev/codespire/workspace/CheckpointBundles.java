@@ -51,6 +51,43 @@ public final class CheckpointBundles {
         }
     }
 
+    /**
+     * One bundle of a finished build: the one whose own head is {@code head}.
+     *
+     * @param handoff  the directory the agent wrote its bundles to
+     * @param maxBytes a longer bundle is refused while it is read
+     */
+    public record Wanted(Path handoff, String head, long maxBytes) {
+    }
+
+    /**
+     * Copies the wanted bundle into {@code store}. Every bundle goes from the run's base to its head, so this one alone
+     * holds the whole build. No link is followed.
+     *
+     * @return the copy
+     * @throws BundleTooLargeException     when no readable bundle has the head and one was over the cap
+     * @throws CheckpointMissingException  when no readable bundle has the head
+     */
+    public static Path copyOf(Wanted wanted, Path store) throws IOException {
+        BundleTooLargeException tooLarge = null;
+        for (Path bundle : newestFirst(wanted.handoff())) {
+            try {
+                Path copy = PublishRepo.copyOutOfReach(bundle, store, wanted.maxBytes());
+                if (wanted.head().equals(PublishRepo.soleHeadOf(copy))) {
+                    return copy;
+                }
+            } catch (BundleTooLargeException over) {
+                tooLarge = over;
+            } catch (IOException | GitAPIException | RuntimeException unreadable) {
+                // An older bundle may still have the head; the end of the loop names the failure.
+            }
+        }
+        if (tooLarge != null) {
+            throw tooLarge;
+        }
+        throw new CheckpointMissingException(wanted.head());
+    }
+
     /** One unreadable bundle is not the end: an older one may still hold the head. */
     private static void fetchQuietly(Git git, Path bundle, Path store, long maxBytes) {
         try {

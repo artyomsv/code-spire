@@ -50,11 +50,14 @@ public final class VerifyPrepareMain {
             handoff = Path.of(Env.required(env, "SPIRE_HANDOFF_DIR"));
             maxBytes = Long.parseLong(Env.required(env, "SPIRE_BUNDLE_MAX_BYTES"));
         } catch (RuntimeException misconfigured) {
-            new OutcomeWriter(stdout).failed("PUBLISHER_MISCONFIGURED", misconfigured.getMessage());
+            new OutcomeWriter(stdout).hiding(StoreSettings.secretsIn(env))
+                    .failed("PUBLISHER_MISCONFIGURED", misconfigured.getMessage());
             return MISCONFIGURED;
         }
-        return prepare(remote, base, head, new GitCredential(username, secret), workspace, handoff, maxBytes,
-                new OutcomeWriter(stdout, username, secret));
+        OutcomeWriter outcome = new OutcomeWriter(stdout, username, secret).hiding(StoreSettings.secretsIn(env));
+        int fetched = StoredHandoff.fetchOrReport(env, new StoredHandoff.Wanted(head, handoff), outcome);
+        return fetched != PREPARED ? fetched
+                : prepare(remote, base, head, new GitCredential(username, secret), workspace, handoff, maxBytes, outcome);
     }
 
     /** Separate from {@link #run} so a test can use a local origin, which the remote rules refuse. */
