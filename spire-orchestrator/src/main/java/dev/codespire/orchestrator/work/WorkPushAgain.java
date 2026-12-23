@@ -21,14 +21,16 @@ public class WorkPushAgain {
     @Inject WorkClock clock;
 
     public record Opportunity(long generation, UUID fixId, UUID parkedAttemptId, long revision) {}
-    private record Candidate(Opportunity offer, WorkExecution checkpoint, String review) {}
+    private record Candidate(Opportunity offer, WorkExecution checkpoint) {}
 
     /** Keep the live read local. Tracker evidence and current path policy are measured on the command. */
     Opportunity offer(List<WorkItemEvent> facts) {
         var item = facts.getLast();
         if (!waiting(item)) return null;
         var source = sources.get(item.sourceId()).orElse(null);
-        if (source == null || !source.enabled()) return null;
+        if (source == null || !source.enabled() || !item.authority().sameDecisionAuthority(WorkItemTransitions.authority(source))
+                || !WorkReview.reviewAuto(item) || !item.progress().withinKeepingExecution(item.policy().limits(), "deliver")
+                || !delivery.available(item, "deliver")) return null;
         try (var c = dataSource.getConnection()) {
             var candidate = candidate(c, facts, source, false);
             return candidate == null ? null : candidate.offer();
@@ -53,10 +55,13 @@ public class WorkPushAgain {
                 .filter(event -> "PHASE_STARTED".equals(event.milestone()) && "deliver".equals(event.phase())
                         && offer.parkedAttemptId().equals(event.progress().attemptId()))
                 .map(event -> event.progress().execution()).findFirst().orElse(null);
-        if (checkpoint == null || !checkpoint.deliverable() || !checkpoint.pullRequest().equals(reviewed.pullRequest())
+        if (checkpoint == null || !checkpoint.deliverable() || !reviewed.pullRequest().equals(checkpoint.pullRequest())
                 || !checkpoint.build().preparationBinding().equals(item.preparation().binding())) return null;
         String review = ReviewIds.reviewId(source.repository(), reviewed.pullRequest().number());
-        if (lock) WorkReviewFixRows.lock(c, review);
+        if (lock) {
+            WorkReviewFixRows.lock(c, review);
+            WorkReviewFixRows.withdrawStale(c, review);
+        }
         if (WorkReviewFixRows.manualFixLive(c, review)) return null;
         try (var ps = c.prepareStatement("""
                 SELECT 1 FROM work_delivery_effect d
@@ -85,7 +90,7 @@ public class WorkPushAgain {
             ps.setString(10, request.control().branch());
             ps.setObject(11, item.repositoryId());
             try (var rows = ps.executeQuery()) {
-                return rows.next() ? new Candidate(offer, checkpoint, review) : null;
+                return rows.next() ? new Candidate(offer, checkpoint) : null;
             }
         }
     }
@@ -95,11 +100,17 @@ public class WorkPushAgain {
         if (!waiting(seen)) return stale(seen);
         var observed = transitions.observe(seen);
         return transitions.underLock(id, (c, history, item) -> {
-            if (!seen.equals(item) || !transitions.current(c, observed) || observed.evidence().failure() != null
+            if (!seen.equals(item) || expected.revision() != history.size() || !transitions.current(c, observed) || observed.evidence().failure() != null
                     || observed.artifacts().failure() != null || !Objects.equals(observed.preparation(), item.preparation())
                     || !item.authority().sameDecisionAuthority(WorkItemTransitions.authority(observed.source()))) return stale(item);
             var candidate = candidate(c, WorkItemTransitions.facts(history), observed.source(), true);
             if (candidate == null || !candidate.offer().equals(expected)) return stale(item);
+            var spent = delivery.storedCommand(c, expected.parkedAttemptId());
+            var checkpoint = candidate.checkpoint();
+            if (spent == null || !spent.permit().reviewFix() || !spent.runId().equals(checkpoint.runId())
+                    || !spent.permit().deliveryAttemptId().equals(expected.parkedAttemptId())
+                    || !spent.permit().head().equals(checkpoint.head()) || !spent.permit().work().equals(checkpoint.build())
+                    || !spent.permit().expectedRemoteHead().equals(item.progress().execution().head())) return stale(item);
             var selection = transitions.select(observed, item);
             var resume = item.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
                     selection, "deliver", "awaiting_input", item.reason(), item.milestone(), null,
@@ -119,7 +130,7 @@ public class WorkPushAgain {
                 if (ps.executeUpdate() != 1) throw new SQLException("Lost locked repair round");
             }
             transitions.decide(c, new WorkItemTransitions.Decision(history, next, "push-again:" + expected.parkedAttemptId()));
-            delivery.issueRetry(c, next, expected.parkedAttemptId(), observed);
+            delivery.issueRetry(c, next, spent.permit(), observed);
             return new WorkItemTransitions.Outcome(202, next.reason(), next);
         });
     }

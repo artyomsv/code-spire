@@ -248,6 +248,24 @@ class PublishCycleTest {
     }
 
     @Test
+    void aFreshReviewPermitGatesTheStoredBundleAgainstNewRestrictions(@TempDir Path dir) throws Exception {
+        Path bare = origin(dir);
+        Path seed = dir.resolve("seed");
+        String base = rev(seed, "HEAD");
+        git(seed, "git", "push", "origin", "main:" + ITEM_BRANCH);
+        Path bundle = agentBundle(dir, bare, base, "echo TEST-fix > FIX.md");
+        String tip = rev(dir.resolve("agent-ws"), "HEAD");
+        var permit = PublicationPolicy.permitted(tip, NOW, NOW.plusSeconds(60), Clock.fixed(NOW, ZoneOffset.UTC))
+                .onExistingBranch(base, null).forReviewFix();
+        try (PublishRepo repo = PublishRepo.cloneBranch(bare.toUri().toString(), "main", dir.resolve("publish"), null)) {
+            var cycle = new PublishCycle(repo, base, ITEM_BRANCH, List.of("FIX.md"), 10_000_000L, null, outcome, permit, "main");
+            assertFalse(cycle.handle(bundle));
+        }
+        assertTrue(written().contains("gate_refused"), written());
+        assertEquals(base, rev(bare, "refs/heads/" + ITEM_BRANCH));
+    }
+
+    @Test
     void aMovedRemoteHeadRefusesThePush(@TempDir Path dir) throws Exception {
         Path bare = origin(dir);
         Path seed = dir.resolve("seed");

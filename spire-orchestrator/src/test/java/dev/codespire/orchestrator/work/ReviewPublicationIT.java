@@ -92,6 +92,35 @@ class ReviewPublicationIT extends WorkReviewFixFixture {
         assertEquals(409, fixResource.pushAgain(id, second).getStatus());
     }
 
+    @Test void aChangedGateCannotLeaveAnotherOpportunity() throws Exception {
+        String id = delivered(61);
+        var parked = exhausted(id);
+        saga.on(parked);
+        assertEquals(202, fixResource.pushAgain(id, fixResource.get(id).pushAgain()).getStatus());
+        var attempt = store.load(id).progress().attemptId();
+        delivery.advance(attempt);
+        saga.on(new RunResult.RunFinished(parked.runId(), null, List.of("TEST-file"),
+                List.of(new RunResult.BlockedChange("TEST-file", "MODIFY")), Map.of("INPUT", 7L), false, List.of()));
+        delivery.advance(attempt);
+        handedAtReview(id, "review_fix_publication_failed", HEAD);
+        assertNull(fixResource.get(id).pushAgain());
+        assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", parked.runId()));
+    }
+
+    @Test void lossInFlightAtTheClickPreventsDispatchAndHandsBackTheReviewedExecution() throws Exception {
+        String id = delivered(61);
+        var parked = exhausted(id);
+        saga.on(parked);
+        int sent = publications.size();
+        assertEquals(202, fixResource.pushAgain(id, fixResource.get(id).pushAgain()).getStatus());
+        var attempt = store.load(id).progress().attemptId();
+        saga.on(new RunResult.RunPublicationParked(parked.runId(), parked.work(), parked.deliveryAttemptId(), FIXED, HEAD, false));
+        delivery.advance(attempt);
+        handedAtReview(id, "review_fix_publication_failed", HEAD);
+        assertEquals(sent, publications.size());
+        assertNull(fixResource.get(id).pushAgain());
+    }
+
     @Test void manualFixAndLostStorageWithdrawTheOpportunity() throws Exception {
         String id = delivered(61);
         var parked = exhausted(id);

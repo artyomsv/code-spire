@@ -56,6 +56,14 @@ final class WorkReviewFixFailure {
                 return publication(c, facts, run);
             }
         }
+        if (WorkReviewFixLifecycle.PUSH_AGAIN.equals(item.reason()) && WorkReviewFixLifecycle.inProgress(facts)
+                && !"publication_failed".equals(refusal.reason())) {
+            var request = WorkReviewFixLifecycle.request(facts);
+            String reason = "review_fix_publication_failed";
+            WorkReviewFixRows.handed(c, request.progress().attemptId(), reason,
+                    "checkpoint_lost".equals(refusal.reason()) ? "CHECKPOINT_MISSING" : "GATE_REFUSED");
+            return WorkReviewFixLifecycle.handed(item, reason, request.progress().execution());
+        }
         return WorkItemLifecycle.state(item, "stopped", refusal.reason(), "WORK_ITEM_REFUSED",
                 item.gate(), item.progress().reserve(false));
     }

@@ -55,6 +55,7 @@ function roundNote({ reason, note }: ReviewFixView): string | null {
     case 'INTERNAL': return 'Internal forge error';
     case 'NON_FAST_FORWARD': return 'Branch moved';
     case 'PUSH_TRANSPORT_FAILED': return 'Connection failed';
+    case 'CHECKPOINT_MISSING': return 'The finished repair is no longer available';
     case 'GATE_REFUSED': return 'Publication gate refused';
     default: return null;
   }

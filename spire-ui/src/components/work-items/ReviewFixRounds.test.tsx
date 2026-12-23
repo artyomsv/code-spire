@@ -181,6 +181,7 @@ it.each([
   ['POLICY', 'Branch policy'],
   ['ACCESS', 'Write access denied'],
   ['INTERNAL', 'Internal forge error'],
+  ['CHECKPOINT_MISSING', 'The finished repair is no longer available'],
   ['refs/heads/TEST-secret', 'The forge refused the repair push'],
 ])('renders only recognized publication categories for %s', async (note, message) => {
   const reason = 'review_fix_forge_refused';
