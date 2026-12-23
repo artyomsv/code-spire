@@ -68,7 +68,7 @@ which binds at once. They were removed after the test, and no volume of theirs w
   nothing (the machine's address is private, so every policy blocks it).
 - **A volume that moves between nodes.** On both clusters the scheduler put every pod of one item on one node. That
   no two pods need one claim on two nodes at once is read from the code. No node was cordoned: on the home cluster
-  that would have touched production.
+  that would have touched production. (Seen since, on 2026-12-22: PARALLEL-BUILDS-ACCEPTANCE.md, step B.)
 - **A model in a build.** The agent was a script. A model's long session, a real package download in a build, the
   charge of a held build and a plan of several steps have no live run on any cluster.
 - **A land fix**, the retention's release of a claim after 7 days, a quota that fills, and a lost volume.

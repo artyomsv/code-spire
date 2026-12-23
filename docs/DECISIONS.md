@@ -205,7 +205,7 @@ this arm.
   abandoned held unit at each sweep; whether a build may publish is the database's answer.
 - **Work that can no longer be published is released after a set time, on both arms** (`spire.run.held-retention`, 7 days;
   operator decision 2026-12-18). A row says which arm holds its unit, so a worker of another arm leaves it alone.
-- **A build that continues another run** (a later plan step, a retried build, a land fix) is its own kind of lane work,
+- **A build that continues earlier work** (a later plan step, a retried build, or a land fix on the delivered branch) is its own kind of lane work,
   `CONTINUED_BUILD`, refused here as `kubernetes_cannot_continue_a_build` until step 6.
 - **A build that continues** (amended 2026-12-19, step 6). A later plan step and a retried build read the previous
   run's handoff, which is a parked unit's claim that no pod holds. The new unit's `fetch` init container mounts it

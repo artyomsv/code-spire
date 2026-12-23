@@ -390,8 +390,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   statuses and the tails before it deletes the pod. A permit removes a verify's leftovers before its mark.
   **Step 6, a build that continues** (branch `feat/k8s-continued-builds`, ADR-052 amended 2026-12-19; in CI on kind;
   live-proven the same day on a local kind cluster for Retry build to a pull request, with a stand-in agent, in
-  docs/factory/M5-K8S-CONTINUED-ACCEPTANCE.md; a plan of several steps and a land fix not): a later plan step, a retried build and a land fix run on Kubernetes. A unit that starts from
-  a checkpoint mounts the previous run's claim read-only in its `fetch` init container as volume `checkpoint`
+  docs/factory/M5-K8S-CONTINUED-ACCEPTANCE.md; a plan of several steps and a land fix not): a later plan step or a retried build can start from a
+  checkpoint; with no earlier bundle a step starts from the base, and so does a retry whose optional checkpoint is gone. A land fix and
+  every retry of it clone the delivered branch at the approved head, never a checkpoint; the retry's prompt says what verify found. A unit that
+  starts from a checkpoint mounts the previous run's claim read-only in its `fetch` init container as volume `checkpoint`
   (`CheckpointClaim`), and its proxy pod mounts it in `seal` only, so the scheduler puts both where the claim is.
   Never let an agent, a gate or a publisher mount another run's volume. A parked unit is found by its anchor alone:
   ask `PublicationRuntime.checkpointReadable` (anchor held, claim listed, not being deleted), never `discoverUnits`,
@@ -406,7 +408,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (`CheckProxyEnvironment`). A refused verify is `verify_could_not_run`; only the run worker's log names why.
   A permit lasts `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 on Docker, 300 from the chart). Two build-lane workers on
   one run namespace are not supported: a sibling's watchdog can cancel a live verify.
-  **Several factory runs at a time** (artyomsv/code-spire#668, 2026-12-22; in CI, not live-proven): `SPIRE_RUN_BUILD_CONCURRENCY`
+  **Several factory runs at a time** (artyomsv/code-spire#668, 2026-12-22; live-proven the same day with three slots and a stand-in agent
+  on Docker, local kind and the home cluster, in docs/factory/PARALLEL-BUILDS-ACCEPTANCE.md; a stop under a build not): `SPIRE_RUN_BUILD_CONCURRENCY`
   slots (default 1, chart `runWorker.buildConcurrency`) on the pool `build-runs`. The chart checks its quota against the
   slots with the sizes in `deploy/helm/spire/files/unit-sizes.yaml`; change a pod's size in Java and in that file together. A stop interrupts
   those threads, so after every new blocking wait of a build, a `/fix` or a check ask `isAbandoned` (`WorkerStopped`)
