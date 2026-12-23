@@ -282,7 +282,7 @@ public class WorkDelivery {
             if ("publishing".equals(effect.state()) && WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(history))) {
                 var command = unclaimed(c, effect.attempt());
                 return command != null && command.permit().reviewFix() && command.permit().validAt(clock.now())
-                        ? new Claim(command, null, null) : null;
+                        ? new Claim(permits.forDispatch(c, command), null, null) : null;
             }
             PullRequestSink sink=clients.pullRequestSink(account);
             var run=runs.find(effect.run()).orElseThrow();

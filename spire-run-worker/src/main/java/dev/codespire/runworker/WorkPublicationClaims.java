@@ -158,6 +158,7 @@ public class WorkPublicationClaims {
                 UPDATE runworker.work_run SET state='finished',final_result=?,release_pending=true,updated_at=now()
                 WHERE run_id=? AND permit_id IS NOT DISTINCT FROM ? AND clock_timestamp() >= ?
                   AND NOT checkpoint_lost AND final_result IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM runworker.work_publication_declined WHERE attempt_id=? AND issued_at=?)
                   AND NOT EXISTS (SELECT 1 FROM runworker.run_claim WHERE run_id=? AND slot='cancel')
                   AND NOT EXISTS (SELECT 1 FROM runworker.work_publication_revocation WHERE run_id=? AND binding=?)
                 """)) {
@@ -165,9 +166,11 @@ public class WorkPublicationClaims {
             ps.setString(2, request.runId());
             ps.setObject(3, request.permit().parkedAttemptId());
             ps.setTimestamp(4, Timestamp.from(request.permit().expiresAt()));
-            ps.setString(5, request.runId());
-            ps.setString(6, request.runId());
-            ps.setString(7, request.permit().work().publicationKey());
+            ps.setObject(5, request.permit().deliveryAttemptId());
+            ps.setTimestamp(6, Timestamp.from(request.permit().issuedAt()));
+            ps.setString(7, request.runId());
+            ps.setString(8, request.runId());
+            ps.setString(9, request.permit().work().publicationKey());
             return ps.executeUpdate() == 1;
         }
     }

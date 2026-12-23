@@ -71,7 +71,12 @@ public class WorkDeliveryPermits {
             ps.setObject(5, effect.attempt());
             ps.executeUpdate();
         }
-        return permitted.withStore(stores.holding(c, effect.run(), effect.run()).orElse(null));
+        return forDispatch(c, permitted);
+    }
+
+    /** Redelivery keeps the stored permit and attaches the current store keys only for transport. */
+    RunCommand.PublishWorkRun forDispatch(Connection c, RunCommand.PublishWorkRun command) throws SQLException {
+        return command.withStore(stores.holding(c, command.runId(), command.runId()).orElse(null));
     }
 
     private RunCommand.PublishWorkRun permitted(Wanted wanted) {
