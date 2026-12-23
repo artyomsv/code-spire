@@ -1,6 +1,61 @@
 {
   "releases": [
     {
+      "version": "0.4.0",
+      "date": "2026-12-23",
+      "entries": [
+        {
+          "type": "added",
+          "headline": "Set how many factory runs run at once in the Helm chart and Compose",
+          "refs": [
+            "artyomsv/code-spire#669"
+          ]
+        },
+        {
+          "type": "added",
+          "headline": "One run worker can do several factory runs at the same time",
+          "refs": [
+            "artyomsv/code-spire#668"
+          ]
+        },
+        {
+          "type": "added",
+          "headline": "Enter an API key once for reviews and agent runs, and give it a monthly budget",
+          "refs": [
+            "artyomsv/code-spire#681"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "The repair of a failed check finds errors that are far from the end of the job log",
+          "refs": [
+            "artyomsv/code-spire#663"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "The factory repairs a pull request that conflicts with its base while its review waits",
+          "refs": [
+            "artyomsv/code-spire#664"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "Retry build no longer runs beside a late check of the same build",
+          "refs": [
+            "artyomsv/code-spire#667"
+          ]
+        },
+        {
+          "type": "security",
+          "headline": "An API key is never inside the agent of a run, builds included",
+          "refs": [
+            "artyomsv/code-spire#662"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.3.6",
       "date": "2026-12-22",
       "entries": [
