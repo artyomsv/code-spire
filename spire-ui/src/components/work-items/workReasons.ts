@@ -138,6 +138,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   timed_out: 'The checks did not finish within the verify time limit.',
   checkpoint_missing: "The build's commits could not be read for verification.",
   verify_could_not_run: 'Verification could not run.',
+  runtime_quota_full: 'The checks could not start, because the quota of the run namespace was full. There is room again when a kept build is approved, when a stopped one is removed, or when the quota is raised.',
   // A plan built step by step (M4 slice 3, decisions 7 and 11).
   step_run_failed: "The step's run failed before it was verified; Retry builds this step again from where it started.",
   step_checkpoint_lost: "This step's commits are gone and so is where it started; Readmit builds the plan again from step 1.",

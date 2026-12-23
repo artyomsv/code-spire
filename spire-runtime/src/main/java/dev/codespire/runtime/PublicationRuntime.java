@@ -12,6 +12,15 @@ public interface PublicationRuntime extends RunRuntime {
     boolean publicationHeld(RunHandle handle);
 
     /**
+     * Whether something of the unit still runs that {@link #cancel} would stop. A held build keeps its ended parts for
+     * days, and this tells them from an abandoned process. It is asked for the log only, never to decide on a stop. The
+     * default is the loud answer.
+     */
+    default boolean hasLiveProcess(RunHandle handle) {
+        return true;
+    }
+
+    /**
      * Create or observe this permit's publisher, with no init or agent execution.
      * A repeated permit observes the same publisher instance, including after worker restart.
      * The caller commits its claim before invoking this operation and supplies validated configuration.

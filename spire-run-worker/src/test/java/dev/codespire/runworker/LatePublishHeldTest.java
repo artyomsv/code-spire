@@ -154,7 +154,9 @@ class LatePublishHeldTest {
         arm.gate = List.of();
         arm.end = PublishEnd.notStarted("TEST-quota");
 
-        assertPublisherFailed(launch());
+        RunResult.RunFailed failed = assertPublisherFailed(launch());
+
+        assertEquals(LatePublish.GATE_NOT_CLEAN + "TEST-quota", failed.detail(), "the run page needs the gate's reason");
     }
 
     /** A gate that was killed may not have reached the last bundle, so the checkpoint it printed is not the build's. */

@@ -64,9 +64,14 @@ describe('ticket after land (M4)', () => {
 describe('verify reasons (M4)', () => {
   it.each(['verify_failed', 'verify_unverified', 'verify_accepted_unverified', 'verify_skipped_no_checks', 'accept_requires_unverified_result',
     'unverified_result_not_acceptable', 'verify_stopped_by_operator', 'check_failed', 'no_checks_declared', 'tool_missing',
-    'timed_out', 'checkpoint_missing', 'verify_could_not_run', 'verify_command_invalid', 'verify_timeout_out_of_range'])('%s has a sentence', reason => {
+    'timed_out', 'checkpoint_missing', 'verify_could_not_run', 'runtime_quota_full', 'verify_command_invalid', 'verify_timeout_out_of_range'])('%s has a sentence', reason => {
     expect(workReason(reason)).not.toBe(reason);
   });
+});
+
+it('names a full quota without telling a reader of the history to press a button', () => {
+  expect(workReason('runtime_quota_full')).toContain('quota');
+  expect(workReason('runtime_quota_full')).not.toContain('Retry build');
 });
 
 describe('land setup reasons (M4 land)', () => {

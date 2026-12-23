@@ -21,13 +21,15 @@ final class WatchdogFixture {
 
     final Leases leases = new Leases();
 
+    final RunRegistry registry = new RunRegistry();
+
     private final OrphanWatchdog watchdog = new OrphanWatchdog();
 
     WatchdogFixture(RunLauncherTest.FakeRuntime runtime, RunClaimStore claims) {
         watchdog.runtime = runtime;
         watchdog.claims = claims;
         watchdog.leases = leases;
-        watchdog.registry = new RunRegistry();
+        watchdog.registry = registry;
         watchdog.results = new Reporter(reported);
         watchdog.enabled = true;
         watchdog.staleAfterSeconds = STALE_AFTER.toSeconds();

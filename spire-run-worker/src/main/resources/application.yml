@@ -265,6 +265,9 @@ spire:
 # looks every shutdown-check-interval, and then interrupts them. Its default of 60 s would let the kill come first. A
 # build that is interrupted is left as it is for the next worker (WorkerStopped). StopTime adds these to
 # spire.run.shutdown-budget.
+#
+# RunSlotPools makes both pools before the library does, with the longest time a thread may be busy before Vert.x warns:
+# the lane's unprocessed-record-max-age.ms below. The library has no setting for that time.
 smallrye:
   messaging:
     worker:
