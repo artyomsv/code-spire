@@ -51,14 +51,17 @@ final class StoreBundle implements AutoCloseable {
 
     /** Says which bundle holds the head, or why none may go to the store. */
     void report(String head, OutcomeWriter outcome) {
-        report(head, StoreBudget.of(LIMIT, System::nanoTime), outcome);
+        if (isAskedFor(head)) {
+            report(head, StoreBudget.of(LIMIT, System::nanoTime), outcome);
+        }
     }
 
-    /** @return the SHA-256 of the bundle that it named */
+    /**
+     * The same within this budget, and only for a caller that knows that it is asked for.
+     *
+     * @return the SHA-256 of the bundle that it named
+     */
     Optional<String> report(String head, StoreBudget budget, OutcomeWriter outcome) {
-        if (!isAskedFor(head)) {
-            return Optional.empty();
-        }
         Optional<String> digest = Optional.empty();
         String why = NOT_PROVED;
         try {
