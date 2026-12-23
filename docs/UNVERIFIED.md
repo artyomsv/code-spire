@@ -3085,3 +3085,23 @@ authorized label to one idle item and withhold delivery for another until the li
 scan finds it. Replay each route and check for a single gate under an approval
 policy. Confirm a denied actor cannot admit either fresh control item. Record both
 account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-comparison).
+
+## Work-item subscription prices
+
+After upgrading the orchestrator through V164, compare both work-item GETs for an existing seat-paid
+item with the stored prices of its specification and build runs. Check that the item total agrees with
+the individual runs without rerunning them. On a mixed item, confirm the API subtotal and budget usage
+exclude subscription prices. Watch the work-item feed during a new run and confirm its item refreshes
+after the charge commits without a workflow event. Check that the list and detail show the same blue
+subscription price and tooltip, with real spend above it on mixed items. For incomplete prices, hover
+over each subtotal or dash and check the missing-call count. Confirm any unknown usage warning remains
+visible alongside the price.
+
+On the detail page, follow Run history links for specification, plan, build and retry runs across
+attempts. Compare each price and tooltip with Runs, including an unlisted subscription run. Check
+that pending dispatches have no price and held builds retain their links. When a missing price
+arrives, verify the row and the item total refresh together without a manual reload.
+Check that a missing charge marks only its payer incomplete both while a build awaits delivery
+and after the run finishes. In a test deployment,
+reassign a run before a price edit commits and verify the new owner refreshes after publication.
+Confirm a failed publication leaves spend intact and a retry delivers the queued change.
