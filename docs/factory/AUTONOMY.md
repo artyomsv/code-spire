@@ -326,16 +326,23 @@ a silent drop. Expiry windows are per-profile.
 
 ### Human takeover
 
-A person pushing to the branch or commenting on the pull request sets `human_takeover` and suspends
-automation for that work item until an operator resumes it.
+A person pushing to the work branch, editing or synchronizing the linked pull request, submitting
+a commented review, or leaving an inline or conversation comment suspends automation with
+`human_takeover`. The factory supersedes any open gate and releases the reservation. An operator
+must review the current head and explicitly resume the item. Publication already underway may finish.
 
-The reasoning is not politeness. An agent that races a human produces conflicting commits, duplicate
-review requests and a reviewer bot arguing with a maintainer in a public thread. The prior art is
-explicit that a repository's reputation is a safety control, not a growth throttle.
+For verified GitHub deliveries, the factory checks the acting sender. A Bot account can perform
+these actions without pausing work. Only when the account type is absent does the factory also
+recognize a login ending in `[bot]`. An explicit User takes precedence. Unknown senders receive no
+exemption. Recorded and current factory and reviewer identities still qualify by account ID.
 
-Two things are not takeover (ADR-048). A person merging or closing the pull request on GitHub is a fact
-about the item: a merge completes it with that person as merger, a close stops it. And the factory's own
-pushes and merge, from the recorded or the current bot identity, belong to the land effect.
+The factory checks commands, approvals, merges and closes separately (ADR-048). A bot label
+grants no permission to run `/fix` or approve a gate. Approval requires a live human review on
+the bound head and the required permissions. A confirmed external merge completes the item with
+the recorded merger, and a close stops it. The factory handles its own merge through the land effect.
+
+External comments never become factory fix targets. The review loop continues to use the factory's
+findings and existing check reporting. Tracker activity follows its own rules.
 
 ## 5. The push gate
 

@@ -4764,4 +4764,11 @@ an older one cannot read. A deleted place has no keys, and the older setting pag
 The review on artyomsv/code-spire#652 exposed a gap in factory activity delivery. A submitted review,
 an inline comment and a conversation comment could all arrive as `comment` with only a numeric sender id.
 Verified GitHub deliveries now carry the root sender's bot classification, optional login and a controlled
-action description alongside that id. Existing routing, authorization and takeover decisions remain unchanged.
+action description alongside that id.
+
+A scanning app can now review or comment on a linked factory pull request without suspending the
+item. The same rule covers branch pushes and pull request edits and updates. After special routes,
+the locked takeover decision records an ignored bot delivery once and leaves gates and reservations
+intact. People still trigger takeover and require operator resume. Authorization, live approval checks,
+merge attribution and close handling remain separate. External comments supply no fix targets and
+check reporting is unchanged. Live verification is pending in [UNVERIFIED.md](UNVERIFIED.md).

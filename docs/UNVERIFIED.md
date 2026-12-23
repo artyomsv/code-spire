@@ -3086,9 +3086,14 @@ scan finds it. Replay each route and check for a single gate under an approval
 policy. Confirm a denied actor cannot admit either fresh control item. Record both
 account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-comparison).
 
-## Factory activity attribution on a live scanning review
+## Factory takeover during a live scanning review
 
-Pending a deployed build and a real scanning review. Record the factory pull request, account, UTC
-delivery times and work item state before and after the review and inline comments. Check that each
-verified delivery carries the expected sender id, login, bot flag and distinct action without retaining
-comment text. This wire change alone leaves the takeover decision unchanged.
+Pending human verification on a deployed build. Record the build version, factory pull request,
+work item, scanning account and UTC times. Capture the item's phase, status and reason before
+a real code-scanning bot submits a commented review and again after the review and its inline comments.
+
+For each delivery, record the delivery ID and processing time. Check the verified sender ID, login,
+bot flag and action, and confirm one `ignored_bot` SCM receipt per delivery for the unrelated app.
+Confirm the item stayed active throughout, with no takeover event or manual resume, and that normal
+review processing continued without duplicate fix targets. Record the observations and result here.
+Omit comment bodies and credentials.
