@@ -86,11 +86,12 @@ a command with its stores: each row keeps `withStore(null)` or `withoutStores()`
 disk although a store was asked for: a cause of the upload such as `unreachable` or `address_refused`, or `bundle_not_proved`, `store_unreadable`, `no_report`, `not_confirmed`, `wrong_size` or `not_supported`. The orchestrator adds
 `keys_unreadable` itself when it could not open the saved keys and sent no store. A ready of a plan step that committed nothing
 (`empty`) names no place.
-`RunWorkStoreUnavailable(runId, attemptId, permitIssuedAt)` on `cs.run-results` is no outcome: the run worker asked the store
-before it claimed the permit, got no answer and claimed nothing. The orchestrator takes back that one permit, found by its
+`RunWorkStoreUnavailable(runId, attemptId, permitIssuedAt)` on `cs.run-results` is no outcome. Nothing was pushed under this permit. Either the
+run worker asked the store before it claimed the permit and got no answer, or it claimed the permit and the publisher could not read the
+store before any push (artyomsv/code-spire#683). The orchestrator takes back that one permit, found by its
 `issuedAt`, and the delivery is `pending` again with the reason `build_store_unavailable`. It never cancels the run. The first permit of
 a delivery is sent without a question to the store, because only the run worker knows whether the build is still on its disk. After
-this message the orchestrator asks the store before it sends another permit. While every arm keeps every disk, no run worker sends it. The run worker
+this message the orchestrator asks the store before it sends another permit. Only an arm that frees disks sends it, so today the one on Kubernetes. The run worker
 records the permit as declined, so a second copy of it publishes nothing, and repeats the report until the broker has it.
 
 **Which file goes to the store.** Two containers of the publisher image share the work, because only one of them has a clone
@@ -111,6 +112,11 @@ gate run once more, without a link and without a key (`PublicationRuntime.gateAg
 not. The build then stays on its disk, and `why` is the cause that the first gate gave or `no_report`. There is no third gate, and never a second
 publisher that pushes.
 
+**Who reads the object** (artyomsv/code-spire#683, Kubernetes only). `spire-clone` for a build that starts from another one, `spire-verify-prepare` for a
+check, and `spire-publish-permitted` for a permit. Each gets a link, the data key and a budget, and writes the bundle to its own temporary
+directory. The publisher ends its read early enough to push inside the permit. When it could not read the store it exits with 3 and
+says `STORE_UNAVAILABLE`, before any push.
+
 Their environment is made for each container by the run worker. An operator sets none of it:
 
 | Variable | Read by | Meaning |
@@ -119,13 +125,15 @@ Their environment is made for each container by the run worker. An operator sets
 | `SPIRE_STORE_BUNDLE` | `spire-handoff-store` | the SHA-256 from `store_bundle` |
 | `SPIRE_STORE_PUT_URL` | `spire-handoff-store`, and the held gate on Kubernetes | a signed link to write one object. A secret |
 | `SPIRE_STORE_GET_URL` | `spire-clone`, `spire-verify-prepare`, `spire-publish-permitted` | a signed link to read one object. A secret. Without it the bundles are read from the disk |
+| `SPIRE_STORE_ADDRESS` | `spire-clone` on Kubernetes | the address of the store, looked up and checked by the run worker, because the clone can look up no name. It is checked again |
 | `SPIRE_STORE_KEY` | all that read or write the object | the data key of this one build. A secret |
 | `SPIRE_STORE_RUN` | all that read or write the object | the run whose work the object is |
 | `SPIRE_STORE_BUDGET_SECONDS` | all that read or write the object | whole seconds for the copy, the encryption and the transfer together, for the held gate from its own start; 600 when it is not set |
 | `SPIRE_STORE_UNTIL_EPOCH_SECONDS` | the held gate on Kubernetes | the moment when its work for the store must have ended, in seconds since 1970. The earlier of the two limits counts |
 
 A transfer that fails for any cause but a 404 is `STORE_UNAVAILABLE`; a 404 is `CHECKPOINT_MISSING`. A link with `http` is
-followed only to a private address and never through a proxy. A link with `https` goes through the proxy of the
+followed only to a private address. It never goes through a proxy as a plain request. With `SPIRE_STORE_ADDRESS` it goes through the
+clone's proxy as a tunnel to that address (`CONNECT`), so the proxy does not see the link. A link with `https` goes through the proxy of the
 container if there is one. Without one it goes to an address that was checked, and never to loopback or a link-local address.
 
 `ExecuteWorkDraftRun(runId, execution, draft)` (M4 slice 3) is a specification or plan run, also on
@@ -277,7 +285,8 @@ saved with the same `pathStyle`, because it decides the host that is called. Els
 writes, reads and deletes one small object, asks for one that does not exist, and answers `ok` and `cause`: `unreachable`,
 `tls`, `access_denied`, `no_such_bucket`, `region_mismatch`, `cannot_tell_missing`, `address_refused` or `other`. The
 text of the store is never in an answer. A run worker on Kubernetes puts an encrypted copy of each finished build in the
-selected place; one on Docker does not yet. Every build is also kept on its disk, and everything still reads the disk.
+selected place, reads it from there and frees the disk of the build; one on Docker does not yet and keeps the disk. A build that could not
+be stored stays on its disk.
 
 A key is added with `POST /api/llm-providers/{id}/keys` and changed with `PUT …/keys/{keyId}`: `label`, `apiKey`
 (write-only), `baseUrl`, `budgetMillicents`, `budgetResetDay`. `baseUrl` is the provider's address as the caller saw it,

@@ -192,12 +192,17 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   was saved before uses its own keys, and a new path in the selected bucket takes those of the selected place. The card shows
   which one by the end of the access key. A typed key stays in its input and is cleared by a save. No key, no signed link and no text of the store reaches a log
   line or an exception: the client (`spire-object-store`) gives a named cause only.
-- **A finished build in a build store** (ADR-053, artyomsv/code-spire#674 and artyomsv/code-spire#682; only on Kubernetes, and a copy: the disk keeps the build). The agent's container gets no link, no key and no way to
+- **A finished build in a build store** (ADR-053, artyomsv/code-spire#674, artyomsv/code-spire#682 and artyomsv/code-spire#683; only on Kubernetes). The agent's container gets no link, no key and no way to
   the store. After it ended, a container of the publisher image encrypts one bundle and sends it. That container gets a signed
   link to one object and the data key of one build, and never the store's keys: only the run worker holds those, signs the
   link, and gives it the time that the container may run. On Kubernetes that container is the gate of the build, which holds the
   forge's write credential too. The link and the data key are in the Secret of that one pod, made with it and deleted after it. They
-  are in no stored unit, and the arm refuses to give them to a publisher that pushes. The network rule for a store
+  are in no stored unit.
+  Three readers get a link that can only read, with the same data key: the clone of a build that starts from this one, the pod that
+  prepares a check, and the publisher of a permit. The Secrets of the last two go with their pods. The Secret of the clone goes just after
+  the agent has started, as its forge credential does, so for that moment both are in the cluster while the agent runs. The agent cannot
+  read a Secret. The fetch proxy of the clone gets the store as one more host and port. tinyproxy has one list of ports for all
+  hosts, so while the clone runs, it may also reach the forge on the store's port. The proxy closes before the agent starts. The network rule for a store
   (`runWorker.runs.egress.store`) is on the proxy pod, the gate, the publisher and the pod that prepares a check, and never on the
   agent's pod, a web proxy or the checks. The object is encrypted before it leaves, with a random key for each build that is stored
   encrypted in `runworker.work_run`, so who can read the bucket reads no code, and an object of another run does not open. The

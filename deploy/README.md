@@ -392,7 +392,8 @@ namespace but a ConfigMap and its claim: no pod, no Secret, no policy. The claim
 and for `runWorker.runs.heldRetention` (7 days; `0` keeps it for ever) after a build that failed, was replaced, or whose
 ticket was closed or taken over by a person. A build that you stop at a gate, or whose item fails or is no longer
 selected, is ended too and then counts the same time; the orchestrator tells the run worker so for an hour. A build
-whose run worker read nothing in that hour keeps its claim; closing its ticket tells the run worker again, for another hour. So size the quota for the builds that may
+whose run worker read nothing in that hour keeps its claim; closing its ticket tells the run worker again, for another hour. With S3 selected (["Build storage"](#build-storage)) a build that is in the bucket has no claim: it is deleted when
+the build is ready, and only the ConfigMap stays. So size the quota for the builds on disks that may
 wait or fail within that time, plus the `/fix` runs at work: the default is 13 claims and 26 GiB, and a full quota refuses
 `/fix` and new builds (`kubectl get pvc -n <run namespace> -l dev.codespire/publication-hold` lists the builds' claims).
 **Which storage class.** Network storage (Longhorn, a cloud's block storage) lets a waiting build outlive its node: the next
@@ -753,10 +754,19 @@ docs/HISTORY.md, "Upgrading (one pool of provider keys)", first.
 Settings → General → **Build storage** says where a finished build is to be kept while it waits. **Disk** is the default and
 needs nothing. **S3** is any S3-compatible bucket: a cloud store, or one of your own such as Garage or SeaweedFS.
 
-With S3 selected, a run worker on Kubernetes puts an encrypted copy of each finished build in the bucket. The build stays on its
-disk too, and everything still reads the disk, so this does not free disk space yet. When a copy cannot be made, the build goes on
-and the run page says why. A store that is down later does not stop a delivery either. The time of a copy does not count against
-the time limit of the ticket. A run worker on Docker does not use the bucket yet.
+With S3 selected, a run worker on Kubernetes puts each finished build in the bucket, encrypted. When the store has it, the
+disk of the build is deleted, and checks, later steps and deliveries read the bucket. When the upload fails, the build stays on its disk,
+goes on from there, and the run page says why. The time of an upload does not count against the time limit of the ticket. A run worker on
+Docker does not use the bucket yet.
+
+- **The bucket then has the only copy.** Do not delete the bucket or its objects while builds wait, and set no rule that deletes objects by age.
+  A bucket that is gone answers as a build that is gone: the build is lost and must be made again.
+- **A store that is down loses nothing.** A delivery waits and goes on when the store answers. A check says that it could not run. A plan step
+  or a retry that starts from the build fails, and you start it again.
+- **Keep the quota.** A waiting build needs no claim, but each build slot still needs two while it works. Leave room for builds whose
+  upload failed.
+- **A run worker on Kubernetes that this chart did not install** needs `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS=300` on the orchestrator. Its own
+  default is 30, which is too short for a pod that starts and reads the store.
 
 A place that you no longer use stays in the card with its keys, because a build may be in it. You can delete it when no open
 work item has a build there. The run worker needs the keys to delete the objects of ended work items, and it only starts
@@ -818,7 +828,7 @@ runWorker:
 
 - The keys are entered here only. No environment variable or Secret sets them. They are stored encrypted with
   `SPIRE_ENCRYPTION_KEYSET`.
-- `http://` works only for a private address. The builds are encrypted before they leave the pod, so nobody on the network can read
+- `http://` works only for a private address, and for a build that starts from another one only for an IPv4 address. The builds are encrypted before they leave the pod, so nobody on the network can read
   them. The rest of each request is not hidden: the address, the size, the access key without its secret, and the signed link. Who sees a
   link can use it while it is valid, to replace that one object. An object that was replaced does not open with the key of the build.
 - The orchestrator calls the store directly. It uses no proxy, and it refuses loopback (`localhost`), link-local and unspecified

@@ -83,6 +83,27 @@ is moved yet).**
   - No delivery waits for a store in this step. The orchestrator sends the permit without a question, and the run worker publishes from the
     disk without one. A build whose disk is lost is lost, whatever the store says, until something reads the object.
 
+**Amended 2026-12-24 (artyomsv/code-spire#683, step 3: the read side on Kubernetes; built, not live-proven).** This replaces "The disk stays, and
+everything reads it" above.
+- **The store first, then the disk, then the store again.** Each reader asks in this order: the store when it says that it has the
+  build; else the disk when it can be read; else the store, whose container then says whether the build is gone (404) or the store is
+  only silent. A build that no store confirmed is read from the disk only. The disk is not first, because a claim that is bound to a
+  dead node looks whole and its pod would never be placed.
+- **The disk goes when the ready is stored.** The run worker asks the store for the size once more, at that moment. Only the same size
+  as before frees the disk. No answer, another size or a refused delete keeps it, and a sweep tries again. By then the gate has ended for
+  good, a second one included, so no gate can need the claim. The drop takes the lock of the build and is refused while anything uses it.
+- **A link is made for one container, just before it starts.** The saved unit has none. It is not in a command, in a row or in a log.
+- **A clone reads through its fetch proxy.** Pod U can open nothing else and can look up no name. So the run worker looks the store up,
+  checks the address and gives it to the clone. An `http` link goes through the proxy as a tunnel (`CONNECT`) only: a plain request would
+  write the signed link to the log of the proxy.
+- **A publisher that could not read the store gives its permit back.** It says so before any push and ends with exit code 3. The order is:
+  first the row goes from `publishing` to `ready` and the report is owed, in one transaction; then the arm forgets the permit; then its pod
+  goes. After a crash between these, the next permit reads the same end and gives itself back again. A publisher whose end nobody
+  could read may have pushed. Its permit is never given back, and it is never made twice.
+- **A link that cannot be signed ends nothing.** An earlier call may have started a publisher that pushed. So the worker looks for that
+  one without permission to start another.
+- Rejected: a claim that is filled from the store before each reader. It needs the disk space that this change frees, and one more pod.
+
 **Consequences.** The orchestrator grows by the AWS SDK, and since artyomsv/code-spire#674 the run worker too. A store that is reached only through a proxy cannot be used, because a
 proxy looks names up itself and the check would see the proxy. A save does not need a passed test, so a wrong setting can be
 saved; the form warns. MinIO is no longer named as the store to install, because its repository is archived.

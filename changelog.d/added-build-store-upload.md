@@ -1,13 +1,12 @@
 ---
-headline: On Kubernetes a finished build is copied to your S3 bucket
+headline: On Kubernetes a finished build is kept in your S3 bucket
 refs: artyomsv/code-spire#682
 ---
-- With S3 selected in Settings → General → Build storage, a run worker on Kubernetes puts a copy of each finished build in the
-  bucket. The copy is encrypted with a key of its own. The build stays on its disk too, and checks, later steps and deliveries
-  still read the disk. So this does not free disk space yet.
+- With S3 selected in Settings → General → Build storage, a run worker on Kubernetes puts each finished build in the
+  bucket. It is encrypted with a key of its own.
 - An upload that fails, takes too long or is cut off does not fail the build. When the pod that checks and sends the build is lost, the build is checked
   once more without an upload. The run page then says why the build is only on a disk. The time of a finished build's upload does not count against the
-  ticket's time limit, and a delivery never waits for the bucket.
+  ticket's time limit.
 - The active time of a build on Kubernetes no longer includes the check of its result after the agent has ended.
 - A store on a private address or in the same cluster needs the new chart value `runWorker.runs.egress.store`. The Test button
   does not test this: it runs in the orchestrator and not where the builds run.

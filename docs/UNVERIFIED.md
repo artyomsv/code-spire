@@ -33,16 +33,43 @@ evidence would settle it**.
 
 ---
 
+## Finished builds in a store, step 3: the readers and the freed disk (2026-12-24, artyomsv/code-spire#683)
+
+**The claim.** On Kubernetes a build that is in the store has no disk, and a check, the next build and the publisher read it from the store. A silent
+store ends no item and loses no build.
+
+**What tests hold it.**
+- **On a cluster** (`StoredBuildOnKindIT`, for the kind jobs of CI with Calico and with Cilium): the claim is deleted; then a check, a build that starts
+  from it, a permit while the store is frozen, and the next permit that pushes, with a SeaweedFS over `http`. The agent is a script and the tables are in memory.
+- **Against stand-ins:** the order of the drop and of the give-back on a real database, and the unit objects on a stand-in for the Kubernetes API.
+
+**What is open.**
+- **`https` through the fetch proxy, and a store in the same cluster.** Only `http` to a private address ran on a cluster.
+- **A corporate proxy.** The line `Upstream none` with an address is tested as text and not with tinyproxy.
+- **The log of the fetch proxy.** That it holds no link is tested with a stand-in for the proxy, which sees only `CONNECT`. No test reads the real log.
+- **A run worker outside the cluster** that gets another address for the store's name than the pods would. The clone gets the worker's address.
+- **A dead node and a silent store at once.** A claim that is bound to a dead node looks whole, so the reader may wait for it and fail.
+- **An object that does not open.** The publisher calls it unavailable, not lost. The delivery then tries again about once a minute, with one
+  publisher pod each time, and the bell stays on until a person stops the item.
+- **A publisher pod that the cluster removes between the commit of the give-back and the next permit.** The mark on the anchor may still be there, so its end is not known
+  and the item stops. Nothing is pushed twice.
+- **The upgrade and the rollback in docs/HISTORY.md** come from reading the code.
+- **No live run** (artyomsv/code-spire#676).
+
+**What would settle it.** One work item on a local cluster with S3 selected and several plan steps, with the store stopped once during a check and once
+during a delivery.
+
+---
+
 ## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)
 
-**The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket and still its disk, and an
-upload never costs a build.
+**The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket, and an upload never costs a build.
 
 **What tests hold it.**
 - **On a cluster** (`BuildStoreOnKindIT`, in the kind jobs of CI with Calico and with Cilium): a real clone and gate, a git remote and a SeaweedFS
   on the Docker network of the node. With the store up: the build is ready in the store, an object is there with the size that was
-  recorded, and the claim is still there. With the store stopped: the build is ready on its disk with the reason `unreachable`.
-  This test does not read the object, so it does not prove that the content is encrypted or right.
+  recorded, and the claim is still there until the worker frees it. With the store stopped: the build is ready on its disk with the reason `unreachable`.
+  This test does not read the object. The one of step 3 above does.
 - **In the publisher's process** (`GateUploadTest`, with a stand-in for the store): the object is fetched, opened with its key and
   compared with the bundle byte for byte. Also there: a store that refuses, one that never answers, and no time left.
 
@@ -58,7 +85,7 @@ upload never costs a build.
 - **Two clocks.** The gate gets the end of its time as a moment of the run worker's clock and compares it with the clock of its node. A
   node that is ahead ends the upload too early, and the build is then on its disk only. A node that is behind may let it run past the end;
   the build is ready then too. Neither was tried.
-- **A delivery while the store is down.** The first permit goes out, and the run worker publishes from the disk. Each service is tested alone,
+- **A delivery while the store is down.** The first permit goes out, and the run worker gives it back when only the store has the build. Each service is tested alone,
   and never both together.
 - **A worker that dies during the gate.** The rows are tested: the object is owed for deletion once the build is released. No process
   was killed with a real upload under way.
@@ -78,8 +105,7 @@ worker's calls against a real SeaweedFS, the rows on both sides against a real d
 **What is open.**
 - **Only the Kubernetes arm uploads** (artyomsv/code-spire#682). On Docker with S3 selected every build stays on its disk, and the
   run page says that this run worker does not do it yet.
-- **Nothing reads from the store and no arm frees a disk.** The drop of a disk, the delete of an object and a read from the store ran
-  only on rows that a test made.
+- **The delete of an object** ran only for rows that a test made.
 - **The two services together.** The list on `cs.build-stores`, a command with a store and `RunWorkStoreUnavailable` are tested on
   each side, never over one broker with both services.
 - **Several run workers.** Each keeps its own copy of the stores in one shared table. Two that learn at the same time are tested on rows only.

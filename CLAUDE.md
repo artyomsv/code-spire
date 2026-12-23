@@ -583,12 +583,19 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   **Step 2, the copy on Kubernetes** (artyomsv/code-spire#682; in CI on kind, not live-proven): the gate pod uploads after its checkpoint lines
   (`GateUpload`) and always ends with the code of the check. The link and the key go in through the late environment of `RunRuntime.publish`, never into a
   stored unit, and `LatePod` refuses them for any pod but the gate. `stored_at` is written only after the store itself gave the same size
-  (`KeptWorkUploads`). Every disk stays (`dropsKeptWork` is false), so the store must never hold up or decide anything: the first permit goes out
-  without a question to it (`WorkDeliveryStores` asks only after a worker gave a permit back), `CheckpointStart` asks the disk alone, and the active
+  (`KeptWorkUploads`). The first permit goes out
+  without a question to the store (`WorkDeliveryStores` asks only after a worker gave a permit back), and the active
   seconds are taken before the late publish. A gate whose answer cannot be read is made once more, with no link and no key
   (`PublicationRuntime.gateAgain`), so a gate must never change anything: never give one a side effect. Never make a publisher that pushes a second time. An idle gate
   must say `nothing_to_publish`, or it costs a second one. The rule for a store
   (`StorePeer`, chart `runWorker.runs.egress.store`) is in `UnitPolicies.towardsTheWeb` only: never add it to `openedWeb`. Docker does not upload yet.
+  **Step 3, the readers and the freed disk on Kubernetes** (artyomsv/code-spire#683; not live-proven): `StoredReads` is the one place that says where a build is
+  read (store, else disk, else store) and that makes a link, for one container just before it starts. Never read a held build another way, and never put its
+  environment into a saved unit. The claim goes after the ready is stored and the store gave the same size again (`StoredWork.dropNow`, the sweep); the anchor stays. A
+  unit without a claim mounts nothing of the build (`UnitRefusals`). The clone reaches the store through its fetch proxy at an address that the worker checked, and `http` as
+  `CONNECT` only (`ConnectRelay`), or the link is in the proxy's log. A publisher that says `STORE_UNAVAILABLE` (exit 3) gives its permit back: row first
+  (`DeclinedPermits.giveBack`), then the mark, then the pod (`takeBackPermit`). An end that nobody read is never given back. Upgrade: the old run
+  worker must be gone first, and a rollback must wait (docs/HISTORY.md, "Upgrading from v0.5.0").
 
 **Limits that remain:**
 
