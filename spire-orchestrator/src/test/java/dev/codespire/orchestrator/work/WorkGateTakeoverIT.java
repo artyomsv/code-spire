@@ -1,0 +1,196 @@
+package dev.codespire.orchestrator.work;
+
+import dev.codespire.contract.event.*;
+import dev.codespire.contract.work.*;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+@QuarkusTest
+class WorkGateTakeoverIT extends WorkGateFixture {
+    @Test void eachHumanBranchUpdateInvalidatesAnInFlightResumeWithoutReplacingTheCause() throws Exception {
+        landGate();
+        var activity=new FactoryActivity(this,consumer,itemId);
+        activity.replay(activity.delivery(FactoryActivity.Action.CONVERSATION,false,1));
+        var first=store.load(itemId);
+        long revision=store.history(itemId).size();
+        var observed=transitions.observe(first);
+        activity.replay(activity.delivery(FactoryActivity.Action.PUSH,true,2));
+        assertEquals(revision,store.history(itemId).size());
+
+        var push=new IntegrationEvent.RepositoryActivity(event("push","900456").repo(),"push","900456",
+                "refs/heads/"+BRANCH,OLD_HEAD,0,null,null,false);
+        channels.activity(repository,push,"TEST-later-push");
+        channels.activity(repository,push,"TEST-later-push");
+        assertEquals(revision+1,store.history(itemId).size());
+        var stale=transitions.resumeControlled(itemId,revision,observed,"TEST-operator","TEST-reviewed",HEAD);
+        assertEquals(409,stale.status());
+        assertEquals("work_item_changed",stale.reason());
+        activity.replay(activity.delivery(FactoryActivity.Action.SYNCHRONIZE,false,3));
+        assertEquals(revision+2,store.history(itemId).size());
+        assertEquals(first.control(),store.load(itemId).control());
+        assertEquals("suspended",store.load(itemId).workflowStatus());
+        assertEquals("human_takeover",store.load(itemId).reason());
+    }
+
+    @Test void classifiedActivityStillRequiresLinkageAndRecognizesMachineIdsFirst() throws Exception {
+        landGate();
+        var unlinked=new IntegrationEvent.RepositoryActivity(event("push","900456").repo(),"push","900456",
+                "refs/heads/TEST-other",HEAD,42,null,null,false)
+                .withAttribution(new ActivityAttribution(true,"TEST-scanner[bot]","edited the pull request"));
+        channels.activity(repository,unlinked,"TEST-other-branch");
+        assertEquals(0,count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=? AND channel='scm'",itemId));
+
+        execute("UPDATE scm_provider SET bot_account_id='900777' WHERE id=?",account);
+        var activity=new FactoryActivity(this,consumer,itemId);
+        activity.replay(activity.webhook("push",null,900001,true,1,""));
+        activity.replay(activity.webhook("push",null,900777,true,2,""));
+        activity.receipts(2,"recorded_machine");
+        activity.receipts(0,"ignored_bot");
+        assertEquals("OPEN",store.load(itemId).gate().state());
+    }
+
+    @Test void scanningSequencePreservesOpenGateUntilHumanComment() throws Exception {
+        landGate();
+        var activity=new FactoryActivity(this,consumer,itemId);
+        int size=store.history(itemId).size();
+        activity.replay(activity.delivery(FactoryActivity.Action.REVIEW,true,1));
+        activity.replay(activity.delivery(FactoryActivity.Action.INLINE,true,2));
+        activity.replay(activity.delivery(FactoryActivity.Action.INLINE,true,3));
+        activity.receipts(3,"ignored_bot");
+        assertEquals(size,store.history(itemId).size());
+        assertEquals("OPEN",store.load(itemId).gate().state());
+        activity.replay(activity.delivery(FactoryActivity.Action.CONVERSATION,false,4));
+        assertEquals(size+1,store.history(itemId).size());
+        assertEquals("HUMAN_TAKEOVER",store.load(itemId).milestone());
+        assertEquals("SUPERSEDED",store.load(itemId).gate().state());
+    }
+
+    @ParameterizedTest @EnumSource(FactoryActivity.Action.class)
+    @TestSecurity(user="TEST-takeover-viewer",roles="spire-viewer")
+    void linkedBotPreservesGateAndHumanStillTakesOver(FactoryActivity.Action action) throws Exception {
+        landGate();
+        var activity=new FactoryActivity(this,consumer,itemId);
+        var before=store.load(itemId);
+        int size=store.history(itemId).size();
+        String bot=activity.delivery(action,true,1);
+        activity.replay(bot);
+        activity.receipts(1,"ignored_bot");
+        assertEquals(size,store.history(itemId).size());
+        assertEquals(before.gate(),store.load(itemId).gate());
+        assertEquals("waiting_approval",store.load(itemId).workflowStatus());
+
+        activity.replay(activity.delivery(action,false,2));
+        consumer.on(bot);
+        activity.receipts(1,"suspended");
+        assertEquals(size+1,store.history(itemId).size());
+        var item=store.load(itemId);
+        assertEquals("HUMAN_TAKEOVER",item.milestone());
+        assertEquals("human_takeover",item.reason());
+        assertEquals("suspended",item.workflowStatus());
+        assertEquals("SUPERSEDED",item.gate().state());
+        assertEquals("900123",item.control().operator());
+        assertFalse(item.progress().reserved());
+        assertTakeoverDetail(item,description(action));
+    }
+
+    private static String description(FactoryActivity.Action action) {
+        return switch(action) {
+            case REVIEW -> "submitted a review";
+            case INLINE -> "left an inline comment";
+            case CONVERSATION -> "commented on the pull request";
+            case PUSH -> "pushed to the branch";
+            case SYNCHRONIZE -> "updated the pull request branch";
+            case EDITED -> "edited the pull request";
+        };
+    }
+
+    private void assertTakeoverDetail(WorkItemEvent item,String description) throws Exception {
+        assertEquals(new WorkControl.Takeover("TEST-person",description),item.control().takeover());
+        assertTrue(item.control().note().contains("publication already in progress may complete"));
+        var detail=resource.get(itemId);
+        assertEquals(item.control(),detail.control());
+        assertFalse(mapper.writeValueAsString(detail).contains(FactoryActivity.EXTERNAL));
+    }
+
+    @Test void fixUsesStableActorPermissionBeforeBotExemption() throws Exception {
+        landGate();
+        var activity=new FactoryActivity(this,consumer,itemId);
+        assertTrue(permissions.authorize(repository,"900123").allowed());
+        activity.replay(activity.webhook("issue_comment","created",900123,true,1,"/fix"));
+        activity.receipts(1,"authorized_fix");
+        assertFalse(permissions.authorize(repository,"900456").allowed());
+        activity.replay(activity.webhook("issue_comment","created",900456,true,2,"/fix"));
+        activity.receipts(1,"ignored_bot");
+        assertEquals("OPEN",store.load(itemId).gate().state());
+        activity.replay(activity.webhook("issue_comment","created",900456,false,3,"/fix"));
+        activity.receipts(1,"suspended");
+        assertEquals("900456",store.load(itemId).control().operator());
+    }
+
+    @Test void classifiedReviewsStillRequireLiveHumanApprovalOnTheBoundHead() throws Exception {
+        landGate();
+        var activity=new FactoryActivity(this,consumer,itemId);
+        String reviewPath="/repos/"+scope+"/pulls/42/reviews/17";
+        forge.stubFor(get(urlEqualTo(reviewPath)).willReturn(okJson(
+                "{\"id\":17,\"state\":\"APPROVED\",\"commit_id\":\""+HEAD+"\",\"user\":{\"id\":900123,\"type\":\"Bot\"}}")));
+        activity.replay(activity.webhook("pull_request_review","submitted",900123,true,1,"APPROVED"));
+        forge.verify(getRequestedFor(urlEqualTo(reviewPath)));
+        assertEquals(0,resolved());
+        activity.receipts(0,"ignored_bot");
+        approval("APPROVED",OLD_HEAD);
+        activity.replay(activity.webhook("pull_request_review","submitted",900123,false,2,"APPROVED"));
+        assertEquals(0,resolved());
+        approval("APPROVED",HEAD);
+        activity.replay(activity.webhook("pull_request_review","submitted",900123,false,3,"APPROVED"));
+        assertEquals(1,resolved());
+    }
+
+    @TestSecurity(user="TEST-takeover-viewer",roles="spire-viewer")
+    @Test void explicitOperatorResumeRequiresVersionAndRefetchesHead()throws Exception {
+        landGate();
+        var activity=new FactoryActivity(this,consumer,itemId);
+        String push=activity.delivery(FactoryActivity.Action.PUSH,false,1);
+        activity.replay(push);
+        var first=resource.get(itemId);
+        assertEquals(HEAD,first.control().observedHead());
+        assertEquals(new WorkControl.Takeover("TEST-person","pushed to the branch"),first.control().takeover());
+        String later=activity.webhook("issue_comment","created",900456,false,2,"TEST-private@example.invalid");
+        activity.replay(later);
+        activity.replay(activity.delivery(FactoryActivity.Action.REVIEW,true,3));
+        activity.receipts(1,"already_suspended");
+        activity.receipts(1,"ignored_bot");
+        var reloaded=resource.get(itemId);
+        assertEquals(first.revision(),reloaded.revision());
+        assertEquals(first.control(),reloaded.control());
+        assertEquals(first.control(),store.load(itemId).control());
+        forge.stubFor(get(urlEqualTo("/repos/"+scope+"/branches/"+BRANCH)).willReturn(okJson("{\"name\":\""+BRANCH+"\",\"commit\":{\"sha\":\""+HEAD+"\"}}")));
+        long version=store.history(itemId).size();
+        assertEquals(409,control.resume(itemId,version+1,"TEST-operator","TEST-reviewed current head").status());
+        assertEquals("suspended",store.load(itemId).workflowStatus());
+        assertEquals(200,control.resume(itemId,version,"TEST-operator","TEST-reviewed current head").status());
+        var resumed=store.load(itemId);assertEquals(2,resumed.generation());assertEquals("TEST-operator",resumed.control().operator());
+        consumer.on(push);
+        consumer.on(later);
+        assertNull(resource.get(itemId).control().takeover());
+        assertEquals(resumed.control(),store.load(itemId).control());
+        assertNotEquals("suspended",store.load(itemId).workflowStatus());
+        assertEquals(HEAD,resumed.control().observedHead());assertEquals("TEST-reviewed current head",resumed.control().note());
+        forge.verify(getRequestedFor(urlEqualTo("/repos/"+scope+"/branches/"+BRANCH)));
+    }
+    @Test void retiredItemNeverResumes()throws Exception {
+        landGate();
+        var activity=new FactoryActivity(this,consumer,itemId);
+        activity.replay(activity.delivery(FactoryActivity.Action.REVIEW,false,1));
+        control.retire(itemId,"TEST-retired","TEST-confirmed deleted");
+        assertEquals("retired",store.load(itemId).workflowStatus());
+        assertNull(store.load(itemId).control().takeover());
+        assertEquals(409,control.resume(itemId,store.history(itemId).size(),"TEST-operator","TEST-retry").status());
+        assertEquals(409,transitions.resume(itemId,store.history(itemId).size(),true).status());
+        assertEquals("retired",store.load(itemId).workflowStatus());
+    }
+}

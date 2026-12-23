@@ -3108,6 +3108,9 @@ Confirm a failed publication leaves spend intact and a retry delivers the queued
 
 ## Factory takeover during a live scanning review
 
+On a suspended test item, push a new head as a person during resume. Confirm a stale resume
+is refused and the original takeover account and action remain visible.
+
 Pending human verification on a deployed build. Record the build version, factory pull request,
 work item, scanning account and UTC times. Capture the item's phase, status and reason before
 a real code-scanning bot submits a commented review and again after the review and its inline comments.
