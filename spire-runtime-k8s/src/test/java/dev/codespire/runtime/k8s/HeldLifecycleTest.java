@@ -153,6 +153,24 @@ class HeldLifecycleTest {
                 units.anchorOf(RUN).getMetadata().getAnnotations().get(UnitTeardown.CANCELLED_ANNOTATION));
     }
 
+    @Test
+    void explicitRevocationStopsARetryingPublisherEvenAfterAWatchdogSweep() {
+        held.seedAnchor(RUN, Map.of(UnitNames.PERMIT_ANNOTATION, "TEST-permit"));
+        var spec = TestUnits.permitted(RUN);
+        var publisher = spec.publisher();
+        var repair = spec.withPublisher(new dev.codespire.runtime.ContainerSpec(publisher.image(), publisher.argv(),
+                Map.of("SPIRE_REVIEW_FIX", "1"), publisher.mounts()));
+        var unit = new UnitContext(repair, MockUnits.shortConfig(), MockUnits.owner(RUN));
+        client.secrets().inNamespace(NAMESPACE).resource(UnitSecrets.publisher(unit)).create();
+        client.pods().inNamespace(NAMESPACE).resource(PublisherPod.of(unit, held.disk(), LatePublisher.PERMITTED)).create();
+
+        runtime.cancel(HANDLE);
+        assertNotNull(client.pods().inNamespace(NAMESPACE).withName(UnitNames.publisherPod(RUN)).get());
+        runtime.cancelRequested(HANDLE);
+        assertNull(client.pods().inNamespace(NAMESPACE).withName(UnitNames.publisherPod(RUN)).get());
+        assertNull(client.secrets().inNamespace(NAMESPACE).withName(UnitNames.environmentSecret(RUN, "publisher")).get());
+    }
+
     /** With no permit on the anchor the same pod is a run's publisher, and a cancel stops it as before. */
     @Test
     void aCancelStillTakesThePublisherOfARunWithNoPermit() {

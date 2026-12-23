@@ -84,12 +84,16 @@ final class UnitTeardown {
      * each sweep, and that pod's log is the one record of whether a worker that died meanwhile had pushed.
      */
     void cancel(String runId, Runnable afterMark) {
+        cancel(runId, afterMark, false);
+    }
+
+    void cancel(String runId, Runnable afterMark, boolean explicit) {
         List<String> faults = new ArrayList<>();
         Set<String> spared = Set.of();
         try {
             ConfigMap anchor = markCancelled(runId);
             if (anchor != null && UnitAnchor.permitOf(anchor).isPresent()) {
-                spared = PermitSparing.of(client, namespace, runId);
+                spared = PermitSparing.of(client, namespace, runId, explicit);
             }
         } catch (KubernetesClientException unmarked) {
             faults.add("the anchor " + UnitNames.anchor(runId) + ": " + ApiServerFault.describe(unmarked));

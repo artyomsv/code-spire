@@ -38,8 +38,13 @@ final class PublisherPod {
     static Pod of(UnitContext unit, HandoffStore handoff, LatePublisher kind) {
         RunUnitSpec spec = unit.spec();
         KubernetesRuntimeConfig config = unit.config();
+        var metadata = PodSupport.metadata(kind.podName(spec.runId()), kind.role(), unit);
+        if (kind == LatePublisher.PERMITTED && "1".equals(spec.publisher().environment().get("SPIRE_REVIEW_FIX"))) {
+            metadata = new io.fabric8.kubernetes.api.model.ObjectMetaBuilder(metadata)
+                    .addToAnnotations(PermitSparing.REVIEW_REPAIR, "1").build();
+        }
         return new PodBuilder()
-                .withMetadata(PodSupport.metadata(kind.podName(spec.runId()), kind.role(), unit))
+                .withMetadata(metadata)
                 .withNewSpec()
                 .withRestartPolicy("Never")
                 .withAutomountServiceAccountToken(false)

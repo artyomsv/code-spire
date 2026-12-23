@@ -258,6 +258,6 @@ public class WorkRunWorker {
         if(held.isEmpty() || !held.orElseThrow().execution().work().equals(command.work()))return;
         registry.cancel(command.runId());
         if(runtime instanceof PublicationRuntime publication)
-            localUnit(command.runId()).filter(publication::publicationHeld).ifPresent(publication::cancel);
+            localUnit(command.runId()).filter(publication::publicationHeld).ifPresent(publication::cancelRequested);
     }
 }

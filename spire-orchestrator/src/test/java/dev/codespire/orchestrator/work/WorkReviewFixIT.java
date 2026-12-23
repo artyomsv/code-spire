@@ -256,7 +256,6 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals("failed",runs.find(fixRun).orElseThrow().status());
     }
 
-    /** A confirmed push stays evidence after its delivery is refused: a stop then keeps the pushed head. */
     @Test void expiryWhileAwaitingReconciliationStillAcceptsThePublishedHead() throws Exception {
         String id = delivered(61);
         var fix = firstBatch(id);
@@ -275,6 +274,7 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals(FIXED, store.load(id).progress().execution().head());
     }
 
+    /** A confirmed push stays evidence after its delivery is refused: a stop then keeps the pushed head. */
     @Test void aPushStaysPushedAfterItsDeliveryIsRefused() throws Exception {
         String id=delivered(61);RunCommand.ExecuteWorkRun fix=firstBatch(id);UUID attempt=built(id,fix,FIXED);
         WorkExecution built=store.load(id).progress().execution();

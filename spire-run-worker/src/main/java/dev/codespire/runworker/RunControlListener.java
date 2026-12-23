@@ -214,7 +214,7 @@ public class RunControlListener {
     private void cancelDiscoveredUnits(String runId) {
         for (RunHandle unit : runtime.discoverUnits()) {
             if (unit.runId().equals(runId) && runtime.cancelsWhileCreating(unit)) {
-                runtime.cancel(unit);
+                runtime.cancelRequested(unit);
             }
         }
     }
@@ -248,7 +248,7 @@ public class RunControlListener {
      */
     private void stop(RunRegistry.LiveRun run, String runId) {
         try {
-            runtime.cancel(run.handle());
+            runtime.cancelRequested(run.handle());
         } catch (RuntimeException e) {
             // Reported, not rethrown. A control record that nacks is redelivered and tries to cancel
             // a run that may by then have ended normally, and the registry has already recorded the

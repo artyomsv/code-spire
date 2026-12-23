@@ -172,6 +172,13 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
      * ({@link UnitTeardown#cancel}). The publisher pod of a permit is left to its own deadline.
      */
     @Override
+    public void cancelRequested(RunHandle handle) {
+        String runId = handle.runId();
+        publishing.forget(runId);
+        teardown.cancel(runId, () -> attachments.closeAll(runId), true);
+    }
+
+    @Override
     public void cancel(RunHandle handle) {
         String runId = handle.runId();
         publishing.forget(runId);
