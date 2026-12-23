@@ -60,6 +60,11 @@ public class WorkVerifyResults {
             // PR #184, M-1). Re-applying the stored one is what the recovery sweep does too.
             if (item != null) decided = stored(verification.attemptId()).orElse(verified);
         }
+        if (item == null && isApplied(verified)) {
+            // Delivered again, or the sweep and the message handler had the same result at the same time.
+            LOG.debugf("verification %s for %s was applied already", verification.attemptId(), verified.runId());
+            return;
+        }
         if (item == null) {
             LOG.warnf("verification %s for %s matches no open verify attempt; ignored", verification.attemptId(), verified.runId());
             return;
@@ -114,6 +119,17 @@ public class WorkVerifyResults {
              PreparedStatement ps = c.prepareStatement("SELECT work_item_id FROM work_verify_effect WHERE attempt_id=? AND state='reported'")) {
             ps.setObject(1, attempt);
             try (ResultSet rs = ps.executeQuery()) { return rs.next() ? rs.getString(1) : null; }
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    }
+
+    private boolean isApplied(RunVerification.RunWorkVerified verified) {
+        WorkVerification verification = verified.verification();
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM work_verify_effect WHERE attempt_id=? AND run_id=? AND head=? AND state='applied'")) {
+            ps.setObject(1, verification.attemptId());
+            ps.setString(2, verified.runId());
+            ps.setString(3, verification.head());
+            try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 

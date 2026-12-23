@@ -8,11 +8,14 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /**
  * The order in which waiting factory work gets the free slots. It reads no database, so the queue on the screen is the
@@ -72,9 +75,13 @@ public final class FactoryOrder {
 
     private final Instant now;
 
+    /** Every row this order was made with, the ones it gave already included. */
+    private final Set<UUID> known = new HashSet<>();
+
     FactoryOrder(Collection<Pending> pendingRows, Map<UUID, Integer> inUseByRepository, Instant now) {
         this.now = now;
         inUse = new HashMap<>(inUseByRepository);
+        pendingRows.forEach(row -> known.add(row.attemptId()));
         pendingRows.stream().map(row -> new Ranked(row, rank(row, now)))
                 .sorted(Comparator.comparingLong(Ranked::rank).thenComparing(Ranked::createdAt).thenComparing(Ranked::attemptId))
                 .forEach(ranked -> queues.computeIfAbsent(ranked.row().repositoryId(), repository -> new ArrayDeque<>()).add(ranked));
@@ -118,14 +125,17 @@ public final class FactoryOrder {
     }
 
     /**
-     * Whether the row that {@link #next()} gave would be given again with other counts.
+     * Whether the row that {@link #next()} gave would be given again. A row this order had already given does not count:
+     * it could not be sent, and it must not hold back the ones behind it.
      *
-     * @param counts the slots in use by each repository, read later than the ones this order was made with
+     * @param found the counts and the waiting rows, read later than the ones this order was made with
      */
-    boolean isStillFirst(Pending row, Map<UUID, Integer> counts) {
-        Comparator<Ranked> firstToGo = firstToGo(counts);
+    boolean isStillFirst(Pending row, FactoryQueueView.Found found) {
+        Comparator<Ranked> firstToGo = firstToGo(found.usage().byRepository());
         Ranked taken = new Ranked(row, rank(row, now));
-        return heads.stream().noneMatch(head -> firstToGo.compare(head, taken) < 0);
+        Stream<Ranked> newcomers = found.pending().stream().filter(other -> !known.contains(other.attemptId()))
+                .map(other -> new Ranked(other, rank(other, now)));
+        return Stream.concat(heads.stream(), newcomers).noneMatch(other -> firstToGo.compare(other, taken) < 0);
     }
 
     /** The row took a slot, so its repository has one more in use. */

@@ -38,6 +38,7 @@ class FactoryQueueGateIT extends FactoryQueueFixture {
 
     @Inject FactoryRunProjection runs;
     @Inject AttentionQueries attention;
+    @Inject FactoryQueueView view;
     @Inject FactoryQueueAttentionRows attentionRows;
 
     /** The rows with this code in the whole bell, as the dashboard gets it. */
@@ -128,14 +129,34 @@ class FactoryQueueGateIT extends FactoryQueueFixture {
         UUID second = attempt(items.getLast());
         List<Integer> counted = new ArrayList<>();
 
-        assertThrows(NoFreeSlot.class, () -> builds.dispatch(new FactoryTurn(second, counts -> {
-            counted.add(counts.get(repository));
+        assertThrows(NoFreeSlot.class, () -> builds.dispatch(new FactoryTurn(second, now -> {
+            counted.add(now.usage().byRepository().get(repository));
             return false;
         })));
 
         assertEquals(List.of(1), counted, "the claim counts what the other one took");
         assertEquals("pending", effect("work_run_effect", second));
         assertEquals(1, slotsInUse());
+    }
+
+    /** The pass looked before the first build had ended. Its check waits by the time the claim of the second build looks. */
+    @Test
+    void aNewBuildThatWasPickedBeforeTheCheckCameTakesNoSlot() throws Exception {
+        workerWithSlots(1);
+        buildsWait(2);
+        assertTrue(builds.dispatch(EffectDrain.turn(attempt(items.getFirst()))));
+        FactoryQueueView.Found old = view.find();
+        FactoryOrder order = new FactoryOrder(old.pending(), old.usage().byRepository(), old.usage().now());
+        FactoryOrder.Pending second = old.pending().stream().filter(row -> row.workItemId().equals(items.getLast())).findFirst().orElseThrow();
+        for (FactoryOrder.Pending next = order.next().orElseThrow(); !next.equals(second);) {
+            next = order.next().orElseThrow();
+        }
+
+        checkpoint(heldCommands.getFirst());
+
+        assertEquals(0, slotsInUse());
+        assertThrows(NoFreeSlot.class, () -> builds.dispatch(new FactoryTurn(second.attemptId(), now -> order.isStillFirst(second, now))));
+        assertEquals(1, heldCommands.size());
     }
 
     @Test
