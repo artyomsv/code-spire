@@ -1,6 +1,47 @@
 {
   "releases": [
     {
+      "version": "0.5.0",
+      "date": "2026-12-23",
+      "entries": [
+        {
+          "type": "added",
+          "headline": "Settings can hold an S3-compatible store for finished builds, with a Test button",
+          "refs": [
+            "artyomsv/code-spire#673"
+          ]
+        },
+        {
+          "type": "added",
+          "headline": "Work items show what waits for a build slot, its place in the line, and why",
+          "refs": [
+            "artyomsv/code-spire#672"
+          ]
+        },
+        {
+          "type": "changed",
+          "headline": "Builds wait for a free slot in a fair order, and repositories take turns",
+          "refs": [
+            "artyomsv/code-spire#671"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "A repair of a merge conflict no longer fails on protected files the base branch changed",
+          "refs": [
+            "artyomsv/code-spire#694"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "A full cluster quota is named at the check step, and a waiting build no longer fills the log",
+          "refs": [
+            "artyomsv/code-spire#690"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.4.0",
       "date": "2026-12-23",
       "entries": [

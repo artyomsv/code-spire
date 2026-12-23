@@ -69,7 +69,7 @@ class FactoryQueueTest {
         if (notClaimed.contains(attempt)) {
             return false;
         }
-        if (!turn.isStillFirst().test(countsOfTheClaim)) {
+        if (!turn.isStillFirst().test(new FactoryQueueView.Found(new FactorySlots.Usage(true, capacity, 0, countsOfTheClaim, NOW), pending))) {
             throw new NoFreeSlot();
         }
         sent.add(attempt);

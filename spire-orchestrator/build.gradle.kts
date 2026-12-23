@@ -65,6 +65,8 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // FactoryDrainQueryIT runs the query that this file prints, so a changed query must run the tests again.
+    inputs.file(rootProject.layout.projectDirectory.file("docs/HISTORY.md")).withPathSensitivity(PathSensitivity.RELATIVE)
     // Run only inside the worker's real-container journey proof, under its Docker task lock.
     exclude("**/WorkItemRunJourneyDriver.class")
     val pathVariable = System.getenv().keys.firstOrNull { it.equals("PATH", ignoreCase = true) } ?: "PATH"

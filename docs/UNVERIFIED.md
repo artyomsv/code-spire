@@ -71,11 +71,11 @@ rows and the answers against a real database, the card with fake reads.
 
 **What is open.**
 - **Nothing uses the store.** Every build is still on disk (artyomsv/code-spire#682).
-- **The live check was small.** On 2026-12-23 the card ran on a local Compose stack at master `1575ceddc`, in headless Chrome, with
-  SeaweedFS 4.58 over plain HTTP at a private address. A wrong secret was refused and nothing was saved. The right values were
-  tested, saved and shown after a reload without the keys, and the bucket was empty again. Another bucket asked for new keys. The
-  stored keys were ciphertext, no key and no address was in the log, and keys that could not be read were named. Not tried: a
-  viewer, two admins at once, "Replace the keys", the other causes of a failed test, and logs below INFO.
+- **What ran live** (2026-12-23, headless Chrome, an own Compose stack at master `1575ceddc`, SeaweedFS 4.58 over HTTP at a private address): a wrong secret key, a
+  test that passed, a save, another bucket with the saved keys (refused, and the store got no request), an address changed by hand in
+  the database (refused the same way), and the way back to disk. The keys were ciphertext in the database and in no log, and
+  neither was the address. The bucket was empty after the test. Keys that could not be read were named.
+  Not tried live: the other causes of a failed test, two admins at once, a viewer, "Replace the keys", and logs below INFO.
 - **One real server.** AWS S3, Garage, Cloudflare R2, DigitalOcean Spaces and others were not tried. Their error codes for a wrong
   region or a missing bucket come from the S3 documentation, and an unknown one is shown as "not expected".
 - **Virtual-host addresses** (path style off) were called at the stand-in only, not at a real store.
@@ -92,11 +92,12 @@ rows and the answers against a real database, the card with fake reads.
 
 **The claim.** The list and the item say what waits for a build slot, where it stands and why, and an open screen follows
 without a reload. Proven in CI: the endpoints and the notices against a real database with written worker rows, the screens
-with fake reads and a fake socket.
+with fake reads and a fake socket. **Live-proven 2026-12-23** on a local kind cluster with a stand-in agent
+(docs/factory/QUEUE-ACCEPTANCE.md): 140 states of an open page agreed with the database, with one and two slots, with a worker that
+was stopped, and with two orchestrators.
 
 **What is open.**
-- **Nothing is live-proven.** Nobody has seen it in a browser. The proof to make: one slot and three tickets, where a person
-  sees 1st and 2nd in line and sees them move.
+- **Specifications, plans, later steps, retries and fixes** were never in the line that was seen live. They were first builds and checks.
 - **A place is a forecast.** It counts each row ahead as sent and still at work. When runs end between the sends, a repository
   whose run has ended goes by age again, so two items of different repositories can go in another order than shown. The test that
   sends rows in the places shown uses repositories whose rows alternate.
@@ -106,10 +107,12 @@ with fake reads and a fake socket.
   work-item screen read again. The cost with many screens was not measured.
 - **A long line.** Each read of an item, of a page and of the line reads every waiting row and orders it; a pass orders it three times.
   The order alone was timed, with 40,000 rows of two repositories and with 100,000 rows of as many. The reads never were.
+- **A new ticket stands under "Needs you" for some seconds** while the factory prepares it by itself
+  (`awaiting_input / specification_required`). Seen live 2026-12-23; not repaired. Whether v0.4.0 does the same was not tested.
 - **One moment, but not for everything.** The place, the item and its builds are one database snapshot. The plan steps and the review
   fix rounds are requests of their own, so for a moment they can say something else than the item. The next notice puts it right.
 
-**What would settle it.** The live proof above, with two orchestrators and a run worker that is stopped while work waits.
+**What would settle it.** A real item with a generated plan of several steps that waits beside other work.
 
 ---
 
@@ -117,11 +120,32 @@ with fake reads and a fake socket.
 
 **The claim.** The orchestrator sends no more drafts, builds and checks than the run workers have free build slots, in a
 fair order, and every slot comes back. Proven in CI against a real database, with written worker rows, a fake broker
-send and no run worker.
+send and no run worker. **Live-proven 2026-12-23** on a local kind cluster with the chart's run worker and a stand-in agent
+(docs/factory/QUEUE-ACCEPTANCE.md): two repositories took turns on two slots, never more work was sent than slots, and
+a restarted, a stopped and a dead worker did what the claim says.
 
 **What is open.**
-- **Nothing is live-proven.** No run worker has reported to an orchestrator outside a test, and no test runs the two
-  together. The proof to make: two slots, and two repositories with three tickets each that take turns.
+- **A check goes before a new build: repaired after the first live run.** 6 of 26 checks had waited behind a new build. A
+  finished build now keeps its slot until its item goes on, for 2 minutes at most. A second run the same day had no late check in
+  12, but only in 9 of them a build was waiting. That fits the repair and does not prove it alone; the tests of
+  artyomsv/code-spire#713 hold the exact case. When the handover takes longer (a
+  tracker or a forge that does not answer, an orchestrator that is down), a new build can still go first. So can a build that
+  has waited 30 minutes or more for each rank between them, by design.
+- **A check gives its slot back before the next plan step is in the line.** Its result is stored first, and the row of the next step
+  comes after the tracker and the forge were read. A pass in between can give the slot to a new build of another item, and the
+  plan then waits for that build. Nothing is lost. Found by reading; it is not repaired and no test holds it.
+- **The first commands to a new run worker can be skipped.** `run-commands-in` starts at `latest`. So on a partition where its group
+  never committed an offset, mainly on a new installation, it does not read what was sent before it got that partition. Work can
+  be sent so early in two ways: before any worker has reported, because then nothing holds it back, and right after the first
+  report, which a worker sends at its start without waiting for its partitions. A skipped run stays `queued` and counts against
+  the slots until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` has passed (90 minutes by default). A skipped check ends as
+  `verify_could_not_run` after its time limit and 15 minutes more. v0.4.0 has the same setting. Found by reading, not reproduced. A change to `earliest` needs care: it
+  would also run old commands that no worker ever took.
+- **A rolling restart of the run worker.** The old and the new worker count together until the old one reports 0; 1.3 s were seen.
+  A pass in that time can send as many runs too many as the old worker had slots. They wait in Kafka. It is not repaired: the
+  orchestrator cannot tell a replacement from a second worker.
+- **Specifications, plans, later steps, retries, fixes, a `/fix` beside the line and the 30-minute rule** were not looked at
+  live. Two retries ran in the second run, but not as a test of their place in the line.
 - **An outage of the orchestrator.** A status is stored with the time of the database when it is read. Statuses
   that nobody stored before an outage get a new time after it, so a worker that has gone can count for up to 90 seconds more.
 - **A worker that dies.** It counts for up to 90 seconds. Work that is sent in that time waits in Kafka for the next worker.
@@ -133,9 +157,10 @@ send and no run worker.
   its agent still runs. The next run then waits in Kafka.
 - **A policy that is saved while a build waits** stops that build with `policy_changed_before_dispatch`, as before. Work now
   waits longer, so this can happen more often. Re-admit the item.
-- **Two orchestrators** were two threads on one database in the tests, never two processes.
+- **Two orchestrators** ran live with 6 tickets, and nothing was sent twice. Which one sent what was not seen.
 
-**What would settle it.** The live proof above, with a restart of the run worker while work waits.
+**What would settle it.** A generated plan of several steps beside other work, and a new installation whose first ticket is sent
+before its run worker has started.
 
 ---
 
