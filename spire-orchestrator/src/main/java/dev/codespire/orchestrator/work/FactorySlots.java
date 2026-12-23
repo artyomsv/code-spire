@@ -26,6 +26,10 @@ import org.jboss.logging.Logger;
  * status ever comes (an orchestrator that died between the claim and the send leaves the run {@code queued}). A check
  * gives it back when it is answered, and {@link WorkVerifyDeadline} answers for a silent one.
  *
+ * <p>A build that ended keeps its slot until its item goes on, because that makes the row of its check
+ * ({@link WorkItemRunBridge}). Without this a pass between the two gives the slot to a new build, and the check waits
+ * behind it. A result that cannot be applied gives the slot back after {@link #HANDOVER_LIMIT}.
+ *
  * <p>No worker ever reported: there is no gate, and work is sent at once, as before the workers told their size.
  */
 @ApplicationScoped
@@ -36,18 +40,36 @@ public class FactorySlots {
     /** A worker that was silent for longer has no slots. It reports every 30 seconds. */
     static final Duration WORKER_SILENCE = Duration.ofSeconds(90);
 
-    /** The runs that may hold a slot; {@code awaiting_delivery} and every ended status never do. */
+    /**
+     * How long the result of a finished build may take to be applied. It asks the tracker and the forge, so it takes
+     * some seconds; when they are away it can take for ever, and a new build of another repository must not wait for them.
+     */
+    static final Duration HANDOVER_LIMIT = Duration.ofMinutes(2);
+
+    /** The runs that a worker may still have. {@code awaiting_delivery} is not one: see {@link #HANDED_OVER}. */
     static final String OPEN_RUN = "r.kind NOT IN ('REVIEW','RECONCILE','FOLLOWUP')"
             + " AND r.status IN ('queued','running','dispatch_uncertain')";
 
     /** One bind: the hold limit in seconds. */
     static final String SLOT_ENDS_AT = "COALESCE(r.agent_started_at, r.started_at) + make_interval(secs => ?)";
 
+    /**
+     * One bind: the handover limit in seconds. The item completes the attempt of the build in the transaction that makes
+     * what comes next: the check, the next step, the delivery or a gate. From then on that row counts, not the build, also
+     * when {@code ready_processed} is not written yet. The late result of a stopped item completes no attempt, and only
+     * {@code ready_processed} ends that one. A run that no work item asked for has no effect row and never waits here.
+     */
+    private static final String HANDED_OVER = "SELECT r.repository_id FROM factory_run r JOIN work_run_effect b ON b.run_id = r.run_id"
+            + " JOIN work_phase_attempt a ON a.id = b.attempt_id"
+            + " WHERE r.status = 'awaiting_delivery' AND NOT b.ready_processed AND a.state = 'started'"
+            + " AND now() < r.work_ready_at + make_interval(secs => ?)";
+
     private static final String CAPACITY = "SELECT count(*), COALESCE(sum(build_slots) FILTER"
             + " (WHERE seen_at > now() - make_interval(secs => ?)), 0), now() FROM run_worker";
 
     private static final String IN_USE = "SELECT repository_id, count(*) FROM (SELECT r.repository_id FROM factory_run r"
             + " WHERE " + OPEN_RUN + " AND now() < " + SLOT_ENDS_AT
+            + " UNION ALL " + HANDED_OVER
             + " UNION ALL SELECT w.repository_id FROM work_verify_effect e JOIN work_item w ON w.id = e.work_item_id"
             + " WHERE e.state IN ('sent','uncertain')) holders GROUP BY repository_id";
 
@@ -131,6 +153,7 @@ public class FactorySlots {
         Map<UUID, Integer> inUse = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(IN_USE)) {
             ps.setLong(1, holdLimit.toSeconds());
+            ps.setLong(2, HANDOVER_LIMIT.toSeconds());
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     inUse.put(rs.getObject(1, UUID.class), rs.getInt(2));
@@ -157,8 +180,9 @@ public class FactorySlots {
                 return false;
             }
         }
-        Usage counted = usage(c);
-        return counted.free() > 0 && turn.isStillFirst().test(counted.byRepository());
+        // The counts before the rows: a check whose row is made in between is then in the rows, or its build still in the counts.
+        FactoryQueueView.Found now = new FactoryQueueView.Found(usage(c), FactoryQueueRows.pending(c));
+        return now.usage().free() > 0 && turn.isStillFirst().test(now);
     }
 
     /** For a claim, inside its transaction, after every check that can refuse or defer the row without a slot. */

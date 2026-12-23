@@ -130,12 +130,55 @@ class FactoryOrderTest {
         FactoryOrder order = new FactoryOrder(List.of(a1, b1), Map.of(), NOW);
         assertEquals(Optional.of(a1), order.next());
 
-        assertTrue(order.isStillFirst(a1, Map.of()));
-        assertFalse(order.isStillFirst(a1, Map.of(A, 1)));
-        assertTrue(order.isStillFirst(a1, Map.of(A, 1, B, 1)));
+        assertTrue(order.isStillFirst(a1, later(Map.of(), a1, b1)));
+        assertFalse(order.isStillFirst(a1, later(Map.of(A, 1), a1, b1)));
+        assertTrue(order.isStillFirst(a1, later(Map.of(A, 1, B, 1), a1, b1)));
 
         FactoryOrder ranks = new FactoryOrder(List.of(row(Kind.CHECK, A, minutes(1)), b1), Map.of(), NOW);
-        assertTrue(ranks.isStillFirst(ranks.next().orElseThrow(), Map.of(A, 9)), "a check goes first whatever A has");
+        assertTrue(ranks.isStillFirst(ranks.next().orElseThrow(), later(Map.of(A, 9), b1)), "a check goes first whatever A has");
+    }
+
+    private static FactoryQueueView.Found later(Map<UUID, Integer> inUse, Pending... rows) {
+        return found(NOW, inUse, rows);
+    }
+
+    private static FactoryQueueView.Found found(Instant now, Map<UUID, Integer> inUse, Pending... rows) {
+        return new FactoryQueueView.Found(new FactorySlots.Usage(true, 9, 0, inUse, now), List.of(rows));
+    }
+
+    /** The draft moves up one rank two seconds after the pass looked, and is then the older one of two equals. */
+    @Test
+    void aClaimRanksEveryRowWithItsOwnTime() {
+        Pending draft = row(Kind.DRAFT, A, minutes(30).minusSeconds(1));
+        Pending build = row(Kind.FIRST_BUILD, A, minutes(0));
+        Instant claimed = NOW.plusSeconds(2);
+
+        FactoryOrder deferred = new FactoryOrder(List.of(build), Map.of(), NOW);
+        assertEquals(Optional.of(build), deferred.next());
+        assertFalse(deferred.isStillFirst(build, found(claimed, Map.of(), draft, build)), "its read was deferred when the pass looked");
+
+        FactoryOrder waiting = new FactoryOrder(List.of(draft, build), Map.of(), NOW);
+        assertEquals(Optional.of(build), waiting.next());
+        assertTrue(waiting.isStillFirst(build, later(Map.of(), draft, build)));
+        assertFalse(waiting.isStillFirst(build, found(claimed, Map.of(), draft, build)));
+
+        FactoryOrder alone = new FactoryOrder(List.of(draft), Map.of(), NOW);
+        assertEquals(Optional.of(draft), alone.next());
+        assertTrue(alone.isStillFirst(draft, found(claimed, Map.of(), draft, build)), "the picked row moves up too");
+    }
+
+    /** A build ended while the pass was sending, and its check was not there when the pass looked. */
+    @Test
+    void aRowThatCameLaterGoesFirstOnlyWhenItsPlaceIsAhead() {
+        Pending skipped = row(Kind.FIRST_BUILD, A, minutes(9));
+        Pending picked = row(Kind.FIRST_BUILD, A, minutes(8));
+        FactoryOrder order = new FactoryOrder(List.of(skipped, picked), Map.of(), NOW);
+        assertEquals(Optional.of(skipped), order.next());
+        assertEquals(Optional.of(picked), order.next());
+
+        assertTrue(order.isStillFirst(picked, later(Map.of(), skipped, picked)), "the row that could not be sent holds back nobody");
+        assertTrue(order.isStillFirst(picked, later(Map.of(), picked, row(Kind.DRAFT, B, minutes(0)))));
+        assertFalse(order.isStillFirst(picked, later(Map.of(), picked, row(Kind.CHECK, A, minutes(0)))));
     }
 
     /** A repository's own rows are sorted by rank first: its fresh check goes before its older draft. */

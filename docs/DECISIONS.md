@@ -375,7 +375,7 @@ brokered to the review worker as an `LlmCredential`; it runs as a factory run.
 **Amended 2026-12-23 (artyomsv/code-spire#671, work waits for a free slot).** The orchestrator sends a draft, a build of a
 work item or a check only while the run workers have a free build slot, so the queue is the database and not Kafka.
 Each run worker reports its slots every 30 s; a worker that is silent for 90 s has none. In use are the runs with no end
-yet and the checks with no answer yet, each for a limited time, because a slot that never comes back is worse than one run
+yet, the finished builds whose result is not applied yet (their check is about to wait) and the checks with no answer yet, each for a limited time, because a slot that never comes back is worse than one run
 too many. The order is: a check, a build that continues an item, a first build, a draft; the repository with the fewest in
 use; the oldest. A row moves up one rank every 30 minutes with no upper end, so nothing waits for ever. The claim tries
 an advisory lock and never waits for it: the next pass comes in seconds, and a wait inside a claim could deadlock with

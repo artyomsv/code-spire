@@ -296,11 +296,12 @@ not wait here, but they count.
 
 - When work waits and no run worker with a build slot has reported for 90 seconds, the bell says so. Start the run worker,
   or switch its build lane on.
-- A run that has not ended after `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90m; chart value `factory.slotHoldLimit`) no longer
-  counts, and the bell names it. Keep this above `SPIRE_FACTORY_WALL_CLOCK_SECONDS`, or the orchestrator logs a warning.
+- A run that has not ended `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90m; chart value `factory.slotHoldLimit`) after its agent
+  started, or after its own start when no agent did, no longer counts, and the bell names it. Keep this above `SPIRE_FACTORY_WALL_CLOCK_SECONDS`, or the orchestrator logs a warning.
 - An older run worker does not report. While no worker has ever reported, all work is sent at once, as before.
-- To go back to an older run worker, stop the new one and empty the table: `DELETE FROM orchestrator.run_worker;`. Without
-  that, work waits for ever.
+- To go back to an older run worker, stop the new one, wait until the orchestrator has read its last message, empty the
+  table `orchestrator.run_worker`, and check after a minute that it is still empty. Else work waits for ever. The commands are
+  in `docs/HISTORY.md`, "Upgrading from v0.4.0".
 
 **On Docker**, one slot needs up to 2 CPUs and 4 GiB for its agent, plus its helper containers. Nothing checks the host:
 make sure it has that much free for every slot, reviews included. Then set the variable and run `docker compose up -d`

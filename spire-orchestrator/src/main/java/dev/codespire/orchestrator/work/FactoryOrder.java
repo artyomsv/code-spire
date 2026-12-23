@@ -8,9 +8,11 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 
@@ -70,10 +72,10 @@ public final class FactoryOrder {
     /** The first row of each queue, sorted with {@link #inUse}: take a repository's row out before its count changes. */
     private final TreeSet<Ranked> heads;
 
-    private final Instant now;
+    /** The rows that {@link #next()} gave. */
+    private final Set<UUID> given = new HashSet<>();
 
     FactoryOrder(Collection<Pending> pendingRows, Map<UUID, Integer> inUseByRepository, Instant now) {
-        this.now = now;
         inUse = new HashMap<>(inUseByRepository);
         pendingRows.stream().map(row -> new Ranked(row, rank(row, now)))
                 .sorted(Comparator.comparingLong(Ranked::rank).thenComparing(Ranked::createdAt).thenComparing(Ranked::attemptId))
@@ -114,18 +116,25 @@ public final class FactoryOrder {
         } else {
             heads.add(queue.getFirst());
         }
+        given.add(first.attemptId());
         return Optional.of(first.row());
     }
 
     /**
-     * Whether the row that {@link #next()} gave would be given again with other counts.
+     * Whether the row that {@link #next()} gave goes before every row that waits now. A row this order had already given
+     * does not count: it could not be sent, and it must not hold back the ones behind it. Every other one does, a
+     * row that came or whose time came after this order was made included. All of them are ranked with the time of
+     * {@code found}: a row can move up while a pass is sending.
      *
-     * @param counts the slots in use by each repository, read later than the ones this order was made with
+     * @param found the counts and the waiting rows, read later than the ones this order was made with
      */
-    boolean isStillFirst(Pending row, Map<UUID, Integer> counts) {
-        Comparator<Ranked> firstToGo = firstToGo(counts);
+    boolean isStillFirst(Pending row, FactoryQueueView.Found found) {
+        Comparator<Ranked> firstToGo = firstToGo(found.usage().byRepository());
+        Instant now = found.usage().now();
         Ranked taken = new Ranked(row, rank(row, now));
-        return heads.stream().noneMatch(head -> firstToGo.compare(head, taken) < 0);
+        return found.pending().stream().filter(other -> !given.contains(other.attemptId()))
+                .map(other -> new Ranked(other, rank(other, now)))
+                .noneMatch(other -> firstToGo.compare(other, taken) < 0);
     }
 
     /** The row took a slot, so its repository has one more in use. */
