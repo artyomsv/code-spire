@@ -1,0 +1,49 @@
+import { apiFetch } from '../../auth';
+import { workReason } from './workReasons';
+import type { WorkItemOutcome } from '../../api';
+
+export type ResumeChoice = 'CONTINUE' | 'BACK_TO_PLAN' | 'START_OVER';
+type Branch = { name: string | null; head: string | null };
+export interface ResumePreview {
+  revision: number;
+  binding: string;
+  phase: string;
+  generation: number;
+  targets: {
+    workBranch: Branch;
+    configuredBase: Branch;
+    recordedHead: string | null;
+    pullRequest: { number: number; url: string } | null;
+  };
+  runs: { spent: number; maxRunsPerItem: number; remaining: number };
+  costNote: string;
+  choices: {
+    choice: ResumeChoice;
+    label: string;
+    generation: number;
+    consequence: string;
+    startHead: string | null;
+    builds: { immediate: number; minimum: number | null; shortfall: boolean };
+    available: boolean;
+    refusals: string[];
+  }[];
+}
+
+async function read<T>(response: Response): Promise<T> {
+  if (response.ok) return response.json();
+  const body = await response.json().catch(() => null) as { reason?: string } | null;
+  throw new Error(body?.reason ? workReason(body.reason) : `Could not recheck this item (HTTP ${response.status}).`);
+}
+
+export async function resumePreview(id: string): Promise<ResumePreview> {
+  return read(await apiFetch(`/api/work-items/${encodeURIComponent(id)}/resume-preview`, { cache: 'no-store' }));
+}
+
+export async function resumeSuspended(id: string, request: {
+  expectedRevision: number; binding: string; choice: ResumeChoice; note: string;
+}): Promise<WorkItemOutcome> {
+  return read(await apiFetch(`/api/work-items/${encodeURIComponent(id)}/resume`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...request, note: request.note.trim() }),
+  }));
+}

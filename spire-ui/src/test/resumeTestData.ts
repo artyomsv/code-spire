@@ -1,0 +1,26 @@
+import type { ResumePreview } from '../components/work-items/resumeApi';
+
+export function reviewPreview(revision = 1): ResumePreview {
+  const head = 'a'.repeat(40);
+  const base = 'c'.repeat(40);
+  return {
+    revision, binding: 'TEST-preview', generation: 1, phase: 'review',
+    targets: {
+      pullRequest: { number: 901, url: 'https://forge.example.test/pulls/901' },
+      recordedHead: 'b'.repeat(40), workBranch: { name: 'TEST-work', head }, configuredBase: { name: 'main', head: base },
+    },
+    runs: { spent: 4, maxRunsPerItem: 4, remaining: 0 },
+    costNote: 'Each additional retry or fix uses another build run.',
+    choices: [
+      { choice: 'CONTINUE', label: 'Continue', generation: 1, startHead: head,
+        consequence: 'Keep drafts, completed steps and the open pull request. Request fresh review.',
+        builds: { immediate: 0, minimum: 0, shortfall: false }, available: true, refusals: [] },
+      { choice: 'BACK_TO_PLAN', label: 'Go back to the plan decision', generation: 2, startHead: base,
+        consequence: 'Clear checkpoints. Close the old pull request and keep the branch.',
+        builds: { immediate: 0, minimum: 4, shortfall: true }, available: false, refusals: ['maxRunsPerItem'] },
+      { choice: 'START_OVER', label: 'Start over', generation: 2, startHead: base,
+        consequence: 'Discard approvals and redraft from the ticket.',
+        builds: { immediate: 0, minimum: null, shortfall: false }, available: false, refusals: ['resume_choice_not_supported'] },
+    ],
+  };
+}

@@ -13,6 +13,14 @@ import { REVIEW_FIX_REASONS } from './reviewFixReasons';
  * reason covers five plan rules, so "single_step_plan_required" alone cannot say what to change.
  */
 const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS, ...REFUSAL_REASONS, ...REVIEW_FIX_REASONS,
+  resume_choice_not_supported: 'This recovery option is not available for this phase yet.',
+  resume_preview_changed: 'The ticket, policy or branch evidence changed.',
+  resume_authority_changed: 'The source account or allowed actors changed. Check source permissions.',
+  resume_continue: 'An administrator chose Continue on the current head.',
+  review_request_pending: 'Waiting to start a fresh review. Check the reviewer account and pull request state.',
+  pull_request_head_changed_during_read: 'The pull request moved during the check. Refresh the preview.',
+  pull_request_branch_changed: 'The source or target branch differs from this delivery.',
+  work_branch_unavailable: 'Check access to the work branch and try again.',
   ticket_body_empty: 'This ticket has no description, so there is nothing to build from. Write what the task must achieve, then prepare it again.',
   ticket_body_too_large: 'This ticket is too long to use as a specification. Shorten it, or link the detail from a shorter description.',
   build_defaults_missing: 'This repository has no build setup yet, so the factory does not know which branch, harness or model to use. Set it on the repository Factory tab, step 5.',

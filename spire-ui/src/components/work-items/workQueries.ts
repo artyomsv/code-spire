@@ -14,6 +14,7 @@ export const workKeys = {
   item: (id: string) => ['work-items', 'item', id] as const,
   /** The ticket text, read from the forge: no database trigger covers it, so no notice re-reads it. */
   tracker: (id: string) => ['work-items', 'tracker', id] as const,
+  resume: (id: string, revision: number) => ['work-items', 'resume-preview', id, revision] as const,
   drafts: (id: string) => ['work-items', 'draft', id] as const,
   draft: (id: string, version: string) => ['work-items', 'draft', id, version] as const,
   steps: (id: string) => ['work-items', 'steps', id] as const,

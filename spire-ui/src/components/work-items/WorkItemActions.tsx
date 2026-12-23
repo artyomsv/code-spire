@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { resumeWorkItem, retryLand, stopLand, type WorkItemDetail } from '../../api';
 import { canAdminister } from '../../auth';
 import { useMe } from '../../hooks/useMe';
+import ResumeDialog from './ResumeDialog';
 import SettingField from '../SettingField';
 import { composePreparation, workReviewFixes } from './workPreparationApi';
 import { workKeys } from './workQueries';
@@ -26,16 +27,15 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   const active = useRef(true);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const [busy, setBusy] = useState<'resume' | 'readmit' | 'compose' | 'retry' | 'stop' | null>(null), [error, setError] = useState('');
-  const [note, setNote] = useState(''), [landNote, setLandNote] = useState(''), [regenerate, setRegenerate] = useState(false);
-  const landHintId = useId(), resumeHintId = useId();
+  const [dialog, setDialog] = useState(false), [landNote, setLandNote] = useState(''), [regenerate, setRegenerate] = useState(false);
+  const landHintId = useId();
   // Whether a review fix holds the pull request is the server's to say (artyomsv/code-spire#623); asked only after one began.
   const fixedReview = item.events.some(event => REVIEW_FIX_EVENTS.includes(event.type) && event.generation === item.generation);
   const reviewFix = useQuery({ queryKey: workKeys.reviewFixes(item.id), queryFn: () => workReviewFixes(item.id), enabled: fixedReview });
   async function resume(readmit: boolean) {
     const number = started(); setBusy(readmit ? 'readmit' : 'resume'); setError('');
     try {
-      const outcome = item.workflowStatus === 'suspended' ? await resumeWorkItem(item, readmit, note)
-        : readmit && regenerate ? await resumeWorkItem(item, true, undefined, true) : await resumeWorkItem(item, readmit);
+      const outcome = readmit && regenerate ? await resumeWorkItem(item, true, undefined, true) : await resumeWorkItem(item, readmit);
       if (active.current) changed(outcome.detail ? workRefusal(outcome.reason, outcome.detail) : undefined, number);
     }
     catch (failure) { if (active.current) setError(String(failure)); } finally { if (active.current) setBusy(null); }
@@ -110,11 +110,10 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   // note it waits for is named beside it and tied to it.
   const landHint = stoppable && !landNote.trim() ? (stoppableAtLand
     ? `Write a land note to unlock ${handedAtLand ? 'Retry land and Stop land' : 'Stop land'}.` : 'Write a stop note to unlock Stop.') : null;
-  const resumeHint = canResume && item.workflowStatus === 'suspended' && !note.trim() ? 'Write a resume note to unlock Recheck and resume.' : null;
   return <div className="work-actions">
-    {item.workflowStatus === 'suspended' && canResume && <SettingField label="Resume note" scope="work item" hint="Required. Why work may continue after a person took over; recorded with the resume.">
-      <textarea aria-label="Resume note" disabled={busy !== null} value={note} onChange={event => setNote(event.target.value)} /></SettingField>}
-    {resumeHint && <p id={resumeHintId} className="prov-sub">{resumeHint}</p>}
+    {dialog && canResume && item.workflowStatus === 'suspended' &&
+      <ResumeDialog id={item.id} revision={item.revision} started={started} cancel={() => setDialog(false)}
+        done={number => { if (active.current) { setDialog(false); changed(undefined, number); } }} />}
     {stoppableAtLand && <SettingField label="Land note" scope="work item" hint="Required. Why land may be tried again, or why it stops here; recorded with the item. Stop leaves the pull request open, and re-admitting afterwards builds the work again.">
       <textarea aria-label="Land note" disabled={busy !== null} value={landNote} onChange={event => setLandNote(event.target.value)} /></SettingField>}
     {stoppableReviewFix && !stoppableAtLand && <SettingField label="Stop note" scope="work item" hint="Required. Why the item stops here; recorded with the item. Stop leaves the pull request open as it is.">
@@ -127,8 +126,8 @@ export default function WorkItemActions({ item, started, changed }: Props) {
       {stoppable && <button className="btn-ghost danger sm" type="button" disabled={busy !== null || !landNote.trim()}
         aria-describedby={landHint ? landHintId : undefined} onClick={() => void land('stop')}>
         {busy === 'stop' ? 'Stopping…' : stoppableAtLand ? 'Stop land' : 'Stop'}</button>}
-      {canResume && <button className="btn sm" type="button" disabled={busy !== null || item.workflowStatus === 'suspended' && !note.trim()}
-        aria-describedby={resumeHint ? resumeHintId : undefined} onClick={() => void resume(false)}>
+      {canResume && <button className="btn sm" type="button" disabled={busy !== null || dialog}
+        onClick={() => item.workflowStatus === 'suspended' ? setDialog(true) : void resume(false)}>
         {busy === 'resume' ? 'Rechecking…' : 'Recheck and resume'}</button>}
       {canReadmit && <button className="btn-ghost sm" type="button" disabled={busy !== null} onClick={() => void resume(true)}>
         {busy === 'readmit' ? 'Re-admitting…' : 'Re-admit under current policy'}</button>}
