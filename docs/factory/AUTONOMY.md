@@ -445,6 +445,9 @@ and withdraws **Push again**. When the factory confirmed that the branch stayed 
 head, or the push gate prevented publication, a fresh repair can start on that head. It uses the
 current findings, checks and conflict evidence. The new build counts toward the same item limits.
 The dashboard marks the earlier round as superseded and keeps its run and reason visible.
+A permanent forge refusal can also allow Recheck when the worker confirmed the original head.
+If the checkpoint disappeared during Push again, the factory checks the exact parked predecessor
+and rules out a competing write before allowing a replacement.
 A gate refusal never offers **Push again** or starts an automatic retry.
 
 **Upgrading from 0.3.6.** An older round can say the repair stopped even though publication

@@ -182,10 +182,10 @@ git push origin FETCH_HEAD:refs/heads/<branch>
 ```
 
 The publisher examines the per-ref status and both diagnostic channels in memory. Only a single
-`REJECTED_OTHER_REASON` with an internal error mentioning `commit_refs_rules` can indicate a temporary
+`REJECTED_OTHER_REASON` with `fatal error in commit_refs_rules` or an internal error mentioning `commit_refs_rules` can indicate a temporary
 refusal. Evidence of branch movement, access restrictions or policy takes precedence. Missing or
 unknown responses are conservative refusals. Transport failures and local path checks stay separate.
-Only the category leaves the publisher on failure. Success still reports the pushed ref and changed paths.
+Only a safe category and reconciliation evidence leave the publisher on refusal. Success still reports the pushed ref and changed paths.
 
 For review repairs only, the permitted publisher retries an internal refusal twice, after one second
 and two seconds. These three seconds of waiting leave most of the minimum 30-second permit for startup,
@@ -203,11 +203,13 @@ time runs out. Only the original head confirms an unchanged branch.
 If the read fails, the worker keeps the publishing claim. Recovery observes the original writer's
 log and can launch a separate branch read with no permitted head or validity window. This uses the
 existing forge credential and never runs the build or restarts the write budget. Delivery can still
-accept success after the permit expires. A failed observation leaves the claim pending.
+accept success after the permit expires. The observer uses the configured publisher image and
+needs no build mounts. Both runtimes check that the writer has ended or is absent before probing.
+A missing writer without a final report also requires waiting for permit expiry. A failed observation leaves the claim pending.
 
-After an internal refusal, the publisher reports `unchanged=true` only after reading the original
+After a forge refusal, the publisher reports `unchanged=true` only after reading the original
 head back. A worker that sees an older report without that evidence must reconcile it. A confirmed
-refusal spends the permit and parks the build in one database update. The worker retains the
+internal refusal spends the permit and parks the build in one database update. The worker retains the
 encrypted execution, unit, ready result and permit, including the destination, checkpoint,
 reviewed head, gate inputs and measured usage. No recovery sweep can claim this row for a push.
 
@@ -220,7 +222,10 @@ a publisher with an uncertain write keeps its claim until observation settles th
 
 **Push again.** An explicit administrator request gives the existing run a new delivery ID,
 current credentials and a fresh permit window. The delivery sweep sends the stored command.
-A missed acknowledgement can repeat that command within its window. The worker compares its
+Broker acknowledgement alone leaves dispatch pending. The coordinator repeats the exact command
+until the worker acknowledges its committed claim or reports an outcome. After expiry a replay
+can only settle a never-claimed attempt under the build lock. The worker checks the database clock,
+binding and predecessor and stores the terminal result before releasing the build. The worker compares its
 predecessor to the parked permit under the build lock, checks retained storage and excludes
 revoked, expired and competing claims. Only the winning attempt can park or finish publication.
 
@@ -239,8 +244,7 @@ the parked run. Any new repair gets a separate run and its own publication check
 **Legacy publication evidence.** In 0.3.6 a held publisher could return a per-ref refusal
 inside a failed worker result. Recheck compares the original request, dispatch, verified
 checkpoint, delivery refusal and stopped hand-off with the batch, failed run, encrypted
-result and spent permit. The internal error must name the expected destination and carry
-the known rules-service marker. The run detail shows a safe refusal message. The reader
+result and spent permit. Both stored diagnostics must name the expected destination and match one of the two rules-service errors above. The run detail shows a safe refusal message. The reader
 never resends that permit or attempts to recover a workspace.
 
 The factory reads the branch before locking, then checks the observed item and revision
