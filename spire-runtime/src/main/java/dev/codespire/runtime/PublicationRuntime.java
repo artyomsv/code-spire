@@ -58,6 +58,14 @@ public interface PublicationRuntime extends RunRuntime {
     }
 
     /**
+     * Whether {@link #dropKeptWork} of this arm can remove anything. While it cannot, nobody asks a build store about the
+     * builds it has only to keep their disks. The default cannot.
+     */
+    default boolean dropsKeptWork() {
+        return false;
+    }
+
+    /**
      * Removes the kept work of a build that a build store holds, and keeps the unit findable and its hold. Idempotent:
      * a caller that died before it wrote the answer down asks again.
      *

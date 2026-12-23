@@ -2,6 +2,7 @@ package dev.codespire.runtime;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -155,9 +156,18 @@ public interface RunRuntime {
      * not zero; such an arm is never asked to {@link #attach} to that unit's publisher. Blocks for at most that window.
      *
      * <p>An arm that published beside the agent (the default) does nothing.
+     *
+     * @param lateEnvironment what a held build's gate gets beside its own environment, so that it can send the build to a
+     *                        build store; empty when it sends nothing. It holds secrets that are not part of the unit: give
+     *                        them to that one container only, keep none, and log none
      */
-    default PublishEnd publish(RunHandle handle, Consumer<String> lines) {
+    default PublishEnd publish(RunHandle handle, Map<String, String> lateEnvironment, Consumer<String> lines) {
         return PublishEnd.beside();
+    }
+
+    /** {@link #publish(RunHandle, Map, Consumer)} of a unit that sends nothing to a build store. */
+    default PublishEnd publish(RunHandle handle, Consumer<String> lines) {
+        return publish(handle, Map.of(), lines);
     }
 
     /**
