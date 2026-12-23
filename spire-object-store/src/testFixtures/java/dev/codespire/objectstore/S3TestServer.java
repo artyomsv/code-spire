@@ -1,5 +1,6 @@
 package dev.codespire.objectstore;
 
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.images.builder.Transferable;
@@ -105,6 +106,15 @@ public final class S3TestServer implements AutoCloseable {
 
     public StoreConnection connection(String bucket, StoreKeys keys) {
         return new StoreConnection(new StoreLocation(endpoint(), "", bucket, "TEST/builds", true), keys);
+    }
+
+    /** From here it takes a connection and says nothing, as a store that hangs. Its objects stay. */
+    public void pause() {
+        DockerClientFactory.lazyClient().pauseContainerCmd(server.getContainerId()).exec();
+    }
+
+    public void resume() {
+        DockerClientFactory.lazyClient().unpauseContainerCmd(server.getContainerId()).exec();
     }
 
     @Override
