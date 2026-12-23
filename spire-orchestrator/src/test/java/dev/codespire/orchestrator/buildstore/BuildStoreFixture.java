@@ -8,6 +8,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 
 import javax.sql.DataSource;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -49,7 +51,7 @@ abstract class BuildStoreFixture {
         @Override
         public void publish(LogRecord line) {
             String text = line instanceof ExtLogRecord formatted ? formatted.getFormattedMessage() : line.getMessage();
-            logged.add(text + (line.getThrown() == null ? "" : " " + line.getThrown()));
+            logged.add(text + (line.getThrown() == null ? "" : " " + printed(line.getThrown())));
         }
 
         @Override
@@ -60,6 +62,13 @@ abstract class BuildStoreFixture {
         public void close() {
         }
     };
+
+    /** With every cause and every suppressed exception, as a logger prints it. */
+    static String printed(Throwable thrown) {
+        StringWriter text = new StringWriter();
+        thrown.printStackTrace(new PrintWriter(text, true));
+        return text.toString();
+    }
 
     @BeforeEach
     void startOnDisk() throws SQLException {

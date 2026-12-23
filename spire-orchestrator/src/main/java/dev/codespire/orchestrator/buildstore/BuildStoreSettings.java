@@ -10,23 +10,26 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Where finished builds are kept while they wait: on disk, or in one S3-compatible bucket.
+ * The place that an admin selected for finished builds that wait: disk, or one S3-compatible bucket.
  *
  * <p>A place is an address, a bucket and a path. A save of a known place changes its row; a save of a new one adds a row
  * and retires the one before, with its keys, because builds may still be there.
  *
- * <p>A stored key is used only at the address and the bucket it was saved for. Otherwise an admin who cannot read the key
- * could have it sent to a server of their own.
+ * <p>A stored key is used only for the address, the bucket and the path style it was saved for. These three decide which
+ * host is called. Otherwise an admin who cannot read the key could have it sent to a server of their own.
+ *
+ * <p>Builds do not use the selected place yet: they are all kept on disk.
  */
 @ApplicationScoped
 class BuildStoreSettings {
 
     private static final String ENTER_KEYS =
-            "Enter both keys. The saved keys are used only for the address and the bucket they were saved for.";
+            "Enter both keys. Saved keys are used only for the address, the bucket and the path style they were saved for.";
 
     private static final String KEYS_UNREADABLE = "The saved keys cannot be read. Enter both keys again.";
 
@@ -49,38 +52,52 @@ class BuildStoreSettings {
     /**
      * The setting as an admin sees it. It has no field for the secret key.
      *
-     * @param keys the readable keys of the selected place; empty on disk, and when they cannot be decrypted
+     * @param selected the place, or null for disk
+     * @param earlier  the places that were selected before
      */
-    record Shown(Setting setting, Optional<StoreKeys> keys) {
+    record Shown(int revision, ShownPlace selected, List<ShownPlace> earlier) {
+    }
+
+    /** @param accessKey null when the keys cannot be decrypted */
+    record ShownPlace(UUID id, StoreLocation location, String accessKey) {
 
         @Override
         public String toString() {
-            return "Shown[revision=" + setting.revision() + "]";
+            return "ShownPlace[id=" + id + "]";
         }
+    }
+
+    /**
+     * What the form asks for.
+     *
+     * @param seenRevision the revision that was read; null is allowed only for a test with typed keys
+     * @param typedKeys    null to use the saved ones
+     */
+    record StoreRequest(Integer seenRevision, StoreLocation location, StoreKeys typedKeys) {
     }
 
     Shown shown() {
         Setting setting = rows.setting();
-        return new Shown(setting, setting.store().flatMap(this::keysOf));
+        return new Shown(setting.revision(), setting.selected().map(this::shownPlace).orElse(null),
+                setting.earlier().stream().map(this::shownPlace).toList());
     }
 
+    /** Selects disk for finished builds. */
     @Transactional
-    void useDisk(int seenRevision) {
+    Shown useDisk(int seenRevision) {
         lockAt(seenRevision);
         rows.select(null);
+        return shown();
     }
 
-    /**
-     * Keeps builds at this place from now on.
-     *
-     * @param typed the keys that were typed, or empty to go on with the saved ones
-     * @return the id of the place
-     */
+    /** Selects this place for finished builds. The answer is read before another save can begin. */
     @Transactional
-    UUID useStore(int seenRevision, StoreLocation location, Optional<StoreKeys> typed) {
-        lockAt(seenRevision);
-        Optional<StoreRow> known = rows.at(location);
-        StoreKeys keys = keysFor(location, typed, known);
+    Shown useStore(StoreRequest request) {
+        lockAt(request.seenRevision());
+        Setting before = rows.setting();
+        StoreLocation location = request.location();
+        Optional<StoreRow> known = before.at(location);
+        StoreKeys keys = keysFor(request, before);
         UUID id = known.map(StoreRow::id).orElseGet(UUID::randomUUID);
         StoreRow saved = new StoreRow(id, location, cipher.seal(id, keys));
         if (known.isPresent()) {
@@ -89,36 +106,49 @@ class BuildStoreSettings {
             rows.insert(saved);
         }
         rows.select(id);
-        return id;
+        return shown();
     }
 
-    /** What a test of these values would use: the typed keys, or the saved ones by the same rule as a save. */
-    StoreConnection connection(StoreLocation location, Optional<StoreKeys> typed) {
-        return new StoreConnection(location, keysFor(location, typed, rows.at(location)));
+    /**
+     * What a test of these values would use: the typed keys, or the saved ones by the same rule as a save. Saved keys need
+     * the current revision, because the page names them and another admin may have replaced them.
+     */
+    StoreConnection connection(StoreRequest request) {
+        Setting setting = rows.setting();
+        if (request.typedKeys() == null) {
+            requireCurrent(setting.revision(), request.seenRevision());
+        }
+        return new StoreConnection(request.location(), keysFor(request, setting));
     }
 
     private void lockAt(int seenRevision) {
-        if (rows.lockRevision() != seenRevision) {
+        requireCurrent(rows.lockRevision(), seenRevision);
+    }
+
+    private static void requireCurrent(int revision, int seenRevision) {
+        if (revision != seenRevision) {
             throw new StaleSettingException();
         }
     }
 
-    /** The row of the same place first; then the selected one, when only the path is another. */
-    private StoreKeys keysFor(StoreLocation location, Optional<StoreKeys> typed, Optional<StoreRow> known) {
-        if (typed.isPresent()) {
-            return typed.orElseThrow();
+    /** A place that is known uses its own keys and no others. Another path takes those of the selected place. */
+    private StoreKeys keysFor(StoreRequest request, Setting setting) {
+        if (request.typedKeys() != null) {
+            return request.typedKeys();
         }
-        StoreRow source = known
-                .or(() -> rows.setting().store().filter(selected -> isSameBucket(selected.location(), location)))
+        StoreLocation location = request.location();
+        StoreRow source = setting.at(location)
+                .or(() -> setting.selected().filter(selected -> selected.location().isSameBucket(location)))
+                .filter(saved -> saved.location().pathStyle() == location.pathStyle())
                 .orElseThrow(() -> new InvalidStoreException(ENTER_KEYS));
         return keysOf(source).orElseThrow(() -> new InvalidStoreException(KEYS_UNREADABLE));
     }
 
-    private Optional<StoreKeys> keysOf(StoreRow store) {
-        return cipher.open(store.id(), store.keys());
+    private ShownPlace shownPlace(StoreRow place) {
+        return new ShownPlace(place.id(), place.location(), keysOf(place).map(StoreKeys::accessKey).orElse(null));
     }
 
-    private static boolean isSameBucket(StoreLocation one, StoreLocation other) {
-        return one.endpoint().equals(other.endpoint()) && one.bucket().equals(other.bucket());
+    private Optional<StoreKeys> keysOf(StoreRow store) {
+        return cipher.open(store.id(), store.keys());
     }
 }

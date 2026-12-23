@@ -11,6 +11,8 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -31,21 +33,37 @@ class BuildStoreRows {
     /**
      * The whole setting, from one statement, so its parts belong together.
      *
-     * @param store   empty when builds are kept on disk
-     * @param retired how many other places are kept
+     * @param selectedId null when disk is selected
+     * @param places     every place that was ever saved, the selected one too
      */
-    record Setting(Optional<StoreRow> store, int revision, int retired) {
+    record Setting(int revision, UUID selectedId, List<StoreRow> places) {
+
+        /** The selected place, or empty for disk. */
+        Optional<StoreRow> selected() {
+            return places.stream().filter(place -> place.id().equals(selectedId)).findFirst();
+        }
+
+        /** The places that were selected before. */
+        List<StoreRow> earlier() {
+            return places.stream().filter(place -> !place.id().equals(selectedId)).toList();
+        }
+
+        /** The row of this address, bucket and path, selected or not. */
+        Optional<StoreRow> at(StoreLocation location) {
+            return places.stream().filter(place -> place.location().isSameBucket(location)
+                    && place.location().pathPrefix().equals(location.pathPrefix())).findFirst();
+        }
     }
 
     Setting setting() {
-        String sql = "SELECT " + STORE + ", c.revision AS setting_revision,"
-                + " (SELECT count(*) FROM build_store r WHERE r.retired_at IS NOT NULL) AS retired"
-                + " FROM build_store_selection c LEFT JOIN build_store s ON s.id = c.selected_id";
+        String sql = "SELECT " + STORE + ", c.revision AS setting_revision, c.selected_id"
+                + " FROM build_store_selection c LEFT JOIN build_store s ON TRUE ORDER BY s.created_at, s.id";
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
             requireRow(rs);
-            Optional<StoreRow> store = rs.getObject("id") == null ? Optional.empty() : Optional.of(row(rs));
-            return new Setting(store, rs.getInt("setting_revision"), rs.getInt("retired"));
+            int revision = rs.getInt("setting_revision");
+            UUID selectedId = rs.getObject("selected_id", UUID.class);
+            return new Setting(revision, selectedId, places(rs));
         } catch (SQLException e) {
             throw new IllegalStateException("failed to read the build storage setting", e);
         }
@@ -60,22 +78,6 @@ class BuildStoreRows {
             return rs.getInt(1);
         } catch (SQLException e) {
             throw new IllegalStateException("failed to lock the build storage setting", e);
-        }
-    }
-
-    /** The row of this address, bucket and path, retired or not. */
-    Optional<StoreRow> at(StoreLocation location) {
-        String sql = "SELECT " + STORE + " FROM build_store s"
-                + " WHERE s.endpoint = ? AND s.bucket = ? AND s.path_prefix = ?";
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setString(1, location.endpoint());
-            ps.setString(2, location.bucket());
-            ps.setString(3, location.pathPrefix());
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(row(rs)) : Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("failed to read a build store", e);
         }
     }
 
@@ -129,6 +131,17 @@ class BuildStoreRows {
         } catch (SQLException e) {
             throw new IllegalStateException("failed to select a build store", e);
         }
+    }
+
+    /** All rows from the current one on. Before the first save there is one row without a place. */
+    private static List<StoreRow> places(ResultSet rs) throws SQLException {
+        List<StoreRow> places = new ArrayList<>();
+        do {
+            if (rs.getObject("id") != null) {
+                places.add(row(rs));
+            }
+        } while (rs.next());
+        return List.copyOf(places);
     }
 
     private static StoreRow row(ResultSet rs) throws SQLException {

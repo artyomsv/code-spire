@@ -2,7 +2,7 @@
 -- (docs/DECISIONS.md, ADR-053).
 --
 -- One row for each place that was ever saved. A row that is no longer selected is retired and keeps its keys: a build
--- that was stored there is still read from there.
+-- that was stored there is to be read from there.
 CREATE TABLE build_store (
     id             UUID PRIMARY KEY,
     -- Normal form (StoreLocation): lower-case scheme and host, no default port, no slash at the end.
@@ -12,7 +12,7 @@ CREATE TABLE build_store (
     -- Empty, or with no slash at either end.
     path_prefix    TEXT NOT NULL,
     path_style     BOOLEAN NOT NULL,
-    -- EncryptionService ciphertext, associated data 'build-store:<id>'.
+    -- EncryptionService ciphertext, associated data 'build-store:<id>:access-key' and 'build-store:<id>:secret-key'.
     access_key_enc TEXT NOT NULL,
     secret_key_enc TEXT NOT NULL,
     -- Raised by each save of this row, so a reader can tell that its keys or its region changed.

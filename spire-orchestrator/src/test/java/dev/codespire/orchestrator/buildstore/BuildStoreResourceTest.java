@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.buildstore;
 
+import dev.codespire.objectstore.StoreKeys;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import org.junit.jupiter.api.Test;
@@ -9,6 +10,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -36,7 +38,7 @@ class BuildStoreResourceTest extends BuildStoreFixture {
     @Test
     void diskIsTheDefault() {
         read().body("kind", equalTo("DISK")).body("endpoint", nullValue()).body("secretSet", equalTo(false))
-                .body("retired", equalTo(0));
+                .body("earlier.size()", equalTo(0));
     }
 
     @Test
@@ -47,7 +49,7 @@ class BuildStoreResourceTest extends BuildStoreFixture {
         read().body("kind", equalTo("S3")).body("endpoint", equalTo(ENDPOINT)).body("region", equalTo("us-east-1"))
                 .body("bucket", equalTo("test-bucket")).body("path", equalTo("TEST/builds"))
                 .body("pathStyle", equalTo(true)).body("accessKeyEnd", equalTo("WXYZ")).body("secretSet", equalTo(true))
-                .body("retired", equalTo(0)).body("revision", equalTo(before + 1));
+                .body("earlier.size()", equalTo(0)).body("revision", equalTo(before + 1));
     }
 
     @Test
@@ -62,15 +64,15 @@ class BuildStoreResourceTest extends BuildStoreFixture {
         String all = rows("SELECT s::text FROM build_store s").getFirst();
         assertFalse(all.contains("never-shown"), "a key is readable in the table");
         String[] row = rows(KEYS + "''").getFirst().split("\\|");
-        assertEquals(ACCESS_KEY, encryption.decryptString(row[1], "build-store:" + row[0]));
-        assertEquals(SECRET_KEY, encryption.decryptString(row[2], "build-store:" + row[0]));
+        assertEquals(ACCESS_KEY, encryption.decryptString(row[1], "build-store:" + row[0] + ":access-key"));
+        assertEquals(SECRET_KEY, encryption.decryptString(row[2], "build-store:" + row[0] + ":secret-key"));
     }
 
     @Test
     void aNewPlaceAddsARowAndRetiresTheOneBeforeWithItsKeys() throws SQLException {
         save(store("test-bucket", "a")).statusCode(200);
         String keysOfTheFirst = rows(KEYS + "'a'").getFirst();
-        save(store("test-other", "a")).statusCode(200).body("retired", equalTo(1));
+        save(store("test-other", "a")).statusCode(200).body("earlier.size()", equalTo(1));
         assertEquals(List.of("test-bucket|a|1|f", "test-other|a|1|t"), rows(PLACES));
         assertEquals(keysOfTheFirst, rows(KEYS + "'a' AND bucket = 'test-bucket'").getFirst());
     }
@@ -81,7 +83,7 @@ class BuildStoreResourceTest extends BuildStoreFixture {
         String first = rows("SELECT id FROM build_store").getFirst();
         save(with(store("test-other", ""), "accessKey", "TEST-other-never-shown")).statusCode(200);
         save(withoutKeys(store("test-bucket", ""))).statusCode(200).body("accessKeyEnd", equalTo("WXYZ"))
-                .body("retired", equalTo(1));
+                .body("earlier.size()", equalTo(1));
         assertEquals(List.of("test-bucket||2|t", "test-other||1|f"), rows(PLACES));
         assertEquals(first, rows("SELECT selected_id FROM build_store_selection").getFirst());
     }
@@ -89,7 +91,7 @@ class BuildStoreResourceTest extends BuildStoreFixture {
     @Test
     void diskRetiresTheStoreAndKeepsIt() throws SQLException {
         save(store("test-bucket", "")).statusCode(200);
-        save(disk()).statusCode(200).body("kind", equalTo("DISK")).body("retired", equalTo(1))
+        save(disk()).statusCode(200).body("kind", equalTo("DISK")).body("earlier.size()", equalTo(1))
                 .body("bucket", nullValue()).body("accessKeyEnd", nullValue());
         assertEquals(List.of("test-bucket||1|f"), rows(PLACES));
         save(withoutKeys(store("test-bucket", ""))).statusCode(200).body("kind", equalTo("S3"));
@@ -100,12 +102,11 @@ class BuildStoreResourceTest extends BuildStoreFixture {
     void theSamePlaceWithNewValuesChangesItsRow() throws SQLException {
         save(store("test-bucket", "")).statusCode(200);
         Map<String, Object> input = withoutKeys(store("test-bucket", ""));
-        save(with(with(input, "region", "eu-north-1"), "pathStyle", false)).statusCode(200)
-                .body("region", equalTo("eu-north-1")).body("pathStyle", equalTo(false))
-                .body("accessKeyEnd", equalTo("WXYZ")).body("retired", equalTo(0));
+        save(with(input, "region", "eu-north-1")).statusCode(200).body("region", equalTo("eu-north-1"))
+                .body("accessKeyEnd", equalTo("WXYZ")).body("earlier.size()", equalTo(0));
         assertEquals(List.of("test-bucket||2|t"), rows(PLACES));
-        save(with(store("test-bucket", ""), "accessKey", "TEST-new-never-shown-1234")).statusCode(200)
-                .body("accessKeyEnd", equalTo("1234"));
+        save(with(with(store("test-bucket", ""), "accessKey", "TEST-new-never-shown-1234"), "pathStyle", false))
+                .statusCode(200).body("pathStyle", equalTo(false)).body("accessKeyEnd", equalTo("1234"));
         assertEquals(List.of("test-bucket||3|t"), rows(PLACES));
     }
 
@@ -116,18 +117,49 @@ class BuildStoreResourceTest extends BuildStoreFixture {
         String[] old = rows(KEYS + "'a'").getFirst().split("\\|");
         String[] added = rows(KEYS + "'b'").getFirst().split("\\|");
         assertNotEquals(old[0], added[0]);
-        assertEquals(SECRET_KEY, encryption.decryptString(added[2], "build-store:" + added[0]));
+        assertEquals(SECRET_KEY, encryption.decryptString(added[2], "build-store:" + added[0] + ":secret-key"));
     }
 
     @ParameterizedTest
-    @CsvSource({"endpoint, https://elsewhere.invalid", "endpoint, http://store.invalid", "bucket, test-other"})
-    void aSavedKeyIsNotUsedAtAnotherAddressOrBucket(String field, String value) throws SQLException {
+    @CsvSource({"endpoint, https://elsewhere.invalid", "endpoint, http://store.invalid", "bucket, test-other",
+            "pathStyle, false"})
+    void aSavedKeyIsNotUsedForAnotherHostOrBucket(String field, String value) throws SQLException {
         save(store("test-bucket", "")).statusCode(200);
         save(with(withoutKeys(store("test-bucket", "")), field, value)).statusCode(400)
                 .body(containsString("Enter both keys"));
+        save(with(withoutKeys(store("test-bucket", "b")), field, value)).statusCode(400);
         test(with(withoutKeys(store("test-bucket", "")), field, value)).statusCode(400)
                 .body(containsString("Enter both keys"));
         assertEquals(List.of("test-bucket||1|t"), rows(PLACES));
+    }
+
+    /** The keys of the selected place would work too, and would replace the old ones. */
+    @Test
+    void aKnownPathUsesItsOwnKeysAndNotThoseOfTheSelectedPath() {
+        save(with(store("test-bucket", "a"), "accessKey", "TEST-never-shown-AAAA")).statusCode(200);
+        save(with(store("test-bucket", "b"), "accessKey", "TEST-never-shown-BBBB")).statusCode(200)
+                .body("accessKeyEnd", equalTo("BBBB")).body("earlier.path", equalTo(List.of("a")))
+                .body("earlier.accessKeyEnd", equalTo(List.of("AAAA")));
+        save(withoutKeys(store("test-bucket", "a"))).statusCode(200).body("accessKeyEnd", equalTo("AAAA"))
+                .body("earlier.accessKeyEnd", equalTo(List.of("BBBB")));
+    }
+
+    /** It is known, so it does not borrow the keys that the selected place has for this path style. */
+    @Test
+    void aKnownPathWithAnotherPathStyleNeedsNewKeys() {
+        save(with(store("test-bucket", "a"), "pathStyle", false)).statusCode(200);
+        save(store("test-bucket", "b")).statusCode(200).body("earlier.pathStyle", equalTo(List.of(false)));
+        save(withoutKeys(store("test-bucket", "a"))).statusCode(400).body(containsString("Enter both keys"));
+    }
+
+    @Test
+    void anEarlierPlaceIsShownWithoutItsKeys() {
+        save(store("test-bucket", "a")).statusCode(200);
+        save(with(store("test-other", ""), "accessKey", "TEST-ab")).statusCode(200)
+                .body("earlier[0].endpoint", equalTo(ENDPOINT)).body("earlier[0].bucket", equalTo("test-bucket"))
+                .body("earlier[0].path", equalTo("a")).body("earlier[0].pathStyle", equalTo(true))
+                .body("earlier[0].accessKeyEnd", equalTo("WXYZ")).body("earlier[0].secretSet", equalTo(true));
+        save(disk()).statusCode(200).body("earlier.size()", equalTo(2)).body("earlier[1].accessKeyEnd", nullValue());
     }
 
     /** Only the selected place lends its keys to another path: a retired one lends them to nobody. */
@@ -153,6 +185,18 @@ class BuildStoreResourceTest extends BuildStoreFixture {
         read().body("kind", equalTo("S3")).body("secretSet", equalTo(false)).body("accessKeyEnd", nullValue());
         save(withoutKeys(store("test-bucket", ""))).statusCode(400).body(containsString("cannot be read"));
         save(store("test-bucket", "")).statusCode(200).body("secretSet", equalTo(true));
+    }
+
+    /** A secret key in the other column would be shown in part, and sent in full as the name of the key. */
+    @Test
+    void aKeyThatWasMovedToTheOtherColumnIsNotRead() throws SQLException {
+        save(store("test-bucket", "")).statusCode(200);
+        sql("UPDATE build_store SET access_key_enc = secret_key_enc");
+        read().body("secretSet", equalTo(false)).body("accessKeyEnd", nullValue());
+        test(withoutKeys(store("test-bucket", ""))).statusCode(400).body(containsString("cannot be read"));
+        save(store("test-bucket", "")).statusCode(200);
+        sql("UPDATE build_store SET secret_key_enc = access_key_enc");
+        read().body("secretSet", equalTo(false)).body("accessKeyEnd", nullValue());
     }
 
     @Test
@@ -212,6 +256,8 @@ class BuildStoreResourceTest extends BuildStoreFixture {
     void aBodyThatMissesAPartIsRefused() {
         save(with(store("test-bucket", ""), "revision", null)).statusCode(400).body(containsString("revision"));
         save(with(store("test-bucket", ""), "pathStyle", null)).statusCode(400).body(containsString("pathStyle"));
+        test(with(withoutKeys(store("test-bucket", "")), "revision", null)).statusCode(400)
+                .body(containsString("revision"));
         save("null").statusCode(400);
         test("null").statusCode(400);
         save("{\"secretKey\":[\"" + SECRET_KEY + "\"]}").statusCode(400);
@@ -219,16 +265,26 @@ class BuildStoreResourceTest extends BuildStoreFixture {
     }
 
     @Test
-    void theInputIsNotPrintedWithItsKeys() {
+    void nothingIsPrintedWithItsKeys() {
         String printed = new BuildStoreResource.BuildStoreInput("S3", ENDPOINT, "", "test-bucket", "", true, ACCESS_KEY,
-                SECRET_KEY, 1).toString();
+                SECRET_KEY, 1).toString() + new BuildStoreSettings.ShownPlace(UUID.randomUUID(), null, ACCESS_KEY)
+                + new BuildStoreSettings.StoreRequest(1, null, new StoreKeys(ACCESS_KEY, SECRET_KEY));
         assertFalse(printed.contains("never-shown"), printed);
+    }
+
+    /** The check of the log in every test here sees what a logger prints, not only the first line of a failure. */
+    @Test
+    void theLogCheckSeesTheCausesOfAFailure() {
+        IllegalStateException failure = new IllegalStateException("outer", new IllegalStateException("TEST-cause"));
+        failure.addSuppressed(new IllegalStateException("TEST-suppressed"));
+        assertTrue(printed(failure).contains("TEST-cause"));
+        assertTrue(printed(failure).contains("TEST-suppressed"));
     }
 
     @Test
     void aSaveIsInTheLogWithoutItsPlace() {
         save(store("test-bucket", "")).statusCode(200);
-        assertTrue(logged().stream().anyMatch(line -> line.startsWith("Finished builds are now kept in build store")));
+        assertTrue(logged().stream().anyMatch(line -> line.startsWith("Selected build store ") && line.endsWith("still kept on disk")));
         assertFalse(logged().stream().anyMatch(line -> line.contains("store.invalid")));
     }
 

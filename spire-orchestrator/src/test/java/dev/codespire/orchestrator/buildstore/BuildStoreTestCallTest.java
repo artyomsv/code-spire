@@ -95,9 +95,23 @@ class BuildStoreTestCallTest extends BuildStoreFixture {
         server.verify(2, putRequestedFor(anyUrl()));
     }
 
-    /** A test reads no revision: an admin may try values while another one saves. */
     @Test
-    void aTestDoesNotNeedTheCurrentRevision() {
+    void aKnownPathIsTestedWithItsOwnKeys() {
+        save(with(ours("a"), "accessKey", "TEST-never-shown-AAAA")).statusCode(200);
+        save(with(ours("b"), "accessKey", "TEST-never-shown-BBBB")).statusCode(200);
+        test(withoutKeys(ours("a"))).statusCode(200).body("ok", equalTo(true));
+        server.verify(1, putRequestedFor(anyUrl()));
+        server.verify(1, putRequestedFor(anyUrl())
+                .withHeader("Authorization", containing("Credential=TEST-never-shown-AAAA/")));
+    }
+
+    /** The page names the saved keys of the revision it read. Typed keys do not depend on it. */
+    @Test
+    void onlyATestWithSavedKeysNeedsTheCurrentRevision() {
+        Map<String, Object> seenBefore = withoutKeys(ours(""));
+        save(ours("")).statusCode(200);
+        test(seenBefore).statusCode(409);
+        server.verify(0, anyRequestedFor(anyUrl()));
         test(with(ours(""), "revision", null)).statusCode(200).body("ok", equalTo(true));
     }
 
