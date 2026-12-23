@@ -1,6 +1,15 @@
-import type { BuildStoreKind, BuildStoreSetting, BuildStoreTestResult, BuildStoreValues } from '../buildStoreApi';
+import type {
+  BuildStoreKind,
+  BuildStoreSetting,
+  BuildStoreTestResult,
+  BuildStoreValues,
+  SavedPlace,
+} from '../buildStoreApi';
 
-/** What is on the screen. The keys live only here, and only until they are saved. */
+/** Two keys as they were typed. They stay in their inputs and are read only for a request. */
+export type TypedKeys = Pick<BuildStoreValues, 'accessKey' | 'secretKey'>;
+
+/** What is on the screen, without the keys. */
 export interface BuildStoreForm {
   kind: BuildStoreKind;
   endpoint: string;
@@ -9,8 +18,8 @@ export interface BuildStoreForm {
   path: string;
   /** Null until somebody chooses: the address decides then ({@link usesPathStyle}). */
   pathStyle: boolean | null;
-  accessKey: string;
-  secretKey: string;
+  /** Whether there is something in one of the key inputs. */
+  keysTyped: boolean;
   /** Whether the saved keys are being replaced. */
   replacing: boolean;
 }
@@ -24,8 +33,7 @@ export function formOf(saved: BuildStoreSetting): BuildStoreForm {
     bucket: saved.bucket ?? '',
     path: saved.path ?? '',
     pathStyle: saved.pathStyle,
-    accessKey: '',
-    secretKey: '',
+    keysTyped: false,
     replacing: false,
   };
 }
@@ -35,9 +43,9 @@ export function usesPathStyle(form: BuildStoreForm): boolean {
   return form.pathStyle ?? !/\.amazonaws\.com(\.cn)?(:\d+)?\/*$/i.test(form.endpoint.trim());
 }
 
-export function valuesOf(form: BuildStoreForm): BuildStoreValues {
-  const { endpoint, region, bucket, path, accessKey, secretKey } = form;
-  return { endpoint, region, bucket, path, pathStyle: usesPathStyle(form), accessKey, secretKey };
+export function valuesOf(form: BuildStoreForm, keys: TypedKeys): BuildStoreValues {
+  const { endpoint, region, bucket, path } = form;
+  return { endpoint, region, bucket, path, pathStyle: usesPathStyle(form), ...keys };
 }
 
 /** Whether a save would change something. While disk is chosen, what is typed for a store does not count. */
@@ -45,14 +53,47 @@ export function isChanged(form: BuildStoreForm, saved: BuildStoreSetting): boole
   if (form.kind !== saved.kind) return true;
   if (form.kind === 'DISK') return false;
   const before = formOf(saved);
-  return form.accessKey !== '' || form.secretKey !== '' || usesPathStyle(form) !== usesPathStyle(before)
+  return form.keysTyped || usesPathStyle(form) !== usesPathStyle(before)
     || (['endpoint', 'region', 'bucket', 'path'] as const).some(field => form[field].trim() !== before[field]);
 }
 
-/** Saved keys are used only at the address and the bucket they were saved for, so another one asks for new keys. */
-export function hidesKeyFields(form: BuildStoreForm, saved: BuildStoreSetting): boolean {
-  return saved.secretSet && !form.replacing && form.accessKey === '' && form.secretKey === ''
-    && form.endpoint.trim() === saved.endpoint && form.bucket.trim() === saved.bucket;
+const withoutSlashAtTheEnd = (text: string) => text.trim().replace(/\/+$/, '');
+
+/** The address as the server saves it: small letters, no usual port, no slash at the end. */
+function normalEndpoint(typed: string): string {
+  try {
+    const { protocol, host, pathname } = new URL(typed.trim());
+    return withoutSlashAtTheEnd(`${protocol}//${host}${pathname}`);
+  } catch {
+    return typed.trim();
+  }
+}
+
+/** The selected place, or null for disk. */
+function selectedPlace(saved: BuildStoreSetting): SavedPlace | null {
+  const { endpoint, bucket, path, pathStyle, accessKeyEnd, secretSet } = saved;
+  if (endpoint === null || bucket === null || path === null || pathStyle === null) return null;
+  return { endpoint, bucket, path, pathStyle, accessKeyEnd, secretSet };
+}
+
+/**
+ * The place whose saved keys the server uses while the key fields are empty, or null when it needs new ones. The same rule
+ * as on the server: a known place has its own keys, another path takes those of the selected place, and keys that were
+ * saved for another address, bucket or path style are not used.
+ */
+export function savedKeysFor(form: BuildStoreForm, saved: BuildStoreSetting): SavedPlace | null {
+  const endpoint = normalEndpoint(form.endpoint);
+  const inBucket = (place: SavedPlace) => place.endpoint === endpoint && place.bucket === form.bucket.trim();
+  const selected = selectedPlace(saved);
+  const places = (selected ? [selected, ...saved.earlier] : saved.earlier).filter(inBucket);
+  const known = places.find(place => place.path === withoutSlashAtTheEnd(form.path));
+  const source = known ?? (selected && inBucket(selected) ? selected : null);
+  return source?.pathStyle === usesPathStyle(form) ? source : null;
+}
+
+/** Key fields are shown when there are no saved keys to use, and when somebody wants to replace those. */
+export function hidesKeyFields(form: BuildStoreForm, usable: SavedPlace | null): boolean {
+  return usable !== null && usable.secretSet && !form.replacing && !form.keysTyped;
 }
 
 export function isPlainHttp(form: BuildStoreForm): boolean {
@@ -66,7 +107,7 @@ const CAUSES: Record<string, string> = {
   no_such_bucket: 'The store has no bucket with this name.',
   region_mismatch: 'The bucket is in another region. Enter the region of the bucket.',
   cannot_tell_missing: 'The store does not say when an object is missing. Give the key the right to list this bucket.',
-  address_refused: 'This address is not allowed. It must not lead to this server itself, and http:// needs a private address.',
+  address_refused: 'This address is not allowed. It must not be a loopback, link-local or unspecified address, and http:// needs a private one.',
 };
 
 /** What a test found, in words. The server names a cause and never sends the text of the store. */

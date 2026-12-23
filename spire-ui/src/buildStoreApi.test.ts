@@ -23,17 +23,20 @@ it('sends a store with the revision that was read', async () => {
   expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ kind: 'S3', revision: 7, ...VALUES });
 });
 
-it('tells a save that came too late from any other refusal', async () => {
+it('tells a save or a test that came too late from any other refusal', async () => {
   answering(409, 'late');
   await expect(putBuildStore(7, null)).rejects.toBeInstanceOf(StaleBuildStoreError);
+  answering(409, 'late');
+  await expect(testBuildStore(7, VALUES)).rejects.toBeInstanceOf(StaleBuildStoreError);
   answering(400, 'The bucket name is wrong.');
   const refused = await putBuildStore(7, VALUES).catch((failure: unknown) => failure);
   expect(refused).not.toBeInstanceOf(StaleBuildStoreError);
   expect((refused as Error).message).toBe('The bucket name is wrong.');
 });
 
-it('sends a test to its own address', async () => {
+it('sends a test to its own address, with the revision that was read', async () => {
   const fetch = answering(200, '{"ok":false,"cause":"tls"}');
-  expect(await testBuildStore(VALUES)).toEqual({ ok: false, cause: 'tls' });
+  expect(await testBuildStore(7, VALUES)).toEqual({ ok: false, cause: 'tls' });
+  expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ kind: 'S3', revision: 7, ...VALUES });
   expect(fetch.mock.calls[0][0]).toBe('/api/settings/build-store/test');
 });

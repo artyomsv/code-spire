@@ -16,12 +16,22 @@ export interface BuildStoreSetting {
   pathStyle: boolean | null;
   /** The last four characters of the access key; null when it is short or cannot be read. */
   accessKeyEnd: string | null;
-  /** Whether the saved keys can be used. */
+  /** Whether the saved keys can be read. */
   secretSet: boolean;
   /** Goes back with a save. The server refuses a save of values that somebody else changed since. */
   revision: number;
-  /** How many earlier places the server keeps with their keys. */
-  retired: number;
+  /** The places that were selected before. The server keeps them with their keys. */
+  earlier: SavedPlace[];
+}
+
+/** A place that has saved keys, as far as a page may know them. */
+export interface SavedPlace {
+  endpoint: string;
+  bucket: string;
+  path: string;
+  pathStyle: boolean;
+  accessKeyEnd: string | null;
+  secretSet: boolean;
 }
 
 /** A store as the form sends it. Two empty keys mean the saved ones. */
@@ -48,6 +58,7 @@ export const buildStoreKey = ['build-store'] as const;
 
 const PATH = '/api/settings/build-store';
 const CONFLICT = 409;
+const CHANGED = 'The build storage was changed by somebody else';
 
 function send(path: string, method: string, body: unknown): Promise<Response> {
   return apiFetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -62,13 +73,15 @@ export async function getBuildStore(): Promise<BuildStoreSetting> {
 /** Saves the setting: a store, or disk for `null`. */
 export async function putBuildStore(revision: number, store: BuildStoreValues | null): Promise<BuildStoreSetting> {
   const res = await send(PATH, 'PUT', store ? { kind: 'S3', revision, ...store } : { kind: 'DISK', revision });
-  if (res.status === CONFLICT) throw new StaleBuildStoreError('The build storage was changed by somebody else');
+  if (res.status === CONFLICT) throw new StaleBuildStoreError(CHANGED);
   if (!res.ok) return throwResponse(res, 'Failed to save the build storage');
   return res.json();
 }
 
-export async function testBuildStore(store: BuildStoreValues): Promise<BuildStoreTestResult> {
-  const res = await send(`${PATH}/test`, 'POST', { kind: 'S3', ...store });
+/** Tries a store. The revision says which saved keys were on the page; the server refuses to use newer ones. */
+export async function testBuildStore(revision: number, store: BuildStoreValues): Promise<BuildStoreTestResult> {
+  const res = await send(`${PATH}/test`, 'POST', { kind: 'S3', revision, ...store });
+  if (res.status === CONFLICT) throw new StaleBuildStoreError(CHANGED);
   if (!res.ok) return throwResponse(res, 'Failed to test the build storage');
   return res.json();
 }

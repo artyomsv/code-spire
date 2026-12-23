@@ -3,47 +3,10 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { expect, it, vi } from 'vitest';
 import BuildStoreCard from './BuildStoreCard';
 import * as storeApi from '../buildStoreApi';
-import type { BuildStoreSetting, BuildStoreValues } from '../buildStoreApi';
+import type { BuildStoreSetting } from '../buildStoreApi';
 import { createQueryClient } from '../queryClient';
+import { field, ON_DISK, ON_S3, open, press, typeAStore, typeIn } from '../test/buildStoreCard';
 import { renderWithQuery } from '../test/queryWrapper';
-
-const ON_DISK: BuildStoreSetting = {
-  kind: 'DISK', endpoint: null, region: null, bucket: null, path: null, pathStyle: null, accessKeyEnd: null,
-  secretSet: false, revision: 3, retired: 0,
-};
-const ON_S3: BuildStoreSetting = {
-  kind: 'S3', endpoint: 'https://s3.example.com', region: 'us-east-1', bucket: 'test-bucket', path: 'builds',
-  pathStyle: true, accessKeyEnd: 'WXYZ', secretSet: true, revision: 4, retired: 0,
-};
-
-/** What the server would answer to a save. */
-function stored(revision: number, values: BuildStoreValues | null): BuildStoreSetting {
-  if (!values) return { ...ON_DISK, revision: revision + 1, retired: 1 };
-  const { endpoint, region, bucket, path, pathStyle } = values;
-  return { ...ON_S3, endpoint, region: region || 'us-east-1', bucket, path, pathStyle, revision: revision + 1 };
-}
-
-const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
-const type = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
-const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
-
-async function open(setting: BuildStoreSetting) {
-  const get = vi.spyOn(storeApi, 'getBuildStore').mockResolvedValue(setting);
-  const put = vi.spyOn(storeApi, 'putBuildStore').mockImplementation(async (revision, values) => stored(revision, values));
-  const test = vi.spyOn(storeApi, 'testBuildStore').mockResolvedValue({ ok: true, cause: null });
-  const view = renderWithQuery(<BuildStoreCard />);
-  await screen.findByRole('radio', { name: 'Disk (default)' });
-  return { get, put, test, view };
-}
-
-function typeAStore() {
-  fireEvent.click(screen.getByRole('radio', { name: 'S3' }));
-  type('Address', 'https://s3.example.com');
-  type('Bucket', 'test-bucket');
-  type('Path', 'builds');
-  type('Access key', 'TEST-access-WXYZ');
-  type('Secret key', 'TEST-secret-hidden');
-}
 
 it('starts on disk, with no store fields, nothing to save and a word on what is not used yet', async () => {
   await open(ON_DISK);
@@ -55,69 +18,24 @@ it('starts on disk, with no store fields, nothing to save and a word on what is 
   expect(screen.getByText(/builds that wait already stay where they are/)).toBeInTheDocument();
 });
 
-it('saves a store, and no key is on the page or in the cache afterwards', async () => {
-  const client = createQueryClient();
-  vi.spyOn(storeApi, 'getBuildStore').mockResolvedValue(ON_DISK);
-  const put = vi.spyOn(storeApi, 'putBuildStore').mockImplementation(async (revision, values) => stored(revision, values));
-  const { container } = render(<QueryClientProvider client={client}><BuildStoreCard /></QueryClientProvider>);
-  await screen.findByRole('radio', { name: 'S3' });
-  typeAStore();
-  expect(field('Secret key').type).toBe('password');
-  expect(field('Access key').type).toBe('password');
+it('shows the new setting when a test comes too late', async () => {
+  const { get, test } = await open(ON_S3);
+  test.mockRejectedValueOnce(new storeApi.StaleBuildStoreError('stale'));
+  get.mockResolvedValue({ ...ON_S3, accessKeyEnd: 'BBBB', revision: 9 });
+  press('Test');
+  expect(await screen.findByText(/Somebody else changed the build storage/)).toBeInTheDocument();
+  press('Test');
+  await waitFor(() => expect(test).toHaveBeenLastCalledWith(9, expect.anything()));
+});
+
+it('says so when the new setting cannot be read after a late save', async () => {
+  const { get, put } = await open(ON_S3);
+  typeIn('Path', 'other');
+  put.mockRejectedValueOnce(new storeApi.StaleBuildStoreError('stale'));
+  get.mockRejectedValue(new Error('Failed to load the build storage (500)'));
   press('Save build storage');
-  expect(await screen.findByText('Build storage is saved.')).toBeInTheDocument();
-  expect(put).toHaveBeenCalledWith(3, {
-    endpoint: 'https://s3.example.com', region: '', bucket: 'test-bucket', path: 'builds', pathStyle: true,
-    accessKey: 'TEST-access-WXYZ', secretKey: 'TEST-secret-hidden',
-  });
-  expect(screen.getByText('Keys are saved. The access key ends in WXYZ.')).toBeInTheDocument();
-  const inputs = [...container.querySelectorAll('input')].map(input => input.value).join();
-  const cached = JSON.stringify([client.getQueryCache().getAll().map(query => query.state),
-    client.getMutationCache().getAll().map(mutation => mutation.state)]);
-  for (const place of [container.innerHTML, inputs, cached]) {
-    expect(place).not.toContain('TEST-secret-hidden');
-    expect(place).not.toContain('TEST-access');
-  }
-  expect(cached).toContain('test-bucket');
-});
-
-it('sends two empty keys when only the path is changed', async () => {
-  const { put } = await open(ON_S3);
-  type('Path', 'other');
-  expect(screen.queryByLabelText('Secret key')).toBeNull();
-  press('Save build storage');
-  await waitFor(() => expect(put).toHaveBeenCalledWith(4, expect.objectContaining({
-    path: 'other', accessKey: '', secretKey: '',
-  })));
-});
-
-it('replaces the keys only when asked, and starts from empty fields', async () => {
-  const { put } = await open(ON_S3);
-  press('Replace the keys');
-  expect(field('Access key').value).toBe('');
-  type('Access key', 'TEST-new');
-  type('Secret key', 'TEST-new-secret');
-  press('Save build storage');
-  await waitFor(() => expect(put).toHaveBeenCalledWith(4, expect.objectContaining({
-    bucket: 'test-bucket', accessKey: 'TEST-new', secretKey: 'TEST-new-secret',
-  })));
-  expect(await screen.findByRole('button', { name: 'Replace the keys' })).toBeInTheDocument();
-});
-
-it('says when the saved keys cannot be read', async () => {
-  const { view } = await open({ ...ON_S3, secretSet: false, accessKeyEnd: null });
-  expect(screen.getByText('The saved keys cannot be read. Enter both keys again.')).toBeInTheDocument();
-  expect(field('Secret key').value).toBe('');
-  view.unmount();
-  await open(ON_S3);
-  press('Replace the keys');
-  expect(screen.queryByText(/cannot be read/)).toBeNull();
-});
-
-it('asks for keys again for another bucket', async () => {
-  await open(ON_S3);
-  type('Bucket', 'test-other');
-  expect(field('Secret key').value).toBe('');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load the build storage (500)');
+  expect(field('Path').value).toBe('other');
 });
 
 it('goes back to disk and sends no store', async () => {
@@ -135,10 +53,10 @@ it('warns until a test passed, and again after an edit', async () => {
   expect(screen.getByText(warning)).toBeInTheDocument();
   press('Test');
   expect(await screen.findByText(/The test passed/)).toBeInTheDocument();
-  expect(test).toHaveBeenCalledWith(expect.objectContaining({ bucket: 'test-bucket', secretKey: 'TEST-secret-hidden' }));
+  expect(test).toHaveBeenCalledWith(3, expect.objectContaining({ bucket: 'test-bucket', secretKey: 'TEST-secret-hidden' }));
   expect(screen.queryByText(warning)).toBeNull();
   expect(put).not.toHaveBeenCalled();
-  type('Region', 'eu-north-1');
+  typeIn('Region', 'eu-north-1');
   expect(screen.getByText(warning)).toBeInTheDocument();
   expect(screen.queryByText(/The test passed/)).toBeNull();
 });
@@ -156,7 +74,7 @@ it('says in words what a failed test found, and still lets it be saved', async (
 it('warns about http and not about https', async () => {
   await open(ON_S3);
   expect(screen.queryByText(/is not encrypted/)).toBeNull();
-  type('Address', 'http://10.0.0.7:9000');
+  typeIn('Address', 'http://10.0.0.7:9000');
   expect(screen.getByText(/is not encrypted/)).toBeInTheDocument();
 });
 
