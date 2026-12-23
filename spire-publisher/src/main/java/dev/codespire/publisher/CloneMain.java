@@ -1,5 +1,6 @@
 package dev.codespire.publisher;
 
+import dev.codespire.workspace.BaseMerge;
 import dev.codespire.workspace.CheckpointBundles;
 import dev.codespire.workspace.CheckpointMissingException;
 import dev.codespire.workspace.GitCredential;
@@ -70,7 +71,7 @@ public final class CloneMain {
             populate(new WorkspaceClone.CloneRequest(remote, base, branch, workspace,
                     new GitCredential(username, secret), username, username + "@" + IDENTITY_DOMAIN,
                     optional(env, "SPIRE_FETCH_BRANCH"), optional(env, "SPIRE_FETCH_REF"))
-                    .withShallowDepth(depthOf(env)), checkpointOf(env));
+                    .withShallowDepth(depthOf(env)), checkpointOf(env), mergedBaseTipOf(env));
             return 0;
         } catch (CheckpointMissingException missing) {
             outcome.failed("CHECKPOINT_MISSING", missing.getMessage());
@@ -116,6 +117,15 @@ public final class CloneMain {
         return value == null || value.isBlank() ? null : value;
     }
 
+    /** The base commit init merges before the agent starts (artyomsv/code-spire#694), or null when there is none. */
+    private static String mergedBaseTipOf(Map<String, String> env) {
+        String tip = optional(env, "SPIRE_MERGED_BASE_TIP");
+        if (tip != null && !tip.matches("[0-9a-f]{40}")) {
+            throw new IllegalArgumentException("SPIRE_MERGED_BASE_TIP must be a full sha");
+        }
+        return tip;
+    }
+
     private static Checkpoint checkpointOf(Map<String, String> env) {
         String head = env.get("SPIRE_CHECKPOINT_HEAD");
         if (head == null || head.isBlank()) return null;
@@ -138,7 +148,14 @@ public final class CloneMain {
 
     static void populate(WorkspaceClone.CloneRequest request, Checkpoint checkpoint)
             throws IOException, GitAPIException {
+        populate(request, checkpoint, null);
+    }
+
+    /** @param mergedBaseTip the commit to merge once the branch stands where the run starts; null merges nothing */
+    static void populate(WorkspaceClone.CloneRequest request, Checkpoint checkpoint, String mergedBaseTip)
+            throws IOException, GitAPIException {
         WorkspaceClone.populate(request);
         if (checkpoint != null) CheckpointBundles.importInto(request.workspace(), checkpoint.bundles(), checkpoint.head(), checkpoint.maxBytes());
+        if (mergedBaseTip != null) BaseMerge.into(request.workspace(), mergedBaseTip);
     }
 }

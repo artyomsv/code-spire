@@ -60,7 +60,7 @@ public class RunFailures {
     public RunResult.RunFailed of(RunCommand.ExecuteRun command, String cause, String detail) {
         return new RunResult.RunFailed(command.runId(), cause,
                 clip(scrubFor(command).clean(detail)),
-                RunFailureCause.of(cause).isRetryable(), null, List.of(), command.payer());
+                RunFailureCause.of(cause).isRetryable(), null, List.of()).withPayer(command.payer());
     }
 
     /**

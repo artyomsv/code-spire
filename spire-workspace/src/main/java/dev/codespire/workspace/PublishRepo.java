@@ -4,8 +4,6 @@ import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.diff.DiffEntry;
 import org.eclipse.jgit.diff.DiffFormatter;
-import org.eclipse.jgit.errors.IncorrectObjectTypeException;
-import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
@@ -13,13 +11,11 @@ import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
-import org.eclipse.jgit.revwalk.filter.RevFilter;
 import org.eclipse.jgit.storage.file.WindowCacheConfig;
 import org.eclipse.jgit.transport.PushResult;
 import org.eclipse.jgit.transport.RefSpec;
 import org.eclipse.jgit.transport.RemoteRefUpdate;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
-import org.eclipse.jgit.treewalk.TreeWalk;
 import org.eclipse.jgit.util.io.DisabledOutputStream;
 
 import java.io.IOException;
@@ -284,18 +280,31 @@ public final class PublishRepo implements AutoCloseable {
         List<ChangedPath> agents = new ArrayList<>();
         try (RevWalk walk = new RevWalk(repo)) {
             RevCommit tip = walk.parseCommit(ObjectId.fromString(sha));
-            RevCommit base = baseTip(walk, mergedBaseTip);
+            RevCommit base = BaseCommits.tip(walk, mergedBaseTip);
             if (!walk.isMergedInto(base, tip)) {
                 throw new BaseTipUnavailableException("the merged base tip " + mergedBaseTip
                         + " is not an ancestor of " + sha);
             }
             for (ChangedPath path : changes.paths()) {
-                if (!sameEntry(path.path(), tip, base)) {
+                if (!new BaseCommits(repo).sameEntry(path.path(), tip, base)) {
                     agents.add(path);
                 }
             }
         }
         return agents;
+    }
+
+    /**
+     * The files of {@code sha} that still hold a conflict mark of init's merge of {@code mergedBaseTip} ({@link ConflictMarkScan}).
+     *
+     * @throws BaseTipUnavailableException when the tip is not in this clone
+     */
+    public List<String> conflictMarksLeft(String approved, String sha, String mergedBaseTip) throws IOException {
+        try (RevWalk walk = new RevWalk(git.getRepository())) {
+            ConflictMarkScan.Repair repair = new ConflictMarkScan.Repair(walk.parseCommit(ObjectId.fromString(approved)),
+                    BaseCommits.tip(walk, mergedBaseTip), walk.parseCommit(ObjectId.fromString(sha)));
+            return new ConflictMarkScan(git.getRepository(), mergedBaseTip).left(repair);
+        }
     }
 
     /**
@@ -313,67 +322,18 @@ public final class PublishRepo implements AutoCloseable {
      * The paths landing {@code sha} on {@code landingTip} changes, except where landing the approved head would
      * have made the same change. Landing changes a path when {@code sha}'s entry differs from the entry at their
      * merge base. The approved head was gated and approved, so a path it changes and {@code sha} leaves as the
-     * approved head has it is not the agent's; every other landing change is.
+     * approved head has it is not the agent's ({@link BaseCommits#approvedChange}); every other landing change is.
      */
     private List<ChangedPath> landingChanges(String approved, String sha, String landingTip) throws IOException {
-        Repository repo = git.getRepository();
-        RevCommit head;
-        RevCommit approvedHead;
-        RevCommit headLandsFrom;
-        RevCommit approvedLandsFrom;
-        try (RevWalk walk = new RevWalk(repo)) {
-            head = walk.parseCommit(ObjectId.fromString(sha));
-            approvedHead = walk.parseCommit(ObjectId.fromString(approved));
-            RevCommit target = baseTip(walk, landingTip);
-            headLandsFrom = mergeBase(repo, head, target);
-            approvedLandsFrom = mergeBase(repo, approvedHead, target);
-        }
-        List<ChangedPath> landing = new ArrayList<>();
-        for (ChangedPath path : changesSince(headLandsFrom.name(), sha).paths()) {
-            boolean approvedLanding = sameEntry(path.path(), head, approvedHead)
-                    && !sameEntry(path.path(), approvedHead, approvedLandsFrom);
-            if (!approvedLanding) {
-                landing.add(path);
+        BaseCommits commits = new BaseCommits(git.getRepository());
+        BaseCommits.Landing landing = commits.landing(approved, sha, landingTip);
+        List<ChangedPath> agents = new ArrayList<>();
+        for (ChangedPath path : changesSince(landing.headFrom().name(), sha).paths()) {
+            if (!commits.approvedChange(landing, path.path())) {
+                agents.add(path);
             }
         }
-        return landing;
-    }
-
-    /** The commit landing {@code head} on {@code target} merges from; none means nothing can be judged. */
-    private static RevCommit mergeBase(Repository repo, RevCommit head, RevCommit target) throws IOException {
-        try (RevWalk walk = new RevWalk(repo)) {
-            walk.setRevFilter(RevFilter.MERGE_BASE);
-            walk.markStart(walk.parseCommit(head));
-            walk.markStart(walk.parseCommit(target));
-            RevCommit base = walk.next();
-            if (base == null) {
-                throw new BaseTipUnavailableException(head.name() + " shares no history with the base tip "
-                        + target.name());
-            }
-            return base;
-        }
-    }
-
-    private static RevCommit baseTip(RevWalk walk, String mergedBaseTip) throws IOException {
-        try {
-            return walk.parseCommit(ObjectId.fromString(mergedBaseTip));
-        } catch (MissingObjectException | IncorrectObjectTypeException | IllegalArgumentException missing) {
-            throw new BaseTipUnavailableException("the merged base tip " + mergedBaseTip
-                    + " is not in this repository: " + missing.getMessage());
-        }
-    }
-
-    /** Whether {@code path} has the same blob and mode in both commits, or is absent from both. */
-    private boolean sameEntry(String path, RevCommit tip, RevCommit base) throws IOException {
-        Repository repo = git.getRepository();
-        try (TreeWalk atTip = TreeWalk.forPath(repo, path, tip.getTree());
-             TreeWalk atBase = TreeWalk.forPath(repo, path, base.getTree())) {
-            if (atTip == null || atBase == null) {
-                return atTip == null && atBase == null;
-            }
-            return atTip.getObjectId(0).equals(atBase.getObjectId(0))
-                    && atTip.getFileMode(0).equals(atBase.getFileMode(0));
-        }
+        return agents;
     }
 
     /**

@@ -207,6 +207,8 @@ public enum RunFailureCause {
             Map.entry("REMOTE_HEAD_MOVED", NON_FAST_FORWARD),
             // M4 land fix: the permit's merged base tip cannot excuse the base's paths, so the gate cannot pass it.
             Map.entry("BASE_TIP_UNAVAILABLE", GATE_REFUSED),
+            // The agent left conflict marks of the init's base merge, so the gate published nothing.
+            Map.entry("MERGE_UNRESOLVED", GATE_REFUSED),
             Map.entry("PUSH_FAILED", PUSH_TRANSPORT_FAILED),
             Map.entry("PUBLISHER_FAILED", WORKER_FAILED),
             Map.entry("VERIFY_PREPARE_FAILED", CLONE_FAILED));

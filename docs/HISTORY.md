@@ -4489,6 +4489,20 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     Check, so each review that gets it fails. Switch such a key off, or add credit.
   - No key has a budget until you set one. An API review from before the upgrade names no key, so "Spent by this app" starts
     too low: set the first budget lower, or count on it from the next reset.
+
+- **The base merge of a conflict repair is made by init (2026-12-23, artyomsv/code-spire#694).** The prompt told the agent
+  to merge the base and also never to change a protected file. A merge changes every file the base changed, so one agent
+  kept the old protected files and the gate refused it, and another did not merge. Now the trusted init merges the exact
+  commit the gate excuses and commits it, conflict marks included; the agent resolves what is listed in
+  `.git/spire-conflicts`, and the gate publishes nothing while a mark is left (`MERGE_UNRESOLVED`). A land fix does the
+  same and now merges the base branch's current commit, not GitHub's older `base.sha`. The trap: a conflict's marks are
+  in the first bundle, so an agent that failed for its own reason would report them; the agent's cause goes first.
+  A Recheck keeps the failed
+  round and its run in the list (V162, `superseded`). The agent images hand the step summary over before each bundle, so a
+  build that is refused while the agent runs still says what it left.
+  **Upgrading:** roll the run worker, the publisher image and the agent images before the orchestrator, which runs V162. The other way round, a repair is told
+  that a merge is there which nobody made; it is handed over as `review_fix_merge_missing` and a Recheck tries again.
+
 - **Four faults that the proof of parallel builds found (2026-12-23, after v0.4.0, artyomsv/code-spire#690).** Fixed and tested in CI, not
   live-proven.
   - **The blocked-thread warning.** The messaging library makes a named pool with the limit of the whole process (60 s) and

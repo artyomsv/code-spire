@@ -77,6 +77,10 @@ V156 adds `work_review_fix.target_kind` (`findings`, `checks`; every earlier row
 `ci_failed`: CI failed on the round's push, so the review was skipped, `fixed_head` is that push and `still_open` is
 null. `still_open` is null for a `done` round of checks too: a review does not say which failed checks are left.
 
+V162 adds `work_review_fix.superseded`: a Recheck set aside this handed-over round of a base merge and may make another on
+the same head (artyomsv/code-spire#694). The unique index on `(work_item_id, generation, reviewed_head)` now covers only
+rows that are not superseded.
+
 V157 adds `work_check_log_notice`, one row per `(work_item_id, generation)`: the latest read of failed checks met logs
 longer than the CI log limit. `head_commit`, `limit_kib`, `logs` (read), `oversized`, `largest_bytes` (null when unknown).
 Sizes only, so nothing is encrypted. A read whose logs all fit deletes the row; one that fetched no log leaves the row of the same head. Its trigger sends `work_item_changed`.

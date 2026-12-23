@@ -59,7 +59,7 @@ final class LaneResults {
                 RunFailureCause.RESULT_UNPUBLISHABLE.isRetryable(),
                 // The agent's spend survives the result being too large to publish, and this failure is the ONLY record
                 // of it that reaches the orchestrator. The hosts survive too: capped at the arm, they are not the bulk.
-                finished.tokenUsage(), finished.egress(), finished.payer());
+                finished.tokenUsage(), finished.egress()).withPayer(finished.payer());
     }
 
     private boolean publish(RunResult result) {

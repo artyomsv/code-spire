@@ -98,12 +98,12 @@ class WorkReviewConflictGuardIT extends WorkReviewChecksFixture {
         nothingStarted(id);
     }
 
-    @Test void aRecheckOfTheSameHeadNamesTheConflictAndRepairsNothing() throws Exception {
+    /** The fixer judged this conflict, so asking it again on the same head is a person's work, not a retry. */
+    @Test void aRecheckOfAConflictTheFixerLeftRepairsNothing() throws Exception {
         String id = conflicting();
         observer.advance(id);
-        RunCommand.ExecuteWorkRun fix = dispatchedFix();
-        saga.on(new RunResult.RunFailed(fix.runId(), "AGENT_FAILED", "TEST-agent failure", false, Map.of("INPUT", 1L), List.of()));
-        handedAtReview(id, "review_fix_conflict_run_failed", HEAD);
+        reported(dispatchedFix(), new StepSummary(List.of(), List.of(), List.of("LEFT T1: TEST-reason")));
+        handedAtReview(id, "review_fix_conflict_left", HEAD);
         assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
         observer.advance(id);
         handedAtReview(id, "review_fix_conflict_already_tried", HEAD);

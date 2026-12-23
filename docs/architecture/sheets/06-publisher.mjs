@@ -53,7 +53,7 @@ export default {
       'Print its credential. `OutcomeWriter` scrubs every line.',
     ] },
     { h: 'The ten entry scripts', wide: true, head: ['Script', 'Main class', 'Used for', 'Credential'], rows: [
-      ['`spire-clone`', '`CloneMain`', 'The init container. Clones and fetches the base. A review run clones shallow (`SPIRE_CLONE_DEPTH`) and deepens until the merge base is whole.', 'clone secret'],
+      ['`spire-clone`', '`CloneMain`', 'The init container. Clones and fetches the base. A review run clones shallow (`SPIRE_CLONE_DEPTH`) and deepens until the merge base is whole. A conflict repair also merges the base commit (`SPIRE_MERGED_BASE_TIP`) and commits it, conflict marks included.', 'clone secret'],
       ['`spire-publish`', '`PublisherMain`', 'A standalone fix run: push each checked bundle. With `--agent-ended` (Kubernetes): check them all once, push the last, exit.', 'git write secret'],
       ['`spire-publish-held`', '`HeldPublisherMain`', 'A work-item build: keep a checkpoint, push nothing.', 'git write secret'],
       ['`spire-publish-permitted`', '`PermittedPublisherMain`', 'Deliver a held build: push one exact commit, inside a time window.', 'git write secret'],
@@ -70,6 +70,7 @@ export default {
       'The branch must be under `spire/` and must not be the base branch. Trunk names are always refused.',
       'In permitted mode it pushes only the permitted commit, and it refuses if the remote head moved.',
       'In held mode a checkpoint must descend from the start commit.',
+      'After a base merge the base\'s own changes to protected files are not the agent\'s. A last bundle that still holds a conflict mark fails as `MERGE_UNRESOLVED`.',
     ] },
     { h: 'How it talks', p: [
       'In: environment variables (`SPIRE_REMOTE_URI`, `SPIRE_BRANCH`, `SPIRE_BASE_COMMIT`, `SPIRE_PROTECTED_PATHS`, the permit values) and files in `/handoff`. Nothing calls it over the network.',
