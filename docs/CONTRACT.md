@@ -392,7 +392,7 @@ milestones, decided in `WorkReviewFixLifecycle` and appended under `WorkItemTran
 
 | Milestone | Item after it | When |
 |---|---|---|
-| `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review or a checks-failed skip of the delivered head, Review `auto`, no batch made for this generation and head, and no item limit reached. The execution and its pull request are kept; a land fix in progress ends |
+| `REVIEW_FIX_REQUESTED` | `build / awaiting_input / review_fix_requested`; `progress.attemptId` is the batch id | a blocking review or a checks-failed skip of the delivered head, Review `auto`, no current batch for this generation and head, and no item limit reached. The execution and its pull request are kept; a land fix in progress ends |
 | `REVIEW_FIX_HANDED` | `review / awaiting_input / <hand-off reason>`, no gate, the reviewed execution | `review_fix_already_made`, `review_fix_checks_insufficient` (a failed check could not be read), `review_fix_checks_unlocated` (every failed check was read and none names a place), `review_fix_checks_left`, `review_fix_checks_unreported` (a check repair ended without its step summary, or its deviations were not read whole), `review_fix_findings_left` (the fixer wrote `LEFT T<n>: <reason>` in its step summary's deviations for a blocking target; nothing is verified or pushed. A left target that does not block is only recorded, and the build goes on), `review_fix_run_failed`, `review_fix_forge_refused`, `review_fix_publication_failed`, `review_fix_stopped`, `review_fix_item_limit_reached`, `review_fix_manual_fix_pushed` (a person's `/fix` pushed while the batch waited for it) |
 | `REVIEW_FIX_STOPPED` | `stopped / review_fix_stopped_by_operator` | an operator's Stop (`POST …/stop-land`) on an item a batch handed over, or one a person took over while a batch ran. The pull request stays open |
 
@@ -400,8 +400,7 @@ A batch is in progress from its request until the review phase completes, a land
 `REVIEW_FIX_HANDED`, `REVIEW_FIX_STOPPED`, `LAND_FIX_REQUESTED`, `WORK_ITEM_LANDED`, `LAND_HANDED`, `PULL_REQUEST_CLOSED` or
 `READMITTED` is written. It runs as a land fix does (`EntryMode.REVIEW_FIX`, `fixesPullRequest()`): the build and
 deliver `approve` gates are skipped, verify keeps its gate, and the run clones the item branch at the reviewed head
-and pushes to it with that head as the lease. What the rule blocks on starts a batch; every open finding of the review is a target, the blocking ones first, so none is left for a person. A batch is made
-at most once per generation and reviewed head (`work_review_fix`, V152); a second blocking review of the same head
+and pushes to it with that head as the lease. What the rule blocks on starts a batch; every open finding of the review is a target, the blocking ones first, so none is left for a person. One batch protects each generation and reviewed head (`work_review_fix`, V162). A second blocking review of a protected head
 waits with `review_blockers_open`. A person's `/fix` is refused while a batch is fixing, and a batch waits with `review_fix_waits_for_manual_fix` while a
 `/fix` run of the review may still push. Both read under one transaction lock per review
 (`WorkReviewFixRows.lock`), and a `/fix` checks again after its run is queued. A `/fix` run
@@ -429,6 +428,16 @@ For an administrator the review-fixes response can include a `pushAgain` object 
 A stale or unavailable offer returns 409. A 202 records the operator, consumes the offer and
 starts a new deliver attempt in the same transaction as the encrypted permit. Its
 `PHASE_STARTED` reason is `review_fix_push_again`. The original request remains the round identity.
+
+**Recheck.** An explicit resume with the current revision locks the item and review. V162 keeps
+all earlier batches protected by default. Recheck can mark a handed batch `superseded` when
+its exact delivery was parked after observing the original head, or its linked terminal run
+records a gate refusal through either `push_gate_refused` or `GATE_REFUSED`. A push, an
+unresolved delivery or conflicting evidence prevents replacement. Recheck also supersedes
+a limit hand-off so the current limits can be checked again. The rounds response retains
+each ID, reason and run and exposes `superseded`. Only current rows participate in head uniqueness.
+The new review attempt evaluates today's findings, failed checks and conflicts under the ordinary
+locks and limits. A sweep cannot retire a batch. Prior usage stays charged.
 
 The optional `WorkPublicationPermit.parkedAttemptId` names the exact spent permit replaced by
 a review repair. Ordinary delivery has no predecessor. Upgrade workers before enabling the
@@ -487,7 +496,7 @@ statement as the wait row. A claimed revival takes precedence. Pending or green 
 review to the check resolver.
 
 The same transaction records `ci_failed` on the matching delivered batch and requests the
-next batch or hands over. Findings and checks share one attempt per generation and head.
+next batch or hands over. Findings and checks share one current attempt per generation and head.
 A skip on a head already attempted hands over with `review_fix_already_made`. A check repair
 uses the bound build settings and verify policy, pushes to the original branch with the
 failed head as the lease and returns to review with a new attempt and reviewer request.

@@ -440,6 +440,13 @@ moved or disappeared, inspect the pull request. An uncertain result waits for re
 If retries again end with a confirmed temporary refusal on the original head, the same round
 can offer Push again once more. Stop releases the build and leaves the pull request open.
 
+Choose **Recheck and resume** to reassess the pull request. This releases a parked build
+and withdraws **Push again**. When the factory confirmed that the branch stayed at the reviewed
+head, or the push gate prevented publication, a fresh repair can start on that head. It uses the
+current findings, checks and conflict evidence. The new build counts toward the same item limits.
+The dashboard marks the earlier round as superseded and keeps its run and reason visible.
+A gate refusal never offers **Push again** or starts an automatic retry.
+
 With Review `auto` a blocking review no longer waits for a person. The factory builds one fix of every open finding,
 the blocking ones first, on the same pull request, verifies it, pushes it and lets the reviewer look again. Each round is one batch from
 the head its review held. The loop ends when the repository's rule finds nothing blocking; the item then goes to land. The severity ladder
@@ -453,7 +460,7 @@ the review run on the same model, the batch records it and the work item page wa
 Review `approve` keeps the old behaviour. The bot's own pushes and reviews are machine activity; a person's push takes
 the item over, and their `/fix` is refused only while a batch is fixing. A `/fix` queued first is waited for; if it
 pushes, the item is handed over. An item handed over, or taken over, keeps its pull request open, so it cannot be
-re-admitted or resumed: the operator fixes the findings by hand, or stops it.
+re-admitted. A hand-off allows Recheck or Stop. A human takeover requires the operator to stop the item.
 
 ## 8. The measurement loop
 

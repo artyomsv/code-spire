@@ -4511,3 +4511,7 @@ publication opportunity even when an older notification arrives afterward.
 Administrators can now choose Push again for a retained review repair. The command binds the
 item revision, generation, round and spent permit. It issues a new delivery on the same run
 and resumes review on success. The dashboard follows availability through work-item changes.
+
+Explicit Recheck can now replace a parked review repair or one refused by the push gate.
+V162 preserves the old rounds and charges while allowing one current round per reviewed head.
+The new attempt can repair a newly detected conflict even if the earlier run targeted findings.

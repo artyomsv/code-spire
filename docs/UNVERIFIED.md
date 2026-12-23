@@ -2951,3 +2951,9 @@ two administrators submit the same offer. Check for one accepted delivery, one o
 charge and one review of the delivered commit. Repeat with a matching remote head, a changed
 path rule and a second exhaustion. Check the dashboard after storage loss and Stop. On
 Kubernetes confirm the previous writer pod is absent before the permit annotation changes.
+
+Live proof of same-head Recheck is pending. On disposable items, test both a parked repair
+and a conflict repair refused before publication. Race Recheck with Push again and Stop.
+Confirm a single decision, release of the old hold, retained usage and a fresh assessment of
+the current checks, findings and conflict. Verify the limit hand-off on an exhausted item.
+Leave artyomsv/code-spire#641 and artyomsv/code-spire#648 for operator verification after deployment.

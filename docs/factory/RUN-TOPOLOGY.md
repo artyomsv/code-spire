@@ -230,6 +230,12 @@ checks the exact bundle again against both the build and current path restrictio
 the original branch, head lease and merged base evidence. It reconciles before writing and
 uses the same bounded retry and read-only recovery rules as the original publication.
 
+**Recheck.** The item revision serializes Recheck with Push again and Stop. A delivery
+still awaiting reconciliation keeps its claim even after expiry. Once the worker has parked
+the run, Recheck can retire the spent opportunity and queue a hold for that exact build in
+the same transaction as the new review attempt. A replay of the spent permit cannot claim
+the parked run. Any new repair gets a separate run and its own publication checks.
+
 ### 4.3 Why this is safe, one line each
 
 | Property | Why it holds |
