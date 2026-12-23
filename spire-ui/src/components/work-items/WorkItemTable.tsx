@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { formatCost } from '../../money';
+import WorkItemCost from './WorkItemCost';
 import { formatEventTime } from '../../format';
 import JourneyStrip, { JourneyLegend } from './JourneyStrip';
 import { nextAction, rowReason, type WorkItemRow } from './workJourney';
@@ -12,13 +12,6 @@ interface Props {
   titles: ReadonlyMap<string, string>;
   /** While a read is in flight the rows stay, and the region says it is being refreshed. */
   busy: boolean;
-}
-
-/** What a row has cost so far. An unpriced run makes the total unknown, and the cell says so. */
-function Cost({ row }: { row: WorkItemRow }) {
-  if (!row.progress) return <>—</>;
-  if (row.progress.usageUnknown) return <span className="chip warn" title="A run reported usage that has no price">unknown</span>;
-  return <>{formatCost(row.progress.costMillicents ?? null)}</>;
 }
 
 /**
@@ -44,7 +37,7 @@ export default function WorkItemTable({ rows, titles, busy, repo }: Props) {
               {action && <Link className="btn sm work-next" to={action.to}>{action.label}</Link>}
             </td>
             <td className="mono">{row.profile ? `${row.profile.name} v${row.profile.version}` : '—'}</td>
-            <td className="cell-r"><Cost row={row} /></td>
+            <td className="cell-r"><WorkItemCost item={row} /></td>
             <td className="cell-r prov-sub">{formatEventTime(row.updatedAt)}</td>
           </tr>;
         })}</tbody>

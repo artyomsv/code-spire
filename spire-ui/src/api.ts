@@ -1,3 +1,4 @@
+import type { WorkItemSummary } from './components/work-items/workItemTypes';
 import type { ReviewChecksState, ReviewRepository } from './reviewListTypes';
 import type { PayerModels, SeatCost } from './reviewPayers';
 import { apiFetch } from './auth';
@@ -10,21 +11,7 @@ import type { RunPublication } from './runPublication';
 export type { ModelBadge, PayerModels, SeatCost } from './reviewPayers';
 
 export type WorkWorkflowStatus = 'not_eligible' | 'awaiting_input' | 'capability_unavailable' | 'active' | 'waiting_approval' | 'stopped' | 'suspended' | 'retired' | 'completed' | 'failed';
-export interface WorkItemSummary {
-  id: string;
-  sourceId: string;
-  repositoryId: string;
-  repository: string;
-  issueKey: string;
-  trackerUrl: string;
-  generation: number;
-  phase: string;
-  workflowStatus: string;
-  reason: string;
-  profile: { id: string; name: string; version: number } | null;
-  revision: number;
-  updatedAt: string;
-}
+export type { WorkItemSummary } from './components/work-items/workItemTypes';
 
 export interface WorkItemDetail extends WorkItemSummary {
   control?: WorkControl | null;
