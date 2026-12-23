@@ -59,7 +59,7 @@ export default {
     { h: 'Small shared tools', head: ['Module', 'What it does'], rows: [
       ['`spire-diff`', 'Parses a diff, finds line anchors, counts tokens. Pure code.'],
       ['`spire-http`', 'A JSON-over-HTTP client that pins the host and follows redirects by hand. This is the guard against requests to a wrong host. Its package `usage` counts the requests a forge client sends: a client reports each answer to a `ForgeApiMeter`, and a service drains its `ForgeApiCounters` once a minute into a `ForgeApiUsageReported` message.'],
-      ['`spire-object-store`', 'A client for one S3-compatible bucket: write, read, measure, delete, signed links. It wraps the AWS SDK, refuses addresses of its own machine at every connect, and gives a named cause for a failure. It has no project dependency.'],
+      ['`spire-object-store`', 'A client for one S3-compatible bucket: write, read, measure, delete, signed links. It wraps the AWS SDK, refuses loopback, link-local and unspecified addresses at every connect, and gives a named cause for a failure. It has no project dependency.'],
       ['`spire-encryption`', 'Tink AES-256-GCM for data at rest. One keyset, each ciphertext bound to its row.'],
       ['`spire-secrets`', '`SecretScrub`: the one place that removes credentials from text.'],
       ['`spire-workspace`', 'JGit code for the publisher: clone, bundles, the push gate, `ProtectedPaths`.'],

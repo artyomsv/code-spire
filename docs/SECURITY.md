@@ -181,12 +181,16 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   sent only to the address it was accepted at: when its provider gets another address the key waits, and only an
   operator's Check of the secret version and the address on their screen, or a new secret, releases it. So who can change a provider's
   address cannot receive its stored keys by that change alone. An admin can still press Check there on purpose.
-- **The keys of the build storage** (ADR-053) are in `build_store` under AAD `build-store:<id>` (V161). They come from the
+- **The keys of the build storage** (ADR-053) are in `build_store` under one AAD for each key,
+  `build-store:<id>:access-key` and `build-store:<id>:secret-key` (V161), so a key in the other column is not read. They come from the
   form in Settings → General only: no environment variable, ConfigMap or Secret holds them. No API returns the secret key;
-  of the access key an admin sees the last four characters. A saved key is used only at the address and the bucket it was
-  saved for; for any other place both keys must be typed again. No key, no signed link and no text of the store reaches a log
+  of the access key an admin sees the last four characters. A saved key is used only for the address, the bucket
+  and the path style it was saved for, so it goes to no other host; for another one both keys must be typed again. A path that
+  was saved before uses its own keys, and a new path in the selected bucket takes those of the selected place. The card shows
+  which one by the end of the access key. A typed key stays in its input and is cleared by a save. No key, no signed link and no text of the store reaches a log
   line or an exception: the client (`spire-object-store`) gives a named cause only.
-- **The build storage calls an address that an admin types.** The client's own name lookup refuses loopback, link-local and
+- **The build storage calls an address that an admin types.** A save checks the host that is really called, which holds the
+  bucket when the path style is off. The client's own name lookup refuses loopback, link-local and
   unspecified addresses, also inside an IPv6 address, at every connect, and connects to the addresses it checked, so a name
   that changes its answer gains nothing. It follows no redirect and uses no proxy. `http://` reaches private addresses only.
   Private addresses are allowed on purpose, because a store of your own is usually there. So **Test tells an admin whether a

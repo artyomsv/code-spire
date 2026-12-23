@@ -6,7 +6,7 @@ refs: artyomsv/code-spire#673
   tested for now. Every build is still kept on disk, and a later release starts to use the bucket.
 - Test writes, reads and deletes one small file and says in words what is wrong, for example that the key may not list the
   bucket.
-- The keys are entered in the app only. They are stored encrypted and never shown again. For another address or bucket you
-  enter them again.
+- The keys are entered in the app only. They are stored encrypted and never shown again. For another address, bucket or
+  path-style choice you enter them again.
 - `deploy/README.md`, "Build storage", names the rights that the key needs.
 - Upgrading: there is nothing to set.

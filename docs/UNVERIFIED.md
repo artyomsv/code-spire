@@ -36,7 +36,7 @@ evidence would settle it**.
 ## Build storage setting (2026-12-23, artyomsv/code-spire#673)
 
 **The claim.** An admin can set, test and save an S3-compatible store, no key ever comes back out, and a saved key goes only to the
-address and the bucket it was saved for. Proven in CI: the client against a real SeaweedFS 4.58 and a stand-in server, the
+host and the bucket it was saved for. Proven in CI: the client against a real SeaweedFS 4.58 and a stand-in server, the
 rows and the answers against a real database, the card with fake reads.
 
 **What is open.**

@@ -786,9 +786,11 @@ Today the setting is only saved and tested. Every build is still kept on disk; a
 - The keys are entered here only. No environment variable or Secret sets them. They are stored encrypted with
   `SPIRE_ENCRYPTION_KEYSET`.
 - `http://` works only for a private address, and then the builds cross your network unencrypted.
-- The orchestrator calls the store directly. It uses no proxy, and it refuses an address on its own machine (`localhost`) and
-  link-local addresses. A store in the same Compose project is reached by its service name.
+- The orchestrator calls the store directly. It uses no proxy, and it refuses loopback (`localhost`), link-local and unspecified
+  addresses. With "Path-style address" off it calls `<bucket>.<address>`, so that name must lead to the store. A store in the same Compose project is reached by its service name.
 - Another address, bucket or path is another place. The old one is kept with its keys, so do not delete the old bucket.
+- Saved keys go on to another path of the same bucket. A path that was saved before uses its own keys again. The card shows
+  the end of the access key that Test and Save would use. Another address, bucket or path-style choice needs both keys again.
 
 ## Verifying a deployment
 

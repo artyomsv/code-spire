@@ -19,10 +19,14 @@ neither limit. Many installations have no such store, so it cannot be required.
   them and no fallback, so there is one place to look and one place to change them.
 - **A place is an address, a bucket and a path.** Each has a row in `build_store`. Choosing another place retires the row before
   and keeps its keys, because builds may still be there. Choosing the first place again uses its first row.
-- **A saved key stays with its address and bucket.** For another one both keys must be typed. An admin who cannot read a key
+- **A saved key stays with its address, bucket and path style.** These decide the host that is called: with the path style off
+  that is `<bucket>.<address>`. For another one both keys must be typed. A place that was saved before uses its own keys, and
+  a new path in the selected bucket takes the keys of the selected place. An admin who cannot read a key
   must not be able to send it to a server of their own.
-- **The address is checked at the connect, in the client's name lookup,** not only when it is typed. Loopback, link-local and
+- **The address is checked at the connect, in the client's name lookup,** not only when it is typed. Both look at the host
+  that is really called. Loopback, link-local and
   unspecified addresses are refused there. Private ones are allowed: that is where a store of your own is.
+- **Each key is encrypted for its own column,** so a key that was moved to the other column is not read.
 - **Failures have names.** The client gives one cause of a fixed list and never the text or the address of a call.
 - **Test asks for an object that does not exist.** A key that may not list the bucket gets "access denied" for it, and then a
   lost build and a refused key look the same. So such a key does not pass.

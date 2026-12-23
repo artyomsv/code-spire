@@ -206,10 +206,14 @@ When keys are left that only wait for a check at the provider's new address (bel
 in all of these places.
 
 **Build storage** (ADR-053; admin only, reads included). `GET /api/settings/build-store` gives `kind` (`DISK` or `S3`),
-`endpoint`, `region`, `bucket`, `path`, `pathStyle`, `accessKeyEnd` (the last four characters), `secretSet`, `revision` and
-`retired` (how many earlier places are kept). `PUT` takes the same place with `accessKey`, `secretKey` (write-only) and the
-`revision` that was read; an older one is 409 and changes nothing. Both keys empty means the saved ones, and only for a place
-that was saved before or for another path in the selected bucket; else 400. `POST …/test` takes the same body, saves nothing,
+`endpoint`, `region`, `bucket`, `path`, `pathStyle`, `accessKeyEnd` (the last four characters; null on disk, for a key
+shorter than eight characters and for one that cannot be read), `secretSet` (whether the saved keys can be read), `revision`
+and `earlier`: the places that were selected before, each with `endpoint`, `bucket`, `path`, `pathStyle`, `accessKeyEnd` and
+`secretSet`. `PUT` takes the same place with `accessKey`, `secretKey` (write-only) and the
+`revision` that was read; an older one is 409 and changes nothing. Both keys empty means the saved ones: those of
+the same place when it was saved before, else those of the selected place for another path in its bucket. They must have been
+saved with the same `pathStyle`, because it decides the host that is called. Else 400. `POST …/test` takes the same body
+(`revision` is needed only for the saved keys, and an older one is 409), saves nothing,
 writes, reads and deletes one small object, asks for one that does not exist, and answers `ok` and `cause`: `unreachable`,
 `tls`, `access_denied`, `no_such_bucket`, `region_mismatch`, `cannot_tell_missing`, `address_refused` or `other`. The
 text of the store is never in an answer. Nothing uses the store yet: every build is still kept on disk.

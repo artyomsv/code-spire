@@ -368,8 +368,11 @@ Where finished builds are to be kept while they wait. Not the `BlobStore` of §4
 `build_store` has one row for each place that was ever saved. A place is `endpoint`, `bucket` and `path_prefix` (unique
 together), stored in one normal form: lower-case scheme and host, no default port, no slash at the end.
 
-- `region`, `path_style`: may change without making it another place.
-- `access_key_enc`, `secret_key_enc`: encrypted with the AAD `build-store:<id>`. Keys that go on to another path of the same
+- `region`, `path_style`: may change without making it another place. Another `path_style` needs new keys, because it changes
+  the host that is called.
+- `access_key_enc`, `secret_key_enc`: encrypted with the AAD `build-store:<id>:access-key` and `build-store:<id>:secret-key`. The
+  issue names only `build-store:<id>`. With one AAD for both, a secret key that was moved to the other column would be read as
+  the access key, whose end is shown and which is sent as it is. Keys that go on to another path of the same
   bucket are encrypted again for the new row.
 - `revision`: raised by each save of the row, so a reader can tell that its keys or its region changed.
 - `retired_at`: set when another place or disk is selected. The row and its keys stay. A save of the same place clears it.
@@ -712,7 +715,7 @@ includes the account platform separately from the source type.
 - **Cleartext (queryable):** read-model status/counts/ids/branch names, severities, timeline summaries.
 - **Encrypted credentials:** machine accounts in `scm_provider.auth_secret` (AAD
   `provider:<id>`); vendor API keys and seats in `harness_credential.api_key` (AAD `harness-credential:<id>`, V159);
-  the keys of a build store in `build_store.access_key_enc` and `secret_key_enc` (AAD `build-store:<id>`, V161).
+  the keys of a build store in `build_store.access_key_enc` and `secret_key_enc` (AAD `build-store:<id>:access-key` and `:secret-key`, V161).
 - **Never stored:** diffs/source (re-fetched by commit). Bootstrap encryption and service secrets
   come from the deployment secret store; registered account tokens are encrypted in PostgreSQL.
 
