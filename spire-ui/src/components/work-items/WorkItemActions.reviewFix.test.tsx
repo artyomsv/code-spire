@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as gateway from '../../api';
 import * as auth from '../../auth';
 import * as preparation from './workPreparationApi';
+import * as recovery from './resumeApi';
+import { reviewPreview } from '../../test/resumeTestData';
 import WorkItemActions from './WorkItemActions';
 import { item } from '../../test/decisionPanelFixture';
 import { queryWrapper } from '../../test/queryWrapper';
@@ -46,3 +48,32 @@ it.each(['review_fix_already_made', 'review_fix_checks_insufficient', 'review_fi
   expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull();
 });
+
+it.each(['review', 'land'].flatMap(kind => ['a', 'b'].map(head => ({ kind, head }))))(
+  'offers one $kind fix retry on the same pull request at head $head', async ({ kind, head }) => {
+    const preview = reviewPreview(item.revision);
+    preview.phase = 'build';
+    preview.runs = { spent: 2, remaining: 1, maxRunsPerItem: 3 };
+    preview.targets.workBranch.head = head.repeat(40);
+    const retry = preview.choices[0];
+    retry.startHead = preview.targets.workBranch.head;
+    retry.consequence = `Retry the ${kind} fix with its original targets from the current branch tip.`;
+    retry.builds = { immediate: 1, minimum: 1, shortfall: false };
+    vi.spyOn(recovery, 'resumePreview').mockResolvedValue(preview);
+    const post = vi.spyOn(recovery, 'resumeSuspended').mockResolvedValue({ reason: 'phase_started' });
+    vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({ inProgress: true, handedOver: false, stoppable: true, rounds: [] });
+    show({ ...handed, phase: 'build', workflowStatus: 'suspended', reason: 'human_takeover',
+      events: kind === 'review' ? [requested] : [{ ...requested, type: 'LAND_FIX_REQUESTED' }] });
+    if (kind === 'review') expect(await screen.findByRole('button', { name: 'Stop' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Recheck and resume' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Continue' }));
+    const dialog = screen.getByRole('dialog');
+    for (const text of ['Pull request #901', 'Builds now 1', 'Minimum total 1', retry.consequence, head.repeat(40)])
+      expect(dialog).toHaveTextContent(text);
+    expect(dialog).not.toHaveTextContent('Retry step');
+    fireEvent.change(screen.getByLabelText('Resume note'), { target: { value: 'TEST-retry' } });
+    fireEvent.click(screen.getByText('Resume work'));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(item.id, { choice: 'CONTINUE', expectedRevision: item.revision,
+      binding: preview.binding, note: 'TEST-retry' }));
+  });
