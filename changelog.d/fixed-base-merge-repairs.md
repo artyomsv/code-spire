@@ -9,6 +9,7 @@ refs: artyomsv/code-spire#694
 - A handed-over repair of a review says why: it lists the protected files it changed, or says that the merge is not finished.
   What the fixer left is shown also when the build was refused.
 - Recheck tries a failed conflict repair of a review again on the same commit, within the limits of the item. The failed round
-  stays visible beside the new one.
+  stays visible beside the new one. When the item says that the fixer left a problem open or did not report on its
+  work, Recheck starts no other repair of that commit: resolve the conflict by hand or stop the item.
 - Upgrading: let the factory work end first, a conflict repair above all. Then update everything to one version, the
   orchestrator before the run worker. The steps are in `docs/HISTORY.md`, "Upgrading from v0.4.0".

@@ -76,6 +76,8 @@ was stopped, and with two orchestrators.
   work-item screen read again. The cost with many screens was not measured.
 - **A long line.** Each read of an item, of a page and of the line reads every waiting row and orders it; a pass orders it three times.
   The order alone was timed, with 40,000 rows of two repositories and with 100,000 rows of as many. The reads never were.
+- **A new ticket stands under "Needs you" for some seconds** while the factory prepares it by itself
+  (`awaiting_input / specification_required`). Seen live 2026-12-23; not repaired. Whether v0.4.0 does the same was not tested.
 - **One moment, but not for everything.** The place, the item and its builds are one database snapshot. The plan steps and the review
   fix rounds are requests of their own, so for a moment they can say something else than the item. The next notice puts it right.
 
@@ -92,14 +94,27 @@ send and no run worker. **Live-proven 2026-12-23** on a local kind cluster with 
 a restarted, a stopped and a dead worker did what the claim says.
 
 **What is open.**
-- **A check goes before a new build: repaired after the live proof, in CI only.** 6 of 26 checks had waited behind a new
-  build. A finished build now keeps its slot until its item goes on, for 2 minutes at most. When that takes longer (a
+- **A check goes before a new build: repaired after the first live run.** 6 of 26 checks had waited behind a new build. A
+  finished build now keeps its slot until its item goes on, for 2 minutes at most. A second run the same day had no late check in
+  12, but only in 9 of them a build was waiting. That fits the repair and does not prove it alone; the tests of
+  artyomsv/code-spire#713 hold the exact case. When the handover takes longer (a
   tracker or a forge that does not answer, an orchestrator that is down), a new build can still go first. So can a build that
   has waited 30 minutes or more for each rank between them, by design.
+- **A check gives its slot back before the next plan step is in the line.** Its result is stored first, and the row of the next step
+  comes after the tracker and the forge were read. A pass in between can give the slot to a new build of another item, and the
+  plan then waits for that build. Nothing is lost. Found by reading; it is not repaired and no test holds it.
+- **The first commands to a new run worker can be skipped.** `run-commands-in` starts at `latest`. So on a partition where its group
+  never committed an offset, mainly on a new installation, it does not read what was sent before it got that partition. Work can
+  be sent so early in two ways: before any worker has reported, because then nothing holds it back, and right after the first
+  report, which a worker sends at its start without waiting for its partitions. A skipped run stays `queued` and counts against
+  the slots until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` has passed (90 minutes by default). A skipped check ends as
+  `verify_could_not_run` after its time limit and 15 minutes more. v0.4.0 has the same setting. Found by reading, not reproduced. A change to `earliest` needs care: it
+  would also run old commands that no worker ever took.
 - **A rolling restart of the run worker.** The old and the new worker count together until the old one reports 0; 1.3 s were seen.
   A pass in that time can send as many runs too many as the old worker had slots. They wait in Kafka. It is not repaired: the
   orchestrator cannot tell a replacement from a second worker.
-- **Specifications, plans, later steps, retries, fixes, a `/fix` beside the line and the 30-minute rule** did not run live.
+- **Specifications, plans, later steps, retries, fixes, a `/fix` beside the line and the 30-minute rule** were not looked at
+  live. Two retries ran in the second run, but not as a test of their place in the line.
 - **An outage of the orchestrator.** A status is stored with the time of the database when it is read. Statuses
   that nobody stored before an outage get a new time after it, so a worker that has gone can count for up to 90 seconds more.
 - **A worker that dies.** It counts for up to 90 seconds. Work that is sent in that time waits in Kafka for the next worker.
@@ -113,7 +128,8 @@ a restarted, a stopped and a dead worker did what the claim says.
   waits longer, so this can happen more often. Re-admit the item.
 - **Two orchestrators** ran live with 6 tickets, and nothing was sent twice. Which one sent what was not seen.
 
-**What would settle it.** The first case of the record again with the repair: no check waits behind a new build.
+**What would settle it.** A generated plan of several steps beside other work, and a new installation whose first ticket is sent
+before its run worker has started.
 
 ---
 

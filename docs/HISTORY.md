@@ -4587,20 +4587,47 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     same count. A claim now also reads the waiting rows again under the lock and ranks them with its own time, because a `/fix`
     or another orchestrator can take the slot that a pass had planned with.
   - A verification that comes again after it was applied is no longer a warning. Another result for the same check still is.
+  - **The second run (the same day).** After an upgrade from v0.4.0, 12 checks went before each new build. In 9 of them a build
+    was waiting, so only these test the repair (the same record, "The second run").
 
   Upgrading: nothing to do, and no migration.
 
 ## Upgrading from v0.4.0
 
-One order for everything after v0.4.0, up to V162. It was read in the code of both versions, and **the order was not run**. A
-test runs the query below on the database schema of this version (`FactoryDrainQueryIT`), not on the one of v0.4.0; it uses only
-tables and columns that v0.4.0 has.
+One order for everything after v0.4.0, up to V162. **It ran once from v0.4.0, on 2026-12-23**, on a local Kubernetes cluster with
+the chart, Helm 4.2.2 and a stand-in agent (docs/factory/QUEUE-ACCEPTANCE.md, "The second run"). Not tried: Compose, Helm 3,
+an upgrade while work runs, and a restore of the backup. The point on land fixes in step 1 comes from reading the code and
+was not in that run. A test also runs the query below on the database schema of this
+version (`FactoryDrainQueryIT`).
 
-1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Wait until
-   the query below gives 0 in every row. Builds that wait for a decision may stay.
-2. **Make a backup of the database.** An older orchestrator cannot read some of the new reasons, so this is the way back.
+1. **Let the factory work end.**
+   - First answer or stop each land fix for a conflict or for a branch behind its base that waits at the verify step. The Land
+     step of the item names it. It keeps the text of v0.4.0, which tells the agent to merge the base. The new version has already
+     made that merge, so a Retry build after the update can cost a run that publishes nothing.
+   - Then add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Wait until the query below gives 0
+     in every row. Other builds that wait for a decision may stay.
+2. **Make a backup of the database.** An older orchestrator cannot read some of the new reasons, so this is the way back. With
+   the Postgres of the chart, run this in bash. It makes a new file that only you can read and never writes over an older one:
+
+   ```bash
+   (
+     umask 077
+     set -o noclobber
+     backup="spire-$(date -u +%Y%m%dT%H%M%SZ).dump"
+     if kubectl -n <namespace> exec spire-postgres-0 -- pg_dump -U <user> -d <database> -Fc > "$backup" &&
+        kubectl -n <namespace> exec -i spire-postgres-0 -- pg_restore -l < "$backup" > /dev/null
+     then echo "Backup made: $backup"
+     else echo "NO BACKUP. Do not go on." >&2; exit 1
+     fi
+   )
+   ```
+
+   This form did not run live. The live run wrote the dump to a file in the pod, listed it there and then copied it out. No
+   backup was restored. The list shows that the file is a backup, not that a restore works.
+
 3. **Update the orchestrator, then the dashboard, then the run worker with its publisher image, all to one version.** The
-   orchestrator names the agent image, so that image goes with it. With Helm all of this is one `helm upgrade`.
+   orchestrator names the agent image, so that image goes with it. With Helm all of this is one `helm upgrade`. It starts all
+   of them together and does not keep this order. With the factory work ended, no harm was seen from that.
 4. **Check, then allow work again.** The orchestrator logged V160, V161 and V162. The run worker is Ready.
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
@@ -4631,6 +4658,9 @@ UNION ALL SELECT 'lands', count(*) FROM work_land_effect e JOIN work_item i ON i
 What the rows say:
 - Each row counts work that can go on without a person. **A row that does not go to 0 is a fault:** look at that item or run
   first.
+- One such fault needs no repair before the update. In v0.4.0 a check stays open when its run worker never answered and its item
+  has begun another build that is not ready. When only `checks` is above 0, for longer than the time limit of the check
+  (30 minutes by default) and 15 minutes more, and its item is such a one, go on. The new version closes that check.
 - `runs` has the review runs of a harness too. `reviews` has the pull requests of the factory: their review can start a fix.
 - A fix of a review or of a land has no row of its own. It is a build, a check, a delivery and a review as any other, and the
   row of the fix stays in `fixing` after it ended.
@@ -4645,10 +4675,10 @@ disks of all builds that wait.
 
 **To go back with everything,** use the backup. An older orchestrator cannot load an item that has recorded `runtime_quota_full`.
 
-**To go back with the run worker only** (the orchestrator stays new and must be up; these steps were not run). An older run
-worker does not report its slots. When the table `run_worker` has a row and no worker reports, all factory work waits, so the
-table must be empty. The last message of the new worker can come after you emptied it and makes a row again, so
-check two times:
+**To go back with the run worker only** (the orchestrator stays new and must be up). The Kubernetes steps ran
+once, on 2026-12-23, with the broker of the chart; the Compose steps did not. An older run worker does not report its slots.
+When the table `run_worker` has a row and no worker reports, all factory work waits, so the table must be empty. The last
+message of the new worker can come after you emptied it and makes a row again, so check two times:
 
 1. Stop the new run worker.
    - Kubernetes: `kubectl -n <namespace> scale deployment/spire-run-worker --replicas=0`. Wait until
@@ -4664,4 +4694,12 @@ check two times:
 4. Wait one minute. `SELECT count(*) FROM orchestrator.run_worker;` must give 0, and `GET /api/factory-queue` must give null in
    `slots`. If not, go back to step 2.
 5. Start the older run worker, with the publisher and proxy images of its own version. On Kubernetes, `kubectl set image`,
-   `kubectl set env` and `--replicas=1` do this for the one Deployment; the next `helm upgrade` puts the new version back.
+   `kubectl set env` and `--replicas=1` do this for the one Deployment.
+
+**While the older run worker runs, do not let the factory repair a merge conflict or a branch behind its base.** The new
+orchestrator tells the agent that the merge is there, and the older worker does not make it. Such a run normally publishes
+nothing, and a Recheck or a Retry land pays for another one. Resolve the conflict by hand, or wait for the new worker.
+
+**To go forward again,** add `--force-conflicts` to the next `helm upgrade`. Without it Helm 4.2.2 refused, with `conflicts with
+"kubectl-set"` for the four images: the release then reads `failed` and the older worker stays. With it the new version came
+back. Helm 3 was not tried.
