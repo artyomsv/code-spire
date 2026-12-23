@@ -3086,7 +3086,6 @@ scan finds it. Replay each route and check for a single gate under an approval
 policy. Confirm a denied actor cannot admit either fresh control item. Record both
 account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-comparison).
 
-<<<<<<< HEAD
 ## Review repair publication refusals (2026-12-23)
 
 Live verification is pending. The forge fault on artyomsv/code-spire#648 has not been reproduced.
@@ -3125,7 +3124,7 @@ current head, replacement round ID and repair kind. Verify that the old round is
 the generation and earlier charges remain intact and only one new repair starts. If blocked,
 record the reason and leave the proof pending. Do not readmit, delete rows or force the branch.
 Keep remote messages and credentials out of the evidence.
-=======
+
 ## Work-item subscription prices
 
 After upgrading the orchestrator through V164, compare both work-item GETs for an existing seat-paid
@@ -3145,4 +3144,3 @@ Check that a missing charge marks only its payer incomplete both while a build a
 and after the run finishes. In a test deployment,
 reassign a run before a price edit commits and verify the new owner refreshes after publication.
 Confirm a failed publication leaves spend intact and a retry delivers the queued change.
->>>>>>> spire-base-8ff70dce25229a19c7c54121768f1aa2d65fc090

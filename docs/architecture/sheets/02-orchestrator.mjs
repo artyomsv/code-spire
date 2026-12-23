@@ -109,12 +109,8 @@ export default {
       ['Dashboard API', '`web`, `ws`, and each package above', 'REST under `/api`. WebSockets: reviews, runs, run transcript, work items, attention, timeline.'],
     ] },
     { h: 'Data it owns', p: [
-<<<<<<< HEAD
-      'Postgres schema `orchestrator`, migrations V1 to V167. The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs, API keys and seats, work items, and dead letters.',
-      'V164 records the parked repair and availability on `work_delivery_effect`. V164 and V165 notify work-item readers when an offer changes. V162 keeps superseded batches in `work_review_fix` and limits uniqueness to current batches. V166 restricts supersession to handed rounds without a fixed head. V167 records the unpublished delivery attempt on `factory_run`.',
-=======
-      'Postgres schema `orchestrator`, migrations V1 to V164. The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs, API keys and seats, work items, and dead letters.',
->>>>>>> spire-base-8ff70dce25229a19c7c54121768f1aa2d65fc090
+      'Postgres schema `orchestrator`, migrations V1 to V168. The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs, API keys and seats, work items, and dead letters.',
+      'V164 queues run and charge changes for work-item readers. V165 records the parked repair and availability on `work_delivery_effect`. V165 and V166 notify work-item readers when an offer changes. V162 keeps superseded batches in `work_review_fix` and limits uniqueness to current batches. V167 restricts supersession to handed rounds without a fixed head. V168 records the unpublished delivery attempt on `factory_run`.',
       'Sensitive fields (findings, context, credentials, work outbox) are encrypted with Tink before they are stored.',
     ] },
     { h: 'Calls to outside systems', items: [

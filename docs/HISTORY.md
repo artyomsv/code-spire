@@ -4759,7 +4759,6 @@ artyomsv/code-spire#682 there is none.
 **To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
 an older one cannot read. A deleted place has no keys, and the older setting page cannot read it. Then use the backup.
 
-<<<<<<< HEAD
 ## 2026-12-23 — Review repair publication refusals
 
 The publisher classifies a refused push before discarding forge diagnostics. The reported internal
@@ -4790,10 +4789,10 @@ Recheck recognizes both the reported `fatal error in commit_refs_rules` and the 
 variant in stored 0.3.6 failures that left a repair marked
 as stopped. It checks the historical run, permit and rejection against the branch before
 superseding the round. The original item keeps its history and charges.
-The coordinator repeats a delivery until the worker confirms its claim. V167 records which
+The coordinator repeats a delivery until the worker confirms its claim. V168 records which
 attempt the worker proved unpublished, including a permit that expired before acceptance. Run details hide
 the remote diagnostic. Live verification on artyomsv/code-spire#648 remains pending.
-=======
+
 ## Work-item subscription prices
 
 Both work-item GETs return a display-only `costs` object. Its `costMillicents` is the known API subtotal,
@@ -4815,4 +4814,3 @@ workflow warning for unknown usage remains visible even when a subscription pric
 Run history on the detail page links each run ID and shows its kind and individual price using the
 Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
 A work-item notice refreshes the run rows and totals together from the same detail response.
->>>>>>> spire-base-8ff70dce25229a19c7c54121768f1aa2d65fc090
