@@ -6,6 +6,7 @@ import com.github.dockerjava.api.model.HostConfig;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.ProxyLogParser;
+import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.TinyproxyConfig;
 
 import java.time.Duration;
@@ -35,12 +36,39 @@ final class EgressProxyContainer {
     private static final Duration PROXY_START_TIMEOUT = Duration.ofSeconds(20);
 
     /**
+     * Where clients find a proxy on its network, and what a start failure calls it. Two, because the same image is the
+     * unit's egress proxy and, beside a model proxy, the agent's web proxy.
+     */
+    enum Door {
+        EGRESS(EgressPolicy.PROXY_ALIAS, EgressPolicy.PROXY_PORT, "the egress proxy"),
+        WEB(RunUnitSpec.WEB_PROXY_ALIAS, RunUnitSpec.WEB_PROXY_PORT, "the web proxy");
+
+        private final String alias;
+
+        private final int port;
+
+        private final String what;
+
+        Door(String alias, int port, String what) {
+            this.alias = alias;
+            this.port = port;
+            this.what = what;
+        }
+
+        String alias() {
+            return alias;
+        }
+    }
+
+    /**
      * What the proxy enforces and for whom.
      *
-     * @param egress what the proxy enforces: the spec's own, or for a unit with a model proxy its hosts in ENFORCE
+     * @param egress what the proxy enforces: the spec's own, or for a unit with a model proxy its hosts in ENFORCE;
+     *               for a web proxy the spec's web policy
      * @param subnet the one network whose containers may use the proxy
+     * @param door   where it listens
      */
-    record Placement(EgressPolicy egress, String subnet) {
+    record Placement(EgressPolicy egress, String subnet, Door door) {
     }
 
     /** Whose proxy it is: its container's name, and the deployment's upstream proxy and trust. */
@@ -81,7 +109,7 @@ final class EgressProxyContainer {
                 .withName(name)
                 .withEnv(List.of(
                         "SPIRE_EGRESS_CONF=" + TinyproxyConfig.configFor(placement.egress(), owner.enterprise(),
-                                placement.subnet()),
+                                new TinyproxyConfig.Listener(placement.door().port, placement.subnet())),
                         "SPIRE_EGRESS_FILTER=" + TinyproxyConfig.filterFor(placement.egress())))
                 .withLabels(labels)
                 .withHostConfig(host)
@@ -94,9 +122,8 @@ final class EgressProxyContainer {
      * exits instead (a configuration it refused) is reported with the last lines of its own log, which name the
      * directive.
      */
-    void start(String proxy) {
-        sidecars.startAndAwaitListening(
-                new Sidecars.Start(proxy, EgressPolicy.PROXY_PORT, "the egress proxy", PROXY_START_TIMEOUT));
+    void start(String proxy, Door door) {
+        sidecars.startAndAwaitListening(new Sidecars.Start(proxy, door.port, door.what, PROXY_START_TIMEOUT));
     }
 
     /** The whole log of a proxy, bounded in characters: what {@link ProxyLogParser} reads. */

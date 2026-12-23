@@ -42,28 +42,28 @@ class DraftOnKindIT {
 
     @Test
     void aDraftReturnsItsArtifactFromARealCluster() {
-        RunResult result = launch(CredentialProxyMode.ALL);
+        RunResult result = launch(CredentialProxyMode.ALL, execution());
 
         RunWorkArtifact artifact = assertInstanceOf(RunWorkArtifact.class, result, result.toString());
         assertEquals("TEST-specification", artifact.text().strip());
     }
 
-    /** The default mode proxies reviews only; the arm says what is missing rather than run the key in the agent. */
+    /** A seat's draft passes the builder in mode REVIEWS; the arm says what is missing rather than run it unproxied. */
     @Test
     void anUnproxiedDraftIsRefusedByName() {
-        RunResult result = launch(CredentialProxyMode.REVIEWS);
+        RunResult result = launch(CredentialProxyMode.REVIEWS, execution().paidBySignIn());
 
         RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, result, result.toString());
         assertEquals(RunFailureCause.BAD_COMMAND.name(), failed.cause());
         assertEquals("kubernetes_requires_credential_proxy", failed.detail());
     }
 
-    private RunResult launch(CredentialProxyMode mode) {
+    private RunResult launch(CredentialProxyMode mode, RunCommand.ExecuteRun execution) {
         RunLauncher launcher = RunLauncherTest.launcher(new RunLauncherTest.FakeRuntime(),
                 TestHarnessAdapter.answering("TEST-specification"));
         launcher.runtime = holdingItsImages(KindRuntime.in(namespace));
         launcher.builder = withoutAForge(mode);
-        return launcher.launchReadOnly(ModelProxyUnitFixture.draft(execution()), RunObserver.IGNORING);
+        return launcher.launchReadOnly(ModelProxyUnitFixture.draft(execution), RunObserver.IGNORING);
     }
 
     private RunCommand.ExecuteRun execution() {

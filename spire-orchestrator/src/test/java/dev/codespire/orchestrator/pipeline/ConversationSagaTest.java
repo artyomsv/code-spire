@@ -1,6 +1,5 @@
 package dev.codespire.orchestrator.pipeline;
 
-import io.quarkus.test.security.TestSecurity;
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.event.IntegrationEvent.AuthorReplied;
 import dev.codespire.contract.review.ConversationLevel;
@@ -199,7 +198,7 @@ class ConversationSagaTest {
         };
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 return DefaultLlm.spendable("llm-cred", "TEST-MODEL");
             }
         };
@@ -263,7 +262,7 @@ class ConversationSagaTest {
         };
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 return DefaultLlm.spendable("llm-cred", "TEST-MODEL");
             }
         };
@@ -341,7 +340,7 @@ class ConversationSagaTest {
         };
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 return DefaultLlm.spendable("llm-cred", "TEST-MODEL");
             }
         };
@@ -387,7 +386,7 @@ class ConversationSagaTest {
         ConversationSaga saga = cappedThreadSaga(0, new ArrayList<>());
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 return DefaultLlm.spendable("llm-cred", "TEST-MODEL");
             }
         };
@@ -410,7 +409,7 @@ class ConversationSagaTest {
         ConversationSaga saga = cappedThreadSaga(0, new ArrayList<>());
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 return DefaultLlm.spendable("llm-cred", "TEST-MODEL");
             }
         };
@@ -450,7 +449,7 @@ class ConversationSagaTest {
         };
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 return DefaultLlm.spendable("llm-cred", "TEST-MODEL");
             }
         };
@@ -516,7 +515,7 @@ class ConversationSagaTest {
      * credential fake throws: a cap notice is fixed text, so needing one would mean the notice path
      * had drifted into the paid answer path.
      */
-    private static ConversationSaga cappedThreadSaga(int priorTurns, List<String> notes) {
+    static ConversationSaga cappedThreadSaga(int priorTurns, List<String> notes) {
         ConversationSaga saga = new ConversationSaga();
         saga.harnessReplies = new NoHarnessReplies();
         saga.reviewProviders = new ReviewProviderResolver() {
@@ -550,7 +549,7 @@ class ConversationSagaTest {
         };
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 throw new AssertionError("the cap notice is fixed text — it must not need an LLM credential");
             }
         };
@@ -572,7 +571,7 @@ class ConversationSagaTest {
         return saga;
     }
 
-    private static AuthorReplied inlineReply(List<String> mentions) {
+    static AuthorReplied inlineReply(List<String> mentions) {
         return new AuthorReplied(new RepoRef("acme", "web"), 412L, "review::acme/web#412",
                 new ThreadRef("finding-1"), "c-99", "and this one?",
                 Author.of("human-1", "alice", "Alice"), false, mentions);
@@ -606,7 +605,7 @@ class ConversationSagaTest {
         // The mention override takes the paid path, so this saga needs a working LLM credential.
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 return DefaultLlm.spendable("llm-cred", "TEST-MODEL");
             }
         };
@@ -640,7 +639,7 @@ class ConversationSagaTest {
         ConversationSaga saga = cappedThreadSaga(0, types);
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 return DefaultLlm.notPriceable("TEST-RATELESS-MODEL");
             }
         };
@@ -682,7 +681,7 @@ class ConversationSagaTest {
         ConversationSaga saga = cappedThreadSaga(0, types);
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 return DefaultLlm.noDefaultProvider();
             }
         };
@@ -701,16 +700,15 @@ class ConversationSagaTest {
 
         assertTrue(saga.planFollowUp(inlineReply(List.of())).isEmpty());
         assertTrue(types.contains("skipped:AnswerFollowUp"));
-        assertTrue(dashboardNotes.stream().anyMatch(n -> n.contains("Settings → LLM")),
+        assertTrue(dashboardNotes.stream().anyMatch(n -> n.contains("Settings → AI providers")),
                 "the operator has to be told which page fixes it: " + dashboardNotes);
     }
 
     // --- the review's repository decides which provider a reply spends ---
 
     /**
-     * A reply spends the credential resolved for its review's repository, the same one the review used,
-     * not the global default. {@code resolveDefault} answers with a different value so a saga that still
-     * asks for the default fails this assertion instead of opening a database.
+     * A reply spends the credential resolved for its review's repository, under the slot its charge is filed under:
+     * the thread and the comment it answers. Under another slot the charge would not find the key that paid.
      */
     @Test
     void aReplySpendsTheCredentialResolvedForItsReview() {
@@ -718,14 +716,9 @@ class ConversationSagaTest {
         ConversationSaga saga = cappedThreadSaga(0, new ArrayList<>());
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
-                resolvedFor.add(reviewId);
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
+                resolvedFor.add(reviewId + "|" + keySlot);
                 return DefaultLlm.spendable("TEST-REPOSITORY-CRED-" + reviewId, "TEST-MODEL");
-            }
-
-            @Override
-            public DefaultLlm resolveDefault(String workspace) {
-                return DefaultLlm.spendable("TEST-DEFAULT-CRED", "TEST-MODEL");
             }
         };
 
@@ -735,7 +728,8 @@ class ConversationSagaTest {
                 assertInstanceOf(ActionCommand.AnswerFollowUp.class, cmd.orElseThrow());
         assertEquals("TEST-REPOSITORY-CRED-review::acme/web#412", answer.llmCredential(),
                 "the reply must carry the credential resolved for its own review");
-        assertEquals(List.of("review::acme/web#412"), resolvedFor, "resolved once, for the thread's review");
+        assertEquals(List.of("review::acme/web#412|finding-1:c-99"), resolvedFor,
+                "resolved once, for the thread's review and this turn");
     }
 
     /** A switched-off named provider refuses the reply and names the provider; it never falls back. */
@@ -746,13 +740,8 @@ class ConversationSagaTest {
         ConversationSaga saga = cappedThreadSaga(0, types);
         saga.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
                 return DefaultLlm.repositoryProviderOff("TEST-PROVIDER-OFF");
-            }
-
-            @Override
-            public DefaultLlm resolveDefault(String workspace) {
-                return DefaultLlm.spendable("TEST-DEFAULT-CRED", "TEST-MODEL");
             }
         };
         saga.projection = new dev.codespire.orchestrator.TestRepositoryProjection() {

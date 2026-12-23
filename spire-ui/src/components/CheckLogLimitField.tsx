@@ -1,0 +1,61 @@
+import { useId } from 'react';
+import type { CheckLogLimit } from '../checkLogLimitApi';
+import SettingField from './SettingField';
+
+const MIN_KIB = 16;
+const MAX_KIB = 4096;
+
+/** The server's refusal, word for word, so the form and the server say the same thing. */
+export const CHECK_LOG_LIMIT_REFUSED = 'CI log limit must be a whole number of KiB from 16 to 4096, or empty for 256.';
+
+/** Blank when unset, so the default round-trips as blank rather than as 256. */
+export function checkLogLimitText(stored: CheckLogLimit): string {
+  return stored.limitKib == null ? '' : String(stored.limitKib);
+}
+
+export function validateCheckLogLimit(text: string): string | null {
+  const raw = text.trim();
+  if (raw === '') return null;
+  const parsed = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  return parsed >= MIN_KIB && parsed <= MAX_KIB ? null : CHECK_LOG_LIMIT_REFUSED;
+}
+
+/** Only call once {@link validateCheckLogLimit} has returned `null`. A blank field sends `null`, never `0`. */
+export function checkLogLimitPayload(text: string): CheckLogLimit {
+  const raw = text.trim();
+  return { limitKib: raw === '' ? null : Number(raw) };
+}
+
+const HINT =
+  'When CI fails on a factory pull request, the factory reads this much from the end of each failed job’s log to find ' +
+  'the error, from 16 to 4096 KiB. A work item shows a warning when a log is longer. A larger limit takes more time.';
+
+interface Props {
+  value: string;
+  disabled?: boolean;
+  /** The stored row is not a valid limit, so a Save is sent even when the field stays blank. */
+  invalidStored?: boolean;
+  onChange: (value: string) => void;
+}
+
+/** The CI log limit. A text input: a number input reports an unfinished "1e" as empty, which would clear the setting. Controlled: {@link SettingsGeneral} owns the state and Save. */
+export default function CheckLogLimitField({ value, disabled, invalidStored, onChange }: Props) {
+  const inputId = useId();
+  return (
+    <div className="settings-fields">
+      <SettingField label="CI log limit (KiB)" scope="factory" hint={HINT} inputId={inputId}>
+        <input
+          id={inputId}
+          type="text"
+          inputMode="numeric"
+          placeholder="256"
+          value={value}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </SettingField>
+      <p className="prov-sub">Read from the end of each failed job’s log. Empty means 256.</p>
+      {invalidStored && <p className="prov-error">The stored value is invalid; save to clear it or enter a new number</p>}
+    </div>
+  );
+}

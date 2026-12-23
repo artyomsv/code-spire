@@ -139,15 +139,19 @@ breaker, keyed by credential instead of host.
 available ──429 / window exhausted──► rate_limited(until) ──expiry──► available
           ──401───────────────────► rejected      (operator action required)
           ──operator────────────────► disabled
+          ──budget spent────────────► skipped until the reset day, or until the budget is raised (API keys only)
 ```
+
+Since V159 the pool's API keys pay for reviews on the API path too, and each belongs to an AI provider. A harness takes a
+key only from a provider at the vendor's own address (ADR-031, amended 2026-12-22).
 
 > **The rate-limit arrow is DESIGN, not delivered behaviour, and the 401 arrow is delivered for
 > model-proxied units only.** Nothing in the shipped pipeline emits a distinct rate limit. In a unit
-> whose credential sits in a model proxy (harness review units under the default
-> `SPIRE_RUN_CREDENTIAL_PROXY_MODE=REVIEWS`, harness reviews step 3), a failed run whose model proxy saw
+> whose credential sits in a model proxy (every unit under the default
+> `SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`), a failed run whose model proxy saw
 > a 401 on a model call path (`/v1/responses`, `/backend-api/codex/responses`, `/v1/messages`) fails as
 > `CREDENTIAL_REJECTED`, and `RunCredentialFeedback` marks the pool member rejected; a 403 is not a
-> rejection and marks nothing. In an unproxied unit (factory builds by default) nothing emits a
+> rejection and marks nothing. In an unproxied unit (a seat's only, since an API key is refused there) nothing emits a
 > credential refusal: a refused key arrives as `MODEL_UNAVAILABLE`, which the feedback rule deliberately
 > ignores rather than resting a good key on every provider blip. So the rate-limit arrow, and the 401
 > arrow for unproxied units, are taken by an operator today, through
@@ -217,15 +221,16 @@ AES-256-GCM with AAD binding) and injects a copy per run. It expires, so the poo
 path.
 
 **A model-proxied unit's agent holds no credential at all** (harness reviews step 3, ADR-050). Under
-`SPIRE_RUN_CREDENTIAL_PROXY_MODE` `REVIEWS` (the default: review-lane units only) or `ALL` (factory
+`SPIRE_RUN_CREDENTIAL_PROXY_MODE` `REVIEWS` (review-lane units only) or `ALL` (the default: factory
 builds too), the harness adapter is handed placeholder values and points its model client at
 `http://spire-model:8080`, a per-run model proxy (`spire-model-proxy`) on the unit's own network. For
 Codex that is a custom provider and, on a seat, a generated placeholder `auth.json`. The model proxy
 holds the real credential (an API key, or only a seat's access token and account id, never its
 `id_token` or the whole sign-in file), drops every credential header the agent sends, injects the real
 one, lets through only the harness's declared model paths and reaches the vendor through the unit's
-egress proxy. A harness with no declared credential route runs unproxied, with the real credential, as
-before; today only Codex declares one. The topology is in `RUN-TOPOLOGY.md` §6B.
+egress proxy. A run on an API key with no model proxy (the mode, egress `off`, or a harness with no declared
+credential route) is refused, `credential_proxy_required`; a run on a seat is not. Codex and Claude Code
+declare a route. The topology is in `RUN-TOPOLOGY.md` §6B.
 
 ### 3.4 The machine account's credential — one, not two
 

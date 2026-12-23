@@ -2,6 +2,7 @@ package dev.codespire.worker.adapters;
 
 import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.port.ScmType;
+import dev.codespire.contract.scm.CheckAnnotation;
 import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.LogTail;
@@ -124,8 +125,18 @@ public class RetryingDiffSource implements DiffSource {
     }
 
     @Override
+    public List<String> fetchCiDefinitions(RepoRef repo, String commit) {
+        return withRetry("fetchCiDefinitions", () -> delegate.fetchCiDefinitions(repo, commit));
+    }
+
+    @Override
     public LogTail fetchCheckLogTail(RepoRef repo, CheckRun check, int maxBytes) {
         return withRetry("fetchCheckLogTail", () -> delegate.fetchCheckLogTail(repo, check, maxBytes));
+    }
+
+    @Override
+    public List<CheckAnnotation> fetchCheckAnnotations(RepoRef repo, String runRef) {
+        return withRetry("fetchCheckAnnotations", () -> delegate.fetchCheckAnnotations(repo, runRef));
     }
 
     @Override

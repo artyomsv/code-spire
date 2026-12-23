@@ -154,7 +154,7 @@ public class LlmModelPricer {
             // real charge. Letting the throw escape instead would dead-letter the whole result event,
             // losing the review's findings over one unpriceable line.
             LOG.errorf(overflow, "Rate %d for %s on this call is too large to price (%d tokens) —"
-                    + " recording the line as unpriced; correct the rate in Settings → LLM → Models",
+                    + " recording the line as unpriced; correct the rate in Settings → AI providers → Models",
                     rate, count.type(), count.tokens());
             return ChargeLine.unknown(count.type(), count.tokens());
         }

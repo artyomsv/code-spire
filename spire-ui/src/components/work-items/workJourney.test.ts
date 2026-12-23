@@ -44,6 +44,8 @@ it('draws a retired item as stopped where it was, not as done', () => {
 it('opens an open decision beside the list', () => {
   const gate = { id: 'TEST-gate', version: 1, state: 'OPEN' as const, phase: 'plan', generation: 1, itemRevision: 1, policyRevision: 1, artifact: null,
     openedAt: '2026-09-15T17:42:46Z', expiresAt: '2026-09-16T17:42:00Z', resolver: null, channel: null, note: null };
+  expect(nextAction(row({ workflowStatus: 'waiting_approval', gate }), 'TEST-repo')?.to)
+    .toBe('/work-items?filter=needs-you&decide=TEST-item&repo=TEST-repo');
   expect(nextAction(row({ workflowStatus: 'waiting_approval', gate }))).toEqual({ label: 'Review the plan decision', to: '/work-items?filter=needs-you&decide=TEST-item' });
   // A decision that is no longer open offers nothing to answer.
   expect(nextAction(row({ workflowStatus: 'waiting_approval', gate: { ...gate, state: 'SUPERSEDED' } }))).toBeNull();
@@ -113,6 +115,11 @@ describe('land step', () => {
   it('counts a fix against the attempts allowed', () => {
     expect(landProgress(landItem({ phase: 'build', land: view({ state: 'fixing', reason: 'land_checks_failed', attempt: 1, attemptsAllowed: 3, fixInProgress: true }) })))
       .toBe('Fixing: a failed check, attempt 1 of 3');
+  });
+  it('does not say that it fixes while the build of the fix waits for a slot', () => {
+    const waiting = { queue: { position: 1, waiting: 1, reason: 'waiting_for_slot' }, land: view({ state: 'fixing', reason: 'land_checks_failed', attempt: 1, attemptsAllowed: 3, fixInProgress: true }) };
+    expect(landProgress(landItem({ ...waiting, phase: 'build' }))).toBe('Waiting to fix: a failed check, attempt 1 of 3');
+    expect(landProgress(landItem({ ...waiting, phase: 'verify' }))).toBe('Fixing: a failed check, attempt 1 of 3');
   });
   it('says a hand-off needs you, with what GitHub said', () => {
     const text = landProgress(landItem({ workflowStatus: 'awaiting_input', reason: 'land_blocked',

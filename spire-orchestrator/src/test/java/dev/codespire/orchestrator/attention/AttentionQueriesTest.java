@@ -2,13 +2,12 @@ package dev.codespire.orchestrator.attention;
 
 import io.quarkus.test.security.TestSecurity;
 import dev.codespire.contract.attention.AttentionView;
+import dev.codespire.orchestrator.factory.TestPoolKeys;
 import io.quarkus.test.junit.QuarkusTest;
-import jakarta.inject.Inject;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import javax.sql.DataSource;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
@@ -27,51 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @QuarkusTest
 @TestSecurity(user = "test-admin", roles = {"spire-viewer", "spire-admin"})
-class AttentionQueriesTest {
-
-    @Inject
-    AttentionQueries queries;
-
-    @Inject
-    DataSource dataSource;
-
-    private Set<String> codes() {
-        return queries.collect().stream().map(AttentionView::code).collect(java.util.stream.Collectors.toSet());
-    }
-
-    private void sql(String statement) {
-        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
-            s.executeUpdate(statement);
-        } catch (SQLException e) {
-            throw new IllegalStateException("setup failed: " + statement, e);
-        }
-    }
-
-    /**
-     * The default review model every fixture here chooses, deliberately NOT the repo-wide
-     * {@code TEST-MODEL}. Whether the default provider's model is priceable now decides a row, and
-     * priceability lives in {@code llm_model} — a table other suites also write. Sharing a name would
-     * make this class's outcome depend on which suite ran first.
-     */
-    private static final String MODEL = "TEST-ATTENTION-MODEL";
-
-    @BeforeEach
-    void reset() {
-        sql("DELETE FROM llm_provider");
-        sql("DELETE FROM app_setting WHERE key = 'llm.default-model'");
-        // Providers before the catalog they reference, matching the in-use guard's own direction.
-        // Reset rather than tolerated: an uncatalogued model is unpriceable BY DESIGN, so a stray
-        // catalog row left by an earlier suite would silently decide MODEL_NOT_PRICEABLE here.
-        sql("DELETE FROM llm_model_rate");
-        sql("DELETE FROM llm_model");
-        sql("DELETE FROM provider_author");
-        sql("DELETE FROM repository_account");
-        sql("DELETE FROM scm_provider");
-        sql("DELETE FROM context_provider");
-        sql("DELETE FROM dlq_entry");
-        sql("DELETE FROM review_event");
-        sql("DELETE FROM review_status");
-    }
+class AttentionQueriesTest extends AttentionQueriesFixture {
 
     /** An operator with nothing configured is blocked on both registries at once. */
     @Test
@@ -94,14 +49,30 @@ class AttentionQueriesTest {
      *
      * <p>"Configured" now includes a priceable model: the pre-spend guard refuses to call an
      * unpriceable one, so a deployment without rates is not configured however complete its registries
-     * look. Catalogue-with-rates is what the operator does, so it is what the fixture does.
+     * look. Catalogue-with-rates is what the operator does, so it is what the fixture does. It also includes a key
+     * that can pay.
      */
     @Test
     void aFullyConfiguredSystemReportsNothing() {
         catalogueMeteredModelWithRates();
         insertLlmProvider(TestLlmProvider.enabledDefault("TEST-llm"));
         insertScmProvider("TEST-scm", "acct-1", "test-bot");
-        assertEquals(List.of(), queries.collect());
+        TestPoolKeys.addTo(providerNamed("TEST-llm"), "TEST-attention-" + UUID.randomUUID(), "TEST-key");
+        try {
+            assertEquals(List.of(), queries.collect());
+        } finally {
+            TestPoolKeys.eraseAll(dataSource); // another suite may delete the providers
+        }
+    }
+
+    private UUID providerNamed(String name) {
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement();
+             ResultSet rs = s.executeQuery("SELECT id FROM llm_provider WHERE name = '" + name + "'")) {
+            assertTrue(rs.next(), name);
+            return rs.getObject(1, UUID.class);
+        } catch (SQLException e) {
+            throw new IllegalStateException("could not read the provider " + name, e);
+        }
     }
 
     /**
@@ -124,7 +95,7 @@ class AttentionQueriesTest {
         assertEquals(AttentionView.Severity.BLOCKING, row.severity(),
                 "no review can run at all, which is what BLOCKING means on this panel");
         assertEquals(MODEL, row.subject(), "the row must name the model an operator has to go fix");
-        assertEquals("/settings/llm", row.action());
+        assertEquals("/settings/ai-providers?tab=models", row.action());
         assertNull(row.dismiss(), "fixing the rates is what clears this — it must not be dismissable");
     }
 
@@ -445,19 +416,6 @@ class AttentionQueriesTest {
         assertTrue(row.message().contains("401"), row.message());
     }
 
-    /** A rejected LLM key routes the operator to the LLM page, not the SCM page. */
-    @Test
-    void aRejectedLlmCredentialLinksToTheLlmSettingsPage() {
-        insertLlmProvider(TestLlmProvider.enabledDefault("TEST-llm"));
-        insertScmProvider("TEST-scm", "acct-1", "test-bot");
-        sql("UPDATE llm_provider SET last_check_at = now(), last_check_ok = FALSE, "
-                + "last_check_error = 'The LLM provider rejected the API key' WHERE name = 'TEST-llm'");
-        AttentionView row = queries.collect().stream()
-                .filter(v -> "CREDENTIAL_REJECTED".equals(v.code()))
-                .findFirst().orElseThrow();
-        assertTrue(row.action().startsWith("/settings/llm?edit="), row.action());
-    }
-
     /**
      * NULL means never checked, which is not a problem. Only an explicit FALSE raises a row —
      * otherwise every provider whose Check button was never pressed would nag forever.
@@ -507,11 +465,6 @@ class AttentionQueriesTest {
     }
 
     // ---- fixtures: obviously-synthetic values only --------------------------
-
-    /** Writes the row; a default provider gets {@link #MODEL} as the default review model. */
-    private void insertLlmProvider(TestLlmProvider provider) {
-        provider.statements(MODEL).forEach(this::sql);
-    }
 
     /** Catalogue {@link #MODEL} in the given pricing mode, with no rates. */
     private void catalogueModel(String pricingMode) {
@@ -564,13 +517,6 @@ class AttentionQueriesTest {
                 + "bot_account_id, bot_username, enabled, role) VALUES ('" + UUID.randomUUID() + "', '" + name
                 + "', 'stub', 'https://scm.example.invalid', 'bearer', 'TEST-SECRET', '', NULL, TRUE, '"
                 + role + "')");
-    }
-
-    private void insertScmProvider(String name, String botAccountId, String botUsername) {
-        sql("INSERT INTO scm_provider (id, name, type, base_url, auth_kind, auth_secret, "
-                + "bot_account_id, bot_username, enabled) VALUES ('" + UUID.randomUUID() + "', '" + name
-                + "', 'stub', 'https://scm.example.invalid', 'bearer', 'TEST-SECRET', '"
-                + botAccountId + "', " + (botUsername == null ? "NULL" : "'" + botUsername + "'") + ", TRUE)");
     }
 
     private void insertContextProvider(String name) {

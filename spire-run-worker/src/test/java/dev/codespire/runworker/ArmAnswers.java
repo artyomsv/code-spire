@@ -7,7 +7,7 @@ import java.util.EnumMap;
 import java.util.Map;
 import java.util.Optional;
 
-/** The answers in which arms differ, once for every fake runtime here. All default to Docker's. */
+/** The answers in which arms differ, once for every fake runtime here. All but the internet default to Docker's. */
 abstract class ArmAnswers implements RunRuntime {
 
     /** What the arm refuses, with its detail. */
@@ -15,6 +15,14 @@ abstract class ArmAnswers implements RunRuntime {
 
     /** How long this arm may publish after the agent; zero publishes beside it. */
     Duration publishWindow = Duration.ZERO;
+
+    /** Whether a build with no internet setting keeps the deployment's; the port's own default unless a test says so. */
+    boolean keepsInstalledInternet;
+
+    @Override
+    public boolean keepsInstalledInternet() {
+        return keepsInstalledInternet;
+    }
 
     @Override
     public Optional<String> refusalOf(LaneWork work) {

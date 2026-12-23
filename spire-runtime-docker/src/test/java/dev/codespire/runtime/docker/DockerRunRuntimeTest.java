@@ -82,6 +82,13 @@ class DockerRunRuntimeTest {
         assertTrue(refused.getMessage().contains(RUN_ID),
                 "the run must be named, or an operator cannot tell which instruction went nowhere");
     }
+
+    /** Without it every Docker build whose repository has no internet setting loses its package downloads. */
+    @Test
+    void aBuildWithNoInternetSettingKeepsTheDeployments() {
+        assertTrue(new DockerRunRuntime().keepsInstalledInternet());
+    }
+
     /**
      * A private credential is offered only to the registry it was issued for.
      *

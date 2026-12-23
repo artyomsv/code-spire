@@ -3,6 +3,10 @@ package dev.codespire.contract.event;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 
+import dev.codespire.contract.store.HeldIn;
+import dev.codespire.contract.work.HarnessPayer;
+import dev.codespire.contract.work.StepSummary;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -16,17 +20,44 @@ import java.util.Objects;
         @JsonSubTypes.Type(value = RunReviewArtifact.class, name = "RunReviewArtifact"),
         @JsonSubTypes.Type(value = RunResult.RunFinished.class, name = "RunFinished"),
         @JsonSubTypes.Type(value = RunResult.RunFailed.class, name = "RunFailed"),
-        @JsonSubTypes.Type(value = RunCredentialObserved.class, name = "RunCredentialObserved")
+        @JsonSubTypes.Type(value = RunCredentialObserved.class, name = "RunCredentialObserved"),
+        @JsonSubTypes.Type(value = RunWorkStoreUnavailable.class, name = "RunWorkStoreUnavailable")
 })
 public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
-        RunResult.RunFinished, RunResult.RunFailed, RunCredentialObserved {
+        RunResult.RunFinished, RunResult.RunFailed, RunCredentialObserved, RunWorkStoreUnavailable {
 
     String runId();
 
-    record RunStarted(String runId, String providerRunId) implements RunResult {
+    /**
+     * The pool member the run's command was sent with, null when nobody knows it: a command that named none, an older
+     * worker, or a watchdog that holds no command. Every result that is charged carries it, because the start that
+     * names it too can be the one record the broker refuses.
+     */
+    default HarnessPayer payer() {
+        return null;
+    }
+
+    /** Rebuild naming who paid. Not a default on purpose: a new result must decide whether it carries a payer. */
+    RunResult withPayer(HarnessPayer member);
+
+    /**
+     * @param payer the pool member the command this worker ran was sent with, null when it named none. A dispatch can be
+     *              sent twice with two members, so this is what settles which one pays.
+     */
+    record RunStarted(String runId, String providerRunId, HarnessPayer payer) implements RunResult {
+
+        /** A start that names no payer; absent on the wire, from an older worker, reads the same. */
+        public RunStarted(String runId, String providerRunId) {
+            this(runId, providerRunId, null);
+        }
 
         public RunStarted {
             Objects.requireNonNull(runId, "runId");
+        }
+
+        @Override
+        public RunStarted withPayer(HarnessPayer member) {
+            return new RunStarted(runId, providerRunId, member);
         }
     }
 
@@ -49,53 +80,65 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
      * nothing, reported at the head it started from. Only a step started from the base can be empty this way; a
      * checkpoint-started idle step still bundles its start and is judged empty by the orchestrator. A ready written
      * before the field existed reads as false. Set through {@link #withEmpty}.
+     *
+     * <p>{@code heldIn} says where the build is kept. Null, from an older worker, means a disk. Set through
+     * {@link #withHeldIn}.
      */
     record RunWorkReady(String runId, dev.codespire.contract.work.WorkRunBinding work, String head,
                         List<String> changedPaths, Map<String, Long> tokenUsage,
                         long activeWallSeconds, dev.codespire.contract.work.StepSummary stepSummary,
-                        String startFromHead, boolean empty, List<EgressAttempt> egress) implements RunResult {
+                        String startFromHead, boolean empty, List<EgressAttempt> egress,
+                        HarnessPayer payer, HeldIn heldIn) implements RunResult {
         public RunWorkReady {
             egress = egressOrNone(egress);
-            if (runId == null || runId.isBlank()) throw new IllegalArgumentException("A ready run needs its identity");
-            Objects.requireNonNull(work, "A ready run needs its work binding");
-            if (head == null || !head.matches("[0-9a-f]{40}"))
-                throw new IllegalArgumentException("A ready run needs its full checkpoint head");
-            changedPaths = List.copyOf(Objects.requireNonNull(changedPaths, "changedPaths"));
-            if (tokenUsage != null) {
-                if (tokenUsage.isEmpty()) throw new IllegalArgumentException("An empty usage map is not a measurement");
-                tokenUsage = Map.copyOf(tokenUsage);
-            }
-            if (activeWallSeconds < 0) throw new IllegalArgumentException("Active wall time cannot be negative");
-            if (startFromHead != null && !startFromHead.matches("[0-9a-f]{40}"))
-                throw new IllegalArgumentException("A start head is a full checkpoint head");
-            // A build that committed nothing stands where it started; from the base, the orchestrator checks the base.
-            if (empty && startFromHead != null && !head.equals(startFromHead))
-                throw new IllegalArgumentException("An empty ready reports its start " + startFromHead + ", not " + head);
+            RunResultRules.requireIdentity(runId, work, head);
+            changedPaths = RunResultRules.paths(changedPaths);
+            tokenUsage = RunResultRules.usage(tokenUsage);
+            RunResultRules.requireTime(activeWallSeconds);
+            RunResultRules.requireStart(startFromHead, head, empty);
         }
 
         public RunWorkReady(String runId, dev.codespire.contract.work.WorkRunBinding work, String head,
                             List<String> changedPaths, Map<String, Long> tokenUsage, long activeWallSeconds) {
-            this(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, null, null, false, List.of());
+            this(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, null, null, false, List.of(), null);
+        }
+
+        /** Every ready written before a build could be in a build store. */
+        public RunWorkReady(String runId, dev.codespire.contract.work.WorkRunBinding work, String head,
+                            List<String> changedPaths, Map<String, Long> tokenUsage, long activeWallSeconds,
+                            dev.codespire.contract.work.StepSummary stepSummary, String startFromHead, boolean empty,
+                            List<EgressAttempt> egress, HarnessPayer payer) {
+            this(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, empty, egress, payer, null);
         }
 
         /** Rebuild carrying the agent's step summary, enumerating the components once. */
         public RunWorkReady withStepSummary(dev.codespire.contract.work.StepSummary summary) {
-            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, summary, startFromHead, empty, egress);
+            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, summary, startFromHead, empty, egress, payer, heldIn);
         }
 
         /** Rebuild carrying the head the build started from, enumerating the components once. */
         public RunWorkReady withStartFromHead(String start) {
-            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, start, empty, egress);
+            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, start, empty, egress, payer, heldIn);
         }
 
         /** Rebuild saying whether the build committed nothing, enumerating the components once. */
         public RunWorkReady withEmpty(boolean nothingCommitted) {
-            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, nothingCommitted, egress);
+            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, nothingCommitted, egress, payer, heldIn);
         }
 
         /** Rebuild carrying what the agent asked its egress proxy for, enumerating the components once. */
         public RunWorkReady withEgress(List<EgressAttempt> attempts) {
-            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, empty, attempts);
+            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, empty, attempts, payer, heldIn);
+        }
+
+        /** Rebuild saying where the build is kept, enumerating the components once. Null reads as a disk that nobody named. */
+        public RunWorkReady withHeldIn(HeldIn place) {
+            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, empty, egress, payer, place);
+        }
+
+        @Override
+        public RunWorkReady withPayer(HarnessPayer member) {
+            return new RunWorkReady(runId, work, head, changedPaths, tokenUsage, activeWallSeconds, stepSummary, startFromHead, empty, egress, member, heldIn);
         }
     }
 
@@ -148,80 +191,60 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
     /**
      * A finished run.
      *
-     * <p>{@code pushedRef} is null when the gate refused, and {@code blocked} then names why —
-     * each path with what the run did to it.
+     * <p>{@code pushedRef} is null when the gate refused, and {@code blocked} then names each path and what was done to it.
      *
      * <p><b>{@code changedPaths} deliberately carries no kind.</b> Nothing reads it but a count in
-     * one log line: it is not stored, not projected and not shown. {@code blocked} is the operator
-     * surface, so it is the one that had to grow. Giving both the richer type would be symmetry
-     * for its own sake, and a wire field nothing reads is a field that rots.
+     * one log line: it is not stored, not projected and not shown. {@code blocked} is what the operator reads.
      *
-     * <p><b>{@code tokenUsage} is nullable, and null IS unknown.</b> The shape this replaces was
-     * {@code Long inputTokens, Long outputTokens, boolean usageUnknown} — two representations of one
-     * fact, free to disagree: {@code (inputTokens=5, usageUnknown=true)} was constructible and
-     * meaningless, and a consumer reading the numbers while ignoring the flag would price a run
-     * nobody measured. It is the same defect already removed from the harness SPI, where an
-     * {@code Optional} wrapper around a type that already had an unknown value gave callers an {@code orElse(0L)} door.
+     * <p><b>{@code tokenUsage} is nullable, and null IS unknown.</b> A flag beside the numbers could
+     * disagree with them, and a consumer that ignored it would price a run nobody measured.
      *
-     * <p>The map is keyed by the neutral token-bucket NAME rather than the enum, because that enum
-     * lives in {@code spire-harness} and the wire contract does not depend on the harness tier.
-     * {@code TokenBucketMatchesLedgerDimensionsTest} keeps the two vocabularies from drifting.
+     * <p>The map is keyed by the neutral token-bucket NAME: the enum lives in {@code spire-harness}, and
+     * {@code TokenBucketMatchesLedgerDimensionsTest} keeps the two from drifting.
      *
-     * <p><b>{@code agentUnobserved} carries the two facts that used to fight.</b> A run can put its
+     * <p><b>{@code agentUnobserved} carries two facts.</b> A run can put its
      * work on the branch and still not have finished: the agent overran its wall clock, or the
      * runtime could not read its exit. Reporting that as a failure hid delivered work; reporting it
      * as an ordinary finish asserted a clean delivery for a run whose agent was killed mid-thought.
-     * Both were wrong in opposite directions, and this project has already made the same call twice
-     * against itself — {@code V47} exists because a run that delivered nothing was written with the
-     * same status as one whose branch reached the remote, and a refused review once rendered as five
-     * green segments under "done", which the record calls worse than silence. So the result carries
-     * both: the work IS on the branch, and the run is NOT complete.
+     * So the result carries both: the work IS on the branch, and the run is NOT complete.
      *
-     * <p>Appending it is wire-safe, and the gate that stopped this change is the reason to say why
-     * rather than just re-baselining: old JSON omits the field, Jackson defaults a missing boolean
-     * to {@code false}, and {@code false} means "observed" — exactly what every record written
-     * before this change meant. {@code RunResult} is a bus type under ADR-014 short retention, not a
-     * persisted domain event, so nothing replays through it from an event store.
+     * <p>Both this field and {@code blocked}, once {@code List<String> blockedPaths}, changed without an
+     * {@code eventVersion} (ADR-013): {@code RunResult} is a bus type under ADR-014 short retention, never
+     * written to the event store and never replayed. Old JSON reads a missing flag as "observed", which is what it meant.
      *
-     * <p><b>{@code blocked} was {@code List<String> blockedPaths}, and that rename is NOT</b>
-     * <b>backward-compatible — which is fine here, for a reason worth stating.</b> The snapshot gate
-     * fired on it, correctly: renaming or retyping a component normally means bumping
-     * {@code eventVersion} and writing an upcaster (ADR-013), because persisted events replay
-     * through these types. {@code RunResult} is not one of those. It is a bus type under ADR-014
-     * short retention, never written to the event store and never replayed — the same argument
-     * {@code agentUnobserved} was appended under, made explicit rather than inherited.
-     *
-     * <p>What it DOES cost is a rolling upgrade: a refused-run result produced by an old worker and
-     * read by a new orchestrator has no {@code blocked} field, so it fails to deserialize and the
-     * never-throwing deserializer routes it to {@code cs.dlq}, where it is visible and replayable
-     * once both sides are new. That is the right failure. Defaulting the field to empty instead
+     * <p>A refused result of an old worker has no {@code blocked}, so it fails to deserialize and goes to
+     * {@code cs.dlq}, visible and replayable. That is the right failure: defaulting the field to empty
      * would make {@link #refused()} answer false for a run the gate DID refuse, and the row would
      * be written as "delivered nothing" — a silent lie in place of a loud stop.
      *
-     * <p>There is deliberately <b>no shorter constructor</b>. Adding a component to a wire record
-     * silently drops it at every rebuild site while the convenience constructors stay valid — the
-     * trap this repository paid for on {@code ReviewResult}. Rebuild through {@link
-     * #withAgentUnobserved(boolean)}, which enumerates the components once, next to the record.
+     * <p>The shorter constructors name no payer, which the worker adds in one place before it
+     * sends ({@link #withPayer}), or no {@code stepSummary}: a held build the gate refused adds it
+     * (artyomsv/code-spire#694), null when the agent wrote none. They are for a new result only.
+     * Rebuild through the withers: a shorter constructor silently drops the components it does not name.
      */
     record RunFinished(String runId, String pushedRef, List<String> changedPaths,
                        List<BlockedChange> blocked, Map<String, Long> tokenUsage,
-                       boolean agentUnobserved, List<EgressAttempt> egress) implements RunResult {
+                       boolean agentUnobserved, List<EgressAttempt> egress,
+                       HarnessPayer payer, StepSummary stepSummary) implements RunResult {
+
+        /** A new result, before the worker names who paid. */
+        public RunFinished(String runId, String pushedRef, List<String> changedPaths, List<BlockedChange> blocked,
+                           Map<String, Long> tokenUsage, boolean agentUnobserved, List<EgressAttempt> egress) {
+            this(runId, pushedRef, changedPaths, blocked, tokenUsage, agentUnobserved, egress, null, null);
+        }
+
+        /** A result as it was before {@code stepSummary}. */
+        public RunFinished(String runId, String pushedRef, List<String> changedPaths, List<BlockedChange> blocked,
+                           Map<String, Long> tokenUsage, boolean agentUnobserved, List<EgressAttempt> egress, HarnessPayer payer) {
+            this(runId, pushedRef, changedPaths, blocked, tokenUsage, agentUnobserved, egress, payer, null);
+        }
 
         public RunFinished {
             Objects.requireNonNull(runId, "runId");
             egress = egressOrNone(egress);
             changedPaths = List.copyOf(Objects.requireNonNull(changedPaths, "changedPaths"));
             blocked = List.copyOf(Objects.requireNonNull(blocked, "blocked"));
-            if (tokenUsage != null) {
-                if (tokenUsage.isEmpty()) {
-                    // An empty map is not a measurement. Allowing it would make "measured nothing"
-                    // and "measured, and it was all zero" the same value — the fabricated zero
-                    // ADR-023 exists to prevent, arriving through the wire instead of the ledger.
-                    throw new IllegalArgumentException(
-                            "an empty usage map is not a measurement — use null for unknown");
-                }
-                tokenUsage = Map.copyOf(tokenUsage);
-            }
+            tokenUsage = RunResultRules.usage(tokenUsage);
             if (pushedRef != null && !blocked.isEmpty()) {
                 throw new IllegalArgumentException(
                         "a run cannot have both pushed and been refused: " + pushedRef + " / " + blocked);
@@ -245,12 +268,22 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
 
         /** Rebuild carrying a different observation flag, enumerating the components once. */
         public RunFinished withAgentUnobserved(boolean unobserved) {
-            return new RunFinished(runId, pushedRef, changedPaths, blocked, tokenUsage, unobserved, egress);
+            return new RunFinished(runId, pushedRef, changedPaths, blocked, tokenUsage, unobserved, egress, payer, stepSummary);
         }
 
         /** Rebuild carrying what the agent asked its egress proxy for, enumerating the components once. */
         public RunFinished withEgress(List<EgressAttempt> attempts) {
-            return new RunFinished(runId, pushedRef, changedPaths, blocked, tokenUsage, agentUnobserved, attempts);
+            return new RunFinished(runId, pushedRef, changedPaths, blocked, tokenUsage, agentUnobserved, attempts, payer, stepSummary);
+        }
+
+        @Override
+        public RunFinished withPayer(HarnessPayer member) {
+            return new RunFinished(runId, pushedRef, changedPaths, blocked, tokenUsage, agentUnobserved, egress, member, stepSummary);
+        }
+
+        /** Rebuild carrying what the agent said it left, enumerating the components once. */
+        public RunFinished withStepSummary(StepSummary summary) {
+            return new RunFinished(runId, pushedRef, changedPaths, blocked, tokenUsage, agentUnobserved, egress, payer, summary);
         }
     }
 
@@ -270,26 +303,32 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
      * ledger tells them apart by the CAUSE rather than by this field, since a post-agent failure
      * with unmeasured usage must still be charged — see {@code RunFailureCause.agentMayHaveSpent}.
      *
-     * <p>Rebuild through {@link #withUsage(java.util.Map)} rather than a shorter constructor —
-     * adding a component to a wire record silently drops it at every rebuild site while a
-     * convenience constructor stays valid.
+     * <p>{@code stepSummary} is what the agent of a held build wrote before the failure, null when there is none.
+     *
+     * <p>Rebuild through the withers rather than the shorter constructor, which is for a new result
+     * that does not name who paid yet — adding a component to a wire record silently drops it at
+     * every rebuild site while a convenience constructor stays valid.
      */
     record RunFailed(String runId, String cause, String detail, boolean retryable,
-                     Map<String, Long> tokenUsage, List<EgressAttempt> egress) implements RunResult {
+                     Map<String, Long> tokenUsage, List<EgressAttempt> egress,
+                     HarnessPayer payer, StepSummary stepSummary) implements RunResult {
+
+        /** A new failure that names no payer. */
+        public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
+                         List<EgressAttempt> egress) {
+            this(runId, cause, detail, retryable, tokenUsage, egress, null, null);
+        }
+
+        /** A failure as it was before {@code stepSummary}. */
+        public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
+                         List<EgressAttempt> egress, HarnessPayer payer) {
+            this(runId, cause, detail, retryable, tokenUsage, egress, payer, null);
+        }
 
         public RunFailed {
             Objects.requireNonNull(runId, "runId");
             egress = egressOrNone(egress);
-            if (tokenUsage != null) {
-                if (tokenUsage.isEmpty()) {
-                    // Same rule as RunFinished: an empty map is not a measurement, and allowing
-                    // it would make "measured nothing" and "measured, and it was all zero" the
-                    // same value.
-                    throw new IllegalArgumentException(
-                            "an empty usage map is not a measurement -- use null for unknown");
-                }
-                tokenUsage = Map.copyOf(tokenUsage);
-            }
+            tokenUsage = RunResultRules.usage(tokenUsage);
             if (cause == null || cause.isBlank()) {
                 // "read the logs" is not a failure cause (FR-F9). A failure with no named cause
                 // reaches an operator as a row that says only that something went wrong.
@@ -304,12 +343,22 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
 
         /** Rebuild carrying measured usage, enumerating the components once. */
         public RunFailed withUsage(Map<String, Long> usage) {
-            return new RunFailed(runId, cause, detail, retryable, usage, egress);
+            return new RunFailed(runId, cause, detail, retryable, usage, egress, payer, stepSummary);
         }
 
         /** Rebuild carrying what the agent asked its egress proxy for, enumerating the components once. */
         public RunFailed withEgress(List<EgressAttempt> attempts) {
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, attempts);
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, attempts, payer, stepSummary);
+        }
+
+        @Override
+        public RunFailed withPayer(HarnessPayer member) {
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, member, stepSummary);
+        }
+
+        /** Rebuild carrying what the agent said it left, enumerating the components once. */
+        public RunFailed withStepSummary(StepSummary summary) {
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, summary);
         }
     }
 }

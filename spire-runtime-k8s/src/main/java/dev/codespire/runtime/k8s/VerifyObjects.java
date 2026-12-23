@@ -14,7 +14,7 @@ import java.util.function.Supplier;
 
 /**
  * Finds and removes what verify attempts leave in the cluster. Everything is listed by the unit's label and told apart
- * by the attempt's label; the Secret is deleted by name, because the arm may not list or read one.
+ * by the attempt's label; the Secrets are deleted by name, because the arm may not list or read one.
  *
  * <p>The pods go first and are waited for: a pod that still runs holds its claim, and the prepare pod reads its Secret.
  */
@@ -54,7 +54,7 @@ final class VerifyObjects {
     }
 
     /**
-     * Removes the attempt's objects, or every attempt's when {@code attempt} is null, and the verify Secret. Returns
+     * Removes the attempt's objects, or every attempt's when {@code attempt} is null, with their Secrets. Returns
      * once none is listed. An absent object is already removed, so a second call does nothing.
      *
      * @throws RuntimeCallFailedException when a delete is refused, or an object stays past {@link #REMOVE_WAIT}
@@ -76,11 +76,16 @@ final class VerifyObjects {
             deleteEach(pods);
             return false;
         }
-        // No pod is left, so nothing reads the Secret or holds a claim.
-        teardown.deleteSecret(VerifyNames.secret(runId));
-        teardown.deleteSecret(VerifyNames.webSecret(runId));
+        // No pod is left, so nothing reads a Secret or holds a claim. The claims go last: they name the attempts.
+        for (String secret : secretsOf(runId, attempt)) {
+            teardown.deleteSecret(secret);
+        }
         deleteEach(left);
         return left.isEmpty();
+    }
+
+    private List<String> secretsOf(String runId, String attempt) {
+        return attempt == null ? new VerifySecrets(client, namespace).ofVerifies(runId) : VerifySecrets.ofOne(runId, attempt);
     }
 
     /**
@@ -92,7 +97,7 @@ final class VerifyObjects {
      */
     void removePrepare(VerifyUnit unit) {
         String runId = unit.runId();
-        TransientReads.within(() -> secretDeleted(runId), System.nanoTime() + DROP_SECRET.toNanos(),
+        TransientReads.within(() -> secretDeleted(unit), System.nanoTime() + DROP_SECRET.toNanos(),
                 "could not delete the prepare credential of run " + runId);
         try {
             until(() -> prepareGone(unit),
@@ -102,8 +107,8 @@ final class VerifyObjects {
         }
     }
 
-    private Boolean secretDeleted(String runId) {
-        teardown.deleteSecret(VerifyNames.secret(runId));
+    private Boolean secretDeleted(VerifyUnit unit) {
+        teardown.deleteSecret(VerifyNames.secret(unit.runId(), unit.attemptId()));
         return Boolean.TRUE;
     }
 

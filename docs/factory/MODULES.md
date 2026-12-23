@@ -309,6 +309,42 @@ effects claim `uncertain` before HTTP and re-read current policy before a pendin
 can confirm an outcome or retain uncertainty; absent evidence never authorizes another send.
 Work-source settings select accounts, repositories and confirmed people and report capabilities.
 
+**Candidate scans.** GitHub supplies complete label names when the issue list contains a
+well-formed label array. Other sources default to unknown evidence. Under the source and
+policy locks, the scanner can omit an idle issue only if no listed label maps to a profile,
+the scoped ID and location still match, and the stored decision matches a never-admitted
+item under the current policy and actor permissions. A fully skipped page advances the
+cursor in the staging transaction. Mixed pages retain the remaining coordinates in order
+and reconcile at most ten per sweep.
+
+New issues, outstanding work, changed authority or location, uncertain labels and any
+mapped name still require verification. Even a previously rejected label can have a new
+applier. If the latest decision cannot be read, the scanner stages that candidate for
+normal verification. Earlier candidates can commit before the failed stream is retried.
+The scanner and signed deliveries still use two matching issue reads around the
+paginated label audit for admission. List data alone cannot authorize work.
+
+**Tracker activity.** `WorkActivityPoller` skips retired and completed items and removes idle
+`not_eligible` items before selecting the 20 least recently polled items (never polled first,
+then by ID for ties). A refused item stays in rotation if it holds a slot or its current
+generation has an open gate, a started attempt, a live run, or a pending or successful
+delivery. Review and land also stay in rotation because the delivered pull request can
+still be open even when policy disables the next phase. The poller checks again before
+building a client and when recording the poll time. Idle items keep their timestamps.
+The database records the start of each continuous polling interval when the transaction commits.
+Delivery claims and outcome updates lock the item row before the delivery row so a
+human takeover can acquire both locks in the same order.
+Policy observations preserve that start while a run or delivery remains outstanding.
+Under the item lock, a response from an earlier interval cannot affect a new gate.
+For intervals open during upgrade, the cutoff uses the pre-upgrade history and any
+earlier start of a still-live run or delivery.
+The upgrade briefly blocks writes to items, gates, attempts, deliveries and runs
+while it backfills intervals and installs the change triggers.
+Source and client support still determine whether comments are read. Label delivery
+and candidate scans run independently of this batch.
+See the [factory request comparison](REQUEST-BASELINE.md) for the caller trace,
+regression checks and live account measurement procedure.
+
 **Relationship to `spire-context-*`.** The context modules already hold credentials for Jira,
 Confluence, GitHub Issues and GitLab Issues and already speak those APIs through the SSRF-guarded
 `spire-http` client. The work-source arms reuse those clients. The difference is **rights, not
@@ -351,8 +387,8 @@ grants policy.
 **Consumes** `cs.run-commands` and `cs.run-control`; **produces** `cs.run-results` and
 `cs.run-events`; dead-letters to `cs.dlq`. Its own topics, never the reviewer's — `ActionCommand`
 declares `reviewId()` as mandatory and a run has a `runId`. Control rides a SEPARATE topic from
-commands because the command channel is ordered and blocking for a run's whole duration, so a cancel
-delivered there would be read only after the run it cancels had finished.
+commands because a run holds one of the command channel's few slots for its whole duration, so a cancel
+delivered there could be read only after the run it cancels had finished.
 
 **FSL-licensed**, like the other three deployables.
 

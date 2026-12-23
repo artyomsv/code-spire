@@ -1,6 +1,7 @@
 package dev.codespire.contract.event;
 
 import dev.codespire.contract.review.ReviewRunBinding;
+import dev.codespire.contract.work.HarnessPayer;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -17,10 +18,17 @@ import java.util.Objects;
  */
 public record RunReviewArtifact(String runId, ReviewRunBinding review, String text, boolean overCap,
                                 Map<String, Long> tokenUsage, long activeWallSeconds,
-                                List<RunResult.EgressAttempt> egress) implements RunResult {
+                                List<RunResult.EgressAttempt> egress, HarnessPayer payer) implements RunResult {
 
     /** The review answer's cap in UTF-8 bytes, eight times a draft's: findings for a whole pull request. */
     public static final int MAX_TEXT_BYTES = 256 * 1024;
+
+    /** A new answer, before the worker names who paid. */
+    public RunReviewArtifact(String runId, ReviewRunBinding review, String text, boolean overCap,
+                             Map<String, Long> tokenUsage, long activeWallSeconds,
+                             List<RunResult.EgressAttempt> egress) {
+        this(runId, review, text, overCap, tokenUsage, activeWallSeconds, egress, null);
+    }
 
     public RunReviewArtifact {
         if (runId == null || runId.isBlank()) throw new IllegalArgumentException("A review answer needs its run");
@@ -49,6 +57,11 @@ public record RunReviewArtifact(String runId, ReviewRunBinding review, String te
 
     /** Rebuild carrying what the agent asked its egress proxy for, enumerating the components once. */
     public RunReviewArtifact withEgress(List<RunResult.EgressAttempt> attempts) {
-        return new RunReviewArtifact(runId, review, text, overCap, tokenUsage, activeWallSeconds, attempts);
+        return new RunReviewArtifact(runId, review, text, overCap, tokenUsage, activeWallSeconds, attempts, payer);
+    }
+
+    @Override
+    public RunReviewArtifact withPayer(HarnessPayer member) {
+        return new RunReviewArtifact(runId, review, text, overCap, tokenUsage, activeWallSeconds, egress, member);
     }
 }

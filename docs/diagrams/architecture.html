@@ -38,7 +38,7 @@
     <b style="color:var(--lib-ink)">shared libraries</b> (the plugin SPI + adapters), persist to
     <b style="color:var(--store-ink)">data stores</b>, and reach out to <b style="color:var(--ext-ink)">external
     systems</b>. Solid = built today. <span class="pl">Dashed = on the roadmap, not yet built</span>
-    (RAG&nbsp;/ vector index, repo-rules context, MinIO, OIDC, real webhooks). The board scrolls sideways.</p>
+    (RAG&nbsp;/ vector index, repo-rules context, an object store, OIDC, real webhooks). The board scrolls sideways.</p>
 </div>
 
 <div class="board">
@@ -208,7 +208,7 @@
     <text class="sub" x="800" y="779">event store · read models</text>
     <text class="sub" x="800" y="792">registries · context blob</text></g>
   <g class="planbox"><rect x="1160" y="740" width="200" height="60" rx="12" fill="#14261b" stroke="#46a758" stroke-width="2" stroke-dasharray="6 5"/>
-    <text class="nid" x="1260" y="766" fill="#8fd69b">MinIO</text>
+    <text class="nid" x="1260" y="766" fill="#8fd69b">S3-compatible</text>
     <text class="sub" x="1260" y="783">object store (BlobStore)</text></g>
   <g class="planbox"><rect x="1540" y="738" width="220" height="64" rx="12" fill="#14261b" stroke="#46a758" stroke-width="2" stroke-dasharray="6 5"/>
     <text class="nid" x="1650" y="764" fill="#8fd69b">Vector DB</text>
@@ -285,5 +285,5 @@
   repo pushes, and a <span class="pl">spire-context-rag</span> provider retrieves snippets into the same
   context fan-out — added as a new subscriber with <b>zero change to the review flow</b>, exactly like Jira
   and Confluence were. A <span class="pl">spire-context-rules</span> provider (repo <code>.codespire</code>
-  config), <span class="pl">MinIO</span> as the object BlobStore (blobs live in Postgres today), and
+  config), <span class="pl">an object store</span> behind the BlobStore port (blobs live in Postgres today), and
   <span class="pl">Keycloak / OIDC</span> on the dashboard round out the near-term backlog.</p>

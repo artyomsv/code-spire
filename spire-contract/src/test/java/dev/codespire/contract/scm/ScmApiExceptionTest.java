@@ -34,6 +34,29 @@ class ScmApiExceptionTest {
         assertFalse(withStatus(500).isUnauthorized());
     }
 
+    @Test
+    void onlyARefusalOfTheAccessIsLasting() {
+        for (int refused : new int[] {401, 403, 404}) assertTrue(withStatus(refused).isLastingRefusal(), "" + refused);
+        for (int passing : new int[] {200, 406, 429, 500, 502}) assertFalse(withStatus(passing).isLastingRefusal(), "" + passing);
+    }
+
+    /** At least one provider answers a rate limit with 403: waiting helps there. */
+    @Test
+    void aRateLimitIsNeverLasting() {
+        ScmApiException limited = new ScmApiException() {
+            @Override
+            public int status() {
+                return 403;
+            }
+
+            @Override
+            public boolean isRateLimited() {
+                return true;
+            }
+        };
+        assertFalse(limited.isLastingRefusal());
+    }
+
     /** An adapter that can tell its own 403s apart is free to widen the answer. */
     @Test
     void anAdapterMayWidenTheAnswer() {

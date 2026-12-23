@@ -21,6 +21,7 @@ import javax.sql.DataSource;
 @Produces(MediaType.APPLICATION_JSON)
 public class WorkItemResource {
     @Inject DataSource dataSource;
+    @Inject WorkItemSnapshot snapshot;
     @Inject WorkItemStore store;
     @Inject WorkRefusalAnswers refusals;
     @Inject WorkSourceRegistry sources;
@@ -112,6 +113,7 @@ public class WorkItemResource {
                         */
                        List<dev.codespire.orchestrator.operator.OperatorDirectory.Operator> operators,
                        /** The factory writes this item's specification and plan (M4 slice 3), so readmit may regenerate them. */
+<<<<<<< HEAD
                        boolean generated, WorkRefusalAnswers.RefusalDecision refusalDecision, Costs costs) {
         public View(String id, UUID sourceId, UUID repositoryId, String repository, String issueKey, String trackerUrl,
                        long generation, String phase, String workflowStatus, String reason, Profile profile, long revision,
@@ -131,6 +133,11 @@ public class WorkItemResource {
                     preparationHealth,land,operators,generated,refusalDecision,Costs.EMPTY);
         }
     }
+=======
+                       boolean generated, WorkRefusalAnswers.RefusalDecision refusalDecision,
+                       /** The item's place in the line for a build slot; null when it does not wait for one. */
+                       FactoryQueueView.Place queue) {}
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code
@@ -157,7 +164,7 @@ public class WorkItemResource {
     }
     /**
      * @param composedSha256 what a specification composed from THIS ticket text would hash to, or null
-     *     when the ticket could not be one at all
+     *     when the ticket could not be one at all; the screen compares it with the pinned one
      * @param composedRefusal why it could not, when {@code composedSha256} is null. Without this an
      *     emptied or oversized ticket looked exactly like a ticket that still matches what was
      *     prepared, and the drift notice quietly disappeared at the moment it was most needed.
@@ -169,13 +176,39 @@ public class WorkItemResource {
         }
     }
 
+    public static class WorkItemListParams {
+        @QueryParam("offset") String offset;
+        @QueryParam("limit") String limit;
+        @QueryParam("status") String status;
+        @QueryParam("repo") String repo;
+
+        // Grouped filters such as "Needs you" name several workflow statuses.
+        String[] statuses() {
+            if (status == null || status.isBlank()) return null;
+            String[] values = Arrays.stream(status.split(",")).map(String::trim)
+                    .filter(value -> !value.isEmpty()).distinct().toArray(String[]::new);
+            if (values.length == 0 || values.length > 10)
+                throw new BadRequestException("Name between one and ten workflow statuses");
+            return values;
+        }
+    }
+
     @GET
+<<<<<<< HEAD
     public ListPage<View> list(@QueryParam("offset") String offset, @QueryParam("limit") String limit,
                                @QueryParam("status") String status) {
         ListPage<String> page = pages.ids(offset, limit, status);
         Map<String, Costs> prices = costs.read(page.items());
         List<View> items = page.items().stream().map(id -> get(id, prices.getOrDefault(id, Costs.EMPTY))).toList();
         return new ListPage<>(items, page.total(), page.offset(), page.limit(), page.counts());
+=======
+    public ListPage<View> list(@BeanParam WorkItemListParams params) {
+        PageParams page = PageParams.parse(params.offset, params.limit);
+        var moment = snapshot.page(new WorkItemSnapshot.Query(page, params.statuses(), params.repo));
+        ListPage<WorkItemSnapshot.Facts> items = moment.read();
+        return new ListPage<>(items.items().stream().map(item -> view(item, moment.places())).toList(), items.total(),
+                items.offset(), items.limit(), items.counts());
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
     }
 
     @Inject WorkItemCostReader costs;
@@ -183,6 +216,7 @@ public class WorkItemResource {
 
     @GET @Path("/{id}")
     public View get(@PathParam("id") String id) {
+<<<<<<< HEAD
         return get(id, costs.read(List.of(id)).getOrDefault(id, Costs.EMPTY));
     }
 
@@ -191,7 +225,18 @@ public class WorkItemResource {
     private Lookup lookup(String id) {
         List<EventEnvelope> events;
         try { events = store.history(id); }
+=======
+        WorkItemSnapshot.Moment<WorkItemSnapshot.Facts> moment;
+        try { moment = snapshot.item(id); }
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
         catch (IllegalArgumentException invalid) { throw new NotFoundException(); }
+        return view(moment.read(), moment.places());
+    }
+
+    /** The names, the land row, the preparation health and the settings are read here, a moment after the snapshot. */
+    private View view(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places) {
+        String id = facts.id();
+        List<EventEnvelope> events = facts.events();
         if (events.isEmpty()) throw new NotFoundException();
         WorkItemEvent item = (WorkItemEvent) events.getLast().payload();
         WorkSourceRegistry.Source source = sources.get(item.sourceId()).orElseThrow(NotFoundException::new);
@@ -210,9 +255,13 @@ public class WorkItemResource {
                 item.policy().ignored(), WorkItemMilestones.of(events),
                 item.policy().effective(), item.admittedModes(), item.policy().reason(), item.policy().ceiling() == null ? null
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
-                item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),builds(id),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
+                item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 sweep.health(id,item.generation()).orElse(null),land(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
+<<<<<<< HEAD
                 item.draft()!=null,refusals.decisionOf(item),prices);
+=======
+                item.draft()!=null,refusals.decisionOf(item),places.get(id));
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
     }
 
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
@@ -268,14 +317,6 @@ public class WorkItemResource {
 
     @Inject WorkPreparationSweep sweep;
 
-    private List<Build> builds(String id) {
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT attempt_id,state,run_id,reason,generation FROM work_run_effect WHERE work_item_id=? ORDER BY created_at,attempt_id")) {
-            ps.setString(1,id);try(ResultSet rs=ps.executeQuery()) {
-                List<Build> rows=new ArrayList<>();while(rs.next())rows.add(new Build(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),rs.getString(4),rs.getLong(5)));return List.copyOf(rows);
-            }
-        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-    }
-
     @Inject WorkPreparationComposer composer;
 
     /** The digest, or the rule that stops this ticket being a specification — never neither. */
@@ -286,11 +327,21 @@ public class WorkItemResource {
         catch (WorkPreparationComposer.NotComposable notComposable) { return new Composed(null, notComposable.reason()); }
     }
 
+    private WorkItemEvent known(String id) {
+        try { return Optional.ofNullable(store.load(id)).orElseThrow(NotFoundException::new); }
+        catch (IllegalArgumentException invalid) { throw new NotFoundException(); }
+    }
+
     @GET @Path("/{id}/tracker")
     public Tracker tracker(@PathParam("id") String id) {
+<<<<<<< HEAD
         Lookup found = lookup(id);
         WorkItemEvent item = found.item();
         WorkSourceRegistry.Source source = found.source();
+=======
+        WorkItemEvent item = known(id);
+        WorkSourceRegistry.Source source = sources.get(item.sourceId()).orElseThrow(NotFoundException::new);
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
         FutureTask<WorkSource.Fetch> task = new FutureTask<>(() -> sources.client(source).fetch(item.issue()));
         Thread.ofVirtual().start(task);
         try {

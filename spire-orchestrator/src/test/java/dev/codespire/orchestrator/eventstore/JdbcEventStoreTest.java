@@ -52,7 +52,9 @@ class JdbcEventStoreTest {
         EventEnvelope second = EventEnvelope.domain(stream, 1, stream, null,
                 new DomainEvent.ReviewCompleted("cafe111", "comment-9"));
 
+        assertTrue(store.latest(stream).isEmpty());
         store.append(stream, 0, List.of(first, second));
+        assertEquals(second.eventId(), store.latest(stream).orElseThrow().eventId());
 
         List<EventEnvelope> loaded = store.load(stream);
         assertEquals(2, loaded.size());

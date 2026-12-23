@@ -111,7 +111,13 @@ final class GitHubCheckReduction {
         }
         String conclusion = run.path("conclusion").isTextual() ? run.path("conclusion").asText() : run.path("status").asText("");
         return new FailedCheck(run.path("name").asText(""), conclusion, cap(output.path("title").asText(""), MAX_TEXT),
-                cap(output.path("summary").asText(""), MAX_TEXT), kept);
+                cap(output.path("summary").asText(""), MAX_TEXT), kept, GitHubCiReads.logRef(run), runRef(run));
+    }
+
+    /** The check run's own id, or null when GitHub left it out. */
+    private static String runRef(JsonNode run) {
+        long id = run.path("id").asLong();
+        return id > 0 ? String.valueOf(id) : null;
     }
 
     static String cap(String text, int limit) {

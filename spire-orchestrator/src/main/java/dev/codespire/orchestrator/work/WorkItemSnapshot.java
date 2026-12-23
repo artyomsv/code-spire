@@ -1,0 +1,97 @@
+package dev.codespire.orchestrator.work;
+
+import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.orchestrator.readmodel.ReadSnapshot;
+import dev.codespire.orchestrator.web.ListPage;
+import dev.codespire.orchestrator.web.PageParams;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * What the work-item screens show together and what must therefore be of one moment: which items a page has, how each
+ * one stands, its builds, and its place in the line. Read apart, a build that is sent in between would be shown as sent
+ * and as waiting in one answer.
+ */
+@ApplicationScoped
+class WorkItemSnapshot {
+
+    /** The items a page asks for. */
+    record Query(PageParams page, String[] statuses, String repository) {
+    }
+
+    /** One item as it stands: its history and its builds. The history is empty when there is no such item. */
+    record Facts(String id, List<EventEnvelope> events, List<WorkItemResource.Build> builds) {
+    }
+
+    /** What was read, and the places of that moment by item id. */
+    record Moment<T>(T read, Map<String, FactoryQueueView.Place> places) {
+    }
+
+    private record Raw<T>(T read, FactoryQueueView.Found queue) {
+    }
+
+    @Inject
+    ReadSnapshot snapshots;
+
+    @Inject
+    FactoryQueueView queue;
+
+    @Inject
+    WorkItemListQuery items;
+
+    @Inject
+    WorkItemStore store;
+
+    /** The queue is read once for the whole page. */
+    Moment<ListPage<Facts>> page(Query query) {
+        return moment(c -> {
+            ListPage<String> ids = items.list(c, query);
+            List<Facts> facts = new ArrayList<>();
+            for (String id : ids.items()) {
+                facts.add(facts(c, id));
+            }
+            return new ListPage<>(facts, ids.total(), ids.offset(), ids.limit(), ids.counts());
+        });
+    }
+
+    /** @throws IllegalArgumentException when {@code id} is not the id of a work item */
+    Moment<Facts> item(String id) {
+        return moment(c -> facts(c, id));
+    }
+
+    /** The order is made after the transaction, so the connection is not held for it. */
+    private <T> Moment<T> moment(ReadSnapshot.Work<T> work) {
+        Raw<T> raw = snapshots.read(c -> {
+            FactoryQueueView.Found line = queue.findIn(c);
+            return new Raw<>(work.run(c), line);
+        });
+        return new Moment<>(raw.read(), raw.queue().shown().places());
+    }
+
+    private Facts facts(Connection c, String id) throws SQLException {
+        return new Facts(id, store.history(c, id), builds(c, id));
+    }
+
+    private static List<WorkItemResource.Build> builds(Connection c, String id) throws SQLException {
+        List<WorkItemResource.Build> builds = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT attempt_id, state, run_id, reason, generation"
+                + " FROM work_run_effect WHERE work_item_id = ? ORDER BY created_at, attempt_id")) {
+            ps.setString(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    builds.add(new WorkItemResource.Build(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3),
+                            rs.getString(4), rs.getLong(5)));
+                }
+            }
+        }
+        return builds;
+    }
+}

@@ -24,7 +24,7 @@ const repo: api.Repository = {
 };
 const llmProvider = (id: string, enabled: boolean, isDefault = false): accounts.LlmProviderView => ({
   id, name: id, type: 'openai', baseUrl: 'https://llm.example.test', temperature: 0.2,
-  maxTokens: null, hasApiKey: true, enabled, isDefault, createdAt: '', lastCheckAt: null, lastCheckOk: null, lastCheckError: null,
+  maxTokens: null, usableKeys: 1, enabled, isDefault, createdAt: '',
 });
 const llmModel = (name: string, over: Partial<accounts.LlmModelView> = {}): accounts.LlmModelView => ({
   id: `${name}-id`, type: 'openai', name, label: name, pricingMode: 'METERED', rates: { INPUT: 1, OUTPUT: 2 }, notBilled: [],

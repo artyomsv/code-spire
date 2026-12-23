@@ -34,7 +34,7 @@ class LlmProviderRegistryPricingGuardTest {
     @BeforeEach
     void aProviderAndAModelWithNoRates() throws SQLException {
         provider = UUID.fromString(providers.create(new LlmProviderInput("TEST-pricing-guard-" + UUID.randomUUID(),
-                "openai", "http://localhost", "TEST-key", 0.2, null, true, false, null)).id());
+                "openai", "http://localhost", null, 0.2, null, true, false, null)).id());
         rateless = "TEST-pricing-guard-rateless-" + UUID.randomUUID().toString().substring(0, 8);
         // As V30 left legacy rows: known, of the provider's vendor, with no rates.
         execute("INSERT INTO llm_model (id, type, name, label, pricing_mode) VALUES (?, 'openai', ?, ?, 'METERED')",
@@ -54,7 +54,7 @@ class LlmProviderRegistryPricingGuardTest {
                 () -> defaultModels.setDefaultProvider(provider, rateless));
 
         assertEquals("model_not_priceable", refused.reason());
-        assertTrue(refused.getMessage().contains("Settings → LLM → Models"),
+        assertTrue(refused.getMessage().contains("Settings → AI providers → Models"),
                 "the refusal must name the fix, not merely refuse: " + refused.getMessage());
     }
 

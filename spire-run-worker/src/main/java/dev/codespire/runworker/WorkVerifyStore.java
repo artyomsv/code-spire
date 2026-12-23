@@ -32,26 +32,58 @@ public class WorkVerifyStore {
         return "verify:" + attempt;
     }
 
-    /** @return false when this attempt was already claimed: a redelivery, not a second verify */
-    public boolean claim(RunCommand.VerifyWork command) {
+    /**
+     * Claims a check of a held build. A refused one is stored finished and cleaned in the same transaction: it made
+     * nothing, so nobody waits for it, and a redelivery starts nothing.
+     *
+     * @return claimed with the older checks of the same build that must end first
+     */
+    HeldClaim claim(RunCommand.VerifyWork command) {
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
-            try (PreparedStatement claim = c.prepareStatement(
-                    "INSERT INTO runworker.run_claim(run_id,slot) VALUES (?,?) ON CONFLICT DO NOTHING")) {
-                claim.setString(1, command.runId());
-                claim.setString(2, slot(command.attemptId()));
-                if (claim.executeUpdate() == 0) { c.rollback(); return false; }
-            }
-            try (PreparedStatement insert = c.prepareStatement(
-                    "INSERT INTO runworker.work_verify(attempt_id,run_id,command,state) VALUES (?,?,?,'running')")) {
-                insert.setObject(1, command.attemptId());
-                insert.setString(2, command.runId());
-                insert.setBytes(3, encode(command.attemptId(), "command", command));
-                insert.executeUpdate();
-            }
+            HeldBuildRows.lock(c, command.runId());
+            if (!claimed(c, command)) { c.rollback(); return HeldClaim.REDELIVERED; }
+            List<UUID> older = HeldBuildRows.owedChecks(c, command.runId());
+            boolean mayRun = HeldBuildRows.mayBeChecked(c, command.runId());
+            if (mayRun) insertRunning(c, command);
+            else insertRefused(c, command);
             c.commit();
-            return true;
+            return mayRun ? HeldClaim.claimed(older) : HeldClaim.REFUSED;
         } catch (SQLException failure) { throw database(failure); }
+    }
+
+    private static boolean claimed(Connection c, RunCommand.VerifyWork command) throws SQLException {
+        try (PreparedStatement claim = c.prepareStatement(
+                "INSERT INTO runworker.run_claim(run_id,slot) VALUES (?,?) ON CONFLICT DO NOTHING")) {
+            claim.setString(1, command.runId());
+            claim.setString(2, slot(command.attemptId()));
+            return claim.executeUpdate() == 1;
+        }
+    }
+
+    private void insertRunning(Connection c, RunCommand.VerifyWork command) throws SQLException {
+        try (PreparedStatement insert = c.prepareStatement(
+                "INSERT INTO runworker.work_verify(attempt_id,run_id,command,state) VALUES (?,?,?,'running')")) {
+            insert.setObject(1, command.attemptId());
+            insert.setString(2, command.runId());
+            insert.setBytes(3, encode(command.attemptId(), "command", command.withStore(null)));
+            insert.executeUpdate();
+        }
+    }
+
+    private void insertRefused(Connection c, RunCommand.VerifyWork command) throws SQLException {
+        RunVerification.RunWorkVerified result = new RunVerification.RunWorkVerified(command.runId(), command.work(),
+                VerifyOutcomes.refused(command));
+        try (PreparedStatement insert = c.prepareStatement("""
+                INSERT INTO runworker.work_verify(attempt_id,run_id,command,state,result,cleaned_at)
+                VALUES (?,?,?,'finished',?,now())
+                """)) {
+            insert.setObject(1, command.attemptId());
+            insert.setString(2, command.runId());
+            insert.setBytes(3, encode(command.attemptId(), "command", command.withStore(null)));
+            insert.setBytes(4, encode(command.attemptId(), "result", result));
+            insert.executeUpdate();
+        }
     }
 
     public void finish(RunVerification.RunWorkVerified result) {

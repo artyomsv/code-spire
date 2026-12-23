@@ -85,7 +85,9 @@ public record ReviewDetail(
         /** The automatic restart of this failed review's current round (V139), or null when it has none. */
         RestartView restart,
         /** The new findings the rounds did not post (severity ladder), the newest round first; they do not block. */
-        List<DeferredFindingView> deferred) {
+        List<DeferredFindingView> deferred,
+        /** The review waits for checks that cannot start — see {@link ReviewSummary}. */
+        boolean waitsOnConflict) {
 
     /** A finding a round did not post: its round, the commit it was found at, its place and its severity slug. */
     public record DeferredFindingView(int round, String commit, String path, int line, String severity, String message) {

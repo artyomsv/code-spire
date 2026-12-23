@@ -90,6 +90,25 @@ class RerunChargeIdentityIT {
                 "a redelivered result is the same call and must resolve to the same ref");
     }
 
+    /** The unique key itself: run 1's result, delivered again after the Re-run started, adds no line. */
+    @Test
+    void aResultOfTheFirstRunRedeliveredAfterTheRerunStartedIsStillChargedOnce() {
+        String reviewId = "review::TEST-RERUN-WS/TEST-RERUN-REPO#9204";
+        String commit = "TESTSHA9204";
+        requestReview(reviewId, commit, "OPENED");
+        ReviewGenerated first = reviewGenerated(reviewId, commit).withRun(1);
+
+        saga.on(first);
+        requestReview(reviewId, commit, "rerun");
+        saga.on(first);
+
+        assertEquals(1, callRefs(reviewId).size(), "one paid call, whichever run is current when it is read");
+
+        saga.on(reviewGenerated(reviewId, commit).withRun(2));
+
+        assertEquals(2, callRefs(reviewId).size(), "and the Re-run's own call is still charged");
+    }
+
     /**
      * The retry counter must never be part of a paid call's identity.
      *

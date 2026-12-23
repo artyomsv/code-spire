@@ -1,0 +1,133 @@
+package dev.codespire.runworker;
+
+import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunWorkStoreUnavailable;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import javax.sql.DataSource;
+
+/**
+ * The permits that this worker did not take, because the build store gave no answer. The orchestrator takes such a permit
+ * back and sends another one, so a second copy of it must never publish: {@link WorkPublicationClaims} reads this table.
+ * It is an outbox too: the report is sent until the broker has it.
+ */
+@ApplicationScoped
+public class DeclinedPermits {
+
+    private static final int BATCH = 20;
+
+    @Inject
+    DataSource dataSource;
+
+    /**
+     * Written under the build's lock, like the claim of a permit, so of one permit only one of the two happens.
+     *
+     * @return false when the build does not wait any more, so another copy of the permit was claimed
+     */
+    boolean decline(RunCommand.PublishWorkRun request) {
+        try (Connection c = dataSource.getConnection()) {
+            c.setAutoCommit(false);
+            boolean isDeclined = declinedOrRolledBack(c, request);
+            c.commit();
+            return isDeclined;
+        } catch (SQLException failure) {
+            throw failed(failure);
+        }
+    }
+
+    private boolean declinedOrRolledBack(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
+        try {
+            // Nobody waits for a permit that has expired.
+            HeldBuildRows.limitLockWaits(c, Duration.between(Instant.now(), request.permit().expiresAt()));
+            HeldBuildRows.lock(c, request.runId());
+            if (!HeldBuildRows.isReady(c, request.runId())) {
+                return false;
+            }
+            deleteOld(c);
+            insert(c, request);
+            return true;
+        } catch (SQLException failure) {
+            c.rollback();
+            throw failure;
+        }
+    }
+
+    /** A permit lives for minutes. After a day neither its copy nor its report can change anything. */
+    private static void deleteOld(Connection c) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM runworker.work_publication_declined WHERE expires_at < now() - interval '1 day'")) {
+            ps.executeUpdate();
+        }
+    }
+
+    private static void insert(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                INSERT INTO runworker.work_publication_declined(attempt_id,issued_at,expires_at,run_id) VALUES (?,?,?,?)
+                ON CONFLICT DO NOTHING
+                """)) {
+            ps.setObject(1, request.permit().deliveryAttemptId());
+            ps.setTimestamp(2, Timestamp.from(request.permit().issuedAt()));
+            ps.setTimestamp(3, Timestamp.from(request.permit().expiresAt()));
+            ps.setString(4, request.runId());
+            ps.executeUpdate();
+        }
+    }
+
+    boolean isDeclined(RunCommand.PublishWorkRun request) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM runworker.work_publication_declined WHERE attempt_id=? AND issued_at=?")) {
+            ps.setObject(1, request.permit().deliveryAttemptId());
+            ps.setTimestamp(2, Timestamp.from(request.permit().issuedAt()));
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
+        } catch (SQLException failure) {
+            throw failed(failure);
+        }
+    }
+
+    /** What the orchestrator was not told yet. */
+    List<RunWorkStoreUnavailable> unreported() {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                SELECT run_id,attempt_id,issued_at FROM runworker.work_publication_declined
+                WHERE reported_at IS NULL ORDER BY issued_at LIMIT ?
+                """)) {
+            ps.setInt(1, BATCH);
+            List<RunWorkStoreUnavailable> reports = new ArrayList<>();
+            try (ResultSet rows = ps.executeQuery()) {
+                while (rows.next()) {
+                    reports.add(new RunWorkStoreUnavailable(rows.getString(1), rows.getObject(2, UUID.class),
+                            rows.getTimestamp(3).toInstant()));
+                }
+            }
+            return List.copyOf(reports);
+        } catch (SQLException failure) {
+            throw failed(failure);
+        }
+    }
+
+    void reported(RunWorkStoreUnavailable report) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "UPDATE runworker.work_publication_declined SET reported_at=now() WHERE attempt_id=? AND issued_at=?")) {
+            ps.setObject(1, report.attemptId());
+            ps.setTimestamp(2, Timestamp.from(report.permitIssuedAt()));
+            ps.executeUpdate();
+        } catch (SQLException failure) {
+            throw failed(failure);
+        }
+    }
+
+    private static IllegalStateException failed(SQLException failure) {
+        return new IllegalStateException("A permit that was not taken could not be read or recorded", failure);
+    }
+}

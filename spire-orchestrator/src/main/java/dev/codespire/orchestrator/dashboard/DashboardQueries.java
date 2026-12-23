@@ -16,7 +16,7 @@ import java.util.List;
 /**
  * The dashboard's reads: what the charge ledger and the review read model say about one window, for the whole
  * deployment or for one repository. Every read runs on the caller's connection, so one response is one snapshot
- * ({@link DashboardSnapshot}).
+ * ({@link dev.codespire.orchestrator.readmodel.ReadSnapshot}).
  *
  * <p>Money and tokens come from {@code llm_charge}, every charge of the window. A charge belongs to a repository
  * through its subject (a review's {@code review_status} row, a factory run's {@code factory_run} row); a charge whose

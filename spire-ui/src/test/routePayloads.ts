@@ -1,4 +1,11 @@
 // The OBJECT payloads App.routes.test.tsx answers its screens' reads with; the list fallback must not answer them.
+import type { BuildStoreSetting } from '../buildStoreApi';
+
+/** The build storage of a new installation. Typed, so a change of its shape is a type error here. */
+export const buildStoreOnDisk: BuildStoreSetting = {
+  kind: 'DISK', endpoint: null, region: null, bucket: null, path: null, pathStyle: null, accessKeyEnd: null,
+  secretSet: false, revision: 1, earlier: [],
+};
 
 /** The forge API usage read: an OBJECT too. The dashboard draws its accounts and its request types. */
 export const emptyForgeApiUsage = { asOf: '1970-01-01T00:00:00Z', period: '24h', accounts: [], requestTypes: [] };

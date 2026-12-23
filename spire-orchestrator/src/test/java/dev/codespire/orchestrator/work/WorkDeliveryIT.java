@@ -230,6 +230,45 @@ class WorkDeliveryIT extends WorkPreparedFixture {
         delivery.advance(attempt);assertEquals("review",store.load(id).phase());
         forge.verify(1,postRequestedFor(urlPathEqualTo(pulls())));assertEquals(1,permits.size());
     }
+    @Test void aClaimWaitsForTheItemBeforeLockingDelivery() throws Exception {
+        String id=buildForVerification("autonomous");
+        assertItemFirst(id,verify(id));
+    }
+
+    @Test void aPushObservationWaitsForTheItemBeforeUpdatingDelivery() throws Exception {
+        String id=buildForVerification("autonomous");
+        UUID attempt=verify(id);
+        delivery.advance(attempt);
+        publisherFinished(id);
+        forge.stubFor(post(urlPathEqualTo(pulls())).willReturn(okJson(proposed(false))));
+        assertItemFirst(id,attempt);
+    }
+
+    private void assertItemFirst(String id,UUID attempt) throws Exception {
+        try(var pool=java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
+            var blocker=dataSource.getConnection()) {
+            blocker.setAutoCommit(false);
+            try {
+                int pid;
+                try(var ps=blocker.prepareStatement("SELECT pg_backend_pid() FROM work_item WHERE id=? FOR UPDATE")) {
+                    ps.setString(1,id);
+                    try(var rows=ps.executeQuery()){assertTrue(rows.next());pid=rows.getInt(1);}
+                }
+                var advance=pool.submit(()->delivery.advance(attempt));
+                org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15)).until(()->
+                        advance.isDone() || count("SELECT count(*) FROM pg_stat_activity WHERE ?=ANY(pg_blocking_pids(pid))",pid)>0);
+                assertFalse(advance.isDone());
+                // A takeover holding the item must still be able to claim the delivery immediately.
+                try(var ps=blocker.prepareStatement("SELECT attempt_id FROM work_delivery_effect WHERE attempt_id=? FOR UPDATE NOWAIT")) {
+                    ps.setObject(1,attempt);
+                    try(var rows=ps.executeQuery()){assertTrue(rows.next());}
+                }
+                blocker.commit();
+                advance.get(15,java.util.concurrent.TimeUnit.SECONDS);
+            } finally { blocker.rollback(); }
+        }
+    }
+
     @Test void takeoverCancelsPendingDeliveryAndDurablyRequestsTheExactRunHold() throws Exception {
         String id=buildForVerification("autonomous");UUID attempt=verify(id);var execution=store.load(id).progress().execution();
         control.suspend(id,"scm","TEST-takeover-before-permit","900123",execution.head());

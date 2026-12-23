@@ -140,7 +140,9 @@ export interface ReviewFixView {
   pullRequest: number;
   reviewedHead: string;
   fixedHead: string | null;
-  state: 'fixing' | 'done' | 'handed' | 'ended';
+  state: 'fixing' | 'done' | 'handed' | 'ended' | 'ci_failed' | 'conflicted';
+  /** `checks` may hold a merge conflict too: the target whose key is `conflict`. */
+  targetKind: 'findings' | 'checks' | 'conflict';
   reason: string | null;
   note: string | null;
   targets: ReviewFixTarget[];
@@ -152,5 +154,9 @@ export interface ReviewFixView {
   verification: string | null;
 }
 /** The item's review fix state and rounds. `stoppable`: Stop (`/stop-land`) ends the item; readmit and resume are refused meanwhile. */
-export interface ReviewFixesView { inProgress: boolean; handedOver: boolean; stoppable: boolean; rounds: ReviewFixView[] }
+export interface ReviewFixesView { inProgress: boolean; handedOver: boolean; stoppable: boolean; rounds: ReviewFixView[];
+  /** Set when the latest failed checks had logs longer than the CI log limit. */
+  logNotice?: CheckLogNotice | null }
+/** `largestBytes` is the real size of the largest log; null when GitHub did not say it. */
+export interface CheckLogNotice { head: string; limitKib: number; logs: number; oversized: number; largestBytes: number | null }
 export const workReviewFixes = (id: string) => read<ReviewFixesView>(`/api/work-items/${encodeURIComponent(id)}/review-fixes`);

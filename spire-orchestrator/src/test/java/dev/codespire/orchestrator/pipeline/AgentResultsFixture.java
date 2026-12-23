@@ -20,6 +20,7 @@ import dev.codespire.orchestrator.caps.SpendGate;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.llm.ChargeLine;
 import dev.codespire.orchestrator.llm.DefaultLlm;
+import dev.codespire.orchestrator.llm.InMemoryKeyUse;
 import dev.codespire.orchestrator.llm.LlmModelRegistry;
 import dev.codespire.orchestrator.llm.WorkerLlmCredentials;
 import dev.codespire.orchestrator.pipeline.AgentFanOut.FanOutKey;
@@ -69,6 +70,14 @@ abstract class AgentResultsFixture {
     /** Every spend-gate decision refuses while set: a cap reached and kept. */
     boolean spendRefused;
     RuntimeException sendFailure;
+    /** The round's key each charge names; none unless a test records one. */
+    final InMemoryKeyUse keyUse = new InMemoryKeyUse();
+    /** The keys that failed agent calls had checked. */
+    final RecordingKeyFeedback keyFeedback = new RecordingKeyFeedback();
+    /** The key slot each dispatch resolved its credential under. */
+    final List<String> keySlots = new ArrayList<>();
+    /** What every dispatch may spend, or why it may not. */
+    DefaultLlm llm = DefaultLlm.spendable("TEST-packed-llm", "TEST-model");
 
     @BeforeEach
     void wire() {
@@ -107,10 +116,14 @@ abstract class AgentResultsFixture {
                 return List.of();
             }
         };
+        results.keyUse = keyUse;
+        keyFeedback.keyUse = keyUse;
+        results.keyFeedback = keyFeedback;
         results.workerLlmCredentials = new WorkerLlmCredentials() {
             @Override
-            public DefaultLlm resolveForReview(String reviewId) {
-                return DefaultLlm.spendable("TEST-packed-llm", "TEST-model");
+            public DefaultLlm resolveForReview(String reviewId, String keySlot) {
+                keySlots.add(keySlot);
+                return llm;
             }
         };
         results.workerCredentials = new WorkerCredentials() {
@@ -161,7 +174,7 @@ abstract class AgentResultsFixture {
 
     /** The saga's terminal failure, recorded instead of run: it projects and records through real collaborators. */
     private ResultSaga recordingSaga() {
-        return new ResultSaga() {
+        ResultSaga saga = new ResultSaga() {
             // Round-aware re-review: the command's round is read through the saga; this fake has no readers, so none.
             @Override
             public dev.codespire.contract.review.ReviewRound reviewRoundOf(String reviewId) {
@@ -174,6 +187,11 @@ abstract class AgentResultsFixture {
                 outlooks.add(outlook);
             }
         };
+        // A refusal runs for real: what it writes to is recorded here.
+        saga.projection = projection;
+        saga.timeline = results.timeline;
+        saga.lifecycle = results.lifecycle;
+        return saga;
     }
 
     static AgentsPlanned planned(List<String> separate, boolean combined) {

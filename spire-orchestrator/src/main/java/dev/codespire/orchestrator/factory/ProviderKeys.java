@@ -1,0 +1,270 @@
+package dev.codespire.orchestrator.factory;
+
+import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.attention.AttentionBroadcaster;
+import dev.codespire.orchestrator.factory.KeyBudgets.KeyBudget;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import jakarta.transaction.Transactional;
+
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * The API keys of one LLM provider: list, add and change. A new secret is stored with the address it was accepted at,
+ * and is sent to no other one ({@link UsableKeys#AT_ACCEPTED_ADDRESS}). {@link ProviderKeyChecks} records what
+ * the vendor says about one. {@link HarnessCredentialPool} chooses among the same rows and switches them on and off.
+ *
+ * <p>Every write locks the provider first and the key second. Deleting a provider takes the same order, so an add that
+ * waited for the delete finds no provider instead of breaking a foreign key.
+ */
+@ApplicationScoped
+public class ProviderKeys {
+
+    /** Neither a seat nor an erased row is a key of a provider. */
+    private static final String LIVE_KEY = "k.provider_id = ? AND k.auth_mode = 'API_KEY' AND k.erased_at IS NULL";
+
+    private static final String VIEW = "SELECT k.id, k.provider_id, k.label, k.enabled, k.rejected_at,"
+            + " k.rate_limited_until, k.last_used_at, k.key_changed_at, k.secret_version, NOT ("
+            + UsableKeys.AT_ACCEPTED_ADDRESS + ") AS waits_for_check, " + KeyBudgets.COLUMNS + " FROM harness_credential k"
+            + " JOIN llm_provider p ON p.id = k.provider_id " + KeyBudgets.SPENT + " WHERE " + LIVE_KEY;
+
+    private static final String UNIQUE_VIOLATION = "23505";
+
+    private static final int DEFAULT_RESET_DAY = 1;
+
+    @Inject
+    DataSource dataSource;
+
+    @Inject
+    EncryptionService encryption;
+
+    /** A rejected key is a row on the attention panel, so a write that can change one pushes the panel again. */
+    @Inject
+    AttentionBroadcaster attention;
+
+    /**
+     * What is stored of a key. {@code apiKey} is write-only: a blank one keeps the stored secret. No budget means no
+     * limit, and no reset day means the first of the month.
+     */
+    public record KeyInput(String label, String apiKey, Long budgetMillicents, Integer budgetResetDay) {
+
+        boolean hasSecret() {
+            return apiKey != null && !apiKey.isBlank();
+        }
+
+        int resetDay() {
+            return budgetResetDay == null ? DEFAULT_RESET_DAY : budgetResetDay;
+        }
+
+        @Override
+        public String toString() {
+            return "KeyInput[label=" + label + ", apiKey=" + (hasSecret() ? "***" : "none") + ", budgetMillicents="
+                    + budgetMillicents + ", budgetResetDay=" + budgetResetDay + "]";
+        }
+    }
+
+    /**
+     * A key as the API returns it. It has no field for the secret.
+     *
+     * @param secretVersion which secret the key holds, a plain counter: a check names it, so a secret that replaced the
+     *                      one on the screen is not sent
+     * @param waitsForCheck the provider has another address than the key was accepted at, so the key pays for nothing
+     *                      until a check there passes or the provider moves back
+     */
+    public record KeyView(UUID id, UUID providerId, String label, boolean enabled, Instant rejectedAt,
+                          Instant rateLimitedUntil, Instant lastUsedAt, Instant keyChangedAt, int secretVersion,
+                          boolean waitsForCheck, KeyBudget budget) {
+    }
+
+    /** A secret the vendor accepted, and where. {@code toString} leaves the secret out. */
+    private record AcceptedSecret(String secret, String baseUrl) {
+
+        @Override
+        public String toString() {
+            return "AcceptedSecret[baseUrl=" + baseUrl + "]";
+        }
+    }
+
+    /**
+     * A provider and the address at which a new secret was tested. The secret is stored only while the provider still
+     * has that address: at another one it is not tested, and must not be sent.
+     */
+    public record TestedAt(UUID providerId, String baseUrl) {
+    }
+
+    /** The provider got another address while a new secret was tested, so the caller can answer 409. */
+    public static class AddressChangedException extends IllegalStateException {
+        AddressChangedException() {
+            super("The address of this provider changed while the key was tested, so the key was not saved."
+                    + " Reload the page and check the address.");
+        }
+    }
+
+    public List<KeyView> list(UUID providerId) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(VIEW + " ORDER BY k.label, k.id")) {
+            ps.setObject(1, providerId);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<KeyView> keys = new ArrayList<>();
+                while (rs.next()) {
+                    keys.add(view(rs));
+                }
+                return keys;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("The keys of LLM provider " + providerId + " could not be listed", e);
+        }
+    }
+
+    public Optional<KeyView> get(UUID providerId, UUID keyId) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(VIEW + " AND k.id = ?")) {
+            ps.setObject(1, providerId);
+            ps.setObject(2, keyId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(view(rs)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("The key " + keyId + " could not be read", e);
+        }
+    }
+
+    /**
+     * Add a switched-on key. The caller has checked the values and asked the vendor about the secret.
+     *
+     * @return the new key, or empty when the provider does not exist, also when it was deleted a moment ago
+     * @throws HarnessCredentialPool.DuplicateLabelException when a live key has this label
+     * @throws AddressChangedException when the provider has another address than the secret was tested at
+     */
+    @Transactional
+    public Optional<KeyView> add(TestedAt tested, KeyInput in) {
+        UUID providerId = tested.providerId();
+        UUID id = UUID.randomUUID();
+        try (Connection c = dataSource.getConnection()) {
+            if (!lockProvider(c, tested, in)) {
+                return Optional.empty();
+            }
+            try (PreparedStatement ps = c.prepareStatement("""
+                    INSERT INTO harness_credential (id, label, type, base_url, api_key, provider_id,
+                                                    budget_millicents, budget_reset_day)
+                    SELECT CAST(? AS uuid), CAST(? AS text), p.type, p.base_url, CAST(? AS text), p.id,
+                           CAST(? AS bigint), CAST(? AS int)
+                      FROM llm_provider p WHERE p.id = ?
+                    """)) {
+                ps.setObject(1, id);
+                ps.setString(2, in.label());
+                ps.setString(3, encryption.encryptString(in.apiKey(), HarnessCredentialPool.aad(id)));
+                ps.setObject(4, in.budgetMillicents());
+                ps.setInt(5, in.resetDay());
+                ps.setObject(6, providerId);
+                ps.executeUpdate();
+            }
+            ProviderOwnKeys.drop(c, providerId);
+        } catch (SQLException e) {
+            throw refused(in.label(), e);
+        }
+        attention.refresh();
+        return get(providerId, id);
+    }
+
+    /**
+     * Change a key in place, so its name, spending and history stay. A new secret also clears what the old one earned:
+     * the refusal, the rest, and the place at the end of the rotation. A new label or budget accepts no address: a
+     * key that waits for a check goes on waiting.
+     *
+     * @return the key, or empty when this provider has no such key
+     * @throws HarnessCredentialPool.DuplicateLabelException when another live key has this label
+     * @throws AddressChangedException when there is a new secret and the provider has another address than it was
+     *                                 tested at
+     */
+    @Transactional
+    public Optional<KeyView> update(TestedAt tested, UUID keyId, KeyInput in) {
+        UUID providerId = tested.providerId();
+        try (Connection c = dataSource.getConnection()) {
+            if (!lockProvider(c, tested, in)) {
+                return Optional.empty();
+            }
+            try (PreparedStatement ps = c.prepareStatement("UPDATE harness_credential k SET label = ?,"
+                    + " budget_millicents = CAST(? AS bigint), budget_reset_day = ?, updated_at = now() WHERE "
+                    + LIVE_KEY + " AND k.id = ?")) {
+                ps.setString(1, in.label());
+                ps.setObject(2, in.budgetMillicents());
+                ps.setInt(3, in.resetDay());
+                ps.setObject(4, providerId);
+                ps.setObject(5, keyId);
+                if (ps.executeUpdate() == 0) {
+                    return Optional.empty();
+                }
+            }
+            if (in.hasSecret()) {
+                replaceSecret(c, keyId, new AcceptedSecret(in.apiKey(), tested.baseUrl()));
+                ProviderOwnKeys.drop(c, providerId);
+            }
+        } catch (SQLException e) {
+            throw refused(in.label(), e);
+        }
+        attention.refresh();
+        return get(providerId, keyId);
+    }
+
+    /** {@code key_changed_at} tells a later refusal of a run that started on the old secret from one of this secret. */
+    private void replaceSecret(Connection c, UUID keyId, AcceptedSecret accepted) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                UPDATE harness_credential
+                   SET api_key = ?, base_url = ?, key_changed_at = now(), rejected_at = NULL, rate_limited_until = NULL,
+                       exhausted_at = NULL, updated_at = now()
+                 WHERE id = ?
+                """)) {
+            ps.setString(1, encryption.encryptString(accepted.secret(), HarnessCredentialPool.aad(keyId)));
+            ps.setString(2, accepted.baseUrl());
+            ps.setObject(3, keyId);
+            ps.executeUpdate();
+        }
+    }
+
+    /**
+     * The lock an UPDATE of the provider takes: a delete waits for it, and a repository save that names it does not. The
+     * address is compared under it, so it cannot change before the secret is stored.
+     *
+     * @return false when there is no such provider
+     */
+    private static boolean lockProvider(Connection c, TestedAt tested, KeyInput in) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT base_url FROM llm_provider WHERE id = ? FOR NO KEY UPDATE")) {
+            ps.setObject(1, tested.providerId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return false;
+                }
+                if (in.hasSecret() && !rs.getString("base_url").equals(tested.baseUrl())) {
+                    throw new AddressChangedException();
+                }
+                return true;
+            }
+        }
+    }
+
+    private static IllegalStateException refused(String label, SQLException e) {
+        return UNIQUE_VIOLATION.equals(e.getSQLState())
+                ? new HarnessCredentialPool.DuplicateLabelException(label, e)
+                : new IllegalStateException("The key could not be stored", e);
+    }
+
+    private static KeyView view(ResultSet rs) throws SQLException {
+        return new KeyView(rs.getObject("id", UUID.class), rs.getObject("provider_id", UUID.class),
+                rs.getString("label"), rs.getBoolean("enabled"), HarnessCredentialPool.instant(rs, "rejected_at"),
+                HarnessCredentialPool.instant(rs, "rate_limited_until"),
+                HarnessCredentialPool.instant(rs, "last_used_at"),
+                HarnessCredentialPool.instant(rs, "key_changed_at"), rs.getInt("secret_version"),
+                rs.getBoolean("waits_for_check"), KeyBudgets.read(rs));
+    }
+}

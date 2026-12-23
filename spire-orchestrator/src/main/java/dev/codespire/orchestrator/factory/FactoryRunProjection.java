@@ -4,6 +4,7 @@ import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunIds;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkArtifact;
+import dev.codespire.contract.work.HarnessPayer;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
@@ -302,8 +303,11 @@ public class FactoryRunProjection {
     /**
      * Held-build facts, distinct from a remote push and from a completed work item. {@code stepIndex} is the plan step the
      * run built (0-based) and {@code stepTotal} the item's plan length, both null for a build that is no plan step (§6.9).
+     * {@code heldIn} is {@code DISK} or {@code STORE}, null while the build is not finished. {@code heldWhy} is one word for
+     * why it is on a disk although a build store was selected, and null when none was.
      */
-    public record RunPublication(String workItemId,String checkpointHead,Instant readyAt,Long activeWallSeconds,Integer stepIndex,Integer stepTotal) {}
+    public record RunPublication(String workItemId,String checkpointHead,Instant readyAt,Long activeWallSeconds,Integer stepIndex,Integer stepTotal,
+                                 String heldIn,String heldWhy) {}
 
     /**
      * One row of the runs list — a LIST shape, deliberately not {@link RunView}.
@@ -463,7 +467,7 @@ public class FactoryRunProjection {
                        r.pushed_ref, r.review_id, r.finding_ref, r.failure_cause,
                        r.started_at, r.ended_at, r.pr_url, r.pr_error, r.agent_started_at,
                        r.work_item_id, r.checkpoint_head, r.work_ready_at, r.active_wall_seconds,
-                       r.step_index, w.step_total,
+                       r.step_index, w.step_total, r.held_in, r.held_why, r.asked_store_id,
                        charge.priced_millicents, charge.unpriced_lines, charge.line_count,
                        charge.seat_lines, charge.unlisted_lines, charge.list_cost
                   FROM factory_run r
@@ -496,7 +500,7 @@ public class FactoryRunProjection {
                             rs.getString("review_id"), rs.getString("finding_ref"),
                             rs.getString("failure_cause"), instant(rs, "started_at"),
                             instant(rs, "ended_at"), costOf(rs), rs.getString("pr_url"),
-                            rs.getString("pr_error"), instant(rs, "agent_started_at"), publicationOf(rs),
+                            rs.getString("pr_error"), instant(rs, "agent_started_at"), RunPlaces.publicationOf(rs),
                             RunSpendReader.listCost(rs.getLong("seat_lines"), rs.getLong("unlisted_lines"),
                                     rs.getLong("list_cost"))));
                 }
@@ -556,18 +560,23 @@ public class FactoryRunProjection {
      *                            rather than a different request.
      * @param paidBy              {@code API_KEY} or {@code SUBSCRIPTION}: how the run pays, which decides
      *                            how it is charged. Kept apart from the credential because a re-arm
-     *                            clears that and must not change this (M3.5 part F).
+     *                            can clear that and must not change this (M3.5 part F).
      * @param stepIndex           which plan step this run builds (0-based), or null for a run that is
      *                            not a plan step (A18). Part of the re-arm comparison, like the kind.
      * @param review              the review call a review run answers (harness reviews, step 4), or null
      *                            for any other kind. Set only through {@link #asReviewFor}; V107 refuses
      *                            a review row without its slot and pull request, and any other row with them.
+     * @param credentialVersion   which secret of the credential the run was given ({@code PoolMember.secretVersion}),
+     *                            so its refusal is never read as one of a secret entered since. Null when not known.
+     *                            Like the credential, not part of the re-arm comparison: when either differs,
+     *                            both are cleared, until the run's start names the pair that ran.
      */
     public record QueuedRun(String runId, String harness, String model, String baseBranch,
                             String baseCommit, String branch, String pushedAs,
                             UUID harnessCredentialId, String kind, String reviewId,
                             String findingRef, String commentId, String paidBy, Integer stepIndex,
-                            dev.codespire.contract.review.ReviewRunBinding review, Long wallClockSeconds) {
+                            dev.codespire.contract.review.ReviewRunBinding review, Long wallClockSeconds,
+                            Integer credentialVersion) {
 
         public QueuedRun {
             paidBy = dev.codespire.contract.work.PayWith.normalise(paidBy);
@@ -580,7 +589,14 @@ public class FactoryRunProjection {
                          String findingRef, String commentId, String paidBy, Integer stepIndex,
                          dev.codespire.contract.review.ReviewRunBinding review) {
             this(runId, harness, model, baseBranch, baseCommit, branch, pushedAs, harnessCredentialId, kind, reviewId,
-                    findingRef, commentId, paidBy, stepIndex, review, null);
+                    findingRef, commentId, paidBy, stepIndex, review, null, null);
+        }
+
+        /** The same row with the version of the secret its command carries. */
+        public QueuedRun withCredentialVersion(Integer version) {
+            return new QueuedRun(runId, harness, model, baseBranch, baseCommit, branch, pushedAs,
+                    harnessCredentialId, kind, reviewId, findingRef, commentId, paidBy, stepIndex, review,
+                    wallClockSeconds, version);
         }
 
         /**
@@ -589,7 +605,8 @@ public class FactoryRunProjection {
          */
         public QueuedRun withWallClock(long seconds) {
             return new QueuedRun(runId, harness, model, baseBranch, baseCommit, branch, pushedAs,
-                    harnessCredentialId, kind, reviewId, findingRef, commentId, paidBy, stepIndex, review, seconds);
+                    harnessCredentialId, kind, reviewId, findingRef, commentId, paidBy, stepIndex, review, seconds,
+                    credentialVersion);
         }
 
         /** A run that answers no review call. */
@@ -623,7 +640,8 @@ public class FactoryRunProjection {
         public QueuedRun paidBySubscription() {
             return new QueuedRun(runId, harness, model, baseBranch, baseCommit, branch, pushedAs,
                     harnessCredentialId, kind, reviewId, findingRef, commentId,
-                    dev.codespire.contract.work.PayWith.SUBSCRIPTION, stepIndex, review, wallClockSeconds);
+                    dev.codespire.contract.work.PayWith.SUBSCRIPTION, stepIndex, review, wallClockSeconds,
+                    credentialVersion);
         }
 
         /**
@@ -643,7 +661,7 @@ public class FactoryRunProjection {
             }
             return new QueuedRun(runId, harness, model, baseBranch, baseCommit, branch, pushedAs,
                     harnessCredentialId, runKind.name(), reviewId, findingRef, commentId, paidBy, stepIndex, review,
-                    wallClockSeconds);
+                    wallClockSeconds, credentialVersion);
         }
 
         /** The same row, recorded as a review run answering {@code binding} (harness reviews, step 4). */
@@ -651,7 +669,7 @@ public class FactoryRunProjection {
             // The base commit IS the reviewed head, so the row cannot name one head and the binding another.
             return new QueuedRun(runId, harness, model, baseBranch, binding.commit(), branch, pushedAs,
                     harnessCredentialId, binding.kind().name(), binding.reviewId(), null, null, paidBy, stepIndex,
-                    binding, wallClockSeconds);
+                    binding, wallClockSeconds, credentialVersion);
         }
 
         /** The same row, recorded as building plan step {@code step} (0-based). */
@@ -660,7 +678,8 @@ public class FactoryRunProjection {
                 throw new IllegalArgumentException("a plan step is 0-based, so " + step + " names none");
             }
             return new QueuedRun(runId, harness, model, baseBranch, baseCommit, branch, pushedAs,
-                    harnessCredentialId, kind, reviewId, findingRef, commentId, paidBy, step, review, wallClockSeconds);
+                    harnessCredentialId, kind, reviewId, findingRef, commentId, paidBy, step, review, wallClockSeconds,
+                    credentialVersion);
         }
 
         /** A build run: what every dispatch was before M2, and what the REST endpoint still sends. */
@@ -703,7 +722,7 @@ public class FactoryRunProjection {
             }
             return new QueuedRun(runId, harness, model, baseBranch, baseCommit, branch, pushedAs,
                     harnessCredentialId, RunKind.FIX.name(), reviewId, findingRef, commentId, paidBy, stepIndex, null,
-                    wallClockSeconds);
+                    wallClockSeconds, credentialVersion);
         }
     }
 
@@ -802,21 +821,21 @@ public class FactoryRunProjection {
                                          harness, model, base_branch, base_commit, branch, pushed_as,
                                          harness_credential_id, kind, review_id, finding_ref,
                                          comment_id, task_summary, repository_id, paid_by, step_index,
-                                         review_call_slot, review_pr_id, review_round, wall_clock_seconds)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                         review_call_slot, review_pr_id, review_round, wall_clock_seconds,
+                                         credential_version)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (run_id) DO UPDATE
-                   -- The credential is NULLED on a re-arm, not carried and not overwritten, and this
-                   -- is a correctness rule rather than tidiness. The re-arm exists because the FIRST
-                   -- command may be the one that runs: an unacknowledged dispatch is re-armed while
-                   -- its original may already be on the topic. So the row can be asked to name two
-                   -- different members and can hold only one.
+                   -- The credential stays on a re-arm when both commands carry the same member and the
+                   -- same secret of it, and is NULLED when they differ. The re-arm exists because the
+                   -- FIRST command may be the one that runs: an unacknowledged dispatch is re-armed
+                   -- while its original may already be on the topic. With one member there is nothing
+                   -- to choose, and dropping it would keep the run's cost out of that key's budget.
                    --
-                   -- Overwriting was worse than either. The run executing with member A would report
+                   -- With two, either name is a guess. The run executing with member A would report
                    -- its key refused, the row would name member B, and the pool would retire a HEALTHY
-                   -- key while leaving the dead one in rotation -- and charge A's spend to B. Keeping
-                   -- A instead is just the mirror-image guess. Empty is the only honest answer, and
-                   -- `harnessCredentialOf` already treats it as "mark nothing", which is the safe half
-                   -- the feedback class states as its own rule.
+                   -- key while leaving the dead one in rotation -- and charge A's spend to B. So the
+                   -- row names nobody until a result of the worker says which command ran
+                   -- (`namePayer`), and `harnessCredentialOf` reads empty as "mark nothing".
                    -- The summary follows the retry, and is deliberately NOT part of the comparison
                    -- below. The PROMPT has never been compared, so a retry carrying a different one
                    -- is accepted and the run executes the new prompt; leaving the old summary in
@@ -828,7 +847,13 @@ public class FactoryRunProjection {
                    -- The wall clock keeps the larger of the two commands' (review quality 6c, review of PR #495):
                    -- either may be the one that runs, so REVIEW_STUCK waits for the longer.
                    SET status = EXCLUDED.status, failure_cause = NULL, failure_detail = NULL,
-                       ended_at = NULL, harness_credential_id = NULL,
+                       ended_at = NULL,
+                       harness_credential_id = CASE WHEN factory_run.harness_credential_id IS NOT DISTINCT FROM EXCLUDED.harness_credential_id
+                                 AND factory_run.credential_version IS NOT DISTINCT FROM EXCLUDED.credential_version
+                            THEN factory_run.harness_credential_id END,
+                       credential_version = CASE WHEN factory_run.harness_credential_id IS NOT DISTINCT FROM EXCLUDED.harness_credential_id
+                                 AND factory_run.credential_version IS NOT DISTINCT FROM EXCLUDED.credential_version
+                            THEN factory_run.credential_version END,
                        task_summary = EXCLUDED.task_summary,
                        wall_clock_seconds = GREATEST(factory_run.wall_clock_seconds, EXCLUDED.wall_clock_seconds)
                  WHERE factory_run.status = ?
@@ -894,8 +919,9 @@ public class FactoryRunProjection {
             ps.setObject(25, row.review() == null ? null : row.review().round(), java.sql.Types.INTEGER);
             // The review run's allowance; a re-arm keeps the larger, since either command may be the one that runs.
             ps.setObject(26, row.wallClockSeconds(), java.sql.Types.BIGINT);
-            ps.setString(27, FAILED);
-            ps.setString(28, DISPATCH_FAILED);
+            ps.setObject(27, row.credentialVersion(), java.sql.Types.INTEGER);
+            ps.setString(28, FAILED);
+            ps.setString(29, DISPATCH_FAILED);
             // 1 on insert and on a re-arm; 0 when ON CONFLICT matched a row the WHERE declined to
             // touch. That 0 used to be discarded, and the dispatch went ahead anyway.
             return ps.executeUpdate() == 1;
@@ -1070,6 +1096,7 @@ public class FactoryRunProjection {
     }
 
     public void apply(RunResult result) {
+        namePayer(result); // before the caller charges the result: the charge reads the key from the row
         switch (result) {
             case RunResult.RunStarted started -> started(started.runId(), started.providerRunId());
             case RunResult.RunWorkReady ready -> workReady(ready);
@@ -1080,12 +1107,14 @@ public class FactoryRunProjection {
             case RunResult.RunFailed failed -> failed(failed);
             // Neither an outcome nor a charge: the credential feedback keeps it on the pool member.
             case dev.codespire.contract.event.RunCredentialObserved observed -> { }
+            case dev.codespire.contract.event.RunWorkStoreUnavailable delayed -> { }
         }
         RunEgressRecords.record(dataSource, result);
         push(result.runId());
     }
 
     private void workReady(RunResult.RunWorkReady ready) {
+        RunPlaces.record(dataSource, ready);
         // A terminal publication may arrive first on redelivery. Preserve its status while
         // recording the independent build evidence needed by delivery and the operator view.
         update("""
@@ -1117,6 +1146,22 @@ public class FactoryRunProjection {
         update("UPDATE factory_run SET status = ?, pushed_ref = NULL, active_wall_seconds = ?, failure_cause = NULL,"
                         + " failure_detail = NULL, ended_at = now() WHERE run_id = ? AND " + LIVE,
                 runId, SUCCEEDED, activeWallSeconds, runId);
+    }
+
+    /**
+     * The member that pays, from the worker that ran the command. Only for a row that names none: a re-arm with another
+     * member left it empty because either command could be the one that runs. A member removed since stays unnamed.
+     * Any result may say it: a refused start leaves the terminal result as the only one that does.
+     */
+    private void namePayer(RunResult result) {
+        HarnessPayer payer = result.payer();
+        if (payer == null) {
+            return;
+        }
+        update("UPDATE factory_run SET harness_credential_id = k.id, credential_version = ?"
+                        + " FROM harness_credential k WHERE k.id::text = ? AND factory_run.run_id = ?"
+                        + " AND factory_run.harness_credential_id IS NULL",
+                result.runId(), payer.secretVersion(), payer.credentialId(), result.runId());
     }
 
     private void started(String runId, String unitId) {
@@ -1380,7 +1425,7 @@ public class FactoryRunProjection {
                        r.workspace, r.slug, r.subject, r.attempt, r.base_branch, r.base_commit, r.branch, r.pushed_as,
                        r.review_id, r.finding_ref, r.task_summary, r.started_at, r.ended_at,
                        r.work_item_id, r.checkpoint_head, r.work_ready_at, r.active_wall_seconds,
-                       r.step_index, w.step_total,
+                       r.step_index, w.step_total, r.held_in, r.held_why, r.asked_store_id,
                        h.label AS credential_label, h.type AS credential_type, h.auth_mode AS credential_auth_mode
                   FROM factory_run r
                   LEFT JOIN harness_credential h ON h.id = r.harness_credential_id
@@ -1416,17 +1461,6 @@ public class FactoryRunProjection {
                 rs.getString("base_branch"), rs.getString("base_commit"), rs.getString("branch"),
                 rs.getString("pushed_as"), rs.getString("review_id"), rs.getString("finding_ref"),
                 rs.getString("task_summary"), instant(rs, "started_at"), instant(rs, "ended_at"),
-                spend.cost(), spend, publicationOf(rs));
-    }
-
-    private static RunPublication publicationOf(ResultSet rs) throws SQLException {
-        String item=rs.getString("work_item_id");
-        return item==null?null:new RunPublication(item,rs.getString("checkpoint_head"),instant(rs,"work_ready_at"),rs.getObject("active_wall_seconds",Long.class),
-                stepIndexOf(rs),stepIndexOf(rs)==null?null:rs.getObject("step_total",Integer.class));
-    }
-
-    /** The plan step a run built, read once as a nullable column: getInt would turn "no step" into step 1. */
-    private static Integer stepIndexOf(ResultSet rs) throws SQLException {
-        return rs.getObject("step_index",Integer.class);
+                spend.cost(), spend, RunPlaces.publicationOf(rs));
     }
 }

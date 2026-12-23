@@ -57,7 +57,7 @@ export default {
       ['P', '`egress-proxy`', '`spire-egress-proxy`', 'none. It accepts connections from its own pod only.'],
       ['P', '`fetch-proxy`', '`spire-egress-proxy`, `spire-fetch-proxy`', 'none. It lets through the forge host only, and exits when a connection reaches port 8890 or at its deadline.'],
       ['U', '`seal` (init)', '`spire-publisher`, `spire-seal`', 'none'],
-      ['U', '`fetch` (init)', '`spire-publisher`, the init command', 'The token of the clone, through `spire-fetch:8889`: the reviewer token, or the machine token of a run that pushes.'],
+      ['U', '`fetch` (init)', '`spire-publisher`, the init command', 'The token of the clone, through `spire-fetch:8889`: the reviewer token, or the machine token of a run that pushes. A conflict repair also merges the base commit here.'],
       ['U', '`fetch-closed` (init)', '`spire-publisher`, `spire-fetch-closed`', 'none. No agent starts until port 8889 refuses.'],
       ['U', '`publisher`', '`spire-publisher`, `spire-publish-none --stay-until-term`', 'none. A native sidecar: it prints the artifact once and waits for `TERM`.'],
       ['U', '`agent`', '`spire-agent-codex` or `spire-agent-claude-code`', 'Placeholders only.'],
@@ -86,7 +86,7 @@ export default {
     ] },
     { h: 'A verify of a parked build', items: [
       'One attempt gets a claim `unit-<d>-verify-<a>` and two pods. They are not in the drawing.',
-      'The prepare pod runs `spire-verify-prepare` after a seal. It holds the forge credential in the Secret `unit-<d>-env-verify`, reads the handoff and writes a clean copy of the code to the claim.',
+      'The prepare pod runs `spire-verify-prepare` after a seal. It holds the forge credential in the Secret `unit-<d>-env-verify-<a>`, reads the handoff and writes a clean copy of the code to the claim.',
       'The worker reads its result, deletes the Secret, the pod and its policy, and waits until they are gone. If it cannot, no check runs.',
       'The checks pod runs each command as an init container, and the last as its container, in the agent image. It has no Secret, no token and no handoff. Its policy opens DNS only.',
       'When the repository’s internet setting is a list or Open, a web proxy pod of the attempt starts after the prepare pod is gone and before the checks pod. The checks may open that pod alone, and it filters by host name.',
@@ -122,6 +122,12 @@ export default {
     { h: 'Seat sign-in on Kubernetes', p: [
       'A Codex seat signs in as one pod, `signin-<digest>`: a seal, the sign-in command of the harness, and `spire-courier` as a native sidecar. The arm makes a policy for that pod: DNS, and TCP 443 to public addresses.',
       'The courier seals the result to a one-time RSA public key of the run worker and prints one line of ciphertext. The run worker reads that log line and opens it with a key that it keeps in memory only.',
+    ] },
+    { h: 'Slots and the quota', items: [
+      'The run worker does `runWorker.reviewConcurrency` reviews (2) and `runWorker.buildConcurrency` factory runs (1) at once. A specification, a plan, a build, a `/fix` and a check each take one build slot until they end.',
+      'The chart puts a ResourceQuota on the run namespace (`runWorker.runs.quota`). It refuses to render when a key is too small for every slot at work and one seat sign-in. Each slot counts as a pod U, a pod P and a pod W. It reads whole numbers only (`14`, `500m`, `5Gi`, `512Mi`) and does not check a key in another form.',
+      'A build slot counts two claims. A build that starts from an earlier one has its own disk and that build\'s, each of `runWorker.runs.disk.size`. A check has the build\'s disk and one of its own, always 2Gi.',
+      'A parked build keeps one claim more, outside the slots. The publisher pod of a permit takes no slot. The chart counts neither.',
     ] },
     { h: 'The self-check at startup', p: [
       'Before the run worker takes a run, `ClusterSelfCheck` checks the Kubernetes version (1.29 or later), the verbs of its Role, the `default-deny` policy, and three probe pods for egress, the canary and ingress (`spire-listen` is their target). Before the probes, when no storage class is named, it makes one claim and writes the class the cluster gave it to the log (`SelfCheckStorage`); no class is a warning, never a refusal, because reviews need no disk. A failure stops the startup with one sentence for each reason (`SPIRE_RUN_K8S_SELF_CHECK`, `enforce` or `skip`).',

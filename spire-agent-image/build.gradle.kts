@@ -42,4 +42,8 @@ tasks.test {
     // check builds the same entrypoint from Gradle and from an IDE. The same reasoning, and the
     // same property name, as spire-arch.
     systemProperty("spire.repoRoot", rootProject.projectDir.absolutePath)
+    // ReferenceImageIT runs this script. Undeclared, a change that broke every bundle passed on a cached result.
+    inputs.file(rootProject.layout.projectDirectory.file("deploy/agent/spire-agent-entrypoint.sh"))
+        .withPropertyName("agentEntrypoint")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }

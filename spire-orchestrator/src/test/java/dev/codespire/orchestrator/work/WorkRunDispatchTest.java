@@ -99,8 +99,8 @@ class WorkRunDispatchTest extends WorkPreparedFixture {
             String handedOver=encryption.decryptString(command.harnessCredential(),dev.codespire.contract.command.RunCommand.harnessCredentialAad(command.runId()));
             assertFalse(handedOver.contains("TEST-refresh-must-not-leave"),"the refresh token never leaves the orchestrator");
             assertTrue(handedOver.contains("TEST-access"));
-            assertEquals(1,count("SELECT count(*) FROM factory_run WHERE run_id=? AND harness_credential_id=?",command.runId(),seat),
-                    "the run names the seat that paid");
+            assertEquals(1,count("SELECT count(*) FROM factory_run WHERE run_id=? AND harness_credential_id=? AND credential_version=1",command.runId(),seat),
+                    "the run names the seat that paid, and which sign-in of it");
             assertEquals(1,count("SELECT count(*) FROM factory_run WHERE run_id=? AND paid_by='SUBSCRIPTION'",command.runId()),
                     "the run records how it paid, where a re-arm cannot erase it");
         } finally { pool.remove(seat); }

@@ -211,6 +211,16 @@ mp:
       # Control rides its own topic, read by a listener beside the worker's executor rather than
       # behind it. Published here so an operator has a way to reach it: the consumer shipped first
       # and nothing produced to this topic, which made cancel reachable only by hand.
+      # The build stores with their keys, encrypted, to every run worker (BuildStoreBroadcast).
+      build-stores-out:
+        connector: smallrye-kafka
+        acks: all
+        topic: cs.build-stores
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          serializer: dev.codespire.orchestrator.buildstore.BuildStoreNoticeSerializer
+        waitForWriteCompletion: true
       run-control-out:
         connector: smallrye-kafka
         # acks=all for the reason given on run-commands-out above: a leader-only ack can be lost.
@@ -233,6 +243,19 @@ mp:
           id: spire-orchestrator-forge-api-usage
         value:
           deserializer: dev.codespire.orchestrator.usage.ForgeApiUsageDeserializer
+        auto:
+          offset:
+            reset: earliest
+        failure-strategy: ignore
+      # Each run worker's slots, for the factory queue. Earliest and ignore, as above: a status stored late is
+      # corrected by the next one, 30 s later.
+      run-worker-status-in:
+        connector: smallrye-kafka
+        topic: cs.run-worker-status
+        group:
+          id: spire-orchestrator-run-worker-status
+        value:
+          deserializer: dev.codespire.orchestrator.work.RunWorkerStatusDeserializer
         auto:
           offset:
             reset: earliest
@@ -470,6 +493,10 @@ spire:
   # after an item lost its authority, where a started publisher cannot be stopped. Startup refuses under 30 or over 3600.
   # Not under factory: that block is a strict mapping (FactoryConfig) with many hand-written copies in tests.
   work-publication-permit-seconds: ${SPIRE_WORK_PUBLICATION_PERMIT_SECONDS:30}
+  # How long a factory run without news holds a run worker's slot (FactorySlots), from the agent's start, or from the
+  # send when the agent never started. A run that ends gives its slot back at once; this is for one that never says so.
+  # Keep it above the longest run (SPIRE_FACTORY_WALL_CLOCK_SECONDS) plus an image pull. Not under factory, as above.
+  factory-slot-hold-limit: ${SPIRE_FACTORY_SLOT_HOLD_LIMIT:90m}
   # How subscription seats are renewed before their 10-day access token expires (SeatRenewal). The
   # client and address are the vendor CLI's own: read from the codex-cli 0.156.1 binary on 2026-10-08.
   # The address answered a placeholder refresh token for this client with 401 token_expired, and a
@@ -522,6 +549,9 @@ spire:
     # stuck threshold). Server-side and shared by every connection, and a push happens only when the
     # condition set changed -- so an idle system is silent however many dashboards are open.
     sweep-seconds: ${SPIRE_ATTENTION_SWEEP_SECONDS:10}
+  # How often every run worker is told all build stores again (BuildStoreBroadcast). Not a setting: it is how long a run
+  # worker that was down during a key change works with the old keys.
+  build-stores-interval: 10m
   llm:
     catalog:
       # The public model catalog (ai-catalog/README.md). A default on purpose, and an exception to the
@@ -600,6 +630,7 @@ spire:
 # Test: DevServices boot Postgres + a broker automatically.
 "%test":
   spire:
+    build-stores-interval: "off"
     work-gate-expiry-interval: "off"
     work-preparation-interval: "off"
     work-draft-interval: "off"

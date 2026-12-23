@@ -6,6 +6,215 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.5.0] - 2026-12-23
+
+### Added
+
+- **Settings can hold an S3-compatible store for finished builds, with a Test button** (artyomsv/code-spire#673)
+  - Settings → General has a new card, "Build storage": Disk, which stays the default, or S3. **The setting is only saved and
+    tested for now. Every build still stays on disk, also with S3 selected.** A later release starts to use the bucket.
+  - Test writes, reads and deletes one small file and says in words what is wrong, for example that the key needs the right to
+    list the bucket. `deploy/README.md`, "Build storage", names the rights.
+  - An administrator enters the keys in the app only. They are stored encrypted, and the app shows no more than the last four
+    characters of the access key. For another address, bucket or path-style choice you enter them again.
+  - Upgrading: there is nothing to set. The order is in `docs/HISTORY.md`, "Upgrading from v0.4.0".
+- **Work items show what waits for a build slot, its place in the line, and why** (artyomsv/code-spire#672)
+  - An item that waits for a build slot now says so in the list and on its own page, for example "Waiting for a slot,
+    3rd of 5". Before, it looked the same as an item that runs. The place is a forecast and can change.
+  - When run workers are known and none of them takes factory work, the item says that and names what to check.
+  - The head of the Work items list says how many build slots are in use and how much work waits. An open screen follows
+    without a reload while its live updates run.
+  - All of this starts when a run worker of this version has reported. Until then nothing waits for a slot.
+
+### Changed
+
+- **Builds wait for a free slot in a fair order, and repositories take turns** (artyomsv/code-spire#671)
+  - Work for the run worker now waits until a build slot is free. A check goes first, then a build that continues an item,
+    then a first build, then a specification or a plan. Inside each kind the repository with the fewest runs in hand goes
+    first. Work that waits moves up one kind every 30 minutes. A `/fix` and a run that you start by hand are still sent at once.
+  - The bell says when work waits and no run worker with a build slot has reported for 90 seconds. It also names a run that is
+    still open 90 minutes after its agent started, or after its own start when no agent did; that run no longer counts
+    against the slots (`SPIRE_FACTORY_SLOT_HOLD_LIMIT`, chart value `factory.slotHoldLimit`).
+  - A build that is lost when its run worker restarts keeps its slot until the app notices the loss. On Kubernetes that takes
+    about 10 to 15 minutes by default. On Docker it can take longer, while the agent of that build still runs.
+  - The time limit of a check counts from the moment it is sent, so a check that waited long is not ended early.
+  - Upgrading: update the orchestrator before the run worker, then update every run worker in one go. A worker of an older version does
+    not report its slots. Once a new one has reported, the slots of an older one do not count, and work can wait although that
+    one is free. To go back to an older run worker, stop the new one, wait until the orchestrator has read its last
+    message, empty the table `orchestrator.run_worker`, and check after a minute that it is still empty. The commands and the
+    whole order are in `docs/HISTORY.md`, "Upgrading from v0.4.0".
+
+### Fixed
+
+- **A repair of a merge conflict no longer fails on protected files the base branch changed** (artyomsv/code-spire#694)
+  - When a factory pull request conflicts with its base branch, the merge is now made before the agent starts. The agent
+    resolves the conflict and, when the same repair has them, the failed checks. The base's own changes to protected files
+    arrive untouched. A repair for land works the same way. When both branches changed the same protected file, a person must resolve the conflict.
+  - When conflict marks are found in the result, nothing is pushed. The run then says how many files have them and names
+    up to ten, unless the agent itself failed.
+  - A handed-over repair of a review says why: it names up to ten of the protected files it changed and
+    counts the rest, or says that the merge is not finished.
+    What the fixer left is shown also when the build was refused.
+  - Recheck tries a failed conflict repair of a review again on the same commit, within the limits of the item. The failed round
+    stays visible beside the new one. When the item says that the fixer left a problem open or did not report on its
+    work, Recheck starts no other repair of that commit: resolve the conflict by hand or stop the item.
+  - Upgrading: let the factory work end first, a conflict repair above all. Then update everything to one version, the
+    orchestrator before the run worker. The steps are in `docs/HISTORY.md`, "Upgrading from v0.4.0".
+- **A full cluster quota is named at the check step, and a waiting build no longer fills the log** (artyomsv/code-spire#690)
+  - When the quota of the run namespace is full, the decision after a build now says so and what makes room: a kept build that is
+    approved or removed, or a higher quota. The run page says the same for a build that could not start. Neither is tried again
+    by itself.
+  - The run worker no longer logs a blocked-thread warning with a stack every 2 seconds while a build or a review runs. It
+    still logs one for a thread that is busy for longer than a run may take, and for every other thread.
+  - A build that waits for a decision is no longer "stopped" again in the log every 5 minutes. A process of it that still
+    runs is stopped as before, and named.
+  - `deploy/README.md` says which group the run worker's container needs for the Docker socket, and how to find it.
+  - Upgrading: update the orchestrator before the run worker. Once a check has ended with the new quota reason you cannot go
+    back to an older orchestrator without a database backup from before the upgrade. The whole order is in `docs/HISTORY.md`,
+    "Upgrading from v0.4.0".
+
+## [0.4.0] - 2026-12-23
+
+### Added
+
+- **Set how many factory runs run at once in the Helm chart and Compose** (artyomsv/code-spire#669)
+  - `runWorker.buildConcurrency` in the chart, and `SPIRE_RUN_BUILD_CONCURRENCY` in `deploy/.env` for Compose, say how many
+    factory runs the run worker does at once. The default is 1. Compose passes `SPIRE_RUN_REVIEW_CONCURRENCY` through too.
+  - The chart refuses a run namespace quota that is too small for the review slots, the build slots and one seat sign-in. It
+    names each key that is too small and the smallest value that fits. It compares only values such as `14`, `500m`, `5Gi`
+    and `512Mi`. `deploy/README.md`, "Several builds at a time", says what to add for one more slot.
+  - Upgrading: a chart install with a higher `reviewConcurrency`, `runs.requests` or `runs.disk.size`, or with a lower quota,
+    may now fail to render until the quota is raised. `reviewConcurrency` must be a whole number of at least 1.
+  - The chart refuses the slot numbers and the worker's thread pool sizes (`SMALLRYE_MESSAGING_WORKER_..._MAX_CONCURRENCY`)
+    in `runWorker.extraEnv`. Do not put them in `extraEnvFrom`: the chart cannot see them there.
+- **One run worker can do several factory runs at the same time** (artyomsv/code-spire#668)
+  - `SPIRE_RUN_BUILD_CONCURRENCY` says how many specifications, plans, builds, `/fix` runs and checks one run worker has in
+    hand at once. The default is 1, as before. Reviews keep their own number and never wait behind a build. Give the
+    Docker host or the cluster's quota room for the extra builds first.
+  - A run worker that stops takes no new build and no new check. The next worker gets them. A stop still loses the running
+    builds, so update the worker when no build runs.
+  - Upgrading: with the shipped pool settings `SPIRE_RUN_SHUTDOWN_BUDGET` must now be below 53 seconds, or the run worker
+    refuses to start. Lower a higher value first.
+- **Enter an API key once for reviews and agent runs, and give it a monthly budget** (artyomsv/code-spire#681)
+  - **Settings → AI providers** replaces the two pages for models and build keys. Each provider lists its keys. Old links
+    still work. One key can pay for reviews and, at the vendor's own address, for agent runs. A review uses the keys of its
+    provider in turn, and an agent run uses the keys of its vendor in turn.
+  - You can replace a key in place. The app tests the new key before it saves it, and the key keeps its history.
+  - Reviews and agent runs use a key only at the address it was accepted at. If you change the address of a provider, its
+    keys wait, and its reviews are refused until a usable key passes **Check** at the new address or you enter a new one.
+    **Check** sends the stored key to the new address, so make sure that the address is right first. If you set the old
+    address back, the keys still accepted there work at once.
+  - A key can have a budget in USD and a reset day. The app stops using the key when it has spent the budget, and starts
+    again on the reset day or when you raise the budget. A review or run with no other usable key is then refused. Calls
+    that already run can go over the budget. The app does not count calls with no known price, or what the key spends
+    elsewhere.
+  - A subscription seat shows the usage and the reset time that its vendor last reported.
+  - **Before you upgrade:** back up the database and its encryption keyset, because you cannot go back without the backup. Stop
+    every orchestrator, start the new one, then update the review workers and the run workers.
+  - **After the upgrade** read the log of the orchestrator's first start and open Settings → AI providers. Enter a key again
+    that could not be read. If the log names a key that is switched off, switch it on to use it. Check or replace a refused
+    key. If one key is stored twice, each copy has a budget of its own: split it, or remove one copy.
+  - Your keys are shared at once: a review key at the vendor's own address can now pay for builds, and a build key for
+    reviews. A build key saved with another address no longer pays for builds.
+  - Switch off a key whose account has no credit left: it stays available, and each review that gets it fails.
+  - Spending from API reviews before the upgrade is not counted for a key, so a first budget can allow too much in that month.
+  - Scripts: add a key with `POST /api/llm-providers/{id}/keys` and replace one with `PUT /api/llm-providers/{id}/keys/{keyId}`,
+    both with the provider's address as `baseUrl`. Check one with `POST /api/llm-providers/{id}/keys/{keyId}/check`, with
+    `baseUrl` and `secretVersion`. The old calls for this no longer work.
+
+### Fixed
+
+- **The repair of a failed check finds errors that are far from the end of the job log** (artyomsv/code-spire#663)
+  - With Review on auto, the factory handed an item over although the failed job named its error, because it read only the
+    last 100 lines of the log. It now reads much further back, looks only at the failed steps when the log marks them, and
+    also uses the file and line of GitHub's error annotations on the check.
+  - When the failed checks give a repair nothing to work on, the reason now tells checks that could not all be read, or were
+    too many, from checks that name no file and line or test.
+  - An administrator can set how much of each log is read (Settings → General, "CI log limit", 256 KiB by default). The work
+    item warns when a log is longer, and shows the size of the largest one when it is known.
+  - Upgrading: roll the orchestrator (migration V157). Recheck an item that was handed over before this version.
+- **The factory repairs a pull request that conflicts with its base while its review waits** (artyomsv/code-spire#664)
+  - A pull request that conflicts with its base branch could wait for checks that never started. With Review on auto, in a
+    repository whose reviews wait for checks, the factory can now merge the base branch and resolve the conflict. The same
+    run also repairs the failed checks whose error it found.
+  - An item whose review still waits for checks is picked up without a Recheck. Recheck one that was handed over.
+  - When the repair run fails, or a limit keeps it from starting, the reason names the conflict.
+  - With another Review mode, and on a pull request the factory did not make, the wait now says that the pull request
+    conflicts, once GitHub has reported it.
+  - A conflicting pull request with no checks at all can wait about 5 minutes longer for its review.
+  - Upgrading: roll the orchestrator (migration V158).
+- **Retry build no longer runs beside a late check of the same build** (artyomsv/code-spire#667)
+  - A retried build, the next step of a plan and a delivery now end a check that still runs on the same kept work
+    before they start. A check that arrives late is not started, and it answers "could not run".
+  - Only one build at a time can start from the same kept work, and none can while that work is being pushed. A build that
+    is too late, or that cannot end the check within about 3 minutes, does not start. It fails with
+    `RUNTIME_UNAVAILABLE` and the detail `held_build_in_use`. A cleanup that has already begun is finished first, which on
+    Kubernetes can add a minute.
+  - A check that is stopped for another user of the kept work, or because the build was held or cancelled, says "could not
+    run" and not that it failed.
+  - On Kubernetes each check has its own credential Secret, so the cleanup of an old check cannot take the
+    credential of a new one.
+  - Upgrading: stop the old run worker before the new one starts, when you can. An old one does not follow these rules.
+
+### Security
+
+- **An API key is never inside the agent of a run, builds included** (artyomsv/code-spire#662)
+  - Every run now keeps its model credential in a separate proxy container by default. Before, on Docker,
+    a build had its API key in the container that runs the agent's code.
+  - A run on an API key that would have no such proxy is refused. A run on a subscription seat is not refused for this,
+    except a review of a fork.
+  - With the default egress mode a Docker build still downloads packages, and a repository's list of sites, or every site,
+    keeps working. Specification and plan runs on Docker that use the model
+    proxy now reach only the model.
+  - **Before you upgrade the run worker on Docker:** update the orchestrator first. Make sure that the worker's host has, or
+    can pull, the model proxy image, because builds need it now too. If you build the images yourself, build
+    `spire-model-proxy`. Remove `SPIRE_RUN_CREDENTIAL_PROXY_MODE` from your settings if it is `REVIEWS` or `OFF`.
+  - The compose files ignored `SPIRE_RUN_EGRESS_MODE` before and use it now, so check it in `.env`. `off` refuses each run on
+    an API key. `enforce` stops package downloads, unless the repository has its own internet setting.
+
+## [0.3.6] - 2026-12-22
+
+### Fixed
+
+- **With Review on auto, the factory can repair failed checks that stopped the review**
+  - When the review of a factory pull request was skipped because of failed checks, an item whose Review is `auto` can
+    start a repair build on the same branch, within the item's limits. With Review `approve` the factory starts no
+    repair build.
+  - The repair gets a short diagnostic from a failed check when one is available. When no failed check has one, no
+    repair starts and the item waits for a person.
+  - When the fixer reports an unrepaired check, or its report is missing or detected as incomplete, that build is not
+    pushed. The item returns to Review with a reason and a Stop action.
+  - The round history tells check rounds from finding rounds, and shows failed checks by number, without job names or
+    log text.
+  - Upgrading: roll every run worker together with the orchestrator (migration V156). An older run worker does not say
+    that a fixer's report is incomplete, so an incomplete repair could be pushed.
+
+## [0.3.5] - 2026-12-21
+
+### Added
+
+- **Viewers and administrators can filter Work items by repository and share the view**
+  - Choose **Repository** on Work items to see each repository with a work source, even if
+    its sources are disabled or it has no items. Choosing one or returning to **All repositories**
+    keeps the status and starts at page one. Repositories with the same name show their forge type,
+    and their forge host when the type is the same too. Only administrators can access work source settings.
+  - Pass the repository key as `repo` to `GET /api/work-items` to limit rows, totals and workflow
+    counts to that repository. Counts include every status even when the current filter matches nothing.
+  - Work items links preserve the repository, status and page. Refresh and live updates keep
+    the list and the Needs you banner focused on that repository.
+
+### Fixed
+
+- **Idle work items no longer delay tracker comment checks**
+  - The factory skips ineligible items with no outstanding work before filling each
+    polling batch. Items with pending approvals, ongoing work or open pull requests
+    still receive checks on supported trackers.
+  - GitHub scans skip individual issue and timeline checks for known idle items when
+    the issue list rules out all mapped labels and the stored decision still applies.
+    Scans still read each list page and verify new issues, possible matches and
+    uncertain labels. A later scan can pick up a qualifying label if delivery fails.
+  - Comments posted while an item was idle no longer interrupt a later approval.
+
 ## [0.3.4] - 2026-12-21
 
 ### Added

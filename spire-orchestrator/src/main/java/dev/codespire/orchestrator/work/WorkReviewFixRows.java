@@ -34,14 +34,20 @@ public class WorkReviewFixRows {
     /** One batch as the item's journey shows it. */
     public record Batch(UUID id, int round, long pullRequest, String reviewedHead, String fixedHead, String state, String reason,
                         String note, List<WorkReviewFixPrompt.Target> targets, List<WorkReviewFixPrompt.Left> left, Integer stillOpen,
-                        boolean sameModel, Instant createdAt) {}
+                        boolean sameModel, Instant createdAt, String targetKind) {}
 
-    /** One row to insert: the batch, the item it belongs to and what it is asked to fix. */
+    /** What a batch merges to repair a conflict: the pull request's base branch and its commit when the conflict was read. */
+    record Base(String branch, String tip) {}
+
+    /** One row to insert: the batch, the item it belongs to and what it is asked to fix. @param base null without a conflict */
     record Row(UUID fixId, WorkItemEvent item, String reviewId, String head, String state, String reason, String note,
-               List<WorkReviewFixPrompt.Target> targets, boolean sameModel) {}
+               List<WorkReviewFixPrompt.Target> targets, boolean sameModel, String targetKind, Base base) {}
 
-    /** A batch's reviewed head and targets. */
-    record Stored(String reviewedHead, List<WorkReviewFixPrompt.Target> targets) {}
+    /** A batch's reviewed head and targets. @param base null when the batch repairs no conflict */
+    record Stored(String reviewedHead, List<WorkReviewFixPrompt.Target> targets, String targetKind, Base base) {
+        /** Every target must be repaired and reported on; a review's findings may be left. */
+        boolean strict() { return !"findings".equals(targetKind); }
+    }
 
     /**
      * A {@code /fix} run of this review that may still push: queued, running, uncertain or awaiting delivery. Read under
@@ -165,31 +171,10 @@ public class WorkReviewFixRows {
         }
     }
 
-    static boolean made(Connection c, WorkItemEvent item, String head) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM work_review_fix WHERE work_item_id=? AND generation=? AND reviewed_head=?")) {
-            ps.setString(1, item.workItemId());
-            ps.setLong(2, item.generation());
-            ps.setString(3, head);
-            try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
-        }
-    }
-
-    /** A limit's hand-off of this head is forgotten, so a Recheck after the operator raised the limit asks again. */
-    static void forgetLimitHandOff(Connection c, WorkItemEvent item, String head) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("""
-                DELETE FROM work_review_fix WHERE work_item_id=? AND generation=? AND reviewed_head=?
-                   AND state='handed' AND reason='review_fix_item_limit_reached'""")) {
-            ps.setString(1, item.workItemId());
-            ps.setLong(2, item.generation());
-            ps.setString(3, head);
-            ps.executeUpdate();
-        }
-    }
-
     void insert(Connection c, Row row) throws SQLException, IOException {
         try (PreparedStatement ps = c.prepareStatement("""
-                INSERT INTO work_review_fix(fix_id,work_item_id,generation,pr_number,review_id,reviewed_head,state,reason,note,target_count,targets,same_model)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                INSERT INTO work_review_fix(fix_id,work_item_id,generation,pr_number,review_id,reviewed_head,state,reason,note,target_count,targets,same_model,target_kind,base_branch,base_tip)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """)) {
             ps.setObject(1, row.fixId());
             ps.setString(2, row.item().workItemId());
@@ -203,43 +188,34 @@ public class WorkReviewFixRows {
             ps.setInt(10, row.targets().size());
             ps.setBytes(11, encryption.encrypt(mapper.writeValueAsBytes(row.targets()), "work-review-fix:" + row.fixId()));
             ps.setBoolean(12, row.sameModel());
+            ps.setString(13, row.targetKind());
+            ps.setString(14, row.base() == null ? null : row.base().branch());
+            ps.setString(15, row.base() == null ? null : row.base().tip());
             ps.executeUpdate();
         }
     }
 
     /** The batch's reviewed head and targets; {@code fixingOnly} reads it only while it is fixing. Null when absent. */
     Stored stored(Connection c, UUID fixId, boolean fixingOnly) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT reviewed_head,targets FROM work_review_fix WHERE fix_id=?"
+        try (PreparedStatement ps = c.prepareStatement("SELECT reviewed_head,targets,target_kind,base_branch,base_tip FROM work_review_fix WHERE fix_id=?"
                 + (fixingOnly ? " AND state='fixing'" : ""))) {
             ps.setObject(1, fixId);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? new Stored(rs.getString(1), decodeTargets(fixId, rs.getBytes(2))) : null;
+                if (!rs.next()) return null;
+                Base base = rs.getString(5) == null ? null : new Base(rs.getString(4), rs.getString(5));
+                return new Stored(rs.getString(1), decodeTargets(fixId, rs.getBytes(2)), rs.getString(3), base);
             }
         }
     }
 
     /**
-     * Records what the fixer left, once: a redelivered ready finds it written and changes nothing. With {@code handOver}
-     * the batch is handed over too.
+     * Records what the fixer left, once. The caller hands over a blocking batch in the same transaction.
      */
-    void recordLeft(Connection c, UUID fixId, List<WorkReviewFixPrompt.Left> left, boolean handOver) throws SQLException, IOException {
+    void recordLeft(Connection c, UUID fixId, List<WorkReviewFixPrompt.Left> left) throws SQLException, IOException {
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_review_fix SET left_targets=?,updated_at=now()"
-                + (handOver ? ",state='handed',reason='review_fix_findings_left'" : "")
                 + " WHERE fix_id=? AND state='fixing' AND left_targets IS NULL")) {
             ps.setBytes(1, encryption.encrypt(mapper.writeValueAsBytes(left), "work-review-fix-left:" + fixId));
             ps.setObject(2, fixId);
-            ps.executeUpdate();
-        }
-    }
-
-    /** The batch is done: the review of {@code head} was observed and still holds {@code stillOpen} of its targets. */
-    static void done(Connection c, UUID fixId, String head, int stillOpen) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE work_review_fix SET state='done',fixed_head=?,still_open=?,updated_at=now() WHERE fix_id=? AND state='fixing' AND reviewed_head<>?")) {
-            ps.setString(1, head);
-            ps.setInt(2, stillOpen);
-            ps.setObject(3, fixId);
-            ps.setString(4, head);
             ps.executeUpdate();
         }
     }
@@ -259,7 +235,7 @@ public class WorkReviewFixRows {
         List<Batch> batches = new ArrayList<>();
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
-                     SELECT fix_id,pr_number,reviewed_head,fixed_head,state,reason,note,targets,left_targets,still_open,same_model,created_at
+                     SELECT fix_id,pr_number,reviewed_head,fixed_head,state,reason,note,targets,left_targets,still_open,same_model,created_at,target_kind
                        FROM work_review_fix WHERE work_item_id=? AND generation=? ORDER BY created_at, fix_id
                      """)) {
             ps.setString(1, itemId);
@@ -272,7 +248,7 @@ public class WorkReviewFixRows {
                             rs.getString(6), rs.getString(7), decodeTargets(id, rs.getBytes(8)),
                             leftStored == null ? List.of() : decode(leftStored, "work-review-fix-left:" + id,
                                     new TypeReference<List<WorkReviewFixPrompt.Left>>() {}),
-                            rs.getObject(10, Integer.class), rs.getBoolean(11), rs.getTimestamp(12).toInstant()));
+                            rs.getObject(10, Integer.class), rs.getBoolean(11), rs.getTimestamp(12).toInstant(), rs.getString(13)));
                 }
             }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }

@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.review.checks;
 
+import dev.codespire.orchestrator.work.ConflictRepairHold;
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.DomainEvent;
@@ -22,6 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -52,6 +54,14 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
     StartReview setting = StartReview.AFTER_CHECKS;
     boolean checksReadable = true;
     ChecksVerdict verdict = ChecksVerdict.PENDING;
+    /** What each read said of merging the pull request, null for one that did not know. */
+    final List<MergeState> merges = new java.util.ArrayList<>();
+    /** Whether this round's conflict was found a moment ago. */
+    boolean conflictJustFound;
+    /** Whether an unknown merge answer is still asked for again. */
+    boolean mergeAskedAgain;
+    /** The head whose conflict the factory repairs now, or null. */
+    String repairing;
     /** The repository's "Verdict labels" (V120), which a red skip reads. */
     boolean verdictLabels;
     /** Whether the review has a usable reviewer account, which a revival packs its credential from. */
@@ -120,11 +130,31 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
                 readFailures.add(failure);
             }
         };
+        resolver.conflicts = conflicts();
         resolver.progress = recordingProgress();
         resolver.revival = revival();
         resolver.rechecks = rechecks;
         resolver.settings = restartSettings();
         return resolver;
+    }
+
+    private ChecksConflicts conflicts() {
+        return new ChecksConflicts() {
+            @Override
+            public void record(ChecksWait.Run run, MergeState merge, Instant askedAt) {
+                merges.add(merge);
+            }
+
+            @Override
+            public boolean holdsStart(ChecksWait.Run run) {
+                return conflictJustFound;
+            }
+
+            @Override
+            public boolean askAgainSoon(ChecksWait.Run run) {
+                return mergeAskedAgain;
+            }
+        };
     }
 
     SkippedRunRevival revival() {
@@ -165,6 +195,13 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
             }
         };
         outcomes.rounds = roundLock();
+        outcomes.repairs = new ConflictRepairHold() {
+            @Override
+            public boolean unlessRepairing(String reviewId, String head, BooleanSupplier claim) {
+                return !head.equals(repairing) && claim.getAsBoolean();
+            }
+        };
+        outcomes.conflicts = conflicts();
         outcomes.setting = startReviewSetting();
         // The real registry opens a database; a skip reaches only this read.
         outcomes.repositories = new RepositoryRegistry() {

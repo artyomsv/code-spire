@@ -79,6 +79,7 @@ class OperatorAuthTest {
     @TestSecurity(user = "TEST-unrelated-operator", roles = "TEST-unrelated-role")
     void anUnrelatedRoleCannotReadWorkItems() {
         given().when().get("/api/work-items").then().statusCode(403);
+        given().when().get("/api/work-items/repositories").then().statusCode(403);
     }
 
     @Test

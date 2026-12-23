@@ -18,7 +18,7 @@ export function isVerifyResultGate(item: { reason: string; gate?: { phase: strin
 }
 
 /** The unverified results a person may accept: the build is there and its checks did not run on it. The server decides; this only hides a button it would refuse. */
-const ACCEPTABLE_REASONS = ['no_checks_declared', 'tool_missing', 'timed_out', 'verify_could_not_run'];
+const ACCEPTABLE_REASONS = ['no_checks_declared', 'tool_missing', 'timed_out', 'verify_could_not_run', 'runtime_quota_full'];
 
 /** Whether Accept unverified is offered: an open verify result gate about checks that did not run, never a failed check. */
 export function isAcceptableUnverified(item: { reason: string; gate?: { phase: string; state: string } | null;

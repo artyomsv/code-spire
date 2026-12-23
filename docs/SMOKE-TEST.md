@@ -308,11 +308,11 @@ topic. Minimal set: Postgres + Redpanda + **orchestrator + worker**.
    **Contents: Read** + **Pull requests: Read and write**. Register the repository separately with
    forge origin `https://api.github.com`, workspace = repo owner and its slug, then select that account.
    Leave "Bot account id" blank — it is resolved from the token on save (`IdentitySource`).
-2. In Settings → LLM (ADR-018): register an **LLM provider** (a connection, with no model): type
+2. In Settings → AI providers (ADR-018): add a **provider** (a connection, with no model): type
    `openai`, base URL `https://api.openai.com/v1`, your API key. The key is validated on save and
-   stored encrypted; the first provider becomes the **default provider**. Then pick the **Default
-   review model** from that vendor's models (a catalog model, or one you added under Models with its
-   rates). No `SPIRE_LLM_*` env vars. The model's pricing is what shows the per-review **cost** on the
+   stored encrypted as the provider's first key; the first provider becomes the **default provider**.
+   Then, on the Models tab, pick the **Default review model** from that vendor's models (a catalog
+   model, or one you added there with its rates). No `SPIRE_LLM_*` env vars. The model's pricing is what shows the per-review **cost** on the
    dashboard; with no default model every review is refused `NO_DEFAULT_MODEL`.
 3. In `.env`, only one mode flag is needed:
    ```bash
@@ -716,8 +716,10 @@ replies surveying findings that belonged to other threads.
 Each check should make a bell row appear, and undoing it should make the row disappear with no
 dismissal.
 
-1. **No usable default LLM provider.** Settings → LLM, disable the default provider. Expect a
-   red badge with `LLM_DEFAULT_MISSING`. Re-enable it; the row goes.
+1. **No key that can pay.** Settings → AI providers, switch off every key of the default provider.
+   Expect a red badge with `PROVIDER_KEYS_UNAVAILABLE` naming the provider. Switch a key on; the row
+   goes. (No screen switches a provider itself off. `PUT /api/llm-providers/{id}` with the provider's
+   fields and `"enabled": false` does, and then expect `LLM_DEFAULT_MISSING`.)
 2. **Rejected credential.** Settings → Accounts, edit an account's token to a wrong value and
    press Check. Expect `CREDENTIAL_REJECTED` naming that provider. Restore the token and press
    Check; the row goes.
@@ -1066,7 +1068,7 @@ containerized stack read them as `39280` / `39281` / `39285`.
 | 6 | `curl -i -X POST :34081/webhooks/github/unknown-key` | **404**, never 401 — an SCM has no token to present |
 | 7 | Open the dashboard | redirected to the provider; sign in as `dev-operator` and land back on the dashboard |
 | 8 | Sign in as `dev-viewer` instead | the rail shows **Reviews only** — the whole Configure section is gone, along with the Register PR button and the review-mode toggle; no re-run or delete on a review |
-| 8b | As `dev-viewer`, navigate straight to `#/settings/llm` | bounced to the reviews list. The nav is a courtesy; a bookmark reaches a route without it |
+| 8b | As `dev-viewer`, navigate straight to `/settings/ai-providers` | bounced to the reviews list. The nav is a courtesy; a bookmark reaches a route without it |
 | 9 | As `dev-viewer`, `curl` the DLQ and any registry (`/api/providers`, `/api/llm-providers`, `/api/prompts`, `/api/settings/review-mode`) with that session | **403** on every one — configuration is admin-only including its reads |
 | 10 | Wait past the session lifetime (~5 min) with the dashboard open | it goes to a login, and does **not** sit reconnecting or claim the webhook gateway is down |
 | 11 | Sign out | returned to the provider's login, and signing in again asks for credentials rather than silently resuming |
@@ -1088,14 +1090,14 @@ as `dev-viewer`, **200** as `dev-operator`) straight from the shell.
 
 ## Mode K — the LLM cost ledger (ADR-023)
 
-Config-time guards in Settings → LLM, then one real review to confirm the ledger it feeds. Sign in as
+Config-time guards in Settings → AI providers, then one real review to confirm the ledger it feeds. Sign in as
 `dev-admin` (or run with auth off) — every endpoint here is admin-only.
 
 ### Setup
 
-A catalogued model and a provider pointed at it, from an earlier mode. If not, catalog one in
-Settings → LLM → Models with pricing mode `METERED` and real `INPUT`/`OUTPUT` rates, then a provider
-in Settings → LLM → Providers naming it.
+A catalogued model and a provider of its vendor, from an earlier mode. If not, add one in
+Settings → AI providers → Models with pricing mode `METERED` and real `INPUT`/`OUTPUT` rates, add a
+provider of that vendor on the Providers and keys tab, then choose the model as the default review model.
 
 ### K-1 — a `METERED` model produces per-type charge lines on a real review
 
@@ -1120,7 +1122,7 @@ free" and "nobody told us the price."
 
 ### K-3 — a `METERED` model with a blank rate is refused, not saved as free
 
-In Settings → LLM → Models, create or edit a model with pricing mode `METERED` and leave the Output
+In Settings → AI providers → Models, create or edit a model with pricing mode `METERED` and leave the Output
 rate field blank, then Save.
 
 **Expected:** the form refuses before any request leaves the browser — *"Output rate is required for
@@ -1154,7 +1156,7 @@ before starting that scenario — do not reuse a model from an earlier scenario 
 ### K-4 — deleting a model in use is refused
 
 With `TEST-K4-MODEL` catalogued and a repository reviewing with it, attempt to delete the model
-(Settings → LLM → Models → delete).
+(Settings → AI providers → Models → delete).
 
 **Expected:** **409**, *"Model 'X' is in use by repository W/S. Choose another model there first."*
 The model remains in the catalog. Choose another model for that repository and retry — deletion
@@ -1679,36 +1681,33 @@ against a forge, authenticated as a machine account.
    Select that account in the registered repository's FACTORY slot. The REVIEWER and FACTORY
    bindings are independent, so neither dispatch path can be handed the other's token.
 
-5. **The harness credential pool.** The run's model key comes from the factory's OWN pool, never
-   from the LLM provider registry the reviewer uses. There is no fallback: with an empty pool the
-   dispatch is refused, naming what to configure.
-
-   That separation is the point rather than an inconvenience. This key goes into a container
-   running an untrusted model on an untrusted work item at full shell access, where a
-   prompt-injected agent can read its own environment — so one exfiltration must not disable
-   reviews as well, and a spend spike from a leaked key must be distinguishable in the ledger.
+5. **The API keys.** A run is paid by a key of an AI provider, the same keys that pay for reviews.
+   The provider must be of the harness's vendor, switched on, and at the vendor's own URL: a gateway's
+   key pays for reviews only. With no usable key the dispatch is refused, naming what to configure.
+   The key stays outside the agent's container, in the model proxy.
 
    ```bash
-   curl -sS -X POST http://localhost:34080/api/harness-credentials \
-     -H 'content-type: application/json' -d '{
-       "label":"codex-primary","type":"openai",
-       "baseUrl":"https://api.openai.com","apiKey":"<sk-...>"}'
+   curl -sS -X POST http://localhost:34080/api/llm-providers/<providerId>/keys \
+     -H 'content-type: application/json' \
+     -d '{"label":"codex-primary","apiKey":"<sk-...>","baseUrl":"<the address GET /api/llm-providers shows>"}'
    ```
+
+   `baseUrl` says where you want the key to go. Without it the answer is 400. When the provider has another address by
+   now it is 409, and the key is sent nowhere.
 
    Register two or more to see the rotation: the pool hands out the member that has rested
    longest, so repeated dispatches alternate. For the codex arm the key must be an OpenAI API key.
 
    `GET /api/harness-credentials` lists the pool — never the keys. A member can be rested
-   (`POST /{id}/rest`), disabled (`DELETE /{id}`), brought back (`POST /{id}/enable`), or returned
-   after a refusal (`POST /{id}/clear-rejection`).
+   (`POST /{id}/rest`, which answers until when and never shortens a rest), disabled (`DELETE /{id}`), brought back (`POST /{id}/enable`), or returned
+   after a refusal (`POST /{id}/clear-rejection`). A key's secret is replaced in place with
+   `PUT /api/llm-providers/<providerId>/keys/<keyId>`, with `baseUrl` in the same way.
 
    **`llmProviderId` on a dispatch is now a `400`.** The pool rotates, so a request that pinned a
    key would defeat it; refusing is deliberate, because honouring it silently would be worse.
 
-   **Known gap, so a rejected key does not surprise you:** nothing in the pipeline reports a
-   credential refusal yet, so a dead key is NOT taken out of rotation automatically. A run using
-   it fails as `MODEL_UNAVAILABLE` or `AGENT_FAILED` and the pool hands it out again. Retire it by
-   hand with `DELETE /{id}`. See
+   **A key its vendor refuses** (401) fails the run `CREDENTIAL_REJECTED` and leaves the rotation, because
+   the run's model proxy sees the answer. An API key's rate limit does not rest it. See
    `techdebt/spire-orchestrator/4-2-no-harness-reports-a-rate-limit-so-the-pool-only-heals-by-hand.md`.
 
 ### Trigger — exit criterion 1
@@ -1774,15 +1773,16 @@ against a forge, authenticated as a machine account.
 | Symptom | Likely cause |
 |---|---|
 | `409` naming `FACTORY` | No FACTORY-role provider for that workspace; a REVIEWER row does not count and is never used as a fallback |
-| `409` naming `No harness credential is configured`, or ``No usable `<kind>` API key is configured`` | The pool is empty, or holds no key of the harness's vendor (`codex` is paid by `openai`, `claude_code` by `anthropic`). Add one at `POST /api/harness-credentials`; the reviewer's LLM provider is deliberately not used as a fallback |
+| `409` naming `No harness credential is configured`, or ``No usable `<kind>` API key is configured`` | The pool is empty, or holds no key of the harness's vendor (`codex` is paid by `openai`, `claude_code` by `anthropic`). Add one at `POST /api/llm-providers/{providerId}/keys`, to a switched-on provider at the vendor's own URL |
 | `409` naming `Capacity returns at ...` | Every member is exhausted. The message says when the earliest rate limit lifts, and how many were refused outright and will NOT come back without a new key |
 | `409` naming `were refused by their provider` | Every member was refused. Nothing recovers on its own — replace the keys, or `POST /{id}/clear-rejection` on one you have fixed |
+| `409` naming `has reached its budget` | The usable keys of the harness's vendor spent their budgets. The message says when the first one starts again. Raise a budget in Settings → AI providers to continue now |
 | `400` naming `llmProviderId is no longer accepted` | The request pinned a credential. The pool chooses now; drop the field |
 | `503` naming `could not be read` | A database fault reading the pool, NOT a missing credential. Nothing was dispatched and nothing was spent — do not add keys in response to it |
 | `400` naming `spire.factory.agent-image` | The harness has no image configured in the orchestrator (`spire.factory.agent-image.<harness>`) |
 | `failed` / `SANDBOX_UNREACHABLE`, init exit non-zero | The clone failed: wrong token, wrong base commit (must be reachable from the remote's branches), or `spire-publisher:latest` not built. The unit is left behind on purpose — `docker logs` the init container |
 | `failed` / `PUBLISHER_MISCONFIGURED` | The publisher refused its own configuration: an invalid ref name; a trunk name (`main`/`master`) or the pull request's destination branch (`SPIRE_PROTECTED_BRANCH`), both refused in **every** mode; an unrecognised `SPIRE_BRANCH_MODE`; or — in the default `namespace` mode only — a branch outside `spire/` or equal to the base. Also a userinfo-bearing remote URL. The line on the publisher's stdout names the variable |
-| Codex exits immediately, `no output` | The pool member's key was rejected or absent, and the key must be OpenAI's for this arm. Nothing retires it automatically (see step 5) — `DELETE /api/harness-credentials/{id}` and dispatch again |
+| Codex exits immediately, `no output` | The pool member's key was rejected or absent, and the key must be OpenAI's for this arm. A key the vendor refused with 401 is marked rejected (see step 5): replace it and dispatch again |
 | `succeeded` with `pushedRef: null` | The agent committed nothing — its bundle never existed. Read the agent container's log; the prompt may not have asked for a commit |
 
 ### Cleanup
@@ -1931,7 +1931,7 @@ The worker's `SPIRE_RUN_EGRESS_MODE` is `report` by default. Dispatch a run, the
 ```bash
 docker ps -a --filter label=dev.codespire.runId --format '{{.Names}} {{.Label "dev.codespire.role"}}'
 docker inspect --format '{{json .NetworkSettings.Networks}}' <agent id>   # only spire-<digest>-agent
-docker inspect --format '{{json .Config.Env}}' <agent id>                 # HTTPS_PROXY=http://spire-egress:8888, NO_PROXY empty
+docker inspect --format '{{json .Config.Env}}' <agent id>                 # a placeholder credential, never the key
 docker logs <egress-proxy id>                                             # every CONNECT and GET, and the upstream used
 ```
 
@@ -1939,10 +1939,16 @@ docker logs <egress-proxy id>                                             # ever
 SELECT host, port, allowed, first_seen_at FROM orchestrator.run_egress WHERE run_id = '<runId>';
 ```
 
+By default the unit has a model proxy, which holds the model credential, so build that image too (`CLAUDE.md`, "Build & run").
+A build's agent then has `HTTPS_PROXY=http://spire-web:8891`, the web proxy, and `NO_PROXY` names `spire-model`. A review's
+agent has no proxy variable at all. An agent with no model proxy (a seat's, with `SPIRE_RUN_CREDENTIAL_PROXY_MODE=OFF`) has
+`HTTPS_PROXY=http://spire-egress:8888` and an empty `NO_PROXY`.
+
 The agent must be on its internal network **only**, with no `bridge`. init and the publisher must keep
 the corporate proxy and must not be on the agent's network. With a corporate proxy configured, the
 egress proxy's log shows requests leaving through it. A model call that fails here, while a run with
-`SPIRE_RUN_EGRESS_MODE=off` succeeds, means the chain to the corporate proxy is wrong: check the URL
+`SPIRE_RUN_EGRESS_MODE=off` succeeds (on a subscription seat only: with `off` a run on an API key is refused,
+`credential_proxy_required`), means the chain to the corporate proxy is wrong: check the URL
 form (`http://[user:pass@]host:port`) and `NO_PROXY`.
 
 To try enforce, set `SPIRE_RUN_EGRESS_MODE=enforce`. A run whose agent asks for an undeclared host
@@ -2019,3 +2025,77 @@ The declaration appears under the declared heading with what the image claimed.
 | A report prints, some clauses read `NOT CHECKED`, and the exit code is `2` | The daemon answered `inspect` but a probe container could not run or finish. The clauses that need no container are still answered above them, and the exit code says "could not check" rather than "wrong image" |
 | `mount-points` FAIL on an image you believe is correct | The directories exist but belong to root. A fresh volume inherits the mount point's ownership, so the agent could not write its own workspace |
 | `handoff-bundles` FAIL with `git` also FAIL | Fix `git` first; the handoff is git bundles, so the second failure is a consequence of the first |
+
+## Mode T — AI providers: one key for reviews and runs
+
+**What this proves.** A key entered once pays for a review and for an agent run, can be replaced in place, and stops at its
+budget. **This mode has never been run** (docs/UNVERIFIED.md). Use a key you may revoke. Sign in as an admin.
+
+### 1. After an upgrade
+
+On an install that had keys before, read the orchestrator's log first, then open Settings → AI providers.
+
+**Expected:** each provider shows its own key, and the build keys are under a provider of the same vendor and address. The
+log names every key it could not move. `/settings/llm` and `/settings/harness-credentials` open the new page.
+
+### 2. One key, two uses
+
+1. Add a provider at the vendor's own address with a key labelled `TEST-shared`, make it the default, and choose the
+   default review model on the Models tab.
+2. Run one review on the API (any mode above). Then dispatch one run of a harness of that vendor (Mode Q).
+
+**Expected:** "Spent by this app" of `TEST-shared` grows after each. With one key only, no other can have paid:
+
+```sql
+SELECT subject_kind, subject_id, kind, cost_millicents FROM llm_charge
+ WHERE credential_ref = '<keyId>' ORDER BY priced_at DESC;
+```
+
+### 3. Replace the key in place
+
+1. Revoke the key at the vendor, then push a commit or use "Re-run as full review". (A plain Re-run of the same commit
+   with no open finding makes no model call, so it does not meet the key.) **Expected:** the review fails, and shortly
+   after the key reads rejected and the bell has one row for it that opens this page: `PROVIDER_KEYS_UNAVAILABLE` when
+   the provider has no other usable key, or `CREDENTIAL_REJECTED` when it has one.
+2. Press Edit, enter a wrong key and press "Test and save". **Expected:** refused, and nothing changed.
+3. Enter a good key. **Expected:** the key is available again under the same label, and its spending is still there. Review
+   again in the same way: it works.
+4. Press Edit again. **Expected:** the panel shows the address the key goes to. Leave it open, change the provider's
+   address in a second browser window, then enter a key in the first and press "Test and save". **Expected:** refused with
+   "Reload the page and check the address", and the new address gets no request. Set the address back.
+5. Change the provider's address again, to a server whose request log you can read. **Expected:** the form says that no key
+   is used until you check it. After the save each key reads "Address changed". Start a review of a new commit: it is
+   **Refused** and the note says to press Check. The bell shows `KEY_ADDRESS_CHANGED`. The new address gets no request.
+6. Press Check on one key. **Expected:** only now one request arrives there. When it passes, the key is Available. When it
+   does not, the key still reads "Address changed". Set the address back. **Expected:** the keys that you did not check are
+   Available at once, with no action. A key that passed at the new address now waits: press Check on it.
+7. Leave the page open and replace a key in a second browser window. Press Check on that key in the first one.
+   **Expected:** refused with "This key was replaced since the page was read", and no request is made.
+
+### 4. The budget
+
+1. Edit the key and set its budget to `0.01`, which must be below what the key spent (run one more
+   review if it is not). **Expected:** "Budget reached" with the
+   reset date. When the provider has no other usable key, the bell shows `KEY_BUDGET_REACHED`.
+2. Push a commit or use "Re-run as full review", then dispatch a run. **Expected:** the review is **Refused** with
+   the reset date and nothing is posted. The run is refused with `409`. Neither starts again by itself.
+3. Raise the budget and do step 2 again. **Expected:** it works at once. The next period cannot be waited for here: the reset day
+   is proven by tests only.
+
+### 5. A gateway's key
+
+Add a second provider of the same vendor type with another base URL, and switch off `TEST-shared`. Dispatch a run.
+
+**Expected:** refused. A harness never gets a key of a provider that is not at the vendor's own address.
+
+### 6. A seat's usage
+
+On the Harnesses tab, sign in a seat, then run one harness review that a seat pays for.
+
+**Expected:** the seat's row shows its windows in percent, when each starts again, and "As of" the time of that run. The
+numbers change only when a run calls the model. Other numbers the vendor sends are under "other values".
+
+### Cleanup
+
+Clear the budget. Switch off `TEST-shared` and delete it, then delete the test providers. A provider with a switched-on
+key, or one a repository reviews with, is refused with `409`.

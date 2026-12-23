@@ -6,6 +6,7 @@ import dev.codespire.contract.event.WorkItemIds;
 import dev.codespire.contract.port.EventStore;
 import dev.codespire.contract.work.*;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.eventstore.JdbcEventStore;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -18,6 +19,7 @@ import javax.sql.DataSource;
 public class WorkItemStore {
     @Inject DataSource dataSource;
     @Inject EventStore events;
+    @Inject JdbcEventStore log;
     @Inject WorkSourceRegistry sources;
     @Inject WorkPolicyRegistry policies;
     @Inject WorkItemTransitions transitions;
@@ -26,9 +28,30 @@ public class WorkItemStore {
     @Inject dev.codespire.orchestrator.factory.BuildDefaults buildDefaults;
     @Inject WorkDraftProjection drafts;
 
-    public List<EventEnvelope> history(String id) {
+    private static void validateId(String id) {
         if (!id.matches("work-v1-[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid work item id");
-        List<EventEnvelope> history = events.load(id);
+    }
+
+    WorkItemEvent latest(String id) {
+        validateId(id);
+        return events.latest(id).map(event -> {
+            if (event.payload() instanceof WorkItemEvent item) return item;
+            throw new IllegalStateException("Non-work event in a work stream");
+        }).orElse(null);
+    }
+
+    public List<EventEnvelope> history(String id) {
+        validateId(id);
+        return workOnly(events.load(id));
+    }
+
+    /** The history as {@code c} sees it, for a reader that shows it beside something else of the same moment. */
+    List<EventEnvelope> history(Connection c, String id) throws SQLException {
+        validateId(id);
+        return workOnly(log.load(c, id));
+    }
+
+    private static List<EventEnvelope> workOnly(List<EventEnvelope> history) {
         if (history.stream().anyMatch(event -> !(event.payload() instanceof WorkItemEvent)))
             throw new IllegalStateException("Non-work event in a work stream");
         return history;
@@ -190,9 +213,11 @@ public class WorkItemStore {
                 ps.setObject(1,progress.attemptId());ps.setString(2,item.workItemId());ps.setLong(3,item.generation());ps.executeUpdate();
             }
         if("verify".equals(item.phase()) && "PHASE_STARTED".equals(item.milestone()) && progress.execution()!=null)
-            try(PreparedStatement ps=c.prepareStatement("INSERT INTO work_verify_effect(attempt_id,work_item_id,generation,run_id,head,state) VALUES (?,?,?,?,?,'pending') ON CONFLICT DO NOTHING")) {
+            try(PreparedStatement ps=c.prepareStatement("INSERT INTO work_verify_effect(attempt_id,work_item_id,generation,run_id,head,needs_slot,state) VALUES (?,?,?,?,?,?,'pending') ON CONFLICT DO NOTHING")) {
                 ps.setObject(1,progress.attemptId());ps.setString(2,item.workItemId());ps.setLong(3,item.generation());
-                ps.setString(4,progress.execution().runId());ps.setString(5,progress.execution().head());ps.executeUpdate();
+                ps.setString(4,progress.execution().runId());ps.setString(5,progress.execution().head());
+                // A check with no commands is answered without a run worker, so it takes no slot.
+                ps.setBoolean(6,item.preparation()==null || !item.preparation().verifyCommands().isEmpty());ps.executeUpdate();
             }
         // Only an approval of this execution's head starts a land: a PHASE_STARTED alone is not one (M4 land, spec §7.3).
         if("land".equals(item.phase()) && "PHASE_STARTED".equals(item.milestone()) && progress.execution()!=null && progress.execution().pullRequest()!=null

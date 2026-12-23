@@ -5,14 +5,11 @@ import com.github.dockerjava.api.exception.ConflictException;
 import com.github.dockerjava.api.exception.NotFoundException;
 import com.github.dockerjava.api.model.ContainerNetwork;
 import com.github.dockerjava.api.model.Network;
-import dev.codespire.runtime.EgressAttempt;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.ProxyLogParser;
 import dev.codespire.runtime.TinyproxyConfig;
-import dev.codespire.runtime.ModelProxyReport;
 import dev.codespire.runtime.RunUnitSpec;
-import dev.codespire.runtime.UnitRefusedException;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -34,7 +31,9 @@ import java.util.Map;
  *
  * <p><b>With a model proxy</b> (harness reviews step 3) the agent's network holds the agent and the model proxy, and a
  * second internal network, the model network, holds the model proxy and the egress proxy. The agent's one reachable
- * peer is then {@code spire-model}, which holds the credential the agent does not; see {@link #open}.
+ * peer is then {@code spire-model}, which holds the credential the agent does not; see {@link #open}. When the unit's
+ * spec has a {@code web} policy, the agent's network holds one container more: the web proxy, which leads out and
+ * holds no model or forge credential. Its configuration can hold the corporate proxy's authentication.
  *
  * <p><b>What the proxy is told</b> is {@link TinyproxyConfig}'s; <b>what it saw</b> is {@link ProxyLogParser}'s.
  *
@@ -44,10 +43,11 @@ import java.util.Map;
  */
 final class DockerRunNetworks {
 
-    static final String WEB_REFUSED = "agent_internet_needs_unproxied_docker";
-
     /** The proxy container's role label. */
     static final String PROXY = "egress-proxy";
+
+    /** The role label of the agent's web proxy, beside a model proxy. */
+    static final String WEB = "web";
 
     /** The bridge driver option that keeps the internal network's gateway off the host, and its value. */
     static final String GATEWAY_MODE_IPV4 = "com.docker.network.bridge.gateway_mode_ipv4";
@@ -63,6 +63,8 @@ final class DockerRunNetworks {
 
     private final ModelProxyContainer modelProxies;
 
+    private final ProxyRecords records;
+
     /** Whether this daemon has been seen to support the isolated gateway; asked once. */
     private volatile boolean engineChecked;
 
@@ -70,16 +72,10 @@ final class DockerRunNetworks {
         this.client = client;
         this.proxies = new EgressProxyContainer(client, image);
         this.modelProxies = new ModelProxyContainer(client);
+        this.records = new ProxyRecords(client, proxies, modelProxies);
     }
 
-    /** Here an agent beside a model proxy reaches that proxy alone; there is no second way out to give it. */
-    static void refuseAWebProxy(RunUnitSpec spec) {
-        if (spec.web() != null) {
-            throw new UnitRefusedException(spec.runId(), WEB_REFUSED);
-        }
-    }
-
-    /** The unit's internal network: the agent and the proxy, nothing else. */
+    /** The unit's internal network: the agent and what it may reach, nothing else. */
     static String agentNetworkName(String runId) {
         return DockerRunRuntime.volumeName(runId, "agent");
     }
@@ -87,6 +83,11 @@ final class DockerRunNetworks {
     /** The unit's egress proxy container. */
     static String proxyName(String runId) {
         return DockerRunRuntime.volumeName(runId, "proxy");
+    }
+
+    /** The container of the agent's web proxy, in a unit that has one. */
+    static String webProxyName(String runId) {
+        return DockerRunRuntime.volumeName(runId, "web");
     }
 
     /** A proxied unit's second internal network: the model proxy and the egress proxy, never the agent. */
@@ -107,6 +108,9 @@ final class DockerRunNetworks {
      * model proxy and the egress proxy, so only the model proxy can reach {@link EgressPolicy#PROXY_ALIAS}. Its egress
      * proxy enforces the spec's hosts whatever the spec's mode, since those hosts are the harness's measured route.
      *
+     * <p>Such a unit may have a web proxy too. It joins the agent's network and never the model network, so traffic
+     * the agent chooses never meets the model's way out.
+     *
      * @param labels the run's labels (its id, and the hold for a held unit), set on the networks and the proxies
      *               alike; each proxy also gets its role
      */
@@ -114,19 +118,23 @@ final class DockerRunNetworks {
         requireIsolatedGatewaySupport();
         String agentNetwork = createNetwork(agentNetworkName(spec.runId()), labels);
         if (spec.modelProxy() == null) {
-            startEgressProxy(spec, new EgressOn(spec.egress(), agentNetwork), labels);
+            startEgressProxy(spec, new EgressOn(spec.egress(), agentNetwork, EgressProxyContainer.Door.EGRESS), labels);
             return;
         }
         String modelNetwork = createNetwork(modelNetworkName(spec.runId()), labels);
         EgressPolicy enforced = new EgressPolicy(EgressPolicy.Mode.ENFORCE, spec.egress().hosts());
-        startEgressProxy(spec, new EgressOn(enforced, modelNetwork), labels);
+        startEgressProxy(spec, new EgressOn(enforced, modelNetwork, EgressProxyContainer.Door.EGRESS), labels);
         String modelProxy = modelProxies.create(spec, new ModelProxyContainer.Networks(modelNetwork, agentNetwork),
                 roleLabels(labels, ModelProxyContainer.ROLE));
         modelProxies.start(modelProxy);
+        if (spec.web() != null) {
+            startProxy(new EgressProxyContainer.Owner(webProxyName(spec.runId()), spec.enterprise()),
+                    new EgressOn(spec.web(), agentNetwork, EgressProxyContainer.Door.WEB), roleLabels(labels, WEB));
+        }
     }
 
-    /** What an egress proxy enforces, and the one network it serves. */
-    private record EgressOn(EgressPolicy egress, String network) {
+    /** What a proxy enforces, the one network it serves, and where it is found there. */
+    private record EgressOn(EgressPolicy egress, String network, EgressProxyContainer.Door door) {
     }
 
     /** The egress proxy, open to its network's subnet alone and found there by its alias. */
@@ -155,19 +163,19 @@ final class DockerRunNetworks {
         requireIsolatedGatewaySupport();
         String network = createNetwork(checks.network(), labels);
         startProxy(new EgressProxyContainer.Owner(checks.name() + "-proxy", checks.enterprise()),
-                new EgressOn(checks.egress(), network), labels);
+                new EgressOn(checks.egress(), network, EgressProxyContainer.Door.EGRESS), labels);
         return checks.network();
     }
 
     private void startProxy(EgressProxyContainer.Owner owner, EgressOn on, Map<String, String> labels) {
-        String proxy = proxies.create(owner, new EgressProxyContainer.Placement(on.egress(), subnetOf(on.network())),
-                labels);
+        String proxy = proxies.create(owner,
+                new EgressProxyContainer.Placement(on.egress(), subnetOf(on.network()), on.door()), labels);
         client.connectToNetworkCmd()
                 .withNetworkId(on.network())
                 .withContainerId(proxy)
-                .withContainerNetwork(new ContainerNetwork().withAliases(EgressPolicy.PROXY_ALIAS))
+                .withContainerNetwork(new ContainerNetwork().withAliases(on.door().alias()))
                 .exec();
-        proxies.start(proxy);
+        proxies.start(proxy, on.door());
     }
 
     private static Map<String, String> roleLabels(Map<String, String> labels, String role) {
@@ -234,30 +242,9 @@ final class DockerRunNetworks {
         return ipam.getConfig().getFirst().getSubnet();
     }
 
-    /**
-     * What the unit's proxy saw, read once and never followed, after the agent has gone. Empty for a unit with no
-     * proxy.
-     */
-    List<EgressAttempt> egressOf(String runId) {
-        var proxy = client.listContainersCmd().withShowAll(true)
-                .withLabelFilter(Map.of(DockerRunRuntime.RUN_ID_LABEL, runId, DockerRunRuntime.ROLE_LABEL, PROXY))
-                .exec();
-        if (proxy.isEmpty()) {
-            return List.of();
-        }
-        return ProxyLogParser.parse(proxies.logOf(proxy.getFirst().getId()));
-    }
-
-    /** What the unit's model proxy saw, read once and never followed. {@link ModelProxyReport#NONE} without one. */
-    ModelProxyReport modelProxyOf(String runId) {
-        var proxy = client.listContainersCmd().withShowAll(true)
-                .withLabelFilter(Map.of(DockerRunRuntime.RUN_ID_LABEL, runId,
-                        DockerRunRuntime.ROLE_LABEL, ModelProxyContainer.ROLE))
-                .exec();
-        if (proxy.isEmpty()) {
-            return ModelProxyReport.NONE;
-        }
-        return modelProxies.reportOf(proxy.getFirst().getId());
+    /** What the unit's proxies saw; see {@link ProxyRecords}. */
+    ProxyRecords records() {
+        return records;
     }
 
     /** Every network labelled with this run, removed. Called after the unit's containers are gone. */

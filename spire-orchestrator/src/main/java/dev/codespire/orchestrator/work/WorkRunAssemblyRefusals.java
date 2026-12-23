@@ -2,6 +2,8 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.llm.HarnessPolicy;
 import dev.codespire.contract.review.TokenType;
+import dev.codespire.orchestrator.factory.KeyAddressChangedException;
+import dev.codespire.orchestrator.factory.KeyBudgetReachedException;
 import java.util.Set;
 
 /**
@@ -21,6 +23,7 @@ final class WorkRunAssemblyRefusals {
     /** Reasons the dashboard has a sentence for, and which carry no payload at all. */
     private static final Set<String> NAMED = Set.of(
             "factory_account_unavailable", "harness_credential_unavailable", "deployment_spend_cap_reached",
+            KeyAddressChangedException.REASON,
             // Its own token since 2026-12-02: a call cap reported as the spend cap sent the operator to the wrong field.
             "deployment_call_cap_reached",
             "model_pricing_unavailable", "model_disabled", "catalogue_unavailable",
@@ -31,7 +34,7 @@ final class WorkRunAssemblyRefusals {
             // A plan step whose start is gone (M4 slice 3, decision 11); Retry refuses it first, so this is the race behind it.
             WorkStepAssembly.CHECKPOINT_LOST);
 
-    /** The one reason that carries a payload: "model_pricing_incomplete:CACHED_INPUT,REASONING". */
+    /** The one MESSAGE that carries a payload: "model_pricing_incomplete:CACHED_INPUT,REASONING". */
     private static final String PRICING = "model_pricing_incomplete";
 
     private WorkRunAssemblyRefusals() {}
@@ -42,6 +45,11 @@ final class WorkRunAssemblyRefusals {
      * producers emit fixed literals, but "today's producers are safe" is not a boundary.
      */
     static String reasonOf(RuntimeException failure) {
+        // "key_budget_reached:2027-01-01": the item's page has no second call to make for the day. It is this
+        // service's own date, so the message, which a caller writes, still brings no text of its own.
+        if (failure instanceof KeyBudgetReachedException reached) {
+            return KeyBudgetReachedException.REASON + ":" + reached.resetDay();
+        }
         String message = failure.getMessage();
         if (message == null || message.isBlank()) return UNNAMED;
         if (NAMED.contains(message)) return message;

@@ -1,5 +1,6 @@
 import type { WorkItemDetail, WorkItemSummary } from '../../api';
 import { actorLabel } from '../actorsApi';
+import { queueHint, queuePlace } from './workQueue';
 import { landReason, workReason } from './workReasons';
 
 /**
@@ -13,10 +14,13 @@ export const JOURNEY = ['intake', 'spec', 'plan', 'build', 'verify', 'deliver', 
 export type JourneyPhase = typeof JOURNEY[number];
 
 /** What a list row carries: the summary, plus the parts of the detail view the list endpoint also returns. */
-export type WorkItemRow = WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth' | 'generated' | 'builds'>>;
+export type WorkItemRow = WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth' | 'generated' | 'builds' | 'queue'>>;
 
-/** How the current phase stands. `ignored` is an item its policy does not run at this phase; `done` is past `land`. */
-export type Standing = 'waiting' | 'blocked' | 'running' | 'stopped' | 'failed' | 'ignored' | 'done';
+/** How the current phase stands by its status. `ignored` is an item its policy does not run at this phase; `done` is past `land`. */
+export type StatusStanding = 'waiting' | 'blocked' | 'running' | 'stopped' | 'failed' | 'ignored' | 'done';
+
+/** `queued` is an active item whose work waits in the line for a build slot (`queuePlace`). */
+export type Standing = StatusStanding | 'queued';
 
 export type Cell = 'done' | `now-${Standing}` | 'later-auto' | 'later-ask' | 'later-off' | 'later-unknown';
 
@@ -41,7 +45,7 @@ export function filterById(id: string | null): Filter {
   return FILTERS.find(filter => filter.id === id) ?? FILTERS[0];
 }
 
-export function standing(status: string): Standing {
+export function standing(status: string): StatusStanding {
   switch (status) {
     case 'waiting_approval': return 'waiting';
     case 'awaiting_input': case 'suspended': return 'blocked';
@@ -55,6 +59,22 @@ export function standing(status: string): Standing {
     // An unknown status stops the strip rather than painting it as progress.
     default: return 'stopped';
   }
+}
+
+/** How an item stands: its status, unless it waits for a build slot. Such an item is active and nothing of it runs. */
+export function itemStanding(item: Pick<WorkItemRow, 'workflowStatus' | 'queue'>): Standing {
+  return queuePlace(item) ? 'queued' : standing(item.workflowStatus);
+}
+
+/**
+ * Why the item stands where it does, for the list. The health of the automatic preparation is more specific than the
+ * workflow reason it sits under: "a specification is required" is true of an empty ticket and of a repository with no
+ * build setup alike.
+ */
+export function rowReason(item: Pick<WorkItemRow, 'workflowStatus' | 'queue' | 'reason' | 'preparationHealth'>): string {
+  const place = queuePlace(item);
+  if (place) return queueHint(place);
+  return workReason(item.preparationHealth?.reason ?? item.reason);
 }
 
 /** The position of a phase in the journey; `complete` is past the last phase. */
@@ -71,9 +91,9 @@ function later(mode: string | undefined): Cell {
 }
 
 /** One cell per phase: done before the current one, the current one with its standing, then who decides the rest. */
-export function journeyCells(item: Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes'>): Cell[] {
+export function journeyCells(item: Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes' | 'queue'>): Cell[] {
   const current = phaseIndex(item.phase);
-  const state = standing(item.workflowStatus);
+  const state = itemStanding(item);
   return JOURNEY.map((phase, index): Cell => {
     if (index < current || state === 'done' && item.workflowStatus === 'completed') return 'done';
     if (index === current) return `now-${state}`;
@@ -95,9 +115,12 @@ const PREPARATION_REASONS = new Set(['specification_required', 'artifacts_change
  * The one thing a person can do next, or null when the item waits on nobody. An open decision opens
  * in the side panel of the list itself, so approving never needs a second page.
  */
-export function nextAction(item: WorkItemRow): NextAction | null {
-  if (item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN')
-    return { label: `Review the ${item.gate.phase} decision`, to: `/work-items?filter=needs-you&decide=${encodeURIComponent(item.id)}` };
+export function nextAction(item: WorkItemRow, repo = ''): NextAction | null {
+  if (item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN') {
+    const params = new URLSearchParams({ filter: 'needs-you', decide: item.id });
+    if (repo) params.set('repo', repo);
+    return { label: `Review the ${item.gate.phase} decision`, to: `/work-items?${params}` };
+  }
   // Unknown usage is a missing price or a missing measurement; the row cannot tell which, so it sends
   // the reader to the item, whose build step links the run and the model prices.
   if (item.workflowStatus === 'awaiting_input' && item.reason === 'run_usage_unknown')
@@ -116,7 +139,7 @@ export function nextAction(item: WorkItemRow): NextAction | null {
 }
 
 /** What the land step reads from. */
-export type LandItem = Pick<WorkItemDetail, 'phase' | 'workflowStatus' | 'reason' | 'gate' | 'land' | 'progress' | 'people'>;
+export type LandItem = Pick<WorkItemDetail, 'phase' | 'workflowStatus' | 'reason' | 'gate' | 'land' | 'progress' | 'people' | 'queue'>;
 
 /** What a land fix is fixing, in the words the Land step uses. */
 const FIXING: Record<string, string> = {
@@ -165,7 +188,9 @@ export function landProgress(item: LandItem): string | null {
   }
   if (land?.fixInProgress) {
     const what = FIXING[land.reason ?? ''] ?? workReason(land.reason ?? '');
-    return land.reason === 'land_branch_behind' ? `Fixing: ${what}, not counted as an attempt` : `Fixing: ${what}, attempt ${land.attempt} of ${land.attemptsAllowed}`;
+    // The fix's own build waits for a slot. Its check comes later, in the verify phase, and the fix is made by then.
+    const doing = item.phase === 'build' && queuePlace(item) ? 'Waiting to fix' : 'Fixing';
+    return land.reason === 'land_branch_behind' ? `${doing}: ${what}, not counted as an attempt` : `${doing}: ${what}, attempt ${land.attempt} of ${land.attemptsAllowed}`;
   }
   if (item.phase !== 'land') return null;
   if (item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && item.gate.phase === 'land') return 'Waiting for your approval';

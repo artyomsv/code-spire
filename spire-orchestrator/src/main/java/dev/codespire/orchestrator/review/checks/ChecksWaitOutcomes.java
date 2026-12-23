@@ -13,6 +13,7 @@ import dev.codespire.orchestrator.repository.RepositoryRegistry;
 import dev.codespire.orchestrator.repository.StartReview;
 import dev.codespire.orchestrator.review.checks.ChecksWait.Stage;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
+import dev.codespire.orchestrator.work.ConflictRepairHold;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
@@ -63,6 +64,13 @@ public class ChecksWaitOutcomes {
     @Inject
     StartReviewSetting setting;
 
+    /** No review starts on a head whose conflict the factory repairs now. */
+    @Inject
+    ConflictRepairHold repairs;
+
+    @Inject
+    ChecksConflicts conflicts;
+
     /** How {@link #endRun} found the claimed run: ended by this call, ended before (a recovered skip), or not current. */
     private enum RunEnd { ENDED_NOW, ENDED_BEFORE, NOT_CURRENT }
 
@@ -76,12 +84,17 @@ public class ChecksWaitOutcomes {
         claimThenDispatch(wait.at(Stage.STARTING), asked);
     }
 
+    /** The head has no checks: as {@link #start}, unless a conflict just found explains why there are none. */
+    public void startWithoutChecks(ChecksWait wait, CheckScope asked) {
+        startUnlessConflictFound(wait.at(Stage.STARTING), asked);
+    }
+
     /**
      * Checks still pending after the timeout: the review starts, and the kept row keeps it from approving. {@code missing}
      * names the required checks that never reported, kept with the claim for the start's notice.
      */
     public void startUnfinished(ChecksWait wait, List<String> missing, CheckScope asked) {
-        claimThenDispatch(wait.unfinished(missing), asked);
+        startUnlessConflictFound(wait.unfinished(missing), asked);
     }
 
     /**
@@ -195,7 +208,16 @@ public class ChecksWaitOutcomes {
     }
 
     private void claimThenDispatch(ChecksWait claimed, CheckScope asked) {
-        if (waits.claim(claimed, asked)) dispatch(claimed);
+        if (repairs.unlessRepairing(claimed.reviewId(), claimed.head(), () -> waits.claim(claimed, asked))) dispatch(claimed);
+    }
+
+    /**
+     * A start that is not green. A conflict just found gives the factory one chance to repair it first; it is asked for
+     * in the claim's own transaction, so another read that finds one now is seen, or finds the wait claimed.
+     */
+    private void startUnlessConflictFound(ChecksWait claimed, CheckScope asked) {
+        if (repairs.unlessRepairing(claimed.reviewId(), claimed.head(),
+                () -> !conflicts.holdsStart(claimed.run()) && waits.claim(claimed, asked))) dispatch(claimed);
     }
 
     /**

@@ -26,13 +26,14 @@ final class EndedGate {
         }
         List<Path> bundles = new ArrayList<>();
         new HandoffWatcher(handoff).poll(bundles::add);
+        // First, because a refused build is explained by it too: what the agent left, and why.
+        HandoffReport.stepSummary(handoff, outcome);
         for (Path bundle : bundles) {
             if (!cycle.handle(bundle)) {
                 return false;
             }
         }
         cycle.reportEmpty();
-        HandoffReport.stepSummary(handoff, outcome);
         return cycle.finish();
     }
 }

@@ -38,7 +38,8 @@ allprojects {
  *  - `org.xerial.snappy:snappy-java` 1.1.10.8 -> 1.1.10.12 (CVE-2026-93451, CVE-2026-108106,
  *    CVE-2026-116590), pulled in by kafka-clients
  *  - `org.bouncycastle` bc*-jdk18on 1.84 -> 1.85 (CVE-2026-8763, CVE-2026-13506), all three together
- *  - `org.apache.httpcomponents.client5:httpclient5` 5.6.1 -> 5.6.3 (CVE-2026-64607), via docker-java
+ *  - `org.apache.httpcomponents.client5:httpclient5` 5.6.1 -> 5.6.4 (CVE-2026-64607, fixed in 5.6.3), via docker-java and
+ *    spire-object-store. 5.6.4 because the AWS SDK there asks for it: never set this below what that SDK declares
  *  - `com.google.guava:guava` 33.6.0-jre -> 33.7.2-jre (CVE-2026-102554)
  *    (these three were found by Trivy in the run-worker image on 2026-11-24)
  *
@@ -62,7 +63,7 @@ val advisoryOverrides = mapOf(
     "org.bouncycastle:bcprov-jdk18on" to "1.85",
     "org.bouncycastle:bcpkix-jdk18on" to "1.85",
     "org.bouncycastle:bcutil-jdk18on" to "1.85",
-    "org.apache.httpcomponents.client5:httpclient5" to "5.6.3",
+    "org.apache.httpcomponents.client5:httpclient5" to "5.6.4",
     "com.google.guava:guava" to "33.7.2-jre",
 )
 
@@ -267,6 +268,8 @@ val serviceTestModules = listOf(
     // checked is the shape this repository keeps finding. Service tier, and the Docker lock.
     "spire-agent-image",
     "spire-runtime-docker",
+    // Its client is tested against a real S3-compatible server in a container.
+    "spire-object-store",
     "spire-run-worker",
     "spire-gateway",
     "spire-orchestrator",

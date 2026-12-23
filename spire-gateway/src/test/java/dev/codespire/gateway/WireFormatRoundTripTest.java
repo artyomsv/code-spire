@@ -55,6 +55,25 @@ class WireFormatRoundTripTest {
         assertEquals(original, back);
     }
 
+    /** An older worker names no run, and the orchestrator must still read its answer. */
+    @Test
+    void theRunOfAReviewsAnswerRoundTripsAndIsNullWhenMissing() throws Exception {
+        IntegrationEvent.ReviewGenerated original = new IntegrationEvent.ReviewGenerated("review::sandbox/demo-repo#42",
+                42, "abc123", new ReviewResult(List.of(), "summary", ModelUsage.of("m", 10, 5).withRun(1))).withRun(2);
+        String json = mapper.writerFor(IntegrationEvent.class).writeValueAsString(original);
+
+        assertEquals(original, mapper.readValue(json, IntegrationEvent.class));
+
+        com.fasterxml.jackson.databind.node.ObjectNode older =
+                (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(json);
+        older.remove("run");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) older.get("result").get("usage")).remove("run");
+        IntegrationEvent.ReviewGenerated back = (IntegrationEvent.ReviewGenerated) mapper.readValue(older.toString(),
+                IntegrationEvent.class);
+        org.junit.jupiter.api.Assertions.assertNull(back.run());
+        org.junit.jupiter.api.Assertions.assertNull(back.result().usage().run());
+    }
+
     /**
      * The quality flags on a nested result must survive the wire, asserted with both set TRUE.
      *

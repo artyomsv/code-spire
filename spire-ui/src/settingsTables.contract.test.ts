@@ -80,7 +80,7 @@ const fieldComponent = (file: string) => FIELD_COMPONENTS.some(name => file.ends
  */
 const LEGACY_SCREENS = [
   'ProviderFormModal.tsx', 'SettingsWebhookRepos.tsx',
-  'SettingsLlmProviders.tsx', 'SettingsLlmModelForm.tsx', 'SettingsContextProviders.tsx',
+  'SettingsLlmModelForm.tsx', 'SettingsContextProviders.tsx',
   // Field groups of the legacy forms above. They were always in the same debt; the field rule only
   // saw them once it stopped being limited to screens (2026-09-15). They leave with their forms.
   'AccountCredentialFields.tsx', 'SettingsLlmModelRateFields.tsx', 'SettingsLlmModelDialectFields.tsx',

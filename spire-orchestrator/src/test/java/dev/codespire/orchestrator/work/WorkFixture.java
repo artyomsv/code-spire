@@ -39,6 +39,7 @@ abstract class WorkFixture {
     UUID account, repository, source, profile;
     final List<UUID> extraProfiles=new ArrayList<>();
     final List<String> extraItems=new ArrayList<>();
+    final List<UUID> extraRepositories = new ArrayList<>();
     String scope, itemId, path;
     WorkIssueLocation issue;
     static final String LABEL = "TEST-autonomous";
@@ -86,7 +87,10 @@ abstract class WorkFixture {
         forge.stubFor(get(urlEqualTo(path+"/timeline?per_page=100&page=1")).willReturn(okJson(mapper.createArrayNode().add(event).toString())));
     }
     WorkSourceDelivery signed(String actor) throws Exception {
-        ObjectNode root = mapper.createObjectNode().put("action","labeled"); root.set("issue",ticket());
+        return signed(actor, ticket());
+    }
+    WorkSourceDelivery signed(String actor, ObjectNode delivered) throws Exception {
+        ObjectNode root = mapper.createObjectNode().put("action","labeled"); root.set("issue",delivered);
         root.putObject("repository").put("id",10001).put("full_name",scope); root.putObject("label").put("name",LABEL);
         if (actor != null) root.putObject("sender").put("id",Long.parseLong(actor));
         byte[] body = mapper.writeValueAsBytes(root);
@@ -135,39 +139,55 @@ abstract class WorkFixture {
     @AfterEach void cleanWork() throws Exception {
         try {
             Set<String> cleanup=new HashSet<>(extraItems);if(itemId!=null)cleanup.add(itemId);
-            for(String owned:cleanup){
-                execute("DELETE FROM work_activity_receipt WHERE work_item_id=?",owned);
-                execute("DELETE FROM work_run_hold_outbox WHERE work_item_id=?",owned);
-                execute("DELETE FROM work_land_effect WHERE work_item_id=?",owned);
-                execute("DELETE FROM work_review_fix WHERE work_item_id=?",owned);
-                execute("DELETE FROM work_land_observation WHERE work_item_id=?",owned);
-                execute("DELETE FROM work_verify_effect WHERE work_item_id=?",owned);
-                execute("DELETE FROM work_prepare_effect WHERE work_item_id=?",owned);
-                execute("DELETE FROM work_step_summary WHERE work_item_id=?",owned);
-                execute("DELETE FROM work_delivery_effect WHERE work_item_id=?",owned);
-                execute("DELETE FROM work_run_effect WHERE work_item_id=?",owned);
-                execute("DELETE FROM llm_charge WHERE subject_kind='RUN' AND subject_id IN (SELECT run_id FROM factory_run WHERE work_item_id=?)",owned);
-                execute("DELETE FROM factory_run WHERE work_item_id=?",owned);
-                execute("DELETE FROM work_tracker_outbox WHERE work_item_id=?",owned);
-                execute("DELETE FROM work_item_gate WHERE work_item_id=?",owned);
-                execute("DELETE FROM work_phase_attempt WHERE work_item_id=?",owned);
-                execute("DELETE FROM work_item_outbox WHERE work_item_id=?",owned);
-                execute("DELETE FROM work_item_preparation_attempt WHERE work_item_id=?",owned);
-                execute("DELETE FROM work_item_artifact WHERE work_item_id=?",owned);
-                execute("DELETE FROM work_item_delivery WHERE work_item_id=?",owned);
-                execute("DELETE FROM work_item WHERE id=?",owned);
-                execute("DELETE FROM event_log WHERE stream_id=?",owned);
-            }
-            if(repository!=null){
-                execute("DELETE FROM work_source_actor WHERE source_id IN (SELECT id FROM work_source WHERE repository_id=?)",repository);
-                execute("DELETE FROM work_source WHERE repository_id=?",repository);
-            }
-            if(repository!=null){execute("DELETE FROM work_label_mapping WHERE repository_id=?",repository);execute("DELETE FROM work_repository_policy WHERE repository_id=?",repository);}
-            if(profile!=null){execute("DELETE FROM autonomy_profile_version WHERE profile_id=?",profile);execute("DELETE FROM autonomy_profile WHERE id=?",profile);}
-            for(UUID extra:extraProfiles){execute("DELETE FROM autonomy_profile_version WHERE profile_id=?",extra);execute("DELETE FROM autonomy_profile WHERE id=?",extra);}
-            if(repository!=null){execute("DELETE FROM repository_build_defaults WHERE repository_id=?",repository);execute("DELETE FROM repository_land_settings WHERE repository_id=?",repository);}
-            if(repository!=null){execute("DELETE FROM repository_account WHERE repository_id=?",repository);execute("DELETE FROM repository WHERE id=?",repository);}
+            for(String owned:cleanup)cleanItem(owned);
+            for(UUID extra:extraRepositories)cleanRepository(extra);
+            if(repository!=null)cleanRepository(repository);
+            if(profile!=null)cleanProfile(profile);
+            for(UUID extra:extraProfiles)cleanProfile(extra);
             if(account!=null)execute("DELETE FROM scm_provider WHERE id=?",account);
         } finally { if(forge!=null)forge.stop(); }
+    }
+
+    /** An item's rows, the ones that reference it first. */
+    private void cleanItem(String owned) throws SQLException {
+        execute("DELETE FROM work_activity_receipt WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_run_hold_outbox WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_land_effect WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_review_fix WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_check_log_notice WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_land_observation WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_verify_effect WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_prepare_effect WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_step_summary WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_delivery_effect WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_run_effect WHERE work_item_id=?",owned);
+        execute("DELETE FROM llm_charge WHERE subject_kind='RUN' AND subject_id IN (SELECT run_id FROM factory_run WHERE work_item_id=?)",owned);
+        execute("DELETE FROM factory_run WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_tracker_outbox WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_item_gate WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_phase_attempt WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_item_outbox WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_item_preparation_attempt WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_item_artifact WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_item_delivery WHERE work_item_id=?",owned);
+        execute("DELETE FROM work_item WHERE id=?",owned);
+        execute("DELETE FROM event_log WHERE stream_id=?",owned);
+    }
+
+    /** A repository's rows, the ones that reference it first; its items are gone by now. */
+    private void cleanRepository(UUID owned) throws SQLException {
+        execute("DELETE FROM work_source_actor WHERE source_id IN (SELECT id FROM work_source WHERE repository_id=?)",owned);
+        execute("DELETE FROM work_source WHERE repository_id=?",owned);
+        execute("DELETE FROM work_label_mapping WHERE repository_id=?",owned);
+        execute("DELETE FROM work_repository_policy WHERE repository_id=?",owned);
+        execute("DELETE FROM repository_build_defaults WHERE repository_id=?",owned);
+        execute("DELETE FROM repository_land_settings WHERE repository_id=?",owned);
+        execute("DELETE FROM repository_account WHERE repository_id=?",owned);
+        execute("DELETE FROM repository WHERE id=?",owned);
+    }
+
+    private void cleanProfile(UUID owned) throws SQLException {
+        execute("DELETE FROM autonomy_profile_version WHERE profile_id=?",owned);
+        execute("DELETE FROM autonomy_profile WHERE id=?",owned);
     }
 }

@@ -4,14 +4,13 @@ import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../../api';
 import * as auth from '../../auth';
-import type { WorkItemDetail as Detail, WorkItemSummary } from '../../api';
+import type { WorkItemDetail as Detail } from '../../api';
 import * as approvalsApi from './approvalsApi';
 import * as preparationApi from './workPreparationApi';
-import * as sourcesApi from './workSourcesApi';
-import WorkItems from './WorkItems';
 import WorkItemDetail from './WorkItemDetail';
 import { queryWrapper } from '../../test/queryWrapper';
 import { FakeSocket } from '../../test/fakeSocket';
+import { SIGNED_IN, deferred, dropFeed, item } from '../../test/workItemsList';
 
 afterEach(cleanup);
 beforeEach(() => {
@@ -20,12 +19,6 @@ beforeEach(() => {
   vi.stubGlobal('WebSocket', FakeSocket);
 });
 
-function item(index = 0): WorkItemSummary {
-  return { id: `TEST-item-${index}`, sourceId: 'TEST-source', repositoryId: 'TEST-repository',
-    repository: 'TEST-owner/TEST-repo', issueKey: `TEST-${index}`, trackerUrl: `https://github.example.test/TEST/repo/issues/${index}`,
-    generation: 1, phase: 'spec', workflowStatus: 'awaiting_input', reason: 'A specification is required.',
-    profile: { id: 'TEST-profile', name: 'TEST-suggest', version: 1 }, revision: 1, updatedAt: '2026-09-13T12:00:00Z' };
-}
 function detail(): Detail {
   return { ...item(), effectiveModes: { PLAN: 'approve' }, admittedModes: { PLAN: 'approve' }, policyReason: 'policy_clamped',
     ceiling: item().profile, appliedLabels: [{ label: 'TEST-autonomous', actorId: '900123', origin: 'AUDIT_TRAIL', eventId: 'TEST-event', profileId: 'TEST-profile', profileVersion: 1 }],
@@ -40,15 +33,6 @@ function showDetail() {
     <Route path="/work-items/:id" element={<WorkItemDetail />} />
   </Routes></MemoryRouter>, { wrapper: queryWrapper() });
 }
-
-it('resets pagination when choosing a filter', async () => {
-  vi.spyOn(api, 'getWorkItems').mockImplementation(async (offset = 0, limit = 50) => ({ items: [item(offset)], total: 100, offset, limit }));
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  fireEvent.click(await screen.findByRole('button', { name: 'Next page' }));
-  await waitFor(() => expect(api.getWorkItems).toHaveBeenLastCalledWith(50, 50, []));
-  fireEvent.click(screen.getByRole('button', { name: /^Needs you/ }));
-  await waitFor(() => expect(api.getWorkItems).toHaveBeenLastCalledWith(0, 50, ['waiting_approval', 'awaiting_input', 'suspended']));
-});
 
 it('rechecks the displayed item revision before resuming', async () => {
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
@@ -102,37 +86,6 @@ it('offers no resume or readmission action to a viewer', async () => {
   expect(screen.queryByRole('button', { name: 'Re-admit under current policy' })).not.toBeInTheDocument();
 });
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: Error) => void;
-  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
-  return { promise, resolve, reject };
-}
-
-it('ignores an older list response after refresh', async () => {
-  const old = deferred<api.WorkItemPage>();
-  vi.spyOn(api, 'getWorkItems').mockReturnValueOnce(old.promise)
-    .mockResolvedValue({ items: [item(1)], total: 1, offset: 0, limit: 50 });
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  fireEvent.click(screen.getByRole('button', { name: /^Running/ }));
-  await screen.findByText('TEST-1');
-  await act(async () => old.resolve({ items: [item(0)], total: 1, offset: 0, limit: 50 }));
-  expect(screen.getByText('TEST-1')).toBeInTheDocument();
-  expect(screen.queryByText('TEST-0')).toBeNull();
-});
-
-it('ignores an older list error after refresh', async () => {
-  const old = deferred<api.WorkItemPage>();
-  vi.spyOn(api, 'getWorkItems').mockReturnValueOnce(old.promise)
-    .mockResolvedValue({ items: [item(1)], total: 1, offset: 0, limit: 50 });
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  fireEvent.click(screen.getByRole('button', { name: /^Running/ }));
-  await screen.findByText('TEST-1');
-  await act(async () => old.reject(new Error('TEST-old failure')));
-  expect(screen.queryByRole('alert')).toBeNull();
-  expect(screen.getByText('TEST-1')).toBeInTheDocument();
-});
-
 it('ignores an older workflow response after navigation', async () => {
   const old = deferred<Detail>();
   vi.spyOn(api, 'getWorkItem').mockReturnValueOnce(old.promise).mockResolvedValue({ ...detail(), ...item(1) });
@@ -178,32 +131,6 @@ it('ignores an older tracker error after navigation', async () => {
   expect(screen.getByText('TEST-current title')).toBeInTheDocument();
 });
 
-it('loads the second persisted page rather than filtering a fixed window', async () => {
-  const first = Array.from({ length: 50 }, (_, index) => item(index));
-  vi.spyOn(api, 'getWorkItems').mockImplementation(async (offset = 0) => ({
-    items: offset === 0 ? first : [item(50)], total: 51, offset, limit: 50,
-  }));
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  await screen.findByText('TEST-0');
-  expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
-  await screen.findByText('TEST-50');
-  expect(api.getWorkItems).toHaveBeenLastCalledWith(50, 50, []);
-  expect(screen.queryByText('TEST-0')).toBeNull();
-  expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
-  await screen.findByText('TEST-0');
-  expect(api.getWorkItems).toHaveBeenLastCalledWith(0, 50, []);
-});
-
-it('renders an unknown workflow status as unknown and refused', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [{ ...item(), workflowStatus: 'TEST-future' }], total: 1, offset: 0, limit: 50 });
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByText('Unknown (TEST-future)')).toHaveClass('refused');
-  // The filter may offer Completed; an unknown result must never render a successful status pill.
-  expect(screen.queryByText('Completed', { selector: '.pill' })).toBeNull();
-});
-
 it('keeps the workflow visible when the tracker cannot be fetched', async () => {
   vi.spyOn(api, 'getWorkItem').mockResolvedValue(detail());
   vi.spyOn(api, 'getWorkItemTracker').mockRejectedValue(new Error('TEST-forge read failed'));
@@ -235,80 +162,6 @@ it('keeps tracker status distinct from workflow status', async () => {
   expect(screen.getByText('Awaiting input')).toBeInTheDocument();
   expect(screen.getByText('TEST-live title')).toBeInTheDocument();
   expect(screen.queryByText('Completed')).toBeNull();
-});
-
-it('shows a list failure and recovers when refreshed', async () => {
-  vi.spyOn(api, 'getWorkItems').mockRejectedValueOnce(new Error('TEST-list failure'))
-    .mockResolvedValue({ items: [item()], total: 1, offset: 0, limit: 50 });
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByRole('alert')).toHaveTextContent('TEST-list failure');
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh work items' }));
-  await screen.findByText('TEST-0');
-  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-});
-
-function source(id: string, enabled = true): sourcesApi.WorkSource {
-  return { id, name: `${id} name`, type: 'GITHUB', origin: 'https://github.example.test', projectId: 'TEST-project', scope: 'TEST-owner/TEST-repo',
-    repositoryId: 'TEST-repository', accountId: 'TEST-account', enabled, configuredEnabled: enabled, version: { source: 1, account: 1, repository: 1 },
-    cursor: null, health: 'healthy', allowedPeople: [], repository: { workspace: 'TEST-owner', slug: 'TEST-repo' } };
-}
-async function showAsAdmin() {
-  vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  await screen.findByText(/when you press Refresh/);
-  await screen.findByText('TEST-0');
-}
-
-// A source is re-read every 5 minutes; without a requested scan a new ticket waits that long.
-it('requests a scan of each enabled source and re-reads the list when refreshed', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 1, offset: 0, limit: 50 });
-  vi.spyOn(sourcesApi, 'fetchWorkSources').mockResolvedValue([source('TEST-source-a'), source('TEST-source-off', false), source('TEST-source-b')]);
-  vi.spyOn(sourcesApi, 'rescanWorkSource').mockResolvedValue(undefined);
-  await showAsAdmin();
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh work items' }));
-  await waitFor(() => expect(api.getWorkItems).toHaveBeenCalledTimes(2));
-  expect(sourcesApi.rescanWorkSource).toHaveBeenCalledTimes(2);
-  expect(sourcesApi.rescanWorkSource).toHaveBeenCalledWith('TEST-source-a');
-  expect(sourcesApi.rescanWorkSource).toHaveBeenCalledWith('TEST-source-b');
-  expect(screen.getByRole('status')).toHaveTextContent('Tracker scan requested.');
-});
-
-it('re-reads the list and says so when a scan request fails', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 1, offset: 0, limit: 50 });
-  vi.spyOn(sourcesApi, 'fetchWorkSources').mockResolvedValue([source('TEST-source-a'), source('TEST-source-b')]);
-  vi.spyOn(sourcesApi, 'rescanWorkSource').mockImplementation(async id => { if (id === 'TEST-source-a') throw new Error('TEST-scan refused'); });
-  await showAsAdmin();
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh work items' }));
-  await waitFor(() => expect(api.getWorkItems).toHaveBeenCalledTimes(2));
-  expect(sourcesApi.rescanWorkSource).toHaveBeenCalledWith('TEST-source-b');
-  expect(await screen.findByRole('status')).toHaveTextContent('Could not request a tracker scan of TEST-source-a name.');
-  expect(screen.getByText('TEST-0')).toBeInTheDocument();
-});
-
-// A viewer may not request a scan, so Refresh re-reads the list without asking for one.
-it('only re-reads the list for a viewer', async () => {
-  vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-viewer', roles: ['spire-viewer'] });
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 1, offset: 0, limit: 50 });
-  vi.spyOn(sourcesApi, 'fetchWorkSources').mockResolvedValue([source('TEST-source-a')]);
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  fireEvent.click(await screen.findByRole('button', { name: 'Refresh work items' }));
-  await waitFor(() => expect(api.getWorkItems).toHaveBeenCalledTimes(2));
-  expect(sourcesApi.fetchWorkSources).not.toHaveBeenCalled();
-});
-
-// A read with no visible progress reads as a dead button; the label carries the state.
-it('says it is refreshing while the list reloads', async () => {
-  let release!: (page: { items: WorkItemSummary[]; total: number; offset: number; limit: number }) => void;
-  vi.spyOn(api, 'getWorkItems').mockResolvedValueOnce({ items: [item()], total: 1, offset: 0, limit: 50 })
-    .mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  fireEvent.click(await screen.findByRole('button', { name: 'Refresh work items' }));
-  expect(await screen.findByRole('button', { name: 'Refreshing…' })).toBeDisabled();
-  // The rows stay while the list re-reads; blanking them would lose the place of the reader.
-  expect(screen.getByText('TEST-0')).toBeInTheDocument();
-  expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
-  await act(async () => release({ items: [item()], total: 1, offset: 0, limit: 50 }));
-  expect(await screen.findByRole('button', { name: 'Refresh work items' })).toBeEnabled();
 });
 
 // The ticket key is a bare number on GitHub. The title says what the work is.
@@ -370,60 +223,6 @@ it('adds no notice when a recheck names no rule', async () => {
   expect(screen.queryByText(/changed after it was checked/)).toBeNull();
 });
 
-// The band says how many items wait on a person across every page, and takes the reader to them.
-it('counts the items that need a person and shows them on request', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 4, offset: 0, limit: 50, counts: { waiting_approval: 1, awaiting_input: 2, active: 1 } });
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByRole('region', { name: 'Needs you' })).toHaveTextContent('3 items need you');
-  expect(screen.getByRole('button', { name: /^Needs you/ })).toHaveTextContent('3');
-  expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent('4');
-  fireEvent.click(screen.getByRole('button', { name: 'Show them' }));
-  await waitFor(() => expect(api.getWorkItems).toHaveBeenLastCalledWith(0, 50, ['waiting_approval', 'awaiting_input', 'suspended']));
-});
-it('shows no band when nobody is needed', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 1, offset: 0, limit: 50, counts: { active: 1 } });
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  await screen.findByText('TEST-0');
-  expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
-});
-// A decision opens beside the list, from the row that needs it; approving never needs a second page.
-it('opens an open decision from its row in a side panel', async () => {
-  const waiting = { ...item(), workflowStatus: 'waiting_approval', phase: 'plan', gate: { id: 'TEST-gate', version: 1, state: 'OPEN' as const, phase: 'plan', generation: 1,
-    itemRevision: 1, policyRevision: 1, artifact: null, openedAt: '2026-09-13T12:00:00Z', expiresAt: '2999-01-01T00:00:00Z', resolver: null, channel: null, note: null } };
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [waiting], total: 1, offset: 0, limit: 50 });
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByRole('link', { name: 'Review the plan decision' })).toHaveAttribute('href', '/work-items?filter=needs-you&decide=TEST-item-0');
-});
-it('renders the decision panel named by the address', async () => {
-  vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 1, offset: 0, limit: 50 });
-  vi.spyOn(api, 'getWorkItem').mockResolvedValue(detail());
-  vi.spyOn(approvalsApi, 'approvals').mockResolvedValue([]);
-  render(<MemoryRouter initialEntries={['/work-items?filter=needs-you&decide=TEST-item-0']}><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByRole('dialog', { name: 'Decision' })).toHaveTextContent('This item has no open decision.');
-});
-it('says the list is stale when a re-read fails, and keeps the rows', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValueOnce({ items: [item()], total: 1, offset: 0, limit: 50 }).mockRejectedValueOnce(new Error('TEST-list outage'));
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  fireEvent.click(await screen.findByRole('button', { name: 'Refresh work items' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('TEST-list outage');
-  expect(screen.getByText('TEST-0')).toBeInTheDocument();
-  expect(screen.getByText(/^Not updated since /)).toBeInTheDocument();
-});
-it('heads a row with its ticket title once the tracker answers', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 1, offset: 0, limit: 50 });
-  vi.mocked(api.getWorkItemTracker).mockResolvedValue({ title: 'TEST-row title', body: 'TEST-body', trackerStatus: 'open' });
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByRole('link', { name: 'TEST-row title' })).toHaveAttribute('href', '/work-items/TEST-item-0');
-  expect(screen.getByText('TEST-0 · TEST-owner/TEST-repo')).toBeInTheDocument();
-});
-it('says a cost is unknown rather than showing the priced part as the total', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [{ ...item(), progress: { costMillicents: 9521, usageUnknown: true } }], total: 1, offset: 0, limit: 50 });
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByText('unknown')).toBeInTheDocument();
-  expect(screen.queryByText('$0.095')).toBeNull();
-});
-
 // Review finding: a rule from an earlier recheck stayed beside later, different outcomes.
 it('clears the rule notice when the page is refreshed or a later action starts', async () => {
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
@@ -453,35 +252,6 @@ it('clears the rule notice on a manual refresh', async () => {
   await waitFor(() => expect(api.getWorkItem).toHaveBeenCalledTimes(reads + 1));
   expect(await screen.findByRole('button', { name: 'Refresh workflow' })).toBeInTheDocument();
   expect(screen.queryByText(notice)).toBeNull();
-});
-
-// Review finding: each page turn started three more title reads while the old page's kept going.
-it('keeps the tracker read limit across page turns', async () => {
-  vi.mocked(api.getWorkItemTracker).mockReturnValue(new Promise(() => {}));
-  vi.spyOn(api, 'getWorkItems').mockImplementation(async (offset = 0) => ({
-    items: Array.from({ length: 5 }, (_, index) => item(offset + index)), total: 100, offset, limit: 50 }));
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  await screen.findByText('TEST-0');
-  await waitFor(() => expect(api.getWorkItemTracker).toHaveBeenCalledTimes(3));
-  fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
-  await screen.findByText('TEST-50');
-  await act(async () => {});
-  expect(api.getWorkItemTracker).toHaveBeenCalledTimes(3);
-});
-// Review finding: moving the address from one decision to another kept the first decision's note and answer.
-it('starts a fresh decision when the address names another item', async () => {
-  vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item(0), item(1)], total: 2, offset: 0, limit: 50 });
-  vi.spyOn(api, 'getWorkItem').mockImplementation(async id => ({ ...detail(), id, issueKey: id, phase: 'plan', workflowStatus: 'waiting_approval', gate: open(id).gate }));
-  const open = (id: string) => ({ workItemId: id, issueKey: id, gate: { id: `${id}-gate`, version: 1, state: 'OPEN' as const, phase: 'plan', generation: 1,
-    itemRevision: 1, policyRevision: 1, artifact: null, openedAt: '2026-09-13T12:00:00Z', expiresAt: '2999-01-01T00:00:00Z', resolver: null, channel: null, note: null } });
-  vi.spyOn(approvalsApi, 'approvals').mockResolvedValue([open('TEST-item-0'), open('TEST-item-1')]);
-  render(<MemoryRouter initialEntries={['/work-items?decide=TEST-item-0']}><Link to="/work-items?decide=TEST-item-1">TEST-next decision</Link><Routes>
-    <Route path="/work-items" element={<WorkItems />} /></Routes></MemoryRouter>, { wrapper: queryWrapper() });
-  fireEvent.change(await screen.findByLabelText('Decision note', { selector: 'textarea' }), { target: { value: 'TEST-note for the first item' } });
-  fireEvent.click(screen.getByRole('link', { name: 'TEST-next decision' }));
-  await waitFor(() => expect(api.getWorkItem).toHaveBeenLastCalledWith('TEST-item-1'));
-  expect(await screen.findByLabelText('Decision note', { selector: 'textarea' })).toHaveValue('');
 });
 
 // Review finding: a suspended item with no branch to re-observe offered a Resume the server always refuses.
@@ -758,18 +528,6 @@ it('tells a viewer why the factory could not prepare, and offers them no button'
   expect(screen.queryByRole('button', { name: 'Prepare again from the ticket' })).not.toBeInTheDocument();
 });
 
-// The workflow's own reason is a phase sentence: "a specification is required" is equally true of an
-// empty ticket and of a repository with no build setup. The health reason names which one it is.
-it('says in the list why the factory could not prepare, not the phase sentence', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [{ ...item(), reason: 'A specification is required.',
-    preparationHealth: { reason: 'build_defaults_missing', attempts: 2, lastAt: '2026-09-16T10:00:00Z', retryAfter: '2026-09-16T10:05:00Z' } }],
-    total: 1, offset: 0, limit: 50 });
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-
-  expect(await screen.findByText(/This repository has no build setup yet/)).toBeInTheDocument();
-  expect(screen.queryByText('A specification is required.')).not.toBeInTheDocument();
-});
-
 // The specification is a snapshot. An edit does not change what is approved or built — which is the
 // point, and also the thing nobody guesses. The page has to say it, to every viewer.
 it('says the ticket changed after it was prepared, without claiming the build changed', async () => {
@@ -873,72 +631,14 @@ it('offers composing again while a plan decision is open', async () => {
 });
 
 // Live-data step 5: the screens follow the work-item change feed instead of a timer.
-const SIGNED_IN: auth.Me = { authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] };
 const itemWith = (reason: string): Detail => ({ ...detail(), events: [{ sequence: 1, type: 'Admitted', reason, occurredAt: item().updatedAt }] });
-const listOf = (...rows: WorkItemSummary[]) => ({ items: rows, total: rows.length, offset: 0, limit: 50 });
 function trackerAnswers() {
   vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-title', body: 'TEST-body', trackerStatus: 'open' });
-}
-/** The feed drops while the session is fine, so the hook reports it down and reconnects after 1.5 s. */
-async function dropFeed() {
-  vi.spyOn(auth, 'fetchMe').mockResolvedValue(SIGNED_IN);
-  vi.spyOn(auth, 'ensureServiceSessions').mockResolvedValue(false);
-  await act(async () => FakeSocket.latest.onclose?.({ code: 1006, reason: '' }));
 }
 async function showTitledDetail() {
   showDetail();
   await screen.findByRole('heading', { level: 2, name: 'TEST-title' });
 }
-
-it('re-reads the list when the feed names a change, without blanking the rows', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue(listOf(item()));
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  await screen.findByText('TEST-0');
-  FakeSocket.open();
-  await waitFor(() => expect(api.getWorkItems).toHaveBeenCalledTimes(2));
-  FakeSocket.push({ changed: ['TEST-item-0'] });
-  await waitFor(() => expect(api.getWorkItems).toHaveBeenCalledTimes(3));
-  expect(screen.getByText('TEST-0')).toBeInTheDocument();
-  expect(screen.getByText(/^Updated /)).toBeInTheDocument();
-});
-
-// A socket that was down missed its notices, so every open reads the list again.
-it('re-reads the list when the feed reconnects', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue(listOf(item()));
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  try {
-    render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-    await screen.findByText('TEST-0');
-    FakeSocket.open();
-    await waitFor(() => expect(api.getWorkItems).toHaveBeenCalledTimes(2));
-    await dropFeed();
-    await act(async () => { vi.advanceTimersByTime(1500); });
-    expect(FakeSocket.sockets).toHaveLength(2);
-    FakeSocket.open();
-    await waitFor(() => expect(api.getWorkItems).toHaveBeenCalledTimes(3));
-  } finally { vi.useRealTimers(); }
-});
-
-it('never reads the list on a timer', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue(listOf(item()));
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  try {
-    render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-    await screen.findByText('TEST-0');
-    await act(async () => { vi.advanceTimersByTime(60_000); });
-    expect(api.getWorkItems).toHaveBeenCalledTimes(1);
-  } finally { vi.useRealTimers(); }
-});
-
-// With no poll behind it, a dropped feed would leave old rows looking current.
-it('says the list is not live while the feed is down', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue(listOf(item()));
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  await screen.findByText('TEST-0');
-  FakeSocket.open();
-  await dropFeed();
-  expect(await screen.findByText('Live updates paused')).toBeInTheDocument();
-});
 
 it('reads the item again when the feed names it', async () => {
   vi.spyOn(api, 'getWorkItem').mockResolvedValue(detail());
@@ -1080,77 +780,4 @@ it('reads the plan steps again on Refresh workflow', async () => {
   await waitFor(() => expect(steps).toHaveBeenCalledTimes(1));
   fireEvent.click(screen.getByRole('button', { name: 'Refresh workflow' }));
   await waitFor(() => expect(steps).toHaveBeenCalledTimes(2));
-});
-
-// Step 6: a decision opened beside the list follows the item's change notices.
-const BINDING = 'TEST-binding';
-const waitingItem = (): Detail => ({ ...detail(), phase: 'plan', workflowStatus: 'waiting_approval', preparation: prepared(), gate: openGate().gate });
-const openGate = (): approvalsApi.Approval => ({ workItemId: 'TEST-item-0', issueKey: 'TEST-0', gate: { id: 'TEST-gate', version: 1, state: 'OPEN', phase: 'plan',
-  generation: 1, itemRevision: 1, policyRevision: 1, artifact: BINDING, openedAt: '2026-09-13T12:00:00Z', expiresAt: '2999-01-01T00:00:00Z', resolver: null, channel: null, note: null } });
-const answeredCalls = (answered: boolean) => vi.mocked(approvalsApi.approvals).mock.calls.filter(([history]) => history === answered).length;
-async function showListWith(address: string, approvals: () => approvalsApi.Approval[]) {
-  vi.spyOn(auth, 'fetchMe').mockResolvedValue(SIGNED_IN);
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue(listOf(item()));
-  vi.spyOn(approvalsApi, 'approvals').mockImplementation(async () => approvals());
-  vi.spyOn(preparationApi, 'preparationEvidence').mockResolvedValue({ reason: null, detail: null, specification: 'TEST-specification',
-    instruction: 'TEST-step', binding: BINDING });
-  render(<MemoryRouter initialEntries={[address]}><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  await screen.findByText('TEST-0');
-}
-/** Opens the feed and waits until the open's re-reads are done, so a later count is the notice's alone. */
-async function openFeed() {
-  FakeSocket.open();
-  await waitFor(() => expect(api.getWorkItems).toHaveBeenCalledTimes(2));
-  await act(async () => {});
-}
-
-it('reads an open decision again when its item changes', async () => {
-  vi.spyOn(api, 'getWorkItem').mockResolvedValue(waitingItem());
-  await showListWith('/work-items?decide=TEST-item-0', () => [openGate()]);
-  await screen.findByRole('dialog', { name: 'Approve the plan' });
-  await openFeed();
-  const decisions = answeredCalls(false), items = vi.mocked(api.getWorkItem).mock.calls.length;
-  FakeSocket.push({ changed: ['TEST-item-0'] });
-  await waitFor(() => expect(answeredCalls(false)).toBe(decisions + 1));
-  await waitFor(() => expect(api.getWorkItem).toHaveBeenCalledTimes(items + 1));
-});
-
-// The gate was answered on the tracker: the panel must stop offering an answer the server would refuse.
-it('hides Approve when a notice closes the decision elsewhere', async () => {
-  vi.spyOn(api, 'getWorkItem').mockResolvedValue(waitingItem());
-  let open = true;
-  await showListWith('/work-items?decide=TEST-item-0', () => (open ? [openGate()] : []));
-  const approve = await screen.findByRole('button', { name: 'Approve' });
-  await waitFor(() => expect(approve).toBeEnabled());
-  await openFeed();
-  open = false;
-  FakeSocket.push({ changed: ['TEST-item-0'] });
-  expect(await screen.findByText(/This item has no open decision/)).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
-});
-
-it('reads past decisions again when an item changes', async () => {
-  await showListWith('/work-items?history=1', () => []);
-  await screen.findByText('No decision has been answered, expired or replaced yet.');
-  await openFeed();
-  const past = answeredCalls(true);
-  FakeSocket.push({ changed: ['TEST-item-0'] });
-  await waitFor(() => expect(answeredCalls(true)).toBe(past + 1));
-});
-
-it('keeps the decision on screen when a re-read fails', async () => {
-  vi.spyOn(api, 'getWorkItem').mockResolvedValueOnce(waitingItem()).mockRejectedValue(new Error('TEST-item outage'));
-  await showListWith('/work-items?decide=TEST-item-0', () => [openGate()]);
-  await screen.findByRole('dialog', { name: 'Approve the plan' });
-  FakeSocket.open();
-  FakeSocket.push({ changed: ['TEST-item-0'] });
-  expect(await screen.findByText(/TEST-item outage/)).toBeInTheDocument();
-  expect(screen.getByRole('dialog', { name: 'Approve the plan' })).toBeInTheDocument();
-});
-
-it('opens on the page the URL names, so Back and a shared link land on the same rows', async () => {
-  vi.spyOn(api, 'getWorkItems').mockImplementation(async (offset = 0, limit = 50) => ({ items: [item(offset)], total: 100, offset, limit }));
-  render(<MemoryRouter initialEntries={['/?page=2']}><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByText('51–51 of 100')).toBeInTheDocument();
-  expect(api.getWorkItems).toHaveBeenLastCalledWith(50, 50, []);
 });

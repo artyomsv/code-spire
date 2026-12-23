@@ -77,6 +77,8 @@ public final class PublisherOutcome {
 
     private final PublisherPaths paths = new PublisherPaths();
 
+    private final StoreReport stored = new StoreReport();
+
     private final Set<String> handoffRefusals = new LinkedHashSet<>();
 
     private final HandoffArtifact artifact;
@@ -154,6 +156,7 @@ public final class PublisherOutcome {
             case "artifact_part" -> artifact.part(node);
             case "step_summary" -> stepSummary = capped(node, HandoffText.STEP_SUMMARY);
             case "repository_changed" -> repositoryChanged = Math.max(0, node.path("bundles").asInt(0));
+            case "store_bundle", "stored", "store_failed" -> stored.accept(node);
             case "handoff_file_refused" -> refuse(node.path("file").asText(""), node.path("why").asText(""));
             default -> {
             }
@@ -174,6 +177,11 @@ public final class PublisherOutcome {
     boolean gateAnswered() {
         return checkpointHead != null || refused()
                 || (failureCause != null && !NON_TERMINAL_CAUSES.contains(failureCause));
+    }
+
+    /** What the unit said about sending its work to a build store. */
+    StoreReport stored() {
+        return stored;
     }
 
     public boolean refused() {

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.store.SealedBuildStore;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RuntimeCallFailedException;
@@ -24,6 +25,7 @@ class CheckpointStartTest {
     private boolean found = true;
     private boolean readable = true;
     private boolean answers = true;
+    private final FakeStoredBuilds stored = new FakeStoredBuilds();
 
     /** An arm that answers the two questions a start asks, and nothing else. */
     private PublicationRuntime arm() {
@@ -49,7 +51,7 @@ class CheckpointStartTest {
 
     @Test
     void aCheckpointThatIsFoundAndReadableIsKept() {
-        CheckpointStart start = new CheckpointStart(arm());
+        CheckpointStart start = new CheckpointStart(arm(), stored);
 
         assertEquals(PREVIOUS, start.readable(retry()).execution().startFromRunId());
         assertFalse(start.gone(retry().requiringCheckpoint()));
@@ -59,7 +61,7 @@ class CheckpointStartTest {
     void aRetryWhoseCheckpointTheArmCannotReadStartsFromTheBase() {
         readable = false;
 
-        RunCommand.ExecuteWorkRun started = new CheckpointStart(arm()).readable(retry());
+        RunCommand.ExecuteWorkRun started = new CheckpointStart(arm(), stored).readable(retry());
 
         assertNull(started.execution().startFromRunId());
         assertTrue(started.execution().prompt().endsWith(CheckpointStart.BASE_FALLBACK_NOTE));
@@ -69,7 +71,7 @@ class CheckpointStartTest {
     void aPlanStepWhoseCheckpointTheArmCannotReadIsGoneAndIsNeverReplaced() {
         readable = false;
         RunCommand.ExecuteWorkRun step = retry().requiringCheckpoint();
-        CheckpointStart start = new CheckpointStart(arm());
+        CheckpointStart start = new CheckpointStart(arm(), stored);
 
         assertTrue(start.gone(step));
         assertEquals(PREVIOUS, start.readable(step).execution().startFromRunId());
@@ -79,7 +81,7 @@ class CheckpointStartTest {
     @Test
     void anArmThatCannotAnswerDecidesNothing() {
         answers = false;
-        CheckpointStart start = new CheckpointStart(arm());
+        CheckpointStart start = new CheckpointStart(arm(), stored);
 
         assertEquals(PREVIOUS, start.readable(retry()).execution().startFromRunId());
         assertFalse(start.gone(retry().requiringCheckpoint()));
@@ -90,15 +92,57 @@ class CheckpointStartTest {
         found = false;
         readable = true;
 
-        assertTrue(new CheckpointStart(arm()).gone(retry().requiringCheckpoint()));
+        assertTrue(new CheckpointStart(arm(), stored).gone(retry().requiringCheckpoint()));
+    }
+
+    /** Its disk may be freed already, so the arm is not asked: it would call the build gone. */
+    @Test
+    void aCheckpointInABuildStoreIsReadableWithoutTheDisk() {
+        stored.answer = StoreAnswer.THERE;
+        found = false;
+        CheckpointStart start = new CheckpointStart(arm(), stored);
+
+        assertFalse(start.isUnanswered(retry()));
+        assertFalse(start.gone(retry().requiringCheckpoint()));
+        assertEquals(PREVIOUS, start.readable(retry()).execution().startFromRunId());
+    }
+
+    @Test
+    void anObjectThatIsMissingIsGoneUnlessTheDiskStillHasTheBuild() {
+        stored.answer = StoreAnswer.MISSING;
+        CheckpointStart start = new CheckpointStart(arm(), stored);
+        assertFalse(start.gone(retry().requiringCheckpoint()));
+
+        found = false;
+
+        assertTrue(start.gone(retry().requiringCheckpoint()));
+        assertNull(start.readable(retry()).execution().startFromRunId());
+        SealedBuildStore holder = new SealedBuildStore(FakeStoredBuilds.STORE, 1, "TEST-ciphertext");
+        RunCommand.ExecuteWorkRun fromBase = start.readable(retry().withStore(holder).withStartStore(holder));
+        assertNull(fromBase.startStore(), "a build from the base reads no store");
+        assertEquals(holder, fromBase.store());
+    }
+
+    @Test
+    void aStoreThatGivesNoAnswerHasNotLostTheCheckpoint() {
+        stored.answer = StoreAnswer.NO_ANSWER;
+        stored.pause = java.time.Duration.ZERO;
+        found = false;
+        CheckpointStart start = new CheckpointStart(arm(), stored);
+
+        assertTrue(start.isUnanswered(retry()));
+        assertFalse(start.gone(retry().requiringCheckpoint()));
+        assertEquals(PREVIOUS, start.readable(retry()).execution().startFromRunId());
     }
 
     @Test
     void aBuildFromTheBaseAsksNothing() {
         found = false;
-        CheckpointStart start = new CheckpointStart(arm());
+        CheckpointStart start = new CheckpointStart(arm(), stored);
 
         assertFalse(start.gone(FIRST));
+        assertFalse(start.isUnanswered(FIRST));
         assertEquals(FIRST, start.readable(FIRST));
+        assertEquals(0, stored.asked);
     }
 }

@@ -1,0 +1,70 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import SettingsGeneral from './SettingsGeneral';
+import * as api from '../api';
+import * as checkLogApi from '../checkLogLimitApi';
+import * as diffLimitApi from '../reviewDiffLimitApi';
+import * as maxAgentsApi from '../reviewMaxAgentsApi';
+import * as restartApi from '../automaticRestartApi';
+import { queryWrapper } from '../test/queryWrapper';
+import { CHECK_LOG_LIMIT_REFUSED } from './CheckLogLimitField';
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  vi.spyOn(restartApi, 'getAutomaticRestart').mockResolvedValue({
+    skipped: true, failed: true, intervalMinutes: 15, windowHours: 24, maximum: 3,
+  });
+  vi.spyOn(diffLimitApi, 'getReviewDiffLimit').mockResolvedValue({ limitTokens: null });
+  vi.spyOn(maxAgentsApi, 'getReviewMaxAgents').mockResolvedValue({ maxAgents: null });
+  vi.spyOn(api, 'getReviewSettings').mockResolvedValue({ maxAttempts: 3, backoffBaseMs: 5000, backoffFactor: 2 });
+  vi.spyOn(api, 'getConversationSettings').mockResolvedValue({
+    level: 'REPORT_ONLY', turnCap: 4, maxAttempts: 5, backoffBaseMs: 2000, backoffFactor: 2,
+  });
+  vi.spyOn(api, 'getCapSettings').mockResolvedValue({
+    maxChangedFiles: null, maxDiffBytes: null, spendCapMillicents: null, callCap: null, windowMinutes: 1440,
+  });
+});
+
+async function open(stored: checkLogApi.StoredCheckLogLimit) {
+  vi.spyOn(checkLogApi, 'getCheckLogLimit').mockResolvedValue(stored);
+  const put = vi.spyOn(checkLogApi, 'putCheckLogLimit').mockImplementation(async value => value);
+  render(<SettingsGeneral />, { wrapper: queryWrapper() });
+  const input = await screen.findByRole<HTMLInputElement>('textbox', { name: 'CI log limit (KiB)' });
+  const save = (value?: string) => {
+    if (value !== undefined) fireEvent.change(input, { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  };
+  return { input, put, save };
+}
+
+it('shows the default as an empty field and saves a typed limit', async () => {
+  const { input, put, save } = await open({ limitKib: null });
+  expect(input.value).toBe('');
+  expect(input.placeholder).toBe('256');
+  save('1024');
+  await waitFor(() => expect(put).toHaveBeenCalledWith({ limitKib: 1024 }));
+});
+
+it('sends null, never 0, when a stored limit is cleared', async () => {
+  const { put, save } = await open({ limitKib: 512 });
+  save('');
+  await waitFor(() => expect(put).toHaveBeenCalledWith({ limitKib: null }));
+});
+
+it.each(['15', '4097', '300.5', '1e', '1e3'])('refuses %s and sends nothing', async value => {
+  const { put, save } = await open({ limitKib: null });
+  save(value);
+  expect(await screen.findByText(CHECK_LOG_LIMIT_REFUSED)).toBeInTheDocument();
+  expect(put).not.toHaveBeenCalled();
+});
+
+it('clears an invalid stored value with a blank Save, and leaves a valid one alone', async () => {
+  const { put, save } = await open({ limitKib: null, invalidStoredValue: true });
+  save();
+  await waitFor(() => expect(put).toHaveBeenCalledWith({ limitKib: null }));
+  put.mockClear();
+  await screen.findByText('Saved');
+  save();
+  await screen.findByText('Saved');
+  expect(put).not.toHaveBeenCalled();
+});

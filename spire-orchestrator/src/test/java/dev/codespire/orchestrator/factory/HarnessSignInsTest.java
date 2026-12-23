@@ -216,7 +216,7 @@ class HarnessSignInsTest {
         signIns.completed(completion(view.id(), SUBSCRIPTION_FILE));
 
         withNothingElseAvailable(() -> {
-            pool.add("TEST-seat-real-key", "openai", "https://api.example.test", "sk-TEST-not-real");
+            TestPoolKeys.add("TEST-seat-real-key", "openai", "sk-TEST-not-real");
 
             var selection = AnyKeyKind.select(pool);
 
@@ -330,7 +330,7 @@ class HarnessSignInsTest {
     @Test
     void aNameTakenWhileApprovingRefusesInsteadOfLosingTheCredential() {
         HarnessSignIns.View view = start("TEST-seat-stolen");
-        pool.add("TEST-seat-stolen", "openai", "https://api.example.test", "sk-TEST-not-real");
+        TestPoolKeys.add("TEST-seat-stolen", "openai", "sk-TEST-not-real");
 
         signIns.completed(completion(view.id(), SUBSCRIPTION_FILE));
 
@@ -398,7 +398,7 @@ class HarnessSignInsTest {
     /** The name is refused BEFORE a container starts, not after a person has signed in for nothing. */
     @Test
     void aNameAlreadyUsedByACredentialIsRefusedBeforeAnythingStarts() {
-        pool.add("TEST-seat-taken", "openai", "https://api.example.test", "sk-TEST-not-real");
+        TestPoolKeys.add("TEST-seat-taken", "openai", "sk-TEST-not-real");
 
         HarnessSignIns.Started refused = signIns.start("TEST-seat-taken", HARNESS, "TEST-operator");
 

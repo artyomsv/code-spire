@@ -88,6 +88,9 @@ class FixRunDispatcherTest extends FixRunDispatcherFixture {
         assertEquals(THREAD, row.findingRef());
         assertEquals(COMMENT, row.commentId());
         assertEquals(CREDENTIAL_ID, row.harnessCredentialId());
+        assertEquals(SECRET_VERSION, row.credentialVersion(), "the secret this run was given, not one entered since");
+        assertEquals(new dev.codespire.contract.work.HarnessPayer(CREDENTIAL_ID.toString(), SECRET_VERSION),
+                launched.getFirst().payer(), "and the command says the same, for the worker to return");
     }
 
     /** A fix run uses the exact image the worker read, so every worker runs the same one (review of PR #167). */

@@ -51,6 +51,7 @@ final class RunOutcomes {
             return unobserved(launch, observed);
         }
         if (outcome.failureCause().isPresent() && outcome.pushedRef().isEmpty() && !outcome.refused()
+                && !(leftUnresolved(outcome) && agentFailed(launch, observed))
                 && (launch.work() == null || outcome.checkpointHead().isEmpty())) {
             // The publisher failed, but the AGENT ran to completion first and bought its tokens.
             return failure(launch.command(), outcome.failureCause().orElseThrow(), outcome.failureDetail())
@@ -73,6 +74,18 @@ final class RunOutcomes {
         }
         return new RunResult.RunFinished(launch.command().runId(), outcome.pushedRef().orElse(null),
                 outcome.changedPaths(), outcome.blocked(), usageOf(launch.adapter(), summary), false, List.of());
+    }
+
+    /**
+     * A merge whose conflict marks are left explains nothing when the agent itself failed: the marks were there before it
+     * started, and a refused credential or a timeout must keep its own cause.
+     */
+    private static boolean leftUnresolved(PublisherOutcome outcome) {
+        return outcome.failureCause().filter("MERGE_UNRESOLVED"::equals).isPresent();
+    }
+
+    private static boolean agentFailed(RunLauncher.Launch launch, Observed observed) {
+        return !launch.adapter().classify(observed.finalization().exitCode(), observed.seen().summary()).succeeded();
     }
 
     /**
@@ -117,7 +130,7 @@ final class RunOutcomes {
     private RunResult.RunFailed unobservedFailure(RunLauncher.Launch launch, Observed observed) {
         PublisherOutcome outcome = observed.outcome();
         Finalization finalization = observed.finalization();
-        if (outcome.failureCause().isPresent()) {
+        if (outcome.failureCause().isPresent() && !leftUnresolved(outcome)) {
             // A forge that rejected the final checkpoint is the fact worth classifying, not the
             // clock that ran out around it.
             return failure(launch.command(), outcome.failureCause().orElseThrow(),

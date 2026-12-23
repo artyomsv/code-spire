@@ -75,6 +75,27 @@ class MessagingChannelsAreDeclaredTest {
     }
 
     @Test
+    void theWorkersSlotsHaveTheirOwnTopic() {
+        String yaml = applicationYaml();
+        int channel = yaml.indexOf("run-worker-status-out:");
+        assertTrue(channel > 0, "without it the orchestrator never hears of this worker");
+        assertTrue(yaml.substring(channel, yaml.indexOf("run-verifications-out:", channel)).contains("topic: cs.run-worker-status"));
+        assertTrue(yaml.contains("status-interval: 30s"), "the orchestrator forgets a worker after 90 s of silence");
+    }
+
+    /** Under a shared group only one worker would get the new keys. */
+    @Test
+    void everyWorkerReadsTheListOfBuildStores() {
+        String yaml = applicationYaml();
+        int channel = yaml.indexOf("build-stores-in:");
+        assertTrue(channel > 0, "without it a worker never hears of changed keys");
+        String declared = yaml.substring(channel, yaml.indexOf("run-commands-in:", channel));
+        assertTrue(declared.contains("topic: cs.build-stores"));
+        assertTrue(declared.contains("id: spire-run-worker-build-stores-${quarkus.uuid}"));
+        assertTrue(declared.contains("failure-strategy: ignore"));
+    }
+
+    @Test
     void theTwoChannelsResolveToDifferentTopicsAndDifferentGroups() {
         String yaml = applicationYaml();
 
@@ -105,14 +126,41 @@ class MessagingChannelsAreDeclaredTest {
                         + " raised from after the incident that guard exists to prevent");
     }
 
+    /**
+     * The other half. A run holds one of the work channel's slots for its whole duration, so the control lane must
+     * share neither the channel nor its pool: a cancel or a permit would wait until a run ends.
+     */
     @Test
-    void executionStaysOnTheOrderedWorkChannel() {
-        // The other half. Control being unordered is only safe because execution is not: the
-        // launcher holds the work channel for a run's whole duration by design.
+    void executionHoldsAPoolThatControlNeverWaitsFor() {
         Incoming incoming = onCommand().getAnnotation(Incoming.class);
+        Blocking work = onCommand().getAnnotation(Blocking.class);
 
         assertNotNull(incoming);
         assertEquals(WORK_CHANNEL, incoming.value());
+        assertNotNull(work, "a run holds its thread for its whole wall clock");
+        assertEquals("build-runs", work.value());
+        assertFalse(work.ordered(), "a free slot must not wait for the run before it");
+        assertEquals(Blocking.DEFAULT_WORKER_POOL, onControl().getAnnotation(Blocking.class).value(),
+                "on the runs' pool a cancel would wait for a free slot");
+    }
+
+    /** One slot unless the operator asks for more, and the pool's size is that setting. */
+    @Test
+    void theBuildPoolIsAsLargeAsTheOperatorSays() {
+        assertTrue(applicationYaml().contains("build-concurrency: ${SPIRE_RUN_BUILD_CONCURRENCY:1}"));
+        assertTrue(poolBlock("build-runs").contains("max-concurrency: ${spire.run.build-concurrency}"));
+    }
+
+    /**
+     * The library's own values are 60 s and 5 s. With them a stop would end by the kill, and the runs would never be
+     * interrupted while the database is there. StopTime adds these to the shutdown budget.
+     */
+    @Test
+    void bothRunPoolsAreInterruptedBeforeTheWorkerIsKilled() {
+        for (String pool : java.util.List.of("review-runs", "build-runs")) {
+            assertTrue(poolBlock(pool).contains("shutdown-timeout: 5000"), pool);
+            assertTrue(poolBlock(pool).contains("shutdown-check-interval: 1000"), pool);
+        }
     }
 
     /**
@@ -145,7 +193,7 @@ class MessagingChannelsAreDeclaredTest {
 
     /**
      * Reviews run side by side on their own named pool, bounded per run-worker instance, so a review does not wait
-     * for another review either, up to the cap, and never takes the build lane's one execution slot.
+     * for another review either, up to the cap, and never takes one of the build lane's slots.
      */
     @Test
     void theReviewLaneRunsOnItsOwnBoundedPool() {
@@ -222,6 +270,15 @@ class MessagingChannelsAreDeclaredTest {
         } catch (IOException e) {
             throw new IllegalStateException("application.yml could not be read", e);
         }
+    }
+
+    /** A worker pool's key and its values. */
+    private static String poolBlock(String pool) {
+        String yaml = applicationYaml();
+        int start = yaml.indexOf("\n      " + pool + ":");
+        assertTrue(start >= 0, pool + " is not declared");
+        java.util.regex.Matcher end = java.util.regex.Pattern.compile("\\n {0,6}\\S").matcher(yaml);
+        return end.find(start + 1) ? yaml.substring(start, end.start()) : yaml.substring(start);
     }
 
     /** From a channel's own key to the next one at the same indentation. */

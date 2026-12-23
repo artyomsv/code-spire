@@ -73,6 +73,18 @@ went on another way, a close, a merge, a land fix, a readmission or a Stop, and 
 (written when the next review of a later head is observed). Unique on `(work_item_id, generation, reviewed_head)`, so
 one head is fixed at most once. Its triggers send `work_item_changed`.
 
+V156 adds `work_review_fix.target_kind` (`findings`, `checks`; every earlier row is `findings`) and the state
+`ci_failed`: CI failed on the round's push, so the review was skipped, `fixed_head` is that push and `still_open` is
+null. `still_open` is null for a `done` round of checks too: a review does not say which failed checks are left.
+
+V162 adds `work_review_fix.superseded`: a Recheck set aside this handed-over round of a base merge and may make another on
+the same head (artyomsv/code-spire#694). The unique index on `(work_item_id, generation, reviewed_head)` now covers only
+rows that are not superseded.
+
+V157 adds `work_check_log_notice`, one row per `(work_item_id, generation)`: the latest read of failed checks met logs
+longer than the CI log limit. `head_commit`, `limit_kib`, `logs` (read), `oversized`, `largest_bytes` (null when unknown).
+Sizes only, so nothing is encrypted. A read whose logs all fit deletes the row; one that fetched no log leaves the row of the same head. Its trigger sends `work_item_changed`.
+
 V149 adds `repository_agent_internet`: `revision`, `mode` (`installed`, `off`, `hosts`, `open`), `hosts`, `updated_by` and
 `updated_at`. No row is `installed`. `run_egress` gains `source` (`model`, `web`; part of its key) and `unreached`.
 V96 adds `repository_build_defaults.preparation` (`composed`, `generated`), default `composed` for every
@@ -172,8 +184,8 @@ falling back to the default.
 
 The review model is chosen where it is used, not on the provider (2026-11-20,
 docs/superpowers/specs/2026-11-20-llm-provider-without-model-design.md). `llm_provider` is a connection
-(name, type, base URL, encrypted key, temperature, max tokens, enabled, default); V119 drops its `model`
-column. The global default model is the app setting `llm.default-model` (`app_setting`, V7), written
+(name, type, base URL, temperature, max tokens, enabled, default); V119 drops its `model`
+column, and V159 moves its key to the shared pool ("Provider keys and budgets", below). The global default model is the app setting `llm.default-model` (`app_setting`, V7), written
 together with the default provider in one transaction and cleared when the default provider is deleted;
 it counts only while a default provider is enabled. V118 adds nullable `repository.review_llm_model`:
 the model a repository's reviews use with `review_llm_provider_id`. V118 copied the default provider's
@@ -335,13 +347,122 @@ nullable): a rate-limited run's claim on its seat rest, written in the same tran
 A replayed `CREDENTIAL_RATE_LIMITED` finds it and rests nothing; a failed rest write rolls it back, so a redelivery
 rests the seat once.
 
+## The factory queue (orchestrator V160)
+
+V160 adds `run_worker`: `worker_id` (key), `arm` (`DOCKER`, `KUBERNETES`), `build_slots` (0 and up), `sequence` (the
+worker's own count of its statuses; a status that is not higher is dropped) and `seen_at`, the
+database's time when the worker's last `RunWorkerStatus` was stored. An empty table means that no worker ever reported,
+and then nothing waits for a slot. Rows not seen for 24 hours are deleted when another status is stored, so the table never
+becomes empty by itself. It also adds to `work_verify_effect`:
+
+- `sent_at` (nullable): when the check was claimed for its send. Its deadline counts from it, or from `created_at` for a row from
+  before V160.
+- `sent_limit_seconds` (nullable): the time limit that was sent, which is shorter than the preparation's when the item had less
+  time left. The deadline uses it; a row from before V160 counts with the preparation's limit.
+- `needs_slot`: false for a check with no commands, which is answered without a run worker. True for every row from before V160;
+  the claim of such a row still answers it without a slot.
+
+`factory_run.slot_ack_at` is when a person dismissed the bell's row about a run past the slot limit. It is not `attention_ack_at`,
+which dismisses a refused push.
+
+## Build storage (orchestrator V161, ADR-053)
+
+Where finished builds are to be kept while they wait. Not the `BlobStore` of §4, which holds review context in Postgres.
+
+`build_store` has one row for each place that was ever saved. A place is `endpoint`, `bucket` and `path_prefix` (unique
+together), stored in one normal form: lower-case scheme and host, no default port, no slash at the end.
+
+- `region`, `path_style`: may change without making it another place. Another `path_style` needs new keys, because it changes
+  the host that is called.
+- `access_key_enc`, `secret_key_enc`: encrypted with the AAD `build-store:<id>:<access-key or secret-key>:<place>`. The place is `endpoint`,
+  `bucket`, `path_prefix` and `path` or `host` for `path_style`, each with its length in front (`11:test-bucket`), so two places
+  never give the same text. The issue names only `build-store:<id>`, which leaves two holes. A secret key that was moved to the
+  other column would be read as the access key, whose end is shown and which is sent as it is. And a person who can write to
+  the table could change the address, so that Test sends a signed request there. Now a change of any part outside the app makes
+  the keys unreadable. `path_prefix` does not change the host, but it says which builds the keys work on, and a row never
+  changes it. `region` is not in the AAD: it does not change where a request goes. Every save encrypts both keys again.
+  **Only `BuildStoreCipher` may open these keys,** also for the tasks that will use the store (artyomsv/code-spire#674 and
+  later). It takes the whole row, so the place cannot be left out.
+- `revision`: raised by each save of the row, so a reader can tell that its keys or its region changed.
+- `retired_at`: set when another place or disk is selected. The row and its keys stay. A save of the same place clears it.
+
+`build_store_selection` has one row: `selected_id` (null is disk, the default) and `revision`, which each save raises. A save
+locks this row and is refused when it carries an older revision, also while disk is selected.
+
+**V163** adds `build_store.deleted_at`. An admin deleted the place: both keys are null (a CHECK ties them to it), and the row
+stays, so every `BuildStoresCurrent` can name its id. A place is unique only among the rows that are not deleted; saved again it
+is a new row. `factory_run` gets `asked_store_id` (the store that was selected when the build was sent), `held_in` (`DISK`, `STORE`, or
+`NONE` for a plan step that committed nothing), `held_store_id`, `held_host` and `held_why`, as the run worker said them. One
+`held_why` is written at the dispatch: `keys_unreadable`, when the saved keys could not be opened and the build was sent without a store. No foreign keys, because the ids come back in a
+message. A place cannot be deleted while a build of an item that has not ended is held in it, or was sent with it and has not
+said where it is. A delivery that waits for a store has `work_delivery_effect.reason = 'build_store_unavailable'`, and
+`not_before` says when a pass looks at it again (one minute later), so it does not take a place from other deliveries. Its `permit` holds no store.
+
+**Run worker V8** (schema `runworker`). `build_store` is this worker's copy of every store: `id`, `revision`, and `connection`
+encrypted with the AAD `worker-build-store:<id>`. When the orchestrator says that the store was deleted, `connection` becomes null and
+`deleted_at` is set. The row stays, so a command that was sent before the delete does not bring the keys back.
+`work_publication_declined` has one row for each permit that was not taken because the store gave no answer: `attempt_id` and
+`issued_at` name the permit, and `reported_at` is null until the broker has the report. Rows go a day after the permit expired.
+No row of this schema holds a command with a store: `work_run.execution`, `work_run.permit` and `work_verify.command` are saved without it.
+`work_run` gets:
+
+- `store_id`, `object_key`, `data_key`: written with the claim, before anything exists, so an uploaded object always has a row
+  that names it. `data_key` is the random key of this one build, encrypted.
+- `stored_at`, `stored_bytes`: the store confirmed the object with this size. Only then is it read. Nothing writes them yet
+  (artyomsv/code-spire#682).
+- `handoff_dropped_at`: the disk of the build was removed because the object holds the build. A CHECK allows it only after
+  `stored_at`.
+- `object_checked_at`, `object_deleted_at`: the object is a debt of its own. `released_at` is about the disk and does not wait
+  for it, so a store that is down holds up no disk. The least recently tried object goes first.
+
+**The object** is `<path>/<sha256 of the run id>/handoff.v1`: one git bundle, the one that the gate proved, encrypted with Tink streaming AEAD
+(`KeptWorkCipher`, `AES256_GCM_HKDF_1MB`) under the key of its row, with the run id as associated data. One bundle is enough:
+it holds everything from the base to the approved head, also after several plan steps (`OneBundleIsEnoughTest`).
+
+## Provider keys and budgets (orchestrator V159)
+
+`harness_credential` is now the one table of vendor keys, for reviews and runs. V159 adds:
+
+- `provider_id` (UUID, `llm_provider`, set null when the provider goes): the provider an API key belongs to. The CHECK
+  `harness_credential_key_has_provider` lets only a seat or an erased key have none.
+- `budget_millicents` (above zero, and at most 2^53 - 1 through the API, so a browser reads it exactly; null is no budget) and `budget_reset_day` (1 to 31, default 1).
+- `base_url` of an API key has a new meaning: the address its secret was accepted at. No statement picks a key whose
+  `provider_base_url(type, base_url)` differs from its provider's (`UsableKeys`). V159 sets it to the address of the
+  provider each key is joined to; adding, replacing and a passing Check set it later. The address a key is sent to is read
+  from the provider. A seat's `base_url` is not touched.
+- `llm_provider.api_key_base_url`: the address of a provider's own key that is still to move. It is kept apart because the
+  move can wait for a restored keyset, and the provider can get another address meanwhile.
+- `key_changed_at`: when an operator last replaced the secret of an API key.
+- `secret_version` (1 for every row at first): counted up by a trigger each time `api_key` changes, a seat's renewed
+  sign-in included. `factory_run.credential_version` is the version a run was given, so a run's 401 marks the key only
+  while it still holds that secret. Null for a run from before V159, which is judged by `key_changed_at` and its start.
+  The mark takes the run's claim `credential_feedback_at` in the same statement, so one run refuses a key once.
+
+The first orchestrator start after V159 compares all keys with each other, names copies in its log, and writes the app
+setting `provider-keys.copies-compared`. Later starts decrypt the keys only while a provider's old key is still to move.
+
+`review_key_use` (`review_id`, `slot`, `credential_id`, `chosen_at`; key `review_id` + `slot`) holds the key that one
+review round or one reply uses now, under the slot of `CallRefs`. It does not say who paid: each answer names the key of
+its call (`ModelUsage.paidBy`), and the row is the fallback for an older worker. A separate review agent has a slot of its
+own for the key its call was sent with, which is the key to check when that call fails. A key named here is erased and not
+deleted, so a late charge still has its name.
+
+`key_budget_start(day, at)` and `key_budget_next(day, at)` give the first instant of the period that holds `at` and of
+the next one. What a key spent is a sum over `llm_charge`, never a stored value; the index
+`llm_charge_credential_idx (credential_ref, priced_at) INCLUDE (cost_millicents)` serves it without a read of the table.
+
+`llm_provider.api_key` is nullable. V159 links each live API key to a switched-on provider of the same type and base URL,
+and makes one that is not the default where none exists. SQL cannot move the provider's own key, because a ciphertext is
+bound to its row. `ProviderKeyMove` does it at startup, in one transaction under an advisory lock, and empties the
+column. A secret it cannot decrypt stays in the column and is named in the log at every start.
+
 ## 1. Two layers of data
 
 | Layer | What | Where it lives |
 |---|---|---|
 | **Value types** | Immutable records that are event payloads and port arguments | in-memory / serialized in events & blobs |
 | **Event store** | The append-only, versioned log of events — **source of truth** | `spire-orchestrator` Postgres |
-| **Object store** | In-flight large payloads (assembled context), **encrypted client-side** | S3-compatible (**MinIO** self-host) via `BlobStore` port |
+| **Object store** | In-flight large payloads (assembled context), **encrypted client-side** | Postgres today (`PostgresBlobStore`); S3-compatible (Garage, SeaweedFS or a cloud store) is possible via the `BlobStore` port |
 | **Read models** | Disposable projections rebuilt from events | owning service's Postgres (e.g. `spire-ui`) |
 | **Symbol index** *(P3, rung 2)* | Code structure — identifiers and paths, never content | `spire-review-worker` Postgres (ADR-026) |
 
@@ -382,7 +503,8 @@ Review output:
 enum   Severity { BLOCKER, MAJOR, MINOR, INFO, NIT }
 record Finding(String path, LineRange range, Severity severity, String message,
                String suggestion)                                   // suggestion = proposed replacement, nullable
-record ModelUsage(String model, List<TokenCount> counts, int reportedTotal, boolean reconciled)  // NO money: ADR-023 removed the cost field, pricing is the orchestrator's (ADR-018)
+record ModelUsage(String model, List<TokenCount> counts, int reportedTotal, boolean reconciled,
+                  String paidBy, Integer run)  // paidBy: pool id of the API key, run: the review run that sent the call; both nullable. NO money: ADR-023 removed the cost field, pricing is the orchestrator's (ADR-018)
 record ReviewResult(List<Finding> findings, String summary, ModelUsage usage)   // rides inline in events (ADR-011)
 ```
 
@@ -407,7 +529,8 @@ record Completion(String text, ModelUsage usage)
 **Event payloads are records too** — the envelope (CONTRACT.md §3) wraps a typed payload. Example:
 ```java
 record ReviewGenerated(String reviewId, long prId, String commit,
-                       List<Finding> findings, String summary, ModelUsage usage)  // findings INLINE (small), not a blob — ADR-011
+                       List<Finding> findings, String summary, ModelUsage usage,
+                       Integer run)  // findings INLINE (small), not a blob — ADR-011; run nullable: whose command it answers
 ```
 
 ## 3. Persistence — the event store (versioned source of truth)
@@ -438,16 +561,16 @@ record ReviewGenerated(String reviewId, long prId, String commit,
 - The `event_log` **doubles as the transactional outbox**: the dispatcher tails `global_position`,
   publishes to Kafka, and advances a checkpoint (no separate outbox table for the orchestrator).
 
-## 4. Persistence — object store (S3 / MinIO)
+## 4. Persistence — object store (S3-compatible)
 
 Large **in-flight** payloads are encrypted objects, referenced by `…Ref` (the object key) in events.
-Backend is **S3-compatible object storage — MinIO for self-host** — behind a `BlobStore` port
+The design is **S3-compatible object storage** (Garage or SeaweedFS for self-host) behind a `BlobStore` port
 (swappable to AWS S3 / GCS). Established from v1 (not Postgres) to avoid a later migration.
 
 - **What's stored:** the **assembled context** only (transient; can be large — Confluence pages, code
   snippets). **Diffs are NOT stored** (decision 1 — re-fetched by commit). **Findings are NOT objects**
   — they go to a read-model table (§5).
-- **Client-side encryption:** payloads are **Tink-encrypted before upload**, so MinIO only ever holds
+- **Client-side encryption:** payloads are **Tink-encrypted before upload**, so the store only ever holds
   ciphertext; `key_id` travels in object metadata.
 - **Object key:** `CONTEXT/{reviewId}/{uuid}`.
 - **Lifecycle:** a bucket **TTL rule auto-deletes** context objects shortly after a review completes.
@@ -592,7 +715,7 @@ includes the account platform separately from the source type.
 
 ```
  event_log (source of truth, append-only)
-    │  payload.contextRef ─────────►  MinIO/S3 object (encrypted; CONTEXT; transient, TTL)
+    │  payload.contextRef ─────────►  S3 object (encrypted; CONTEXT; transient, TTL)
     │
     │  (dispatcher tails global_position → Kafka → projectors)
     ▼
@@ -615,7 +738,7 @@ includes the account platform separately from the source type.
 
 1. **Persist diffs? NO.** Re-fetched from Bitbucket by `(repo, commit)`; `DiffFetched` carries
    **metadata only** (files/languages/size), never diff content. No source in our storage.
-2. **Object store? S3/MinIO now** (not Postgres) — established from v1 to avoid a later migration; holds
+2. **Object store? S3-compatible now** (not Postgres) — established from v1 to avoid a later migration; holds
    only transient encrypted assembled-context with TTL auto-delete.
 3. **DB topology? One Postgres, schema-per-service** for v1.
 4. **Snapshots? Deferred** until streams grow.
@@ -627,10 +750,11 @@ includes the account platform separately from the source type.
 
 ## 8. Encryption at the data layer (recap, see SECURITY.md)
 - **Encrypted:** `event_log.payload`, `snapshot.state` (Tink AES-GCM envelope, `key_id`, rotation);
-  **MinIO/S3 objects** (client-side Tink before upload); `review_finding.message`/`suggestion` (may quote source).
+  **S3 objects** (client-side Tink before upload); `review_finding.message`/`suggestion` (may quote source).
 - **Cleartext (queryable):** read-model status/counts/ids/branch names, severities, timeline summaries.
 - **Encrypted credentials:** machine accounts in `scm_provider.auth_secret` (AAD
-  `provider:<id>`); LLM and harness credentials retain their separate registries and boundaries.
+  `provider:<id>`); vendor API keys and seats in `harness_credential.api_key` (AAD `harness-credential:<id>`, V159);
+  the keys of a build store in `build_store.access_key_enc` and `secret_key_enc` (AAD `build-store:<id>:<access-key or secret-key>:<place>`, V161; opened only by `BuildStoreCipher`).
 - **Never stored:** diffs/source (re-fetched by commit). Bootstrap encryption and service secrets
   come from the deployment secret store; registered account tokens are encrypted in PostgreSQL.
 

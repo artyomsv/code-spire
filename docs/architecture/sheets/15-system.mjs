@@ -16,7 +16,7 @@ export default {
 
     n('gw', 'service', 560, 130, 230, 100, 'spire-gateway', ['checks webhooks,', 'owns the registrations', 'sheet 01']),
     n('or', 'service', 940, 130, 260, 100, 'spire-orchestrator', ['decides each next step,', 'serves the dashboard', 'sheet 02']),
-    n('bus', 'topic', 560, 350, 640, 56, 'Kafka', ['23 topics: every message between services goes through here (sheet 12)']),
+    n('bus', 'topic', 560, 350, 640, 56, 'Kafka', ['25 topics: every message between services goes through here (sheet 12)']),
     n('run', 'service', 560, 520, 230, 100, 'spire-run-worker', ['places a run unit for', 'each run command', 'sheet 04']),
     n('rw', 'service', 940, 520, 260, 100, 'spire-review-worker', ['diff, context, LLM call,', 'posts to the forge', 'sheet 03']),
 
@@ -72,13 +72,17 @@ export default {
     { h: 'Where the coupling is stronger than the design says', items: [
       'The orchestrator deletes rows in the schema of the review worker. This is the one direct database call between two services.',
       'The factory pipeline in the orchestrator is driven by timers that poll its tables, not by messages.',
+<<<<<<< HEAD
       'The orchestrator is large: about 435 source files in 27 top-level packages, and 153 migrations. The reviewer and the factory live in the same service and the same schema.',
+=======
+      'The orchestrator is large: about 435 source files in 27 top-level packages, and 163 migrations. The reviewer and the factory live in the same service and the same schema.',
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
       'The orchestrator and the review worker both need almost all forge and context adapters.',
       'Four Kafka topics have a writer but no reader, or a reader but no writer (sheet 12).',
     ] },
     { h: 'Two ways to deploy', head: ['', 'Docker Compose', 'Kubernetes (Helm)'], rows: [
       ['Services', 'ui, gateway, orchestrator, review worker, and the run worker behind the `factory` profile', 'ui, gateway, orchestrator, review worker, and the run worker when `runWorker.enabled`'],
-      ['Run worker', 'Yes. It mounts the Docker socket of the host. It runs every kind of run.', 'Off by default. It runs reviews, specifications, plans and `/fix` runs, as pods in a separate run namespace. A `/fix` run keeps its work on a claim (`runWorker.runs.disk`), and the quota of the namespace counts claims. Work-item builds and land fixes need a run worker on a Docker host, with `runWorker.buildLane: "off"` here.'],
+      ['Run worker', 'Yes. It mounts the Docker socket of the host. It runs every kind of run. `SPIRE_RUN_REVIEW_CONCURRENCY` (2) and `SPIRE_RUN_BUILD_CONCURRENCY` (1) in `deploy/.env` say how many at once.', 'Off by default. It runs every kind of run that a model proxy can serve, as pods in a separate run namespace. A run that pushes and a work-item build keep their work on a claim (`runWorker.runs.disk`), and the quota of the namespace counts claims. `runWorker.reviewConcurrency` (2) and `runWorker.buildConcurrency` (1) say how many at once, and the chart refuses a quota that is too small for them. Beside a run worker on a Docker host, set `runWorker.buildLane: "off"` here.'],
       ['Postgres, Kafka', 'Containers in the stack', 'Bundled StatefulSets, or your own'],
       ['Identity provider', 'A Keycloak container', 'Your own by default'],
       ['TLS', 'An optional Caddy overlay', 'The Ingress'],

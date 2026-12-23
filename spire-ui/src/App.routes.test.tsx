@@ -7,7 +7,7 @@ import { jsonResponse, LocationProbe, SilentSocket } from './test/appHarness';
 import { RETURN_ROUTE_KEY } from './auth';
 import { runPage, runView } from './test/liveRuns';
 import { reviewPage } from './test/reviewPage';
-import { dashboardPayload, emptyCatalog, emptyMemory } from './test/routePayloads';
+import { buildStoreOnDisk, dashboardPayload, emptyCatalog, emptyMemory } from './test/routePayloads';
 import type { WorkItemDetail } from './api';
 
 /**
@@ -109,7 +109,8 @@ function payloadFor(url: string): unknown {
   if (/\/api\/memory\/preferences$/.test(url)) return emptyMemory;
   const dashboardRead = dashboardPayload(url);
   if (dashboardRead !== undefined) return dashboardRead;
-  // The LLM settings screen reads two OBJECTS: the catalog state and the default review model.
+  if (url === '/api/settings/build-store') return buildStoreOnDisk;
+  // The Models tab reads two OBJECTS: the catalog state and the default review model.
   if (url === '/api/llm-catalog') return emptyCatalog;
   if (url === '/api/settings/llm-default-model') return { provider: null, model: null };
   return [];
@@ -156,7 +157,9 @@ const ROUTES: ReadonlyArray<{ path: string; title: string; nav: string }> = [
   // Approvals is the needs-you view of Work items; the old address redirects there and lights Approvals.
   { path: '/approvals', title: 'Work items', nav: 'Approvals' },
   { path: '/settings/repositories', title: 'Repositories', nav: 'Repositories' },
-  { path: '/settings/llm', title: 'LLM', nav: 'LLM' },
+  { path: '/settings/ai-providers', title: 'AI providers', nav: 'AI providers' },
+  { path: '/settings/ai-providers?tab=models', title: 'AI providers', nav: 'AI providers' },
+  { path: '/settings/ai-providers?tab=harnesses', title: 'AI providers', nav: 'AI providers' },
   { path: '/settings/prompts', title: 'Prompts', nav: 'Prompts' },
   { path: '/settings/dlq', title: 'Dead-letter', nav: 'Dead-letter' },
 ];
@@ -291,6 +294,10 @@ describe('App — old settings routes redirect', () => {
     // Work policy became Profiles; Work sources moved into each repository's Factory tab.
     ['/settings/work-policy', '/settings/profiles', 'Profiles'],
     ['/settings/work-sources', '/settings/repositories', 'Repositories'],
+    // LLM and Harness credentials became one screen; every other parameter rides along.
+    ['/settings/llm?edit=TEST-id-3&models=openai', '/settings/ai-providers?edit=TEST-id-3&models=openai', 'AI providers'],
+    ['/settings/harness-credentials', '/settings/ai-providers?tab=harnesses', 'AI providers'],
+    ['/settings/harness-credentials?edit=TEST-id-4', '/settings/ai-providers?edit=TEST-id-4&tab=harnesses', 'AI providers'],
   ])('sends %s to %s', async (from, to, title) => {
     renderAtWithProbe(from);
 
@@ -348,6 +355,15 @@ describe('App — rail highlighting', () => {
     expect(missing).toEqual([]);
   });
 
+  it('has one entry for the providers, their keys and the harnesses', async () => {
+    renderAt('/settings/ai-providers');
+
+    await waitFor(() => expect(document.querySelector('nav.nav a[href="#/settings/ai-providers"]')).toBeTruthy());
+    const entries = Array.from(document.querySelectorAll('nav.nav a')).map((a) => (a.textContent ?? '').trim());
+    expect(entries.filter((name) => name === 'AI providers')).toHaveLength(1);
+    expect(entries.filter((name) => /LLM|Harness/.test(name))).toEqual([]);
+  });
+
   // The rail reads item, then decision, then execution. A run carries out what was approved.
   it('lists Work items, Approvals and Runs in that order', async () => {
     render(
@@ -378,7 +394,7 @@ describe('App — what a viewer may see', () => {
     // exercise the gate at all.
     await waitFor(() => expect(within(rail()).queryByText('Configure')).not.toBeInTheDocument());
     expect(within(rail()).getByText('Reviews')).toBeInTheDocument();
-    for (const label of ['General', 'Context', 'Profiles', 'Accounts', 'Repositories', 'LLM', 'Prompts', 'Dead-letter']) {
+    for (const label of ['General', 'Context', 'Profiles', 'Accounts', 'Repositories', 'AI providers', 'Prompts', 'Dead-letter']) {
       expect(within(rail()).queryByText(label)).not.toBeInTheDocument();
     }
   });
@@ -399,14 +415,14 @@ describe('App — what a viewer may see', () => {
    * back button arrives at a settings path without ever passing the rail. Said plainly rather than
    * redirected: a silent bounce to another screen is indistinguishable from a broken link.
    */
-  it.each(['/settings/general', '/settings/accounts', '/settings/llm', '/settings/dlq', '/settings/profiles'])(
+  it.each(['/settings/general', '/settings/accounts', '/settings/ai-providers', '/settings/dlq', '/settings/profiles'])(
     'tells a viewer at %s that the page is not theirs',
     async (path) => {
       renderAt(path);
 
       expect(await screen.findByText('Not available to your role')).toBeInTheDocument();
       // The screen itself must not have mounted — a guard that renders the page and then covers it
-      // has already fired its requests. Both names: Accounts adds an account, LLM adds a provider.
+      // has already fired its requests. Both names: Accounts adds an account, AI providers adds a provider.
       expect(screen.queryByRole('button', { name: /add (account|provider)/i })).not.toBeInTheDocument();
     },
   );
@@ -414,9 +430,9 @@ describe('App — what a viewer may see', () => {
   /** The same paths still render for an admin — so the guard is a boundary and not a blanket. */
   it('still renders a configuration screen for an admin', async () => {
     session = ADMIN_SESSION;
-    renderAt('/settings/llm');
+    renderAt('/settings/ai-providers');
 
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('LLM');
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('AI providers');
     await waitFor(() => expect(within(rail()).getByText('Configure')).toBeInTheDocument());
     expect(screen.queryByText('Not available to your role')).not.toBeInTheDocument();
   });
@@ -482,7 +498,7 @@ describe('App — before the session is known', () => {
 
   /** A guarded route waits rather than guessing in either direction — no page, and no accusation. */
   it('neither renders nor refuses a configuration screen until the role is known', async () => {
-    renderAt('/settings/llm');
+    renderAt('/settings/ai-providers');
 
     await waitFor(() => expect(screen.getByText('Loading…')).toBeInTheDocument());
     expect(screen.queryByText('Not available to your role')).not.toBeInTheDocument();

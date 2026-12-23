@@ -32,9 +32,11 @@ class WorkRunWorkerBuildLaneTest {
     private WorkRunWorker worker(ArmFakeRuntime runtime) {
         WorkRunWorker worker = new WorkRunWorker();
         worker.runtime = runtime;
+        worker.stored = new FakeStoredBuilds();
+        worker.declined = new FakeDeclinedPermits();
         worker.registry = new RunRegistry();
         worker.store = new WorkRunStore() {
-            @Override public boolean claim(RunCommand.ExecuteWorkRun execution) { return true; }
+            @Override HeldClaim claim(RunCommand.ExecuteWorkRun execution) { return HeldClaim.claimed(List.of()); }
             @Override public boolean revoked(RunCommand.ExecuteWorkRun execution) { return false; }
             @Override public void buildResult(RunResult result) { stored.add(result); }
             @Override public List<RunResult> pendingResults() { return List.of(); }
@@ -53,11 +55,7 @@ class WorkRunWorkerBuildLaneTest {
                 throw new AssertionError("a refused build must not launch");
             }
         };
-        worker.failures = new RunFailures() {
-            @Override public RunResult.RunFailed of(RunCommand.ExecuteRun execution, String cause, String detail) {
-                return new RunResult.RunFailed(execution.runId(), cause, detail, false, null, List.of());
-            }
-        };
+        worker.failures = new FakeRunFailures();
         return worker;
     }
 

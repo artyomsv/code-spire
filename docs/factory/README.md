@@ -67,6 +67,47 @@ closest prior art (Warren's corpus-flywheel record) describes at length and list
 > as correct. All 24 are resolved in the current text; the two critical ones added ADR-037 (the push
 > gate) and ADR-038 (the factory identity). The review record is in the design spec.
 
+## Filter Work items by repository
+
+On **Work items**, viewers and administrators can open **Repository** and choose a
+`workspace/slug`. When two names match, the menu adds the forge type, and the forge host
+when the type is the same too. The menu includes every repository with a configured work source, even if all its
+sources are disabled or it has no items.
+
+Choosing a repository or returning to **All repositories** (the default) starts at page one
+and keeps the status filter. Changing status keeps the repository. If nothing matches,
+the selection stays in place. Try **All** to see every status in that repository, or
+**All repositories** to see that status across repositories.
+
+Copy the page address to share the selection, status and page. For example,
+`#/work-items?repo=<key>&filter=running&page=2` opens the second page of running items
+for the repository with that UUID. Reload, Back and Forward restore the view.
+
+The page total counts matches for the current status. **All**, the grouped status buttons and
+**Needs you** count across every page in the repository, even when the chosen status has no
+matches. **Show them** opens that repository's items waiting for a person. Refresh and live
+updates keep the same filters.
+
+### Repository choices
+
+Viewers and administrators can call `GET /api/work-items/repositories` to list every repository with
+at least one configured work source. Each appears once, even if all its sources are disabled or it
+has no work items. The page, status and repository filters do not affect this list.
+
+Each entry contains only `key` (the repository UUID as a string), `workspace`, `slug`, `providerType`
+(the repository's forge type) and `forgeHost` (the forge's host, with its port when it has one).
+Entries sort by workspace, slug, forge type, forge origin and UUID. Work source
+settings remain available only to administrators through `/api/work-sources`.
+
+Pass a choice's `key` to `GET /api/work-items?repo=<key>&status=active&limit=1&offset=0`.
+Omit `repo` or send `repo=` for all repositories. A key that is not a full UUID, an unknown
+key or a repository with no items returns an empty page, zero `total` and empty `counts`.
+
+The server applies the repository and comma-separated status filters before pagination. It returns
+the newest updates first, breaking ties by item ID. `total` counts all matches across pages.
+`counts` gives the number of items in each workflow status in the selected repository across all
+pages, even when the requested status has no matches.
+
 ## Reading order
 
 | Document | Answers |

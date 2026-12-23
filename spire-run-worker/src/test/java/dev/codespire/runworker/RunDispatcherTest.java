@@ -188,7 +188,7 @@ class RunDispatcherTest {
         }
     }
 
-    static final class FakeEmitter implements Emitter<Record<String, RunResult>> {
+    static class FakeEmitter implements Emitter<Record<String, RunResult>> {
         final List<RunResult> sent = new ArrayList<>();
         /** The broker refusing the full result — a record too large — while accepting a compact one. */
         boolean refuseFinished;
@@ -509,6 +509,32 @@ class RunDispatcherTest {
                 "the two fields answer different questions; filling one with the other says nothing");
     }
 
+    /** Two commands of one run can carry two members; only the start says which one was run. */
+    @Test
+    void theStartedEventReturnsThePayerOfItsCommand() {
+        dev.codespire.contract.work.HarnessPayer payer =
+                new dev.codespire.contract.work.HarnessPayer("TEST-member-id", 3);
+
+        dispatcher.onCommand(new Delivery(order).of(EXECUTE.paidWith(payer))).toCompletableFuture().join();
+
+        assertEquals(payer, ((RunResult.RunStarted) results.sent.getFirst()).payer());
+        assertEquals(payer, results.sent.getLast().payer(), "the broker may refuse the start, so the result says it too");
+    }
+
+    /** What the broker takes instead of a refused result is charged, so it keeps the payer. */
+    @Test
+    void theCompactResultKeepsThePayer() {
+        dev.codespire.contract.work.HarnessPayer payer =
+                new dev.codespire.contract.work.HarnessPayer("TEST-member-id", 3);
+        results.refuseFinished = true;
+
+        dispatcher.onCommand(new Delivery(order).of(EXECUTE.paidWith(payer))).toCompletableFuture().join();
+
+        assertEquals("RESULT_UNPUBLISHABLE",
+                assertInstanceOf(RunResult.RunFailed.class, results.sent.getLast()).cause());
+        assertEquals(payer, results.sent.getLast().payer());
+    }
+
     @Test
     void theLeaseRecordsTheUnitTheLauncherAnnounced() {
         dispatcher.onCommand(new Delivery(order).of(EXECUTE)).toCompletableFuture().join();
@@ -610,8 +636,8 @@ class RunDispatcherTest {
 
     @Test
     void aRunIsRegisteredWhileItExecutesAndForgottenAfterwards() {
-        // The registry is what lets a cancel on the control topic reach a run the ordered blocking
-        // command channel is still holding. Registered the instant the sandbox exists, so the
+        // The registry is what lets a cancel on the control topic reach a run that still holds its
+        // slot of the command channel. Registered the instant the sandbox exists, so the
         // window in which a cancel cannot reach the run is the container's creation and nothing
         // more; forgotten at the end, so a late cancel cannot resurrect a destroyed handle.
         // Both halves. Asserting only the second passes when the run was never registered at all,

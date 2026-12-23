@@ -49,7 +49,7 @@ export default {
   sections: [
     { h: 'What it is responsible for', items: [
       'It shows the dashboard, reviews, work items, approvals and agent runs, live.',
-      'It gives an admin the settings screens: accounts, repositories, LLM providers and models (from the catalog), harness credentials, webhooks, prompts, dead letters.',
+      'It gives an admin the settings screens: accounts, repositories, AI providers (API keys and budgets, models from the catalog, subscription seats), webhooks, prompts, dead letters.',
       'The Usage page (`/usage`) shows spend caps, spending, and the usage and rest time of each seat. Seat costs show their API price in blue, never in a total.',
       'The work-item list and detail show the API price of subscription calls in blue. Hover to see what the subscription covered. This price never uses budget or counts toward a cap. When both payers contributed, real API spend appears above the blue price.',
       'API spend stays plain through $5, turns yellow above $5, orange above $20 and red above $50. An asterisk marks a partial subtotal for that payer. A finished run with no charge counts as a missing price for its recorded payer unless it was a review or failed before the agent could spend. Hover to see how many calls lack prices. A dash explains missing charges or unknown prices on hover. A known zero shows $0.000. The unknown usage warning remains visible alongside any known price.',
@@ -59,7 +59,7 @@ export default {
     { h: 'How the app gets data', items: [
       'There is one way. React Query keeps each server answer, and a WebSocket frame says that something changed. No screen polls.',
       '`api.ts` wraps every REST call. An auth failure (HTTP 499) starts a sign-in for the prefix that refused.',
-      'Reviews, Runs and Work items read pages of 50 from the server. Filter, search and page live in the URL (`useListParams`, `Pager`). A live frame re-reads the cached pages.',
+      'Reviews, Runs and Work items read pages of 50 from the server. Filter, search and page live in the URL (`useListParams`, `Pager`). A live frame re-reads the cached pages. The Work items list also shows the build slots in use and how much work waits (`/api/factory-queue`).',
       '`useLiveSocket` is the only place that opens a socket. After a drop it checks the session, then connects again after 1.5 s.',
       '`liveCache.ts` is the only place where a frame reaches the cache. It first cancels a REST read of the same key, so an old answer cannot replace a new frame.',
     ] },

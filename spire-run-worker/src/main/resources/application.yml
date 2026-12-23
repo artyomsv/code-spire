@@ -109,6 +109,13 @@ spire:
     # build is kept where it ran: beside a Docker worker set off on the Kubernetes one, or a later step that the
     # other arm takes cannot read the build before it.
     build-lane: ${SPIRE_RUN_BUILD_LANE:on}
+    # How many factory runs this worker has in hand at once (BuildSlots): specification and plan runs, builds, /fix and
+    # checks, each one slot for its whole time. Per instance, like the review slots. Under 1 refuses startup. Each
+    # build is a full run unit, so the host or the cluster must have room for this many beside the reviews.
+    build-concurrency: ${SPIRE_RUN_BUILD_CONCURRENCY:1}
+    # How often this worker tells the orchestrator its slots (RunWorkerStatusReporter). The orchestrator stops counting
+    # a worker after 90 s of silence, so this is not a setting.
+    status-interval: 30s
     # The Kubernetes arm, read only when runtime is kubernetes (KubernetesRuntimeSettings). It runs reviews,
     # specifications, plans, /fix and manual runs, held builds and their verifies. A unit whose publisher it does
     # not know is refused kubernetes_cannot_build before any object. Each unit image above must name a version or
@@ -176,13 +183,14 @@ spire:
       mode: ${SPIRE_RUN_EGRESS_MODE:report}
       image: ${SPIRE_RUN_EGRESS_IMAGE:spire-egress-proxy:latest}
     # Which run units hold their model credential in a per-run model proxy instead of the agent (harness reviews
-    # step 3): OFF, REVIEWS (default: harness review units) or ALL (factory builds too). A proxied unit's agent holds a
+    # step 3): OFF, REVIEWS (harness review units) or ALL (default: factory builds too). A proxied unit's agent holds a
     # placeholder; the model proxy injects the key, or a seat's access token and account id, and lets through only the
-    # harness's declared model paths. It needs the egress proxy: with egress off no unit is proxied and the worker
-    # warns at startup. The image (spire-model-proxy) is built locally; when it is missing, the worker logs it at startup
-    # and every proxied run fails as IMAGE_UNAVAILABLE, while unproxied runs are untouched.
+    # harness's declared model paths. A run on an API key that would not be proxied is refused as
+    # credential_proxy_required; only a subscription seat may sit in an agent. It needs the egress proxy: with egress off
+    # no unit is proxied and the worker warns at startup. When the image (spire-model-proxy) is missing, the worker logs
+    # it at startup and every proxied run, builds included, fails as IMAGE_UNAVAILABLE.
     credential-proxy:
-      mode: ${SPIRE_RUN_CREDENTIAL_PROXY_MODE:REVIEWS}
+      mode: ${SPIRE_RUN_CREDENTIAL_PROXY_MODE:ALL}
       image: ${SPIRE_RUN_CREDENTIAL_PROXY_IMAGE:spire-model-proxy:latest}
     # Declared HERE and nowhere else. The scheduler that advances the heartbeat and the startup
     # guard that checks it against the staleness window both resolve this key, so a change moves
@@ -202,6 +210,9 @@ spire:
     # build that is ready and waits for a decision is never removed.
     held-retention: ${SPIRE_RUN_HELD_RETENTION:7d}
     held-retention-sweep: ${SPIRE_RUN_HELD_RETENTION_SWEEP:10m}
+    # How often the objects of released builds are deleted from their build store (HeldObjectSweep). Not a setting: a pass
+    # with nothing to delete is one read of an index.
+    object-sweep: 60s
     # The switch. It destroys containers on a timer, so an operator who sees it misbehave needs a
     # control rather than a workaround; disabling it is logged at startup so it cannot be off by
     # accident and forgotten.
@@ -213,7 +224,9 @@ spire:
     # every worker_stopped report, then waits for the broker and for runs that report their own
     # result, all within this one deadline (ReadOnlyRunShutdown). It must stay below the stop grace the
     # process is given: the chart's terminationGracePeriodSeconds and Compose's stop_grace_period
-    # are both 60 s. Above it, the process is killed in the middle of the reports.
+    # are both 60 s. Above it, the process is killed in the middle of the reports. The messaging library then
+    # waits for the run pools (smallrye.messaging.worker below), and StopTime refuses to start when this budget
+    # and that wait do not fit in the 60 s together: with the shipped pools it must be below 53s.
     shutdown-budget: ${SPIRE_RUN_SHUTDOWN_BUDGET:45s}
     # How long this worker may go without writing its lease heartbeat before it stops being live
     # (HeartbeatLiveness, artyomsv/code-spire#555). A sibling's watchdog reaps a lease older than
@@ -250,21 +263,35 @@ spire:
     registry-username: ${SPIRE_RUN_REGISTRY_USERNAME:}
     registry-secret: ${SPIRE_RUN_REGISTRY_SECRET:}
 
-# The review lane's worker pool (harness reviews, step 4): ReviewRunDispatcher's @Blocking names it. Each review run
-# holds one of its threads for the run's whole wall clock, so this is how many reviews run at once on ONE run-worker
-# instance. Across replicas the deployment runs this many per replica, as far as cs.review-runs has partitions for them.
+# The two run lanes' worker pools: ReviewRunDispatcher's and RunDispatcher's @Blocking name them. Each run holds one
+# thread of its pool for its whole time, so max-concurrency is how many runs of that lane ONE run-worker instance has at
+# once. Across replicas the deployment runs this many per replica, as far as the lane's topic has partitions for them.
+#
+# The two shutdown values are milliseconds. When the worker stops, the library waits shutdown-timeout for the threads,
+# looks every shutdown-check-interval, and then interrupts them. Its default of 60 s would let the kill come first. A
+# build that is interrupted is left as it is for the next worker (WorkerStopped). StopTime adds these to
+# spire.run.shutdown-budget.
+#
+# RunSlotPools makes both pools before the library does, with the longest time a thread may be busy before Vert.x warns:
+# the lane's unprocessed-record-max-age.ms below. The library has no setting for that time.
 smallrye:
   messaging:
     worker:
       review-runs:
         max-concurrency: ${SPIRE_RUN_REVIEW_CONCURRENCY:2}
+        shutdown-timeout: 5000
+        shutdown-check-interval: 1000
+      build-runs:
+        max-concurrency: ${spire.run.build-concurrency}
+        shutdown-timeout: 5000
+        shutdown-check-interval: 1000
 
 mp:
   messaging:
     incoming:
       # Control rides its OWN topic, and that is the point rather than tidiness. run-commands-in is
-      # ordered and blocking -- the launcher holds it for the run's whole duration -- so a cancel
-      # delivered there would be read only once the run it cancels had finished.
+      # blocking and has few slots -- a run holds one for its whole duration -- so a cancel
+      # delivered there would wait for a free slot, and with one slot that is the run it cancels.
       run-control-in:
         connector: smallrye-kafka
         topic: cs.run-control
@@ -308,6 +335,26 @@ mp:
         auto:
           offset:
             reset: latest
+      build-stores-in:
+        # The build stores and their keys (BuildStoresListener). PER INSTANCE and latest, like the control channel: every
+        # worker needs the whole list, and the orchestrator repeats it every ten minutes.
+        connector: smallrye-kafka
+        topic: cs.build-stores
+        group:
+          id: spire-run-worker-build-stores-${quarkus.uuid}
+        max:
+          poll:
+            records: 1
+        throttled:
+          unprocessed-record-max-age:
+            ms: 300000
+        value:
+          deserializer: dev.codespire.runworker.BuildStoreNoticeDeserializer
+        # A list that nobody can read must not stop the next one.
+        failure-strategy: ignore
+        auto:
+          offset:
+            reset: latest
       run-commands-in:
         # A disabled channel is never subscribed, so this worker is no member of the build lane's group (BuildLane).
         enabled: ${spire.run.build-lane}
@@ -346,7 +393,7 @@ mp:
           unprocessed-record-max-age:
             ms: 5400000
       # The review lane (harness reviews, step 4): its own topic and group, so a review never waits behind an hour-long
-      # build on the ordered work channel above. Read exactly as that channel is -- acked on receipt by
+      # build for one of the build slots of the work channel above. Read exactly as that channel is -- acked on receipt by
       # ReviewRunDispatcher once the claim row is written, one record per poll, no prefetch, and a threshold RunAckBudget
       # holds to the same wall clock + drain + allowance rule -- because each record is held for a review's whole run.
       review-runs-in:
@@ -426,6 +473,15 @@ mp:
         dead-letter-queue:
           topic: cs.dlq
     outgoing:
+      # How many factory runs this worker takes at once, at start, every 30 s, and 0 when it stops.
+      run-worker-status-out:
+        connector: smallrye-kafka
+        topic: cs.run-worker-status
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          serializer: dev.codespire.runworker.RunWorkerStatusSerializer
+        waitForWriteCompletion: true
       # What a verify unit found (M4). Its own topic, never cs.run-results: the orchestrator's item bridge
       # stores any non-ready result there as the build's terminal payload.
       run-verifications-out:

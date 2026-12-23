@@ -1,0 +1,174 @@
+# Factory request comparison
+
+## Pull request summary
+
+Idle ineligible items no longer occupy tracker comment slots. GitHub already bypasses
+that poller. The separate scanner change targets repeated issue and timeline reads
+when complete list labels and the stored decision rule out admission. Discovery,
+possible matches and signed events still require authoritative evidence.
+
+**Controlled comparison pending.** The wrapper stopped before compilation because
+Java was unavailable. Docker was also absent. No journals were produced and the
+counter, recovery and admission suites remain unverified. The scanner change preceded
+baseline attribution. Confirm the repeating caller before rollout and revisit the
+change if the evidence disagrees. **Live comparison pending.** Neither operator
+window has been supplied. No account savings have been established.
+
+## Reproduce
+
+Use JDK 25, Docker for Quarkus Dev Services, Node 22 and two clean checkouts.
+The before harness at `9dd7ebda022421645d56c0d7e45468a1358274a9` preserves production
+revision `ebfd33042076b31c55b1d5c78f5c625f6d865338`. The finished implementation is
+`9b4a6609081c2111c1a9a376542b322194a12ada`. Its trace separates setup and adds assertions without
+changing the fixtures or schedule. Run this Bash block from the reporting revision,
+setting BEFORE and AFTER to the absolute checkout directories at those commits.
+Use a fresh test database for each run. The test profile disables scheduled work
+scans, activity, effects and outbox jobs. Keep build logs and full XML local.
+
+```bash
+set -euo pipefail
+results=$(mktemp -d)
+capture() (
+  cd "$1"
+  test "$(git rev-parse HEAD)" = "$(git rev-parse "$3^{commit}")"
+  git diff --quiet HEAD
+  for run in 1 2; do
+    ./gradlew :spire-orchestrator:test \
+      --tests dev.codespire.orchestrator.work.WorkItemIntakeIT.requestBaseline \
+      --rerun-tasks >"$results/$2-$run.log" 2>&1
+    grep -oE 'TEST_(HTTP|PORT|SWEEPS) [A-Za-z0-9 |_-]+' \
+      spire-orchestrator/build/test-results/test/TEST-dev.codespire.orchestrator.work.WorkItemIntakeIT.xml \
+      >"$results/$2-$run"
+  done
+)
+capture "$BEFORE" before 9dd7ebda
+capture "$AFTER" after 9b4a6609
+node tools/factory/compare.mjs "$results"/{before,after}-{1,2} >"$results/comparison.md"
+cat "$results/comparison.md"
+```
+
+Publish only the categorized tables. The comparator requires every caller and fixture,
+including zero rows, checks row totals and rejects disagreement within either pair.
+Each cell reports before → after (after minus before) for **one** complete window.
+Repeats check reproducibility and do not double the sample. Run
+`node --test tools/factory/compare.test.mjs` to check the comparator with synthetic data.
+
+## Measurement window
+
+Each run covers these calls in order. The window is defined by completed operations.
+The test uses the real GitHub adapter and a private WireMock server.
+
+- Setup includes source registration and actor lookup. Discovery starts empty.
+  Page one contains eleven unlabelled items, TEST-I1 through TEST-I11, to cross the
+  ten-item reconciliation bound. Page two contains TEST-A, with the authorized label
+  event on its second timeline page.
+- A separate resume starts TEST-A's specification attempt using a test phase capability.
+  The test checks for one active item and eleven idle `not_eligible` items.
+- Two unchanged cycles use the same responses. Each cycle, including discovery, calls
+  `WorkSourceScanner.scan` until both the batch and cursor clear and checks for leftover
+  candidates. TEST_SWEEPS reports actual invocations per cycle.
+- Two GitHub activity drains precede two drains with a polling-capable test port on the
+  same rows. TEST_PORT reports client creations per drain and activity pages per item.
+  The control returns empty comment pages and fails on issue or timeline access.
+  Keep these port counts separate from HTTP totals.
+- Two signed label deliveries each go through `WorkItemIntake.accept` twice, once
+  for delivery and once for identical redelivery. TEST-A still has the label.
+  TEST-I1 receives a stale hint while its authoritative labels remain empty.
+- A separate transition observation rechecks TEST-A. A phase comment dispatch through
+  `WorkSourceEffects` and replay of the same effect end the window.
+
+List and timeline requests use `per_page=100` with explicit next links. Hold the
+three complete scan cycles fixed. Record actual scanner invocations separately because
+a fully filtered first page can advance without an extra reconciliation sweep.
+
+## Controlled results
+
+| One complete window | Before | After | Change |
+|---|---:|---:|---:|
+| Issue GET | pending | pending | pending |
+| Timeline GET (both pages) | pending | pending | pending |
+| Shared list GET | pending | pending | pending |
+| Polling control clients | pending | pending | pending |
+| Polling control activity pages | pending | pending | pending |
+
+Attach the generated breakdown here after both pairs agree. Sum both timeline columns
+in the All row. Sum control clients and activity pages separately over both drains.
+Every caller window checks categorized HTTP counts against the entire WireMock journal
+and rejects unmatched requests before resetting it.
+
+### How to interpret the rows
+
+- **Setup and shared requests.** Registration and actor lookup contribute metadata.
+  Fetching each list page still builds a client. Retained candidates also need clients
+  for verification. Repository checks during setup or client creation belong to
+  TEST-shared within their caller window. Do not allocate these or list pages to items.
+- **Discovery and unchanged scans.** Compare each TEST-I1 through TEST-I11 on both
+  unchanged cycles. A skipped candidate avoids client creation for reconciliation,
+  both issue reads and the label audit. Discovery has no prior decision to reuse.
+  TEST-A remains active and needs the second timeline page to establish who applied
+  the label. Missing evidence, changed identity or authority, outstanding work and
+  even previously denied mapped labels still require checks.
+- **Activity.** GitHub skips client creation on both revisions. The polling-capable
+  control isolates the change in client construction and activity pages for idle
+  items while TEST-A must still be polled. Its port calls never count as GitHub HTTP.
+- **Delivery and other workflows.** Compare each first delivery to its own replay.
+  Intake must check current identity, labels, actor and policy even for a stale hint.
+  Delivery receipts allow duplicate suppression. Resume and transition observation
+  have separate windows for their own checks. The comment effect looks for an existing
+  marker before writing. Its replay tests whether dispatch repeats any work.
+
+## Regression and admission checks
+
+Run the focused Gradle command above separately at `827da464` and confirm it fails
+on the first unchanged idle count with the old scanner. A setup failure proves nothing.
+On the finished revision the assertions require two issue reads and one timeline page
+per idle item at discovery and zero on each unchanged cycle. Each cycle must fetch both
+list pages once, read TEST-A twice and fetch both active timeline pages. These are
+assertions awaiting execution.
+
+Run the affected suites from the finished checkout after collecting the journals.
+
+```bash
+./gradlew :spire-worksource:test :spire-worksource-github:test \
+  :spire-orchestrator:test --tests 'dev.codespire.orchestrator.work.*' --rerun-tasks
+```
+
+Check the results for WorkActivityPollerIT, WorkItemIntakeIT, WorkSourceScannerTest,
+WorkSourceScanWarningTest, WorkSourceProcessRecoveryIT and GitHubIdleAdmissionIT.
+The admission controls exercise signed delivery and recovery on a later list page
+independently, including replay, denied or missing actors, stale labels, identity
+mismatch and policy removal.
+
+## Live account comparison
+
+Capture the before window **before rollout**. Repeat after all instances have upgraded.
+Use the same bot account and comparable complete UTC windows, preferably 24 hours each,
+aligned to reporting buckets. Allow usage reports to arrive before querying. Record
+idle and active counts, scan and activity cadence, and any differences in discovery,
+deliveries, retries or other workflows sharing the account.
+
+| Window | Version | UTC start inclusive | UTC end exclusive | Idle / active | Scan / activity cadence | GET `/repos/{}/{}/issues/{}` | GET `/repos/{}/{}/issues/{}/timeline` |
+|---|---|---|---|---|---|---:|---:|
+| Before | pending | pending | pending | pending | pending | pending | pending |
+| After | pending | pending | pending | pending | pending | pending | pending |
+| After minus before | — | — | — | — | — | pending | pending |
+
+Run this read-only query once per window with psql variables `bot_source`, `start_utc`
+and `end_utc`. Use the account's recorded source and explicit UTC timestamps.
+
+```sql
+SELECT path_template, SUM(calls) AS calls
+FROM forge_api_usage
+WHERE source = :'bot_source'
+  AND method = 'GET'
+  AND window_start >= :'start_utc'::timestamptz
+  AND window_start < :'end_utc'::timestamptz
+  AND path_template IN ('/repos/{}/{}/issues/{}', '/repos/{}/{}/issues/{}/timeline')
+GROUP BY path_template
+ORDER BY path_template;
+```
+
+This includes all instances and status classes. Investigate missing rows or gaps in
+reporting before recording a zero. The account totals cannot identify individual
+items or callers. The original estimates lack comparable windows and cannot fill
+the table. Keep credentials, raw paths and ticket data out of the report.
