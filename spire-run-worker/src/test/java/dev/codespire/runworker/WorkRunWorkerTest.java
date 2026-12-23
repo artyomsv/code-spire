@@ -127,8 +127,10 @@ class WorkRunWorkerTest {
         assertEquals(0,publicationClaims);assertEquals(0,publications);assertEquals("ready",state);assertNull(terminal);
         assertEquals(List.of(new dev.codespire.contract.event.RunWorkStoreUnavailable(command.runId(),permit.permit().deliveryAttemptId(),permit.permit().issuedAt())),reported);
         builds.answer=StoreAnswer.THERE;
-        worker.publish(permit);
+        var store=new dev.codespire.contract.store.SealedBuildStore(FakeStoredBuilds.STORE,2,"TEST-newer-ciphertext");
+        worker.publish(permit.withStore(store));
         assertEquals(1,publications,"the next permit publishes it");
+        assertEquals(List.of(store),builds.learned,"the permit may bring newer keys");
     }
     /** Only the publisher can say that the object is lost, and it says so as CHECKPOINT_MISSING. */
     @Test void aMissingObjectIsLeftToThePublisher(){
@@ -157,6 +159,12 @@ class WorkRunWorkerTest {
         builds.owedDrops=List.of(command.runId());
         worker.recover();
         assertTrue(events.contains("drop"));assertEquals(List.of(command.runId()),builds.dropped);
+    }
+    /** A check may read the disk at this moment. */
+    @Test void theDiskOfABuildThatIsInUseIsNotFreed(){
+        builds.owedDrops=List.of(command.runId());assertTrue(worker.enterAlone(command.runId()));
+        worker.recover();
+        assertFalse(events.contains("drop"));assertTrue(builds.dropped.isEmpty());
     }
     @Test void aDiskThatWasNotFreedStaysOwed(){
         builds.owedDrops=List.of(command.runId());runtime.drops=false;

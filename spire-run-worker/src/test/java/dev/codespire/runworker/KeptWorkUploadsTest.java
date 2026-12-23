@@ -174,6 +174,10 @@ class KeptWorkUploadsTest {
         assertNull(arm.environment);
     }
 
+    /** Whether the item is stopped while its build runs: the first question, at the start of the unit, is before that. */
+    private boolean isRevoked;
+    private int timesAsked;
+
     private RunResult launched(boolean isStoreNamed, SendingRuntime arm, String checkpoint) {
         HeldRunLauncherTest build = new HeldRunLauncherTest();
         build.fixture();
@@ -190,7 +194,7 @@ class KeptWorkUploadsTest {
         };
         worker.store = new WorkRunStore() {
             @Override public boolean revoked(dev.codespire.contract.command.RunCommand.ExecuteWorkRun execution) {
-                return false;
+                return isRevoked && timesAsked++ > 0;
             }
 
             @Override public void recordUnit(String id, String unitId) { }
@@ -231,6 +235,16 @@ class KeptWorkUploadsTest {
         RunResult.RunWorkReady ready = (RunResult.RunWorkReady) launched(false, arm, HeldRunLauncherTest.CHECKPOINT);
 
         assertNull(ready.heldIn());
+        assertFalse(arm.lifecycle.contains("send"));
+    }
+
+    @Test
+    void aBuildThatMayNoLongerBePublishedIsNotSent() {
+        SendingRuntime arm = new SendingRuntime("");
+        isRevoked = true;
+
+        launched(true, arm, HeldRunLauncherTest.CHECKPOINT);
+
         assertFalse(arm.lifecycle.contains("send"));
     }
 
