@@ -31,8 +31,11 @@ final class PublishStep {
     /** What it also reads: the moment when that work must have ended, however late the gate started. */
     static final String STORE_UNTIL = "SPIRE_STORE_UNTIL_EPOCH_SECONDS";
     private static final Duration GATE_RESERVE = Duration.ofSeconds(60);
-    /** What a publisher itself exits with; any other code is the cluster's or the JVM's doing. */
-    private static final int LAST_OWN_EXIT = 2;
+    /**
+     * What a publisher itself exits with; any other code is the cluster's or the JVM's doing. The last one says that the
+     * build store no longer has the build, and it comes before anything is pushed.
+     */
+    private static final int LAST_OWN_EXIT = 3;
 
     private final KubernetesRuntimeConfig config;
     private final UnitTeardown teardown;

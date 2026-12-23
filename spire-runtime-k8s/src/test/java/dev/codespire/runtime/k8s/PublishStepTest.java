@@ -105,6 +105,22 @@ class PublishStepTest {
         assertEquals(List.of("TEST-one"), lines);
     }
 
+    /** Exit 3 says that the build store lost the build. It comes before the push, so it is an end like any other. */
+    @Test
+    void eachExitOfThePublisherItselfIsAnEndAndNoOther() {
+        for (int own = 0; own <= 3; own++) {
+            assertEquals(java.util.Optional.empty(), PublishStep.oddExit(ended(own)), "exit " + own);
+        }
+        for (int odd : new int[] {4, 137, 143, -1}) {
+            assertTrue(PublishStep.oddExit(ended(odd)).orElseThrow().contains("exit " + odd));
+        }
+    }
+
+    private static io.fabric8.kubernetes.api.model.Pod ended(int exit) {
+        return new io.fabric8.kubernetes.api.model.PodBuilder().withNewStatus()
+                .withContainerStatuses(MockUnits.ended(PublisherPod.PUBLISHER, exit)).endStatus().build();
+    }
+
     /** It may have pushed, whatever is known of its end. Only the gate of a held build is made a second time. */
     @Test
     void aPublisherThatPushesIsNeverMadeAgain() throws Exception {

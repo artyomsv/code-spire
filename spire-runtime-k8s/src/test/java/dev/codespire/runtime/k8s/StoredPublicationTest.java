@@ -1,0 +1,138 @@
+package dev.codespire.runtime.k8s;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.RunUnitSpec;
+import io.fabric8.kubernetes.api.model.Pod;
+import io.fabric8.kubernetes.api.model.PodBuilder;
+import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
+import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** A permit for a parked build whose disk was freed: the publisher reads the build store. On the mock API server. */
+@EnableKubernetesMockClient(crud = true)
+class StoredPublicationTest {
+    private static final String RUN = "TEST-run-stored";
+    private static final String NAMESPACE = HeldMocks.NAMESPACE;
+    private static final UUID PERMIT = UUID.fromString("00000000-0000-4000-8000-000000000003");
+    private static final String PUSHED = "{\"event\":\"pushed\",\"ref\":\"refs/heads/spire/TEST\",\"changed\":[]}";
+
+    KubernetesClient client;
+    KubernetesMockServer server;
+
+    private MockUnits units;
+    private final List<String> lines = new ArrayList<>();
+
+    @BeforeEach
+    void aParkedBuildWithoutItsDisk() {
+        HeldMocks held = new HeldMocks(client);
+        units = new MockUnits(client);
+        held.seedParked(RUN);
+        client.persistentVolumeClaims().inNamespace(NAMESPACE).withName(UnitNames.handoffClaim(RUN)).delete();
+    }
+
+    private Finalization publish(RunUnitSpec publication, BooleanSupplier mayStart) {
+        return units.runtime().publishHeld(MockUnits.handle(RUN), HeldMocks.BINDING, PERMIT, publication, lines::add, mayStart);
+    }
+
+    private CompletableFuture<Finalization> publishing() {
+        return CompletableFuture.supplyAsync(() -> publish(StoredUnits.permitted(RUN), () -> true));
+    }
+
+    private void publisherPrints(String log) {
+        server.expect().get().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + UnitNames.publisherPod(RUN)
+                + "/log?pretty=false&container=" + PublisherPod.PUBLISHER + "&limitBytes=" + FinishedLog.MAX_LATE_LOG_BYTES)
+                .andReturn(200, log).always();
+    }
+
+    private void markEnded(int exit) {
+        units.setStatus(UnitNames.publisherPod(RUN), new MockUnits.Status(exit == 0 ? "Succeeded" : "Failed", null,
+                List.of(MockUnits.ended(PodSupport.SEAL, 0)), List.of(MockUnits.ended(PublisherPod.PUBLISHER, exit))));
+    }
+
+    private Pod pod() {
+        return client.pods().inNamespace(NAMESPACE).withName(UnitNames.publisherPod(RUN)).get();
+    }
+
+    private String permitOnTheAnchor() {
+        return units.anchorOf(RUN).getMetadata().getAnnotations().get(UnitNames.PERMIT_ANNOTATION);
+    }
+
+    private boolean said(String cause) {
+        return lines.stream().anyMatch(line -> line.contains("\"cause\":\"" + cause + "\""));
+    }
+
+    @Test
+    void aBuildWhoseClaimIsGoneIsPublishedFromTheStore() throws Exception {
+        publisherPrints(PUSHED + "\n");
+        CompletableFuture<Finalization> publishing = publishing();
+        units.awaitPod(UnitNames.publisherPod(RUN));
+        markEnded(0);
+
+        assertTrue(publishing.get(30, TimeUnit.SECONDS).salvaged());
+        assertEquals(List.of(PUSHED), lines);
+    }
+
+    /** The scheduler says "volume" for a full node too, and nothing here waits for the build's disk. */
+    @Test
+    void aPodThatIsNotPlacedLeavesThePermitFree() throws Exception {
+        CompletableFuture<Finalization> publishing = publishing();
+        units.awaitPod(UnitNames.publisherPod(RUN));
+        client.pods().inNamespace(NAMESPACE).withName(UnitNames.publisherPod(RUN)).editStatus(pod ->
+                new PodBuilder(pod).withNewStatus().withPhase("Pending")
+                        .addNewCondition().withType("PodScheduled").withStatus("False").withReason("Unschedulable")
+                        .withMessage("0/3 nodes are available: 3 node(s) exceed max volume count.")
+                        .endCondition().endStatus().build());
+
+        assertFalse(publishing.get(60, TimeUnit.SECONDS).salvaged(), "not final: the permit is tried again");
+
+        assertFalse(said(PublicationEnds.HANDOFF_LOST), lines.toString());
+        assertNull(pod());
+        assertNull(permitOnTheAnchor());
+    }
+
+    /** The publisher says itself that the object is gone, and exits 3 before it pushes. */
+    @Test
+    void anObjectThatIsGoneIsAnEndThatIsKnown() throws Exception {
+        String missing = PublicationEnds.failedLine("CHECKPOINT_MISSING", "TEST");
+        publisherPrints(missing + "\n");
+        CompletableFuture<Finalization> publishing = publishing();
+        units.awaitPod(UnitNames.publisherPod(RUN));
+        markEnded(3);
+
+        assertTrue(publishing.get(30, TimeUnit.SECONDS).salvaged());
+        assertEquals(List.of(missing), lines, "nothing says that it may have pushed");
+    }
+
+    /** What a worker asks when it cannot make a link: the pod of an earlier call is read to its end, and none is made. */
+    @Test
+    void aPublicationThatMayNotStartStillObservesThePodThatExists() throws Exception {
+        publisherPrints(PUSHED + "\n");
+        CompletableFuture<Finalization> first = publishing();
+        units.awaitPod(UnitNames.publisherPod(RUN));
+        markEnded(0);
+        first.get(30, TimeUnit.SECONDS);
+        String uid = pod().getMetadata().getUid();
+        lines.clear();
+        RunUnitSpec stored = StoredUnits.permitted(RUN);
+        RunUnitSpec withoutALink = stored.withPublisher(new dev.codespire.runtime.ContainerSpec(stored.publisher().image(),
+                stored.publisher().argv(), TestUnits.permitted(RUN).publisher().environment(), List.of()));
+
+        assertTrue(publish(withoutALink, () -> false).salvaged());
+
+        assertEquals(List.of(PUSHED), lines);
+        assertEquals(uid, pod().getMetadata().getUid());
+    }
+}

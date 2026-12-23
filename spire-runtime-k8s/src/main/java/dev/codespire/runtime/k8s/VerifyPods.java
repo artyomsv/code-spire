@@ -104,10 +104,20 @@ final class VerifyPods {
                 .withSpec(hardened(deadlineSeconds)
                         .withInitContainers(PodSupport.seal(canaries, config.dnsAddress(), config))
                         .withContainers(prepareContainer(unit))
-                        .withVolumes(handoff.reader(unit.runId(), VerifyUnitSpec.HANDOFF), workspace(unit),
-                                PodSupport.diskEmptyDir(VerifyNames.TMP_VOLUME, sizeOf(unit)))
+                        .withVolumes(prepareVolumes(unit))
                         .build())
                 .build();
+    }
+
+    /** No claim of the build for a prepare that reads the build store: that disk may be gone, and the pod would wait for it. */
+    private List<Volume> prepareVolumes(VerifyUnit unit) {
+        List<Volume> volumes = new ArrayList<>();
+        if (unit.spec().prepare().mounts().stream().anyMatch(mount -> VerifyUnitSpec.HANDOFF.equals(mount.volume()))) {
+            volumes.add(handoff.reader(unit.runId(), VerifyUnitSpec.HANDOFF));
+        }
+        volumes.add(workspace(unit));
+        volumes.add(PodSupport.diskEmptyDir(VerifyNames.TMP_VOLUME, sizeOf(unit)));
+        return volumes;
     }
 
     /** The handoff is read-only whatever the spec says; the clone and the checkpoint go to the claim. */

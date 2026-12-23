@@ -2,7 +2,11 @@ package dev.codespire.runtime.k8s;
 
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.StoreLink;
 import dev.codespire.runtime.UnitInputs;
+import dev.codespire.secrets.NetworkAddresses;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +41,12 @@ final class UnitRefusals {
 
     static final String FORGE_PORT_NOT_SUPPORTED = "kubernetes_forge_port_not_supported";
 
+    /** The link and the data key of a build store are for the clone and the publishers only. */
+    static final String STORE_VALUE_ON_THE_AGENT = "store_value_on_the_agent";
+
+    /** The clone's link is no web address, or it is plain http with no private address that the run worker checked. */
+    static final String STORE_LINK_NOT_USABLE = "store_link_not_usable";
+
     /** The publisher image's command that reads the handoff, prints it and holds no credential (ReadOnlyPublisherMain). */
     static final String READ_ONLY_PUBLISHER = "spire-publish-none";
 
@@ -62,7 +72,8 @@ final class UnitRefusals {
             UnitRefusals::environmentRefusal,
             UnitRefusals::forgePortRefusal,
             UnitRefusals::fetchHostRefusal,
-            UnitRefusals::webRefusal);
+            UnitRefusals::webRefusal,
+            UnitRefusals::storeRefusal);
 
     private UnitRefusals() {
     }
@@ -161,6 +172,33 @@ final class UnitRefusals {
             return Optional.of(INTERNET_NEEDS_A_PUSHING_RUN);
         }
         return spec.enterprise().upstreamProxy().isPresent() ? Optional.of(BEHIND_CORPORATE_PROXY) : Optional.empty();
+    }
+
+    private static Optional<String> storeRefusal(RunUnitSpec spec) {
+        if (spec.agent().environment().keySet().stream().anyMatch(name -> name.startsWith(StoreLink.PREFIX))) {
+            return Optional.of(STORE_VALUE_ON_THE_AGENT);
+        }
+        try {
+            boolean isUsable = StoreLink.of(spec.init())
+                    .map(link -> !link.isPlain() || isPrivateIpv4(link.address())).orElse(true);
+            return isUsable ? Optional.empty() : Optional.of(STORE_LINK_NOT_USABLE);
+        } catch (IllegalArgumentException notALink) {
+            return Optional.of(STORE_LINK_NOT_USABLE);
+        }
+    }
+
+    /** Four numbers and nothing shorter: the proxy's filter compares this text. */
+    private static boolean isPrivateIpv4(String address) {
+        if (address == null) {
+            return false;
+        }
+        try {
+            InetAddress literal = InetAddress.ofLiteral(address);
+            return literal instanceof Inet4Address && literal.getHostAddress().equals(address)
+                    && NetworkAddresses.isPrivate(literal);
+        } catch (IllegalArgumentException aName) {
+            return false;
+        }
     }
 
     private static Optional<String> fetchHostRefusal(RunUnitSpec spec) {
