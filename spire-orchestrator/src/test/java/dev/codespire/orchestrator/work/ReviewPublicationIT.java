@@ -40,6 +40,27 @@ class ReviewPublicationIT extends WorkReviewFixFixture {
     }
 
     @Test
+    void refusalWithoutReadinessAlsoKeepsTheSafeCategory() throws Exception {
+        String id = delivered(61);
+        RunCommand.ExecuteWorkRun fix = firstBatch(id);
+        saga.on(new RunResult.RunFailed(fix.runId(), "PUSH_REJECTED", "INTERNAL", false, Map.of("INPUT", 7L), List.of()));
+        handedAtReview(id, "review_fix_forge_refused", HEAD);
+        assertEquals("INTERNAL", batchColumn(id, 1, "note"));
+    }
+
+    @Test
+    void transportFailureIsNeitherARefusalNorAStop() throws Exception {
+        String id = delivered(61);
+        RunCommand.ExecuteWorkRun fix = firstBatch(id);
+        UUID attempt = built(id, fix, FIXED);
+        delivery.advance(attempt);
+        saga.on(new RunResult.RunFailed(fix.runId(), "PUSH_TRANSPORT_FAILED", "TEST-secret", true, Map.of("INPUT", 7L), List.of()));
+        delivery.advance(attempt);
+        handedAtReview(id, "review_fix_publication_failed", HEAD);
+        assertEquals("PUSH_TRANSPORT_FAILED", batchColumn(id, 1, "note"));
+    }
+
+    @Test
     void cancelledPublicationStillReleasesTheBuild() throws Exception {
         String id = delivered(61);
         RunCommand.ExecuteWorkRun fix = firstBatch(id);

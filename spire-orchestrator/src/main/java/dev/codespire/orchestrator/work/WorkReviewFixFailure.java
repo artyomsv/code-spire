@@ -3,10 +3,11 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.PushFailure;
 import dev.codespire.contract.event.RunFailureCause;
+import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
-import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
+import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -29,6 +30,12 @@ final class WorkReviewFixFailure {
         String reason = mergesTheBase(c, fixId) ? "review_fix_conflict_run_failed" : "review_fix_run_failed";
         WorkReviewFixRows.handed(c, fixId, reason, null);
         return WorkReviewFixLifecycle.handed(charged, reason, requested.progress().execution());
+    }
+
+    /** A terminal result that reaches the run bridge without a ready payload. */
+    static String category(RunResult result) {
+        return result instanceof RunResult.RunFailed failed && RunFailureCause.of(failed.cause()) == RunFailureCause.PUSH_REJECTED
+                ? PushFailure.category(failed.detail()) : null;
     }
 
     record Refusal(List<EventEnvelope> history, WorkDelivery.Effect effect, String reason) {}

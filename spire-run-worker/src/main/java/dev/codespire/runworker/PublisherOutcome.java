@@ -121,22 +121,28 @@ public final class PublisherOutcome {
         }
         // A publisher can report a generic finish/close error after a terminal refusal.
         if ("PUSH_REJECTED".equals(failureCause)) return;
+        report(node);
+    }
+
+    private void checkpoint(JsonNode node) {
+        String head = node.path("head").asText("");
+        if (!head.matches("[0-9a-f]{40}")) {
+            checkpointHead = null;
+            checkpointEmpty = false;
+            failureCause = "PUBLISHER_FAILED";
+            failureDetail = "The publisher checkpoint did not carry a full head";
+            failedAfterCheckpoint = true;
+            return;
+        }
+        checkpointHead = head;
+        checkpointEmpty = node.path("empty").asBoolean(false);
+        paths.changed(node.path("changed"));
+        failedAfterCheckpoint = false;
+    }
+
+    private void report(JsonNode node) {
         switch (node.path("event").asText("")) {
-            case "checkpoint" -> {
-                String head = node.path("head").asText("");
-                if (!head.matches("[0-9a-f]{40}")) {
-                    checkpointHead = null;
-                    checkpointEmpty = false;
-                    failureCause = "PUBLISHER_FAILED";
-                    failureDetail = "The publisher checkpoint did not carry a full head";
-                    failedAfterCheckpoint = true;
-                    break;
-                }
-                checkpointHead = head;
-                checkpointEmpty = node.path("empty").asBoolean(false);
-                paths.changed(node.path("changed"));
-                failedAfterCheckpoint = false;
-            }
+            case "checkpoint" -> checkpoint(node);
             case "pushed" -> {
                 pushedRef = node.path("ref").asText(null);
                 paths.changed(node.path("changed"));
