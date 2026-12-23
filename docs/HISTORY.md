@@ -4777,4 +4777,21 @@ Before publication, an administrator can now confirm a return to plan approval d
 build. The new generation keeps the approved texts and cumulative usage, releases the old checkpoints
 and waits for a mandatory decision on the configured base. Start over can instead discard the old
 drafts and approvals and write a new specification and plan from the current ticket. Drafting uses
-no build runs. The new plan must fit the remaining budget. Delivered restarts remain disabled.
+no build runs. The new plan must fit the remaining budget.
+
+V166 records the restart choice, operator, encrypted note, old pull request, branches, observed head
+and closure outcome. A suspended generated item at review or land can now restart after confirmed
+closure. Recovery reads that same pull request. It never sends a second close or deletes a branch.
+
+### Draining restart requests after V166
+
+On V166 or later, stop submitting restart commands and run this additional check alongside the
+v0.4.0 drain query. Earlier schemas have no closure table. Wait for active requests to return.
+A crash can leave a sending row. Check the original pull request and reconcile in **Recheck and
+resume** before the upgrade. Uncertain and closed rows wait for an administrator and survive
+an upgrade. Retain the reservation table when restoring the database.
+
+```sql
+SET search_path TO orchestrator;
+SELECT 'restart closes' AS what, count(*) FROM work_restart_close WHERE state = 'sending';
+```

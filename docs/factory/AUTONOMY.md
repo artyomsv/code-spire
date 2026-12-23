@@ -345,8 +345,20 @@ current work branch head, configured base and remaining runs. The same informati
 `GET /api/work-items/{id}/resume-preview`. **Continue** is available during ordinary builds
 before publication, delivered review and land, and interrupted review or land fix builds.
 Before publication, **Go back to the plan decision** is also available during an ordinary build
-with a registered, approved generated specification and plan. Both restarts require a build with
-no recorded pull request or delivery attempt.
+with a registered, approved generated specification and plan. An unconfirmed delivery blocks restart.
+
+At suspended review or land, both restart choices close the identified open pull request before
+starting a new generation. Check the number, source and target branches and current commit in
+the confirmation dialog. A human push stays on the old branch. The rebuild starts separately
+from the configured base and opens a new pull request only after success. Choose **Continue** to
+keep working on the original request. A competing fix or pending merge blocks restart.
+
+If a close fails or the response is lost, reopen **Recheck and resume**. Check whether the
+original request closed without merging. The factory will only read it again. If still open,
+first check that the original command has ended and verify the factory author, repository,
+number, branches and exact head against the confirmed preview. Only then close that request
+manually, leaving its branch in place. Refresh and confirm the reserved choice to finish.
+If the target changed or a merge is possible, leave the item blocked and investigate.
 
 Choose **Start over** if the ticket has changed and you want fresh drafts. Enter a note and choose
 **Resume work**. Before choosing **Confirm restart**, check the new generation, configured base
@@ -368,7 +380,7 @@ Confirmation releases parked checkpoints and clears execution and step progress.
 the stored specification and plan, opens a new plan decision even under automatic policy and spends
 no build runs yet. Check the base and build settings before approving. Step one starts on a new branch
 after plan approval and any required build approval. If the approved texts cannot be verified or
-delivery may have started, the factory refuses reuse without drafting replacements.
+delivery is uncertain, the factory refuses reuse without drafting replacements.
 
 To keep progress, select **Continue**, explain why work can continue in the resume note and choose **Resume work**.
 Cancel leaves the suspension in place. If the ticket, policy, revision or head changes, reopen the

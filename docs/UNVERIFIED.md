@@ -3123,3 +3123,12 @@ ticket and record the configured branch, head and remaining runs. Cancel confirm
 nothing changed. Confirm once and check for one new generation, released checkpoints, fresh drafts
 reflecting the edit and unchanged build usage until approval. Verify the previous gate cannot approve
 the new plan. Confirm the first build uses the configured base on a new branch and counts one run.
+
+Delivered restarts still need live proof on GitHub, GitLab and Bitbucket Cloud. For each choice,
+record the original number, branch, human commit, configured base, generation and runs. Cancel first
+and verify no change. Confirm once, interrupt the response and reopen the preview. Verify one close,
+no branch deletion, one generation change and no build before the required approvals. Confirm the
+new build starts on the configured base and a different branch, with a new pull request only after
+success. Check that a failed close blocks competing work. The close APIs have no expected-head
+condition. A push between the final inspection and the write can leave the old request closed at
+a different head. Verify that the restart stays blocked and the human commit remains on the branch.

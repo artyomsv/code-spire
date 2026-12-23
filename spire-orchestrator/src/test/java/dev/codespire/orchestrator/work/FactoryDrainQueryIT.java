@@ -71,6 +71,25 @@ class FactoryDrainQueryIT extends FactoryQueueFixture {
     }
 
     @Test
+    void onlyAnOutstandingCloseSendNeedsDraining() throws Exception {
+        String history = Files.readString(repositoryRoot().resolve("docs/HISTORY.md")).replace("\r\n", "\n");
+        String section = history.substring(history.indexOf("### Draining restart requests after V166"));
+        query = section.split("```sql\n")[1].split("```")[0];
+        before.putAll(counts());
+        executeWith("""
+                INSERT INTO work_restart_close(work_item_id,generation,revision,repository_id,review_id,pr_number,
+                    target_digest,source_branch,target_branch,head,choice,binding,requested_by,note,state)
+                VALUES (?,1,1,?,?,901,'TEST-digest','TEST-work','main',?,'START_OVER','TEST-binding','TEST-admin','x','sending')
+                """, item, UUID.randomUUID(), "TEST-review-" + item, "b".repeat(40));
+        assertEquals(Set.of("restart closes"), open());
+        assertEquals(Set.of("sending", "uncertain", "closed", "applied"), states("work_restart_close", "state"));
+        for (String state : Set.of("uncertain", "closed", "applied")) {
+            executeWith("UPDATE work_restart_close SET state=? WHERE work_item_id=?", state, item);
+            assertEquals(NOTHING, open());
+        }
+    }
+
+    @Test
     void anOldFixThatLandedCountsNothing() throws Exception {
         assertEquals(NOTHING, open());
     }

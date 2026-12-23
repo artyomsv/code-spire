@@ -16,3 +16,6 @@ headline: Resume an interrupted build or request fresh review without repeating 
 - Choose Start over during an unpublished build to discard the old drafts and approvals and write
   a new specification and plan from the current ticket. Drafting costs no build runs. The new plan
   must fit the remaining runs.
+- At suspended review or land, confirm either restart to close the verified old pull request
+  once. Its branch and human commits stay intact. A successful rebuild delivers a new pull
+  request. If closure is uncertain, check the original request before finishing the restart.
