@@ -12,6 +12,7 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.store.HeldIn;
 import dev.codespire.contract.store.SealedBuildStore;
 import dev.codespire.contract.work.WorkPublicationPermit;
+import dev.codespire.runtime.RuntimeCallFailedException;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -180,6 +181,17 @@ class StoredWorkTest {
 
             assertFalse(base.events.contains("drop"), answer.name());
         }
+    }
+
+    @Test
+    void aDiskThatCannotBeReadLeavesTheAnswerToTheStore() {
+        base.builds.answer = StoreAnswer.NO_ANSWER;
+        base.runtime.diskUnread = new RuntimeCallFailedException("TEST the arm gives no answer");
+
+        base.worker.publish(base.permit);
+
+        assertEquals(0, base.publications);
+        assertEquals(1, base.builds.asked);
     }
 
     /** Each pass comes after five seconds, and an arm that removes nothing has nothing to ask for. */
