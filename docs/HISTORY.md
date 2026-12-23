@@ -4798,7 +4798,6 @@ it, so none is lost. The older one does not delete the copies: the new one does 
 **To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
 an older one cannot read. A deleted place has no keys, and the older setting page cannot read it. Then use the backup.
 
-<<<<<<< HEAD
 ## 2026-12-23 — Resume suspended work or restart from the configured base
 
 Added an administrator read for suspended items after the four-step delivery of artyomsv/code-spire#645.
@@ -4841,7 +4840,7 @@ an upgrade. Retain the reservation table when restoring the database.
 SET search_path TO orchestrator;
 SELECT 'restart closes' AS what, count(*) FROM work_restart_close WHERE state = 'sending';
 ```
-=======
+
 ## Work-item subscription prices
 
 Both work-item GETs return a display-only `costs` object. Its `costMillicents` is the known API subtotal,
@@ -4863,4 +4862,3 @@ workflow warning for unknown usage remains visible even when a subscription pric
 Run history on the detail page links each run ID and shows its kind and individual price using the
 Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
 A work-item notice refreshes the run rows and totals together from the same detail response.
->>>>>>> spire-base-4bdcfa6f12df67d465e823c1e7944d797f26b163

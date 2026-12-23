@@ -3122,7 +3122,6 @@ scan finds it. Replay each route and check for a single gate under an approval
 policy. Confirm a denied actor cannot admit either fresh control item. Record both
 account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-comparison).
 
-<<<<<<< HEAD
 ## Suspended work recovery (2026-12-23)
 
 **Live proof pending.** Use the [before-and-after recording template](factory/AUTONOMY.md#live-verification-of-continue-at-review).
@@ -3175,7 +3174,7 @@ new build starts on the configured base and a different branch, with a new pull 
 success. Check that a failed close blocks competing work. The close APIs have no expected-head
 condition. A push between the final inspection and the write can leave the old request closed at
 a different head. Verify that the restart stays blocked and the human commit remains on the branch.
-=======
+
 ## Work-item subscription prices
 
 After upgrading the orchestrator through V164, compare both work-item GETs for an existing seat-paid
@@ -3195,4 +3194,3 @@ Check that a missing charge marks only its payer incomplete both while a build a
 and after the run finishes. In a test deployment,
 reassign a run before a price edit commits and verify the new owner refreshes after publication.
 Confirm a failed publication leaves spend intact and a retry delivers the queued change.
->>>>>>> spire-base-4bdcfa6f12df67d465e823c1e7944d797f26b163

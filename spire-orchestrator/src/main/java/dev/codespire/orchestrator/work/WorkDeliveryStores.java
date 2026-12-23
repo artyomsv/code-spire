@@ -58,11 +58,11 @@ public class WorkDeliveryStores {
                 isBack ? "waits" : "is not the one that it asked for, so nothing changed");
     }
 
-<<<<<<< HEAD
     /** Before taking any locks. Only the worker can probe its own disk. */
     boolean checkpointAvailable(String runId) {
         return runId == null || storeOf(runId).map(id -> health.hasCheckpoint(id, runId)).orElse(true);
-=======
+    }
+
     /** The store of a delivery whose permit a run worker gave back. Empty for every other delivery. */
     private Optional<UUID> reportedStoreOf(UUID attempt) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("SELECT r.held_store_id"
@@ -73,7 +73,6 @@ public class WorkDeliveryStores {
         } catch (SQLException e) {
             throw WorkSourceRegistry.database(e);
         }
->>>>>>> spire-base-4bdcfa6f12df67d465e823c1e7944d797f26b163
     }
 
     private Optional<UUID> storeOf(String runId) {
