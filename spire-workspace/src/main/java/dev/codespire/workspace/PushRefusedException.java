@@ -19,7 +19,7 @@ public class PushRefusedException extends RuntimeException {
 
     private final Category category;
 
-    PushRefusedException(Category category) {
+    public PushRefusedException(Category category) {
         super("The forge refused the push (" + category + ")");
         this.category = category;
     }

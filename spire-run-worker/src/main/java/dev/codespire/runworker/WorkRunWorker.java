@@ -111,7 +111,7 @@ public class WorkRunWorker {
                 LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
                 return;
             }
-            new HeldPublication(this,publication).publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit.orElseThrow());
+            new HeldPublication(this,publication).publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit.orElseThrow(),false);
         } finally {active.leave(request.runId());}
         flushResults();
     }
@@ -129,7 +129,7 @@ public class WorkRunWorker {
                 var unit=localUnit(id);
                 if("publishing".equals(held.state())) {
                     if(unit.isPresent() && store.claimPublicationRecovery(id,horizon.orElseThrow()))
-                        new HeldPublication(this,publication).publish(store.find(id).orElseThrow(),unit.orElseThrow());
+                        new HeldPublication(this,publication).publish(store.find(id).orElseThrow(),unit.orElseThrow(),true);
                 } else if("ready".equals(held.state()) && (cancelled(id) || store.revoked(held.execution()))) {
                     unit.ifPresent(publication::cancel);
                     store.terminal(cancelledResult(held.execution(),held.ready()));

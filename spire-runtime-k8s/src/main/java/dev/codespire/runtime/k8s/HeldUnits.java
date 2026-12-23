@@ -78,6 +78,11 @@ final class HeldUnits {
                 lines, mayStart);
     }
 
+    void reconcile(Request request, Consumer<String> lines) {
+        ConfigMap anchor = requireHeld(request.handle(), request.binding());
+        publication.reconcile(new HeldPublication.Permit(anchor, request.permitId(), request.publication()), lines);
+    }
+
     /** The anchor goes, and the claim with it. */
     void release(RunHandle handle, PublicationKey binding) {
         requireHeld(handle, binding);

@@ -70,10 +70,35 @@ final class HeldPublication {
             if (marked.isPresent()) {
                 return observed(target, call);
             }
+            if (permit.publication().publisher().environment().containsKey("SPIRE_OBSERVE_HEAD")) {
+                return Finalization.salvaged(1, "No original publisher was marked");
+            }
             return created(permit, call).orElseGet(() -> followed(target, call));
         } catch (RuntimeCallFailedException unreadable) {
             // After the mark a publisher may be at work, so a read that failed is an end nobody knows.
             return PublicationEnds.of(PublishEnd.unread(unreadable.getMessage()), lines);
+        }
+    }
+
+    /** Keep the writer's mark and log. A separate pod can only read, even on an older image. */
+    void reconcile(Permit permit, Consumer<String> lines) {
+        var env = permit.publication().publisher().environment();
+        if (!env.containsKey("SPIRE_OBSERVE_HEAD") || env.containsKey("SPIRE_PERMITTED_HEAD")
+                || UnitAnchor.permitOf(permit.anchor()).filter(id -> !id.equals(permit.id().toString())).isPresent()) {
+            throw new IllegalArgumentException(ANOTHER_PERMIT);
+        }
+        long deadline = System.nanoTime() + config.publishWindow().toNanos();
+        Pod writer = pods.podOf(LatePublisher.PERMITTED.podName(permit.runId()), deadline);
+        if (writer != null && !UnitOutcome.hasEnded(writer)) return;
+        var target = new LatePod.Target(permit.runId(), LatePublisher.OBSERVE);
+        try {
+            if (pods.podOf(target.podName(), deadline) == null) {
+                pods.create(new UnitContext(permit.publication(), config, UnitAnchor.ownerOf(permit.anchor())),
+                        LatePublisher.OBSERVE);
+            }
+            if (pods.started(target).isEmpty()) pods.ended(target, deadline, lines);
+        } finally {
+            pods.withdrawn(target, "The read-only observation ended");
         }
     }
 

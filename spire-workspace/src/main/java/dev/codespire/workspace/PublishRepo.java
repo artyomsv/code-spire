@@ -383,7 +383,17 @@ public final class PublishRepo implements AutoCloseable {
      */
     public Optional<String> remoteHead(String branch, GitCredential credential) throws GitAPIException {
         String ref = Constants.R_HEADS + branch;
-        for (Ref advertised : ForgeCall.run(git.lsRemote().setRemote(ORIGIN).setHeads(true)
+        return readHead(git.lsRemote().setRemote(ORIGIN), ref, credential);
+    }
+
+    /** Reconciliation needs no clone, bundle or surviving branch. */
+    public static Optional<String> advertisedHead(String uri, String branch, GitCredential credential) throws GitAPIException {
+        return readHead(Git.lsRemoteRepository().setRemote(uri), Constants.R_HEADS + branch, credential);
+    }
+
+    private static Optional<String> readHead(org.eclipse.jgit.api.LsRemoteCommand command, String ref,
+                                             GitCredential credential) throws GitAPIException {
+        for (Ref advertised : ForgeCall.run(command.setHeads(true)
                 .setCredentialsProvider(provider(credential)))) {
             if (advertised.getName().equals(ref) && advertised.getObjectId() != null) {
                 return Optional.of(advertised.getObjectId().name());
@@ -464,12 +474,19 @@ public final class PublishRepo implements AutoCloseable {
      */
     public String pushRef(String sha, String branch, GitCredential credential)
             throws GitAPIException {
-        Iterable<PushResult> results = ForgeCall.run(git.push()
-                .setRemote(ORIGIN)
-                .setRefSpecs(new RefSpec(sha + ":refs/heads/" + branch))
-                .setCredentialsProvider(provider(credential)));
+        return pushRef(sha, branch, credential, null);
+    }
 
-        PushResponse.check(results);
+    /** Compare the original head even if another fast-forward became possible after ls-remote. */
+    public String pushRef(String sha, String branch, GitCredential credential, String expected) throws GitAPIException {
+        String destination = Constants.R_HEADS + branch;
+        var push = git.push().setRemote(ORIGIN)
+                .setRefSpecs(new RefSpec(sha + ":" + destination))
+                .setCredentialsProvider(provider(credential));
+        if (expected != null) {
+            push.setRefLeaseSpecs(new org.eclipse.jgit.transport.RefLeaseSpec(destination, expected));
+        }
+        PushResponse.check(ForgeCall.run(push));
         return "refs/heads/" + branch;
     }
 

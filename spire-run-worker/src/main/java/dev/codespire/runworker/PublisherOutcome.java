@@ -124,6 +124,11 @@ public final class PublisherOutcome {
         report(node);
     }
 
+    /** A permitted repair has only one selected head. Ignore trailing close errors and repeated log pages. */
+    void acceptRepair(String line) {
+        if (!publicationReported()) accept(line);
+    }
+
     private void checkpoint(JsonNode node) {
         String head = node.path("head").asText("");
         if (!head.matches("[0-9a-f]{40}")) {
@@ -167,7 +172,8 @@ public final class PublisherOutcome {
     private void failed(JsonNode node) {
         String cause = node.path("cause").asText("");
         failureCause = switch (cause) {
-            case "PUSH_REJECTED", "PUSH_TRANSPORT_FAILED", "PUSH_FAILED", "NON_FAST_FORWARD", "REMOTE_HEAD_MOVED",
+            case "REFUSAL_UNRESOLVED", "TRANSPORT_UNRESOLVED", "REMOTE_HEAD_UNCHANGED",
+                    "PUSH_REJECTED", "PUSH_TRANSPORT_FAILED", "PUSH_FAILED", "NON_FAST_FORWARD", "REMOTE_HEAD_MOVED",
                     "PUBLICATION_CANCELLED", "PUBLICATION_PERMIT_EXPIRED", "PERMITTED_HEAD_UNAVAILABLE",
                     "BASE_TIP_UNAVAILABLE", "BUNDLE_UNREADABLE", "START_NOT_DESCENDED", "PUBLISHER_MISCONFIGURED",
                     "CHECKPOINT_MISSING", "CLONE_FAILED", "VERIFY_PREPARE_FAILED" -> cause;

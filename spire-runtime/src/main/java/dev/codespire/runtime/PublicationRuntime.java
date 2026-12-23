@@ -5,6 +5,12 @@ import java.util.function.Consumer;
 
 /** Optional runtime capability for retaining a built workspace until trusted publication is permitted. */
 public interface PublicationRuntime extends RunRuntime {
+    /** Read the destination after an uncertain publication. No permit or write may be supplied. */
+    default void reconcileHeld(RunHandle handle, PublicationKey binding, UUID permitId, RunUnitSpec observation,
+                               Consumer<String> lines) {
+        throw new UnsupportedOperationException("This runtime cannot reconcile a publication");
+    }
+
     /** Stamp the hold on every resource before starting any part, including a partial init failure. */
     RunHandle createHeld(RunUnitSpec spec,PublicationKey binding);
 

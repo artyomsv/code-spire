@@ -25,14 +25,14 @@ final class HeldPublication {
         this.publication = publication;
     }
 
-    void publish(WorkRunStore.Held held, RunHandle handle) {
+    void publish(WorkRunStore.Held held, RunHandle handle, boolean recovering) {
         String id = held.execution().runId();
         holdSecrets(held);
         // Register the retained handle before publisher creation so control can find this run again.
         worker.registry.register(id, held.execution().execution().harness(), handle, RunNotes.IGNORING);
         boolean isLeft = false;
         try {
-            Optional<RunResult> result = observed(held, handle);
+            Optional<RunResult> result = observed(held, handle, recovering);
             if (result.isPresent()) {
                 record(held, result.orElseThrow());
             }
@@ -72,15 +72,17 @@ final class HeldPublication {
     }
 
     /** What the publisher did, or empty while nobody can say: its claim then stays recoverable. */
-    private Optional<RunResult> observed(WorkRunStore.Held held, RunHandle handle) {
+    private Optional<RunResult> observed(WorkRunStore.Held held, RunHandle handle, boolean recovering) {
         String id = held.execution().runId();
         RunCommand.PublishWorkRun permit = held.permit();
         RunUnitSpec spec = worker.successors.publication(held.unit(), held.execution(), permit);
+        boolean repair = permit.permit().reviewFix();
+        RunUnitSpec requested = repair && recovering ? observation(spec) : spec;
         PublisherOutcome outcome = new PublisherOutcome();
         WorkerStopped.check(() -> worker.registry.isAbandoned(id)); // The claim may have waited minutes for a check.
         Finalization end = WorkerStopped.after(() -> worker.registry.isAbandoned(id), () -> publication.publishHeld(handle,
-                new PublicationKey(held.execution().work().publicationKey()), permit.permit().deliveryAttemptId(), spec,
-                outcome::accept, () -> worker.publicationAllowed(held.execution())));
+                new PublicationKey(held.execution().work().publicationKey()), permit.permit().deliveryAttemptId(), requested,
+                repair ? outcome::acceptRepair : outcome::accept, () -> worker.publicationAllowed(held.execution())));
         if (outcome.pushedRef().isPresent() && !outcome.refused()) {
             return Optional.of(finished(held, outcome.pushedRef().orElseThrow(), List.of()));
         }
@@ -91,12 +93,48 @@ final class HeldPublication {
             return Optional.of(worker.cancelledResult(held.execution(), held.ready()));
         }
         String cause = outcome.failureCause().orElse("PUBLISHER_FAILED");
+        if (repair && (!outcome.publicationReported() || switch (cause) {
+            case "PUBLISHER_FAILED", "REFUSAL_UNRESOLVED", "TRANSPORT_UNRESOLVED" -> true;
+            default -> false;
+        })) {
+            // Never start another writer, even if the runtime lost the original instance.
+            if (!recovering || !end.salvaged()) return Optional.empty();
+            return reconcile(held, handle, requested, cause);
+        }
         if (!end.salvaged() && !"PUSH_REJECTED".equals(cause)) {
             // A restarted publisher may already have written remotely. Keep its claim
             // recoverable until the actual log/exit is observed, even if cancel raced it.
             return Optional.empty();
         }
         return Optional.of(failure(held, cause, outcome.failureDetail()));
+    }
+
+    static RunUnitSpec observation(RunUnitSpec spec) {
+        var publisher = spec.publisher();
+        var env = new java.util.HashMap<>(publisher.environment());
+        env.put("SPIRE_OBSERVE_HEAD", env.remove("SPIRE_PERMITTED_HEAD"));
+        env.remove("SPIRE_PERMIT_ISSUED_AT");
+        env.remove("SPIRE_PERMIT_EXPIRES_AT");
+        return spec.withPublisher(new dev.codespire.runtime.ContainerSpec(publisher.image(), publisher.argv(),
+                env, publisher.mounts()));
+    }
+
+    private Optional<RunResult> reconcile(WorkRunStore.Held held, RunHandle handle, RunUnitSpec observation, String cause) {
+        PublisherOutcome answer = new PublisherOutcome();
+        publication.reconcileHeld(handle, new PublicationKey(held.execution().work().publicationKey()),
+                held.permit().permit().deliveryAttemptId(), observation, answer::acceptRepair);
+        if (answer.pushedRef().isPresent()) {
+            return Optional.of(finished(held, answer.pushedRef().orElseThrow(), List.of()));
+        }
+        return switch (answer.failureCause().orElse("")) {
+            case "REMOTE_HEAD_MOVED" -> Optional.of(failure(held, "NON_FAST_FORWARD", "The destination changed"));
+            case "REMOTE_HEAD_UNCHANGED" -> Optional.of(switch (cause) {
+                case "REFUSAL_UNRESOLVED" -> failure(held, "PUSH_REJECTED", "INTERNAL");
+                case "TRANSPORT_UNRESOLVED" -> failure(held, "PUSH_TRANSPORT_FAILED", "The forge connection failed");
+                default -> failure(held, "PUBLISHER_FAILED", "The publication was not observed");
+            });
+            default -> Optional.empty();
+        };
     }
 
     private RunResult failure(WorkRunStore.Held held, String cause, String detail) {

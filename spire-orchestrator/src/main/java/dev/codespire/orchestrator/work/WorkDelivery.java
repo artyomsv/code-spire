@@ -72,6 +72,9 @@ public class WorkDelivery {
                 if(!"succeeded".equals(run.status()) || !Objects.equals("refs/heads/"+run.branch(),run.pushedRef())) {stop(effect,"publication_failed");return;}
                 if(!state(effect,"pushed",null))return;effect=read(id);
             } else if(!clock.now().isBefore(effect.expires())) {
+                // A write can have landed before expiry. Keep its claim until the worker reconciles it.
+                if (WorkReviewFixFailure.current(store.load(effect.item()), effect)
+                        && WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(store.history(effect.item())))) return;
                 stop(effect,"publication_permit_expired");transport.cancel(effect.run());return;
             } else {
                 // A permit is a short lease, not permanent authority. Cancel when a later

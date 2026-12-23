@@ -56,11 +56,11 @@ final class LatePod {
             client.network().v1().networkPolicies().inNamespace(namespace)
                     .resource(UnitPolicies.late(unit, unit.runId(), kind)).create();
         } catch (KubernetesClientException exists) {
-            if (kind != LatePublisher.PERMITTED || exists.getCode() != HttpURLConnection.HTTP_CONFLICT) {
+            if ((kind != LatePublisher.PERMITTED && kind != LatePublisher.OBSERVE) || exists.getCode() != HttpURLConnection.HTTP_CONFLICT) {
                 throw exists;
             }
         }
-        if (kind == LatePublisher.PERMITTED) {
+        if (kind == LatePublisher.PERMITTED || kind == LatePublisher.OBSERVE) {
             teardown.deleteSecret(target.secretName());
         }
         client.secrets().inNamespace(namespace).resource(UnitSecrets.publisher(unit)).create();

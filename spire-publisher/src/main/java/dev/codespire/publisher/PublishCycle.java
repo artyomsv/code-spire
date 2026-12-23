@@ -48,6 +48,9 @@ public final class PublishCycle {
 
     private final String landingBranch;
 
+    private ReviewPush.Remote remote;
+    private ReviewPush.Pause pause = Thread::sleep;
+
     private boolean published;
     private boolean pushFailed;
 
@@ -87,6 +90,20 @@ public final class PublishCycle {
         this.outcome = outcome;
         this.publication = publication;
         this.landingBranch = landingBranch;
+        remote = new ReviewPush.Remote() {
+            public Optional<String> read(String destination) throws GitAPIException {
+                return repo.remoteHead(destination, credential);
+            }
+            public void write(String sha, String destination, String expected) throws GitAPIException {
+                repo.pushRef(sha, destination, credential, expected);
+            }
+        };
+    }
+
+    PublishCycle withRemote(ReviewPush.Remote remote, ReviewPush.Pause pause) {
+        this.remote = remote;
+        this.pause = pause;
+        return this;
     }
 
     /**
@@ -125,7 +142,9 @@ public final class PublishCycle {
      *         TERMINATES the run — the next bundle would carry the same refused commit plus more.
      */
     public boolean handle(Path bundle) {
+        if (publication.mode() == PublicationPolicy.Mode.PERMITTED && (published || pushFailed)) return published;
         Judged judged = judge(bundle);
+        if (!judged.carryOn()) pushFailed = true;
         if (judged.changes() == null) {
             return judged.carryOn();
         }
@@ -209,6 +228,11 @@ public final class PublishCycle {
         // Check after reading/diffing/gating, immediately before the network write. A permit
         // that expired during an expensive bundle read is no longer authority to publish it.
         pushFailed = true;
+        if (publication.reviewFix()) {
+            published = new ReviewPush(publication, branch, remote, pause, outcome).deliver(judged.changes());
+            pushFailed = !published;
+            return published;
+        }
         if (!publication.validNow()) {
             outcome.failed("PUBLICATION_PERMIT_EXPIRED", "The publication permit is not currently valid");
             return false;
@@ -218,7 +242,11 @@ public final class PublishCycle {
             if (remoteHeadMoved()) {
                 return false;
             }
-            outcome.pushed(repo.pushRef(judged.sha(), branch, credential), judged.changes().paths());
+            if (!publication.validNow()) {
+                outcome.failed("PUBLICATION_PERMIT_EXPIRED", "The publication permit is not currently valid");
+                return false;
+            }
+            outcome.pushed(repo.pushRef(judged.sha(), branch, credential, publication.expectedRemoteHead()), judged.changes().paths());
             pushFailed = false;
             published = true;
             return true;

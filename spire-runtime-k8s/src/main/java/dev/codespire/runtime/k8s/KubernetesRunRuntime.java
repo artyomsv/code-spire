@@ -240,6 +240,12 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     }
 
     @Override
+    public void reconcileHeld(RunHandle handle, PublicationKey binding, UUID permitId, RunUnitSpec observation,
+                              Consumer<String> lines) {
+        held.reconcile(new HeldUnits.Request(handle, binding, permitId, observation), lines);
+    }
+
+    @Override
     public void destroyHeld(RunHandle handle, PublicationKey binding) {
         held.release(handle, binding);
     }

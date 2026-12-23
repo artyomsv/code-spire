@@ -1043,6 +1043,10 @@ public final class DockerRunRuntime implements PublicationRuntime {
         try {
             id = client.inspectContainerCmd(name).exec().getId();
         } catch (NotFoundException absent) {
+            if (publication.publisher().environment().containsKey("SPIRE_OBSERVE_HEAD")
+                    && !publication.publisher().environment().containsKey("SPIRE_PROBE")) {
+                return Finalization.salvaged(1, "The original publisher is gone");
+            }
             if (!mayStart.getAsBoolean()) return publicationCancelledBeforeStart(lines);
             try {
                 id = createContainer(publication, publication.publisher(), DELIVERY, binding, permitId);
@@ -1058,6 +1062,10 @@ public final class DockerRunRuntime implements PublicationRuntime {
             throw new IllegalStateException("The publisher instance does not match its permit");
         }
         if ("created".equals(publisher.getState().getStatus())) {
+            if (publication.publisher().environment().containsKey("SPIRE_OBSERVE_HEAD")
+                    && !publication.publisher().environment().containsKey("SPIRE_PROBE")) {
+                return Finalization.salvaged(1, "The original publisher never started");
+            }
             if (!mayStart.getAsBoolean()) return publicationCancelledBeforeStart(lines);
             try {
                 client.startContainerCmd(id).exec();
@@ -1077,6 +1085,26 @@ public final class DockerRunRuntime implements PublicationRuntime {
             stopQuietly(id);
             return Finalization.faulted("publication could not be observed; retained for recovery ("
                     + unobserved.getClass().getSimpleName() + ")");
+        }
+    }
+
+    @Override
+    public void reconcileHeld(RunHandle handle, PublicationKey binding, UUID permitId, RunUnitSpec observation,
+                              Consumer<String> lines) {
+        var publisher = observation.publisher();
+        Map<String, String> env = new LinkedHashMap<>(publisher.environment());
+        if (!env.containsKey("SPIRE_OBSERVE_HEAD") || env.containsKey("SPIRE_PERMITTED_HEAD")) {
+            throw new IllegalArgumentException("Reconciliation requires a read-only publisher");
+        }
+        env.put("SPIRE_PROBE", "1");
+        UUID probe = UUID.randomUUID();
+        var spec = observation.withPublisher(new ContainerSpec(publisher.image(), publisher.argv(), env, publisher.mounts()));
+        try {
+            publishHeld(handle, binding, probe, spec, lines, () -> true);
+        } finally {
+            try {
+                client.removeContainerCmd(volumeName(handle.runId(), "publish-" + probe)).withForce(true).exec();
+            } catch (NotFoundException gone) { /* already removed */ }
         }
     }
 

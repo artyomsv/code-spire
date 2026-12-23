@@ -13,7 +13,8 @@ enum LatePublisher {
     /** Pod G of a held build: it gates the handoff, prints the checkpoint and pushes nothing. */
     GATE("-gate", UnitPolicies.GATE_ROLE, List.of(PublisherPod.AGENT_ENDED)),
     /** Pod B of a held build with a permit: the unit was parked, and this pod pushes the permitted head. */
-    PERMITTED("-publish", UnitPolicies.PUBLISHER_ROLE, List.of());
+    PERMITTED("-publish", UnitPolicies.PUBLISHER_ROLE, List.of()),
+    OBSERVE("-observe", UnitPolicies.PUBLISHER_ROLE, List.of());
 
     private final String suffix;
     private final String role;
