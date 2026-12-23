@@ -138,7 +138,7 @@ abstract class BuildStoreFixture {
             for (int i = 0; i < values.length; i++) {
                 ps.setObject(i + 1, values[i]);
             }
-            ps.executeUpdate();
+            ps.execute();
         }
     }
 

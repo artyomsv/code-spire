@@ -44,7 +44,7 @@ rows and the answers against a real database, the card with fake reads.
 - **Nothing is live-proven.** Nobody has seen the card in a browser.
 - **One real server.** AWS S3, Garage, Cloudflare R2, DigitalOcean Spaces and others were not tried. Their error codes for a wrong
   region or a missing bucket come from the S3 documentation, and an unknown one is shown as "not expected".
-- **Virtual-host addresses** (path style off) are proven for the signed address only. No call was made with one.
+- **Virtual-host addresses** (path style off) were called at the stand-in only, not at a real store.
 - **A real TLS store** was not called: CI proves that an untrusted certificate is refused. A store with a private certificate
   authority needs that authority in the trust store of the orchestrator's Java, and there is no setting for it.
 - **The rights in the guide** (`deploy/README.md`) were tested as SeaweedFS rights, not as an AWS policy.

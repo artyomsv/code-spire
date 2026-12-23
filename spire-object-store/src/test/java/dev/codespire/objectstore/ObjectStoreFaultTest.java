@@ -1,33 +1,27 @@
 package dev.codespire.objectstore;
 
-import com.github.tomakehurst.wiremock.WireMockServer;
-import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.http.Fault;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException;
+import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.time.Duration;
 import java.util.List;
-import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
-import static com.github.tomakehurst.wiremock.client.WireMock.any;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
-import static com.github.tomakehurst.wiremock.client.WireMock.delete;
-import static com.github.tomakehurst.wiremock.client.WireMock.deleteRequestedFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.get;
-import static com.github.tomakehurst.wiremock.client.WireMock.head;
 import static com.github.tomakehurst.wiremock.client.WireMock.put;
-import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
+import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -35,39 +29,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Every named cause, against a stand-in whose answers hold a text that must not come out. */
-class ObjectStoreFaultTest {
-
-    private static final String HIDDEN = "TEST-hidden";
-
-    private static final StoreKeys KEYS = new StoreKeys("TEST-ACCESS-KEY", "TEST-hidden-secret-key");
-
-    private static final String HOST = TestAddresses.ofThisMachine();
-
-    private WireMockServer server;
-
-    private WireMockServer elsewhere;
-
-    @BeforeEach
-    void start() {
-        server = new WireMockServer(options().dynamicPort().dynamicHttpsPort());
-        server.start();
-        elsewhere = new WireMockServer(options().dynamicPort());
-        elsewhere.start();
-        elsewhere.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(200)));
-        everythingWorks();
-    }
-
-    @AfterEach
-    void stop() {
-        server.stop();
-        elsewhere.stop();
-    }
-
-    @Test
-    void aStoreThatDoesEverythingPasses() {
-        assertEquals(Optional.empty(), StoreProbe.run(connection(endpoint())));
-    }
+/** Every named cause, and what the client must not do on its own. */
+class ObjectStoreFaultTest extends StandInStore {
 
     @ParameterizedTest
     @CsvSource({
@@ -204,39 +167,6 @@ class ObjectStoreFaultTest {
     }
 
     @Test
-    void aRefusedAnswerForAMissingObjectIsNamed() {
-        server.stubFor(head(anyUrl()).willReturn(aResponse().withStatus(403)));
-        assertEquals(Optional.of(StoreFault.CANNOT_TELL_MISSING), StoreProbe.run(connection(endpoint())));
-    }
-
-    @Test
-    void aStoreThatHasEveryObjectIsNotTrusted() {
-        server.stubFor(head(anyUrl()).willReturn(aResponse().withStatus(200)));
-        assertEquals(Optional.of(StoreFault.OTHER), StoreProbe.run(connection(endpoint())));
-    }
-
-    @Test
-    void anotherContentThanWasWrittenIsNotTrusted() {
-        for (String body : List.of("spire-tesT", "spire-test-and-more", "")) {
-            server.stubFor(get(anyUrl()).willReturn(aResponse().withStatus(200).withBody(body)));
-            assertEquals(Optional.of(StoreFault.OTHER), StoreProbe.run(connection(endpoint())), body);
-        }
-    }
-
-    @Test
-    void theTestObjectIsDeletedAlsoWhenItCannotBeRead() {
-        server.stubFor(get(anyUrl()).willReturn(refusal(403, "AccessDenied")));
-        assertEquals(Optional.of(StoreFault.ACCESS_DENIED), StoreProbe.run(connection(endpoint())));
-        server.verify(1, deleteRequestedFor(anyUrl()));
-    }
-
-    @Test
-    void aKeyThatCannotDeleteFails() {
-        server.stubFor(delete(anyUrl()).willReturn(refusal(403, "AccessDenied")));
-        assertEquals(Optional.of(StoreFault.ACCESS_DENIED), StoreProbe.run(connection(endpoint())));
-    }
-
-    @Test
     void theAddressOfAVirtualHostHoldsTheBucket() {
         StoreLocation location = new StoreLocation("https://s3.example.com", "", "test-bucket", "a", false);
         try (ObjectStore store = ObjectStore.open(new StoreConnection(location, KEYS))) {
@@ -248,6 +178,31 @@ class ObjectStoreFaultTest {
         }
     }
 
+    /** A name, because the library uses the path style for an IP address in any case. */
+    @Test
+    void aCallFindsTheBucketInThePathOrInTheHost() {
+        List<String> asked = new CopyOnWriteArrayList<>();
+        HostLookup toTheStandIn = host -> {
+            asked.add(host);
+            return InetAddress.getAllByName(HOST);
+        };
+        String endpoint = "http://store.test:" + server.port();
+        for (boolean pathStyle : new boolean[] {true, false}) {
+            putOne(new StoreConnection(new StoreLocation(endpoint, "", "test-bucket", "TEST", pathStyle), KEYS),
+                    toTheStandIn);
+        }
+        assertEquals(List.of("store.test", "test-bucket.store.test"), asked);
+        server.verify(1, putRequestedFor(urlPathEqualTo("/test-bucket/TEST/one")));
+        server.verify(1, putRequestedFor(urlPathEqualTo("/TEST/one")));
+    }
+
+    /** An answer that comes in drops ends no read, so only the limit of the whole call ends it. */
+    @Test
+    void aCallThatTakesTooLongIsUnreachable() {
+        assertEquals(StoreFault.UNREACHABLE, StoreFaults.of(ApiCallTimeoutException.create(15_000)));
+        assertEquals(StoreFault.UNREACHABLE, StoreFaults.of(ApiCallAttemptTimeoutException.create(15_000)));
+    }
+
     @Test
     void aLinkLivesFromOneSecondToSevenDays() {
         try (ObjectStore store = ObjectStore.open(connection(endpoint()))) {
@@ -256,31 +211,6 @@ class ObjectStoreFaultTest {
                 assertThrows(IllegalArgumentException.class, () -> store.signedGet("one", wrong));
             }
         }
-    }
-
-    private void everythingWorks() {
-        server.stubFor(put(anyUrl()).willReturn(aResponse().withStatus(200)));
-        server.stubFor(get(anyUrl()).willReturn(aResponse().withStatus(200).withBody("spire-test")));
-        server.stubFor(delete(anyUrl()).willReturn(aResponse().withStatus(204)));
-        server.stubFor(head(anyUrl()).willReturn(aResponse().withStatus(404)));
-    }
-
-    private static ResponseDefinitionBuilder refusal(int status, String code) {
-        return aResponse().withStatus(status).withHeader("Content-Type", "application/xml")
-                .withBody("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Error><Code>" + code + "</Code><Message>" + HIDDEN
-                        + "</Message><RequestId>" + HIDDEN + "</RequestId></Error>");
-    }
-
-    private String endpoint() {
-        return "http://" + HOST + ":" + server.port();
-    }
-
-    private static StoreConnection connection(String endpoint) {
-        return new StoreConnection(new StoreLocation(endpoint, "", "test-bucket", "TEST", true), KEYS);
-    }
-
-    private List<LoggedRequest> requests() {
-        return server.findAll(anyRequestedFor(anyUrl()));
     }
 
     private static void putOne(StoreConnection connection, HostLookup lookup) {

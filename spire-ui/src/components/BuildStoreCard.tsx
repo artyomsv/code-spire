@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   buildStoreKey,
@@ -58,8 +58,6 @@ function BuildStoreEditor({ initial }: { initial: BuildStoreSetting }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
-  // State is set a render later, so a fast second click would still see the button as free.
-  const working = useRef(false);
 
   /** A test speaks only about the values it was made with. */
   function change(changed: Partial<BuildStoreForm>) {
@@ -78,8 +76,6 @@ function BuildStoreEditor({ initial }: { initial: BuildStoreSetting }) {
   }
 
   async function run(kind: 'save' | 'test', work: () => Promise<void>) {
-    if (working.current) return;
-    working.current = true;
     setBusy(kind);
     setNotice(null);
     setError(null);
@@ -88,7 +84,6 @@ function BuildStoreEditor({ initial }: { initial: BuildStoreSetting }) {
     } catch (failure) {
       setError(messageOf(failure));
     } finally {
-      working.current = false;
       setBusy(null);
     }
   }
