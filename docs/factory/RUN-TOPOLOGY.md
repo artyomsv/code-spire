@@ -770,7 +770,9 @@ run that pushes does, and its late pod is a gate:
 createHeld   the anchor carries dev.codespire/publication-hold: <binding>; the claim carries the label
 agent        pod U ends; its work is on the claim
 Pod G  "gate"    unit-<d>-gate          role=gate; seal, then spire-publish-held --agent-ended
-                                        reads /handoff read-only, clones, gates each bundle, prints the checkpoint
+                                        reads /handoff read-only, clones, gates each bundle, prints the checkpoint,
+                                        then sends one bundle to the build store, when one is selected
+confirm      the run worker asks the store for the object's size, and writes stored_at
 park         every pod, Secret and policy of the unit is deleted; the anchor and the claim stay
    ... a decision, hours or days later; the worker may have restarted ...
 publishHeld  dev.codespire/publication-permit: <permit id> is written on the anchor, then
@@ -788,6 +790,13 @@ that exists. A pod that is gone with the permit on the anchor, or whose end cann
 again; a claim that is gone, lost, or whose pod no node can mount ends it as `HANDOFF_LOST`. A publication never reads the
 cancel mark, and when the anchor carries a permit a cancel leaves pod B, and its Secret only while pod B is at work: the watchdog cancels every abandoned
 held unit at each sweep. `destroy` refuses a held unit.
+
+**The copy in the build store** (artyomsv/code-spire#682, ADR-053). The gate's Secret then also has a signed link that writes one object, the
+build's data key, and `SPIRE_STORE_BUDGET_SECONDS`: the publish timeout, less one minute and less what was used before the pod was
+made. The upload runs in a thread of its own after the last checkpoint line, and the gate ends with the exit code that it had before.
+The ready says `heldIn` = the store only after the run worker has seen the object with the size that the gate gave. Else it says the
+disk and why. The claim stays in both cases, and a check, a later step and a permit read it. The four pods with trusted code
+(proxy, gate, publisher, prepare) get one more egress rule when the chart names `runWorker.runs.egress.store`.
 
 **A verify of a parked build (step 5, 2026-12-18).** One attempt is a claim of its own, `unit-<d>-verify-<a>` (`<a>` is
 8 hex digits of the attempt id's digest), and two pods that use it one after the other. Every object carries the unit's

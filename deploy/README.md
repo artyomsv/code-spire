@@ -550,6 +550,7 @@ A cluster must have:
   self-hosted forge on a private address needs `runWorker.runs.egress.extraCidrs`; the run worker refuses to start
   on `/0`, a block holding a whole private range or a supernet of one, a link-local or loopback block, an IPv6 block
   or a malformed one.
+  A build store that is not on a public address on port 443 or 80 needs `runWorker.runs.egress.store` ("Build storage" below).
   An internal package registry that an agent may use needs `runWorker.runs.egress.agentCidrs`, by the same rule. It opens for
   the agent of every repository whose "What it may open" is a list; that list must name the registry's host too.
   These CIDRs are for addresses outside the cluster: Cilium, for one, never matches a pod of the same cluster by
@@ -748,7 +749,9 @@ docs/HISTORY.md, "Upgrading (one pool of provider keys)", first.
 Settings → General → **Build storage** says where a finished build is to be kept while it waits. **Disk** is the default and
 needs nothing. **S3** is any S3-compatible bucket: a cloud store, or one of your own such as Garage or SeaweedFS.
 
-Today every build is still kept on disk, also with S3 selected; a later release starts to use the bucket.
+With S3 selected, a run worker on Kubernetes puts an encrypted copy of each finished build in the bucket. The build stays on its
+disk too, and everything still reads the disk, so this does not free disk space yet. When a copy cannot be made, the build goes on
+and the run page says why. A run worker on Docker does not use the bucket yet.
 
 A place that you no longer use stays in the card with its keys, because a build may be in it. You can delete it when no open
 work item has a build there. The run worker needs the keys to delete the objects of ended work items, and it only starts
@@ -788,6 +791,24 @@ look into the bucket before you delete the place: what is there at that moment s
 3. Enter the address without the bucket, the region, the bucket, the path and both keys. For AWS the address is
    `https://s3.<region>.amazonaws.com`, with "Path-style address" off. Most other stores want it on.
 4. Press **Test**. It writes, reads and deletes one small file, and asks for one that does not exist. Then save.
+
+**On Kubernetes, look at the way to the store too.** The pods of a run may open public addresses on port 443 and 80. A store on another
+address or port needs one value of the chart. Give one of the two shapes:
+
+```yaml
+runWorker:
+  runs:
+    egress:
+      store: {cidr: 192.0.2.10/32, port: 9000}                                 # outside the cluster
+      # store: {namespace: test-store, podLabels: {app: test-store}, port: 9000} # in this cluster
+```
+
+- For a store in the cluster use the second shape, because some network plugins never match a pod of the same cluster by an address.
+  `port` is then the port of the pod and not of the Service.
+- The chart refuses a block that holds a whole private range. The value holds no key.
+- The rule is for the pods that run trusted code only. An agent and its checks do not get it.
+- **Test does not prove this.** It runs in the orchestrator, and that pod has another network. Look at "Kept in" on the page of the
+  next finished build: it says S3, or why not.
 
 - The keys are entered here only. No environment variable or Secret sets them. They are stored encrypted with
   `SPIRE_ENCRYPTION_KEYSET`.

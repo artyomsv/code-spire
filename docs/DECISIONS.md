@@ -7,7 +7,8 @@ Architecture decision records for Code Spire. Newest first.
 ## ADR-053 — A store for finished builds is set in the app, and disk stays the default
 
 **Status:** the setting (artyomsv/code-spire#673) and the messages, tables and commands (artyomsv/code-spire#674) are built (2026-12-23)
-and tested in CI. The settings card also passed a check on a local stack over plain HTTP. No build is stored in a bucket yet: that is artyomsv/code-spire#682.
+and tested in CI. The settings card also passed a check on a local stack over plain HTTP. On Kubernetes a finished build is copied to
+the bucket (artyomsv/code-spire#682, tested in CI on kind). Everything still reads the disk, and Docker does not upload yet.
 
 **Context.** A finished build waits on disk for its decision: a claim on Kubernetes, a volume on Docker. With several builds at a
 time these disks fill the quota, and a claim ties a build to the node or the zone of its disk. An S3-compatible bucket has
@@ -53,6 +54,18 @@ is moved yet).**
   every ten minutes, because the sweep needs the keys of a store for which no command comes any more.
 - **Only an admin deletes a store,** and not while an open work item needs it. A list that does not name a store removes
   nothing: only its id among the deleted ones does. The keys are in the setting and in the run worker's copy, and in no other row, so a delete removes them. Time alone deletes nothing, because a ready build waits with no limit.
+
+**Amended 2026-12-23 (artyomsv/code-spire#682, step 2: the write side on Kubernetes; built, tested in CI on kind, not live-proven).**
+- **The gate of a held build sends it.** It has the clone that proves the bundle, it runs after the agent has ended, and it is the
+  last pod of the build. It prints its checkpoint first, then uploads, and ends with the exit code that the check gave. So an
+  upload that fails, hangs or runs out of time changes nothing about the build: it is ready on its disk, and says why.
+- **The link and the data key exist only in the Secret of that one pod,** which is made with the pod and deleted after it. They are
+  not in the stored unit, and the arm refuses them for a publisher that pushes. The link lives as long as the pod may.
+- **The gate gets what is left of its time, less one minute.** With nothing left it uploads nothing and says `no_time`.
+- **The word of the gate is not enough.** The run worker asks the store for the size of the object. The same size writes `stored_at`,
+  and only then the build is ready in the store. Another size, no object or no answer leaves it on the disk.
+- **The disk stays, and is read first.** Nothing frees it in this step (`PublicationRuntime.dropsKeptWork`). A check, a later step and
+  a permit do not ask the store while the disk has the build.
 
 **Consequences.** The orchestrator grows by the AWS SDK, and since artyomsv/code-spire#674 the run worker too. A store that is reached only through a proxy cannot be used, because a
 proxy looks names up itself and the check would see the proxy. A save does not need a passed test, so a wrong setting can be
@@ -326,6 +339,13 @@ builds, checks and pushing runs in the run namespace at once (ADR-050, amended t
 every object is named for its run, and one build has one user at a time (artyomsv/code-spire#667). The run namespace's
 quota does not grow by itself: raise it before the number of slots, or a run fails `quota_exceeded`. Two build-lane
 workers on one run namespace are still not supported.
+
+**Amended 2026-12-23 (artyomsv/code-spire#682, a way to the build store).** The gate pod sends a finished build to the build store of
+ADR-053. A store on a public address and port 443 or 80 needs no rule. For another one the chart has
+`runWorker.runs.egress.store`: a block and a port, or a namespace, pod labels and a port, because some network plugins never match a
+pod of the same cluster by an address. The rule is on the pods that run trusted code only: the proxy pod, the gate, the publisher and
+the pod that prepares a check. It is never on the unit pod, a web proxy or the checks. The chart and the run worker refuse a block that holds a whole
+private range. The gate's `/tmp` limit grew by two bundles, because a pod over its limit is evicted with its answer.
 
 ---
 

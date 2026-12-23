@@ -4612,10 +4612,23 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   Upgrading (orchestrator V163 and run worker V8 run at start, nothing to set):
   - Follow "Upgrading from v0.5.0" at the end of this file. An older run worker does not know the store in a command and keeps the
     build on its disk, which is right.
-  - **Before a run worker is rolled back, select Disk and wait until no stored build is left.** An older one looks only at its
-    disk, sees a stored build as lost and ends it. Until artyomsv/code-spire#682 there is no stored build, so there is nothing to wait for.
+  - **An older run worker looks only at its disk.** Every build is still there, also after artyomsv/code-spire#682, so a rollback
+    loses none.
   - An older orchestrator can run on this database while no store was deleted. A deleted one has no keys, and the older
     setting page cannot read it.
+
+- **Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682).** Third task of part 3 of
+  artyomsv/code-spire#666. Tested in CI on kind, not live-proven. With S3 selected, the gate of a held build sends one encrypted
+  bundle to the bucket after its checkpoint lines, the run worker asks the store for the size and writes `stored_at`, and the ready
+  says where the build is. The claim stays and everything still reads it. Docker does not upload yet. The new chart value
+  `runWorker.runs.egress.store` opens a store on a private address or in the cluster, for the pods with trusted code only.
+  - **The upload cannot take the gate with it.** It runs in a thread of its own with a time limit, its lines are held back until it ended, and
+    the gate's exit code is decided before it starts. The disk limit of the gate's `/tmp` grew by two bundles: a pod over its limit
+    is evicted, and the build would be lost for the sake of a copy.
+  - **The disk is read first now.** Step 1 asked the store as soon as a build was recorded there. While the disk stays, a store that is
+    down would have stopped a check or a later step for nothing.
+
+  Upgrading: follow "Upgrading from v0.5.0". A store on a private address or in the cluster needs the chart value.
 
 ## Upgrading from v0.4.0
 
@@ -4731,7 +4744,7 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V163 and run worker V8 (artyomsv/code-spire#674). **This order was not run.** It comes from
+For everything after v0.5.0, up to orchestrator V163 and run worker V8 (artyomsv/code-spire#674, artyomsv/code-spire#682). **This order was not run.** It comes from
 reading the code of both versions.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
@@ -4741,20 +4754,22 @@ reading the code of both versions.
 2. **Make a backup of the database,** as in step 2 of "Upgrading from v0.4.0".
 3. **Update the orchestrator, then the dashboard, then the run worker with its publisher image, all to one version.** With Helm all of
    this is one `helm upgrade`, which does not keep the order. No order loses a build: each side ignores a field that it does not know,
-   and with S3 selected or not, every build stays on its disk. While the orchestrator is the older one, the dashboard cannot delete
+   and with S3 selected or not, every build stays on its disk; on Kubernetes the new run worker also puts a copy in the bucket. While the orchestrator is the older one, the dashboard cannot delete
    an earlier place.
 4. **Check, then allow work again.** The orchestrator logged V163 and the run worker V8. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
-There is nothing to set. Build storage may stay as it is.
+**With Disk selected there is nothing to set.** With S3 selected on Kubernetes, the copies begin with the first build after the update.
+A store that is not on a public address on port 443 or 80 needs `runWorker.runs.egress.store` in the same update (deploy/README.md,
+"Build storage"). Without it no build fails: it stays on its disk, and the run page says that the store did not answer.
 
 **The topic `cs.build-stores` is new.** The orchestrator writes it, and each run worker reads it with a consumer group of its own, whose
 name begins with `spire-run-worker-build-stores-` and is new at each start. A broker that makes topics by itself needs nothing. On
 another one, make the topic and allow both before the update. The list is sent again every ten minutes, so a lost record is no harm.
 
 **To go back with the run worker only,** start the older one with the publisher and proxy images of its own version. The table `run_worker`
-needs no change here: the run worker of v0.5.0 reports its slots. First select Disk and wait until no build is left in a store. Until
-artyomsv/code-spire#682 there is none.
+needs no change here: the run worker of v0.5.0 reports its slots. Every build is still on its disk, where the older one reads
+it, so none is lost. The older one does not delete the copies: the new one does that when it is back, for builds that were released meanwhile too.
 
 **To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
 an older one cannot read. A deleted place has no keys, and the older setting page cannot read it. Then use the backup.

@@ -33,6 +33,27 @@ evidence would settle it**.
 
 ---
 
+## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)
+
+**The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket and still its disk, and an
+upload never costs a build. Proven in CI on kind with Calico and Cilium: a real clone, gate, git remote and SeaweedFS on
+the Docker network of the node, once with the store up and once with it down.
+
+**What is open.**
+- **A cloud store and TLS.** The cluster test uses `http` to a private address. An `https` link from a gate pod was never followed.
+- **A store in the same cluster.** The rule with a namespace and pod labels is tested as a rendered policy and not with traffic.
+- **A slow or large upload in a pod.** Time-outs are tested in the gate's process with a stand-in, and the size of `/tmp` as a number.
+- **A delivery waits for a silent store although the disk has the build.** The orchestrator asks the store before each permit when the build
+  is recorded there (step 1). The run worker would publish from the disk.
+- **A worker that dies during the gate.** The rows are tested: the object is owed for deletion once the build is released. No process
+  was killed with a real upload under way.
+- **No live run.** No work item went from ticket to pull request with S3 selected.
+
+**What would settle it.** One work item on a local cluster with S3 selected, with the store stopped once during a build and once during a
+delivery.
+
+---
+
 ## Finished builds in a store, step 1 (2026-12-23, artyomsv/code-spire#674)
 
 **The claim.** Everything around a build in a store works: the encrypted object, the order of the writes, the wait for a silent
@@ -40,10 +61,10 @@ store, the deletes and the new keys after a change. Proven in CI: the publisher 
 worker's calls against a real SeaweedFS, the rows on both sides against a real database.
 
 **What is open.**
-- **No build is moved.** No arm uploads (artyomsv/code-spire#682), so with S3 selected every build still stays on its disk, and the
-  run page says that this run worker does not do it yet. No container was ever started with a signed link.
-- **`stored_at` is written by tests only.** So the drop of a disk, the delete of an object and a read from the store ran only
-  on rows that a test made.
+- **Only the Kubernetes arm uploads** (artyomsv/code-spire#682). On Docker with S3 selected every build stays on its disk, and the
+  run page says that this run worker does not do it yet.
+- **Nothing reads from the store and no arm frees a disk.** The drop of a disk, the delete of an object and a read from the store ran
+  only on rows that a test made.
 - **The two services together.** The list on `cs.build-stores`, a command with a store and `RunWorkStoreUnavailable` are tested on
   each side, never over one broker with both services.
 - **Several run workers.** Each keeps its own copy of the stores in one shared table. Two that learn at the same time are tested on rows only.
@@ -58,7 +79,7 @@ worker's calls against a real SeaweedFS, the rows on both sides against a real d
   not reach it.
 - **A large bundle.** The size limit and the time limit of a transfer were tested with small files.
 
-**What would settle it.** artyomsv/code-spire#682 and one work item from ticket to pull request with S3 selected, with the store stopped once
+**What would settle it.** One work item from ticket to pull request with S3 selected, with the store stopped once
 during a delivery.
 
 ---
