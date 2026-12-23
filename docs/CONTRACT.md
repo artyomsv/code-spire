@@ -489,7 +489,7 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   any checkpoint `refusal`. A null run with a confirmed head means the pinned prepared base.
   A changed prepared base, mismatched step history, unavailable required checkpoint or insufficient
   remaining runs blocks Continue. The command checks the checkpoint again under the item lock.
-  Admission marks a started build `superseded` (V164) so its late usage can be recorded once.
+  Admission marks a started build `superseded` (V167) so its late usage can be recorded once.
   The replacement uses normal approval and slot rules. Claim checks the base and selected run again.
   The preview, command and dispatch probe the specific object for a checkpoint in a build store.
   Only the worker can check its local disk. It must read the requested bundle before starting a retry.
