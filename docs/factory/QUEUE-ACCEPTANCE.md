@@ -5,7 +5,8 @@ where each item stands. This record holds the live proof of artyomsv/code-spire#
 of artyomsv/code-spire#666 (ADR-050, amended 2026-12-23).
 
 The checks ran on 2026-12-23, 12:17 to 14:07 UTC, on the operator's machine. **They found one fault that mattered**: a
-check could wait behind a new build. It is repaired and tested in CI, and the repair has not run live.
+check could wait behind a new build. It is repaired and tested in CI. "The second run" below, 15:34 to about 17:28 UTC, saw no late
+check with the repair, and ran the upgrade from v0.4.0. All before that part is the first run.
 
 - **Cluster:** an own kind cluster (one node, Calico, 8 cores), made for the test and deleted after it.
 - **Images:** those that CI built from master `59c686cb` (`sha-59c686c`), installed with the chart of that commit, the run
@@ -38,16 +39,40 @@ second of a new row, whose ticket number was not loaded yet. One was true for ab
 
 1. **A check could wait behind a new build.** 6 of the 26 checks did, for 8 s to 3 minutes. A build gave its slot back when it
    ended, and the row of its check came 1 to 2 s later. A pass in between gave the slot to the next build. With one slot
-   and builds of an hour, a finished build would have waited about an hour. *Fixed after the proof, not live-proven:* a
-   build keeps its slot until its result is applied, for 2 minutes at most, and a claim looks again at what waits.
+   and builds of an hour, a finished build would have waited about an hour. *Fixed after this run:* a
+   build keeps its slot until its item goes on, for 2 minutes at most, and a claim looks again at what waits.
 2. **Two workers count together for a moment at a rolling restart.** For 1.3 s there were 2 slots where one was set, until the
    old worker reported 0. No build was sent in that time. *Not fixed:* one build too many would wait in Kafka
    (docs/UNVERIFIED.md).
 3. **A warning about a check that was applied correctly**, twice: `matches no open verify attempt; ignored`. *Fixed:* a result
-   that was applied already is no longer a warning.
+   that comes again after it was applied is no longer a warning.
 
 **Not a fault:** a new work source reads all old tickets first. The test repository has many, so its new tickets were
 seen after about 4 minutes, and later ones after 1 to 6 minutes.
+
+## The second run: the upgrade and the repair
+
+An own kind cluster again (Kubernetes 1.37.0, Calico, 8 cores), the chart with its own Postgres, Redpanda and Keycloak, Helm
+4.2.2, and a stand-in agent. It began on v0.4.0 and was upgraded to master `992eb3a85` (`sha-992eb3a`), which has the repair.
+
+| Check | Result | What was seen |
+|---|---|---|
+| The upgrade from v0.4.0, after the order in docs/HISTORY.md | Passed | The drain query, read every 5 s, was above 0 while work ran and then 0 in each row. One `helm upgrade`; V160 to V162 ran, and all five Deployments were ready after 2 min 12 s. The three old items opened with their history. A build that v0.4.0 had left at the verify gate was continued by the new worker and delivered. |
+| One slot, two rounds of 3 tickets | Passed | No check waited behind a new build. The row of a check came 1.7 to 2.1 s after its build ended. Never more than 1 in use. |
+| Two slots, two repositories, 3 tickets each | Passed | No check waited behind a new build. Never more than 2 in use. |
+| Back to the 0.4.0 run worker only | Passed | The table stayed empty and `slots` was null at the first try. The older worker continued a build of the new one and delivered 3 new tickets. |
+| Forward to the new run worker | **Failed as written, then passed** | Helm 4 refused the `helm upgrade`, because `kubectl set` had changed the four images. With `--force-conflicts` it worked. The note now says so. |
+
+**What the numbers prove.** All 12 checks went first, but only in 9 cases a build was waiting, so only these 9 test the repair.
+Before it, 6 of 26 checks were late. At that rate, 9 good ones in a row come by luck about 9 times in 100. So the run fits
+the repair and is not a full proof alone. The tests of artyomsv/code-spire#713 hold the exact case.
+
+**Seen on the way, not repaired:** a new ticket stands under "Needs you" for some seconds while the factory still prepares it by
+itself (docs/UNVERIFIED.md).
+
+**Not tried in the second run:** a restore of the backup, Compose, Helm 3, a broker outside the chart, an upgrade while work
+runs, a worker restart under load, and a handover that takes longer than 2 minutes. The rows for drafts, reviews and lands of
+the drain query stayed 0, because no such work was made.
 
 ## What the proof did not cover
 
@@ -56,7 +81,6 @@ seen after about 4 minutes, and later ones after 1 to 6 minutes.
   wait move up every 30 minutes. A `/fix` beside the line.
 - **A failed or a stopped build** while others wait.
 - **Two run workers** for longer than a restart, and which of two orchestrators sent each build.
-- **The upgrade from v0.4.0.** The cluster was new.
 - **Docker, DOKS and the home cluster.** Everything ran on one kind node.
 
 ## What stays

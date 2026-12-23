@@ -416,7 +416,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   before you remove, record or report anything: an interrupted wait looks like a failed run. `RunSlotPools` makes both run
   pools before the library does, so a busy slot logs no blocked-thread warning; a new run lane needs its pool there too.
   **Work waits for a slot** (artyomsv/code-spire#671, V160, ADR-050 amended 2026-12-23; live-proven the same day
-  with a stand-in agent on local kind, in docs/factory/QUEUE-ACCEPTANCE.md; the repair of its fault 1 in CI only): a run worker
+  with a stand-in agent on local kind, in docs/factory/QUEUE-ACCEPTANCE.md, the repair of its fault 1 in a second run): a run worker
   reports its slots on `cs.run-worker-status`; `FactoryQueue` sends the waiting drafts, builds and checks in `FactoryOrder`, and the
   claim asks `FactorySlots`. A new state that counts as in use needs something that always ends it, and a test of that. Never
   wait for the `factory-queue` lock, and write nothing about the wait into the row. A claim with no slot throws `NoFreeSlot`, which
