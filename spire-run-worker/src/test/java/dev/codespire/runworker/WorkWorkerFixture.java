@@ -143,7 +143,15 @@ abstract class WorkWorkerFixture {
             if(lateCancel)cancelled=true;return buildResult;}};
         worker.successors=new HeldUnitSuccessors(){@Override public RunUnitSpec publication(RunUnitSpec original,RunCommand.ExecuteWorkRun execution,RunCommand.PublishWorkRun request){return null; /* TEST runtime does not consume topology. */}};
         worker.failures=new FakeRunFailures(); // The focused publication tests below decrypt credentials.
-        worker.results=new RunResultReporter(){@Override public boolean report(RunResult result){reported.add(result);return reportAccepted;}};
+        worker.results=new RunResultReporter(){
+            @Override public CompletableFuture<?> send(RunResult result) {
+                var claimed = assertInstanceOf(dev.codespire.contract.event.RunPublicationClaimed.class, result);
+                assertEquals(permit.permit().deliveryAttemptId(), claimed.deliveryAttemptId());
+                assertEquals("publishing", state);
+                events.add("accepted");
+                return CompletableFuture.completedFuture(null);
+            }
+            @Override public boolean report(RunResult result){reported.add(result);return reportAccepted;}};
     }
     // LiveSecrets is static and every case uses one run id: a leftover entry would let a case pass for another.
     @BeforeEach void noHeldSecrets(){LiveSecrets.forget(command.runId());}

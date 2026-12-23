@@ -26,6 +26,28 @@ class PublicationRecoveryTest extends WorkWorkerFixture {
                 {"event":"failed","cause":"PERMITTED_HEAD_UNAVAILABLE"}""");
     }
 
+    @Test void redeliveryAcknowledgesTheDurableClaimWithoutStartingAnotherWriter() throws Exception {
+        unresolvedRepair();
+        worker.publish(permit);
+        worker.publish(permit);
+        assertEquals(2, Collections.frequency(events, "accepted"));
+        assertEquals(1, publicationClaims);
+        assertEquals(1, publications);
+    }
+
+    @Test void aLegacyTransportFailureCannotHideADeliveredHead() throws Exception {
+        unresolvedRepair();
+        publisherLines = List.of("""
+                {"event":"failed","cause":"PUSH_FAILED","detail":"TEST-secret"}""");
+        worker.publish(permit);
+        assertNull(terminal);
+        observationLines = List.of("""
+                {"event":"pushed","ref":"refs/heads/spire/work-TEST"}""");
+        worker.recover();
+        assertInstanceOf(RunResult.RunFinished.class, terminal);
+        assertEquals(1, probes);
+    }
+
     @Test void aDelayedClaimantCannotStartTheWriterOfAnotherAttempt() throws Exception {
         unresolvedRepair();
         var delayed = permit;

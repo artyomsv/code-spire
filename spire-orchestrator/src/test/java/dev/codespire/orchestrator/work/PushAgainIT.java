@@ -83,6 +83,9 @@ class PushAgainIT extends WorkReviewFixFixture {
         delivery.advance(next);
         assertEquals(sent + 1, publications.size());
         assertEquals(publications.get(sent - 1), publications.getLast());
+        saga.on(new dev.codespire.contract.event.RunPublicationClaimed(parked.runId(), next));
+        delivery.advance(next);
+        assertEquals(sent + 1, publications.size());
         saga.on(new dev.codespire.contract.event.RunPublicationParked(parked.runId(), parked.work(), next, FIXED, HEAD, true));
         var second = fixResource.get(id).pushAgain();
         assertEquals(next, second.parkedAttemptId());

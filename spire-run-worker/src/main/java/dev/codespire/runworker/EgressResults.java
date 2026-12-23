@@ -82,6 +82,7 @@ final class EgressResults {
             case dev.codespire.contract.event.RunWorkArtifact artifact -> artifact.withEgress(egress);
             case dev.codespire.contract.event.RunReviewArtifact review -> review.withEgress(egress);
             case RunResult.RunStarted started -> started;
+            case dev.codespire.contract.event.RunPublicationClaimed observed -> observed;
             case dev.codespire.contract.event.RunPublicationParked observed -> observed;
             case RunCredentialObserved observed -> observed;
         };

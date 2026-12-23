@@ -1103,6 +1103,7 @@ public class FactoryRunProjection {
             case RunResult.RunFinished finished -> finished(finished);
             case RunResult.RunFailed failed -> failed(failed);
             // Neither an outcome nor a charge: the credential feedback keeps it on the pool member.
+            case dev.codespire.contract.event.RunPublicationClaimed observed -> { }
             case dev.codespire.contract.event.RunPublicationParked observed -> { }
             case dev.codespire.contract.event.RunCredentialObserved observed -> { }
         }

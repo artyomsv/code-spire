@@ -140,6 +140,8 @@ class ReviewPushTest implements ReviewPush.Remote {
             assertFalse(attempt.deliver());
             assertEquals(1, attempt.updates.size());
             assertTrue(attempt.waits.isEmpty());
+            if (other == Category.POLICY || other == Category.ACCESS)
+                assertTrue(attempt.output.toString().contains("\"unchanged\":true"));
             assertEquals(other == null, attempt.output.toString().contains("PUSH_TRANSPORT_FAILED"));
             assertFalse(attempt.output.toString().contains("TEST-secret"));
         }

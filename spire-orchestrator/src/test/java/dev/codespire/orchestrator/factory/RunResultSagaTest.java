@@ -219,14 +219,17 @@ class RunResultSagaTest {
         var saga = saga(projection, charges);
         var notices = new ArrayList<RunResult>();
         saga.delivery = new dev.codespire.orchestrator.work.WorkDelivery() {
+            @Override public void claimed(dev.codespire.contract.event.RunPublicationClaimed result) { notices.add(result); }
             @Override public void parked(dev.codespire.contract.event.RunPublicationParked result) { notices.add(result); }
         };
         var work = new dev.codespire.contract.work.WorkRunBinding("TEST-item", 1, java.util.UUID.randomUUID(), "a".repeat(64));
         var result = new dev.codespire.contract.event.RunPublicationParked(RUN_ID, work, java.util.UUID.randomUUID(),
                 "b".repeat(40), "c".repeat(40), true);
+        var claimed = new dev.codespire.contract.event.RunPublicationClaimed(RUN_ID, result.deliveryAttemptId());
+        saga.on(claimed);
         saga.on(result);
         saga.on(result);
-        assertEquals(List.of(result, result), notices);
+        assertEquals(List.of(claimed, result, result), notices);
         assertTrue(projection.applied.isEmpty());
         assertTrue(charges.charged.isEmpty());
     }

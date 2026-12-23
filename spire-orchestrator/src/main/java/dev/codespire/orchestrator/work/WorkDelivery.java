@@ -68,6 +68,17 @@ public class WorkDelivery {
         for(UUID id:ids) { cursor = id; advance(id); }
     }
 
+    public void claimed(dev.codespire.contract.event.RunPublicationClaimed notice) {
+        try (var c = dataSource.getConnection(); var ps = c.prepareStatement("""
+                UPDATE work_delivery_effect SET reason='publication_claimed'
+                 WHERE attempt_id=? AND run_id=? AND state='publishing' AND permit IS NOT NULL
+                """)) {
+            ps.setObject(1, notice.deliveryAttemptId());
+            ps.setString(2, notice.runId());
+            ps.executeUpdate();
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    }
+
     public void parked(RunPublicationParked notice) {
         new ParkedDelivery(this, transitions).parked(notice);
     }
@@ -77,6 +88,20 @@ public class WorkDelivery {
             ps.setObject(1, attempt);
             try (var rows = ps.executeQuery()) {
                 if (!rows.next() || rows.getBytes(1) == null) return null;
+                return mapper.readValue(encryption.decrypt(rows.getBytes(1),
+                        "work-delivery-permit:" + attempt), RunCommand.PublishWorkRun.class);
+            }
+        }
+    }
+
+    private RunCommand.PublishWorkRun unclaimed(Connection c, UUID attempt) throws SQLException, java.io.IOException {
+        try (var ps = c.prepareStatement("""
+                SELECT permit FROM work_delivery_effect WHERE attempt_id=? AND state='publishing'
+                  AND reason IS DISTINCT FROM 'publication_claimed'
+                """)) {
+            ps.setObject(1, attempt);
+            try (var rows = ps.executeQuery()) {
+                if (!rows.next()) return null;
                 return mapper.readValue(encryption.decrypt(rows.getBytes(1),
                         "work-delivery-permit:" + attempt), RunCommand.PublishWorkRun.class);
             }
@@ -96,7 +121,7 @@ public class WorkDelivery {
                         && WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(store.history(effect.item())))) {
                     // The worker can close only the exact unclaimed predecessor under the claim lock.
                     try (var c = dataSource.getConnection()) {
-                        var command = storedCommand(c, id);
+                        var command = unclaimed(c, id);
                         if (command != null && command.permit().reviewFix()) transport.publish(command);
                     } catch (SQLException | java.io.IOException failure) {
                         throw new IllegalStateException("Cannot request publication reconciliation", failure);
@@ -250,15 +275,9 @@ public class WorkDelivery {
             WorkLandFixes.Fix fix=landFixes.current(c,history).orElse(null);
             if(account==null){stopLocked(c,history,item,effect,"factory_account_unavailable");return null;}
             if ("publishing".equals(effect.state()) && WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(history))) {
-                try (var ps = c.prepareStatement("SELECT permit FROM work_delivery_effect WHERE attempt_id=?")) {
-                    ps.setObject(1, effect.attempt());
-                    try (var rows = ps.executeQuery()) {
-                        if (!rows.next()) return null;
-                        var command = mapper.readValue(encryption.decrypt(rows.getBytes(1),
-                                "work-delivery-permit:" + effect.attempt()), RunCommand.PublishWorkRun.class);
-                        return command.permit().reviewFix() && command.permit().validAt(clock.now()) ? new Claim(command, null, null) : null;
-                    }
-                }
+                var command = unclaimed(c, effect.attempt());
+                return command != null && command.permit().reviewFix() && command.permit().validAt(clock.now())
+                        ? new Claim(command, null, null) : null;
             }
             PullRequestSink sink=clients.pullRequestSink(account);
             var run=runs.find(effect.run()).orElseThrow();

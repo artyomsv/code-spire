@@ -67,6 +67,10 @@ public class RunResultSaga {
             credentials.observed(observed);
             return;
         }
+        if (result instanceof dev.codespire.contract.event.RunPublicationClaimed claimed) {
+            delivery.claimed(claimed);
+            return;
+        }
         // Readiness already projected and charged this build. Only the delivery attempt ended.
         if (result instanceof dev.codespire.contract.event.RunPublicationParked parked) {
             delivery.parked(parked);

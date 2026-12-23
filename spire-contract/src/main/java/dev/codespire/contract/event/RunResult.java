@@ -13,6 +13,7 @@ import java.util.Objects;
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
 @JsonSubTypes({
         @JsonSubTypes.Type(value = RunResult.RunStarted.class, name = "RunStarted"),
+        @JsonSubTypes.Type(value = RunPublicationClaimed.class, name = "RunPublicationClaimed"),
         @JsonSubTypes.Type(value = RunPublicationParked.class, name = "RunPublicationParked"),
         @JsonSubTypes.Type(value = RunResult.RunWorkReady.class, name = "RunWorkReady"),
         @JsonSubTypes.Type(value = RunWorkArtifact.class, name = "RunWorkArtifact"),
@@ -21,7 +22,7 @@ import java.util.Objects;
         @JsonSubTypes.Type(value = RunResult.RunFailed.class, name = "RunFailed"),
         @JsonSubTypes.Type(value = RunCredentialObserved.class, name = "RunCredentialObserved")
 })
-public sealed interface RunResult permits RunResult.RunStarted, RunPublicationParked, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
+public sealed interface RunResult permits RunResult.RunStarted, RunPublicationClaimed, RunPublicationParked, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
         RunResult.RunFinished, RunResult.RunFailed, RunCredentialObserved {
 
     String runId();

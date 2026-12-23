@@ -103,6 +103,11 @@ public class WorkRunWorker {
 
     public void publish(RunCommand.PublishWorkRun request) {
         if(!(runtime instanceof PublicationRuntime publication))return;
+        if (request.permit().reviewFix() && store.find(request.runId())
+                .filter(row -> "publishing".equals(row.state()) && request.equals(row.permit())).isPresent()) {
+            acknowledgeClaim(request);
+            return;
+        }
         if (request.permit().reviewFix() && !Instant.now().isBefore(request.permit().expiresAt())) {
             if (publications.expireUnclaimed(request)) flushResults();
             return;
@@ -118,10 +123,18 @@ public class WorkRunWorker {
                 return;
             }
             var current = store.find(request.runId()).orElseThrow();
-            if ("publishing".equals(current.state()) && request.equals(current.permit()))
+            if ("publishing".equals(current.state()) && request.equals(current.permit())) {
+                if (request.permit().reviewFix()) acknowledgeClaim(request);
                 new HeldPublication(this, publication).publish(current, unit.orElseThrow());
+            }
         } finally {active.leave(request.runId());}
         flushResults();
+    }
+
+    /** Do not spend the permit waiting for Kafka. Redelivery reads the committed claim again. */
+    private void acknowledgeClaim(RunCommand.PublishWorkRun request) {
+        results.send(new dev.codespire.contract.event.RunPublicationClaimed(request.runId(),
+                request.permit().deliveryAttemptId()));
     }
 
     @Scheduled(every="${spire.run.work-recovery:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP,skipExecutionIf=Scheduled.ApplicationNotRunning.class)
