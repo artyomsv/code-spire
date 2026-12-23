@@ -17,6 +17,7 @@ class PublicationRecoveryTest extends WorkWorkerFixture {
         var fixture = new HeldRunUnitBuilderTest();
         stored = new RunCommand.ExecuteWorkRun(fixture.landFix(command.runId()).execution(), command.work());
         retained = fixture.builder.builtHeld(stored, new dev.codespire.harness.codex.CodexAdapter()).unit();
+        fixture.successors.publisherImage = "TEST-observer-image";
         worker.successors = fixture.successors;
         permit = new RunCommand.PublishWorkRun(command.runId(), permit.permit()
                 .onExistingBranch(stored.execution().baseCommit(), null).forReviewFix(),
@@ -108,6 +109,7 @@ class PublicationRecoveryTest extends WorkWorkerFixture {
         worker.recover();
         assertEquals("CANCELLED", assertInstanceOf(RunResult.RunFailed.class, terminal).cause());
         assertEquals(1, publications);
+        assertTrue(((RunResult.RunFailed) terminal).detail().contains("queued for release"));
         assertEquals(0, launches);
     }
 

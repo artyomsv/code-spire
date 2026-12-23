@@ -52,7 +52,7 @@ final class WorkReviewFixFailure {
         WorkItemEvent item = facts.getLast();
         if ("publication_failed".equals(refusal.reason()) && WorkReviewFixLifecycle.inProgress(facts)) {
             FactoryRunProjection.RunView run = runs.find(refusal.effect().run()).orElseThrow();
-            if (RunFailureCause.of(run.failureCause()) != RunFailureCause.CANCELLED) {
+            if (!"cancelled".equals(run.status()) && RunFailureCause.of(run.failureCause()) != RunFailureCause.CANCELLED) {
                 return publication(c, facts, run);
             }
         }

@@ -123,6 +123,34 @@ class ParkedOutboxTest extends WorkStoreFixture {
     }
 
 
+    @Test void parkedNoticesCannotFillTheReadyPage() {
+        for (int index = 0; index < 20; index++) {
+            var command = prepared();
+            var ready = ready(command);
+            store.recordUnit(command.runId(), "TEST-unit-" + index);
+            store.buildResult(ready);
+            store.acknowledged(ready);
+            var permit = permit(command, command.work(), ready.head(), Instant.now().minusSeconds(1), Instant.now().plusSeconds(60))
+                    .permit().onExistingBranch("a".repeat(40), null).forReviewFix();
+            assertTrue(publications.claim(new RunCommand.PublishWorkRun(command.runId(), permit, "TEST")));
+            var held = store.find(command.runId()).orElseThrow();
+            assertTrue(store.park(held));
+            store.inspect(held, row -> ParkedOutbox.Storage.RETAINED);
+        }
+        var ready = ready(prepared());
+        store.buildResult(ready);
+        assertEquals(20, store.pendingParked().size());
+        assertTrue(store.pendingResults().contains(ready));
+    }
+
+    @Test void anUnfinishedPageRotatesEvenWhenNoRowsFinish() {
+        for (int i = 0; i < 21; i++) prepared();
+        var visited = new HashSet<String>();
+        for (int i = 0; i < 2; i++)
+            store.unfinished().forEach(row -> visited.add(row.execution().runId()));
+        assertTrue(visited.containsAll(ids));
+    }
+
     @Test void expiryConsumesOnlyAnUnclaimedReviewAttempt() {
         var command = prepared();
         var ready = ready(command);

@@ -117,6 +117,7 @@ abstract class WorkWorkerFixture {
             var attempt = request.permitId();
             var spec = request.spec();
             assertTrue(spec.publisher().mounts().isEmpty());
+            assertEquals("TEST-observer-image", spec.publisher().image());
             assertEquals(command.work().publicationKey(), key.value());
             assertEquals(permit.permit().deliveryAttemptId(), attempt);
             assertEquals(ready.head(), spec.publisher().environment().get("SPIRE_OBSERVE_HEAD"));

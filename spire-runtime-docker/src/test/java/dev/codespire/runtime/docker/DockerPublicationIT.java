@@ -77,11 +77,13 @@ class DockerPublicationIT {
                 Map.of("SPIRE_OBSERVE_HEAD", "a".repeat(40)), spec.publisher().mounts()));
         List<String> lines = new ArrayList<>();
         UUID permit = UUID.randomUUID();
+        runtime.destroyHeld(handle, KEY);
         runtime.publishHeld(handle, KEY, permit, probe, lines::add);
         assertTrue(lines.isEmpty());
         runtime.reconcileHeld(new dev.codespire.runtime.PublicationRuntime.Observation(handle, KEY, permit, probe), lines::add);
         assertTrue(lines.contains("TEST-observed"));
-        assertEquals(3, containers(handle.runId()).size());
+        assertTrue(containers(handle.runId()).isEmpty());
+        assertTrue(volumes(handle.runId()).isEmpty());
     }
 
     @Test void anotherBindingCannotPublishOrDiscardTheWorkspace() {

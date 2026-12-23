@@ -30,10 +30,7 @@ record ReviewPush(PublicationPolicy permit, String branch, Remote remote, Pause 
                 return false;
             }
             if (head.filter(permit.head()::equals).isPresent()) return pushed(changes);
-            if (head.filter(permit.expectedRemoteHead()::equals).isEmpty()) {
-                outcome.failed("REMOTE_HEAD_MOVED", "The destination changed or disappeared");
-                return false;
-            }
+            if (head.filter(permit.expectedRemoteHead()::equals).isEmpty()) return moved();
             if (!writable || !authorized()) return unchanged(writes, refusal);
             writes++;
             try {
@@ -48,6 +45,11 @@ record ReviewPush(PublicationPolicy permit, String branch, Remote remote, Pause 
             }
             // Even after expiry, interruption or the final write, reconcile once without another push.
         }
+    }
+
+    private boolean moved() {
+        outcome.failed("REMOTE_HEAD_MOVED", "The destination changed or disappeared");
+        return false;
     }
 
     private boolean retry(Category refusal, int writes) {

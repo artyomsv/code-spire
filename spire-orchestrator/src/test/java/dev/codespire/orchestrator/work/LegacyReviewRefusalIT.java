@@ -129,7 +129,7 @@ class LegacyReviewRefusalIT extends WorkReviewChecksFixture {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"label", "unrelated", "pushed", "missing", "pending", "generic", "wrong-ref", "terminal", "stop"})
+    @ValueSource(strings = {"label", "unrelated", "pushed", "missing", "pending", "generic", "other-diagnostic", "wrong-ref", "terminal", "stop"})
     void insufficientOrConflictingEvidenceCannotFreeTheHead(String scenario) throws Exception {
         incident();
         remote(HEAD);
@@ -150,6 +150,17 @@ class LegacyReviewRefusalIT extends WorkReviewChecksFixture {
             case "pending" -> execute("UPDATE work_delivery_effect SET state='publishing' WHERE run_id=?", run);
             case "generic" -> execute("UPDATE factory_run SET failure_detail='PUSH_REJECTED: TEST generic' WHERE run_id=?", run);
             case "wrong-ref" -> execute("UPDATE factory_run SET failure_detail=replace(failure_detail,branch,'TEST-other') WHERE run_id=?", run);
+            case "other-diagnostic" -> {
+                var failed = new RunResult.RunFailed(run, "PUBLISHER_FAILED",
+                        "PUSH_REJECTED: PushRefusedException: the forge refused the push: refs/heads/" + branch
+                                + ": REJECTED_OTHER_REASON (rule violation)", false, null, List.of());
+                try (var c = dataSource.getConnection();
+                     var ps = c.prepareStatement("UPDATE work_run_effect SET result_payload=? WHERE run_id=?")) {
+                    ps.setBytes(1, encryption.encrypt(mapper.writeValueAsBytes(failed), "work-run-result:" + run));
+                    ps.setString(2, run);
+                    assertEquals(1, ps.executeUpdate());
+                }
+            }
             case "terminal" -> {
                 var pushed = new RunResult.RunFinished(run, "refs/heads/" + branch, List.of("TEST-file"), List.of(),
                         Map.of("INPUT", 7L), false, List.of());

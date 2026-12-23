@@ -74,8 +74,10 @@ final class UnitTeardown {
         }
     }
 
+    record Sessions(PublishStep publishing, Attachments attachments) {}
+
     /**
-     * Marks the anchor, runs {@code afterMark}, then deletes every pod and every Secret. Each step is attempted
+     * Marks the anchor, closes attachments, then deletes every pod and every Secret. Each step is attempted
      * whatever failed before it: one failed read of the anchor must not leave a paid agent running, or a credential
      * in its Secret. One exception at the end names every step that failed, by its code and reason only.
      *
@@ -83,8 +85,6 @@ final class UnitTeardown {
      * pod's Secret while the pod is at work ({@link PermitSparing}). The watchdog cancels every abandoned held unit at
      * each sweep, and that pod's log is the one record of whether a worker that died meanwhile had pushed.
      */
-    record Sessions(PublishStep publishing, Attachments attachments) {}
-
     void cancel(String runId, Sessions sessions, PermitSparing.Reason reason) {
         sessions.publishing().forget(runId);
         List<String> faults = new ArrayList<>();

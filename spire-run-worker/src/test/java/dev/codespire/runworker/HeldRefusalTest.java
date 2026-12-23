@@ -34,6 +34,16 @@ class HeldRefusalTest {
         }
     }
 
+    @Test void sanitizedFailuresKeepTheStackWithoutRemoteDiagnostics() {
+        var failure = new IllegalStateException("TEST-secret", new Exception("TEST-nested"));
+        failure.addSuppressed(new Exception("TEST-suppressed"));
+        var safe = SafeFailure.of(failure);
+        assertEquals(IllegalStateException.class.getName(), safe.getMessage());
+        assertArrayEquals(failure.getStackTrace(), safe.getStackTrace());
+        assertNull(safe.getCause());
+        assertEquals(0, safe.getSuppressed().length);
+    }
+
     @Test
     void malformedOutputAndLegacyDiagnosticsStayOutOfLogsAndDetails() {
         Logger log = Logger.getLogger(PublisherOutcome.class.getName());

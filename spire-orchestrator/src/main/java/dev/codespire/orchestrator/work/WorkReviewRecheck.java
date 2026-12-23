@@ -197,6 +197,7 @@ class WorkReviewRecheck {
                 String status = rs.getString(1);
                 gate = rs.getTimestamp(3) != null && ("push_gate_refused".equals(status)
                         || "failed".equals(status) && "GATE_REFUSED".equals(rs.getString(2)));
+                if (rs.getObject(4) != null && !item.progress().attemptId().equals(rs.getObject(4))) return false;
                 confirmed = "failed".equals(status) && rs.getTimestamp(3) != null
                         && item.progress().attemptId().equals(rs.getObject(4));
                 if (!gate && !confirmed && !"awaiting_delivery".equals(status) && !"cancelled".equals(status)) return false;
@@ -221,28 +222,45 @@ class WorkReviewRecheck {
             ps.setString(1, dispatch.runId());
             try (var rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    if (build || !"refused".equals(rs.getString(3)) || !item.workItemId().equals(rs.getString(4))
-                            || item.generation() != rs.getLong(5) || rs.getBoolean(7)) return false;
+                    if (build) return false;
                     boolean latest = item.progress().attemptId().equals(rs.getObject(1));
-                    if (latest) current = true;
-                    if (latest && "publication_failed".equals(rs.getString(6))
-                            && (proof.confirmed() || proof.gate() && "review_fix_publication_failed".equals(item.reason()))) continue;
-                    if (latest && "review_fix_publication_failed".equals(item.reason())) {
-                        if (rs.getBoolean(8) && rs.getObject(2) == null) continue;
-                        if (!"checkpoint_lost".equals(rs.getString(6)) || rs.getObject(2) != null) return false;
-                        predecessor = lostPredecessor(c, evidence);
-                        if (predecessor == null) return false;
-                        continue;
+                    current |= latest;
+                    switch (delivery(rs, evidence, proof)) {
+                        case COMPETING -> { return false; }
+                        case PARKED -> parked.add(rs.getObject(1, UUID.class));
+                        case LOST -> {
+                            predecessor = lostPredecessor(c, evidence);
+                            if (predecessor == null) return false;
+                        }
+                        case UNPUBLISHED -> { }
                     }
-                    if (latest && !"review_fix_forge_refused".equals(item.reason())) return false;
-                    if (!evidence.fix().equals(rs.getObject(2)) || !"review_fix_forge_refused".equals(rs.getString(6))) return false;
-                    parked.add(rs.getObject(1, UUID.class));
                 }
             }
         }
         if (predecessor != null && !parked.contains(predecessor)) return false;
         return build ? proof.gate() && item.progress().attemptId().equals(dispatch.build().buildAttemptId())
                 : current && "deliver".equals(item.progress().attemptPhase());
+    }
+
+    private enum Delivery { COMPETING, PARKED, LOST, UNPUBLISHED }
+
+    private Delivery delivery(java.sql.ResultSet row, Dispatch evidence, Proof proof) throws SQLException {
+        var item = evidence.item();
+        if (!"refused".equals(row.getString(3)) || !item.workItemId().equals(row.getString(4))
+                || item.generation() != row.getLong(5) || row.getBoolean(7)) return Delivery.COMPETING;
+        String reason = row.getString(6);
+        boolean latest = item.progress().attemptId().equals(row.getObject(1));
+        if (latest && row.getObject(2) == null) {
+            boolean failed = "review_fix_publication_failed".equals(item.reason());
+            if ("publication_failed".equals(reason))
+                return proof.confirmed() || proof.gate() && failed ? Delivery.UNPUBLISHED : Delivery.COMPETING;
+            if (!failed) return Delivery.COMPETING;
+            if ("checkpoint_lost".equals(reason)) return row.getBoolean(8) ? Delivery.COMPETING : Delivery.LOST;
+            return row.getBoolean(8) ? Delivery.UNPUBLISHED : Delivery.COMPETING;
+        }
+        if (latest && !"review_fix_forge_refused".equals(item.reason())) return Delivery.COMPETING;
+        return evidence.fix().equals(row.getObject(2)) && "review_fix_forge_refused".equals(reason)
+                ? Delivery.PARKED : Delivery.COMPETING;
     }
 
     private UUID lostPredecessor(Connection c, Dispatch evidence) throws SQLException {
