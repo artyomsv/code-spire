@@ -6,6 +6,7 @@ import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
+import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.runtime.VerifyRun;
 import io.quarkus.scheduler.Scheduled;
@@ -33,6 +34,7 @@ public class WorkVerifyWorker {
     /** SIGKILL and SIGTERM. A list, because a check with no exit code asks it for null. */
     private static final List<Integer> KILL_CODES = Arrays.asList(137, 143);
     private static final VerifyRun COULD_NOT_RUN = new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), false);
+    private static final VerifyRun NO_ROOM = new VerifyRun(null, VerifyRun.Prepare.NO_ROOM, List.of(), false);
     private static final VerifyRun NOT_RUN = new VerifyRun(null, VerifyRun.Prepare.PREPARED, List.of(), false);
     private static final VerifyRun CHECKPOINT_MISSING = new VerifyRun(null, VerifyRun.Prepare.CHECKPOINT_MISSING, List.of(), false);
 
@@ -45,6 +47,7 @@ public class WorkVerifyWorker {
     @Inject RunRuntime runtime;
     @Inject RunVerificationReporter reporter;
     @Inject RunRegistry registry;
+    @Inject StoredBuilds stored;
     private final ActiveWork<UUID> active = new ActiveWork<>();
 
     public CompletionStage<Void> execute(Message<RunCommand> message, RunCommand.VerifyWork command) {
@@ -69,6 +72,7 @@ public class WorkVerifyWorker {
 
     /** @return as {@link #checked} */
     private boolean delivered(Message<RunCommand> message, RunCommand.VerifyWork command) {
+        stored.learn(command.runId(), command.store());
         HeldClaim claim = store.claim(command); // The claim commits before the ack: a redelivery runs nothing.
         message.ack().toCompletableFuture().join();
         if (claim.isClaimed()) return checked(command, claim.checks());
@@ -163,6 +167,7 @@ public class WorkVerifyWorker {
         } catch (RuntimeException failure) {
             // Class only: a message can quote the unit's decrypted environment.
             LOG.warnf("verify %s for %s could not run (%s)", command.attemptId(), command.runId(), failure.getClass().getSimpleName());
+            if (failure instanceof RuntimeCallFailedException call && call.isQuotaFull()) return NO_ROOM;
         }
         return COULD_NOT_RUN;
     }

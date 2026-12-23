@@ -32,7 +32,6 @@ public final class PublishCycle {
     private final PublishRepo repo;
 
     private final String baseCommit;
-
     private final String branch;
 
     /** Compiled once here; PublisherConfig already refused a glob the gate cannot apply. */
@@ -47,15 +46,24 @@ public final class PublishCycle {
     private final PublicationPolicy publication;
 
     private final String landingBranch;
+<<<<<<< HEAD
 
     private ReviewPush.Remote remote;
     private ReviewPush.Pause pause = Thread::sleep;
 
+=======
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
     private boolean published;
+<<<<<<< HEAD
     private boolean pushFailed;
 
+=======
+    private String checkpoint;
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
     /** Whether any bundle reached this cycle, readable or not: only a run with none may be reported empty. */
     private boolean bundleSeen;
+
+    private final MergeResolution merge;
 
     public PublishCycle(PublishRepo repo, String baseCommit, String branch, List<String> profileGlobs,
                         long bundleMaxBytes, GitCredential credential, OutcomeWriter outcome) {
@@ -90,6 +98,7 @@ public final class PublishCycle {
         this.outcome = outcome;
         this.publication = publication;
         this.landingBranch = landingBranch;
+<<<<<<< HEAD
         remote = new GitReviewRemote(repo, credential);
     }
 
@@ -97,6 +106,9 @@ public final class PublishCycle {
         this.remote = remote;
         this.pause = pause;
         return this;
+=======
+        this.merge = new MergeResolution(repo, baseCommit, publication.mergedBaseTip());
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
     }
 
     /**
@@ -145,7 +157,8 @@ public final class PublishCycle {
             if (!onTheChain(judged.sha())) {
                 return false;
             }
-            outcome.checkpoint(judged.sha(), judged.changes().paths());
+            checkpoint = judged.sha();
+            outcome.checkpoint(checkpoint, judged.changes().paths());
             return true;
         }
         return push(judged);
@@ -175,6 +188,11 @@ public final class PublishCycle {
         return push(last);
     }
 
+    /** The last checkpoint that was reported with work in it, or null. */
+    String checkpoint() {
+        return checkpoint;
+    }
+
     /** A bundle that was read and gated. With no {@code changes} there is nothing to publish from it. */
     private record Judged(boolean carryOn, String sha, ChangeSet changes) {
         static final Judged SKIP = new Judged(true, null, null);
@@ -183,16 +201,16 @@ public final class PublishCycle {
 
     private Judged judge(Path bundle) {
         bundleSeen = true;
-        ChangeSet changes;
-        String sha;
         try {
-            sha = repo.fetchBundle(bundle, bundleMaxBytes);
+            String sha = repo.fetchBundle(bundle, bundleMaxBytes);
             // A fresh permitted publisher sees every old checkpoint. Only its exact authorized
             // head is relevant, even when an earlier checkpoint would fail today's path gate.
             if (!publication.selects(sha)) {
                 return Judged.SKIP;
             }
-            changes = repo.changesSince(baseCommit, sha, new PublishRepo.BaseTips(publication.mergedBaseTip(), landingTip()));
+            ChangeSet changes = repo.changesSince(baseCommit, sha,
+                    new PublishRepo.BaseTips(publication.mergedBaseTip(), landingTip()));
+            return gated(new Judged(true, sha, changes), merge.marksIn(sha));
         } catch (BaseTipUnavailableException unavailable) {
             // Not an unreadable bundle to skip: the permit's base tip cannot excuse anything, so nothing is pushed.
             outcome.failed("BASE_TIP_UNAVAILABLE", "The base tip is unavailable");
@@ -206,15 +224,19 @@ public final class PublishCycle {
             outcome.failed("BUNDLE_UNREADABLE", "The bundle could not be read");
             return Judged.SKIP;
         }
+    }
 
-        // The gate runs BEFORE the push, always. There is no ordering in which a refusal that
-        // arrives after a push means anything.
-        PushDecision decision = PushGate.decideCompiled(changes, profile);
+    /**
+     * The gate runs BEFORE the push, always. There is no ordering in which a refusal that arrives after a push means
+     * anything. A bundle it allows is still no checkpoint while conflict marks are left ({@link MergeResolution}).
+     */
+    private Judged gated(Judged read, List<String> marks) {
+        PushDecision decision = PushGate.decideCompiled(read.changes(), profile);
         if (!decision.allowed()) {
-            outcome.refused(decision.blocked(), changes.paths());
+            outcome.refused(decision.blocked(), read.changes().paths());
             return Judged.STOP;
         }
-        return new Judged(true, sha, changes);
+        return merge.settled(marks) ? read : Judged.SKIP;
     }
 
     private boolean push(Judged judged) {
@@ -284,9 +306,18 @@ public final class PublishCycle {
         }
     }
 
-    /** No agent will produce another bundle during permitted publication. Missing work is visible. */
+    /**
+     * The last word, once no bundle can follow. A merge whose last state still holds conflict marks fails, and permitted
+     * publication that pushed nothing is visible as missing work.
+     */
     boolean finish() {
+<<<<<<< HEAD
         if (pushFailed) return false;
+=======
+        if (!merge.finish(outcome)) {
+            return false;
+        }
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
         if (publication.mode() == PublicationPolicy.Mode.PERMITTED && !published) {
             outcome.failed("PERMITTED_HEAD_UNAVAILABLE", "The retained handoff has no publishable permitted head");
             return false;

@@ -35,7 +35,7 @@ The design is fully specified in `docs/` — **treat those files as the source o
 | `docs/SECURITY.md` | Trust boundaries, OIDC/RBAC, Tink encryption, LLM threat model, cost gaps |
 | `docs/TLS.md` | The five requirements a TLS terminator must satisfy, the identity-provider leg included, three worked topologies, and a symptom table. Code Spire terminates no TLS by design |
 | `docs/REPO-RULES.md` | The `.codespire` file: format, the target-branch rule and why, writing effective rules |
-| `docs/DECISIONS.md` | Architecture decisions and their rationale. ADR-029..040, ADR-042..049 cover the software factory, ADR-050..052 harness reviews, the model catalog and the Kubernetes unit; `docs/factory/` explains them in context |
+| `docs/DECISIONS.md` | Architecture decisions and their rationale. ADR-029..040, ADR-042..049 cover the software factory, ADR-050..052 harness reviews, the model catalog and the Kubernetes unit, ADR-053 the build storage; `docs/factory/` explains them in context |
 | `docs/UNVERIFIED.md` | **Read before claiming something works.** The register of claims the code or the docs make that no test establishes — known-broken-and-guarded, fixed-but-never-run-live, paths no test reaches, and claims needing a corpus or spend. Three milestones in a row shipped a feature that was green, documented, and did not work |
 | `docs/RESEARCH.md` | Market landscape + the PR-Agent code evaluation that justified greenfield |
 | `docs/ROADMAP.md` | Phases P0–P4 with exit criteria |
@@ -405,7 +405,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   default bridge on Docker. `OFF`: closed on both. `HOSTS`/`OPEN`: a web proxy pod of the attempt
   (`VerifyWeb`, role `verify-web`), made after the prepare credential is gone and before the checks pod; on Docker a
   network and an egress proxy named for the attempt. The arm sets the proxy variables and `JAVA_TOOL_OPTIONS`
-  (`CheckProxyEnvironment`). A refused verify is `verify_could_not_run`; only the run worker's log names why.
+  (`CheckProxyEnvironment`). A refused verify is `verify_could_not_run`; only the run worker's log names why. A full quota is `runtime_quota_full`.
   A permit lasts `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 on Docker, 300 from the chart). Two build-lane workers on
   one run namespace are not supported: a sibling's watchdog can cancel a live verify.
   **Several factory runs at a time** (artyomsv/code-spire#668, 2026-12-22; live-proven the same day with three slots and a stand-in agent
@@ -413,7 +413,21 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   slots (default 1, chart `runWorker.buildConcurrency`) on the pool `build-runs`. The chart checks its quota against the
   slots with the sizes in `deploy/helm/spire/files/unit-sizes.yaml`; change a pod's size in Java and in that file together. A stop interrupts
   those threads, so after every new blocking wait of a build, a `/fix` or a check ask `isAbandoned` (`WorkerStopped`)
-  before you remove, record or report anything: an interrupted wait looks like a failed run.
+  before you remove, record or report anything: an interrupted wait looks like a failed run. `RunSlotPools` makes both run
+  pools before the library does, so a busy slot logs no blocked-thread warning; a new run lane needs its pool there too.
+  **Work waits for a slot** (artyomsv/code-spire#671, V160, ADR-050 amended 2026-12-23; live-proven the same day
+  with a stand-in agent on local kind, in docs/factory/QUEUE-ACCEPTANCE.md, the repair of its fault 1 in a second run): a run worker
+  reports its slots on `cs.run-worker-status`; `FactoryQueue` sends the waiting drafts, builds and checks in `FactoryOrder`, and the
+  claim asks `FactorySlots`. A new state that counts as in use needs something that always ends it, and a test of that. Never
+  wait for the `factory-queue` lock, and write nothing about the wait into the row. A claim with no slot throws `NoFreeSlot`, which
+  ends the pass: never send a row after it, it would go out of order. No `run_worker` row means no limit. A finished build
+  keeps its slot until its item completes the attempt, for `HANDOVER_LIMIT` (2 minutes) at most, or a new build goes before its
+  check. A new state of an effect table needs a place in the query of docs/HISTORY.md, "Upgrading from v0.4.0" (`FactoryDrainQueryIT`).
+  **The line on the screens** (artyomsv/code-spire#672; live-proven 2026-12-23, same record): `FactoryQueueView` shows the rows and the
+  order of the pass; never write a second order in SQL or in the UI. `queue` is null when nothing waits for a slot. A pass sends
+  `'*'` after a start, when what a person can see has changed, or when the last notice failed (`FactoryQueueNotices`): add a field that moves by itself, a time for example, and
+  every open screen reads again every 5 s. Nothing in it may throw. The words are in `workQueue.ts` only.
+  Reads that must agree (counts, rows, workers, an item and its builds) go through one `ReadSnapshot`; never call a forge in it.
   **Step 7, production** (branch `feat/k8s-production`, 2026-12-19; live-proven the same day with a stand-in agent
   on a local kind cluster with the run worker from the chart, and with a host-run worker on the home cluster (Longhorn)
   and on DOKS staging, in docs/factory/M5-K8S-FACTORY-ACCEPTANCE.md): a new block volume holds `lost+found`, so the
@@ -536,7 +550,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   step summary (nothing pushed); Stop (`REVIEW_FIX_STOPPED`) ends a handed-over item. A `/fix` and a batch never run at once: both
   take `WorkReviewFixRows.lock`. A pull request that conflicts with its base while its review waits for checks gets a
   batch too (V158, artyomsv/code-spire#664; the main path live-proven 2026-12-22 on `spire-test` #184): the wait's read stores the conflict, the item sweep
-  never asks the forge. GitHub's `base.sha` and `baseRefOid` are stale: merge the branch's current commit.
+  never asks the forge. GitHub's `base.sha` and `baseRefOid` are stale: merge the branch's current commit. Init makes that merge (`BaseMerge`,
+  artyomsv/code-spire#694): never ask an agent to merge a base, because it may not change the protected files a merge changes.
   The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
 
 - **AI providers: shared keys** (V159, ADR-018/023/031 amended 2026-12-22; live-proven the same day on an isolated copy of the dev stack on Docker). `harness_credential` is the one
@@ -546,6 +561,25 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   refuses and never restarts. `ProviderKeyMove` empties `llm_provider.api_key` at startup: stop every orchestrator first,
   no rollback without a backup. The page is Settings → AI providers (`components/ai-providers/`)
   (docs/superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md; docs/UNVERIFIED.md, "AI providers").
+
+- **Build storage setting** (artyomsv/code-spire#673, V161, ADR-053; the card live-proven 2026-12-23 in a browser against a SeaweedFS over
+  HTTP, not a cloud store and not TLS). Settings → General selects where
+  finished builds are to be kept: disk (default) or an S3-compatible bucket. **No build is stored there yet.** Package `buildstore`, client
+  `spire-object-store`. The keys come from the form only: never add an environment variable or a fallback for them. A saved key is
+  used only for its address, bucket and path style, which decide the host that is called (`BuildStoreSettings.keysFor`; the
+  dashboard names the same key in `savedKeysFor`, so change both). Open the keys only through
+  `BuildStoreCipher`, in artyomsv/code-spire#674 and later tasks too: its AAD binds each key to its row, its column and its place. Never put an address, a signed link or the store's text in
+  a log line or an exception: only a `StoreFault` leaves the module. The address check is `AddressGuard`, at each connect; it has no switch
+  for loopback, so a test reaches its server at a private address (`TestAddresses`, `S3TestServer`). It is not the `BlobStore` port
+  (docs/UNVERIFIED.md, "Build storage setting").
+  **Step 1 of the use** (artyomsv/code-spire#674, V163, run worker V8, ADR-053 amended; in CI, not live-proven): everything but the upload
+  itself, which is artyomsv/code-spire#682, so every build still stays on its disk. Only a 404 means that a build is lost. No other
+  fault may release or cancel anything: it is `STORE_UNAVAILABLE` from a publisher's transfer, `RUNTIME_UNAVAILABLE` before a step or a retry
+  starts, and for a permit `RunWorkStoreUnavailable`, which must be reported until the broker has it (`DeclinedPermits`). Never save a
+  command with its store: `withStore(null)` or `withoutStores()` first, or a deleted store leaves its keys. The gate proves the one bundle
+  that may be uploaded (`BundleProof`, `store_bundle`), never the uploader. The claim names the object before it can exist, and
+  the disk goes only after `stored_at`. A new way to end a held build must leave `released_at`, or its object is never deleted. A
+  signed link and a data key are secrets of a run: register them in `LiveSecrets` before a container gets them.
 
 **Limits that remain:**
 

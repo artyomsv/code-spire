@@ -167,12 +167,23 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         return config.publishWindow();
     }
 
+<<<<<<< HEAD
     @Override public void cancelRequested(RunHandle handle) {
         teardown.cancel(handle.runId(), new UnitTeardown.Sessions(publishing, attachments), PermitSparing.Reason.EXPLICIT);
     }
 
     @Override public void cancel(RunHandle handle) {
         teardown.cancel(handle.runId(), new UnitTeardown.Sessions(publishing, attachments), PermitSparing.Reason.WATCHDOG);
+=======
+    /**
+     * Every pod and every Secret go; the anchor stays, marked first, so the unit is still discoverable
+     * ({@link UnitTeardown#cancel}). The publisher pod of a permit is left to its own deadline.
+     */
+    @Override
+    public void cancel(RunHandle handle) {
+        publishing.forget(handle.runId());
+        teardown.cancel(handle.runId(), () -> attachments.closeAll(handle.runId()));
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
     }
 
     /** Its create reads the unit's cancel mark between its steps, so a cancel must set it for any unit. */
@@ -222,12 +233,22 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         return held.isHeld(handle.runId());
     }
 
+<<<<<<< HEAD
     @Override public boolean publicationRetained(RunHandle handle, PublicationKey binding) {
         return anchors.read(handle.runId()).flatMap(UnitAnchor::holdOf).filter(binding.value()::equals).isPresent()
                 && checkpointReadable(handle);
     }
 
     @Override public void park(RunHandle handle) {
+=======
+    @Override
+    public boolean hasLiveProcess(RunHandle handle) {
+        return held.hasPodAtWork(handle.runId());
+    }
+
+    @Override
+    public void park(RunHandle handle) {
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
         attachments.closeAll(handle.runId());
         publishing.forget(handle.runId());
         held.park(handle.runId());

@@ -71,7 +71,7 @@ class WorkVerifyAcceptanceTest {
         assertThrows(IllegalArgumentException.class, () -> built.verified(unverified("checkpoint_missing")).accepted(acceptance));
         assertThrows(IllegalArgumentException.class, () -> built.verified(unverified("step_run_failed")).accepted(acceptance));
         assertThrows(IllegalArgumentException.class, () -> built.accepted(acceptance), "a build with no result");
-        for (String reason : List.of("no_checks_declared", "tool_missing", "timed_out", "verify_could_not_run"))
+        for (String reason : List.of("no_checks_declared", "tool_missing", "timed_out", "verify_could_not_run", "runtime_quota_full"))
             assertEquals(acceptance, built.verified(unverified(reason)).accepted(acceptance).acceptance(), reason);
     }
 

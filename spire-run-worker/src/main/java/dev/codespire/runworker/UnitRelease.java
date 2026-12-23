@@ -29,21 +29,28 @@ final class UnitRelease {
 
     static final String NOT_PARKED = "The held build could not be parked: ";
 
-    /** A unit whose result is decided: its handle, who is told, how its agent ended, and what launched it. */
-    record Ending(RunHandle handle, RunObserver observer, Finalization finalization, RunLauncher.Launch launch) {
+    /**
+     * A unit whose result is decided: its handle, who is told, how its agent ended, and what launched it.
+     *
+     * @param stored what its publisher said about the build store
+     */
+    record Ending(RunHandle handle, RunObserver observer, Finalization finalization, RunLauncher.Launch launch,
+                  StoreReport stored) {
     }
 
     /**
      * What becomes of the unit now. Destroyed ONLY after salvage succeeded: a failed salvage preserves the unit so an
      * operator can read what the agent was doing, and throwing that away is the loss salvage prevents. A held build is
-     * parked, whatever its result: its pods and credentials go, its work stays.
+     * parked, whatever its result: its pods and credentials go, its work stays. Before that it is put in its build store,
+     * which needs the work where the unit left it.
      *
      * <p>The last look for a stop: a run that is left keeps its unit, which is all that names it. From here the run has
      * its result, and it is said ({@link RunObserver#resultDecided}).
      *
      * @return the result, or the failure of a ready build that could not be parked
      */
-    RunResult settle(Ending ending, RunResult result, RunFailures failures) {
+    RunResult settle(Ending ending, RunResult decided, RunFailures failures) {
+        RunResult result = ending.observer().workKept(ending.handle(), decided, ending.stored());
         WorkerStopped.check(ending.observer()::isAbandoned);
         ending.observer().resultDecided();
         if (!ending.finalization().salvaged()) {

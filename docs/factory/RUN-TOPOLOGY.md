@@ -276,7 +276,7 @@ has been adding entries to that list for a decade.
 Two files travel beside the bundles. The harness writes `$SPIRE_ARTIFACT` (a specification or plan) and
 `$SPIRE_STEP_SUMMARY` (a plan step's decisions, JSON) in its scratch directory; after the final
 checkpoint and before `DONE` the entrypoint copies each to `/handoff/artifact.md` and
-`/handoff/step-summary.json`, as content and never as a link ([AGENT-IMAGE-CONTRACT.md](./AGENT-IMAGE-CONTRACT.md),
+`/handoff/step-summary.json` (the summary also before each bundle, for a publisher that refuses one), as content and never as a link ([AGENT-IMAGE-CONTRACT.md](./AGENT-IMAGE-CONTRACT.md),
 clause `handoff-files`). The publisher reads them as regular files only, without following a link, capped at
 32 KiB and 8 KiB, and as UTF-8 only, and reports them as outcome lines (`artifact`, `step_summary`, or
 `handoff_file_refused` naming why). It never fails a run over them; the run worker decides.

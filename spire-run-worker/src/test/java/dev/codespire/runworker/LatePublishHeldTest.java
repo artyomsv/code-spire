@@ -154,7 +154,9 @@ class LatePublishHeldTest {
         arm.gate = List.of();
         arm.end = PublishEnd.notStarted("TEST-quota");
 
-        assertPublisherFailed(launch());
+        RunResult.RunFailed failed = assertPublisherFailed(launch());
+
+        assertEquals(LatePublish.GATE_NOT_CLEAN + "TEST-quota", failed.detail(), "the run page needs the gate's reason");
     }
 
     /** A gate that was killed may not have reached the last bundle, so the checkpoint it printed is not the build's. */
@@ -194,10 +196,12 @@ class LatePublishHeldTest {
     @Test
     void aBuildThatCannotBeParkedIsNotReadyAndKeepsItsUsage() {
         arm.parkFails = new IllegalStateException("TEST-secret stays");
+        arm.gate = List.of(HeldRunLauncherTest.SUMMARY, HeldRunLauncherTest.CHECKPOINT);
 
         RunResult.RunFailed failed = assertPublisherFailed(launch());
 
         assertTrue(failed.detail().startsWith(UnitRelease.NOT_PARKED), failed.detail());
+        assertEquals(List.of("LEFT T1: TEST-reason"), failed.stepSummary().deviations(), "the new failure keeps the summary");
     }
 
     @Test

@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.factory;
 
 import dev.codespire.contract.event.RunCredentialObserved;
+import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkArtifact;
 import dev.codespire.contract.review.ModelUsage;
@@ -206,6 +207,7 @@ public final class RunTokenUsage {
             case dev.codespire.contract.event.RunPublicationClaimed ignored -> null;
             case dev.codespire.contract.event.RunPublicationParked ignored -> null;
             case RunCredentialObserved ignored -> null;
+            case RunWorkStoreUnavailable ignored -> null;
         };
     }
 

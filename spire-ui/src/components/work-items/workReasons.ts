@@ -81,6 +81,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   publication_permit_expired: 'No publication outcome was observed before permission expired. Delivery has stopped.',
   publication_dispatch_uncertain: 'Publication was not acknowledged. Its outcome is still being checked.',
   publication_dispatch_missed: 'Publication could not be dispatched. The current policy will be checked before retrying.',
+  build_store_unavailable: 'The build store that has this build gives no answer. Delivery goes on when it answers.',
   publication_failed: 'The publisher did not report a successful delivery.',
   held_run_not_ready: 'The build has no observed checkpoint ready for publication.',
   verified_build_required: 'Delivery requires verification of this build.',
@@ -138,6 +139,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   timed_out: 'The checks did not finish within the verify time limit.',
   checkpoint_missing: "The build's commits could not be read for verification.",
   verify_could_not_run: 'Verification could not run.',
+  runtime_quota_full: 'The checks could not start, because the quota of the run namespace was full. There is room again when a kept build is approved, when a stopped one is removed, or when the quota is raised.',
   // A plan built step by step (M4 slice 3, decisions 7 and 11).
   step_run_failed: "The step's run failed before it was verified; Retry builds this step again from where it started.",
   step_checkpoint_lost: "This step's commits are gone and so is where it started; Readmit builds the plan again from step 1.",

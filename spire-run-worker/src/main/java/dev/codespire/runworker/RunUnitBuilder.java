@@ -213,11 +213,10 @@ public class RunUnitBuilder {
     private static RunUnitSpec heldUnit(RunUnitSpec unit, RunCommand.ExecuteWorkRun command) {
         ContainerSpec publisher = PublisherEnvironments.held(unit.publisher(), command);
         if (!command.execution().pushesToAnExistingBranch()) return unit.withPublisher(publisher);
-        // A land fix (M4 slice 7a) builds on the item's own branch and may need to merge the pull request's base.
+        // A land fix (M4 slice 7a) builds on the item's own branch and may merge the pull request's base.
         // The trusted init keeps that base under refs/spire-base, because removing origin drops every
         // remote-tracking ref. The agent still receives no remote and no credential.
-        ContainerSpec init = withVariable(unit.init(), FETCH_BRANCH, command.execution().protectedBranch());
-        return unit.withInit(init).withPublisher(publisher);
+        return unit.withInit(PublisherEnvironments.heldInit(unit.init(), command)).withPublisher(publisher);
     }
 
     private BuiltUnit build(RunCommand.ExecuteRun command, HarnessAdapter adapter, UnitTopology topology) {

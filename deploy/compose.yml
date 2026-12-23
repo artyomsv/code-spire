@@ -156,6 +156,7 @@ services:
       SPIRE_FACTORY_REVIEW_WALL_CLOCK_SECONDS: ${SPIRE_FACTORY_REVIEW_WALL_CLOCK_SECONDS:-900}
       SPIRE_FACTORY_REVIEW_WALL_CLOCK_MAX_SECONDS: ${SPIRE_FACTORY_REVIEW_WALL_CLOCK_MAX_SECONDS:-1800}
       SPIRE_WORK_PUBLICATION_PERMIT_SECONDS: ${SPIRE_WORK_PUBLICATION_PERMIT_SECONDS:-30}
+      SPIRE_FACTORY_SLOT_HOLD_LIMIT: ${SPIRE_FACTORY_SLOT_HOLD_LIMIT:-90m}
 
   gateway:
     build:
@@ -257,7 +258,8 @@ services:
       # container being root on THIS host.
       DOCKER_HOST: ${SPIRE_RUN_DOCKER_HOST:-unix:///var/run/docker.sock}
     volumes:
-      # See the block comment above before changing this line.
+      # See the block comment above before changing this line. This container runs as user 1001, so it also needs the
+      # socket's group: deploy/README.md, "Give the container the socket's group", says how to find and add it.
       - ${SPIRE_RUN_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
 
   # The ONLY published application port, which is what makes SPIRE_TRUSTED_PROXIES meaningful: no

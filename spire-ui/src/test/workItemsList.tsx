@@ -7,13 +7,13 @@ import * as auth from '../auth';
 import WorkItems from '../components/work-items/WorkItems';
 import { FakeSocket } from './fakeSocket';
 import { queryWrapper } from './queryWrapper';
+import { mockFeedAndQueue } from './workItemFeed';
 
-/** What every Work items list test starts from: no repository choices, no ticket titles and a fake change feed. */
+/** What every Work items list test starts from: no repository choices, no ticket titles, no run worker and a fake change feed. */
 export function mockListReads() {
   vi.spyOn(api, 'getWorkItemRepositories').mockResolvedValue([]);
   vi.spyOn(api, 'getWorkItemTracker').mockRejectedValue(new Error('TEST-no tracker in list tests'));
-  FakeSocket.sockets = [];
-  vi.stubGlobal('WebSocket', FakeSocket);
+  mockFeedAndQueue();
 }
 
 export function showList(address = '/') {

@@ -21,6 +21,7 @@ public class WorkRunStore {
     @Inject WorkspaceLeases leases;
     /** Only for its name: a row says which arm holds its unit, and a worker of another arm leaves that unit alone. */
     @Inject dev.codespire.runtime.RunRuntime runtime;
+    @Inject HeldObjects objects;
 
     public record Held(RunCommand.ExecuteWorkRun execution, RunUnitSpec unit, String unitId,
                        String state, RunResult.RunWorkReady ready, RunResult terminal,
@@ -51,7 +52,7 @@ public class WorkRunStore {
      * @return claimed with the checks of the held build that must end before this build starts
      */
     HeldClaim claim(RunCommand.ExecuteWorkRun execution) {
-        byte[] payload = encode(execution.runId(), "execution", execution);
+        byte[] payload = encode(execution.runId(), "execution", execution.withoutStores());
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
             // The start the command asked for, even when the build later starts from the base: that run is retired too.
@@ -63,6 +64,7 @@ public class WorkRunStore {
             List<UUID> checks = start == null || taken ? List.of() : HeldBuildRows.owedChecks(c, start);
             insert(c, execution, payload);
             if (taken) refuse(c, execution.runId());
+            else if (execution.store() != null) objects.assign(c, execution);
             c.commit();
             return taken ? HeldClaim.REFUSED : HeldClaim.claimed(checks);
         } catch (SQLException e) { throw database(e); }

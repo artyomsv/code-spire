@@ -48,7 +48,7 @@ export default {
     { h: 'What an agent image is responsible for', items: [
       'It runs the harness CLI over `/workspace` with the prompt from `SPIRE_PROMPT`.',
       'It writes each commit as a git bundle to `/handoff`, every 300 seconds and once at exit.',
-      'It copies the answer of a review or a draft (`artifact.md`) and the step summary to `/handoff`.',
+      'It copies the answer of a review or a draft (`artifact.md`) and the step summary to `/handoff`. The summary goes before each bundle, so a refused build still has it.',
       'It writes `DONE` last, and exits with the exit code of the harness.',
     ] },
     { h: 'What it never has', items: [

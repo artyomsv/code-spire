@@ -60,6 +60,9 @@ final class HeldBuildFixture {
         checks.runtime = runtime;
         checks.registry = new RunRegistry();
         checks.users = users;
+        checks.stored = new FakeStoredBuilds();
+        builds.stored = checks.stored;
+        builds.declined = new FakeDeclinedPermits();
         checks.successors = successors();
         checks.reporter = checkReporter();
         builds.store = runs;

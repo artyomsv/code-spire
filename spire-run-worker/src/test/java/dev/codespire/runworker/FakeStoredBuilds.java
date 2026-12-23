@@ -1,0 +1,43 @@
+package dev.codespire.runworker;
+
+import dev.codespire.contract.store.SealedBuildStore;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
+
+/** Nothing is in a build store, unless a case says so. The parent would open a database. */
+class FakeStoredBuilds extends StoredBuilds {
+    static final UUID STORE = UUID.fromString("00000000-0000-0000-0000-000000000674");
+
+    StoreAnswer answer = StoreAnswer.ON_DISK;
+    boolean isConfirmed;
+    List<String> owedDrops = List.of();
+    final List<String> dropped = new ArrayList<>();
+    final List<SealedBuildStore> learned = new ArrayList<>();
+    int asked;
+
+    @Override void learn(String runId, SealedBuildStore... sent) {
+        Arrays.stream(sent).filter(store -> store != null).forEach(learned::add);
+    }
+
+    @Override Optional<HeldObject.Place> confirmed(String runId) {
+        return isConfirmed ? Optional.of(new HeldObject.Place(STORE, "TEST-object")) : Optional.empty();
+    }
+
+    @Override StoreAnswer ask(String runId) {
+        asked++;
+        return answer;
+    }
+
+    @Override List<String> owedDrops() {
+        return owedDrops;
+    }
+
+    /** Nobody uses the build here; HeldBuildStoreTest proves who is in the way. */
+    @Override boolean drop(String runId, BooleanSupplier removal) {
+        return removal.getAsBoolean() && dropped.add(runId);
+    }
+}

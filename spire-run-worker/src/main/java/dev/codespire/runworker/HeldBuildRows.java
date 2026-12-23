@@ -65,6 +65,11 @@ final class HeldBuildRows {
                 && !hasSuccessor(c, heldRunId);
     }
 
+    /** Whether the build waits. A run that this database does not know does not. */
+    static boolean isReady(Connection c, String heldRunId) throws SQLException {
+        return exists(c, "SELECT 1 FROM runworker.work_run WHERE run_id=? AND state='ready'", heldRunId);
+    }
+
     /**
      * Whether a new build may not start from this one: it is being pushed, its disk waits to be removed, or another build
      * starts from it.

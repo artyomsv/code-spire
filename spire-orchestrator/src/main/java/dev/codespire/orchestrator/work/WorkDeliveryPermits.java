@@ -1,0 +1,106 @@
+package dev.codespire.orchestrator.work;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunWorkStoreUnavailable;
+import dev.codespire.contract.work.WorkExecution;
+import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkPublicationPermit;
+import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.buildstore.SealedBuildStores;
+import dev.codespire.orchestrator.factory.RunCredentials;
+import dev.codespire.orchestrator.provider.ScmProvider;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import java.io.IOException;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.UUID;
+
+/** The publication permits of deliveries: made, kept encrypted on the row, and compared with what a run worker names. */
+@ApplicationScoped
+public class WorkDeliveryPermits {
+
+    private static final String AAD = "work-delivery-permit:";
+
+    @Inject
+    WorkClock clock;
+
+    @Inject
+    PublicationPermitLifetime lifetime;
+
+    @Inject
+    RunCredentials credentials;
+
+    @Inject
+    SealedBuildStores stores;
+
+    @Inject
+    EncryptionService encryption;
+
+    @Inject
+    ObjectMapper mapper;
+
+    /**
+     * A delivery that may go out now.
+     *
+     * @param account the factory account that pushes
+     * @param fix     the land fix that is delivered, or null
+     */
+    record Wanted(WorkDelivery.Effect effect, WorkItemEvent item, ScmProvider account, WorkLandFixes.Fix fix) {
+    }
+
+    /** Claims the delivery. The caller holds the item and the row. @return what is sent to the run worker */
+    RunCommand.PublishWorkRun claim(Connection c, Wanted wanted) throws SQLException, IOException {
+        WorkDelivery.Effect effect = wanted.effect();
+        RunCommand.PublishWorkRun permitted = permitted(wanted);
+        // The wait for a build store stays named until the push: the run worker may have no answer either.
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_delivery_effect SET state='publishing',permit=?,"
+                + "permit_expires_at=?,not_before=NULL,reason=CASE WHEN reason=? THEN reason END WHERE attempt_id=?")) {
+            // Without the build store: its keys must be gone when an admin deletes it, and this row stays.
+            ps.setBytes(1, encryption.encrypt(mapper.writeValueAsBytes(permitted), AAD + effect.attempt()));
+            ps.setTimestamp(2, Timestamp.from(permitted.permit().expiresAt()));
+            ps.setString(3, WorkDeliveryStores.REASON);
+            ps.setObject(4, effect.attempt());
+            ps.executeUpdate();
+        }
+        return permitted.withStore(stores.holding(c, effect.run(), effect.run()).orElse(null));
+    }
+
+    private RunCommand.PublishWorkRun permitted(Wanted wanted) {
+        WorkDelivery.Effect effect = wanted.effect();
+        WorkExecution execution = wanted.item().progress().execution();
+        // PostgreSQL stores microseconds. Use the same exact boundary in storage and on the wire.
+        Instant issued = clock.now().truncatedTo(ChronoUnit.MICROS);
+        WorkPublicationPermit permit = new WorkPublicationPermit(execution.build(), effect.attempt(), execution.head(),
+                issued, lifetime.expiryOf(issued),
+                wanted.item().policy().limits().protectedPaths().stream().sorted().toList());
+        // The push may land only while the item branch is still at the approved head, and excuses only the base tip the
+        // land effect read.
+        if (wanted.fix() != null) {
+            permit = permit.onExistingBranch(wanted.fix().approvedHead(), wanted.fix().baseTip());
+        }
+        ScmProvider account = wanted.account();
+        return new RunCommand.PublishWorkRun(effect.run(), permit,
+                credentials.packScm(effect.run(), account.botUsername(), account.secret()));
+    }
+
+    /** Whether the delivery still waits for the permit that this message names. The row is held if it does. */
+    boolean isCurrent(Connection c, RunWorkStoreUnavailable unanswered) throws SQLException, IOException {
+        UUID attempt = unanswered.attemptId();
+        try (PreparedStatement ps = c.prepareStatement("SELECT permit FROM work_delivery_effect WHERE attempt_id = ?"
+                + " AND run_id = ? AND state = 'publishing' FOR UPDATE")) {
+            ps.setObject(1, attempt);
+            ps.setString(2, unanswered.runId());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && mapper.readValue(encryption.decrypt(rs.getBytes(1), AAD + attempt),
+                        RunCommand.PublishWorkRun.class).permit().issuedAt().equals(unanswered.permitIssuedAt());
+            }
+        }
+    }
+}

@@ -6,14 +6,17 @@ import dev.codespire.contract.event.RunResult;
 /**
  * Turns a held build's finished run into its one result: ready at the checkpoint the publisher held, or a publisher
  * failure when the work escaped the hold or no checkpoint was observed. A refused or unobserved run keeps the result
- * {@link RunLauncher} interpreted, and never reaches this class.
+ * {@link RunLauncher} interpreted; only what its agent left is added to it here.
  */
 final class HeldResults {
+
+    static final String NO_CHECKPOINT = "The held build produced no observed checkpoint";
 
     private final RunFailures failures;
 
     private final RunCommand.ExecuteWorkRun work;
 
+    /** @param work the held build, or null for a run that is none: its results are left as they are */
     HeldResults(RunFailures failures, RunCommand.ExecuteWorkRun work) {
         this.failures = failures;
         this.work = work;
@@ -33,8 +36,17 @@ final class HeldResults {
                     .withStartFromHead(command.startFromHead())
                     .withEmpty(outcome.checkpointEmpty());
         }
-        return failures.of(command, "PUBLISHER_FAILED", "The held build produced no observed checkpoint")
+        return failures.of(command, "PUBLISHER_FAILED", NO_CHECKPOINT)
                 .withUsage(finished.tokenUsage());
+    }
+
+    /**
+     * The final result of a build that failed or was refused, with the summary its agent wrote. Called last, on every path:
+     * parking the unit or losing the agent can still replace the result decided before.
+     */
+    RunResult explained(RunResult result, PublisherOutcome outcome) {
+        if (work == null) return result;
+        return StepSummaries.attached(result, outcome, () -> failures.scrubFor(work.execution()));
     }
 
     /**

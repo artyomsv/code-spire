@@ -16,7 +16,7 @@ export default {
 
     n('gw', 'service', 560, 130, 230, 100, 'spire-gateway', ['checks webhooks,', 'owns the registrations', 'sheet 01']),
     n('or', 'service', 940, 130, 260, 100, 'spire-orchestrator', ['decides each next step,', 'serves the dashboard', 'sheet 02']),
-    n('bus', 'topic', 560, 350, 640, 56, 'Kafka', ['23 topics: every message between services goes through here (sheet 12)']),
+    n('bus', 'topic', 560, 350, 640, 56, 'Kafka', ['25 topics: every message between services goes through here (sheet 12)']),
     n('run', 'service', 560, 520, 230, 100, 'spire-run-worker', ['places a run unit for', 'each run command', 'sheet 04']),
     n('rw', 'service', 940, 520, 260, 100, 'spire-review-worker', ['diff, context, LLM call,', 'posts to the forge', 'sheet 03']),
 
@@ -73,7 +73,10 @@ export default {
       'The orchestrator deletes rows in the schema of the review worker. This is the one direct database call between two services.',
       'The factory pipeline in the orchestrator is driven by timers that poll its tables, not by messages.',
       'The orchestrator is large: about 435 source files in 27 top-level packages, and 163 migrations. The reviewer and the factory live in the same service and the same schema.',
+<<<<<<< HEAD
       'V160 records the parked repair and availability on `work_delivery_effect`. V160 and V161 notify work-item readers when an offer changes. V162 keeps superseded batches in `work_review_fix` and limits uniqueness to current batches. V163 records the unpublished delivery attempt on `factory_run`.',
+=======
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
       'The orchestrator and the review worker both need almost all forge and context adapters.',
       'Four Kafka topics have a writer but no reader, or a reader but no writer (sheet 12).',
     ] },

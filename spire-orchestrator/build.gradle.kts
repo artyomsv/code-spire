@@ -32,6 +32,7 @@ dependencies {
     implementation(project(":spire-llm")) // prompt sample preview: PromptRenderer (real clipping/fencing)
     implementation(project(":spire-llm-catalog")) // the public model catalog: parse, validate, resolve
     implementation(project(":spire-encryption")) // AES-GCM encryption at rest (ADR-009 / ADR-015)
+    implementation(project(":spire-object-store")) // build storage: check and test the S3 settings
     implementation(project(":spire-http")) // forge API usage: the meter each GitHub client reports to
     implementation(project(":spire-scm-bitbucket")) // read-only: fetch PR metadata for manual register
     implementation(project(":spire-scm-github")) // read-only: fetch PR metadata for manual register
@@ -57,12 +58,15 @@ dependencies {
     testImplementation("io.quarkus:quarkus-test-kafka-companion")
     testImplementation("io.rest-assured:rest-assured")
     testImplementation("org.wiremock:wiremock:3.13.2")
+    testImplementation(testFixtures(project(":spire-object-store")))
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.flywaydb:flyway-database-postgresql")
 }
 
 tasks.test {
     useJUnitPlatform()
+    // FactoryDrainQueryIT runs the query that this file prints, so a changed query must run the tests again.
+    inputs.file(rootProject.layout.projectDirectory.file("docs/HISTORY.md")).withPathSensitivity(PathSensitivity.RELATIVE)
     // Run only inside the worker's real-container journey proof, under its Docker task lock.
     exclude("**/WorkItemRunJourneyDriver.class")
     val pathVariable = System.getenv().keys.firstOrNull { it.equals("PATH", ignoreCase = true) } ?: "PATH"

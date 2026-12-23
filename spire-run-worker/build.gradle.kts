@@ -42,6 +42,7 @@ dependencies {
     // (ADR-039). spire-arch's RunWorkerRunsNoGitTest enforces that it takes NOTHING from
     // spire-workspace; spire-secrets carries the JDK and nothing else.
     implementation(project(":spire-secrets"))
+    implementation(project(":spire-object-store")) // is a finished build in its build store, and delete it later
 
     implementation("io.quarkus:quarkus-jackson")
     implementation("io.quarkus:quarkus-messaging-kafka")
@@ -57,6 +58,7 @@ dependencies {
     testImplementation("io.quarkus:quarkus-junit5")
     // KindRuntime: the Kubernetes arm on the kind cluster, for the tests tagged kind.
     testImplementation(testFixtures(project(":spire-runtime-k8s")))
+    testImplementation(testFixtures(project(":spire-object-store")))
     testImplementation("io.quarkus:quarkus-test-security")
     testImplementation("io.quarkus:quarkus-test-kafka-companion")
 }
@@ -76,6 +78,10 @@ tasks.test {
     // report a cached PASS.
     inputs.file(rootProject.layout.projectDirectory.file("deploy/helm/spire/files/unit-sizes.yaml"))
         .withPropertyName("chartUnitSizes")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    // TestImages builds an agent from this script. Undeclared, a change to it takes the old result from the cache.
+    inputs.file(rootProject.layout.projectDirectory.file("deploy/agent/spire-agent-entrypoint.sh"))
+        .withPropertyName("agentEntrypoint")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     // Each stop of the worker needs an application of its own (WorkerStopCase), and the clients of a stopped
     // application outlive it. Gradle's 512 MB were full at the third application.

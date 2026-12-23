@@ -57,7 +57,9 @@ leniently (unknown fields and non-text items skipped; a value that is not a JSON
 most 20 items per list, cuts an item over 500 characters on a character boundary with an ellipsis, strips control
 characters and scrubs every credential the run was given. The record refuses anything over those caps. Null means
 no summary, never an empty one, and a ready written before the field existed reads as null; the six-component
-constructor carries none, and `withStepSummary` rebuilds with it. `deviationsIncomplete` is true when the deviations
+constructor carries none, and `withStepSummary` rebuilds with it. A held build that failed or that the gate refused
+carries it too (`RunFailed.stepSummary`, `RunFinished.stepSummary`, artyomsv/code-spire#694), null when there is none.
+`deviationsIncomplete` is true when the deviations
 were not read whole: no list, an item that is not text, more than 20 items, a field written twice, or text after the
 object. It is false in a summary written before
 the field existed. Only a check repair acts on it.
@@ -88,6 +90,47 @@ does not descend from it as `START_NOT_DESCENDED`; the orchestrator refuses a pl
 is not the required start it recorded with the dispatch claim, `phase_evidence_mismatch` on the run effect, and fails
 the step as a failed run does: the verify gate opens on the chain's head, `UNVERIFIED / step_run_failed`.
 
+**Where a finished build is kept** (artyomsv/code-spire#674, ADR-053). Null in each field means the disk of the run worker's arm, so an
+older command, an older stored spec and an older result keep their meaning. `ExecuteWorkRun.store` is the store that the
+finished build is to go to; `startStore` is the store of the build it starts from, which can be another one.
+`VerifyWork.store` and `PublishWorkRun.store` are the store that has the build, whatever is selected by then. Each is a
+`SealedBuildStore(id, revision, connection)`: `connection` holds the address and both keys, encrypted with the AAD
+`run-store:<runId>`, so a run worker that never saw a `BuildStoresCurrent` can still work. Every wither of these commands keeps them,
+with one exception: `ExecuteWorkRun.withExecution` drops `startStore` when the new execution starts from the base. No service saves
+a command with its stores: each row keeps `withStore(null)` or `withoutStores()`, so a deleted store leaves no copy of its keys.
+`RunWorkReady.heldIn` is `HeldIn(kind, storeId, host, why)`: `DISK` or `STORE`. `why` is one word for why the build is on a
+disk although a store was asked for: a cause of the upload such as `unreachable` or `address_refused`, or `bundle_not_proved`, `store_unreadable`, `no_report`, `not_confirmed` or `not_supported`. The orchestrator adds
+`keys_unreadable` itself when it could not open the saved keys and sent no store. A ready of a plan step that committed nothing
+(`empty`) names no place.
+`RunWorkStoreUnavailable(runId, attemptId, permitIssuedAt)` on `cs.run-results` is no outcome: the run worker asked the store
+before it claimed the permit, got no answer and claimed nothing. The orchestrator takes back that one permit, found by its
+`issuedAt`, and the delivery is `pending` again with the reason `build_store_unavailable`. It never cancels the run. The run worker
+records the permit as declined, so a second copy of it publishes nothing, and repeats the report until the broker has it.
+
+**Which file goes to the store.** Two containers of the publisher image share the work, because only one of them has a clone
+to prove a bundle with and only the other one has the link:
+
+- The gate of a held build (`spire-publish-held`) with `SPIRE_STORE_WANTED=1` rebuilds the checkpoint's head from one bundle in a
+  repository that has only the forge's objects. It prints `{"event":"store_bundle","head":…,"sha256":…}`, or `store_failed` with
+  the cause `bundle_not_proved`. Neither changes the result of the build.
+- `spire-handoff-store` uploads exactly the file with that SHA-256. It gets no forge credential.
+
+Their environment is made for each container by the run worker. An operator sets none of it:
+
+| Variable | Read by | Meaning |
+|---|---|---|
+| `SPIRE_STORE_WANTED` | the held gate | `1`: name the bundle that may go to the store |
+| `SPIRE_STORE_BUNDLE` | `spire-handoff-store` | the SHA-256 from `store_bundle` |
+| `SPIRE_STORE_PUT_URL` | `spire-handoff-store` | a signed link to write one object. A secret |
+| `SPIRE_STORE_GET_URL` | `spire-clone`, `spire-verify-prepare`, `spire-publish-permitted` | a signed link to read one object. A secret. Without it the bundles are read from the disk |
+| `SPIRE_STORE_KEY` | all that read or write the object | the data key of this one build. A secret |
+| `SPIRE_STORE_RUN` | all that read or write the object | the run whose work the object is |
+| `SPIRE_STORE_BUDGET_SECONDS` | all that read or write the object | whole seconds for the copy, the encryption and the transfer together; 600 when it is not set |
+
+A transfer that fails for any cause but a 404 is `STORE_UNAVAILABLE`; a 404 is `CHECKPOINT_MISSING`. A link with `http` is
+followed only to a private address and never through a proxy. A link with `https` goes through the proxy of the
+container if there is one. Without one it goes to an address that was checked, and never to loopback or a link-local address.
+
 `ExecuteWorkDraftRun(runId, execution, draft)` (M4 slice 3) is a specification or plan run, also on
 `cs.run-commands`. `draft` is a `WorkDraftBinding(workItemId, generation, attemptId, kind, provisionalDigest)`:
 `kind` is `SPEC` or `PLAN`, and the digest (64 hex) binds the setup revision, the ticket and the kind instead of
@@ -101,6 +144,32 @@ that hands over no artifact, an empty one, or one the publisher refused fails as
 retryable, usage charged; orchestrator V97 widens the `failure_cause` CHECK). The unit is destroyed once the result
 is decided and never enters the held store. The orchestrator projects `RunWorkArtifact` as `succeeded` with no
 pushed ref, charges it under the run's kind, and neither proposes it nor hands it to the work-run inbox.
+**What may be sent** (artyomsv/code-spire#671). `FactoryQueue` looks at every waiting draft, build and check each
+`spire.work-run-interval`, in the order of `FactoryOrder`: a check, a build that continues an item (a later step, a retry,
+a land fix, a review fix), a first build, a draft; then the repository with the fewest in use; then the oldest. A row
+moves up one rank for each 30 minutes it has waited. A row counts for its repository only when it took a slot. The claim
+counts and reads the waiting rows again under a lock, so a row that another orchestrator's work or a newer check moved back takes no slot. The first claim that finds
+no slot for its row ends the sending of that pass, so nothing goes out of order; the checks that are left are then
+only refused when stale, or answered when they have no commands. The claim of each row asks `FactorySlots` for a free slot after its own
+row and item checks. Capacity is the sum of the slots of the workers seen in the last 90 s. In use are the runs that are
+`queued`, `running` or `dispatch_uncertain` and not reviews, each for at most `spire.factory-slot-hold-limit` (90 min) from its
+agent's start or else its own, the builds at `awaiting_delivery` whose item has not gone on yet (their attempt is `started` and
+`ready_processed` is false), each for at most 2 minutes from `work_ready_at`, because the row of their check comes with it, and the checks that are `sent` or `uncertain`, which their deadline ends. No worker ever seen: no limit.
+A check with no commands needs no slot. A waiting row stays `pending` and nothing about the wait is written to it.
+**What the screens show of it** (artyomsv/code-spire#672). `FactoryQueueView` runs `FactoryOrder.of` over all waiting rows and
+the counts of `FactorySlots`, read as `FactoryQueue` reads them before it sends. `GET /api/factory-queue` (viewer, admin)
+returns `{slots, inUse, waiting, workers: [{arm, slots, seenAt}]}`: `slots` is null when no worker ever reported, `waiting`
+is every row in the line, and `workers` are those seen in the last 90 s. Each answer is one database snapshot
+(`ReadSnapshot`): the counts, the rows and the workers, and for the items the page, their histories and their builds. An
+item's names, land row, preparation health and settings are read a moment later. `GET /api/work-items` (each row) and
+`GET /api/work-items/{id}` have `queue: {position, waiting, reason}`. `position` counts from 1 over every kind and repository.
+`reason` is `no_run_worker` when workers are known and give no slot, else `waiting_for_slot`; it is derived at each read. `queue` is
+null when the item has no waiting row, when no worker ever reported, and when the item's first row is one of those at the
+front of the line that find a free slot. A position counts the rows ahead as sent and still at work, so it is a forecast: a run that ends, new work or a longer wait can
+move it. The change feed: a pass compares slots, slots in use, the number of waiting rows and the places, as it finds them and
+as it leaves them, with the last ones it saw, and sends one `work_item_changed` `'*'` when they differ (`FactoryQueueNotices`). The first
+pass after a start always sends one. While no worker is known, a change of the counts alone sends nothing. A view or a notice
+that fails is logged and stops no work; the next pass sends the notice that is still owed.
 `WorkPrepareDispatcher` dispatches a specification run from its `work_prepare_effect` row (slice 6): it reads the
 ticket and the head of the setup's base branch, claims the row `pending → uncertain` under the item lock, and sends;
 an uncertain send is never repeated, only M2's dispatch resolution re-arms it. A read that did not answer (a tracker
@@ -195,6 +264,21 @@ ends `refused` with `key_budget_reached` and the reset date, a manual run is ref
 with the reason `key_budget_reached:<yyyy-mm-dd>`. A provider with no usable key ends a review `refused` too.
 When keys are left that only wait for a check at the provider's new address (below), the reason is `key_address_changed`
 in all of these places.
+
+**Build storage** (ADR-053; admin only, reads included). `GET /api/settings/build-store` gives `kind` (`DISK` or `S3`),
+`endpoint`, `region`, `bucket`, `path`, `pathStyle`, `accessKeyEnd` (the last four characters; null on disk, for a key
+shorter than eight characters and for one that cannot be read), `secretSet` (whether the saved keys can be read), `revision`
+and `earlier`: the places that were selected before, each with `id`, `endpoint`, `bucket`, `path`, `pathStyle`, `accessKeyEnd`,
+`secretSet`, `waitingBuilds` (builds of work items that have not ended) and `newestKeptAt` (when the newest build ever kept
+there finished, or null). `DELETE …/{id}` deletes an earlier place and its keys: 409 with a sentence while it is selected or
+`waitingBuilds` is above 0, 404 when there is no such place. `PUT` takes the same place with `accessKey`, `secretKey` (write-only) and the
+`revision` that was read; an older one is 409 and changes nothing. Both keys empty means the saved ones: those of
+the same place when it was saved before, else those of the selected place for another path in its bucket. They must have been
+saved with the same `pathStyle`, because it decides the host that is called. Else 400. `POST …/test` takes the same body
+(`revision` is needed only for the saved keys, and an older one is 409), saves nothing,
+writes, reads and deletes one small object, asks for one that does not exist, and answers `ok` and `cause`: `unreachable`,
+`tls`, `access_denied`, `no_such_bucket`, `region_mismatch`, `cannot_tell_missing`, `address_refused` or `other`. The
+text of the store is never in an answer. Nothing uses the store yet: every build is still kept on disk.
 
 A key is added with `POST /api/llm-providers/{id}/keys` and changed with `PUT …/keys/{keyId}`: `label`, `apiKey`
 (write-only), `baseUrl`, `budgetMillicents`, `budgetResetDay`. `baseUrl` is the provider's address as the caller saw it,
@@ -458,13 +542,21 @@ command so every consumer understands the parked claim.
 **A conflict (artyomsv/code-spire#664, V158).** GitHub starts no `pull_request` workflow on a pull request that conflicts
 with its base. The review wait's own read of the pull request stores `review_checks_wait.conflicting` (null until GitHub
 has said; an unknown answer keeps the last one), and the item sweep reads that row, never the forge. With Review `auto`
-such an item gets one batch, kind `conflict`: the run merges the base branch's current commit, named by its id, and
-gets it as its merged base, as a land fix does. While that commit is not known no batch starts. A review skipped for
+such an item gets one batch, kind `conflict`. The run's init merges the base branch's current commit before the agent
+starts (`SPIRE_MERGED_BASE_TIP`, `BaseMerge`; a land fix for a conflict or a branch behind does the same) and commits
+it with its conflict marks, so the agent only resolves the files listed in `.git/spire-conflicts` and the base's
+protected files stay as the base has them. A last bundle that still holds a mark fails the run `MERGE_UNRESOLVED`: an end mark of this merge, or, in a file that
+conflicted, more opening or separator lines than its own text has (`OwnMarkLines` makes the merge again to know). A protected file that both sides changed is refused as protected when it
+stays as the pull request had it, because that would undo the base's change: a person resolves it. While that commit is not known no batch starts. A review skipped for
 failed checks gets it too when its checks can no longer finish. Failed checks on the same head, those of a list that has
 not finished included, are repaired in the same batch, kind
 `checks` with `base_tip` set; checks whose logs name no place do not stop the repair. Checks that are green start the
 review, and land repairs the conflict. The hand-off reasons name the conflict: `review_fix_conflict_left` (any target
-of the batch left, or not reported: nothing was pushed, so the conflict stands), `review_fix_conflict_run_failed`, `review_fix_conflict_already_tried`, `review_fix_conflict_limit_reached`. A push
+of the batch left, or not reported: nothing was pushed, so the conflict stands), `review_fix_conflict_run_failed`, `review_fix_conflict_already_tried`, `review_fix_conflict_limit_reached`,
+and `review_fix_merge_missing` (marks are left, or the base's commit is not in the build). `review_fix_protected_paths`
+is for every kind of batch: the gate refused it, and the batch's note names the files. A batch that merges the base and
+was handed over for a failed run, a missing merge or protected files does not use its head up: a Recheck makes a new
+one, and the earlier one stays in the list, superseded (`WorkReviewFixHeads.release`, V162). One whose fixer left a target does. A push
 that conflicts again ends its batch as `conflicted`. With another Review mode the item waits with
 `review_waits_on_conflict`; `waitsOnConflict` on the review's list row and detail says the same for every pull request. A
 conflict just found holds a start that is not green once per round, until the next read (`conflicting_since`, asked for in
@@ -928,7 +1020,13 @@ active `LlmProvider`/`DiffSource`. Adding a plugin = new bean, no core edit.
 | `cs.review-runs` | Read-only ExecuteReviewRun, keyed by run ID: the run-worker's review lane, never behind a build |
 | `cs.agent-reviews` | `GenerateAgentReview`, keyed by reviewId: the review worker's agent lane, read unordered on its own pool (`SPIRE_REVIEW_AGENT_CONCURRENCY`, default 4) and acked only once the record's work is done: its answer or failure announced, or a live claim of another delivery answering it. A failed read, call or announcement nacks it (`cs.dlq`), and the orchestrator's next replay or re-send asks again; a worker that dies leaves its record for Kafka to deliver again. AgentLaneBudget requires the ack threshold to exceed two calls (a thread's, then its own) plus 300 s. So one review's agents run side by side instead of holding its `cs.commands` partition in turn |
 | `cs.run-control` | CancelRun, SteerRun, PublishWorkRun and HoldWorkRun; each worker consumes control independently |
+<<<<<<< HEAD
 | `cs.run-results` | RunStarted, RunWorkReady, RunPublicationClaimed, RunPublicationParked, RunCredentialObserved and terminal RunFinished/RunWorkArtifact/RunReviewArtifact/RunFailed facts |
+=======
+| `cs.run-results` | RunStarted, RunWorkReady, RunCredentialObserved, RunWorkStoreUnavailable and terminal RunFinished/RunWorkArtifact/RunReviewArtifact/RunFailed facts |
+| `cs.run-worker-status` | `RunWorkerStatus(workerId, arm, buildSlots, sequence, at)`, keyed by worker ID: how many factory runs one run worker takes at a time. Sent after its startup checks, every 30 s, and with 0 slots when it stops; a worker whose build lane is off always says 0. The orchestrator stores the last one of each worker with its own database's time (V160 `run_worker`), and only when its `sequence` is higher than the stored one: the worker counts its statuses from 1 and has a new ID after each start, so a record read twice changes nothing. A worker not seen for 90 s has no slots; one not seen for 24 h is forgotten when another one reports. The consumer ignores a failure and never dead-letters: the next status is 30 s away |
+| `cs.build-stores` | `BuildStoresCurrent(stores, deleted)`, always with the key `build-stores`: every build store with its keys, the retired ones too, each encrypted with the AAD `build-store:<storeId>`, and the ids of the deleted ones. Sent after every change of the setting and again every 10 minutes, in as many records as it needs (at most 20 stores or 1000 deleted ids in one), so a run worker that was down during a key change has the new keys within one repeat. Every run worker instance reads every record, from now on. It keeps a store with a higher `revision` than its own, and removes the keys of one only when its id is in `deleted`: a store that is merely not named stays. A deleted id is remembered, so no late record or command brings the store back. A record that cannot be read is dropped |
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
 | `cs.run-events` | Bounded run transcript facts, independent of workflow decisions |
 | `cs.integration` | Retained legacy SCM ingress; new consumers dead-letter it with a provenance repair reason |
 | `cs.commands` | action + record commands |

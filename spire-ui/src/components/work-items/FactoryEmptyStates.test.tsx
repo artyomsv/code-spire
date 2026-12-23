@@ -4,12 +4,11 @@ import { MemoryRouter } from 'react-router';
 import * as api from '../../api';
 import WorkItems from './WorkItems';
 import { queryWrapper } from '../../test/queryWrapper';
-import { FakeSocket } from '../../test/fakeSocket';
+import { mockFeedAndQueue } from '../../test/workItemFeed';
 
 beforeEach(() => {
   vi.spyOn(api, 'getWorkItemRepositories').mockResolvedValue([]);
-  FakeSocket.sockets = [];
-  vi.stubGlobal('WebSocket', FakeSocket);
+  mockFeedAndQueue();
 });
 
 function empty(title: string) {

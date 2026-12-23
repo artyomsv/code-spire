@@ -59,7 +59,11 @@ final class DlqTopics {
     private static final Set<String> RUN_CONTROL_TYPES = Set.of("CancelRun", "SteerRun");
 
     private static final Set<String> RUN_RESULT_TYPES = Set.of("RunStarted", "RunFinished", "RunFailed", "RunReviewArtifact",
+<<<<<<< HEAD
             "RunCredentialObserved", "RunPublicationClaimed", "RunPublicationParked");
+=======
+            "RunCredentialObserved", "RunWorkStoreUnavailable");
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
 
     /**
      * The harness side channels (M3.5 parts F and M). Without these a dead-lettered model-list or

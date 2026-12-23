@@ -5,6 +5,7 @@ import { workReason } from './components/work-items/workReasons';
 import type { Preparation, WorkBuild, WorkExecution } from './components/work-items/workPreparationApi';
 import type { SeverityCounts } from './severityCounts';
 import type { ReviewRestart } from './reviewRestart';
+import type { RunPublication } from './runPublication';
 
 export type { ModelBadge, PayerModels, SeatCost } from './reviewPayers';
 
@@ -25,22 +26,14 @@ export interface WorkItemSummary {
   updatedAt: string;
 }
 
-export interface WorkItemPage {
-  /** The list endpoint returns each row's detail view, so a row can draw its journey and next action. */
-  items: (WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth'>>)[];
-  total: number;
-  offset: number;
-  limit: number;
-  /** Items per workflow status across every page. Absent from an older server. */
-  counts?: Record<string, number>;
-}
-
 export interface WorkItemDetail extends WorkItemSummary {
   control?: { operator: string | null; note: string | null; observedHead: string | null } | null;
   preparation?: Preparation | null;
   /** The factory writes this item's specification and plan (M4 slice 3): readmit may regenerate them. */
   generated?: boolean;
   builds?: WorkBuild[];
+  /** Null when the item does not wait for a build slot; absent from an older server. */
+  queue?: import('./components/work-items/factoryQueueApi').QueuePlace | null;
   progress?: { execution?: WorkExecution | null; runs?: number; wallSeconds?: number; costMillicents?: number; calls?: number; usageUnknown?: boolean };
   effectiveLimits?: import('./components/work-items/workPolicyApi').Limits;
   admittedLimits?: import('./components/work-items/workPolicyApi').Limits;
@@ -164,7 +157,7 @@ export interface WorkItemTracker {
   trackerStatus: string;
 }
 
-export { getWorkItemRepositories, getWorkItems, type WorkItemListOptions } from './components/work-items/workItemListApi';
+export { getWorkItemRepositories, getWorkItems, type WorkItemListOptions, type WorkItemPage } from './components/work-items/workItemListApi';
 
 export async function getWorkItem(id: string): Promise<WorkItemDetail> {
   const response = await apiFetch(`/api/work-items/${encodeURIComponent(id)}`);
@@ -1387,10 +1380,7 @@ export interface RunListEntry {
   cost: RunCost;
   prUrl: string | null;
   prError: string | null;
-  /** Absent on standalone runs and older servers; these are observed held-build facts. */
-  /** stepIndex (0-based) and stepTotal name the plan step a run built (M4 slice 3); null or absent for any other build. */
-  publication?: { workItemId: string; checkpointHead: string | null; readyAt: string | null; activeWallSeconds: number | null;
-    stepIndex?: number | null; stepTotal?: number | null } | null;
+  publication?: RunPublication | null;
   /** Present exactly when a seat paid: the API price of its tokens, or a null figure when none is known. */
   listCost?: RunCost | null;
 }

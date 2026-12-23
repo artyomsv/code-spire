@@ -57,7 +57,7 @@ export default {
       ['P', '`egress-proxy`', '`spire-egress-proxy`', 'none. It accepts connections from its own pod only.'],
       ['P', '`fetch-proxy`', '`spire-egress-proxy`, `spire-fetch-proxy`', 'none. It lets through the forge host only, and exits when a connection reaches port 8890 or at its deadline.'],
       ['U', '`seal` (init)', '`spire-publisher`, `spire-seal`', 'none'],
-      ['U', '`fetch` (init)', '`spire-publisher`, the init command', 'The token of the clone, through `spire-fetch:8889`: the reviewer token, or the machine token of a run that pushes.'],
+      ['U', '`fetch` (init)', '`spire-publisher`, the init command', 'The token of the clone, through `spire-fetch:8889`: the reviewer token, or the machine token of a run that pushes. A conflict repair also merges the base commit here.'],
       ['U', '`fetch-closed` (init)', '`spire-publisher`, `spire-fetch-closed`', 'none. No agent starts until port 8889 refuses.'],
       ['U', '`publisher`', '`spire-publisher`, `spire-publish-none --stay-until-term`', 'none. A native sidecar: it prints the artifact once and waits for `TERM`.'],
       ['U', '`agent`', '`spire-agent-codex` or `spire-agent-claude-code`', 'Placeholders only.'],

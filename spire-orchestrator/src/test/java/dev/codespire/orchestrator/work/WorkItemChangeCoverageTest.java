@@ -40,7 +40,11 @@ class WorkItemChangeCoverageTest {
 
     private static final Path SOURCES = Path.of("src/main/java/dev/codespire/orchestrator");
     private static final List<String> RESOURCES = List.of("WorkItemResource", "WorkItemRepositoryResource",
+<<<<<<< HEAD
             "WorkReviewFixResource", "WorkDraftResource", "WorkStepsResource", "WorkGateResource");
+=======
+            "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource");
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
     private static final Pattern INJECTED = Pattern.compile(
             "@Inject\\s+(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected|private|final)\\s+)*(?:[\\w.]+\\.)?([A-Z]\\w*)(?:<[^>]*>)?\\s+\\w+\\s*;");
     private static final Pattern READ = Pattern.compile("(?i)\\b(?:from|join)\\s+([a-z_]+)");
@@ -51,6 +55,7 @@ class WorkItemChangeCoverageTest {
     private static final Set<String> SHARED = Set.of("repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor",
             "scm_provider", "repository_account");
     private static final String ACTION_ONLY = "reached only by an action or a background job; no work-item GET reads it";
+    private static final String QUEUE = "covered: FactoryQueue sends '*' when the view of the queue changes (FactoryQueueNotices)";
     private static final Map<String, String> EXEMPT = exempt();
 
     @Inject DataSource dataSource;
@@ -137,10 +142,19 @@ class WorkItemChangeCoverageTest {
     private static Map<String, String> exempt() {
         Map<String, String> exempt = new HashMap<>();
         exempt.put("event_log", "covered: WorkItemStore.append upserts work_item in the same transaction as every work-item event");
+<<<<<<< HEAD
         exempt.put("work_run_hold_outbox", "Hold insertion withdraws parked availability in the same transaction");
+=======
+        exempt.put("build_store", ACTION_ONLY);
+        exempt.put("build_store_selection", ACTION_ONLY);
+        exempt.put("factory_run", "step_index is set once when a run is dispatched and never updated; a run in a build slot is " + QUEUE);
+        exempt.put("work_verify_effect", QUEUE);
+        exempt.put("work_prepare_effect", QUEUE);
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
         exempt.put("operator_seen", "accepted staleness: only the display name beside a past decision");
         exempt.put("llm_catalog_state", "not a work-item read: the model catalog is held in memory and swapped on"
                 + " llm_catalog_changed; no work-item screen shows the row");
+        exempt.put("run_worker", QUEUE);
         exempt.put("review_restart", "not a work-item read: the bell and the review page read a failed review's restart");
         for (String table : List.of("forge_api_usage", "forge_api_limit", "forge_api_refusal")) {
             exempt.put(table, "not a work-item read: the bell's forge API limit rows and the usage read; no work-item"
@@ -149,13 +163,23 @@ class WorkItemChangeCoverageTest {
         for (String table : List.of("autonomy_profile", "autonomy_profile_version", "work_label_mapping", "work_repository_policy",
                 "harness_catalogue", "harness_credential", "llm_model", "llm_model_rate", "llm_provider", "context_provider",
                 "provider_author", "repository_fix_actor", "repository_build_defaults", "work_activity_interval", "work_activity_receipt", "work_land_observation",
+<<<<<<< HEAD
                 "work_phase_attempt", "work_prepare_effect", "work_verify_effect",
+=======
+                "work_phase_attempt",
+                // A gate answer reads it to confirm a held build before it opens a replacement verify gate.
+                "work_run_hold_outbox",
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
                 // Deleting a key asks whether a review round recorded it.
                 "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.
+<<<<<<< HEAD
                 "app_setting", "dlq_entry", "llm_charge",
                 // Delivery reaches the review projection through the command path only.
                 "review_thread", "review_event", "review_deferred_finding")) {
+=======
+                "app_setting", "dlq_entry", "llm_charge", "review_status", "work_delivery_effect")) {
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
             exempt.put(table, ACTION_ONLY);
         }
         return Map.copyOf(exempt);

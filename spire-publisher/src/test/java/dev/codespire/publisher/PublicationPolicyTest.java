@@ -80,6 +80,16 @@ class PublicationPolicyTest {
         assertThrows(IllegalStateException.class, () -> PublicationPolicy.held().onExistingBranch("b".repeat(40), null));
     }
 
+    /** Only a held build is kept, so only its gate can be told of a build store. */
+    @Test void aHeldBuildForAStoreIsToldSo() {
+        Map<String, String> env = Map.of("SPIRE_STORE_WANTED", "1", "SPIRE_EMPTY_ALLOWED", "1", "SPIRE_START_HEAD", HEAD);
+        PublicationPolicy held = PublicationPolicy.fromEnv(PublicationPolicy.Mode.HELD, env);
+        assertTrue(held.forStore() && held.emptyAllowed());
+        assertEquals(HEAD, held.startHead());
+        assertFalse(PublicationPolicy.fromEnv(PublicationPolicy.Mode.HELD, Map.of("SPIRE_EMPTY_ALLOWED", "1")).forStore());
+        assertThrows(IllegalStateException.class, () -> PublicationPolicy.automatic().forAStore());
+    }
+
     /** A plan step's held publisher refuses a head off the chain it started from (M4 slice 3, A2). */
     @Test void aHeldPlanStepReadsItsStartHead() {
         String start = "c".repeat(40);

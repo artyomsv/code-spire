@@ -31,6 +31,7 @@ class WorkVerifyWorkerTest {
     /** What happens while the checks run. */
     Runnable duringChecks = () -> { };
     boolean heldPresent = true, unitPresent = true, revoked, cancelled, reportAccepted = true, verifyThrows;
+    dev.codespire.runtime.RuntimeCallFailedException runtimeRefusal;
     int verifies;
     /** Older checks of the same build, and whether they could be ended. The rule itself is proven by HeldBuildUsersTest. */
     List<UUID> others = List.of();
@@ -70,6 +71,7 @@ class WorkVerifyWorkerTest {
             mayGoOn = mayContinue;
             duringChecks.run();
             assertEquals(held.work().publicationKey(), key.value());
+            if (runtimeRefusal != null) throw runtimeRefusal;
             if (verifyThrows) throw new IllegalStateException("TEST daemon refused");
             return observation;
         }
@@ -84,6 +86,7 @@ class WorkVerifyWorkerTest {
         worker.buildLane = BuildLaneTest.lane("on");
         worker.store = store;
         worker.runs = runs;
+        worker.stored = new FakeStoredBuilds();
         worker.runtime = new Runtime();
         worker.users = new HeldBuildUsers() {
             @Override boolean end(String heldRunId, List<UUID> attempts, java.time.Duration limit) {
@@ -212,6 +215,23 @@ class WorkVerifyWorkerTest {
         execute(command);
         assertEquals("verify_could_not_run", only().reason());
         assertEquals(List.of(attempt), removed);
+    }
+    /** The gate can name a full quota; any other refused call keeps the general reason. */
+    @Test void aFullQuotaIsNamedAndTheAttemptIsStillRemoved() {
+        runtimeRefusal = dev.codespire.runtime.RuntimeCallFailedException.quotaFull("TEST full");
+        execute(command);
+        assertEquals("runtime_quota_full", only().reason());
+        assertEquals(List.of(attempt), removed);
+    }
+    @Test void aFullQuotaAfterAnotherHeadIsReportedAsAMissingCheckpoint() {
+        observation = new VerifyRun("c".repeat(40), VerifyRun.Prepare.NO_ROOM, List.of(), false);
+        execute(command);
+        assertEquals("checkpoint_missing", only().reason());
+    }
+    @Test void anotherRefusedCallCouldNotRun() {
+        runtimeRefusal = new dev.codespire.runtime.RuntimeCallFailedException("TEST refused");
+        execute(command);
+        assertEquals("verify_could_not_run", only().reason());
     }
     /** Checks that need a proxy the deployment has not: the gate says "could not run", and the attempt is removed. */
     @Test void aRefusedVerifyCouldNotRunAndIsStillRemoved() {

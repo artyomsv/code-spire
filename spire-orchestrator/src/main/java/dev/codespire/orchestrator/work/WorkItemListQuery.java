@@ -3,7 +3,6 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.orchestrator.web.ListPage;
 import dev.codespire.orchestrator.web.PageParams;
 import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.inject.Inject;
 import java.sql.Array;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -14,7 +13,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
-import javax.sql.DataSource;
 
 /** Select the page before loading any event histories. Counts span every status in the same repository. */
 @ApplicationScoped
@@ -24,21 +22,17 @@ class WorkItemListQuery {
     private static final String ONE_REPOSITORY = " FROM work_item WHERE repository_id = ?";
     private static final String STATUSES = " AND (?::text[] IS NULL OR workflow_status = ANY(?::text[]))";
 
-    @Inject DataSource dataSource;
-
-    ListPage<String> list(PageParams page, String[] statuses, String key) {
+    ListPage<String> list(Connection connection, WorkItemSnapshot.Query query) throws SQLException {
+        PageParams page = query.page();
+        String key = query.repository();
         boolean scoped = key != null && !key.isEmpty();
         UUID repository = scoped ? repositoryOf(key) : null;
         if (scoped && repository == null) return new ListPage<>(List.of(), 0, page.offset(), page.limit(), Map.of());
-        try (Connection connection = dataSource.getConnection()) {
-            Array filter = statuses == null ? null : connection.createArrayOf("text", statuses);
-            Filters filters = new Filters(repository, filter);
-            long total = total(connection, filters);
-            Map<String, Long> counts = counts(connection, filters);
-            return new ListPage<>(ids(connection, filters, page), total, page.offset(), page.limit(), counts);
-        } catch (SQLException failure) {
-            throw WorkSourceRegistry.database(failure);
-        }
+        Array filter = query.statuses() == null ? null : connection.createArrayOf("text", query.statuses());
+        Filters filters = new Filters(repository, filter);
+        long total = total(connection, filters);
+        Map<String, Long> counts = counts(connection, filters);
+        return new ListPage<>(ids(connection, filters, page), total, page.offset(), page.limit(), counts);
     }
 
     /** The repository a key names, or null. {@code UUID.fromString} also reads shortened groups, which name none. */

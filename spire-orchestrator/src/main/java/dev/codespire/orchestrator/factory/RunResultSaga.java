@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.factory;
 import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkArtifact;
+import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import io.smallrye.common.annotation.Blocking;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -41,6 +42,9 @@ public class RunResultSaga {
     dev.codespire.orchestrator.work.WorkItemRunBridge workItems;
 
     @Inject
+    dev.codespire.orchestrator.work.WorkDeliveryStores deliveryStores;
+
+    @Inject
     dev.codespire.orchestrator.work.WorkDraftResults drafts;
 
     @Inject
@@ -67,6 +71,7 @@ public class RunResultSaga {
             credentials.observed(observed);
             return;
         }
+<<<<<<< HEAD
         if (result instanceof dev.codespire.contract.event.RunPublicationClaimed claimed) {
             delivery.claimed(claimed);
             return;
@@ -74,6 +79,11 @@ public class RunResultSaga {
         // Readiness already projected and charged this build. Only the delivery attempt ended.
         if (result instanceof dev.codespire.contract.event.RunPublicationParked parked) {
             delivery.parked(parked);
+=======
+        // No outcome either: the run is as it was, and only its delivery waits.
+        if (result instanceof RunWorkStoreUnavailable unanswered) {
+            deliveryStores.onUnavailable(unanswered);
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
             return;
         }
         MDC.put(MDC_RUN_ID, result.runId());

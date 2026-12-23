@@ -27,12 +27,14 @@ public class WorkPublicationClaims {
 
     /**
      * No cancel, no revocation, and the permit lives, by the clock and not by {@code now()}, which is when the
-     * transaction began: a permit can expire while its claim waits for a lock.
+     * transaction began: a permit can expire while its claim waits for a lock. One that this worker did not take
+     * ({@link DeclinedPermits}) stays refused, because the orchestrator takes it back.
      */
     private static final String ALLOWED_NOW = """
             clock_timestamp() >= ? AND clock_timestamp() < ?
             AND NOT EXISTS (SELECT 1 FROM runworker.run_claim WHERE run_id=? AND slot='cancel')
             AND NOT EXISTS (SELECT 1 FROM runworker.work_publication_revocation WHERE run_id=? AND binding=?)
+            AND NOT EXISTS (SELECT 1 FROM runworker.work_publication_declined WHERE attempt_id=? AND issued_at=?)
             """;
 
     @Inject
@@ -208,6 +210,8 @@ public class WorkPublicationClaims {
         ps.setString(first + 2, request.runId());
         ps.setString(first + 3, request.runId());
         ps.setString(first + 4, request.permit().work().publicationKey());
+        ps.setObject(first + 5, request.permit().deliveryAttemptId());
+        ps.setTimestamp(first + 6, Timestamp.from(request.permit().issuedAt()));
     }
 
     /** @return false when the permit ended, or was cancelled or revoked, since {@link #isAllowedNow} was asked */
@@ -218,7 +222,7 @@ public class WorkPublicationClaims {
                 WHERE run_id=? AND permit_id IS NOT DISTINCT FROM ? AND NOT checkpoint_lost
                   AND state IN ('ready','parked') AND final_result IS NULL AND
                 """ + ALLOWED_NOW)) {
-            ps.setBytes(1, store.encode(request.runId(), "permit", request));
+            ps.setBytes(1, store.encode(request.runId(), "permit", request.withStore(null)));
             ps.setObject(2, request.permit().deliveryAttemptId());
             ps.setString(3, request.runId());
             ps.setObject(4, request.permit().parkedAttemptId());

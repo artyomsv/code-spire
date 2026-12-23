@@ -2,6 +2,8 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunEventRecord;
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.runtime.RunHandle;
 
 /**
  * What the launcher tells its caller while a run happens.
@@ -82,6 +84,17 @@ public interface RunObserver {
      */
     default boolean isAbandoned() {
         return false;
+    }
+
+    /**
+     * The last step before a decided unit is parked or removed. A held build may send its work to a build store here, so
+     * this can take minutes.
+     *
+     * @param seen what the unit's containers said about an upload
+     * @return the result, with the place of the work in it
+     */
+    default RunResult workKept(RunHandle handle, RunResult decided, StoreReport seen) {
+        return decided;
     }
 
     /** The sandbox is gone: a teardown ran and returned. Never called when one was skipped or threw. */

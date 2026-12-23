@@ -1170,6 +1170,16 @@ check_run_worker() {
     fi
     absent "$(render values-simple.yaml --namespace "$RELEASE_NS")" spire-orchestrator SPIRE_WORK_PUBLICATION_PERMIT_SECONDS
 
+    # A run's hold on a build slot: the orchestrator has the default, so the chart renders only a value that was set.
+    got="$(env_value "$(run_on --set factory.slotHoldLimit=2h)" spire-orchestrator SPIRE_FACTORY_SLOT_HOLD_LIMIT)"
+    if [ "$got" = 2h ]; then
+        pass "factory.slotHoldLimit reaches the orchestrator"
+    else
+        fail "SPIRE_FACTORY_SLOT_HOLD_LIMIT is '$got', expected the 2h that was set"
+    fi
+    absent "$(run_on)" spire-orchestrator SPIRE_FACTORY_SLOT_HOLD_LIMIT
+    absent "$(run_on --set factory.slotHoldLimit=null)" spire-orchestrator SPIRE_FACTORY_SLOT_HOLD_LIMIT
+
     # Agent images are a map rendered generically, on the orchestrator alone.
     out="$(run_on --set factory.agentImages.test-harness=TEST-registry/test-agent:1)"
     cm="$(object "$out" ConfigMap spire-config)"
@@ -1336,6 +1346,15 @@ self_test() {
     refuses "a publication permit lifetime over an hour" \
         'factory.publicationPermitSeconds is "7200"; give whole seconds from 30 to 3600' \
         --set factory.publicationPermitSeconds=7200 || broken=1
+    refuses "a slot hold limit with no unit" \
+        'factory.slotHoldLimit is "90"; give whole seconds, minutes or hours such as 90m' \
+        --set factory.slotHoldLimit=90 || broken=1
+    refuses "a slot hold limit of nothing" \
+        'factory.slotHoldLimit is "0"; give whole seconds, minutes or hours such as 90m' \
+        --set factory.slotHoldLimit=0 || broken=1
+    refuses "a slot hold limit that is false" \
+        'factory.slotHoldLimit is "false"; give whole seconds, minutes or hours such as 90m' \
+        --set factory.slotHoldLimit=false || broken=1
     refuses "a repeated chart-owned name on the gateway (its database user)" \
         'gateway.extraEnv[0] sets QUARKUS_DATASOURCE_USERNAME, which this container already has' \
         --set gateway.extraEnv[0].name=QUARKUS_DATASOURCE_USERNAME --set gateway.extraEnv[0].value=spire || broken=1

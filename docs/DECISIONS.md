@@ -4,6 +4,62 @@ Architecture decision records for Code Spire. Newest first.
 
 ---
 
+## ADR-053 — A store for finished builds is set in the app, and disk stays the default
+
+**Status:** the setting (artyomsv/code-spire#673) and the messages, tables and commands (artyomsv/code-spire#674) are built (2026-12-23)
+and tested in CI. The settings card also passed a check on a local stack over plain HTTP. No build is stored in a bucket yet: that is artyomsv/code-spire#682.
+
+**Context.** A finished build waits on disk for its decision: a claim on Kubernetes, a volume on Docker. With several builds at a
+time these disks fill the quota, and a claim ties a build to the node or the zone of its disk. An S3-compatible bucket has
+neither limit. Many installations have no such store, so it cannot be required.
+
+**Decision.**
+- **Disk is the default, and the store is a choice.** An admin chooses it in Settings → General, "Build storage".
+- **The keys come from the form only,** and are stored encrypted. There is no environment variable, ConfigMap or Secret for
+  them and no fallback, so there is one place to look and one place to change them.
+- **A place is an address, a bucket and a path.** Each has a row in `build_store`. Choosing another place retires the row before
+  and keeps its keys, because builds may still be there. Choosing the first place again uses its first row.
+- **A saved key stays with its address, bucket and path style.** These decide the host that is called: with the path style off
+  that is `<bucket>.<address>`. For another one both keys must be typed. A place that was saved before uses its own keys, and
+  a new path in the selected bucket takes the keys of the selected place. An admin who cannot read a key
+  must not be able to send it to a server of their own.
+- **The address is checked at the connect, in the client's name lookup,** not only when it is typed. Both look at the host
+  that is really called. Loopback, link-local and
+  unspecified addresses are refused there. Private ones are allowed: that is where a store of your own is.
+- **Each key is encrypted for its own column and its own place:** address, bucket, path and path style. A person who can write
+  to the table but has no keyset can neither read a key nor change where it is used. The region is left out, because it does
+  not change where a request goes. Only `BuildStoreCipher` opens the keys, also for artyomsv/code-spire#674 and later tasks.
+- **Failures have names.** The client gives one cause of a fixed list and never the text or the address of a call.
+- **Test asks for an object that does not exist.** A key that may not list the bucket gets "access denied" for it, and then a
+  lost build and a refused key look the same. So such a key does not pass.
+- **A module of its own, `spire-object-store`,** on the AWS SDK for Java 2 with its Apache client. No type of the SDK is in its
+  public surface. It is not the `BlobStore` port, which holds review context in Postgres.
+
+**Amended 2026-12-23 (artyomsv/code-spire#674, step 1: messages, tables, the object and the commands; built, tested in CI, no build
+is moved yet).**
+- **One object for each build: one bundle, encrypted.** A test proves that one bundle is enough for a check, for the
+  next step after several steps, and for a publication. So nothing else of the disk has to be kept. The gate, which has a clone
+  from the forge, proves for each build which bundle that is; without a proof the build stays on its disk.
+- **The object is named in the row before it can exist.** The claim of a build writes the store, the name and the data key. A
+  crash after the upload therefore leaves a debt that a sweep pays, and never an object that nobody knows.
+- **The disk is the copy until the store confirmed the object.** A failed upload keeps the disk and the build goes on.
+- **Only "404" means that a build is lost.** Every other answer, and none, releases nothing. Three names say where it was
+  noticed. `RUNTIME_UNAVAILABLE`: the run worker asked before a step or a retried build and started no container. `STORE_UNAVAILABLE`: a
+  container of the publisher could not read the object. `RunWorkStoreUnavailable`: the run worker did not take a publication
+  permit, and the delivery waits.
+- **A delivery waits for a silent store.** The orchestrator asks before it sends a permit, at most once a minute for each store. The
+  run worker asks before it claims the permit, and else claims nothing. Neither cancels the run. The bell names the store.
+- **The keys travel two ways.** Each command brings the stores it needs. `cs.build-stores` brings all of them after a change and
+  every ten minutes, because the sweep needs the keys of a store for which no command comes any more.
+- **Only an admin deletes a store,** and not while an open work item needs it. A list that does not name a store removes
+  nothing: only its id among the deleted ones does. The keys are in the setting and in the run worker's copy, and in no other row, so a delete removes them. Time alone deletes nothing, because a ready build waits with no limit.
+
+**Consequences.** The orchestrator grows by the AWS SDK, and since artyomsv/code-spire#674 the run worker too. A store that is reached only through a proxy cannot be used, because a
+proxy looks names up itself and the check would see the proxy. A save does not need a passed test, so a wrong setting can be
+saved; the form warns. MinIO is no longer named as the store to install, because its repository is archived.
+
+---
+
 ## ADR-052 — The Kubernetes run unit is two pods
 
 **Status:** slice 2 (hardening) is built on PR #462 and proven in CI only (see the 2026-11-30 amendment). Slice 1:
@@ -334,6 +390,18 @@ part below), merged to master with PR #394 on 2026-11-10 as `a36424c0`; its live
 Claude Code reviews on an API key (the "Step 3b" part below), is on PR #404; its live proof was made on 2026-11-12
 (docs/factory/HARNESS-REVIEWS-3B-ACCEPTANCE.md). Supersedes ADR-018's rule for a review that runs on a harness: such a review's call is not
 brokered to the review worker as an `LlmCredential`; it runs as a factory run.
+
+**Amended 2026-12-23 (artyomsv/code-spire#671, work waits for a free slot).** The orchestrator sends a draft, a build of a
+work item or a check only while the run workers have a free build slot, so the queue is the database and not Kafka.
+Each run worker reports its slots every 30 s; a worker that is silent for 90 s has none. In use are the runs with no end
+yet, the finished builds whose result is not applied yet (their check is about to wait) and the checks with no answer yet, each for a limited time, because a slot that never comes back is worse than one run
+too many. The order is: a check, a build that continues an item, a first build, a draft; the repository with the fewest in
+use; the oldest. A row moves up one rank every 30 minutes with no upper end, so nothing waits for ever. The claim tries
+an advisory lock and never waits for it: the next pass comes in seconds, and a wait inside a claim could deadlock with
+the row locks it holds. A `/fix` and a manual run are sent at once, because a person waits for them, and they count.
+A pass ends at the first claim that finds no slot, because a slot that becomes free a moment later belongs to the row that
+missed it. While no worker has ever reported there is no limit, which is what an install with an older worker needs. Rejected: a number of
+slots in the orchestrator's own settings, because it would drift from the workers'; and priorities in Kafka, which has none.
 
 **Amended 2026-12-22 (artyomsv/code-spire#668, several factory runs at a time).** The build lane has a named pool too,
 `build-runs`, with `SPIRE_RUN_BUILD_CONCURRENCY` slots for each run worker (default 1). A specification, a plan, a build,
@@ -1141,7 +1209,7 @@ accepts a result that is not passed" was written, and no answer accepted one.
   command, not a pull request review, not a profile: `autonomous` never accepts by itself. No profile or repository
   setting switches it off; the administrator role is the control.
 - **What may be accepted.** `WorkVerification.ACCEPTABLE_REASONS`: `no_checks_declared`, `tool_missing`,
-  `timed_out`, `verify_could_not_run`. Not `FAILED` (a check ran and said no), not `checkpoint_missing` (nothing
+  `timed_out`, `verify_could_not_run`, `runtime_quota_full` (since 2026-12-23). Not `FAILED` (a check ran and said no), not `checkpoint_missing` (nothing
   to deliver), not `step_run_failed` (the result names the step before it).
 - **What it records.** The result stays `UNVERIFIED`. `WorkExecution.acceptance` (`WorkAcceptance`: gate, operator,
   note, time) rides beside it. `WorkExecution.deliverable()`, a pass or an accepted unverified result, replaces "passed"

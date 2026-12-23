@@ -33,6 +33,137 @@ evidence would settle it**.
 
 ---
 
+## Finished builds in a store, step 1 (2026-12-23, artyomsv/code-spire#674)
+
+**The claim.** Everything around a build in a store works: the encrypted object, the order of the writes, the wait for a silent
+store, the deletes and the new keys after a change. Proven in CI: the publisher commands against a stand-in store, the run
+worker's calls against a real SeaweedFS, the rows on both sides against a real database.
+
+**What is open.**
+- **No build is moved.** No arm uploads (artyomsv/code-spire#682), so with S3 selected every build still stays on its disk, and the
+  run page says that this run worker does not do it yet. No container was ever started with a signed link.
+- **`stored_at` is written by tests only.** So the drop of a disk, the delete of an object and a read from the store ran only
+  on rows that a test made.
+- **The two services together.** The list on `cs.build-stores`, a command with a store and `RunWorkStoreUnavailable` are tested on
+  each side, never over one broker with both services.
+- **Several run workers.** Each keeps its own copy of the stores in one shared table. Two that learn at the same time are tested on rows only.
+- **A bucket that is gone looks like a build that is gone.** The question for an object has no body in its answer, so a store
+  answers "404" for both. A build in a deleted bucket is reported as lost, and that is what it is.
+- **A broker that is down for longer than a permit.** The run worker keeps the report "no answer" and repeats it, but if the
+  orchestrator reads it only after the permit expired, the item has stopped by then. Raising the permit's time is the only help.
+- **The proof of a bundle.** The gate has one minute for it, and it looks at the time between files and blocks. The last check of git,
+  that every object is there, runs without a look at the time. Repositories of many gigabytes were not tried. A build that
+  is not proved in time stays on its disk, and the run page says so.
+- **Keys in a dead-letter row.** A command that failed is kept in `dlq_entry` with its encrypted store. A delete of the store does
+  not reach it.
+- **A large bundle.** The size limit and the time limit of a transfer were tested with small files.
+
+**What would settle it.** artyomsv/code-spire#682 and one work item from ticket to pull request with S3 selected, with the store stopped once
+during a delivery.
+
+---
+
+## Build storage setting (2026-12-23, artyomsv/code-spire#673)
+
+**The claim.** An admin can set, test and save an S3-compatible store, no key ever comes back out, and a saved key goes only to the
+host and the bucket it was saved for. Proven in CI: the client against a real SeaweedFS 4.58 and a stand-in server, the
+rows and the answers against a real database, the card with fake reads.
+
+**What is open.**
+- **Nothing uses the store.** Every build is still on disk (artyomsv/code-spire#682).
+- **What ran live** (2026-12-23, headless Chrome, an own Compose stack at master `1575ceddc`, SeaweedFS 4.58 over HTTP at a private address): a wrong secret key, a
+  test that passed, a save, another bucket with the saved keys (refused, and the store got no request), an address changed by hand in
+  the database (refused the same way), and the way back to disk. The keys were ciphertext in the database and in no log, and
+  neither was the address. The bucket was empty after the test. Keys that could not be read were named.
+  Not tried live: the other causes of a failed test, two admins at once, a viewer, "Replace the keys", and logs below INFO.
+- **One real server.** AWS S3, Garage, Cloudflare R2, DigitalOcean Spaces and others were not tried. Their error codes for a wrong
+  region or a missing bucket come from the S3 documentation, and an unknown one is shown as "not expected".
+- **Virtual-host addresses** (path style off) were called at the stand-in only, not at a real store.
+- **A real TLS store** was not called: CI proves that an untrusted certificate is refused. A store with a private certificate
+  authority needs that authority in the trust store of the orchestrator's Java, and there is no setting for it.
+- **The rights in the guide** (`deploy/README.md`) were tested as SeaweedFS rights, not as an AWS policy.
+- **A proxy.** The client ignores the machine's proxy settings. An installation whose only way out is a proxy gets "did not answer".
+
+**What would settle it.** Test and save on a real AWS bucket with the policy of the guide and on one self-hosted store over TLS.
+
+---
+
+## The line for a build slot on the screens (2026-12-23, artyomsv/code-spire#672)
+
+**The claim.** The list and the item say what waits for a build slot, where it stands and why, and an open screen follows
+without a reload. Proven in CI: the endpoints and the notices against a real database with written worker rows, the screens
+with fake reads and a fake socket. **Live-proven 2026-12-23** on a local kind cluster with a stand-in agent
+(docs/factory/QUEUE-ACCEPTANCE.md): 140 states of an open page agreed with the database, with one and two slots, with a worker that
+was stopped, and with two orchestrators.
+
+**What is open.**
+- **Specifications, plans, later steps, retries and fixes** were never in the line that was seen live. They were first builds and checks.
+- **A place is a forecast.** It counts each row ahead as sent and still at work. When runs end between the sends, a repository
+  whose run has ended goes by age again, so two items of different repositories can go in another order than shown. The test that
+  sends rows in the places shown uses repositories whose rows alternate.
+- **A change that comes and goes between two passes** (5 s) can stay on a screen that read in that moment, until the next notice. A pass
+  compares what it finds and what it leaves, and nothing in between.
+- **Two orchestrators.** Each compares with its own last pass, so each change is told up to twice, and each notice makes every open
+  work-item screen read again. The cost with many screens was not measured.
+- **A long line.** Each read of an item, of a page and of the line reads every waiting row and orders it; a pass orders it three times.
+  The order alone was timed, with 40,000 rows of two repositories and with 100,000 rows of as many. The reads never were.
+- **A new ticket stands under "Needs you" for some seconds** while the factory prepares it by itself
+  (`awaiting_input / specification_required`). Seen live 2026-12-23; not repaired. Whether v0.4.0 does the same was not tested.
+- **One moment, but not for everything.** The place, the item and its builds are one database snapshot. The plan steps and the review
+  fix rounds are requests of their own, so for a moment they can say something else than the item. The next notice puts it right.
+
+**What would settle it.** A real item with a generated plan of several steps that waits beside other work.
+
+---
+
+## Factory work waits for a free slot (2026-12-23, artyomsv/code-spire#671)
+
+**The claim.** The orchestrator sends no more drafts, builds and checks than the run workers have free build slots, in a
+fair order, and every slot comes back. Proven in CI against a real database, with written worker rows, a fake broker
+send and no run worker. **Live-proven 2026-12-23** on a local kind cluster with the chart's run worker and a stand-in agent
+(docs/factory/QUEUE-ACCEPTANCE.md): two repositories took turns on two slots, never more work was sent than slots, and
+a restarted, a stopped and a dead worker did what the claim says.
+
+**What is open.**
+- **A check goes before a new build: repaired after the first live run.** 6 of 26 checks had waited behind a new build. A
+  finished build now keeps its slot until its item goes on, for 2 minutes at most. A second run the same day had no late check in
+  12, but only in 9 of them a build was waiting. That fits the repair and does not prove it alone; the tests of
+  artyomsv/code-spire#713 hold the exact case. When the handover takes longer (a
+  tracker or a forge that does not answer, an orchestrator that is down), a new build can still go first. So can a build that
+  has waited 30 minutes or more for each rank between them, by design.
+- **A check gives its slot back before the next plan step is in the line.** Its result is stored first, and the row of the next step
+  comes after the tracker and the forge were read. A pass in between can give the slot to a new build of another item, and the
+  plan then waits for that build. Nothing is lost. Found by reading; it is not repaired and no test holds it.
+- **The first commands to a new run worker can be skipped.** `run-commands-in` starts at `latest`. So on a partition where its group
+  never committed an offset, mainly on a new installation, it does not read what was sent before it got that partition. Work can
+  be sent so early in two ways: before any worker has reported, because then nothing holds it back, and right after the first
+  report, which a worker sends at its start without waiting for its partitions. A skipped run stays `queued` and counts against
+  the slots until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` has passed (90 minutes by default). A skipped check ends as
+  `verify_could_not_run` after its time limit and 15 minutes more. v0.4.0 has the same setting. Found by reading, not reproduced. A change to `earliest` needs care: it
+  would also run old commands that no worker ever took.
+- **A rolling restart of the run worker.** The old and the new worker count together until the old one reports 0; 1.3 s were seen.
+  A pass in that time can send as many runs too many as the old worker had slots. They wait in Kafka. It is not repaired: the
+  orchestrator cannot tell a replacement from a second worker.
+- **Specifications, plans, later steps, retries, fixes, a `/fix` beside the line and the 30-minute rule** were not looked at
+  live. Two retries ran in the second run, but not as a test of their place in the line.
+- **An outage of the orchestrator.** A status is stored with the time of the database when it is read. Statuses
+  that nobody stored before an outage get a new time after it, so a worker that has gone can count for up to 90 seconds more.
+- **A worker that dies.** It counts for up to 90 seconds. Work that is sent in that time waits in Kafka for the next worker.
+- **A run that is sent again.** A run that is proven never to have started keeps its first start time when it is sent
+  again. So its slot can come back before the limit has passed since the second send, and one run too many is sent.
+- **More than the slots.** A `/fix` and a manual run do not wait, so with them more can be sent than there are slots. The
+  rest waits in Kafka.
+- **A slot that comes back is not a run that ended.** After `SPIRE_FACTORY_SLOT_HOLD_LIMIT` a run no longer counts, also when
+  its agent still runs. The next run then waits in Kafka.
+- **A policy that is saved while a build waits** stops that build with `policy_changed_before_dispatch`, as before. Work now
+  waits longer, so this can happen more often. Re-admit the item.
+- **Two orchestrators** ran live with 6 tickets, and nothing was sent twice. Which one sent what was not seen.
+
+**What would settle it.** A generated plan of several steps beside other work, and a new installation whose first ticket is sent
+before its run worker has started.
+
+---
+
 ## AI providers: shared keys, budgets and the page (2026-12-22)
 
 **The claim.** One pool of keys pays for reviews and agent runs. A key can be replaced in place, stops at its budget, and
@@ -138,8 +269,23 @@ guide gives, and on the home cluster. A build waited for a slot, a cancel freed 
 
 - **Checks and gates of many builds can meet on one node.** Only a unit's proxy pod prefers a node of its own. On the home
   cluster three units ran on three nodes, and every later pod of all of them on one. What that does under load is not known.
-- **The log.** A slot that waits for its agent makes Quarkus log a blocked-thread warning with a stack every 2 seconds (4 MB
-  in 16 minutes with three slots). It was seen, not fixed.
+- **The four faults the proof found are fixed and not live-proven** (artyomsv/code-spire#690, 2026-12-23). No worker with the
+  fixes has run a build outside CI. Six limits stay:
+  - The two run pools have their own limit for the blocked-thread warning, the lane's `unprocessed-record-max-age.ms`. The
+    publication of an approved build runs on the control channel's threads and still warns after 60 seconds.
+  - An older version cannot read a stored `runtime_quota_full` result, nor load an item that has recorded it, also after a
+    retry. That was read in the code, not tried.
+  - The watchdog can still end a check or a publication of a kept build that begins while its stop of that same build runs.
+    The gap is older than these fixes and is one stop call long, once per sweep (5 minutes). A check may then end as "could
+    not run" or as failed with exit code 137, and Retry build repeats it. On Docker a publication may be recorded as
+    failed, also when its push had got through. It was never seen. To close it, every user of a
+    held build would have to wait for the watchdog, with a claim already written.
+  - A pod on a lost node that is already being deleted counts as stopped, so the watchdog is silent about it.
+  - `runtime_quota_full` names a refusal of the checks' claim, pods or policies. The run page reads a full quota from the
+    run's failure detail, by the Kubernetes arm's exact words. A quota that refuses for another reason than "exceeded quota"
+    keeps the general reason.
+  - The Docker socket's group was found with `group_add: ["0"]` on Docker Desktop only. The guide's command was not run on a
+    Linux host.
 
 **What would settle it.** A worker restart while three builds run, and three real agents at once.
 
@@ -2851,8 +2997,18 @@ hand: the first continues by itself, the other two after Recheck, and each pull 
 conflicts and a review. Unproven: that a model resolves a larger conflict well; a base branch that moves between the read
 and the push (the run merges the commit that was read, so the push can conflict again and gets its own batch); two
 stuck items whose repairs conflict with each other. A repository that starts reviews at once has no wait: its review
-runs on the conflicting head and land repairs the conflict. Land still takes GitHub's `base.sha`, which was measured
-stale on 2026-12-22 (artyomsv/code-spire#648 named `ebfd33042` while `master` was at `e76852db0`).
+runs on the conflicting head and land repairs the conflict.
+
+**The merge made by init (2026-12-23, artyomsv/code-spire#694): built, not live-proven.** The first live repairs of
+artyomsv/code-spire#642 and artyomsv/code-spire#646 failed: the base changed 15 protected files, so one agent put the
+old ones back and the other did not merge. `BaseMergeRepairTest` runs init's merge, a git agent and the held gate on
+a local origin. Not proven: a model that resolves the marks; a merge of a large history inside the run unit; Recheck on
+those two items, which must push and get a CI run; a land fix on the base branch's current commit (its `base.sha` was
+measured stale on 2026-12-22). Known limits: JGit follows no rename in a merge, so a file one side moved is a "no
+marks" conflict. The gate knows this merge's end mark for certain, and an opening or separator line only by its count in a file that conflicted (one that
+was renamed and also rewritten beyond recognition is not matched), so an
+agent that removes a separator the file had by itself can hide one that is left. It cannot tell whether a "no marks" file was looked at, unless the
+file is protected. A protected file that both sides changed always needs a person.
 
 ### Check repair evidence and fallback (unverified live)
 

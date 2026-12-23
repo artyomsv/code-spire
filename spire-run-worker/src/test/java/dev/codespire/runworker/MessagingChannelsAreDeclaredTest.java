@@ -75,6 +75,27 @@ class MessagingChannelsAreDeclaredTest {
     }
 
     @Test
+    void theWorkersSlotsHaveTheirOwnTopic() {
+        String yaml = applicationYaml();
+        int channel = yaml.indexOf("run-worker-status-out:");
+        assertTrue(channel > 0, "without it the orchestrator never hears of this worker");
+        assertTrue(yaml.substring(channel, yaml.indexOf("run-verifications-out:", channel)).contains("topic: cs.run-worker-status"));
+        assertTrue(yaml.contains("status-interval: 30s"), "the orchestrator forgets a worker after 90 s of silence");
+    }
+
+    /** Under a shared group only one worker would get the new keys. */
+    @Test
+    void everyWorkerReadsTheListOfBuildStores() {
+        String yaml = applicationYaml();
+        int channel = yaml.indexOf("build-stores-in:");
+        assertTrue(channel > 0, "without it a worker never hears of changed keys");
+        String declared = yaml.substring(channel, yaml.indexOf("run-commands-in:", channel));
+        assertTrue(declared.contains("topic: cs.build-stores"));
+        assertTrue(declared.contains("id: spire-run-worker-build-stores-${quarkus.uuid}"));
+        assertTrue(declared.contains("failure-strategy: ignore"));
+    }
+
+    @Test
     void theTwoChannelsResolveToDifferentTopicsAndDifferentGroups() {
         String yaml = applicationYaml();
 

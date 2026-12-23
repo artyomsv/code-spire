@@ -252,6 +252,27 @@ something that happened because they typed `up`.
 socket must carry a profile. Delete the one line and the build fails rather than the next
 `compose up` quietly mounting your socket.
 
+**Give the container the socket's group.** The run worker runs as user 1001, not as root, so it can use the mounted
+socket only when it is in the group that owns it. Without that it starts, but it can read no image and run nothing. This
+command shows the group's number, on Linux and on Docker Desktop (on Windows, use PowerShell):
+
+```bash
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock alpine stat -c '%g' /var/run/docker.sock
+```
+
+On Linux it is the number of the host's `docker` group, and `stat -c '%g' /var/run/docker.sock` on the host says the
+same. On Docker Desktop it is usually `0`. Put the number in a file of your own, for example `deploy/compose.socket.yml`:
+
+```yaml
+services:
+  run-worker:
+    group_add: ["0"]   # the number that the command printed
+```
+
+Then add `-f deploy/compose.socket.yml` after the other `-f` in every `docker compose` command. Group `0` is a group: the
+container still runs as user 1001. Do not set `user: root`; the group is enough. If you set `SPIRE_RUN_DOCKER_SOCKET`, use
+that path before the first `:` of the command. A remote daemon (`SPIRE_RUN_DOCKER_HOST`) needs no group.
+
 The cheapest mitigation is a daemon that is not this host — point `SPIRE_RUN_DOCKER_HOST` at a
 remote or rootless one and drop the socket mount.
 
@@ -266,6 +287,21 @@ check each take one build slot until they end. Reviews have slots of their own a
 | Kubernetes (chart value) | `runWorker.buildConcurrency` (1) | `runWorker.reviewConcurrency` (2) |
 
 Each is a whole number of at least 1. The run worker logs both numbers when it starts ("run slots of this worker").
+
+**Work waits for a free slot in the database.** The run worker tells the orchestrator its build slots every 30 seconds, and
+the orchestrator sends no more work than that. What goes first: a check, then a build that continues an item (a later
+step, a retry, a fix), then a first build, then a specification or a plan. Inside each kind the repository with the fewest
+runs in hand goes first. Work that waits moves up one kind every 30 minutes. A `/fix` and a run that you start by hand do
+not wait here, but they count.
+
+- When work waits and no run worker with a build slot has reported for 90 seconds, the bell says so. Start the run worker,
+  or switch its build lane on.
+- A run that has not ended `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90m; chart value `factory.slotHoldLimit`) after its agent
+  started, or after its own start when no agent did, no longer counts, and the bell names it. Keep this above `SPIRE_FACTORY_WALL_CLOCK_SECONDS`, or the orchestrator logs a warning.
+- An older run worker does not report. While no worker has ever reported, all work is sent at once, as before.
+- To go back to an older run worker, stop the new one, wait until the orchestrator has read its last message, empty the
+  table `orchestrator.run_worker`, and check after a minute that it is still empty. Else work waits for ever. The commands are
+  in `docs/HISTORY.md`, "Upgrading from v0.4.0".
 
 **On Docker**, one slot needs up to 2 CPUs and 4 GiB for its agent, plus its helper containers. Nothing checks the host:
 make sure it has that much free for every slot, reviews included. Then set the variable and run `docker compose up -d`
@@ -329,7 +365,7 @@ runWorker:
 `runWorker.runs.heldRetention` (7 days) after it failed or was stopped. So size `persistentvolumeclaims` and
 `requests.storage` for the builds that may wait, not only for those that run: one claim of
 `runWorker.runs.disk.size` for each of them, on top of the two for each slot. A full quota fails a new run with
-`quota_exceeded`. The run does not wait for room.
+`quota_exceeded`, and a check with `runtime_quota_full`. Neither waits for room, and a build, a `/fix` or a check is not tried again by itself.
 
 **Update the run worker when no build runs.** A restart loses every running build, `/fix` and check, and with more slots
 that is more of them. A person must then resume each item, and ask again for each `/fix`.
@@ -395,7 +431,8 @@ claim `unit-<id>-handoff`; pods, Secrets and policies exist only while something
 
 | The run or the item says | It means | Do |
 |---|---|---|
-| `quota_exceeded` in a run's failure | the quota has no room for another claim or pod | let waiting builds finish or stop their items; raise `runWorker.runs.quota`; lower `heldRetention` |
+| `quota_exceeded` in a run's failure | the quota has no room for another claim or pod | let waiting builds finish; free the claim of a stopped one (below); raise `runWorker.runs.quota`; lower `heldRetention`. Then start the work again |
+| `runtime_quota_full` at the verify gate | the same, for the checks of a build | the same, then Retry build |
 | `HANDOFF_LOST` | the build's disk is gone (its node on node-bound storage, or a deleted claim) | the item is built again; use network storage |
 | `CHECKPOINT_MISSING` | a plan step could not read the build before it | Retry build starts from the base |
 | `verify_could_not_run` | the checks could not start; only the run worker's log names why | read that log, then Retry build |
@@ -705,6 +742,61 @@ Settings → AI providers holds every vendor key. One key can pay for reviews an
 
 An upgrade to the release that adds this moves your keys and cannot be undone without a backup. Do the steps in
 docs/HISTORY.md, "Upgrading (one pool of provider keys)", first.
+
+## Build storage
+
+Settings → General → **Build storage** says where a finished build is to be kept while it waits. **Disk** is the default and
+needs nothing. **S3** is any S3-compatible bucket: a cloud store, or one of your own such as Garage or SeaweedFS.
+
+Today every build is still kept on disk, also with S3 selected; a later release starts to use the bucket.
+
+A place that you no longer use stays in the card with its keys, because a build may be in it. You can delete it when no open
+work item has a build there. The run worker needs the keys to delete the objects of ended work items, and it only starts
+with that after `SPIRE_RUN_HELD_RETENTION` (7 days by default). With `0` it never does. A store that gives no answer delays it more. So
+look into the bucket before you delete the place: what is there at that moment stays there.
+
+1. Make a bucket that nothing else writes to. The app does not make it.
+2. Make a key that may do only what is needed:
+
+   | Right | On | Why |
+   |---|---|---|
+   | write, read and delete objects | the path in the bucket | to keep a build and remove it later |
+   | list | the bucket | without it the store answers "access denied" for a missing object, and the app cannot tell a lost build from a refused key |
+
+   As an AWS policy, for the bucket `my-builds` and the path `builds`:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+         "Resource": "arn:aws:s3:::my-builds/builds/*"
+       },
+       {
+         "Effect": "Allow",
+         "Action": "s3:ListBucket",
+         "Resource": "arn:aws:s3:::my-builds"
+       }
+     ]
+   }
+   ```
+
+   With an empty path the first resource is `arn:aws:s3:::my-builds/*`. Whether a list right that is limited to the path is
+   enough depends on the store. **Test** shows it.
+3. Enter the address without the bucket, the region, the bucket, the path and both keys. For AWS the address is
+   `https://s3.<region>.amazonaws.com`, with "Path-style address" off. Most other stores want it on.
+4. Press **Test**. It writes, reads and deletes one small file, and asks for one that does not exist. Then save.
+
+- The keys are entered here only. No environment variable or Secret sets them. They are stored encrypted with
+  `SPIRE_ENCRYPTION_KEYSET`.
+- `http://` works only for a private address, and then the builds cross your network unencrypted.
+- The orchestrator calls the store directly. It uses no proxy, and it refuses loopback (`localhost`), link-local and unspecified
+  addresses. With "Path-style address" off it calls `<bucket>.<address>`, so that name must lead to the store. A store in the same Compose project is reached by its service name.
+- Another address, bucket or path is another place. The old one is kept with its keys, so do not delete the old bucket.
+- Saved keys go on to another path of the same bucket. A path that was saved before uses its own keys again. The card shows
+  the end of the access key that Test and Save would use. Another address, bucket or path-style choice needs both keys again.
 
 ## Verifying a deployment
 

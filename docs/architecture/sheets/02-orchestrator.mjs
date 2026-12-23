@@ -51,7 +51,11 @@ export default {
     n('sched', 'part', X[2], Y[3], PW, PH, 'Timers', ['about 30 jobs,', 'from every 2 s to every 24 h']),
 
     n('ui', 'service', 48, 632, 226, 56, 'spire-ui', ['the dashboard']),
+<<<<<<< HEAD
     n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '163 migrations']),
+=======
+    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '162 migrations']),
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
     n('forge', 'ext', 1166, 600, 226, 84, 'Forges and trackers', ['pull requests, checks, merge,', 'labels, comments, permissions']),
     n('other', 'ext', 1166, 720, 226, 84, 'Vendors, catalog, identity', ['key checks, seat renewal,', 'model catalog, OIDC']),
 
@@ -95,12 +99,14 @@ export default {
       ['Review sagas', '`pipeline`, `review/run`', 'One saga for each source of news: `IntegrationSaga` (forge events), `ResultSaga` (worker results), `ConversationSaga` (replies). `ReviewRunDispatch` starts harness reviews.'],
       ['Review lifecycle', '`lifecycle`, `eventstore`, `policy`', '`ReviewLifecycleService` loads the stream, asks the decider, appends to `event_store`, and publishes to `cs.events`.'],
       ['Work items', '`work` (110 files)', 'The largest package. Intake from trackers, the spec and plan, gates, verify, delivery, pull request watch, land. Most steps are timers that move a row to its next state.'],
+      ['Factory queue', '`work`', 'Work that needs a run worker (a specification, a plan, a build, a check) waits in the database. `FactoryQueue` sends it when a build slot is free: checks first, then builds that continue an item, first builds, drafts. Repositories take turns, and waiting work moves up every 30 minutes. The slots come from `cs.run-worker-status`; a run counts for at most `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90 minutes), from the start of its agent or, with no agent yet, of the run. A `/fix` and a manual run do not wait, but they count. `FactoryQueueView` gives each waiting work item its place in that order. `/api/factory-queue` gives the slots, the slots in use, the length of the line and the run workers seen lately. Each pass tells the open screens when the line has changed.'],
       ['Review waits for CI', '`review/checks`', 'On GitHub, a review of a new head can wait as `waiting_for_checks`. `ChecksChanged` or a 5-minute sweep wakes it. Green starts it, red skips it (`skipped`), and checks still pending after 60 minutes start a review that never approves. A skipped head that turns green on a CI re-run is revived: `SkippedRunRevival` sends `ReviveReview`, and the next round starts (V135).'],
       ['Automatic restart', '`review/restart`', 'A review that failed for a cause that can go away is put in `review_restart` (V139). `ReviewRestartSweep` claims it when it is due, and `FailedReviewRestart` sends `RestartReview`. The next round starts on the same commit. Settings → General sets the switch, the interval, the window and the maximum.'],
       ['Review agents', '`review/agents`, `pipeline`', 'Reads the review depth of a repository. `AgentReviewEmitter` sends one `GenerateAgentReview` for each separate agent on `cs.agent-reviews`, then `MergeFindings`. `ResultSaga` sends `VerifyFindings` before a post.'],
       ['Run dispatch', '`factory` (85 files)', '`RunCommandEmitter` sends run commands. `RunResultSaga` reads results. It also keeps the API keys that pay for reviews and runs (each goes only to the address it was accepted at), seats, and the model catalogue of each agent image.'],
       ['Read models', '`readmodel`, `view`, `dashboard`, `memory`', 'Projections built from `cs.events`. The dashboard reads these tables.'],
       ['Settings and accounts', '`provider`, `repository`, `settings`, `prompt`, `context`, `operator`', 'Forge accounts, repositories and their roles, prompts, context providers. Credentials are encrypted with Tink.'],
+      ['Build storage', '`buildstore`', 'Settings → General, "Build storage": disk, or an S3-compatible bucket with its keys (V161). An admin can save and test it, and delete an earlier place that no open work item needs (V163). Every run worker gets all stores on `cs.build-stores` (not drawn). A delivery waits while the store of its build gives no answer. No build is stored there yet.'],
       ['Cost ledger and caps', '`llm`, `caps`, `usage`', 'Prices each model call, records one charge per call slot, and refuses a review when a cap is reached. `/usage` shows caps, spending and the usage of each seat.'],
       ['Model catalog', '`llm/catalog`', 'Reads the public catalog file (`SPIRE_LLM_CATALOG_URL`) every 6 hours by default, keeps it in `llm_catalog_state`. The URL `none` uses the copy built into the image instead. Manual models in Settings override it by name.'],
       ['Attention, dead letters', '`attention`, `dlq`', 'Rows that need a person. Records from `cs.dlq` are stored, shown and can be replayed to their first topic.'],
@@ -108,7 +114,10 @@ export default {
     ] },
     { h: 'Data it owns', p: [
       'Postgres schema `orchestrator`, migrations V1 to V163. The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs, API keys and seats, work items, and dead letters.',
+<<<<<<< HEAD
       'V160 records the parked repair and availability on `work_delivery_effect`. V160 and V161 notify work-item readers when an offer changes. V162 keeps superseded batches in `work_review_fix` and limits uniqueness to current batches. V163 records the unpublished delivery attempt on `factory_run`.',
+=======
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
       'Sensitive fields (findings, context, credentials, work outbox) are encrypted with Tink before they are stored.',
     ] },
     { h: 'Calls to outside systems', items: [
@@ -124,6 +133,7 @@ export default {
       '`cs.repository-integration` has two reader groups in the orchestrator, and the orchestrator also writes to it (manual registration).',
       '`cs.work-events`, `cs.repository-activity` and `cs.work-dlq` are written but no code reads them. `cs.integration` is read but no code writes it.',
       'Many factory steps are timers that poll the database every 5 s. They are not driven by messages.',
+      '`cs.run-worker-status` is not drawn. Each run worker reports its build slots there, and the orchestrator keeps them in `run_worker` (V160).',
       '`cs.forge-api-usage` is not drawn. The orchestrator writes its own count of forge API requests there once a minute and reads every instance\'s (package `usage`, tables `forge_api_*`).',
       'The run worker test classpath uses the orchestrator test classes. That is a build-time link only.',
     ] },

@@ -303,8 +303,11 @@ public class FactoryRunProjection {
     /**
      * Held-build facts, distinct from a remote push and from a completed work item. {@code stepIndex} is the plan step the
      * run built (0-based) and {@code stepTotal} the item's plan length, both null for a build that is no plan step (§6.9).
+     * {@code heldIn} is {@code DISK} or {@code STORE}, null while the build is not finished. {@code heldWhy} is one word for
+     * why it is on a disk although a build store was selected, and null when none was.
      */
-    public record RunPublication(String workItemId,String checkpointHead,Instant readyAt,Long activeWallSeconds,Integer stepIndex,Integer stepTotal) {}
+    public record RunPublication(String workItemId,String checkpointHead,Instant readyAt,Long activeWallSeconds,Integer stepIndex,Integer stepTotal,
+                                 String heldIn,String heldWhy) {}
 
     /**
      * One row of the runs list — a LIST shape, deliberately not {@link RunView}.
@@ -464,7 +467,7 @@ public class FactoryRunProjection {
                        r.pushed_ref, r.review_id, r.finding_ref, r.failure_cause,
                        r.started_at, r.ended_at, r.pr_url, r.pr_error, r.agent_started_at,
                        r.work_item_id, r.checkpoint_head, r.work_ready_at, r.active_wall_seconds,
-                       r.step_index, w.step_total,
+                       r.step_index, w.step_total, r.held_in, r.held_why, r.asked_store_id,
                        charge.priced_millicents, charge.unpriced_lines, charge.line_count,
                        charge.seat_lines, charge.unlisted_lines, charge.list_cost
                   FROM factory_run r
@@ -497,7 +500,11 @@ public class FactoryRunProjection {
                             rs.getString("review_id"), rs.getString("finding_ref"),
                             rs.getString("failure_cause"), instant(rs, "started_at"),
                             instant(rs, "ended_at"), costOf(rs), rs.getString("pr_url"),
+<<<<<<< HEAD
                             rs.getString("pr_error"), instant(rs, "agent_started_at"), FactoryRunReader.publicationOf(rs),
+=======
+                            rs.getString("pr_error"), instant(rs, "agent_started_at"), RunPlaces.publicationOf(rs),
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
                             RunSpendReader.listCost(rs.getLong("seat_lines"), rs.getLong("unlisted_lines"),
                                     rs.getLong("list_cost"))));
                 }
@@ -1106,12 +1113,14 @@ public class FactoryRunProjection {
             case dev.codespire.contract.event.RunPublicationClaimed observed -> { }
             case dev.codespire.contract.event.RunPublicationParked observed -> { }
             case dev.codespire.contract.event.RunCredentialObserved observed -> { }
+            case dev.codespire.contract.event.RunWorkStoreUnavailable delayed -> { }
         }
         RunEgressRecords.record(dataSource, result);
         push(result.runId());
     }
 
     private void workReady(RunResult.RunWorkReady ready) {
+        RunPlaces.record(dataSource, ready);
         // A terminal publication may arrive first on redelivery. Preserve its status while
         // recording the independent build evidence needed by delivery and the operator view.
         update("""
@@ -1414,6 +1423,54 @@ public class FactoryRunProjection {
     }
 
     public Optional<RunView> find(String runId) {
+<<<<<<< HEAD
         return new FactoryRunReader(dataSource).find(runId);
+=======
+        // The credential names WHO paid for this run and how it is billed. Its secret is never
+        // selected here; the label, type and auth mode are the operator metadata that name the key.
+        String sql = """
+                SELECT r.status, r.pushed_ref, r.blocked_changes, r.failure_cause, r.failure_detail, r.unit_id,
+                       r.pr_url, r.pr_error, r.agent_started_at, r.kind, r.harness, r.model, r.provider_type,
+                       r.workspace, r.slug, r.subject, r.attempt, r.base_branch, r.base_commit, r.branch, r.pushed_as,
+                       r.review_id, r.finding_ref, r.task_summary, r.started_at, r.ended_at,
+                       r.work_item_id, r.checkpoint_head, r.work_ready_at, r.active_wall_seconds,
+                       r.step_index, w.step_total, r.held_in, r.held_why, r.asked_store_id,
+                       h.label AS credential_label, h.type AS credential_type, h.auth_mode AS credential_auth_mode
+                  FROM factory_run r
+                  LEFT JOIN harness_credential h ON h.id = r.harness_credential_id
+                  LEFT JOIN work_item w ON w.id = r.work_item_id
+                 WHERE r.run_id = ?
+                """;
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, runId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return Optional.empty();
+                }
+                // PgJDBC keeps each PreparedStatement's ResultSet independent. The spend query
+                // deliberately shares this connection without advancing or replacing rs.
+                RunSpend spend = RunSpendReader.read(c, runId);
+                return Optional.of(readView(runId, rs, spend));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to read run " + runId, e);
+        }
+    }
+
+    /** One canonical construction site: no shorter constructor can silently drop detail fields. */
+    private static RunView readView(String runId, ResultSet rs, RunSpend spend) throws SQLException {
+        return new RunView(runId, rs.getString("status"), rs.getString("pushed_ref"),
+                BlockedChanges.fromJson(rs.getString("blocked_changes")),
+                rs.getString("failure_cause"), rs.getString("failure_detail"),
+                rs.getString("unit_id"), rs.getString("pr_url"), rs.getString("pr_error"),
+                instant(rs, "agent_started_at"), rs.getString("kind"), rs.getString("harness"),
+                rs.getString("model"), rs.getString("credential_label"), rs.getString("credential_type"),
+                rs.getString("credential_auth_mode"), rs.getString("provider_type"), rs.getString("workspace"),
+                rs.getString("slug"), rs.getString("subject"), rs.getInt("attempt"),
+                rs.getString("base_branch"), rs.getString("base_commit"), rs.getString("branch"),
+                rs.getString("pushed_as"), rs.getString("review_id"), rs.getString("finding_ref"),
+                rs.getString("task_summary"), instant(rs, "started_at"), instant(rs, "ended_at"),
+                spend.cost(), spend, RunPlaces.publicationOf(rs));
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
     }
 }

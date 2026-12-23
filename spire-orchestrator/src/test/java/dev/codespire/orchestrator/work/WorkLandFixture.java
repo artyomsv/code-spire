@@ -33,6 +33,8 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 abstract class WorkLandFixture extends WorkPreparedFixture {
     static final String HEAD="b".repeat(40),MOVED="d".repeat(40),MERGED="e".repeat(40),FACTORY_ID="900321";
+    /** The base branch's commit of now; the pull request's own base.sha is the older BASE. */
+    static final String BASE_NOW="7".repeat(40);
     @Inject WorkDelivery delivery;
     @Inject WorkReview observer;
     @Inject RunResultSaga saga;
@@ -54,6 +56,7 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
         var repositoryRow=repositories.get(repository).orElseThrow();var repo=sources.get(source).orElseThrow().repository();
         repositories.update(repository,repositoryRow.revision(),new RepositoryInput("github",forge.baseUrl(),repo.workspace(),repo.slug(),true,reviewer,account));
         forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/pulls")).willReturn(okJson("[]")));
+        forge.stubFor(get(urlPathEqualTo("/repos/"+scope+"/git/ref/heads/main")).willReturn(okJson("{\"object\":{\"sha\":\""+BASE_NOW+"\"}}")));
         forge.stubFor(post(urlPathEqualTo("/repos/"+scope+"/pulls")).willReturn(okJson("{\"number\":901,\"html_url\":\"https://forge.example.test/TEST-pull/901\",\"draft\":false}")));
         forge.stubFor(post(urlEqualTo(pulls()+"/requested_reviewers")).willReturn(aResponse().withStatus(201).withBody("{}")));
     }
