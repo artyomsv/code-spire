@@ -30,8 +30,11 @@ class WorkReviewFixHistoryMigrationTest {
                         VALUES (gen_random_uuid(),'TEST-item',1,901,'TEST-review','TEST-base',
                                 'done',2,'TEST-cipher','TEST-left','TEST-push',1)
                         """);
-                migrate(schema, "162");
+                migrate(schema, "163");
+                migrate(schema, "167");
                 verifyHistory(st);
+                assertEquals("23514", assertThrows(SQLException.class,
+                        () -> st.executeUpdate("UPDATE work_review_fix SET superseded=true WHERE state='done'")).getSQLState());
                 String replacement = """
                         INSERT INTO work_review_fix(fix_id,work_item_id,generation,pr_number,review_id,reviewed_head,
                                                     state,target_count,targets,target_kind)
