@@ -26,7 +26,7 @@ final class WorkReviewFixHeads {
     /**
      * Frees this head after a hand-off that must not use it up. One for a limit, which the operator may have raised, made
      * no run and is removed. One of a base merge whose run failed or was refused (artyomsv/code-spire#694) pushed nothing,
-     * but it has a run and a reason: it is superseded (V160), and the item keeps showing it beside the new round.
+     * but it has a run and a reason: it is superseded (V162), and the item keeps showing it beside the new round.
      */
     static void release(Connection c, WorkItemEvent item, String head) throws SQLException {
         update(c, """

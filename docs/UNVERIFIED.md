@@ -33,6 +33,78 @@ evidence would settle it**.
 
 ---
 
+## Build storage setting (2026-12-23, artyomsv/code-spire#673)
+
+**The claim.** An admin can set, test and save an S3-compatible store, no key ever comes back out, and a saved key goes only to the
+host and the bucket it was saved for. Proven in CI: the client against a real SeaweedFS 4.58 and a stand-in server, the
+rows and the answers against a real database, the card with fake reads.
+
+**What is open.**
+- **Nothing uses the store.** Every build is still on disk (artyomsv/code-spire#674, artyomsv/code-spire#682).
+- **Nothing is live-proven.** Nobody has seen the card in a browser.
+- **One real server.** AWS S3, Garage, Cloudflare R2, DigitalOcean Spaces and others were not tried. Their error codes for a wrong
+  region or a missing bucket come from the S3 documentation, and an unknown one is shown as "not expected".
+- **Virtual-host addresses** (path style off) were called at the stand-in only, not at a real store.
+- **A real TLS store** was not called: CI proves that an untrusted certificate is refused. A store with a private certificate
+  authority needs that authority in the trust store of the orchestrator's Java, and there is no setting for it.
+- **The rights in the guide** (`deploy/README.md`) were tested as SeaweedFS rights, not as an AWS policy.
+- **A proxy.** The client ignores the machine's proxy settings. An installation whose only way out is a proxy gets "did not answer".
+
+**What would settle it.** Test and save on a real AWS bucket with the policy of the guide and on one self-hosted store over TLS.
+
+---
+
+## The line for a build slot on the screens (2026-12-23, artyomsv/code-spire#672)
+
+**The claim.** The list and the item say what waits for a build slot, where it stands and why, and an open screen follows
+without a reload. Proven in CI: the endpoints and the notices against a real database with written worker rows, the screens
+with fake reads and a fake socket.
+
+**What is open.**
+- **Nothing is live-proven.** Nobody has seen it in a browser. The proof to make: one slot and three tickets, where a person
+  sees 1st and 2nd in line and sees them move.
+- **A place is a forecast.** It counts each row ahead as sent and still at work. When runs end between the sends, a repository
+  whose run has ended goes by age again, so two items of different repositories can go in another order than shown. The test that
+  sends rows in the places shown uses repositories whose rows alternate.
+- **A change that comes and goes between two passes** (5 s) can stay on a screen that read in that moment, until the next notice. A pass
+  compares what it finds and what it leaves, and nothing in between.
+- **Two orchestrators.** Each compares with its own last pass, so each change is told up to twice, and each notice makes every open
+  work-item screen read again. The cost with many screens was not measured.
+- **A long line.** Each read of an item, of a page and of the line reads every waiting row and orders it; a pass orders it three times.
+  The order alone was timed, with 40,000 rows of two repositories and with 100,000 rows of as many. The reads never were.
+- **One moment, but not for everything.** The place, the item and its builds are one database snapshot. The plan steps and the review
+  fix rounds are requests of their own, so for a moment they can say something else than the item. The next notice puts it right.
+
+**What would settle it.** The live proof above, with two orchestrators and a run worker that is stopped while work waits.
+
+---
+
+## Factory work waits for a free slot (2026-12-23, artyomsv/code-spire#671)
+
+**The claim.** The orchestrator sends no more drafts, builds and checks than the run workers have free build slots, in a
+fair order, and every slot comes back. Proven in CI against a real database, with written worker rows, a fake broker
+send and no run worker.
+
+**What is open.**
+- **Nothing is live-proven.** No run worker has reported to an orchestrator outside a test, and no test runs the two
+  together. The proof to make: two slots, and two repositories with three tickets each that take turns.
+- **An outage of the orchestrator.** A status is stored with the time of the database when it is read. Statuses
+  that nobody stored before an outage get a new time after it, so a worker that has gone can count for up to 90 seconds more.
+- **A worker that dies.** It counts for up to 90 seconds. Work that is sent in that time waits in Kafka for the next worker.
+- **A run that is sent again.** A run that is proven never to have started keeps its first start time when it is sent
+  again. So its slot can come back before the limit has passed since the second send, and one run too many is sent.
+- **More than the slots.** A `/fix` and a manual run do not wait, so with them more can be sent than there are slots. The
+  rest waits in Kafka.
+- **A slot that comes back is not a run that ended.** After `SPIRE_FACTORY_SLOT_HOLD_LIMIT` a run no longer counts, also when
+  its agent still runs. The next run then waits in Kafka.
+- **A policy that is saved while a build waits** stops that build with `policy_changed_before_dispatch`, as before. Work now
+  waits longer, so this can happen more often. Re-admit the item.
+- **Two orchestrators** were two threads on one database in the tests, never two processes.
+
+**What would settle it.** The live proof above, with a restart of the run worker while work waits.
+
+---
+
 ## AI providers: shared keys, budgets and the page (2026-12-22)
 
 **The claim.** One pool of keys pays for reviews and agent runs. A key can be replaced in place, stops at its budget, and

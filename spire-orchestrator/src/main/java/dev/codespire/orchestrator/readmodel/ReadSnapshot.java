@@ -1,4 +1,4 @@
-package dev.codespire.orchestrator.dashboard;
+package dev.codespire.orchestrator.readmodel;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -8,12 +8,14 @@ import java.sql.Connection;
 import java.sql.SQLException;
 
 /**
- * One dashboard response is one database snapshot. Its dozen reads run in a single read-only REPEATABLE READ
- * transaction, so a charge committed between two of them is in every panel or in none: the headline, the chart and
- * the tables of one {@code asOf} always add up.
+ * Several reads that must agree, on one database snapshot: a single read-only REPEATABLE READ transaction. A charge
+ * committed between two reads of the dashboard is in every panel or in none, and a build sent between two reads of a
+ * work item is either waiting or sent, never both. {@code now()} is one moment too.
+ *
+ * <p>Read only from the database here: a call to a forge or a tracker would hold the connection while it waits.
  */
 @ApplicationScoped
-public class DashboardSnapshot {
+public class ReadSnapshot {
 
     /** Reads on the snapshot's connection. */
     public interface Work<T> {
@@ -30,7 +32,7 @@ public class DashboardSnapshot {
             connection.setReadOnly(true);
             return readAndEnd(connection, work);
         } catch (SQLException e) {
-            throw new IllegalStateException("Could not read the dashboard from the database; see the cause", e);
+            throw new IllegalStateException("Could not read from the database; see the cause", e);
         }
     }
 

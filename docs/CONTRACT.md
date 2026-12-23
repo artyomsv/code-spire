@@ -87,6 +87,31 @@ that hands over no artifact, an empty one, or one the publisher refused fails as
 retryable, usage charged; orchestrator V97 widens the `failure_cause` CHECK). The unit is destroyed once the result
 is decided and never enters the held store. The orchestrator projects `RunWorkArtifact` as `succeeded` with no
 pushed ref, charges it under the run's kind, and neither proposes it nor hands it to the work-run inbox.
+**What may be sent** (artyomsv/code-spire#671). `FactoryQueue` looks at every waiting draft, build and check each
+`spire.work-run-interval`, in the order of `FactoryOrder`: a check, a build that continues an item (a later step, a retry,
+a land fix, a review fix), a first build, a draft; then the repository with the fewest in use; then the oldest. A row
+moves up one rank for each 30 minutes it has waited. A row counts for its repository only when it took a slot. The claim
+counts again under a lock, so a row that another orchestrator's work moved back takes no slot. The first claim that finds
+no slot for its row ends the sending of that pass, so nothing goes out of order; the checks that are left are then
+only refused when stale, or answered when they have no commands. The claim of each row asks `FactorySlots` for a free slot after its own
+row and item checks. Capacity is the sum of the slots of the workers seen in the last 90 s. In use are the runs that are
+`queued`, `running` or `dispatch_uncertain` and not reviews, each for at most `spire.factory-slot-hold-limit` (90 min) from its
+agent's start or else its own, and the checks that are `sent` or `uncertain`, which their deadline ends. No worker ever seen: no limit.
+A check with no commands needs no slot. A waiting row stays `pending` and nothing about the wait is written to it.
+**What the screens show of it** (artyomsv/code-spire#672). `FactoryQueueView` runs `FactoryOrder.of` over all waiting rows and
+the counts of `FactorySlots`, read as `FactoryQueue` reads them before it sends. `GET /api/factory-queue` (viewer, admin)
+returns `{slots, inUse, waiting, workers: [{arm, slots, seenAt}]}`: `slots` is null when no worker ever reported, `waiting`
+is every row in the line, and `workers` are those seen in the last 90 s. Each answer is one database snapshot
+(`ReadSnapshot`): the counts, the rows and the workers, and for the items the page, their histories and their builds. An
+item's names, land row, preparation health and settings are read a moment later. `GET /api/work-items` (each row) and
+`GET /api/work-items/{id}` have `queue: {position, waiting, reason}`. `position` counts from 1 over every kind and repository.
+`reason` is `no_run_worker` when workers are known and give no slot, else `waiting_for_slot`; it is derived at each read. `queue` is
+null when the item has no waiting row, when no worker ever reported, and when the item's first row is one of those at the
+front of the line that find a free slot. A position counts the rows ahead as sent and still at work, so it is a forecast: a run that ends, new work or a longer wait can
+move it. The change feed: a pass compares slots, slots in use, the number of waiting rows and the places, as it finds them and
+as it leaves them, with the last ones it saw, and sends one `work_item_changed` `'*'` when they differ (`FactoryQueueNotices`). The first
+pass after a start always sends one. While no worker is known, a change of the counts alone sends nothing. A view or a notice
+that fails is logged and stops no work; the next pass sends the notice that is still owed.
 `WorkPrepareDispatcher` dispatches a specification run from its `work_prepare_effect` row (slice 6): it reads the
 ticket and the head of the setup's base branch, claims the row `pending → uncertain` under the item lock, and sends;
 an uncertain send is never repeated, only M2's dispatch resolution re-arms it. A read that did not answer (a tracker
@@ -181,6 +206,19 @@ ends `refused` with `key_budget_reached` and the reset date, a manual run is ref
 with the reason `key_budget_reached:<yyyy-mm-dd>`. A provider with no usable key ends a review `refused` too.
 When keys are left that only wait for a check at the provider's new address (below), the reason is `key_address_changed`
 in all of these places.
+
+**Build storage** (ADR-053; admin only, reads included). `GET /api/settings/build-store` gives `kind` (`DISK` or `S3`),
+`endpoint`, `region`, `bucket`, `path`, `pathStyle`, `accessKeyEnd` (the last four characters; null on disk, for a key
+shorter than eight characters and for one that cannot be read), `secretSet` (whether the saved keys can be read), `revision`
+and `earlier`: the places that were selected before, each with `endpoint`, `bucket`, `path`, `pathStyle`, `accessKeyEnd` and
+`secretSet`. `PUT` takes the same place with `accessKey`, `secretKey` (write-only) and the
+`revision` that was read; an older one is 409 and changes nothing. Both keys empty means the saved ones: those of
+the same place when it was saved before, else those of the selected place for another path in its bucket. They must have been
+saved with the same `pathStyle`, because it decides the host that is called. Else 400. `POST …/test` takes the same body
+(`revision` is needed only for the saved keys, and an older one is 409), saves nothing,
+writes, reads and deletes one small object, asks for one that does not exist, and answers `ok` and `cause`: `unreachable`,
+`tls`, `access_denied`, `no_such_bucket`, `region_mismatch`, `cannot_tell_missing`, `address_refused` or `other`. The
+text of the store is never in an answer. Nothing uses the store yet: every build is still kept on disk.
 
 A key is added with `POST /api/llm-providers/{id}/keys` and changed with `PUT …/keys/{keyId}`: `label`, `apiKey`
 (write-only), `baseUrl`, `budgetMillicents`, `budgetResetDay`. `baseUrl` is the provider's address as the caller saw it,
@@ -420,7 +458,7 @@ of the batch left, or not reported: nothing was pushed, so the conflict stands),
 and `review_fix_merge_missing` (marks are left, or the base's commit is not in the build). `review_fix_protected_paths`
 is for every kind of batch: the gate refused it, and the batch's note names the files. A batch that merges the base and
 was handed over for a failed run, a missing merge or protected files does not use its head up: a Recheck makes a new
-one, and the earlier one stays in the list, superseded (`WorkReviewFixHeads.release`, V160). One whose fixer left a target does. A push
+one, and the earlier one stays in the list, superseded (`WorkReviewFixHeads.release`, V162). One whose fixer left a target does. A push
 that conflicts again ends its batch as `conflicted`. With another Review mode the item waits with
 `review_waits_on_conflict`; `waitsOnConflict` on the review's list row and detail says the same for every pull request. A
 conflict just found holds a start that is not green once per round, until the next read (`conflicting_since`, asked for in
@@ -885,6 +923,7 @@ active `LlmProvider`/`DiffSource`. Adding a plugin = new bean, no core edit.
 | `cs.agent-reviews` | `GenerateAgentReview`, keyed by reviewId: the review worker's agent lane, read unordered on its own pool (`SPIRE_REVIEW_AGENT_CONCURRENCY`, default 4) and acked only once the record's work is done: its answer or failure announced, or a live claim of another delivery answering it. A failed read, call or announcement nacks it (`cs.dlq`), and the orchestrator's next replay or re-send asks again; a worker that dies leaves its record for Kafka to deliver again. AgentLaneBudget requires the ack threshold to exceed two calls (a thread's, then its own) plus 300 s. So one review's agents run side by side instead of holding its `cs.commands` partition in turn |
 | `cs.run-control` | CancelRun, SteerRun, PublishWorkRun and HoldWorkRun; each worker consumes control independently |
 | `cs.run-results` | RunStarted, RunWorkReady, RunCredentialObserved and terminal RunFinished/RunWorkArtifact/RunReviewArtifact/RunFailed facts |
+| `cs.run-worker-status` | `RunWorkerStatus(workerId, arm, buildSlots, sequence, at)`, keyed by worker ID: how many factory runs one run worker takes at a time. Sent after its startup checks, every 30 s, and with 0 slots when it stops; a worker whose build lane is off always says 0. The orchestrator stores the last one of each worker with its own database's time (V160 `run_worker`), and only when its `sequence` is higher than the stored one: the worker counts its statuses from 1 and has a new ID after each start, so a record read twice changes nothing. A worker not seen for 90 s has no slots; one not seen for 24 h is forgotten when another one reports. The consumer ignores a failure and never dead-letters: the next status is 30 s away |
 | `cs.run-events` | Bounded run transcript facts, independent of workflow decisions |
 | `cs.integration` | Retained legacy SCM ingress; new consumers dead-letter it with a provenance repair reason |
 | `cs.commands` | action + record commands |

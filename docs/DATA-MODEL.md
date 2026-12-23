@@ -77,7 +77,7 @@ V156 adds `work_review_fix.target_kind` (`findings`, `checks`; every earlier row
 `ci_failed`: CI failed on the round's push, so the review was skipped, `fixed_head` is that push and `still_open` is
 null. `still_open` is null for a `done` round of checks too: a review does not say which failed checks are left.
 
-V160 adds `work_review_fix.superseded`: a Recheck set aside this handed-over round of a base merge and may make another on
+V162 adds `work_review_fix.superseded`: a Recheck set aside this handed-over round of a base merge and may make another on
 the same head (artyomsv/code-spire#694). The unique index on `(work_item_id, generation, reviewed_head)` now covers only
 rows that are not superseded.
 
@@ -347,6 +347,48 @@ nullable): a rate-limited run's claim on its seat rest, written in the same tran
 A replayed `CREDENTIAL_RATE_LIMITED` finds it and rests nothing; a failed rest write rolls it back, so a redelivery
 rests the seat once.
 
+## The factory queue (orchestrator V160)
+
+V160 adds `run_worker`: `worker_id` (key), `arm` (`DOCKER`, `KUBERNETES`), `build_slots` (0 and up), `sequence` (the
+worker's own count of its statuses; a status that is not higher is dropped) and `seen_at`, the
+database's time when the worker's last `RunWorkerStatus` was stored. An empty table means that no worker ever reported,
+and then nothing waits for a slot. Rows not seen for 24 hours are deleted when another status is stored, so the table never
+becomes empty by itself. It also adds to `work_verify_effect`:
+
+- `sent_at` (nullable): when the check was claimed for its send. Its deadline counts from it, or from `created_at` for a row from
+  before V160.
+- `sent_limit_seconds` (nullable): the time limit that was sent, which is shorter than the preparation's when the item had less
+  time left. The deadline uses it; a row from before V160 counts with the preparation's limit.
+- `needs_slot`: false for a check with no commands, which is answered without a run worker. True for every row from before V160;
+  the claim of such a row still answers it without a slot.
+
+`factory_run.slot_ack_at` is when a person dismissed the bell's row about a run past the slot limit. It is not `attention_ack_at`,
+which dismisses a refused push.
+
+## Build storage (orchestrator V161, ADR-053)
+
+Where finished builds are to be kept while they wait. Not the `BlobStore` of §4, which holds review context in Postgres.
+
+`build_store` has one row for each place that was ever saved. A place is `endpoint`, `bucket` and `path_prefix` (unique
+together), stored in one normal form: lower-case scheme and host, no default port, no slash at the end.
+
+- `region`, `path_style`: may change without making it another place. Another `path_style` needs new keys, because it changes
+  the host that is called.
+- `access_key_enc`, `secret_key_enc`: encrypted with the AAD `build-store:<id>:<access-key or secret-key>:<place>`. The place is `endpoint`,
+  `bucket`, `path_prefix` and `path` or `host` for `path_style`, each with its length in front (`11:test-bucket`), so two places
+  never give the same text. The issue names only `build-store:<id>`, which leaves two holes. A secret key that was moved to the
+  other column would be read as the access key, whose end is shown and which is sent as it is. And a person who can write to
+  the table could change the address, so that Test sends a signed request there. Now a change of any part outside the app makes
+  the keys unreadable. `path_prefix` does not change the host, but it says which builds the keys work on, and a row never
+  changes it. `region` is not in the AAD: it does not change where a request goes. Every save encrypts both keys again.
+  **Only `BuildStoreCipher` may open these keys,** also for the tasks that will use the store (artyomsv/code-spire#674 and
+  later). It takes the whole row, so the place cannot be left out.
+- `revision`: raised by each save of the row, so a reader can tell that its keys or its region changed.
+- `retired_at`: set when another place or disk is selected. The row and its keys stay. A save of the same place clears it.
+
+`build_store_selection` has one row: `selected_id` (null is disk, the default) and `revision`, which each save raises. A save
+locks this row and is refused when it carries an older revision, also while disk is selected.
+
 ## Provider keys and budgets (orchestrator V159)
 
 `harness_credential` is now the one table of vendor keys, for reviews and runs. V159 adds:
@@ -390,7 +432,7 @@ column. A secret it cannot decrypt stays in the column and is named in the log a
 |---|---|---|
 | **Value types** | Immutable records that are event payloads and port arguments | in-memory / serialized in events & blobs |
 | **Event store** | The append-only, versioned log of events — **source of truth** | `spire-orchestrator` Postgres |
-| **Object store** | In-flight large payloads (assembled context), **encrypted client-side** | S3-compatible (**MinIO** self-host) via `BlobStore` port |
+| **Object store** | In-flight large payloads (assembled context), **encrypted client-side** | Postgres today (`PostgresBlobStore`); S3-compatible (Garage, SeaweedFS or a cloud store) is possible via the `BlobStore` port |
 | **Read models** | Disposable projections rebuilt from events | owning service's Postgres (e.g. `spire-ui`) |
 | **Symbol index** *(P3, rung 2)* | Code structure — identifiers and paths, never content | `spire-review-worker` Postgres (ADR-026) |
 
@@ -489,16 +531,16 @@ record ReviewGenerated(String reviewId, long prId, String commit,
 - The `event_log` **doubles as the transactional outbox**: the dispatcher tails `global_position`,
   publishes to Kafka, and advances a checkpoint (no separate outbox table for the orchestrator).
 
-## 4. Persistence — object store (S3 / MinIO)
+## 4. Persistence — object store (S3-compatible)
 
 Large **in-flight** payloads are encrypted objects, referenced by `…Ref` (the object key) in events.
-Backend is **S3-compatible object storage — MinIO for self-host** — behind a `BlobStore` port
+The design is **S3-compatible object storage** (Garage or SeaweedFS for self-host) behind a `BlobStore` port
 (swappable to AWS S3 / GCS). Established from v1 (not Postgres) to avoid a later migration.
 
 - **What's stored:** the **assembled context** only (transient; can be large — Confluence pages, code
   snippets). **Diffs are NOT stored** (decision 1 — re-fetched by commit). **Findings are NOT objects**
   — they go to a read-model table (§5).
-- **Client-side encryption:** payloads are **Tink-encrypted before upload**, so MinIO only ever holds
+- **Client-side encryption:** payloads are **Tink-encrypted before upload**, so the store only ever holds
   ciphertext; `key_id` travels in object metadata.
 - **Object key:** `CONTEXT/{reviewId}/{uuid}`.
 - **Lifecycle:** a bucket **TTL rule auto-deletes** context objects shortly after a review completes.
@@ -643,7 +685,7 @@ includes the account platform separately from the source type.
 
 ```
  event_log (source of truth, append-only)
-    │  payload.contextRef ─────────►  MinIO/S3 object (encrypted; CONTEXT; transient, TTL)
+    │  payload.contextRef ─────────►  S3 object (encrypted; CONTEXT; transient, TTL)
     │
     │  (dispatcher tails global_position → Kafka → projectors)
     ▼
@@ -666,7 +708,7 @@ includes the account platform separately from the source type.
 
 1. **Persist diffs? NO.** Re-fetched from Bitbucket by `(repo, commit)`; `DiffFetched` carries
    **metadata only** (files/languages/size), never diff content. No source in our storage.
-2. **Object store? S3/MinIO now** (not Postgres) — established from v1 to avoid a later migration; holds
+2. **Object store? S3-compatible now** (not Postgres) — established from v1 to avoid a later migration; holds
    only transient encrypted assembled-context with TTL auto-delete.
 3. **DB topology? One Postgres, schema-per-service** for v1.
 4. **Snapshots? Deferred** until streams grow.
@@ -678,10 +720,11 @@ includes the account platform separately from the source type.
 
 ## 8. Encryption at the data layer (recap, see SECURITY.md)
 - **Encrypted:** `event_log.payload`, `snapshot.state` (Tink AES-GCM envelope, `key_id`, rotation);
-  **MinIO/S3 objects** (client-side Tink before upload); `review_finding.message`/`suggestion` (may quote source).
+  **S3 objects** (client-side Tink before upload); `review_finding.message`/`suggestion` (may quote source).
 - **Cleartext (queryable):** read-model status/counts/ids/branch names, severities, timeline summaries.
 - **Encrypted credentials:** machine accounts in `scm_provider.auth_secret` (AAD
-  `provider:<id>`); vendor API keys and seats in `harness_credential.api_key` (AAD `harness-credential:<id>`, V159).
+  `provider:<id>`); vendor API keys and seats in `harness_credential.api_key` (AAD `harness-credential:<id>`, V159);
+  the keys of a build store in `build_store.access_key_enc` and `secret_key_enc` (AAD `build-store:<id>:<access-key or secret-key>:<place>`, V161; opened only by `BuildStoreCipher`).
 - **Never stored:** diffs/source (re-fetched by commit). Bootstrap encryption and service secrets
   come from the deployment secret store; registered account tokens are encrypted in PostgreSQL.
 

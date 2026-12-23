@@ -288,6 +288,20 @@ check each take one build slot until they end. Reviews have slots of their own a
 
 Each is a whole number of at least 1. The run worker logs both numbers when it starts ("run slots of this worker").
 
+**Work waits for a free slot in the database.** The run worker tells the orchestrator its build slots every 30 seconds, and
+the orchestrator sends no more work than that. What goes first: a check, then a build that continues an item (a later
+step, a retry, a fix), then a first build, then a specification or a plan. Inside each kind the repository with the fewest
+runs in hand goes first. Work that waits moves up one kind every 30 minutes. A `/fix` and a run that you start by hand do
+not wait here, but they count.
+
+- When work waits and no run worker with a build slot has reported for 90 seconds, the bell says so. Start the run worker,
+  or switch its build lane on.
+- A run that has not ended after `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90m; chart value `factory.slotHoldLimit`) no longer
+  counts, and the bell names it. Keep this above `SPIRE_FACTORY_WALL_CLOCK_SECONDS`, or the orchestrator logs a warning.
+- An older run worker does not report. While no worker has ever reported, all work is sent at once, as before.
+- To go back to an older run worker, stop the new one and empty the table: `DELETE FROM orchestrator.run_worker;`. Without
+  that, work waits for ever.
+
 **On Docker**, one slot needs up to 2 CPUs and 4 GiB for its agent, plus its helper containers. Nothing checks the host:
 make sure it has that much free for every slot, reviews included. Then set the variable and run `docker compose up -d`
 again with the same files and profile. A build slot number that is not a number stops the worker, with a message that
@@ -727,6 +741,56 @@ Settings → AI providers holds every vendor key. One key can pay for reviews an
 
 An upgrade to the release that adds this moves your keys and cannot be undone without a backup. Do the steps in
 docs/HISTORY.md, "Upgrading (one pool of provider keys)", first.
+
+## Build storage
+
+Settings → General → **Build storage** says where a finished build is to be kept while it waits. **Disk** is the default and
+needs nothing. **S3** is any S3-compatible bucket: a cloud store, or one of your own such as Garage or SeaweedFS.
+
+Today the setting is only saved and tested. Every build is still kept on disk; a later release starts to use the bucket.
+
+1. Make a bucket that nothing else writes to. The app does not make it.
+2. Make a key that may do only what is needed:
+
+   | Right | On | Why |
+   |---|---|---|
+   | write, read and delete objects | the path in the bucket | to keep a build and remove it later |
+   | list | the bucket | without it the store answers "access denied" for a missing object, and the app cannot tell a lost build from a refused key |
+
+   As an AWS policy, for the bucket `my-builds` and the path `builds`:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+         "Resource": "arn:aws:s3:::my-builds/builds/*"
+       },
+       {
+         "Effect": "Allow",
+         "Action": "s3:ListBucket",
+         "Resource": "arn:aws:s3:::my-builds"
+       }
+     ]
+   }
+   ```
+
+   With an empty path the first resource is `arn:aws:s3:::my-builds/*`. Whether a list right that is limited to the path is
+   enough depends on the store. **Test** shows it.
+3. Enter the address without the bucket, the region, the bucket, the path and both keys. For AWS the address is
+   `https://s3.<region>.amazonaws.com`, with "Path-style address" off. Most other stores want it on.
+4. Press **Test**. It writes, reads and deletes one small file, and asks for one that does not exist. Then save.
+
+- The keys are entered here only. No environment variable or Secret sets them. They are stored encrypted with
+  `SPIRE_ENCRYPTION_KEYSET`.
+- `http://` works only for a private address, and then the builds cross your network unencrypted.
+- The orchestrator calls the store directly. It uses no proxy, and it refuses loopback (`localhost`), link-local and unspecified
+  addresses. With "Path-style address" off it calls `<bucket>.<address>`, so that name must lead to the store. A store in the same Compose project is reached by its service name.
+- Another address, bucket or path is another place. The old one is kept with its keys, so do not delete the old bucket.
+- Saved keys go on to another path of the same bucket. A path that was saved before uses its own keys again. The card shows
+  the end of the access key that Test and Save would use. Another address, bucket or path-style choice needs both keys again.
 
 ## Verifying a deployment
 

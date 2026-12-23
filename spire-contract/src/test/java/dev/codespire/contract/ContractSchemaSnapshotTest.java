@@ -184,7 +184,9 @@ class ContractSchemaSnapshotTest {
             dev.codespire.contract.usage.ForgeApiUsageReported.class,
             dev.codespire.contract.usage.ForgeApiUsageReported.Count.class,
             dev.codespire.contract.usage.ForgeApiUsageReported.Limit.class,
-            dev.codespire.contract.usage.ForgeApiUsageReported.Refusal.class);
+            dev.codespire.contract.usage.ForgeApiUsageReported.Refusal.class,
+            // A run worker's size is its own message on cs.run-worker-status.
+            dev.codespire.contract.event.RunWorkerStatus.class);
 
     /**
      * Component ORDER is preserved, not sorted: it is part of the record's canonical constructor, and

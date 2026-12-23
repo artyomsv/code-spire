@@ -35,7 +35,7 @@ The design is fully specified in `docs/` — **treat those files as the source o
 | `docs/SECURITY.md` | Trust boundaries, OIDC/RBAC, Tink encryption, LLM threat model, cost gaps |
 | `docs/TLS.md` | The five requirements a TLS terminator must satisfy, the identity-provider leg included, three worked topologies, and a symptom table. Code Spire terminates no TLS by design |
 | `docs/REPO-RULES.md` | The `.codespire` file: format, the target-branch rule and why, writing effective rules |
-| `docs/DECISIONS.md` | Architecture decisions and their rationale. ADR-029..040, ADR-042..049 cover the software factory, ADR-050..052 harness reviews, the model catalog and the Kubernetes unit; `docs/factory/` explains them in context |
+| `docs/DECISIONS.md` | Architecture decisions and their rationale. ADR-029..040, ADR-042..049 cover the software factory, ADR-050..052 harness reviews, the model catalog and the Kubernetes unit, ADR-053 the build storage; `docs/factory/` explains them in context |
 | `docs/UNVERIFIED.md` | **Read before claiming something works.** The register of claims the code or the docs make that no test establishes — known-broken-and-guarded, fixed-but-never-run-live, paths no test reaches, and claims needing a corpus or spend. Three milestones in a row shipped a feature that was green, documented, and did not work |
 | `docs/RESEARCH.md` | Market landscape + the PR-Agent code evaluation that justified greenfield |
 | `docs/ROADMAP.md` | Phases P0–P4 with exit criteria |
@@ -415,6 +415,16 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   those threads, so after every new blocking wait of a build, a `/fix` or a check ask `isAbandoned` (`WorkerStopped`)
   before you remove, record or report anything: an interrupted wait looks like a failed run. `RunSlotPools` makes both run
   pools before the library does, so a busy slot logs no blocked-thread warning; a new run lane needs its pool there too.
+  **Work waits for a slot** (artyomsv/code-spire#671, V160, ADR-050 amended 2026-12-23; in CI, not live-proven): a run worker
+  reports its slots on `cs.run-worker-status`; `FactoryQueue` sends the waiting drafts, builds and checks in `FactoryOrder`, and the
+  claim asks `FactorySlots`. A new state that counts as in use needs something that always ends it, and a test of that. Never
+  wait for the `factory-queue` lock, and write nothing about the wait into the row. A claim with no slot throws `NoFreeSlot`, which
+  ends the pass: never send a row after it, it would go out of order. No `run_worker` row means no limit.
+  **The line on the screens** (artyomsv/code-spire#672; built, not live-proven): `FactoryQueueView` shows the rows and the
+  order of the pass; never write a second order in SQL or in the UI. `queue` is null when nothing waits for a slot. A pass sends
+  `'*'` after a start, when what a person can see has changed, or when the last notice failed (`FactoryQueueNotices`): add a field that moves by itself, a time for example, and
+  every open screen reads again every 5 s. Nothing in it may throw. The words are in `workQueue.ts` only.
+  Reads that must agree (counts, rows, workers, an item and its builds) go through one `ReadSnapshot`; never call a forge in it.
   **Step 7, production** (branch `feat/k8s-production`, 2026-12-19; live-proven the same day with a stand-in agent
   on a local kind cluster with the run worker from the chart, and with a host-run worker on the home cluster (Longhorn)
   and on DOKS staging, in docs/factory/M5-K8S-FACTORY-ACCEPTANCE.md): a new block volume holds `lost+found`, so the
@@ -548,6 +558,16 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   refuses and never restarts. `ProviderKeyMove` empties `llm_provider.api_key` at startup: stop every orchestrator first,
   no rollback without a backup. The page is Settings → AI providers (`components/ai-providers/`)
   (docs/superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md; docs/UNVERIFIED.md, "AI providers").
+
+- **Build storage setting** (artyomsv/code-spire#673, V161, ADR-053, 2026-12-23; in CI, not live-proven). Settings → General selects where
+  finished builds are to be kept: disk (default) or an S3-compatible bucket. **Nothing uses it yet.** Package `buildstore`, client
+  `spire-object-store`. The keys come from the form only: never add an environment variable or a fallback for them. A saved key is
+  used only for its address, bucket and path style, which decide the host that is called (`BuildStoreSettings.keysFor`; the
+  dashboard names the same key in `savedKeysFor`, so change both). Open the keys only through
+  `BuildStoreCipher`, in artyomsv/code-spire#674 and later tasks too: its AAD binds each key to its row, its column and its place. Never put an address, a signed link or the store's text in
+  a log line or an exception: only a `StoreFault` leaves the module. The address check is `AddressGuard`, at each connect; it has no switch
+  for loopback, so a test reaches its server at a private address (`TestAddresses`, `S3TestServer`). It is not the `BlobStore` port
+  (docs/UNVERIFIED.md, "Build storage setting").
 
 **Limits that remain:**
 

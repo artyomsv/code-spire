@@ -116,6 +116,11 @@ describe('land step', () => {
     expect(landProgress(landItem({ phase: 'build', land: view({ state: 'fixing', reason: 'land_checks_failed', attempt: 1, attemptsAllowed: 3, fixInProgress: true }) })))
       .toBe('Fixing: a failed check, attempt 1 of 3');
   });
+  it('does not say that it fixes while the build of the fix waits for a slot', () => {
+    const waiting = { queue: { position: 1, waiting: 1, reason: 'waiting_for_slot' }, land: view({ state: 'fixing', reason: 'land_checks_failed', attempt: 1, attemptsAllowed: 3, fixInProgress: true }) };
+    expect(landProgress(landItem({ ...waiting, phase: 'build' }))).toBe('Waiting to fix: a failed check, attempt 1 of 3');
+    expect(landProgress(landItem({ ...waiting, phase: 'verify' }))).toBe('Fixing: a failed check, attempt 1 of 3');
+  });
   it('says a hand-off needs you, with what GitHub said', () => {
     const text = landProgress(landItem({ workflowStatus: 'awaiting_input', reason: 'land_blocked',
       land: view({ state: 'handed', reason: 'land_blocked', message: 'TEST-Required review missing', handedOver: true }) }));

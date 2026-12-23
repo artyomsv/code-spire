@@ -5,14 +5,13 @@ import * as api from '../api';
 import * as auth from '../auth';
 import WorkItems from '../components/work-items/WorkItems';
 import * as sources from '../components/work-items/workSourcesApi';
-import { FakeSocket } from './fakeSocket';
 import { queryWrapper } from './queryWrapper';
+import { mockFeedAndQueue } from './workItemFeed';
 
-/** A signed-in viewer, a fake change feed and no ticket titles or work sources. */
+/** A signed-in viewer, a fake change feed and no ticket titles, work sources or run worker. */
 export function mockRepositoryReads() {
   vi.spyOn(auth, 'apiFetch').mockImplementation(async () => Response.json([]));
-  FakeSocket.sockets = [];
-  vi.stubGlobal('WebSocket', FakeSocket);
+  mockFeedAndQueue();
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({
     authEnabled: true, authenticated: true, user: 'TEST-viewer', roles: ['spire-viewer'],
   });

@@ -4498,9 +4498,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   same and now merges the base branch's current commit, not GitHub's older `base.sha`. The trap: a conflict's marks are
   in the first bundle, so an agent that failed for its own reason would report them; the agent's cause goes first.
   A Recheck keeps the failed
-  round and its run in the list (V160, `superseded`). The agent images hand the step summary over before each bundle, so a
+  round and its run in the list (V162, `superseded`). The agent images hand the step summary over before each bundle, so a
   build that is refused while the agent runs still says what it left.
-  **Upgrading:** roll the run worker, the publisher image and the agent images before the orchestrator, which runs V160. The other way round, a repair is told
+  **Upgrading:** roll the run worker, the publisher image and the agent images before the orchestrator, which runs V162. The other way round, a repair is told
   that a merge is there which nobody made; it is handed over as `review_fix_merge_missing` and a Recheck tries again.
 
 - **Four faults that the proof of parallel builds found (2026-12-23, after v0.4.0, artyomsv/code-spire#690).** Fixed and tested in CI, not
@@ -4530,3 +4530,44 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     in the item's events, and an older orchestrator cannot load the item. An older run worker cannot read such a result that
     was not sent yet, and then sends no later one. To retry or stop the item does not remove it. Then go back only with a
     backup of the database from before the upgrade, or to a version that knows the reason.
+- **Factory work waits for a free slot, in a fair order (2026-12-23, artyomsv/code-spire#671).** Part 2 of
+  artyomsv/code-spire#666. Tested in CI, not live-proven. A run worker reports its build slots on `cs.run-worker-status`
+  every 30 s (V160 `run_worker`). `FactoryQueue` replaces the three schedules that sent every waiting row at once: one pass
+  orders the drafts, builds and checks together (`FactoryOrder`) and the claim of each asks `FactorySlots` for a free slot
+  under a lock that is tried and never waited for. Before, the first repository with ten tickets filled Kafka, and
+  the next repository waited behind all of them.
+  - **Found on the way.** A check whose item has no execution any more was never closed by `WorkVerifyDeadline`: it skipped
+    the row for ever. With slots that would hold one for ever, so the deadline now closes the row.
+
+  Upgrading (V160 runs at start, nothing to set):
+  - Roll the orchestrator before the run worker. While no worker has reported, all work is sent at once, as before.
+  - Upgrade every run worker. An older one beside a new one does not report, so its slots are not counted.
+  - To go back to an older run worker, stop the new one and run `DELETE FROM orchestrator.run_worker;`. Without that no
+    work is sent: the orchestrator knows of a worker and sees none.
+  - While the orchestrator itself is replaced, the old one still sends without a limit. That work waits in Kafka, as before.
+- **The line for a build slot on the screens (2026-12-23, artyomsv/code-spire#672).** Part 2 of artyomsv/code-spire#666.
+  Tested in CI, not live-proven. An item that waits looked the same as one that runs. `FactoryQueueView` now gives each item its
+  place in the order that `FactoryQueue` sends with, `GET /api/factory-queue` gives the slots, and the Work items list and the
+  item say "Waiting for a slot, 3rd of 5" or that no run worker takes the work.
+  - **Found on the way.** To compare each pass only with the end of the last one misses the usual case with one slot: a build
+    ends, a screen reads the line, and the next pass gives the slot to its check. The numbers are then the old ones again, so no
+    notice would go out and the screen would keep what it read. A pass now also compares what it finds before it sends.
+  - **Found by the review.** The counts and the rows were two reads, so a build sent between them could hide a wait. They are
+    one snapshot now (`ReadSnapshot`, which was `DashboardSnapshot`), for the pass too. `FactoryOrder` compared the first row of every
+    repository for each place; it now keeps those rows sorted, because the whole order is made at each screen read.
+
+  Upgrading: nothing to do, and no migration.
+- **The build storage setting (2026-12-23, artyomsv/code-spire#673).** First task of part 3 of artyomsv/code-spire#666. Tested in
+  CI, not live-proven. An admin chooses in Settings → General where finished builds are to be kept: on disk, the default, or
+  in an S3-compatible bucket (V161 `build_store` and `build_store_selection`, ADR-053). Nothing uses the bucket yet. The client
+  is the new module `spire-object-store`: the AWS SDK for Java 2 behind small types of our own, one attempt for each call, a name
+  lookup that refuses loopback, link-local and unspecified addresses at every connect, and a named cause instead of the store's text.
+  - **The test server is SeaweedFS** (`S3TestServer`, Apache-2.0, pinned by digest). It checks signatures and the rights of a key.
+    MinIO's repository is archived, and Garage is AGPL. The later storage tasks use the same server.
+  - **Found on the way.** The root build held `httpclient5` at 5.6.3 for an advisory. The SDK asks for 5.6.4, so the force would
+    have pinned it down. It is 5.6.4 now.
+
+  Upgrading (V161 runs at start, nothing to set):
+  - Roll the orchestrator before the dashboard. An older orchestrator does not know the setting, and the card then says that it
+    cannot be read.
+  - An older orchestrator can run on this database: it does not read the new tables.

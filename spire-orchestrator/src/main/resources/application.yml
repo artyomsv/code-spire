@@ -237,6 +237,19 @@ mp:
           offset:
             reset: earliest
         failure-strategy: ignore
+      # Each run worker's slots, for the factory queue. Earliest and ignore, as above: a status stored late is
+      # corrected by the next one, 30 s later.
+      run-worker-status-in:
+        connector: smallrye-kafka
+        topic: cs.run-worker-status
+        group:
+          id: spire-orchestrator-run-worker-status
+        value:
+          deserializer: dev.codespire.orchestrator.work.RunWorkerStatusDeserializer
+        auto:
+          offset:
+            reset: earliest
+        failure-strategy: ignore
       work-integration-in:
         connector: smallrye-kafka
         topic: cs.work-integration
@@ -470,6 +483,10 @@ spire:
   # after an item lost its authority, where a started publisher cannot be stopped. Startup refuses under 30 or over 3600.
   # Not under factory: that block is a strict mapping (FactoryConfig) with many hand-written copies in tests.
   work-publication-permit-seconds: ${SPIRE_WORK_PUBLICATION_PERMIT_SECONDS:30}
+  # How long a factory run without news holds a run worker's slot (FactorySlots), from the agent's start, or from the
+  # send when the agent never started. A run that ends gives its slot back at once; this is for one that never says so.
+  # Keep it above the longest run (SPIRE_FACTORY_WALL_CLOCK_SECONDS) plus an image pull. Not under factory, as above.
+  factory-slot-hold-limit: ${SPIRE_FACTORY_SLOT_HOLD_LIMIT:90m}
   # How subscription seats are renewed before their 10-day access token expires (SeatRenewal). The
   # client and address are the vendor CLI's own: read from the codex-cli 0.156.1 binary on 2026-10-08.
   # The address answered a placeholder refresh token for this client with 401 token_expired, and a

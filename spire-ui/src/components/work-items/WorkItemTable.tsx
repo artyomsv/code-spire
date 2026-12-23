@@ -2,8 +2,8 @@ import { Link } from 'react-router';
 import { formatCost } from '../../money';
 import { formatEventTime } from '../../format';
 import JourneyStrip, { JourneyLegend } from './JourneyStrip';
-import { nextAction, type WorkItemRow } from './workJourney';
-import { workReason } from './workReasons';
+import { nextAction, rowReason, type WorkItemRow } from './workJourney';
+import { queuePlace } from './workQueue';
 import { WorkflowStatus } from './WorkItems';
 
 interface Props {
@@ -38,12 +38,9 @@ export default function WorkItemTable({ rows, titles, busy, repo }: Props) {
               <Link className="work-title" to={`/work-items/${encodeURIComponent(row.id)}`}>{title ?? row.issueKey}</Link>
               <div className="prov-sub">{title ? `${row.issueKey} · ` : ''}{row.repository}</div>
             </td>
-            <td><div className="work-where"><JourneyStrip item={row} /><span><WorkflowStatus status={row.workflowStatus} /> <span className="prov-sub">{row.phase}</span></span></div></td>
+            <td><div className="work-where"><JourneyStrip item={row} /><span><WorkflowStatus status={row.workflowStatus} queue={queuePlace(row)} /> <span className="prov-sub">{row.phase}</span></span></div></td>
             <td>
-              {/* The health of the automatic preparation is more specific than the workflow reason it
-                  sits under: "a specification is required" is true of an empty ticket and of a
-                  repository with no build setup alike. */}
-              <div className="work-why">{row.preparationHealth ? workReason(row.preparationHealth.reason) : workReason(row.reason)}</div>
+              <div className="work-why">{rowReason(row)}</div>
               {action && <Link className="btn sm work-next" to={action.to}>{action.label}</Link>}
             </td>
             <td className="mono">{row.profile ? `${row.profile.name} v${row.profile.version}` : '—'}</td>

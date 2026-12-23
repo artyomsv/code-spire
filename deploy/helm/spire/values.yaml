@@ -299,6 +299,9 @@ factory:
   # disk and clone; otherwise the orchestrator's own default of 30, which fits a run worker on a Docker host. Raise it
   # when deliveries stop with publication_permit_expired, for example on slow network storage.
   publicationPermitSeconds: ""
+  # How long a factory run may count against the run workers' build slots without an end (SPIRE_FACTORY_SLOT_HOLD_LIMIT),
+  # as whole seconds, minutes or hours: "90m". Empty: the orchestrator's own default of 90m.
+  slotHoldLimit: ""
   # Harness name -> agent image, rendered as SPIRE_FACTORY_AGENT_IMAGE_<NAME> on the orchestrator (the
   # name upper-cased, a dash becoming an underscore). A new harness is a value here, never a template.
   # A name with no value: when this chart deploys the run worker, <image.registry>/spire-agent-<name> at the chart's

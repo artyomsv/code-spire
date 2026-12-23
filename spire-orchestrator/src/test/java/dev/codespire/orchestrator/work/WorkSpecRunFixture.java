@@ -38,7 +38,9 @@ abstract class WorkSpecRunFixture extends WorkPreparedFixture {
 
     @Inject BuildDefaults defaults;
     @Inject WorkDraftSweep draftSweep;
-    @Inject WorkPrepareDispatcher prepare;
+    @Inject WorkPrepareDispatcher drafts;
+    /** The specifications and the plans alone, whatever else waits. */
+    EffectDrain prepare;
 
     final List<RunCommand.ExecuteWorkDraftRun> draftRuns = new ArrayList<>();
     final List<RunResult> proposed = new ArrayList<>();
@@ -46,6 +48,7 @@ abstract class WorkSpecRunFixture extends WorkPreparedFixture {
 
     @BeforeEach
     void specRunSetup() {
+        prepare = EffectDrain.ofDrafts(queueRows, drafts);
         stubHead();
         defaults.save(repository, new BuildDefaults.Input(defaults.get(repository).revision(), "main", "codex", model, null, null,
                 List.of(), null, BuildDefaults.GENERATED), "TEST-spec-admin");

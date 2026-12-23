@@ -34,6 +34,15 @@ class StopTimeTest {
         assertTrue(refused.getMessage().contains("SPIRE_RUN_SHUTDOWN_BUDGET"), refused.getMessage());
     }
 
+    /** 52.5 + 5 + 1 + 1 = 59.5: only the half second for the last status brings it to the kill. */
+    @Test
+    void theWaitForTheLastStatusCounts() {
+        List<StopTime.PoolStop> pools = List.of(SHIPPED, SHIPPED);
+
+        assertDoesNotThrow(() -> StopTime.verify(Duration.ofMillis(52_499), pools));
+        assertThrows(IllegalStateException.class, () -> StopTime.verify(Duration.ofMillis(52_500), pools));
+    }
+
     @Test
     void aPoolWithTheLibrarysOwnValuesIsRefused() {
         assertThrows(IllegalStateException.class, () -> starts(1, SHIPPED, LIBRARY));

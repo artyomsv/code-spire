@@ -50,7 +50,7 @@ abstract class WorkReviewFixFixture extends WorkLandFixture {
         domain.on(completed);
     }
     RunCommand.ExecuteWorkRun dispatchedFix() {
-        int before=heldCommands.size();dispatcher.drain();
+        int before=heldCommands.size();drainFix();
         assertEquals(before+1,heldCommands.size(),"one fix run is dispatched");
         return heldCommands.getLast();
     }

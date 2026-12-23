@@ -20,6 +20,7 @@ libraries you build *against* are Apache-2.0, the services you *run* are FSL.
 | `spire-scm-github` | Apache-2.0 | Same. |
 | `spire-scm-gitlab` | Apache-2.0 | Same. |
 | `spire-http` | Apache-2.0 | Shared pinned-redirect JSON client every context adapter builds on. No product value on its own. |
+| `spire-object-store` | Apache-2.0 | A small client for one S3-compatible bucket. No product value on its own. |
 | `spire-context-jira` | Apache-2.0 | Reference context provider. |
 | `spire-context-confluence` | Apache-2.0 | Same. |
 | `spire-context-github` | Apache-2.0 | Same. |

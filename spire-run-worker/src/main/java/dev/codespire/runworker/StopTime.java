@@ -10,7 +10,8 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 /**
  * Refuses a worker whose stop would not fit in the time it gets before it is killed.
  *
- * <p>A stop has two parts, one after the other. First {@link ReadOnlyRunShutdown} ends the read-only runs, within
+ * <p>A stop has three parts, one after the other. First {@link RunWorkerStatusReporter} says that this worker has no
+ * slot, and waits at most {@link RunWorkerStatusReporter#STOP_WAIT} for the broker. Then {@link ReadOnlyRunShutdown} ends the read-only runs, within
  * {@code spire.run.shutdown-budget}. Then the messaging library waits for the threads of the two run pools, and after
  * {@code shutdown-timeout} interrupts them. The interrupt must come before the kill: it is what lets a build's thread
  * end while the database is still there, and it ends the wait of the whole stop.
@@ -49,10 +50,11 @@ public class StopTime {
     static void verify(Duration budget, List<PoolStop> pools) {
         Duration waits = pools.stream().map(PoolStop::timeout).max(Duration::compareTo).orElse(Duration.ZERO);
         Duration looks = pools.stream().map(PoolStop::checkInterval).reduce(Duration.ZERO, Duration::plus);
-        Duration needed = budget.plus(waits).plus(looks);
+        Duration needed = budget.plus(RunWorkerStatusReporter.STOP_WAIT).plus(waits).plus(looks);
         if (needed.compareTo(HeartbeatLiveness.STOP_GRACE) >= 0) {
             throw new IllegalStateException("spire.run.shutdown-budget (SPIRE_RUN_SHUTDOWN_BUDGET, " + budget.toSeconds()
-                    + "s) + the wait for the run pools (" + waits.toSeconds() + "s) + their check intervals ("
+                    + "s) + the wait for the last status (" + RunWorkerStatusReporter.STOP_WAIT.toMillis()
+                    + "ms) + the wait for the run pools (" + waits.toSeconds() + "s) + their check intervals ("
                     + looks.toSeconds() + "s) = " + needed.toSeconds() + "s, which is not below the stop grace ("
                     + HeartbeatLiveness.STOP_GRACE.toSeconds() + "s): the process would be killed before its builds are"
                     + " interrupted. Lower SPIRE_RUN_SHUTDOWN_BUDGET.");

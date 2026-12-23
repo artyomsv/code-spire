@@ -35,6 +35,7 @@ COPY spire-harness/build.gradle.kts spire-harness/
 COPY spire-harness-claude-code/build.gradle.kts spire-harness-claude-code/
 COPY spire-harness-codex/build.gradle.kts spire-harness-codex/
 COPY spire-http/build.gradle.kts spire-http/
+COPY spire-object-store/build.gradle.kts spire-object-store/
 COPY spire-llm/build.gradle.kts spire-llm/
 COPY spire-llm-catalog/build.gradle.kts spire-llm-catalog/
 COPY spire-model-proxy/build.gradle.kts spire-model-proxy/

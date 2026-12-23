@@ -1,0 +1,101 @@
+package dev.codespire.orchestrator.work;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.codespire.orchestrator.work.FactoryOrder.Kind;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
+import jakarta.inject.Inject;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Which kind each waiting row of a generated item is, and the gate of a specification. The kinds of a land fix and of
+ * a review fix are asserted where those tests dispatch one.
+ */
+@QuarkusTest
+@TestSecurity(user = "TEST-spec-admin", roles = "spire-admin")
+class FactoryQueueKindsIT extends WorkStepsFixture {
+
+    @Inject FactoryQueueView view;
+
+    /** The build of an item is in {@link FactoryQueueViewIT}. */
+    @Test
+    void theItemOfADraftAndOfACheckHasAPlace() throws Exception {
+        String id = started("autonomous", 94);
+        workerWithSlots(0);
+        assertEquals(List.of(Kind.DRAFT), queueKinds());
+        assertTrue(view.find().shown().places().containsKey(id), "a draft");
+
+        executeWith("DELETE FROM run_worker");
+        saga.on(artifact(dispatched(), SPEC));
+        draftSweep.sweep();
+        saga.on(artifact(dispatched(), plan(1)));
+        dispatcher.drain();
+        saga.on(ready(last(), "1".repeat(40), "TEST-decision"));
+        workerWithSlots(0);
+        assertEquals(List.of(Kind.CHECK), queueKinds());
+        assertTrue(view.find().shown().places().containsKey(id), "a check");
+    }
+
+    @Test
+    void aFirstStepIsAFirstBuildAndTheLaterOnesAndARetryContinueTheItem() throws Exception {
+        String id = started("autonomous", 91);
+        assertEquals(List.of(Kind.DRAFT), queueKinds());
+        saga.on(artifact(dispatched(), SPEC));
+        draftSweep.sweep();
+        assertEquals(List.of(Kind.DRAFT), queueKinds(), "a plan is a draft too");
+        saga.on(artifact(dispatched(), plan(2)));
+        assertEquals(List.of(Kind.FIRST_BUILD), queueKinds());
+        dispatcher.drain();
+
+        saga.on(ready(last(), "1".repeat(40), "TEST-decision"));
+        assertEquals(List.of(Kind.CHECK), queueKinds());
+        verifier.drain();
+        verifyResults.apply(passed(verifies.getLast()));
+        assertEquals(List.of(Kind.CONTINUATION), queueKinds(), "the second step");
+        dispatcher.drain();
+
+        failVerify(id, "2".repeat(40), "TEST-decision");
+        assertEquals(200, retry(id).status());
+        assertEquals(List.of(Kind.CONTINUATION), queueKinds(), "a retry");
+    }
+
+    @Test
+    void aSpecificationWaitsForASlotAndWritesNothingAboutIt() throws Exception {
+        String id = started("autonomous", 92);
+        UUID attempt = store.load(id).progress().attemptId();
+        workerWithSlots(0);
+
+        assertThrows(NoFreeSlot.class, () -> drafts.dispatch(EffectDrain.turn(attempt)));
+
+        assertEquals("pending", effectState(attempt));
+        assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE attempt_id=? AND reason IS NULL AND deferrals=0", attempt));
+        workerWithSlots(1);
+        assertTrue(drafts.dispatch(EffectDrain.turn(attempt)));
+        assertEquals(1, slotsInUse());
+    }
+
+    /** A draft that reaches its claim after a failed read is deferred, before the claim asks for a slot. */
+    @Test
+    void aDeferredSpecificationIsNotInTheOrderUntilItsTime() throws Exception {
+        String id = started("autonomous", 93);
+        UUID attempt = store.load(id).progress().attemptId();
+        workerWithSlots(0);
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/branches/main")).willReturn(aResponse().withStatus(503)));
+
+        assertFalse(drafts.dispatch(EffectDrain.turn(attempt)));
+
+        assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE attempt_id=? AND deferrals=1 AND retry_after>now()", attempt));
+        assertEquals(List.of(), queueKinds());
+        executeWith("UPDATE work_prepare_effect SET retry_after=now()-interval '1 second' WHERE attempt_id=?", attempt);
+        assertEquals(List.of(Kind.DRAFT), queueKinds());
+    }
+}

@@ -12,6 +12,7 @@ import { getReviewDiffLimit } from '../reviewDiffLimitApi';
 import { getReviewMaxAgents } from '../reviewMaxAgentsApi';
 import { getAutomaticRestart } from '../automaticRestartApi';
 import { getCheckLogLimit } from '../checkLogLimitApi';
+import BuildStoreCard from './BuildStoreCard';
 import CapFields, { initialCapFields } from './CapSettings';
 import ConversationFields from './ConversationSettings';
 import ReviewFields from './ReviewSettings';
@@ -179,6 +180,7 @@ export default function SettingsGeneral() {
           )}
         </div>
       </div>
+      <BuildStoreCard />
     </section>
   );
 }
