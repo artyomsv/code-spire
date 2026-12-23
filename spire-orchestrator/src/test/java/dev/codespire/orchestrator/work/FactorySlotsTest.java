@@ -82,7 +82,7 @@ class FactorySlotsTest {
     }
 
     private void worker(String id, int buildSlots) {
-        statuses.keep(new RunWorkerStatus(id, RunWorkerStatus.Arm.DOCKER, buildSlots, Instant.EPOCH));
+        statuses.keep(new RunWorkerStatus(id, "DOCKER", buildSlots, Instant.EPOCH));
     }
 
     @ParameterizedTest
@@ -154,12 +154,12 @@ class FactorySlotsTest {
     void aBrokenStatusIsDroppedNotThrown() {
         statuses.keep(null);
         statuses.keep(new RunWorkerStatus("TEST-one", null, 2, Instant.EPOCH));
-        statuses.keep(new RunWorkerStatus("TEST-one", RunWorkerStatus.Arm.DOCKER, -1, Instant.EPOCH));
+        statuses.keep(new RunWorkerStatus("TEST-one", "DOCKER", -1, Instant.EPOCH));
         assertFalse(slots.usage().isGated());
         try (RunWorkerStatusDeserializer deserializer = new RunWorkerStatusDeserializer()) {
             assertNull(deserializer.deserialize("cs.run-worker-status", "not json".getBytes(StandardCharsets.UTF_8)));
             String json = "{\"workerId\":\"TEST-one\",\"arm\":\"KUBERNETES\",\"buildSlots\":2,\"at\":\"1970-01-01T00:00:00Z\"}";
-            assertEquals(new RunWorkerStatus("TEST-one", RunWorkerStatus.Arm.KUBERNETES, 2, Instant.EPOCH),
+            assertEquals(new RunWorkerStatus("TEST-one", "KUBERNETES", 2, Instant.EPOCH),
                     deserializer.deserialize("cs.run-worker-status", json.getBytes(StandardCharsets.UTF_8)));
         }
     }

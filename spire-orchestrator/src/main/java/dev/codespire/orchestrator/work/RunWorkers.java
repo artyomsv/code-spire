@@ -31,7 +31,7 @@ public class RunWorkers {
                        SET arm = EXCLUDED.arm, build_slots = EXCLUDED.build_slots, seen_at = EXCLUDED.seen_at
                     """)) {
                 ps.setString(1, status.workerId());
-                ps.setString(2, status.arm().name());
+                ps.setString(2, status.arm());
                 ps.setInt(3, status.buildSlots());
                 ps.executeUpdate();
             }

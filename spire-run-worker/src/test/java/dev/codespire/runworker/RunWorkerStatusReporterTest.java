@@ -74,14 +74,14 @@ class RunWorkerStatusReporterTest {
         RunWorkerStatus status = sent.getFirst().value();
         assertEquals(reporter.leases.ownerId(), status.workerId());
         assertEquals(status.workerId(), sent.getFirst().key(), "one worker's statuses keep their order");
-        assertEquals(RunWorkerStatus.Arm.DOCKER, status.arm());
+        assertEquals("DOCKER", status.arm());
     }
 
     @Test
     void aKubernetesWorkerSaysSo() {
         reporter("kubernetes").started(new StartupEvent());
 
-        assertEquals(RunWorkerStatus.Arm.KUBERNETES, sent.getFirst().value().arm());
+        assertEquals("KUBERNETES", sent.getFirst().value().arm());
     }
 
     @Test

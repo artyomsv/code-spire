@@ -21,6 +21,7 @@ public class WorkRunDispatcher {
     @Inject WorkRunAssembly assembly;
     @Inject FactoryRunProjection runs;
     @Inject WorkRunTransport transport;
+    @Inject WorkLandFixes landFixes;
     @Inject FactorySlots slots;
 
     /** @return whether the build holds a slot now: it was sent, or nobody can say that it was not */

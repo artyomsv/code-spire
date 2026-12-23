@@ -1,7 +1,6 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.event.RunWorkerStatus;
-import dev.codespire.runtime.RuntimeType;
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
 import io.quarkus.scheduler.Scheduled;
@@ -91,7 +90,7 @@ public class RunWorkerStatusReporter {
 
     private CompletableFuture<Void> send(int buildSlots) {
         try {
-            RunWorkerStatus status = new RunWorkerStatus(leases.ownerId(), arm(), buildSlots, Instant.now());
+            RunWorkerStatus status = new RunWorkerStatus(leases.ownerId(), WorkerRuntimes.selected(runtimeName.orElse(null)).name(), buildSlots, Instant.now());
             return statuses.send(Record.of(status.workerId(), status)).toCompletableFuture()
                     .whenComplete((taken, refused) -> {
                         if (refused != null) {
@@ -102,10 +101,5 @@ public class RunWorkerStatusReporter {
             LOG.warnf(refused, "this worker's status was not sent; the next one follows");
             return CompletableFuture.failedFuture(refused);
         }
-    }
-
-    private RunWorkerStatus.Arm arm() {
-        RuntimeType runtime = WorkerRuntimes.selected(runtimeName.orElse(null));
-        return runtime == RuntimeType.KUBERNETES ? RunWorkerStatus.Arm.KUBERNETES : RunWorkerStatus.Arm.DOCKER;
     }
 }
