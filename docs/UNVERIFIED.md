@@ -3090,7 +3090,7 @@ account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-com
 
 The administrator preview has not been observed against a live forge. Compare the displayed branch,
 base, pull request and remaining runs with a suspended delivered item and verify that repeated reads
-leave its history and runs unchanged. Continue is still disabled. Once available, a person with dashboard
+leave its history and runs unchanged. Continue at delivered review is unverified. A person with dashboard
 and forge access must record generation, pull request, head, reviewer request and build count before
 and after Continue. Confirm a fresh review at the current head on the same generation and pull request
 with no new build. Keep this entry until that evidence is recorded.

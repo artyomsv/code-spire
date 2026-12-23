@@ -382,8 +382,7 @@ plan as supplied and builds step 1 again, with no `SPEC` or `PLAN` run. Otherwis
 `POST /api/work-items/{id}/resume` gains `regenerate`, honoured only with `readmit`: `WorkDraftLifecycle.regenerated`
 starts the new generation (milestone `READMITTED`, reason `regenerated`) with an admitted draft and no preparation,
 and the item parks at `specification_to_write` for the draft sweep. Every readmission refusal applies first with its
-own reason (a suspended item included); then a composed item is refused `regenerate_unavailable`. A resume after a
-takeover that drops the preparation (`WorkDraftLifecycle.unprepared`) drops the plan cursor and a generated item's draft with it. The item
+own reason outside suspension. A composed item is refused `regenerate_unavailable`. The item
 view carries `generated` (the item has a draft), which is when the readmit action offers Regenerate.
 
 **Revise** (`POST /api/approvals/{id}/revise {expectedVersion, idempotencyKey, note}`, `spire-admin`, a note required)
@@ -399,14 +398,19 @@ is refused `revision_limit_reached` (409) and the gate stays open; a gate that i
 Takeover records stable actor IDs in `WorkControl`, supersedes open gates and invalidates pending
 effects. Deliberate authorized commands are classified before generic comment takeover. Resume
 requires the server-derived operator subject, expected revision and note, fresh issue/repository/
-head/policy evidence, and a new generation. Retired items cannot resume. See the
+head/policy evidence, a choice and a matching preview binding. Retired items cannot resume. See the
 [acceptance record](factory/M3-ACCEPTANCE.md) for measured journeys and remaining live limits.
 
 ### Suspended work preview
 
 A verified administrator can read `GET /api/work-items/{id}/resume-preview`. A viewer receives 403,
 an unknown item 404 and an item outside suspension or changed during the read 409. The response is
-uncached. Reading it neither appends an event nor authorizes work. The existing resume POST is unchanged.
+uncached. Reading it neither appends an event nor authorizes work. For suspended items send
+`POST /api/work-items/{id}/resume` with `expectedRevision`, `binding`, `choice` and a nonblank `note`.
+The administrator comes from the authenticated subject. Missing or unknown choices, blank notes
+and readmit or regenerate requests are invalid (400). An unsupported choice, changed revision,
+stale binding or conflicting hold leaves the item unchanged (409). Refresh the preview before retrying.
+Ordinary recheck and readmission outside suspension retain their existing payloads.
 
 - `revision`, `phase` and `generation` identify the suspended item. Treat `binding` as opaque. It binds the
   last event, source authority, policy and setup revisions, current ticket evidence, observed targets
@@ -419,9 +423,16 @@ uncached. Reading it neither appends an event nor authorizes work. The existing 
   resulting generation, consequence, candidate start head, builds, availability and refusal codes.
   `builds.immediate` counts builds on selection. `builds.minimum` includes subsequent steps and is
   null when unknown. `builds.shortfall` compares a known minimum to remaining runs.
-- All choices currently return `available: false` and `resume_choice_not_supported`. Additional
-  refusals describe missing or inconsistent evidence, policy, spending or capability constraints.
+- Only `CONTINUE` at delivered review is supported. Other commands report `resume_choice_not_supported`.
+  A review fix that holds the pull request, a landed item or an uncertain merge still blocks recovery.
   A candidate checkpoint still requires validation before use.
+
+Continue records `OPERATOR_RESUMED` with reason `resume_continue`, operator, trimmed note, head and
+generation. Its cause includes the choice and a decision UUID. Review starts in the existing generation,
+subject to the current review approval mode. The new attempt gets its own reviewer request receipt.
+A registered review gets a forced round on the verified branch head, even on the same commit.
+The attempt records a minimum round and requires completion on that head. A moved head loses
+the old verification and acceptance. Spending, approved drafts and the completed step chain survive.
 
 ## Land (M4 slice 2, ADR-048)
 

@@ -339,9 +339,20 @@ pushes and merge, from the recorded or the current bot identity, belong to the l
 
 ### Preview recovery after takeover
 
-As an administrator, use `GET /api/work-items/{id}/resume-preview` to inspect a suspended item.
-The three choices are preview only. The existing Recheck and resume command still starts a generation.
-Read the refusal codes before acting. Repeat the preview after a ticket edit, branch push or policy change.
+As an administrator, open **Recheck and resume** on a suspended item. Check the pull request number,
+current work branch head, configured base and remaining runs. The same information is available at
+`GET /api/work-items/{id}/resume-preview`. Only **Continue** during delivered review is enabled so far.
+Other phases and both restarts remain unavailable.
+
+Select **Continue**, explain why work can continue in the resume note and choose **Resume work**.
+Cancel leaves the suspension in place. If the ticket, policy, revision or head changes, reopen the
+preview and check the new evidence before selecting again. Missing or conflicting evidence must be
+corrected first. A pending review fix or uncertain merge still holds the pull request.
+
+Review uses the current work branch tip, including a person's push. A review approval policy opens
+a fresh review decision. Once authorized, the reviewer gets a fresh request even for a previously
+reviewed commit. A clean review advances normally. Blocking findings follow the usual review fix
+rules. An exhausted build allowance still permits review, but a fix needs another run.
 
 | Choice | What would happen | Minimum build runs |
 |---|---|---|

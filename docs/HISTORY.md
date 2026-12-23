@@ -4763,5 +4763,7 @@ an older one cannot read. A deleted place has no keys, and the older setting pag
 
 Added an administrator read for suspended items after the four-step delivery of artyomsv/code-spire#645.
 It separates the prepared and configured bases from the delivered head, checks current evidence and
-estimates build costs from cumulative usage and the step cursor. All three choices remain disabled.
-The dashboard and resume command retain their existing behavior.
+estimates build costs from cumulative usage and the step cursor. Recheck and resume now requires a
+deliberate choice and a note bound to that preview. Continue at delivered review keeps the generation,
+drafts, completed steps, pull request and build count while asking for a fresh round on the verified
+branch head. The other choices and phases remain disabled.
