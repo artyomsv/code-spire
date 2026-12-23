@@ -49,6 +49,20 @@ class WorkReviewFixDecisionTest {
         assertEquals(item.progress().attemptId(),next.progress().attemptId());
         assertEquals("completed",next.progress().attemptState());
     }
+    @Test void onlyAnInterruptedBuildCanReclaimAnOpenBatch() {
+        WorkItemEvent review = atReview("auto");
+        WorkItemEvent request = WorkReviewFixLifecycle.requested(review);
+        WorkItemEvent build = enter(request, WorkItemLifecycle.EntryMode.REVIEW_FIX);
+        WorkItemEvent takeover = WorkItemLifecycle.state(build, "suspended", "human_takeover", "HUMAN_TAKEOVER",
+                null, build.progress().reserve(false));
+        List<WorkItemEvent> history = List.of(review, request, build, takeover);
+        assertTrue(WorkReviewFixLifecycle.interruptedBuild(history));
+        assertTrue(WorkReviewFixLifecycle.holdsPullRequest(history));
+        assertTrue(WorkReviewFixLifecycle.stoppable(takeover, history));
+        assertFalse(WorkReviewFixLifecycle.interruptedBuild(List.of(review, request, build)));
+        assertFalse(WorkReviewFixLifecycle.interruptedBuild(List.of(review, takeover)));
+    }
+
     @Test void onlyADeliveredReviewCanRequestAFix(){
         WorkItemEvent item=atReview("auto");
         assertThrows(IllegalStateException.class,()->WorkReviewFixLifecycle.requested(before(item,"land")));
@@ -165,6 +179,7 @@ class WorkReviewFixDecisionTest {
         WorkItemEvent suspended=WorkItemLifecycle.state(history.getLast(),"suspended","human_takeover","HUMAN_TAKEOVER",null,history.getLast().progress());
         List<WorkItemEvent> takenOver=new ArrayList<>(history);takenOver.add(suspended);
         assertTrue(WorkReviewFixLifecycle.inProgress(takenOver),"a takeover leaves the pull request open");
+        assertFalse(WorkReviewFixLifecycle.interruptedBuild(takenOver), "verify is not a build");
         assertTrue(WorkReviewFixLifecycle.stoppable(suspended,takenOver));
         assertFalse(WorkReviewFixLifecycle.stoppable(item,List.of(item)));
         // A recheck that leaves the handed head at review keeps Stop, and a takeover after a hand-off keeps the hold.

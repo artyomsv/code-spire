@@ -51,25 +51,10 @@ public class WorkResumePreview {
         WorkItemEvent checked = checked(item, observed);
         BuildDefaults.Defaults setup = defaults.get(item.repositoryId());
         WorkItemLifecycle.EntryMode mode = WorkStepLifecycle.entryMode(facts);
-        WorkStepAssembly.Retry retry = null;
-        if (WorkStepAssembly.ordinaryBuild(checked) && !mode.fixesPullRequest()) {
-            try (Connection c = dataSource.getConnection()) {
-                retry = store.retry(c, checked);
-            } catch (SQLException failure) {
-                throw WorkSourceRegistry.database(failure);
-            }
-            if (!stores.checkpointAvailable(retry.checkpointRun()))
-                retry = new WorkStepAssembly.Retry(retry.step(), retry.total(), null, null, "checkpoint_unconfirmed");
-        }
         ResumeTargets.Targets target = targets.read(item, setup.baseBranch());
-        WorkFixResume.Evidence fix = null;
-        if ("build".equals(item.phase()) && mode.fixesPullRequest()) {
-            try (Connection c = dataSource.getConnection()) {
-                fix = fixes.read(c, history, new WorkFixResume.Input(observed, target));
-            } catch (SQLException failure) {
-                throw WorkSourceRegistry.database(failure);
-            }
-        }
+        WorkStepAssembly.Retry retry = mode.fixesPullRequest() ? null : retry(checked);
+        WorkFixResume.Evidence fix = "build".equals(item.phase()) && mode.fixesPullRequest()
+                ? fix(history, new WorkFixResume.Input(observed, target)) : null;
         ResumeOptions.Evidence evidence = new ResumeOptions.Evidence(target, fix,
                 observed.artifacts(), retry, preparation.localRefusal(setup), capabilities(checked),
                 refusals(history, observed), WorkReviewFixLifecycle.holdsPullRequest(facts) ? "readmission_review_fix_pending" : null);
@@ -79,6 +64,26 @@ public class WorkResumePreview {
         if (history(id).size() != history.size()) throw conflict("work_item_changed");
         return new Checked(new Preview(history.size(), binding, item.phase(), item.generation(), evidence.targets(), options.budget(), retry,
                 "Each additional retry or fix uses another build run. Usage carries across generations.", choices), observed, setup.revision(), history.getLast().eventId(), fix);
+    }
+
+    private WorkStepAssembly.Retry retry(WorkItemEvent checked) {
+        if (!WorkStepAssembly.ordinaryBuild(checked)) return null;
+        WorkStepAssembly.Retry retry;
+        try (Connection c = dataSource.getConnection()) {
+            retry = store.retry(c, checked);
+        } catch (SQLException failure) {
+            throw WorkSourceRegistry.database(failure);
+        }
+        return stores.checkpointAvailable(retry.checkpointRun()) ? retry
+                : new WorkStepAssembly.Retry(retry.step(), retry.total(), null, null, "checkpoint_unconfirmed");
+    }
+
+    private WorkFixResume.Evidence fix(List<EventEnvelope> history, WorkFixResume.Input input) {
+        try (Connection c = dataSource.getConnection()) {
+            return fixes.read(c, history, input);
+        } catch (SQLException failure) {
+            throw WorkSourceRegistry.database(failure);
+        }
     }
 
     private WorkItemEvent checked(WorkItemEvent item, Observation observed) {

@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkProgress;
 import dev.codespire.orchestrator.work.WorkItemControl.ResumeRequest;
 import dev.codespire.orchestrator.work.WorkItemTransitions.Observation;
@@ -11,7 +12,6 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
-import dev.codespire.contract.work.WorkItemLifecycle;
 
 /** A submitted choice and the evidence read again for this command. Apply only under the item lock. */
 record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePreview.Checked checked) {
@@ -40,8 +40,16 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
         return null;
     }
 
-    Outcome append(Connection c, List<EventEnvelope> history, WorkItemEvent resumed, WorkItemTransitions transitions)
+    Outcome append(Connection c, List<EventEnvelope> history, WorkItemTransitions transitions)
             throws SQLException, java.io.IOException {
+        WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
+        WorkItemEvent resumed = continued(item, transitions);
+        if (!transitions.capability.available(resumed, resumed.phase()))
+            return new Outcome(409, resumed.phase() + "_capability_unavailable", item);
+        if (checked.fix() != null) {
+            String reason = transitions.fixResume.claim(c, history, checked);
+            if (reason != null) return new Outcome(409, reason, item);
+        }
         UUID decision = UUID.randomUUID();
         String cause = "operator-resume:" + request.choice() + ":" + decision;
         transitions.store.appendDecision(c, history, resumed, cause);
@@ -51,7 +59,7 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
         return new Outcome(200, next.reason(), next);
     }
 
-    WorkItemEvent continued(WorkItemEvent item, WorkItemTransitions transitions) {
+    private WorkItemEvent continued(WorkItemEvent item, WorkItemTransitions transitions) {
         Observation observed = checked.observation();
         if ("build".equals(item.phase())) {
             WorkStepAssembly.Retry retry = checked.preview().retry();

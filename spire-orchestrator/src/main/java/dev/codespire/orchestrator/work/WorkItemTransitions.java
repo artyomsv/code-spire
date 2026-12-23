@@ -75,16 +75,8 @@ public class WorkItemTransitions {
                     return new Outcome(409, "build_defaults_changed", require(id));
                 lockItem(c, id);
                 List<EventEnvelope> history = store.history(id);
-                WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
                 Outcome refused = command.refusal(c, history, store);
-                if (refused != null) return refused;
-                WorkItemEvent resumed = command.continued(item, this);
-                if (!capability.available(resumed, resumed.phase())) return new Outcome(409, resumed.phase() + "_capability_unavailable", item);
-                if (command.checked().fix() != null) {
-                    String reason = fixResume.claim(c, history, command.checked());
-                    if (reason != null) return new Outcome(409, reason, item);
-                }
-                return command.append(c, history, resumed, this);
+                return refused == null ? command.append(c, history, this) : refused;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
             catch (java.io.IOException failure) { throw new IllegalStateException("Cannot persist operator resume", failure); }
         });

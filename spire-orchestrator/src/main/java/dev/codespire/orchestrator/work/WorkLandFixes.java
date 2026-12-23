@@ -57,8 +57,7 @@ public class WorkLandFixes {
     public Optional<Fix> current(Connection c, List<EventEnvelope> history) throws SQLException {
         List<WorkItemEvent> facts = history.stream().map(event -> (WorkItemEvent) event.payload()).toList();
         if (!WorkItemLifecycle.landFixInProgress(facts)) return reviewFixes.current(c, history);
-        int requestedAt = lastRequest(facts);
-        WorkItemEvent requested = facts.get(requestedAt);
+        WorkItemEvent requested = request(facts);
         UUID effect = requested.progress().attemptId();
         Set<String> runs = runs(facts, requested);
         try (PreparedStatement ps = c.prepareStatement("SELECT approved_head,fix_payload FROM work_land_effect WHERE effect_id=? AND state='fixing'"

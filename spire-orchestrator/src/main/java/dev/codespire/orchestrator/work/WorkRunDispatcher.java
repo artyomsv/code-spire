@@ -122,10 +122,21 @@ public class WorkRunDispatcher {
             if(refusal==null && !transport.available())refusal="publication_hold_unavailable";
             if(refusal!=null) { stop(c,history,item,attempt,refusal);return null; }
             WorkRunAssembly.Prepared prepared;
-            // A land fix builds on its own pull request's branch from the approved head (A7); null for every other build.
-            WorkLandFixes.Fix fix=landFixes.current(c,history).orElse(null);
-            // Here and no earlier, so that a build which may not run is refused with no slot free. Here and no later, so
-            // that the key and the seat are chosen when the build goes out.
+            WorkLandFixes.Fix fix;
+            try {
+                fix = landFixes.current(c, history).orElse(null);
+            } catch (IllegalStateException | IllegalArgumentException invalid) {
+                if (check.pull() == null) throw invalid;
+                stop(c, history, item, attempt, "fix_context_missing");
+                return null;
+            }
+            if (check.pull() != null && (fix == null || !fix.pullRequest().equals(check.pull().pullRequest())
+                    || !fix.branch().equals(check.pull().workBranch().name())
+                    || fix.baseTip() != null && !fix.baseTip().equals(check.pull().preparedBase().head()))) {
+                stop(c, history, item, attempt, "resume_preview_changed");
+                return null;
+            }
+            // Refuse invalid work even when no slot is free. Select funding only when the run can go out.
             slots.requireFree(c,turn);
             try { prepared=assembly.assemble(c,observed.source(),item,observed.artifacts(),fix); }
             catch(IllegalStateException | jakarta.ws.rs.BadRequestException unavailable) {

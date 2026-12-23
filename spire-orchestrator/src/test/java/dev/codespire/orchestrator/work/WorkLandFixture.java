@@ -111,6 +111,12 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
     String approved() throws Exception {String id=atLandGate();approve(id);return id;}
     String approved(String profile) throws Exception {String id=atLandGate(profile);approve(id);return id;}
 
+    String latestEffect(String id,String column) throws SQLException {
+        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement(
+                "SELECT "+column+" FROM work_land_effect WHERE work_item_id=? ORDER BY created_at DESC LIMIT 1")) {
+            ps.setString(1,id);try(ResultSet rs=ps.executeQuery()){assertTrue(rs.next(),"no land effect");return rs.getString(1);}
+        }
+    }
     RunCommand.ExecuteWorkRun dispatchedFix() {
         int before=heldCommands.size();drainFix();
         assertEquals(before+1,heldCommands.size(),"one fix run is dispatched");

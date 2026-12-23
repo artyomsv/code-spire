@@ -80,12 +80,6 @@ class WorkLandFixIT extends WorkLandFixture {
         assertEquals(head,item.gate().artifact(),"the new land gate is on the fixed head");
         return permit;
     }
-    String latestEffect(String id,String column) throws SQLException {
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement(
-                "SELECT "+column+" FROM work_land_effect WHERE work_item_id=? ORDER BY created_at DESC LIMIT 1")) {
-            ps.setString(1,id);try(ResultSet rs=ps.executeQuery()){assertTrue(rs.next(),"no land effect");return rs.getString(1);}
-        }
-    }
     void handedAtLand(String id,String reason) {
         WorkItemEvent item=store.load(id);
         assertEquals("land",item.phase());assertEquals("awaiting_input",item.workflowStatus());assertEquals(reason,item.reason());
@@ -401,10 +395,15 @@ class WorkLandFixIT extends WorkLandFixture {
         assertEquals("policy_cap_reached",latestEffect(id,"note"));
         noAttemptLeftStarted(id);
     }
-    @Test void aFixWhosePushFailsIsHanded() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void aFixWhosePushFailsIsHanded(boolean resumed) throws Exception {
         String id=approved();openAt(HEAD,"unstable","failure");land.drain();
+        if (resumed) resumeFix(id, MOVED, dispatchedFix());
         RunCommand.ExecuteWorkRun fix=dispatchedFix();UUID attempt=built(id,fix,FIXED);
         delivery.advance(attempt);
+        assertEquals(resumed ? MOVED : HEAD, publications.getLast().permit().expectedRemoteHead());
+        if (resumed) tip(id, "6".repeat(40)); // Worker reports the lost lease as a failed push.
         saga.on(new RunResult.RunFinished(fix.runId(),null,List.of(),List.of(),Map.of("INPUT",7L),false, List.of()));
         delivery.advance(attempt);
         handedAtLand(id,"land_fix_stopped");

@@ -36,7 +36,7 @@ public class WorkReviewFixResource {
     /**
      * The item's review fix state and its rounds.
      *
-     * @param inProgress a review fix runs or waits for its review; readmit and resume are refused
+     * @param inProgress a review fix holds the pull request. Only an interrupted build can continue
      * @param handedOver a review fix handed the item to the operator: Recheck observes the review again
      * @param stoppable Stop may end the item now, through {@code POST /api/work-items/{id}/stop-land}
      * @param logNotice the latest read of failed checks met logs longer than the CI log limit; null when they fitted

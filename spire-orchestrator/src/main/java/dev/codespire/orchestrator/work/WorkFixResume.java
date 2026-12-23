@@ -6,9 +6,9 @@ import dev.codespire.contract.work.*;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
-import java.sql.SQLException;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -43,6 +43,9 @@ class WorkFixResume {
         if (batch && !interrupted(c, request, review)) return refused("fix_context_missing");
         try {
             WorkLandFixes.Fix fix = fixes.current(c, history).orElseThrow();
+            WorkExecution held = item.progress().execution();
+            if (!held.equals(request.progress().execution()) && !fix.runs().contains(held.runId()))
+                return refused("fix_context_missing");
             if (!fix.effect().equals(id) || !item.preparation().baseBranch().equals(fix.baseBranch())
                     || fix.branch() == null || fix.branch().equals(fix.baseBranch()) || fix.payload() == null || fix.payload().isBlank())
                 return refused("fix_context_missing");
@@ -56,11 +59,11 @@ class WorkFixResume {
 
     private static boolean matches(WorkItemEvent item, WorkItemEvent request, ResumeTargets.Targets targets) {
         WorkExecution original = request.progress().execution();
-        return !(original == null || !targets.pullRequest().equals(original.pullRequest())
-                || request.control() == null || !Objects.equals(request.control().branch(), item.control().branch())
-                || !item.preparation().equals(request.preparation()) || !Objects.equals(item.steps(), request.steps())
-                || !item.workItemId().equals(original.build().workItemId()) || item.generation() != original.build().generation()
-                || !item.preparation().binding().equals(original.build().preparationBinding()));
+        return original != null && targets.pullRequest().equals(original.pullRequest())
+                && request.control() != null && Objects.equals(request.control().branch(), item.control().branch())
+                && item.preparation().equals(request.preparation()) && Objects.equals(item.steps(), request.steps())
+                && item.workItemId().equals(original.build().workItemId()) && item.generation() == original.build().generation()
+                && item.preparation().binding().equals(original.build().preparationBinding());
     }
 
     private static boolean competing(Connection c, String review, String item) throws SQLException {

@@ -158,8 +158,7 @@ public class WorkReviewFixes {
 
     /**
      * The fix in progress, in the shape the run dispatcher, the run assembly and delivery read a land fix in: it clones the
-     * item branch at the reviewed head, pushes to that branch expecting the reviewed head, and opens no pull request.
-     * Caller holds the item lock.
+     * item branch at the reviewed head or the resumed lease. Preview repeats this read under lock before admission.
      */
     Optional<WorkLandFixes.Fix> current(Connection c, List<EventEnvelope> history) throws SQLException {
         List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
@@ -168,7 +167,8 @@ public class WorkReviewFixes {
         UUID fixId = requested.progress().attemptId();
         Set<String> runs = WorkLandFixes.runs(facts, requested);
         WorkReviewFixRows.Stored stored = rows.stored(c, fixId, false);
-        if (stored == null) throw new IllegalStateException("The review fix " + fixId + " has no row");
+        if (stored == null || stored.targets().isEmpty() || !requested.progress().execution().head().equals(stored.reviewedHead()))
+            throw new IllegalStateException("Missing or inconsistent targets for review fix " + fixId);
         // A conflict is with the pull request's own base, which a person may have changed since the item was prepared.
         String baseBranch = stored.base() == null ? facts.getLast().preparation().baseBranch() : stored.base().branch();
         String head = WorkLandFixes.lease(facts, requested, stored.reviewedHead());
