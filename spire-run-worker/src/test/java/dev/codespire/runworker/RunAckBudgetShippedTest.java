@@ -1,0 +1,93 @@
+package dev.codespire.runworker;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.codespire.runtime.LaneWork;
+import dev.codespire.runtime.RunRuntime;
+import dev.codespire.runtime.k8s.KubernetesRuntimeConfig;
+import io.quarkus.runtime.configuration.DurationConverter;
+import io.smallrye.config.SmallRyeConfig;
+import io.smallrye.config.SmallRyeConfigBuilder;
+import io.smallrye.config.source.yaml.YamlConfigSource;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The record ages in application.yml against the times in the same file, on the real cluster arm. No other test reads
+ * both, so a longer default time would only show when a worker on Kubernetes refuses to start.
+ */
+class RunAckBudgetShippedTest {
+
+    private static final String INCOMING = "mp.messaging.incoming.";
+
+    private static final String MAX_AGE = ".throttled.unprocessed-record-max-age.ms";
+
+    private SmallRyeConfig shipped;
+
+    /** Only the file: with the environment as a source, a variable of the machine would replace a default. */
+    @BeforeEach
+    void theFileAlone() throws IOException {
+        shipped = new SmallRyeConfigBuilder().addDefaultInterceptors()
+                .withSources(new YamlConfigSource(RunAckBudget.class.getResource("/application.yml"))).build();
+    }
+
+    @Test
+    void theShippedRecordAgesOutliveTheShippedTimesOnKubernetes() {
+        RunAckBudget budget = budget();
+        assertTrue(budget.runtime.refusalOf(LaneWork.HELD_BUILD).isEmpty(), "a held build needs the longest age");
+        assertTrue(budget.buildLane.isOn(), "a lane that is off is not checked");
+
+        assertDoesNotThrow(() -> budget.check(null));
+    }
+
+    private RunAckBudget budget() {
+        RunAckBudget budget = new RunAckBudget();
+        budget.runtime = clusterArm();
+        budget.buildLane = BuildLaneTest.lane(shipped.getValue("spire.run.build-lane", String.class));
+        budget.maxWallClockSeconds = shipped.getValue("spire.run.max-wall-clock-seconds", Long.class);
+        budget.maxAgeMs = maxAge(RunAckBudget.WORK_CHANNEL);
+        budget.pollRecords = pollRecords(RunAckBudget.WORK_CHANNEL);
+        budget.queueSizeFactor = queueSizeFactor(RunAckBudget.WORK_CHANNEL);
+        budget.reviewMaxAgeMs = maxAge(RunAckBudget.REVIEW_CHANNEL);
+        budget.reviewPollRecords = pollRecords(RunAckBudget.REVIEW_CHANNEL);
+        budget.reviewQueueSizeFactor = queueSizeFactor(RunAckBudget.REVIEW_CHANNEL);
+        budget.controlMaxAgeMs = maxAge(RunAckBudget.CONTROL_CHANNEL);
+        budget.controlPollRecords = pollRecords(RunAckBudget.CONTROL_CHANNEL);
+        budget.controlQueueSizeFactor = queueSizeFactor(RunAckBudget.CONTROL_CHANNEL);
+        budget.signInMaxAgeMs = maxAge(RunAckBudget.SIGN_IN_CHANNEL);
+        budget.signInPollRecords = pollRecords(RunAckBudget.SIGN_IN_CHANNEL);
+        budget.signInQueueSizeFactor = queueSizeFactor(RunAckBudget.SIGN_IN_CHANNEL);
+        return budget;
+    }
+
+    /** The arm that production builds, so its own formulas for the windows count, and not numbers of a fake. */
+    private RunRuntime clusterArm() {
+        KubernetesRuntimeSettings settings = KubernetesRuntimeSettingsTest.settings();
+        settings.unitStartTimeout = time("unit-start-timeout");
+        settings.initTimeout = time("init-timeout");
+        settings.publishTimeout = time("publish-timeout");
+        settings.seal.deadline = time("seal.deadline");
+        KubernetesRuntimeConfig config = KubernetesRuntimeSettingsTest.config(settings);
+        return WorkerRuntimesTest.with(Optional.empty()).select("kubernetes", WorkerRuntimesTest::unusedClient, () -> config);
+    }
+
+    private Duration time(String name) {
+        return DurationConverter.parseDuration(shipped.getValue("spire.run.k8s." + name, String.class));
+    }
+
+    private long maxAge(String channel) {
+        return shipped.getValue(INCOMING + channel + MAX_AGE, Long.class);
+    }
+
+    private int pollRecords(String channel) {
+        return shipped.getValue(INCOMING + channel + ".max.poll.records", Integer.class);
+    }
+
+    private int queueSizeFactor(String channel) {
+        return shipped.getValue(INCOMING + channel + ".max-queue-size-factor", Integer.class);
+    }
+}
