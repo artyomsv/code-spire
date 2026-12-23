@@ -1,7 +1,7 @@
-import { TOKEN_TYPE_LABEL } from '../../llmPricing';
 import { AGENT_INTERNET_REASONS } from './agentInternetReasons';
 import { VERIFY_ACCEPT_REASONS } from './verifyReasons';
 import { DECISION_REASONS } from './decisionReasons';
+import { budgetSentence, pricingSentence } from './moneyReasons';
 import { REFUSAL_REASONS } from './refusalReasons';
 import { REVIEW_FIX_REASONS } from './reviewFixReasons';
 
@@ -45,10 +45,11 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   model_disabled: 'That model is switched off in the catalogue, so a run cannot call it.',
   subscription_not_allowed: 'This harness may not pay with a subscription. Pay with an API key.',
   harness_reviews_only: 'This harness only reviews pull requests; it cannot run builds. Choose another harness for builds.',
-  subscription_not_signed_in: 'No subscription seat is signed in for this harness. Sign one in under Settings → Harness credentials, or pay with an API key.',
+  subscription_not_signed_in: 'No subscription seat is signed in for this harness. Sign one in under Settings → AI providers → Harnesses, or pay with an API key.',
   subscription_unavailable: 'No signed-in subscription can be used: each is switched off, refused, resting, or needs to be signed in again. The build was not started.',
   subscription_resting: 'Every signed-in subscription rests after its usage limit. The run was not started. Look at Dashboard for the time.',
-  subscription_unreadable: 'The stored subscription sign-in could not be read. Sign in again under Settings → Harness credentials.',
+  key_address_changed: 'No API key of this provider can be used now: the address of the provider changed, and a key is not sent to a new address before you check it. Press Check on the key in Settings → AI providers.',
+  subscription_unreadable: 'The stored subscription sign-in could not be read. Sign in again under Settings → AI providers → Harnesses.',
   // The deployment caps bind API-paid runs only; a seat is never refused by them (2026-12-02).
   deployment_spend_cap_reached: 'The deployment has spent its spend cap in the current window, so this run, paid with an API key, was not started. Capacity returns as older usage ages out, or raise the Spend cap in Settings → General.',
   deployment_call_cap_reached: 'The deployment has made its call cap of paid model calls in the current window, so this run, paid with an API key, was not started. Capacity returns as older calls age out, or raise the Call cap (calls per window) in Settings → General.',
@@ -80,6 +81,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   publication_permit_expired: 'No publication outcome was observed before permission expired. Delivery has stopped.',
   publication_dispatch_uncertain: 'Publication was not acknowledged. Its outcome is still being checked.',
   publication_dispatch_missed: 'Publication could not be dispatched. The current policy will be checked before retrying.',
+  build_store_unavailable: 'The build store that has this build gives no answer. Delivery goes on when it answers.',
   publication_failed: 'The publisher did not report a successful delivery.',
   held_run_not_ready: 'The build has no observed checkpoint ready for publication.',
   verified_build_required: 'Delivery requires verification of this build.',
@@ -90,6 +92,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   delivered_pr_required: 'Review is waiting for a delivered pull request.',
   review_result_pending: 'Waiting for a completed review of this build.',
   review_in_progress: 'The reviewer is reviewing this build now.',
+  review_waits_on_conflict: 'The pull request conflicts with its base branch, so its checks cannot start and the review waits. Merge the base branch into the pull request branch and resolve the conflict.',
   review_refused: 'The reviewer refused this review, for example at a spend cap. Open it under Code reviews to see why.',
   review_cancelled: 'The review of this build was cancelled. Run it again from Code reviews.',
   review_superseded: 'A newer review replaced the one for this build.',
@@ -136,6 +139,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   timed_out: 'The checks did not finish within the verify time limit.',
   checkpoint_missing: "The build's commits could not be read for verification.",
   verify_could_not_run: 'Verification could not run.',
+  runtime_quota_full: 'The checks could not start, because the quota of the run namespace was full. There is room again when a kept build is approved, when a stopped one is removed, or when the quota is raised.',
   // A plan built step by step (M4 slice 3, decisions 7 and 11).
   step_run_failed: "The step's run failed before it was verified; Retry builds this step again from where it started.",
   step_checkpoint_lost: "This step's commits are gone and so is where it started; Readmit builds the plan again from step 1.",
@@ -191,22 +195,9 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   spec_approval_unavailable: 'Specification needs approval, but this approval capability is not available yet.',
 }));
 
-/**
- * A reason may carry its own payload after a colon: "model_pricing_incomplete:CACHED_INPUT,REASONING"
- * names the token types nobody priced. The types ride with the reason because the screen that shows it
- * has no second call to make, and "pricing" alone sent operators to re-enter rates they already had.
- */
-function pricingSentence(types: string): string {
-  const named = types.split(',').filter(Boolean)
-    .map(type => TOKEN_TYPE_LABEL[type as keyof typeof TOKEN_TYPE_LABEL] ?? type).join(', ');
-  return named
-    ? `The build model has no price for ${named}, and this harness reports those. Enter each rate in`
-      + ' Settings → LLM, or mark the type as one this vendor does not bill.'
-    : 'The build model cannot price what this harness reports.';
-}
-
 export function workReason(reason: string) {
   const [head, payload] = reason.split(/:(.*)/s);
+  if (head === 'key_budget_reached') return budgetSentence(payload ?? '');
   if (head === 'model_pricing_incomplete') return pricingSentence(payload ?? '');
   return REASONS.get(reason) ?? reason;
 }

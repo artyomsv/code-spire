@@ -17,8 +17,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static dev.codespire.runworker.LauncherBuilderFakes.building;
 import static dev.codespire.runworker.RunLauncherModelProxyTest.PROXY_IMAGE;
-import static dev.codespire.runworker.RunLauncherModelProxyTest.building;
 import static dev.codespire.runworker.RunLauncherModelProxyTest.command;
 import static dev.codespire.runworker.RunLauncherModelProxyTest.proxiedUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;

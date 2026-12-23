@@ -56,6 +56,34 @@ class ExecuteRunBranchModeTest {
         assertFalse(run().harnessSignIn(), "every run before part F paid with a key");
     }
 
+    /** The worker returns the payer, so a rebuild that lost it would leave a re-armed run's cost on no key. */
+    @Test
+    void thePayerSurvivesEveryRebuild() {
+        dev.codespire.contract.work.HarnessPayer payer = new dev.codespire.contract.work.HarnessPayer("TEST-member-id", 3);
+
+        RunCommand.ExecuteRun run = run().paidWith(payer).onExistingBranch("develop").atEffort("high").paidBySignIn()
+                .withAgentInternet(null).fromCheckpoint("TEST-previous", "a".repeat(40)).fromBaseInstead(" TEST-note");
+
+        assertEquals(payer, run.payer());
+        assertEquals("develop", run.protectedBranch());
+        assertTrue(run.paidWith(null).harnessSignIn(), "naming the payer changes nothing else");
+        assertEquals("high", run.paidWith(null).reasoningEffort());
+    }
+
+    @Test
+    void aCommandAndAStartWithoutAPayerDecodeWithNone() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        RunCommand.ExecuteRun paid = run().paidWith(new dev.codespire.contract.work.HarnessPayer("TEST-member-id", 3));
+        com.fasterxml.jackson.databind.node.ObjectNode older = mapper.valueToTree(paid);
+        assertEquals(paid, mapper.treeToValue(older, RunCommand.class));
+        older.remove("payer");
+
+        assertEquals(null, ((RunCommand.ExecuteRun) mapper.treeToValue(older, RunCommand.class)).payer());
+        assertEquals(null, ((dev.codespire.contract.event.RunResult.RunStarted) mapper.readValue(
+                "{\"type\":\"RunStarted\",\"runId\":\"TEST-run\",\"providerRunId\":\"TEST-unit\"}",
+                dev.codespire.contract.event.RunResult.class)).payer());
+    }
+
     @Test
     void aCommandThatSaysNothingUsesTheNamespaceMode() {
         assertFalse(run().pushesToAnExistingBranch());

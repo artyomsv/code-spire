@@ -130,7 +130,7 @@ class AgentResultsTest extends AgentResultsFixture {
     @Test
     void aRefusedCapOrModelNeverRestartsAndNoNamedAgentIsNotAReason() {
         for (String refused : List.of(AgentFailureReasons.REFUSED_CAP, AgentFailureReasons.REFUSED_MODEL,
-                AgentFailureReasons.REFUSED_ACCOUNT, AgentFailureReasons.CALL_FAILED)) {
+                AgentFailureReasons.REFUSED_KEY, AgentFailureReasons.REFUSED_ACCOUNT, AgentFailureReasons.CALL_FAILED)) {
             assertEquals(FailureOutlook.STAYS, AgentFailureReasons.outlook(List.of(new FailedAgent("tests", refused))));
         }
         for (String transientReason : List.of(AgentFailureReasons.EXPIRED, AgentFailureReasons.OUTCOME_UNKNOWN,

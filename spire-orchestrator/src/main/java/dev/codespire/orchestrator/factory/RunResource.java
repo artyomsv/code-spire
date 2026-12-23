@@ -167,14 +167,16 @@ public class RunResource {
                 List.of(), config.wallClockSeconds(),
                 runCredentials.packScm(runId, account.botUsername(), account.secret()),
                 runCredentials.packHarness(runId, credential.apiKey()))
-                .withAgentInternet(internet.get(repository.id()).setting());
+                .withAgentInternet(internet.get(repository.id()).setting())
+                .paidWith(credential.payer());
 
         // Recorded BEFORE dispatch, so a run can never exist on the bus without a row. A retried
         // request for a run that failed to dispatch re-arms it; any other existing row is a run
         // that is queued, running or already finished, and dispatching over it would be dropped by
         // the worker's claim as a redelivery — a 201 for a run that never runs. So: 409, naming it.
         if (!projection.queued(new FactoryRunProjection.QueuedRun(runId, in.harness(), in.model(),
-                in.baseBranch(), in.baseCommit(), branch, account.botUsername(), credential.id()),
+                in.baseBranch(), in.baseCommit(), branch, account.botUsername(), credential.id())
+                .withCredentialVersion(credential.secretVersion()),
                 FactoryPullRequestBody.summaryOf(in.prompt()), repository.id())) {
             throw conflict(alreadyExists(runId));
         }
@@ -230,8 +232,9 @@ public class RunResource {
     private void refuseAnUnpriceableModel(String model, String harness) {
         try {
             if (models.isDisabled(model)) {
-                throw conflict("Run not dispatched: model '" + model + "' is switched off in Settings -> LLM ->"
-                        + " Models. Enable it, or dispatch with a model this deployment offers.");
+                throw conflict("Run not dispatched: model '" + model + "' is switched off in"
+                        + " Settings -> AI providers -> Models. Enable it, or dispatch with a model this"
+                        + " deployment offers.");
             }
         } catch (dev.codespire.orchestrator.llm.LlmModelRegistry.CatalogueUnavailable unreadable) {
             throw conflict("Run not dispatched: the model catalogue could not be read, so whether '" + model
@@ -244,7 +247,7 @@ public class RunResource {
         throw conflict("Run not dispatched: model '" + model + "' has no price for "
                 + unpriced.stream().map(Enum::name).collect(java.util.stream.Collectors.joining(", "))
                 + ", and the '" + harness + "' harness reports those. Enter each rate in"
-                + " Settings -> LLM -> Models, or mark the type as one this vendor does not bill."
+                + " Settings -> AI providers -> Models, or mark the type as one this vendor does not bill."
                 + " A run that cannot be priced cannot be counted against the spend cap.");
     }
 
@@ -374,21 +377,15 @@ public class RunResource {
     }
 
     /**
-     * The key this run calls the model with, taken from the pool and never from the reviewer.
+     * The key this run calls the model with: any usable key of its harness's vendor, in the pool's rotation. The
+     * agent never sees it, because a model proxy holds it.
      *
-     * <p>This used to fall back to the deployment's DEFAULT LLM provider — the same key the review
-     * pipeline uses. That key then went into a container running an untrusted model on an untrusted
-     * work item at full shell access, where a prompt-injected agent can read its own environment. One
-     * exfiltration disabled reviews and runs together, and the resulting spend spike was
-     * indistinguishable in the ledger from legitimate factory use.
+     * <p>There is no fallback to another vendor's key or to a seat. A pool with nothing usable is a refusal that names
+     * what to configure.
      *
-     * <p>So there is no fallback. An unconfigured pool is a refusal naming what to configure, which is
-     * the same call {@link #machineAccount} already makes for the push identity: the factory never
-     * borrows the reviewer's identity, in either direction.
-     *
-     * <p>Each refusal says which of the three states the pool is in, because they need three different actions —
-     * wait, replace a key, or configure one at all. Package-private so {@code RunResourceKeyKindTest} can check
-     * that the harness's key kind reaches the pool.
+     * <p>Each refusal says which of the five states the pool is in, because they need five different actions —
+     * wait, raise a budget, check a key at its new address, replace a key, or configure one at all. Package-private so
+     * {@code RunResourceKeyKindTest} can check that the harness's key kind reaches the pool.
      */
     HarnessCredentialPool.PoolMember harnessCredential(String harness) {
         HarnessCredentialPool.Selection selection;
@@ -410,18 +407,21 @@ public class RunResource {
             case HarnessCredentialPool.Selection.Resting resting -> throw conflict(
                     "No harness credential is available. Capacity returns at "
                             + resting.capacityReturnsAt() + "; the pool recovers on its own, so retry"
-                            + " then or add another credential with POST /api/harness-credentials."
+                            + " then or add another key in Settings → AI providers."
                             + (resting.rejected() == 0 ? ""
                                     : " " + resting.rejected() + " of them were refused outright and"
                                             + " will NOT come back without a new key."));
+            case HarnessCredentialPool.Selection.OverBudget over ->
+                    throw conflict(HarnessKeys.budgetReached(harness, over.resetsAt()).runRefusal());
+            case HarnessCredentialPool.Selection.AddressChanged ignored ->
+                    throw conflict(HarnessKeys.addressChanged(harness).runRefusal());
             case HarnessCredentialPool.Selection.AllRejected rejected -> throw conflict(
                     "All " + rejected.count() + " harness credential(s) were refused by their provider. "
                             + "Nothing recovers on its own: rotating onto a refused key spends a request "
                             + "per run to rediscover it is dead. Replace the keys, or clear one you have "
-                            + "fixed, with POST /api/harness-credentials.");
-            case HarnessCredentialPool.Selection.Empty ignored -> throw conflict(HarnessKeys.noKeySentence(harness, "this run")
-                    + " Add one with POST /api/harness-credentials. The factory deliberately does NOT borrow the"
-                    + " reviewer's key: it goes into a sandbox that runs an untrusted work item at full access.");
+                            + "fixed, in Settings → AI providers.");
+            case HarnessCredentialPool.Selection.Empty ignored ->
+                    throw conflict(HarnessKeys.noKeySentence(harness, "this run"));
         };
     }
 
@@ -429,15 +429,15 @@ public class RunResource {
      * The request no longer chooses the key, so a request that tries to is refused rather than
      * quietly overruled.
      *
-     * <p>{@code llmProviderId} named an LLM provider whose key the harness would run with. The pool
-     * rotates now, and honouring a pin would defeat the rotation that exists to survive exhaustion.
+     * <p>{@code llmProviderId} named an LLM provider whose key the harness would run with. The keys
+     * rotate now, and honouring a pin would defeat the rotation that exists to survive exhaustion.
      * Ignoring the field silently would be worse: the caller would believe they had pinned a key.
      */
     private static void refusePinnedProvider(String llmProviderId) {
         if (llmProviderId != null && !llmProviderId.isBlank()) {
             throw DispatchRequestParser.badRequest("llmProviderId is no longer accepted: the harness "
-                    + "credential comes from the rotating pool at /api/harness-credentials, "
-                    + "never from an LLM provider the reviewer also uses.");
+                    + "credential is chosen in rotation from every usable key of the harness's vendor "
+                    + "in Settings → AI providers.");
         }
     }
 

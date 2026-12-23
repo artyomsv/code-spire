@@ -13,7 +13,7 @@ describe('workReason', () => {
   it('names the token types a stopped build could not price', () => {
     const sentence = workReason('model_pricing_incomplete:CACHED_INPUT,REASONING');
     expect(sentence).toContain('Cached input, Reasoning');
-    expect(sentence).toContain('Settings → LLM');
+    expect(sentence).toContain('Settings → AI providers → Models');
   });
 
   it('still answers for a reason that carries no payload', () => {
@@ -30,6 +30,17 @@ describe('workReason', () => {
 
   it('names resting seats and where to read the time', () => {
     expect(workReason('subscription_resting')).toContain('Look at Dashboard for the time.');
+  });
+
+  it('says what to press when a key waits at a new address', () => {
+    expect(workReason('key_address_changed')).toContain('Press Check on the key in Settings → AI providers.');
+  });
+
+  it('names a spent key budget, the day it starts again and where to raise it', () => {
+    expect(workReason('key_budget_reached')).toContain('can be used now, and at least one has reached its budget.');
+    expect(workReason('key_budget_reached:2027-01-01')).toContain('The first budget starts again on 2027-01-01 (UTC).');
+    expect(workReason('key_budget_reached:2027-01-01')).toContain('Raise a budget in Settings → AI providers');
+    expect(workReason('key_budget_reached')).not.toContain('starts again');
   });
 
   it('names the cap that fired and the field that raises it (2026-12-02)', () => {
@@ -53,9 +64,14 @@ describe('ticket after land (M4)', () => {
 describe('verify reasons (M4)', () => {
   it.each(['verify_failed', 'verify_unverified', 'verify_accepted_unverified', 'verify_skipped_no_checks', 'accept_requires_unverified_result',
     'unverified_result_not_acceptable', 'verify_stopped_by_operator', 'check_failed', 'no_checks_declared', 'tool_missing',
-    'timed_out', 'checkpoint_missing', 'verify_could_not_run', 'verify_command_invalid', 'verify_timeout_out_of_range'])('%s has a sentence', reason => {
+    'timed_out', 'checkpoint_missing', 'verify_could_not_run', 'runtime_quota_full', 'verify_command_invalid', 'verify_timeout_out_of_range'])('%s has a sentence', reason => {
     expect(workReason(reason)).not.toBe(reason);
   });
+});
+
+it('names a full quota without telling a reader of the history to press a button', () => {
+  expect(workReason('runtime_quota_full')).toContain('quota');
+  expect(workReason('runtime_quota_full')).not.toContain('Retry build');
 });
 
 describe('land setup reasons (M4 land)', () => {
@@ -100,6 +116,10 @@ describe('every land reason (M4 land)', () => {
     expect(declaration, 'WorkReviewFixLifecycle.REVIEW_FIX_HANDOFF_REASONS is declared').not.toBeNull();
     const contract = [...(declaration?.[1] ?? '').matchAll(/"([a-z_]+)"/g)].map(match => match[1]);
     expect(contract.length).toBeGreaterThan(0);
+    expect(workReason('review_fix_checks_insufficient')).toContain('could not read');
+    expect(workReason('review_fix_checks_unlocated')).toContain('Access is not the problem');
+    expect(workReason('review_fix_checks_left')).toContain('Nothing was pushed');
+    expect(workReason('review_fix_checks_unreported')).toContain('Nothing was pushed');
     expect([...REVIEW_FIX_HANDOFF_REASONS].sort()).toEqual([...contract].sort());
     for (const reason of [...contract, 'review_fix_requested', 'review_fix_waits_for_manual_fix', 'review_fix_stopped_by_operator', 'readmission_review_fix_pending']) expect(workReason(reason), reason).not.toBe(reason);
   });

@@ -37,6 +37,8 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals(HEAD,fix.execution().baseCommit(),"from the head the review held");
         assertTrue(fix.execution().pushesToAnExistingBranch());
         String prompt=fix.execution().prompt();
+        assertTrue(prompt.contains(WorkReviewFixPrompt.TARGETS_LABEL));
+        assertFalse(prompt.contains("[blocking check]"));
         assertTrue(prompt.contains("TEST unresolved blocker"),"the blocking finding is a target");
         assertTrue(prompt.contains("TEST lesser finding"),"a finding below the block level is fixed too: no person is left with it");
         assertTrue(prompt.indexOf("TEST unresolved blocker")<prompt.indexOf("TEST lesser finding"),"the blocking finding first");

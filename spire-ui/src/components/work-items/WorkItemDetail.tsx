@@ -14,6 +14,7 @@ import WorkItemSteps from './WorkItemSteps';
 import { useWorkItemChanges } from './useWorkItemChanges';
 import { workKeys } from './workQueries';
 import { nextAction } from './workJourney';
+import { queuePlace } from './workQueue';
 import { workReason } from './workReasons';
 import { WorkflowStatus } from './WorkItems';
 
@@ -108,13 +109,13 @@ export default function WorkItemDetail() {
           text that was prepared; prepare it again to use the edit.
           {tracker.value.composedRefusal && <> As it stands now it could not be prepared at all: {workReason(tracker.value.composedRefusal)}</>}</p>}
       <div className="work-status">
-        <WorkflowStatus status={item.workflowStatus} /><JourneyStrip item={item} />
+        <WorkflowStatus status={item.workflowStatus} queue={queuePlace(item)} /><JourneyStrip item={item} />
         <span className="prov-sub">{item.profile ? `${item.profile.name} v${item.profile.version}` : 'No profile'} · updated {formatEventTime(item.updatedAt)}</span>
       </div>
       {notice && <p className="prov-note work-notice" role="status">{notice}</p>}
       <RefusalEvidence item={item} />
       <WorkItemSteps item={item} current={<>
-        {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/llm">Model prices</Link>}
+        {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/ai-providers?tab=models">Model prices</Link>}
         {next?.label === 'Prepare the task' && <button className="btn sm" type="button" onClick={() => open('prepare')}>Prepare the task</button>}
         {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
         <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start}

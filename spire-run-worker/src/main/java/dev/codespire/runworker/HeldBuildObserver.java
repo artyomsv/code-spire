@@ -4,6 +4,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunEventRecord;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
 import org.jboss.logging.Logger;
 
@@ -37,7 +38,7 @@ final class HeldBuildObserver implements RunObserver {
         worker.registry.register(id, command.execution().harness(), handle, notes);
         worker.store.recordUnit(id, unitId);
         worker.leases.recordUnit(id, unitId);
-        worker.results.report(new RunResult.RunStarted(id, unitId));
+        worker.results.report(new RunResult.RunStarted(id, unitId, command.execution().payer()));
         if (worker.cancelled(id) || worker.store.revoked(command)) {
             worker.registry.cancel(id);
             worker.runtime.cancel(handle);
@@ -48,6 +49,21 @@ final class HeldBuildObserver implements RunObserver {
     @Override
     public boolean mayPublish() {
         return worker.publicationAllowed(command);
+    }
+
+    /** Only a build that asked for a store, has work, and may still be published. A stop is asked for by the caller. */
+    @Override
+    public RunResult workKept(RunHandle handle, RunResult decided, StoreReport seen) {
+        if (command.store() == null || !(decided instanceof RunResult.RunWorkReady ready) || ready.empty()
+                || !(worker.runtime instanceof PublicationRuntime publication) || !mayPublish()) {
+            return decided;
+        }
+        return ready.withHeldIn(worker.uploads.keep(publication, new KeptWorkUploads.Kept(handle, ready, seen)));
+    }
+
+    @Override
+    public boolean isAbandoned() {
+        return worker.registry.isAbandoned(command.runId());
     }
 
     @Override

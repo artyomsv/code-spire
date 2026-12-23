@@ -41,19 +41,23 @@ abstract class WorkReviewFixFixture extends WorkLandFixture {
         reviews.registerHeader(review,repo,901,"TEST proposed work","TEST author","900123",run.branch(),run.baseBranch(),head,
                 execution.pullRequest().url(),"github","reviewing",1);
         reviews.setPrState(review,"OPEN");
+        projectPosted(head, EventEnvelope.domain(review,reviewEvents++,"TEST-review-completed",null,new DomainEvent.ReviewCompleted(head,"TEST-summary")), findings);
+    }
+    void projectPosted(String head, EventEnvelope completed, Finding... findings) {
         ReviewResult result=new ReviewResult(List.of(findings),"TEST measured review",ModelUsage.of("TEST-review-model",1,1),false,false);
         reviews.recordOutcome(review,result,ReviewProjection.STAGE_DONE);reviews.recordOpenFindings(review,result,List.of(),List.of());
         reviews.recordPosted(review,head,"TEST-summary", null);
-        domain.on(EventEnvelope.domain(review,reviewEvents++,"TEST-review-completed",null,new DomainEvent.ReviewCompleted(head,"TEST-summary")));
+        domain.on(completed);
     }
     RunCommand.ExecuteWorkRun dispatchedFix() {
-        int before=heldCommands.size();dispatcher.drain();
+        int before=heldCommands.size();drainFix();
         assertEquals(before+1,heldCommands.size(),"one fix run is dispatched");
         return heldCommands.getLast();
     }
     /** The fix reports its checkpoint and verify passes it. @return the deliver attempt */
     UUID built(String id,RunCommand.ExecuteWorkRun fix,String head) {
-        saga.on(new RunResult.RunWorkReady(fix.runId(),fix.work(),head,List.of("TEST-file"),Map.of("INPUT",7L),9));
+        saga.on(new RunResult.RunWorkReady(fix.runId(),fix.work(),head,List.of("TEST-file"),Map.of("INPUT",7L),9)
+                .withStepSummary(new StepSummary(List.of(),List.of(),List.of())));
         return verifyPassed(id);
     }
     /** Deliver issues the permit, and the held publisher pushes the fix to the item branch. @return the permit */

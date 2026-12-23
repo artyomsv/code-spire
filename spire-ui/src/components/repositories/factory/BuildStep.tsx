@@ -180,10 +180,11 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
       {/* A select whose every option is disabled ignores clicks and keys alike, and looked broken (operator,
           2026-09-23). Say why nothing can be chosen, and where to fix it. */}
       {form.harness && offered.length > 0 && offered.every(choice => choice.blocked !== null) && <p className="prov-error">
-        No model can be picked yet: each one is missing a price. Add the rates for one in Settings → LLM.</p>}
+        No model can be picked yet: each one is missing a price. Add the rates for one in
+        Settings → AI providers → Models.</p>}
       {picked?.blocked && <p className="prov-error" role="alert">
         {form.model} has {picked.blocked}. {form.harness} reports those token types, and an API-key run needs a rate
-        for each — or a mark in Settings → LLM that the vendor does not bill it.</p>}
+        for each — or a mark in Settings → AI providers → Models that the vendor does not bill it.</p>}
       {levelUnusable && picked && <p className="prov-error" role="alert">
         The thinking level {form.effort} cannot be checked or is not offered for {form.model} here.{' '}
         <button className="btn-ghost sm" type="button" onClick={() => setForm(previous => ({ ...previous, effort: '' }))}>Use the model default</button></p>}

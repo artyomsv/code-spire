@@ -6,8 +6,11 @@ import type { WorkItemDetail } from '../../api';
  */
 export const workKeys = {
   all: ['work-items'] as const,
+  repositories: () => [...workKeys.all, 'repositories'] as const,
+  /** The build slots and the line for them, for the head of the list. */
+  queue: () => ['work-items', 'queue'] as const,
   lists: () => ['work-items', 'list'] as const,
-  list: (filterId: string, offset: number) => ['work-items', 'list', filterId, offset] as const,
+  list: (filterId: string, offset: number, repo: string) => [...workKeys.lists(), filterId, offset, repo] as const,
   item: (id: string) => ['work-items', 'item', id] as const,
   /** The ticket text, read from the forge: no database trigger covers it, so no notice re-reads it. */
   tracker: (id: string) => ['work-items', 'tracker', id] as const,

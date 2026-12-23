@@ -61,16 +61,16 @@ public final class GitHubWorkSource implements WorkSource {
     @Override public String capabilityDetail() { return "Polling and authenticated issue webhooks are supported."; }
 
     @Override public WorkPage<WorkIssueLocation> candidates(String cursor) {
+        var page = listedIssues(cursor);
+        return new WorkPage<>(page.items().stream().map(ListedIssue::issue).toList(), page.nextCursor());
+    }
+
+    @Override public WorkPage<ListedIssue> listedIssues(String cursor) {
         String path = "/repos/" + scope.name() + "/issues";
         int page = page(cursor);
         try {
             PinnedJsonResponse response = read.getEvidence(path + "?state=open&sort=created&direction=asc&per_page=100&page=" + page);
-            if (!response.body().isArray()) throw unavailable("Malformed issue listing.");
-            List<WorkIssueLocation> candidates = new ArrayList<>();
-            for (JsonNode issue : response.body()) {
-                if (issue.has("pull_request")) continue;
-                candidates.add(location(issue));
-            }
+            var candidates = GitHubListedIssues.parse(response.body(), this::location);
             String numericPath = "/repositories/" + scope.projectId() + "/issues";
             return new WorkPage<>(candidates, next(response, Set.of(path, numericPath), page));
         } catch (WorkSourceException safe) {

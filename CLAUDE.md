@@ -35,7 +35,7 @@ The design is fully specified in `docs/` — **treat those files as the source o
 | `docs/SECURITY.md` | Trust boundaries, OIDC/RBAC, Tink encryption, LLM threat model, cost gaps |
 | `docs/TLS.md` | The five requirements a TLS terminator must satisfy, the identity-provider leg included, three worked topologies, and a symptom table. Code Spire terminates no TLS by design |
 | `docs/REPO-RULES.md` | The `.codespire` file: format, the target-branch rule and why, writing effective rules |
-| `docs/DECISIONS.md` | Architecture decisions and their rationale. ADR-029..040, ADR-042..049 cover the software factory, ADR-050..052 harness reviews, the model catalog and the Kubernetes unit; `docs/factory/` explains them in context |
+| `docs/DECISIONS.md` | Architecture decisions and their rationale. ADR-029..040, ADR-042..049 cover the software factory, ADR-050..052 harness reviews, the model catalog and the Kubernetes unit, ADR-053 the build storage; `docs/factory/` explains them in context |
 | `docs/UNVERIFIED.md` | **Read before claiming something works.** The register of claims the code or the docs make that no test establishes — known-broken-and-guarded, fixed-but-never-run-live, paths no test reaches, and claims needing a corpus or spend. Three milestones in a row shipped a feature that was green, documented, and did not work |
 | `docs/RESEARCH.md` | Market landscape + the PR-Agent code evaluation that justified greenfield |
 | `docs/ROADMAP.md` | Phases P0–P4 with exit criteria |
@@ -62,14 +62,14 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   Kafka, with the React dashboard. Bitbucket Cloud, GitHub and GitLab have measured live reviewer
   parity. Jira, Confluence, GitHub/GitLab Issues, repository rules and rung-2 code knowledge supply
   context. Repository prompts, /finding and learned memory remain.
-  An LLM provider is a connection (name, type, base URL, key) with no model; the review model is chosen
-  where it is used: the default review model (app setting `llm.default-model`) beside the default
+  An LLM provider is a connection (name, type, base URL) with no model; its keys are in the shared key pool
+  (V159); the review model is chosen where it is used: the default review model (app setting `llm.default-model`) beside the default
   provider, changed with it in one request, or a repository's provider and `review_llm_model` together
   (Settings → Repositories → Settings → Review with). A named provider that is switched off refuses
   rather than falls back. Chat models, their capabilities and prices come from the public catalog file
   `ai-catalog/v1/catalog.yaml` (module `spire-llm-catalog`, ADR-051), read from `SPIRE_LLM_CATALOG_URL`
   every `SPIRE_LLM_CATALOG_REFRESH_INTERVAL` (default 6 h) and kept in `llm_catalog_state` (V117);
-  manual models in Settings → LLM → Models override it by name.
+  manual models in Settings → AI providers → Models override it by name.
 - **Operations are delivered.** Hybrid OIDC uses separate service prefixes and session cookies;
   stored sensitive content is encrypted with Tink. The charge ledger, fleet caps, refused status,
   archive policy, attention, circuit breakers, provider-neutral boundaries and split licensing
@@ -212,14 +212,14 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   thread. Every reply, API and harness, opens with the forge's own mention of the person it answers. Live on
   `spire-test` #97: two replies in one thread were each one `FOLLOWUP` run on a seat, charged once per turn at cost 0,
   `chatgpt.com` only. The lane is docs/factory/RUN-TOPOLOGY.md §6B. Step 3 (as of 2026-11-09) takes the credential out of a review
-  run's agent: under `SPIRE_RUN_CREDENTIAL_PROXY_MODE` `REVIEWS` (default; `OFF` and `ALL` too) the agent gets
+  run's agent: under `SPIRE_RUN_CREDENTIAL_PROXY_MODE` `ALL` (default since 2026-12-22; `REVIEWS` refuses a build or a draft paid with an API key, `OFF` refuses an API-key review too, `credential_proxy_required`) the agent gets
   placeholders, no proxy variables and one reachable host, `spire-model:8080`, a per-run model proxy
   (`spire-model-proxy`) on its own internal network. The model proxy injects the API key, or only a seat's access
   token and account id, lets through only the harness's declared model paths, and reaches the vendor over a second
   internal network through an egress proxy that always enforces. A 401 on a model call fails the run as
   `CREDENTIAL_REJECTED` (its first producer) and marks the pool member; a 403 does not; a refused path is
   `BLOCKED_EGRESS`; a missing image fails only proxied runs, as `IMAGE_UNAVAILABLE`. Codex and Claude Code declare a
-  route; any other harness runs unproxied. Tested in CI, seven guards mutation-checked (#395 to #401). Live on `spire-test` (Codex `gpt-6-astra`,
+  route; any other harness runs unproxied on a seat and is refused on an API key. Tested in CI, seven guards mutation-checked (#395 to #401). Live on `spire-test` (Codex `gpt-6-astra`,
   2026-11-09): #98 on a seat and #99 on an API key were reviewed with no credential in the agent and only the declared
   host in the egress record. The model proxy log was read for #99 and #100 and named only declared paths; #98's was
   not captured. #100 (40 files) on a seat did not compact (compaction is proven by the spike only); a key OpenAI
@@ -313,7 +313,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   worker runs a cluster self-check before it takes a run (`SPIRE_RUN_K8S_SELF_CHECK` `enforce` or `skip`: Kubernetes 1.29 or later, the
   chart Role's verbs and no more, `default-deny`, and three probe pods for egress, the canary and ingress; a refusal stops startup with one
   sentence per reason, listed in deploy/README.md); `egressOf` and `modelProxyOf` read the proxy pod's logs (a cancelled unit has none);
-  `CredentialRoute.modelCallPaths` names the harness's model calls; the chart adds a ResourceQuota (raise it with `reviewConcurrency`) and a
+  `CredentialRoute.modelCallPaths` names the harness's model calls; the chart adds a ResourceQuota (raise it with `reviewConcurrency` and `buildConcurrency`) and a
   startup probe `runWorker.startupSeconds` 480 (>= 120 + unit start timeout + seal deadline); the kind CI job runs in parallel (about 8.5
   minutes). Upgrade: rebuild the publisher image (`spire-listen`) with the run worker. Not yet: a review on DOKS. Builds, `PublicationRuntime` on Kubernetes and a second build harness moved to a later milestone (ROADMAP M5 is rewritten).
   Docs/UNVERIFIED.md, "Harness reviews on Kubernetes, slice 1" and "slice 2".
@@ -381,15 +381,19 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 
   **Step 5, verify** (branch `feat/k8s-verify`, ADR-052 amended 2026-12-18; built, in CI on kind; live-proven the same day
   on a local kind cluster with a stand-in agent, ticket to pull request, in docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md):
-  a parked build is checked on Kubernetes (`VerifyUnits`). One attempt is a claim `unit-<d>-verify-<a>` and two pods, one
+  a parked build is checked on Kubernetes (`VerifyUnits`). A held build has one user at a time (artyomsv/code-spire#667,
+  2026-12-22): every claim that uses its kept work takes `HeldBuildRows.lock` first, and ends the checks it was told of
+  through `HeldBuildUsers`. Never use a held build's work, or write `cleaned_at` without a removal that succeeded. One attempt is a claim `unit-<d>-verify-<a>` and two pods, one
   after the other: the prepare pod holds the forge credential and rebuilds the checkpoint; the checks pod runs the
   operator's commands as init containers, with no Secret, no token, no handoff and a policy that opens DNS only. Never make
-  the checks pod while the Secret `unit-<d>-env-verify` may exist: that token can push. A timeout or a stop reads the
+  the checks pod while the Secret `unit-<d>-env-verify-<a>` may exist: that token can push. A timeout or a stop reads the
   statuses and the tails before it deletes the pod. A permit removes a verify's leftovers before its mark.
   **Step 6, a build that continues** (branch `feat/k8s-continued-builds`, ADR-052 amended 2026-12-19; in CI on kind;
   live-proven the same day on a local kind cluster for Retry build to a pull request, with a stand-in agent, in
-  docs/factory/M5-K8S-CONTINUED-ACCEPTANCE.md; a plan of several steps and a land fix not): a later plan step, a retried build and a land fix run on Kubernetes. A unit that starts from
-  a checkpoint mounts the previous run's claim read-only in its `fetch` init container as volume `checkpoint`
+  docs/factory/M5-K8S-CONTINUED-ACCEPTANCE.md; a plan of several steps and a land fix not): a later plan step or a retried build can start from a
+  checkpoint; with no earlier bundle a step starts from the base, and so does a retry whose optional checkpoint is gone. A land fix and
+  every retry of it clone the delivered branch at the approved head, never a checkpoint; the retry's prompt says what verify found. A unit that
+  starts from a checkpoint mounts the previous run's claim read-only in its `fetch` init container as volume `checkpoint`
   (`CheckpointClaim`), and its proxy pod mounts it in `seal` only, so the scheduler puts both where the claim is.
   Never let an agent, a gate or a publisher mount another run's volume. A parked unit is found by its anchor alone:
   ask `PublicationRuntime.checkpointReadable` (anchor held, claim listed, not being deleted), never `discoverUnits`,
@@ -401,9 +405,29 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   default bridge on Docker. `OFF`: closed on both. `HOSTS`/`OPEN`: a web proxy pod of the attempt
   (`VerifyWeb`, role `verify-web`), made after the prepare credential is gone and before the checks pod; on Docker a
   network and an egress proxy named for the attempt. The arm sets the proxy variables and `JAVA_TOOL_OPTIONS`
-  (`CheckProxyEnvironment`). A refused verify is `verify_could_not_run`; only the run worker's log names why.
+  (`CheckProxyEnvironment`). A refused verify is `verify_could_not_run`; only the run worker's log names why. A full quota is `runtime_quota_full`.
   A permit lasts `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 on Docker, 300 from the chart). Two build-lane workers on
   one run namespace are not supported: a sibling's watchdog can cancel a live verify.
+  **Several factory runs at a time** (artyomsv/code-spire#668, 2026-12-22; live-proven the same day with three slots and a stand-in agent
+  on Docker, local kind and the home cluster, in docs/factory/PARALLEL-BUILDS-ACCEPTANCE.md; a stop under a build not): `SPIRE_RUN_BUILD_CONCURRENCY`
+  slots (default 1, chart `runWorker.buildConcurrency`) on the pool `build-runs`. The chart checks its quota against the
+  slots with the sizes in `deploy/helm/spire/files/unit-sizes.yaml`; change a pod's size in Java and in that file together. A stop interrupts
+  those threads, so after every new blocking wait of a build, a `/fix` or a check ask `isAbandoned` (`WorkerStopped`)
+  before you remove, record or report anything: an interrupted wait looks like a failed run. `RunSlotPools` makes both run
+  pools before the library does, so a busy slot logs no blocked-thread warning; a new run lane needs its pool there too.
+  **Work waits for a slot** (artyomsv/code-spire#671, V160, ADR-050 amended 2026-12-23; live-proven the same day
+  with a stand-in agent on local kind, in docs/factory/QUEUE-ACCEPTANCE.md, the repair of its fault 1 in a second run): a run worker
+  reports its slots on `cs.run-worker-status`; `FactoryQueue` sends the waiting drafts, builds and checks in `FactoryOrder`, and the
+  claim asks `FactorySlots`. A new state that counts as in use needs something that always ends it, and a test of that. Never
+  wait for the `factory-queue` lock, and write nothing about the wait into the row. A claim with no slot throws `NoFreeSlot`, which
+  ends the pass: never send a row after it, it would go out of order. No `run_worker` row means no limit. A finished build
+  keeps its slot until its item completes the attempt, for `HANDOVER_LIMIT` (2 minutes) at most, or a new build goes before its
+  check. A new state of an effect table needs a place in the query of docs/HISTORY.md, "Upgrading from v0.4.0" (`FactoryDrainQueryIT`).
+  **The line on the screens** (artyomsv/code-spire#672; live-proven 2026-12-23, same record): `FactoryQueueView` shows the rows and the
+  order of the pass; never write a second order in SQL or in the UI. `queue` is null when nothing waits for a slot. A pass sends
+  `'*'` after a start, when what a person can see has changed, or when the last notice failed (`FactoryQueueNotices`): add a field that moves by itself, a time for example, and
+  every open screen reads again every 5 s. Nothing in it may throw. The words are in `workQueue.ts` only.
+  Reads that must agree (counts, rows, workers, an item and its builds) go through one `ReadSnapshot`; never call a forge in it.
   **Step 7, production** (branch `feat/k8s-production`, 2026-12-19; live-proven the same day with a stand-in agent
   on a local kind cluster with the run worker from the chart, and with a host-run worker on the home cluster (Longhorn)
   and on DOKS staging, in docs/factory/M5-K8S-FACTORY-ACCEPTANCE.md): a new block volume holds `lost+found`, so the
@@ -413,7 +437,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   when no storage class is named and logs the class the cluster gave it, or a warning when it gave none
   (`SelfCheckStorage`). Never make it refuse: a worker that only reviews needs no disk, and a quota full of parked
   builds must not stop the worker that publishes them. The render refuses
-  a quota under 2 claims or twice the disk when the build lane is on. The upgrade order of the whole feature is one note in docs/HISTORY.md.
+  a quota too small for its slots. The upgrade order of the whole feature is one note in docs/HISTORY.md.
 
 - **Shallow review clones and spread units** (branch `feat/review-clone-depth-and-spread`, 2026-12-15; built, not
   live-proven). A review run's init fetches only the head and the target branch, 100 commits deep
@@ -524,7 +548,38 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   per generation and reviewed head (`work_review_fix`). It ends at land, or hands over (`REVIEW_FIX_HANDED`) on an item
   limit, a failed run, a stop, a `/fix` that pushed while the batch waited, or a `LEFT T<n>:` line on a blocking target in the
   step summary (nothing pushed); Stop (`REVIEW_FIX_STOPPED`) ends a handed-over item. A `/fix` and a batch never run at once: both
-  take `WorkReviewFixRows.lock`. The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
+  take `WorkReviewFixRows.lock`. A pull request that conflicts with its base while its review waits for checks gets a
+  batch too (V158, artyomsv/code-spire#664; the main path live-proven 2026-12-22 on `spire-test` #184): the wait's read stores the conflict, the item sweep
+  never asks the forge. GitHub's `base.sha` and `baseRefOid` are stale: merge the branch's current commit. Init makes that merge (`BaseMerge`,
+  artyomsv/code-spire#694): never ask an agent to merge a base, because it may not change the protected files a merge changes.
+  The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
+
+- **AI providers: shared keys** (V159, ADR-018/023/031 amended 2026-12-22; live-proven the same day on an isolated copy of the dev stack on Docker). `harness_credential` is the one
+  pool of API keys for reviews and runs; a key belongs to a provider. `UsableKeys` is the one rule for "can pay": never
+  test it another way. A harness takes keys only at the vendor's own address. One key per review round (`review_key_use`),
+  named by each charge. A key's budget is a sum over `llm_charge` since its reset day, never stored; `key_budget_reached`
+  refuses and never restarts. `ProviderKeyMove` empties `llm_provider.api_key` at startup: stop every orchestrator first,
+  no rollback without a backup. The page is Settings → AI providers (`components/ai-providers/`)
+  (docs/superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md; docs/UNVERIFIED.md, "AI providers").
+
+- **Build storage setting** (artyomsv/code-spire#673, V161, ADR-053; the card live-proven 2026-12-23 in a browser against a SeaweedFS over
+  HTTP, not a cloud store and not TLS). Settings → General selects where
+  finished builds are to be kept: disk (default) or an S3-compatible bucket. **No build is stored there yet.** Package `buildstore`, client
+  `spire-object-store`. The keys come from the form only: never add an environment variable or a fallback for them. A saved key is
+  used only for its address, bucket and path style, which decide the host that is called (`BuildStoreSettings.keysFor`; the
+  dashboard names the same key in `savedKeysFor`, so change both). Open the keys only through
+  `BuildStoreCipher`, in artyomsv/code-spire#674 and later tasks too: its AAD binds each key to its row, its column and its place. Never put an address, a signed link or the store's text in
+  a log line or an exception: only a `StoreFault` leaves the module. The address check is `AddressGuard`, at each connect; it has no switch
+  for loopback, so a test reaches its server at a private address (`TestAddresses`, `S3TestServer`). It is not the `BlobStore` port
+  (docs/UNVERIFIED.md, "Build storage setting").
+  **Step 1 of the use** (artyomsv/code-spire#674, V163, run worker V8, ADR-053 amended; in CI, not live-proven): everything but the upload
+  itself, which is artyomsv/code-spire#682, so every build still stays on its disk. Only a 404 means that a build is lost. No other
+  fault may release or cancel anything: it is `STORE_UNAVAILABLE` from a publisher's transfer, `RUNTIME_UNAVAILABLE` before a step or a retry
+  starts, and for a permit `RunWorkStoreUnavailable`, which must be reported until the broker has it (`DeclinedPermits`). Never save a
+  command with its store: `withStore(null)` or `withoutStores()` first, or a deleted store leaves its keys. The gate proves the one bundle
+  that may be uploaded (`BundleProof`, `store_bundle`), never the uploader. The claim names the object before it can exist, and
+  the disk goes only after `stored_at`. A new way to end a held build must leave `released_at`, or its object is never deleted. A
+  signed link and a data key are secrets of a run: register them in `LiveSecrets` before a container gets them.
 
 **Limits that remain:**
 
@@ -632,6 +687,7 @@ docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env up -d      # fr
 ./deploy/e2e.sh http://localhost:34700 http://localhost:34767               # 28 checks
 SPIRE_E2E_CA_FILE=… ./deploy/e2e.sh https://localhost:34743 http://localhost:34767  # same, through compose.tls.yml
 ./deploy/helm/spire/tests/render.sh --self-test                             # chart invariants
+./deploy/compose-slots.sh                                                   # both compose files pass the run worker's slots
 ./deploy/render-manifests.sh --check                                        # rendered-manifest drift
 ```
 
@@ -708,7 +764,7 @@ the LLM mock's request journal, and GitLab's own webhook-delivery history.
   would clear a failed read's error). A cached list is shown at once, but Edit, Delete and `?edit=` deep links wait for a read made on this visit
   (`isFetchedAfterMount && isSuccess`), so a save never sends back a stale field. `invalidateLive` returns the re-read,
   so an action can await it; inside a synchronous `act()` discard it (`act(() => { void invalidateLive(...); })`).
-  Settings batch B is done: General, LLM, Memory, Dead-letter and Harness credentials read
+  Settings batch B is done: General, AI providers, Memory and Dead-letter read
   keys declared in `api.ts` (a `Promise.all` query function stays in the component, so tests' `vi.spyOn` on the `api`
   exports still applies). LLM models share `preparationKeys.llmModels()`. A form filled from a row (General) starts from a
   read made on this visit. The Codex

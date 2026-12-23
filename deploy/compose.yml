@@ -156,6 +156,7 @@ services:
       SPIRE_FACTORY_REVIEW_WALL_CLOCK_SECONDS: ${SPIRE_FACTORY_REVIEW_WALL_CLOCK_SECONDS:-900}
       SPIRE_FACTORY_REVIEW_WALL_CLOCK_MAX_SECONDS: ${SPIRE_FACTORY_REVIEW_WALL_CLOCK_MAX_SECONDS:-1800}
       SPIRE_WORK_PUBLICATION_PERMIT_SECONDS: ${SPIRE_WORK_PUBLICATION_PERMIT_SECONDS:-30}
+      SPIRE_FACTORY_SLOT_HOLD_LIMIT: ${SPIRE_FACTORY_SLOT_HOLD_LIMIT:-90m}
 
   gateway:
     build:
@@ -213,8 +214,9 @@ services:
         SERVICE: run-worker
     image: spire-run-worker:local
     <<: *service-common
-    # The stop grace the worker gets to end its open read-only runs (SPIRE_RUN_SHUTDOWN_BUDGET, 45 s, must stay
-    # below it). Docker's default is 10 s, which kills the worker in the middle of its reports.
+    # The stop grace the worker gets to end its open read-only runs (SPIRE_RUN_SHUTDOWN_BUDGET, 45 s) and
+    # to interrupt its builds; the worker refuses a budget of 53 s or more. Docker's default is 10 s, which
+    # kills the worker in the middle of its reports.
     stop_grace_period: 60s
     environment:
       <<: *service-env
@@ -225,6 +227,10 @@ services:
       SPIRE_OIDC_CLIENT_SECRET: ${SPIRE_OIDC_RUN_WORKER_SECRET:?set in .env}
       # The arm that places run units: compose runs them on this host's Docker daemon (kubernetes needs a cluster).
       SPIRE_RUN_RUNTIME: ${SPIRE_RUN_RUNTIME:-docker}
+      # How many reviews, and how many factory runs, this worker does at once. Each run is a full set of containers on
+      # this host; see deploy/README.md, "Several builds at a time", before you raise one.
+      SPIRE_RUN_REVIEW_CONCURRENCY: ${SPIRE_RUN_REVIEW_CONCURRENCY:-2}
+      SPIRE_RUN_BUILD_CONCURRENCY: ${SPIRE_RUN_BUILD_CONCURRENCY:-1}
       # The run unit's three companion images, by the names CLAUDE.md's local builds give them; this
       # file builds the services and pulls nothing. compose.ghcr.yml defaults the same three to GHCR.
       #
@@ -233,9 +239,13 @@ services:
       # because one .env serves both files and no single value is right for both: a local tag on a
       # GHCR install names an image its daemon has never seen.
       SPIRE_PUBLISHER_IMAGE: ${SPIRE_PUBLISHER_IMAGE:-spire-publisher:latest}
-      # Which run units hold their model credential in a model proxy (OFF, REVIEWS, ALL), and its image: the
-      # proxied runs fail as IMAGE_UNAVAILABLE without the image, builds run on. See deploy/.env.example.
-      SPIRE_RUN_CREDENTIAL_PROXY_MODE: ${SPIRE_RUN_CREDENTIAL_PROXY_MODE:-REVIEWS}
+      # Which run units hold their model credential in a model proxy (OFF, REVIEWS, ALL), and its image. Without
+      # the image every proxied run, builds included, fails as IMAGE_UNAVAILABLE. A run on an API key that is
+      # not proxied is refused. See deploy/.env.example.
+      SPIRE_RUN_CREDENTIAL_PROXY_MODE: ${SPIRE_RUN_CREDENTIAL_PROXY_MODE:-ALL}
+      # What the agent may reach: off, report (every host, recorded) or enforce (the harness's hosts only). off also
+      # leaves no unit with a model proxy, so a run on an API key is refused.
+      SPIRE_RUN_EGRESS_MODE: ${SPIRE_RUN_EGRESS_MODE:-report}
       SPIRE_RUN_CREDENTIAL_PROXY_IMAGE: ${SPIRE_RUN_CREDENTIAL_PROXY_IMAGE:-spire-model-proxy:latest}
       SPIRE_RUN_EGRESS_IMAGE: ${SPIRE_RUN_EGRESS_IMAGE:-spire-egress-proxy:latest}
       # A private registry for unit images: all three or none (the worker refuses a partial set). Empty is
@@ -248,7 +258,8 @@ services:
       # container being root on THIS host.
       DOCKER_HOST: ${SPIRE_RUN_DOCKER_HOST:-unix:///var/run/docker.sock}
     volumes:
-      # See the block comment above before changing this line.
+      # See the block comment above before changing this line. This container runs as user 1001, so it also needs the
+      # socket's group: deploy/README.md, "Give the container the socket's group", says how to find and add it.
       - ${SPIRE_RUN_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
 
   # The ONLY published application port, which is what makes SPIRE_TRUSTED_PROXIES meaningful: no

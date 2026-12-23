@@ -199,8 +199,8 @@ class RunAttentionTest {
     @Test
     void everySeatRestingRaisesOneRow() throws SQLException {
         Instant earlier = Instant.now().plus(30, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.SECONDS);
-        pool.markRateLimited(seat(), earlier);
-        pool.markRateLimited(seat(), earlier.plus(2, ChronoUnit.HOURS));
+        TestPoolKeys.markRateLimited(seat(), earlier);
+        TestPoolKeys.markRateLimited(seat(), earlier.plus(2, ChronoUnit.HOURS));
 
         given().when().get("/api/attention")
                 .then().statusCode(200)
@@ -212,7 +212,7 @@ class RunAttentionTest {
 
     @Test
     void oneSeatFreeRaisesNothing() throws SQLException {
-        pool.markRateLimited(seat(), Instant.now().plus(1, ChronoUnit.HOURS));
+        TestPoolKeys.markRateLimited(seat(), Instant.now().plus(1, ChronoUnit.HOURS));
         seat();
 
         given().when().get("/api/attention")
@@ -223,7 +223,7 @@ class RunAttentionTest {
     @Test
     void theRowClearsWhenTheRestEnds() throws SQLException {
         UUID only = seat();
-        pool.markRateLimited(only, Instant.now().plus(1, ChronoUnit.HOURS));
+        TestPoolKeys.markRateLimited(only, Instant.now().plus(1, ChronoUnit.HOURS));
         given().when().get("/api/attention").then().body("code", hasItem("SEATS_RESTING"));
 
         try (Connection c = dataSource.getConnection();

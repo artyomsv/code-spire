@@ -1,0 +1,206 @@
+package dev.codespire.orchestrator.work;
+
+import dev.codespire.contract.scm.CheckAnnotation;
+import dev.codespire.contract.scm.LogTail;
+import dev.codespire.secrets.SecretScrub;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+/**
+ * What a failed job's log says, as structure only: a source position with the tool's error code or a known phrase, or
+ * the name of a failing test. The rest of the line is dropped, never quoted: an assertion message or a printed argument
+ * can hold a credential no scrub knows. The repair has the repository and can run the check to see the whole text. A
+ * line without a position or a test, such as "step failed" or an exit code, is not evidence.
+ */
+final class CheckDiagnostics {
+    static final String UNAVAILABLE = "Diagnostics unavailable for this job.";
+    static final String UNNAMED = "Job name withheld: it is not in the repository's CI files.";
+    private static final int MAX_NAME = 160;
+    /** The most facts told of one job. */
+    static final int MAX_LINES = 4;
+    static final int MAX_LINE = 240;
+    static final int MAX_LINE_NUMBER = 999_999;
+    private static final String TEST_FAILED = " FAILED";
+    private static final Pattern OSC = Pattern.compile("\\x1b\\][^\\x07\\x1b]*(?:\\x07|\\x1b\\\\|$)");
+    private static final Pattern TIME = Pattern.compile("\\[?(?:\\d{4}-\\d{2}-\\d{2}[T ])?\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?(?:Z|[+-]\\d\\d:?\\d\\d)?\\]?");
+    /** Source extensions only: a host and port ("db.example.com:443") has the same shape. */
+    private static final String FILE = "/?(?:[\\w.+-]++/)*+[\\w+-][\\w.+-]*\\.(?:java|kts?|scala|groovy|gradle|[cm]?[jt]sx?|vue|svelte|css|scss|html"
+            + "|go|rs|py|rb|php|cs|swift|dart|exs?|lua|cc?|cpp|cxx|hh?|hpp|mm?|sql|sh|ya?ml|json|xml|toml|proto|tf|md)";
+    private static final Pattern PATH = Pattern.compile(FILE);
+    private static final Pattern POSITION = Pattern.compile(
+            "(?<![\\w./-])(?<file>" + FILE + ")(?::\\[?|\\()(?<line>\\d{1,6})(?:[:,](?<column>\\d{1,5}))?[)\\]]?(?<colon>:)?");
+    private static final Pattern PYTHON = Pattern.compile("\\bFile \"(?<file>" + FILE + ")\", line (?<line>\\d{1,6})");
+    /** The class that starts the line. What follows " > " is a display name, which can quote a value even in one word. */
+    private static final Pattern JVM_TEST = Pattern.compile("^(?<test>[\\w.$]{1,120}(?:Tests?|IT|Spec))(?:[ (].*)? ?FAILED\\b");
+    /** The method counts only with the line number the reporter puts after a real one; else the class alone. */
+    private static final Pattern SUREFIRE = Pattern.compile(
+            "^\\[ERROR\\]\\s+(?<test>[\\w.$]{1,120}(?:Tests?|IT)(?:[.#]\\w{1,80}:\\d{1,6}\\b)?)(?![\\w$])");
+    /** A job's matrix values, which a workflow can compute from anything. */
+    private static final Pattern MATRIX = Pattern.compile("\\s*\\([^()]*\\)");
+    private static final Pattern TEST_FILE = Pattern.compile("\\bFAIL(?:ED)?\\s+(?<test>" + FILE + "(?:::\\w{1,80}){0,3})");
+    private static final Pattern GO_TEST = Pattern.compile("^--- FAIL: (?<test>Test\\w{0,120})");
+    private static final Pattern ERROR = Pattern.compile("(?i)\\b(?:error|fatal)\\b");
+    private static final Pattern NOTICE = Pattern.compile("(?i)\\b(?:warning|warn|note|info|debug|trace)\\b");
+    private static final Pattern CODE = Pattern.compile("\\b(?:TS|CS|E|SC|DL)\\d{3,5}\\b|\\b[A-Z][A-Za-z]{1,60}(?:Error|Exception)\\b");
+    private static final Pattern PHRASE = Pattern.compile("(?i)\\b(?:cannot find symbol|cannot find module|cannot find name|cannot resolve"
+            + "|incompatible types|type mismatch|mismatched types|undefined reference|undefined|unresolved reference|declared and not used"
+            + "|imported and not used|is not used|cannot use|does not exist|no such file|missing return|syntax error|unexpected token"
+            + "|assertion failed|expected)\\b");
+
+    private CheckDiagnostics() {}
+
+    static String clean(SecretScrub scrub, String line) {
+        return scrub.cleanDiagnosticLine(plain(line)).strip();
+    }
+
+    /** The line without terminal sequences, controls and timestamps. It can still hold a secret. */
+    private static String plain(String line) {
+        String text = UntrustedText.stripControls(OSC.matcher(line).replaceAll(""))
+                .replaceAll("[\\p{Cf}]", "").replaceAll("[\\p{Zl}\\p{Zp}\\n\\t]", " ").replaceAll("`{4,}", "```");
+        return TIME.matcher(text).replaceAll("");
+    }
+
+    /**
+     * The parts of the job's name that stand word for word in the repository's own CI files, so the fixer can find the
+     * job. A forge renders the name, and a workflow can compute any part of it, in brackets or not: what the files do
+     * not hold is dropped, and a name of which nothing is left is {@link #UNNAMED}.
+     */
+    static String jobName(SecretScrub scrub, String name, List<String> definitions) {
+        String whole = clean(scrub, name); // a job can be called "tests (docker)" without any matrix
+        String kept = held(whole, definitions) ? whole : Arrays.stream(withoutMatrix(whole).split(" / ")).map(String::strip)
+                .filter(part -> held(part, definitions)).collect(Collectors.joining(" / "));
+        return kept.isEmpty() || kept.length() > MAX_NAME ? UNNAMED : kept;
+    }
+
+    /** {@code part} stands in a file as whole words: "a" inside "main" is not the name "a". */
+    private static boolean held(String part, List<String> definitions) {
+        Pattern words = Pattern.compile("(?<![\\w-])" + Pattern.quote(part) + "(?![\\w-])");
+        return !part.isBlank() && definitions.stream().anyMatch(file -> words.matcher(file).find());
+    }
+
+    /** GitHub writes a matrix job as "test (value, value)"; the file holds "test". */
+    private static String withoutMatrix(String name) {
+        String kept = name;
+        for (String before = ""; !before.equals(kept); ) {
+            before = kept;
+            kept = MATRIX.matcher(kept).replaceAll("");
+        }
+        int open = kept.indexOf('('); // GitHub cuts a long name, and its closing bracket with it
+        return (open < 0 ? kept : kept.substring(0, open)).strip();
+    }
+
+    /** Whether the text is the end of the log: a cut from its middle says nothing about how the job ended. */
+    static boolean readable(LogTail tail) {
+        return tail != null && tail.reachedEnd() && tail.text() != null;
+    }
+
+    /** The last facts of a {@link #readable} log's whole lines, oldest first. */
+    static List<String> logFacts(SecretScrub scrub, String text) {
+        return new CheckLogScan(scrub, text).facts();
+    }
+
+    /** The scrub costs most of the scan, so it runs only on a line that has a fact; the fact comes from its result. */
+    static String scrubbedFact(SecretScrub scrub, String line) {
+        String plain = plain(line);
+        return fact(plain.strip()) == null ? null : fact(scrub.cleanDiagnosticLine(plain).strip());
+    }
+
+    /** The annotated places that are source files, each once, under the same rules as a log line. */
+    static List<String> places(SecretScrub scrub, List<CheckAnnotation> annotations) {
+        Set<String> places = new LinkedHashSet<>();
+        for (CheckAnnotation annotation : annotations) {
+            String place = place(clean(scrub, annotation.path()), annotation.line());
+            if (place != null) places.add(place);
+        }
+        return List.copyOf(places);
+    }
+
+    private static String place(String path, int line) {
+        if (line <= 0 || line > MAX_LINE_NUMBER || !PATH.matcher(path).matches()) return null;
+        String place = path + ":" + line + " error";
+        return place.length() <= MAX_LINE ? place : null;
+    }
+
+    /** One job's facts: the log's first, for their error codes, then the places only the annotations name. */
+    static String message(List<String> logFacts, List<String> places) {
+        Set<String> logFiles = logFacts.stream().map(fact -> parts(fact)[0]).collect(Collectors.toSet());
+        Set<String> told = logFacts.stream().flatMap(fact -> placesOf(parts(fact)[0], places, logFiles).stream()
+                .filter(place -> parts(fact)[1].equals(parts(place)[1]))).collect(Collectors.toSet());
+        List<String> kept = new ArrayList<>();
+        for (String fact : logFacts) {
+            List<String> inFile = fact.endsWith(TEST_FAILED)
+                    ? placesOf(fact.substring(0, fact.length() - TEST_FAILED.length()), places, logFiles) : List.of();
+            if (inFile.isEmpty() || !told.containsAll(inFile)) kept.add(refined(fact, inFile, place -> !kept.contains(place) && !told.contains(place)));
+        }
+        for (String place : places) {
+            if (kept.size() < MAX_LINES && !kept.contains(place) && !told.contains(place)) kept.add(place);
+        }
+        return kept.isEmpty() ? UNAVAILABLE : String.join("\n", kept);
+    }
+
+    /** "file FAILED" gives its own slot to a line annotated in that file, or stays when another failure has them all. */
+    private static String refined(String fact, List<String> inFile, Predicate<String> free) {
+        return inFile.stream().filter(free).findFirst().orElse(fact);
+    }
+
+    /**
+     * The places in the one annotated file the log's {@code file} names: that very path, else the only one that ends as it
+     * does and that the log does not name itself. "src/a.ts" names neither of "app/src/a.ts" and "web/src/a.ts".
+     */
+    private static List<String> placesOf(String file, List<String> places, Set<String> logFiles) {
+        List<String> exact = places.stream().filter(place -> file.equals(parts(place)[0])).toList();
+        if (!exact.isEmpty()) return exact;
+        List<String> alike = places.stream().filter(place -> sameEnd(file, parts(place)[0]) && !logFiles.contains(parts(place)[0])).toList();
+        return alike.stream().map(place -> parts(place)[0]).distinct().count() == 1 ? alike : List.of();
+    }
+
+    /** A fact's file, then its line when it has one. */
+    private static String[] parts(String fact) {
+        return fact.split("[: ]");
+    }
+
+    /** A tool names a file from its own directory, or in full; an annotation from the repository's root. */
+    private static boolean sameEnd(String one, String other) {
+        return one.endsWith("/" + other) || other.endsWith("/" + one);
+    }
+
+    /** The structured part of one cleaned line, or null when it has none. */
+    static String fact(String line) {
+        for (Pattern test : List.of(GO_TEST, TEST_FILE, JVM_TEST, SUREFIRE)) {
+            Matcher failed = test.matcher(line);
+            if (failed.find()) return failed.group("test") + TEST_FAILED;
+        }
+        Matcher python = PYTHON.matcher(line);
+        if (python.find()) return python.group("file") + ":" + python.group("line") + " error";
+        Matcher position = POSITION.matcher(line);
+        return position.find() && fails(line, position) ? at(position) + " error" + detail(line) : null;
+    }
+
+    /** The line reports an error at the position, rather than a warning or one frame of a stack trace. */
+    private static boolean fails(String line, Matcher position) {
+        if (ERROR.matcher(line).find()) return true;
+        if (NOTICE.matcher(line).find()) return false;
+        // "./main.go:10:2: undefined: NewClient": a compiler that writes the position first and no word for "error".
+        boolean leads = line.substring(0, position.start()).chars().noneMatch(Character::isLetterOrDigit);
+        return leads && (position.group("colon") != null || line.startsWith("-->")) || CODE.matcher(line).find();
+    }
+
+    private static String at(Matcher position) {
+        String column = position.group("column");
+        return position.group("file") + ":" + position.group("line") + (column == null ? "" : ":" + column);
+    }
+
+    private static String detail(String line) {
+        Matcher code = CODE.matcher(line);
+        if (code.find()) return " " + code.group();
+        Matcher phrase = PHRASE.matcher(line);
+        return phrase.find() ? ": " + phrase.group().toLowerCase(java.util.Locale.ROOT) : "";
+    }
+}

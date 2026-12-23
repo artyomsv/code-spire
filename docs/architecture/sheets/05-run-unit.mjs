@@ -4,7 +4,7 @@ export default {
   slug: 'run-unit',
   title: 'The run unit',
   kicker: 'Five small images work together for one run. Each one holds only what it needs.',
-  summary: 'This sheet shows a review run with the credential proxy on (the default for reviews). The agent reads code from an untrusted branch, so it gets no real credential and no route to the internet. The four sheets after this one show each image alone.',
+  summary: 'This sheet shows a review run with the credential proxy on (the default). The agent reads code from an untrusted branch, so it gets no real credential and no route to the internet. The four sheets after this one show each image alone.',
   size: [1440, 850],
   groups: [
     g('unit', 280, 104, 960, 624, 'One run unit: made for one run, destroyed after it', { subject: true }),
@@ -26,11 +26,11 @@ export default {
     n('forge', 'ext', 1290, 540, 120, 96, 'Forge', ['git over', 'HTTPS']),
 
     n('note', 'note', 960, 344, 0, 0, 'A build run is different', [
-      'There is no model proxy.',
-      'The agent holds the model key.',
-      'The agent reaches the vendor through',
-      'the egress proxy, which reports each',
-      'host, or refuses it if so configured.',
+      'It has the model proxy too, by default.',
+      'The agent holds a placeholder.',
+      'A web proxy, spire-web:8891, can let',
+      'the agent open sites, such as those',
+      'that serve packages.',
       'The publisher holds the git credential',
       'and pushes the branch.',
     ]),
@@ -53,32 +53,34 @@ export default {
   sections: [
     { h: 'Who holds what', wide: true, head: ['Container', 'Image', 'Mounts', 'Network', 'Credential'], rows: [
       ['Init', '`spire-publisher`, script `spire-clone`', '`/workspace` and `/inputs` read-write', 'default bridge', 'The clone secret. Today this is the same machine-account secret as the write one.'],
-      ['Agent', '`spire-agent-codex` or `spire-agent-claude-code`', '`/workspace` and `/handoff` read-write, `/inputs` read-only', 'the agent network only, when the egress mode is not `off`. It is internal and has no route out.', 'A placeholder when the model proxy is on. The model key or seat in a build run.'],
+      ['Agent', '`spire-agent-codex` or `spire-agent-claude-code`', '`/workspace` and `/handoff` read-write, `/inputs` read-only', 'the agent network only, when the egress mode is not `off`. It is internal and has no route out.', 'A placeholder when the model proxy is on. A seat when it is not. Never an API key.'],
       ['Publisher', '`spire-publisher`', '`/handoff` read-only. It never mounts `/workspace` or `/inputs`.', 'default bridge', 'The git write secret in a build run. None on a review (`spire-publish-none`). On Kubernetes the publisher of a run that pushes starts after the agent, in its own pod (sheet 16).'],
       ['Model proxy', '`spire-model-proxy`', 'none', 'the agent network and the model network', 'The real model key, or the access token and account id of a seat.'],
       ['Egress proxy', '`spire-egress-proxy`', 'none', 'default bridge, and the agent network or the model network', 'None.'],
+      ['Web proxy, only in a run that writes code beside a model proxy', '`spire-egress-proxy`, as `spire-web`', 'none', 'default bridge and the agent network, never the model network', 'No model or forge credential. Its configuration can hold the login of a corporate proxy.'],
     ] },
     { h: 'Start order', items: [
       'Volumes: `workspace`, `handoff`, and `inputs` for a review.',
-      'The init container. For a review, the input files are copied into it first. It clones, then exits. It has 15 minutes. A review clones only the head and the target branch, deep enough that their merge base is whole; a build, a land fix and a fork clone everything.',
+      'The init container. For a review, the input files are copied into it first. It clones, then exits. It has 15 minutes. A review clones only the head and the target branch, deep enough that their merge base is whole; a build, a land fix and a fork clone everything. A run that repairs a conflict also gets the base commit merged here, before the agent starts; `.git/spire-conflicts` lists the files that conflicted.',
       'Networks and proxies, when the egress mode is not `off`.',
       'The publisher, then the agent.',
     ] },
     { h: 'Why it is built this way', items: [
-      'The agent runs code and reads text that a stranger may have written. So it gets no git credential, and on a review no model credential.',
+      'The agent runs code and reads text that a stranger may have written. So it gets no git credential and no API key.',
       'Work leaves the agent only as git bundles in `/handoff`. The publisher checks each bundle before it pushes.',
+      'The web proxy is a container of its own, so traffic that the agent chooses never meets the way to the model. The internet setting of the repository says what it opens. With no setting, it opens every host under `report`, and does not exist under `enforce`.',
       'The model proxy lets through only the model paths that the harness declares. A stolen placeholder is worth nothing.',
       'A fork pull request is refused (`fork_requires_credential_proxy`) when no model proxy can hold the credential.',
     ] },
     { h: 'Settings that change the picture', head: ['Setting', 'Values', 'Effect'], rows: [
-      ['`SPIRE_RUN_EGRESS_MODE`', '`off`, `report`, `enforce`', '`report` logs every host. `enforce` refuses a host that the harness did not declare. A proxied unit always enforces.'],
-      ['`SPIRE_RUN_CREDENTIAL_PROXY_MODE`', '`OFF`, `REVIEWS`, `ALL`', '`REVIEWS` is the default: review runs get a model proxy.'],
+      ['`SPIRE_RUN_EGRESS_MODE`', '`off`, `report`, `enforce`', '`report` logs every host. `enforce` refuses a host that the harness did not declare. On the way to the model, a proxied unit always enforces.'],
+      ['`SPIRE_RUN_CREDENTIAL_PROXY_MODE`', '`OFF`, `REVIEWS`, `ALL`', '`ALL` is the default: every run gets a model proxy. A run on an API key without one is refused (`credential_proxy_required`).'],
     ] },
     { h: 'Coupling to watch', items: [
       'The init container and the publisher reach the forge directly, on the default bridge. The egress proxy does not see them.',
       'One machine-account secret fills the clone slot and the push slot today. So the init container also holds a token that can write.',
       'This sheet is the Docker form. On Kubernetes a read-only unit (a review, a specification or a plan) is two pods, and the clone goes through a fetch proxy that closes before the agent starts (sheet 16). Build runs have no Kubernetes form.',
-      'Codex and Claude Code declare a model route. Any other harness runs without the model proxy.',
+      'Codex and Claude Code declare a model route. Any other harness runs without the model proxy, so only on a seat.',
     ] },
   ],
 };

@@ -30,6 +30,7 @@ abstract class FixRunDispatcherFixture {
     static final String COMMENT = "comment-777";
     static final RepoRef REPO = new RepoRef("acme", "web");
     static final UUID CREDENTIAL_ID = UUID.fromString("00000000-0000-0000-0000-0000000000aa");
+    static final int SECRET_VERSION = 7;
 
     // --- what the fakes are told to answer -------------------------------------------------
 
@@ -43,7 +44,7 @@ abstract class FixRunDispatcherFixture {
     HarnessCredentialPool.Selection selection =
             new HarnessCredentialPool.Selection.Chosen(new HarnessCredentialPool.PoolMember(
                     CREDENTIAL_ID, "pool-1", "openai", "https://example.invalid",
-                    "TEST-harness-key-do-not-print"));
+                    "TEST-harness-key-do-not-print", SECRET_VERSION));
     String configuredHarness = "codex";
     String configuredModel = "TEST-model";
     boolean priceable = true;
@@ -260,7 +261,7 @@ abstract class FixRunDispatcherFixture {
         account = Optional.of(machineAccount());
         selection = new HarnessCredentialPool.Selection.Chosen(new HarnessCredentialPool.PoolMember(
                 CREDENTIAL_ID, "pool-1", "openai", "https://example.invalid",
-                "TEST-harness-key-do-not-print"));
+                "TEST-harness-key-do-not-print", SECRET_VERSION));
         configuredHarness = "codex";
         configuredModel = "TEST-model";
         priceable = true;

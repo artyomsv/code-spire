@@ -85,6 +85,31 @@ describe('Select', () => {
     expect(onChange).toHaveBeenCalledWith('b');
   });
 
+  it('keeps the highlight on its option when the options change while the list is open', () => {
+    const onChange = vi.fn();
+    const select = (options: SelectOption[]) => <Select value="a" options={options} onChange={onChange} ariaLabel="Fruit" />;
+    const { rerender } = render(select(OPTS));
+    const trigger = screen.getByRole('combobox', { name: /fruit/i });
+    fireEvent.click(trigger);
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' }); // -> b
+    rerender(select([{ value: 'new', label: 'Apricot' }, ...OPTS]));
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    expect(onChange.mock.calls).toEqual([['b']]);
+  });
+
+  it('chooses nothing when the highlighted option is gone', () => {
+    const onChange = vi.fn();
+    const select = (options: SelectOption[]) => <Select value="a" options={options} onChange={onChange} ariaLabel="Fruit" />;
+    const { rerender } = render(select(OPTS));
+    const trigger = screen.getByRole('combobox', { name: /fruit/i });
+    fireEvent.click(trigger);
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' }); // -> b
+    rerender(select([OPTS[0], OPTS[2]]));
+    expect(trigger).not.toHaveAttribute('aria-activedescendant');
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('closes on outside pointerdown, leaving no option in the DOM', () => {
     const { trigger } = setup();
     fireEvent.click(trigger);

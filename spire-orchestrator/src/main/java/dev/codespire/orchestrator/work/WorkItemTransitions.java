@@ -211,11 +211,9 @@ public class WorkItemTransitions {
                     if(!result.successful() && entered==WorkItemLifecycle.EntryMode.REVIEW_FIX && "build".equals(item.phase())) {
                         // A review fix whose run failed, or committed nothing, is handed over on the reviewed execution, so
                         // the loop never retries the same head by itself (artyomsv/code-spire#623).
-                        WorkItemEvent requested=WorkReviewFixLifecycle.request(facts(history));
-                        next=WorkReviewFixLifecycle.handed(state(next,next.workflowStatus(),next.reason(),next.milestone(),next.gate(),progress),
-                                "review_fix_run_failed",requested.progress().execution());
+                        next=WorkReviewFixFailure.handed(c,WorkReviewFixLifecycle.request(facts(history)),
+                                state(next,next.workflowStatus(),next.reason(),next.milestone(),next.gate(),progress));
                         store.appendDecision(c,history,next,"phase-result:"+result.attemptId());
-                        WorkReviewFixRows.handed(c,requested.progress().attemptId(),"review_fix_run_failed",null);
                         return new Outcome(200,next.reason(),next);
                     }
                     next=state(next,result.successful()?"awaiting_input":"failed",result.successful()?"phase_completed":"phase_failed",
@@ -391,6 +389,10 @@ public class WorkItemTransitions {
 
     /** @param measured any change to it after the channel's read is retried, so the channel measures again. */
     public Outcome answer(ResolveGate command, Measured measured) {
+        return answer(command, measured, null);
+    }
+
+    Outcome answer(ResolveGate command, Measured measured, WorkActivityPoller.Interval interval) {
         String id = gateItem(command.gateId());
         Observation observed = observe(require(id));
         if (measured != null && !authority(measured.source()).equals(authority(observed.source())))
@@ -402,6 +404,7 @@ public class WorkItemTransitions {
                 if (measured != null && permissions.overrideRevision(c, observed.source().repositoryId(), command.resolver())
                         != measured.overrideRevision()) return new Outcome(503, "authority_changed_during_read", require(id));
                 lockItem(c, id);
+                if (interval != null && !interval.current(c, id)) return new Outcome(409, "activity_interval_ended", require(id));
                 return answers.apply(c, new WorkGateAnswers.Locked(store.history(id), command, observed));
             } catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
             catch(java.io.IOException failure){throw new IllegalStateException("Cannot encode gate decision",failure);}

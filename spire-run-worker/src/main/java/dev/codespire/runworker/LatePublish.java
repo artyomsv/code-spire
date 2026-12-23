@@ -73,7 +73,9 @@ final class LatePublish {
         if (!late) {
             return;
         }
-        if (!observer.mayPublish()) {
+        boolean isAllowed = observer.mayPublish();
+        WorkerStopped.check(observer::isAbandoned); // The records were read and a report was sent since the last look.
+        if (!isAllowed) {
             end = PublishEnd.notStarted(STOPPED);
             return;
         }
@@ -82,6 +84,7 @@ final class LatePublish {
         } catch (RuntimeException e) {
             end = PublishEnd.unread(e.getClass().getSimpleName() + ": " + e.getMessage());
         }
+        WorkerStopped.check(observer::isAbandoned); // The wait for this publisher may have been interrupted.
         if (end.state() == PublishEnd.State.ENDED && !answered()) {
             end = PublishEnd.unread("the publisher ended and did not say how");
         }
@@ -94,11 +97,14 @@ final class LatePublish {
     /**
      * A held build whose gate did not end cleanly is no ready build, whatever checkpoint line was read: a gate that was
      * killed may not have reached the last bundle. It is PUBLISHER_FAILED and never SALVAGE_FAILED, because a gate cannot
-     * have pushed. A build that failed already keeps its own cause.
+     * have pushed. A build that failed already keeps its own cause, unless that is only the missing checkpoint: the gate
+     * says why there is none.
      */
     private RunResult shapedHeld(RunResult result, RunFailures failures, RunLauncher.Launch launch) {
         boolean clean = !late || end.state() == PublishEnd.State.ENDED;
-        if (clean || result instanceof RunResult.RunFailed) {
+        boolean hasOwnFailure = result instanceof RunResult.RunFailed failed
+                && !HeldResults.NO_CHECKPOINT.equals(failed.detail());
+        if (clean || hasOwnFailure) {
             return result;
         }
         return failures.of(launch.command(), "PUBLISHER_FAILED", GATE_NOT_CLEAN + end.reason())

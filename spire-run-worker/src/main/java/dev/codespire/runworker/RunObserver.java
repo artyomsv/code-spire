@@ -2,6 +2,8 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunEventRecord;
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.runtime.RunHandle;
 
 /**
  * What the launcher tells its caller while a run happens.
@@ -53,6 +55,14 @@ public interface RunObserver {
     }
 
     /**
+     * The run's result is decided, and the unit is stopped or removed next. A removed unit names no run any more, so a
+     * worker that stops from here on waits for the result.
+     */
+    default void resultDecided() {
+        // nothing
+    }
+
+    /**
      * Whether the agent's work may still be published, asked after {@link #agentEnded()} on an arm that publishes late:
      * false once somebody cancelled the run or a stopping worker answered for it.
      */
@@ -66,6 +76,25 @@ public interface RunObserver {
      */
     default boolean unitIsKept() {
         return false;
+    }
+
+    /**
+     * Whether the worker stops and leaves this run as a killed process would ({@link RunRegistry#isAbandoned}). The
+     * launcher asks after each of its waits, and then decides nothing and touches nothing ({@link WorkerStopped}).
+     */
+    default boolean isAbandoned() {
+        return false;
+    }
+
+    /**
+     * The last step before a decided unit is parked or removed. A held build may send its work to a build store here, so
+     * this can take minutes.
+     *
+     * @param seen what the unit's containers said about an upload
+     * @return the result, with the place of the work in it
+     */
+    default RunResult workKept(RunHandle handle, RunResult decided, StoreReport seen) {
+        return decided;
     }
 
     /** The sandbox is gone: a teardown ran and returned. Never called when one was skipped or threw. */

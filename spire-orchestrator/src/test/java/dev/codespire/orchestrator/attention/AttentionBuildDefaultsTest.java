@@ -95,7 +95,7 @@ class AttentionBuildDefaultsTest {
         assertEquals(AttentionView.Severity.WARNING, rows.getFirst().severity());
         assertTrue(rows.getFirst().message().contains("CACHED_INPUT"), rows.getFirst().message());
         assertTrue(rows.getFirst().message().contains("REASONING"), rows.getFirst().message());
-        assertEquals("/settings/llm", rows.getFirst().action());
+        assertEquals("/settings/ai-providers?tab=models", rows.getFirst().action());
     }
 
     /** The discriminating half: the same model, priced for everything codex reports, raises nothing. */
@@ -136,7 +136,7 @@ class AttentionBuildDefaultsTest {
         saveSetup(repository, "codex", model);
 
         String message = rowsFor("TEST-attention/TEST-repo-" + suffix).getFirst().message();
-        assertTrue(message.contains("in Settings → LLM → Models"), message);
+        assertTrue(message.contains("in Settings → AI providers → Models"), message);
         assertTrue(!message.contains("comes from the catalog"), message);
     }
 

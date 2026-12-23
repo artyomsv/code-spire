@@ -38,7 +38,7 @@ final class DlqTopics {
     static final String RUN_RESULTS = "cs.run-results";
 
     /**
-     * Control, which rides its own topic because the work channel is ordered and blocking.
+     * Control, which rides its own topic because a run holds the work channel for its whole time.
      *
      * <p>A replayed control record has to land where a listener is actually reading. {@code CancelRun}
      * moved here from {@link #RUN_COMMANDS} when control moved topics: replaying it onto the work
@@ -59,7 +59,7 @@ final class DlqTopics {
     private static final Set<String> RUN_CONTROL_TYPES = Set.of("CancelRun", "SteerRun");
 
     private static final Set<String> RUN_RESULT_TYPES = Set.of("RunStarted", "RunFinished", "RunFailed", "RunReviewArtifact",
-            "RunCredentialObserved");
+            "RunCredentialObserved", "RunWorkStoreUnavailable");
 
     /**
      * The harness side channels (M3.5 parts F and M). Without these a dead-lettered model-list or

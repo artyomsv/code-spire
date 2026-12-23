@@ -6,8 +6,8 @@ import * as api from '../api';
 
 const provider = (over: Partial<api.LlmProviderView> = {}): api.LlmProviderView => ({
   id: 'TEST-provider-1', name: 'TEST-provider', type: 'openai', baseUrl: 'https://llm.example.test/v1',
-  temperature: 0.2, maxTokens: null, hasApiKey: true, enabled: true, isDefault: true,
-  createdAt: '1970-01-01T00:00:00Z', lastCheckAt: null, lastCheckOk: null, lastCheckError: null, ...over,
+  temperature: 0.2, maxTokens: null, usableKeys: 1, enabled: true, isDefault: true,
+  createdAt: '1970-01-01T00:00:00Z', ...over,
 });
 
 const model = (over: Partial<api.LlmModelView> = {}): api.LlmModelView => ({

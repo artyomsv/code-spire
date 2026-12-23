@@ -143,6 +143,15 @@ class HarnessReplyResultsTest {
     }
 
     @Test
+    void anUnproxiedApiKeyReplyIsFollowUpRefused() {
+        results().accept(new RunResult.RunFailed(RUN_ID, "BAD_COMMAND", "IllegalStateException: credential_proxy_required",
+                false, null, List.of()), REPLY);
+
+        assertEquals(List.of("FollowUpRefused@" + THREAD + ": harness reply refused: TEST-harness: credential_proxy_required"), events);
+        assertTrue(emitted.isEmpty(), emitted.toString());
+    }
+
+    @Test
     void aDetailWithAnotherPrefixBeforeTheProxyTextFailsTheReply() {
         results().accept(new RunResult.RunFailed(RUN_ID, "BAD_COMMAND",
                 "X: IllegalStateException: fork_requires_credential_proxy", false, null, List.of()), REPLY);

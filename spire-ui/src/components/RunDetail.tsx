@@ -8,6 +8,7 @@ import RunDefinitionCard from './RunDefinitionCard';
 import RunTaskCard from './RunTaskCard';
 import RunEventStream from './RunEventStream';
 import RunSitesCard from './RunSitesCard';
+import { keptIn } from './runKeptIn';
 import { runRefusal } from './runRefusals';
 import { ProposalCell, isRunUnfinished, runStatusLabel, runStatusPill, shortRunId } from './Runs';
 
@@ -20,6 +21,7 @@ export default function RunDetail() {
 
 function RunDetailPage({ runId }: { runId: string }) {
   const { run, loading, error } = useRunDetail(runId);
+  const refusal = run && runRefusal(run.failureCause, run.failureDetail);
   return <div className="content">
     <nav className="run-breadcrumb" aria-label="Breadcrumb"><Link to="/runs">Runs</Link> / {shortRunId(runId)}</nav>
     {error && <p role="alert">{error}</p>}
@@ -44,6 +46,7 @@ function RunDetailPage({ runId }: { runId: string }) {
             {run.status === 'awaiting_delivery' && <p>Build complete. Compute has stopped; the workspace is retained while the work item waits for delivery permission.</p>}
             <RunFields rows={[
               ['Checkpoint', run.publication.checkpointHead],
+              ['Kept in', keptIn(run.publication.heldIn, run.publication.heldWhy)],
               ['Active compute', run.publication.activeWallSeconds == null ? null : `${run.publication.activeWallSeconds} seconds`],
             ]} />
           </RunCard>}
@@ -55,7 +58,7 @@ function RunDetailPage({ runId }: { runId: string }) {
             </li>)}</ul>
           </RunCard>}
           {run.status === 'failed' && <RunCard title="Failure">
-            <p>{run.failureCause ?? 'Unknown cause'}</p>{runRefusal(run.failureDetail) && <p>{runRefusal(run.failureDetail)}</p>}<p className="run-task">{run.failureDetail ?? 'not recorded'}</p>
+            <p>{run.failureCause ?? 'Unknown cause'}</p>{refusal && <p>{refusal}</p>}<p className="run-task">{run.failureDetail ?? 'not recorded'}</p>
           </RunCard>}
         </div>
         <aside className="run-sidebar">

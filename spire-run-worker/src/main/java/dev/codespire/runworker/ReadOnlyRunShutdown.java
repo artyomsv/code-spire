@@ -29,7 +29,9 @@ import org.jboss.logging.Logger;
  * half an hour, longer than a cluster lets a pod stay. Automatic restart runs it again; a person
  * readmits a specification or a plan. A run that pushes
  * ends here too on an arm that publishes after the agent, because nobody would publish its work; a person asks for it
- * again. Other build runs are left alone: their checkpoint may be held, or their publisher finishes by itself.
+ * again. Every other factory run is left as a killed process would leave it ({@link WorkerStopped}): the messaging
+ * library interrupts its thread after this stop, and the next worker reports the run. Except one whose result is decided
+ * ({@link RunRegistry#decided}): its unit is being removed, so the stop waits for its report as for a review's.
  *
  * <p>A run answers once ({@link RunRegistry#answerIfOpen}). One whose agent has ended keeps its own result, which is
  * paid for: the stop waits for that report instead of replacing it. Every step is guarded. A report the broker did not
@@ -83,26 +85,28 @@ public class ReadOnlyRunShutdown {
     void stop(@Observes ShutdownEvent event) {
         long deadline = System.nanoTime() + budget.toNanos();
         registry.stop();
-        List<String> stopped = answerOpenRuns();
+        List<RunResult.RunFailed> stopped = answerOpenRuns();
         // Every agent first: a report may wait for the broker, and the cluster may end this process meanwhile.
-        for (String runId : stopped) {
-            guarded(runId, "its unit could not be stopped", () -> cancel(runId));
+        for (RunResult.RunFailed result : stopped) {
+            guarded(result.runId(), "its unit could not be stopped", () -> cancel(result.runId()));
         }
         Map<String, CompletableFuture<?>> sent = new LinkedHashMap<>();
-        for (String runId : stopped) {
-            sent.put(runId, results.send(stoppedResult(runId)));
+        for (RunResult.RunFailed result : stopped) {
+            sent.put(result.runId(), results.send(result));
         }
         sent.forEach((runId, answer) -> guarded(runId, "its end could not be recorded",
                 () -> recordReported(runId, answer, deadline)));
         awaitOwnReports(deadline);
     }
 
-    private List<String> answerOpenRuns() {
-        List<String> stopped = new ArrayList<>();
+    /** The result of each run the stop answers for, built before its own thread can forget the run and who pays for it. */
+    private List<RunResult.RunFailed> answerOpenRuns() {
+        List<RunResult.RunFailed> stopped = new ArrayList<>();
         for (String runId : registry.unanswered()) {
+            RunResult.RunFailed result = stoppedResult(runId);
             // A cancelled run's unit is stopped already, and its own thread says CANCELLED, which nothing restarts.
             if (!wasCancelled(runId) && registry.answerIfOpen(runId)) {
-                stopped.add(runId);
+                stopped.add(result);
             }
         }
         return stopped;
@@ -155,9 +159,9 @@ public class ReadOnlyRunShutdown {
         }
     }
 
-    private static RunResult stoppedResult(String runId) {
+    private RunResult.RunFailed stoppedResult(String runId) {
         return new RunResult.RunFailed(runId, RunFailureCause.WORKER_FAILED.name(), DETAIL,
-                RunFailureCause.WORKER_FAILED.isRetryable(), null, List.of());
+                RunFailureCause.WORKER_FAILED.isRetryable(), null, List.of()).withPayer(registry.payerOf(runId).orElse(null));
     }
 
     /** Only once the result is out: the preserved lease and the claim tell the watchdog to remove, not to report. */

@@ -4,8 +4,6 @@ import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.diff.DiffEntry;
 import org.eclipse.jgit.diff.DiffFormatter;
-import org.eclipse.jgit.errors.IncorrectObjectTypeException;
-import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
@@ -13,26 +11,17 @@ import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
-import org.eclipse.jgit.revwalk.filter.RevFilter;
 import org.eclipse.jgit.storage.file.WindowCacheConfig;
 import org.eclipse.jgit.transport.PushResult;
 import org.eclipse.jgit.transport.RefSpec;
 import org.eclipse.jgit.transport.RemoteRefUpdate;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
-import org.eclipse.jgit.treewalk.TreeWalk;
 import org.eclipse.jgit.util.io.DisabledOutputStream;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.channels.Channels;
-import java.nio.channels.SeekableByteChannel;
-import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -109,8 +98,8 @@ public final class PublishRepo implements AutoCloseable {
      * @throws AmbiguousBundleException when the bundle offers more than one ref
      */
     public String fetchBundle(Path bundle, long maxBytes) throws GitAPIException, IOException {
-        Path copy = copyOutOfReach(bundle, maxBytes);
-        String ref = soleRefOf(copy);
+        Path copy = BundleCopy.into(privateStore, bundle, BundleCopy.Limits.of(maxBytes));
+        String ref = BundleCopy.soleRef(copy).getName();
 
         git.fetch()
                 .setRemote(copy.toAbsolutePath().toString())
@@ -122,105 +111,6 @@ public final class PublishRepo implements AutoCloseable {
             throw new IOException("fetching " + ref + " from the bundle wrote no ref");
         }
         return fetched.getObjectId().name();
-    }
-
-    /**
-     * A private copy, refused the moment it exceeds the cap.
-     *
-     * <p>The path must be a REGULAR FILE, checked without following symlinks. The agent names this
-     * inode, and JGit picks its transport by inspecting the target: a directory that happens to be a
-     * git repository selects the local transport, which reads agent-authored config and follows
-     * {@code objects/info/alternates}, instead of the bundle transport. A symlink points the read at
-     * any path the publisher can reach.
-     *
-     * <p><b>The check and the open are not one operation, so the open must not follow links on its
-     * own account.</b> This path lives on {@code /handoff}, which the agent writes, and the two
-     * calls are two syscalls: a rename-over in between made {@code Files.newInputStream} — which
-     * FOLLOWS symlinks — copy an arbitrary file the publisher can read, and its own
-     * {@code /proc/self/environ} carries the git secret. {@link #openWithoutFollowing} closes that
-     * by refusing a link at the open itself, so winning the race gains nothing.
-     *
-     * <p>What remains, stated rather than implied: a FIFO substituted after the attribute check
-     * still opens, and a read from one with no writer blocks. That is a hang bounded by the run's
-     * wall clock, not a disclosure, and NIO cannot express a non-blocking open.
-     */
-    private Path copyOutOfReach(Path bundle, long maxBytes) throws IOException {
-        return copyOutOfReach(bundle, privateStore, maxBytes);
-    }
-
-    /** The same copy into a caller's private store, so a checkpoint import reads bundles the same way (M4). */
-    static Path copyOutOfReach(Path bundle, Path store, long maxBytes) throws IOException {
-        BasicFileAttributes attributes =
-                Files.readAttributes(bundle, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-        if (!attributes.isRegularFile()) {
-            throw new IOException("handoff bundle is not a regular file: " + bundle.getFileName());
-        }
-
-        Path copy = store.resolve("incoming.bundle");
-        long copied = 0;
-        byte[] buffer = new byte[8192];
-        try (InputStream in = Channels.newInputStream(openWithoutFollowing(bundle));
-             OutputStream out = Files.newOutputStream(copy,
-                     StandardOpenOption.CREATE,
-                     StandardOpenOption.TRUNCATE_EXISTING,
-                     StandardOpenOption.WRITE)) {
-            int read;
-            while ((read = in.read(buffer)) > 0) {
-                copied += read;
-                if (copied > maxBytes) {
-                    // Refused DURING the read: an object bomb is never fully materialised, and the
-                    // cap bounds bytes actually consumed rather than a size the agent could restate.
-                    throw new BundleTooLargeException(copied, maxBytes);
-                }
-                out.write(buffer, 0, read);
-            }
-        }
-        return copy;
-    }
-
-    /**
-     * Opens a file for reading and refuses a symlink in the SAME operation.
-     *
-     * <p>{@code Set.of}, not {@code EnumSet.of}: {@link StandardOpenOption} and
-     * {@link LinkOption} are two different enums, so the enum-set form does not compile. Both
-     * implement {@code OpenOption}, which is what this set is.
-     *
-     * <p>Package-private so a test can drive the open ALONE. Routing a test through
-     * {@link #fetchBundle} would be satisfied by the attribute check that runs before it, and so
-     * would pass with this open still following links.
-     *
-     * @throws IOException if the path is a symlink, a directory, or unreadable
-     */
-    static SeekableByteChannel openWithoutFollowing(Path file) throws IOException {
-        return Files.newByteChannel(file, Set.of(StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS));
-    }
-
-    /**
-     * The one ref the bundle offers, refused before a single object is fetched.
-     *
-     * <p>A refspec cannot do this job. What a bundle advertises depends on how it was created:
-     * {@code git bundle create f base..HEAD} names its ref {@code HEAD}, not
-     * {@code refs/heads/<branch>}, so a {@code +refs/heads/*} refspec matches nothing — and
-     * {@code fetch()} then returns NORMALLY with zero tracking updates, leaving an empty ref
-     * database and no error to notice.
-     */
-    static String soleRefOf(Path bundle) throws GitAPIException, IOException {
-        List<Ref> offered = new ArrayList<>(Git.lsRemoteRepository()
-                .setRemote(bundle.toAbsolutePath().toString())
-                .setHeads(false)
-                .setTags(false)
-                .call());
-        offered.sort(Comparator.comparing(Ref::getName));
-
-        if (offered.isEmpty()) {
-            throw new EmptyBundleException(bundle.getFileName().toString());
-        }
-        if (offered.size() > 1) {
-            // "Take the first ref" is not a decision — it is an ordering accident of the ref
-            // database, and the branch that won would be the one nobody chose.
-            throw new AmbiguousBundleException(offered.stream().map(Ref::getName).toList());
-        }
-        return offered.getFirst().getName();
     }
 
     /**
@@ -284,18 +174,31 @@ public final class PublishRepo implements AutoCloseable {
         List<ChangedPath> agents = new ArrayList<>();
         try (RevWalk walk = new RevWalk(repo)) {
             RevCommit tip = walk.parseCommit(ObjectId.fromString(sha));
-            RevCommit base = baseTip(walk, mergedBaseTip);
+            RevCommit base = BaseCommits.tip(walk, mergedBaseTip);
             if (!walk.isMergedInto(base, tip)) {
                 throw new BaseTipUnavailableException("the merged base tip " + mergedBaseTip
                         + " is not an ancestor of " + sha);
             }
             for (ChangedPath path : changes.paths()) {
-                if (!sameEntry(path.path(), tip, base)) {
+                if (!new BaseCommits(repo).sameEntry(path.path(), tip, base)) {
                     agents.add(path);
                 }
             }
         }
         return agents;
+    }
+
+    /**
+     * The files of {@code sha} that still hold a conflict mark of init's merge of {@code mergedBaseTip} ({@link ConflictMarkScan}).
+     *
+     * @throws BaseTipUnavailableException when the tip is not in this clone
+     */
+    public List<String> conflictMarksLeft(String approved, String sha, String mergedBaseTip) throws IOException {
+        try (RevWalk walk = new RevWalk(git.getRepository())) {
+            ConflictMarkScan.Repair repair = new ConflictMarkScan.Repair(walk.parseCommit(ObjectId.fromString(approved)),
+                    BaseCommits.tip(walk, mergedBaseTip), walk.parseCommit(ObjectId.fromString(sha)));
+            return new ConflictMarkScan(git.getRepository(), mergedBaseTip).left(repair);
+        }
     }
 
     /**
@@ -313,67 +216,18 @@ public final class PublishRepo implements AutoCloseable {
      * The paths landing {@code sha} on {@code landingTip} changes, except where landing the approved head would
      * have made the same change. Landing changes a path when {@code sha}'s entry differs from the entry at their
      * merge base. The approved head was gated and approved, so a path it changes and {@code sha} leaves as the
-     * approved head has it is not the agent's; every other landing change is.
+     * approved head has it is not the agent's ({@link BaseCommits#approvedChange}); every other landing change is.
      */
     private List<ChangedPath> landingChanges(String approved, String sha, String landingTip) throws IOException {
-        Repository repo = git.getRepository();
-        RevCommit head;
-        RevCommit approvedHead;
-        RevCommit headLandsFrom;
-        RevCommit approvedLandsFrom;
-        try (RevWalk walk = new RevWalk(repo)) {
-            head = walk.parseCommit(ObjectId.fromString(sha));
-            approvedHead = walk.parseCommit(ObjectId.fromString(approved));
-            RevCommit target = baseTip(walk, landingTip);
-            headLandsFrom = mergeBase(repo, head, target);
-            approvedLandsFrom = mergeBase(repo, approvedHead, target);
-        }
-        List<ChangedPath> landing = new ArrayList<>();
-        for (ChangedPath path : changesSince(headLandsFrom.name(), sha).paths()) {
-            boolean approvedLanding = sameEntry(path.path(), head, approvedHead)
-                    && !sameEntry(path.path(), approvedHead, approvedLandsFrom);
-            if (!approvedLanding) {
-                landing.add(path);
+        BaseCommits commits = new BaseCommits(git.getRepository());
+        BaseCommits.Landing landing = commits.landing(approved, sha, landingTip);
+        List<ChangedPath> agents = new ArrayList<>();
+        for (ChangedPath path : changesSince(landing.headFrom().name(), sha).paths()) {
+            if (!commits.approvedChange(landing, path.path())) {
+                agents.add(path);
             }
         }
-        return landing;
-    }
-
-    /** The commit landing {@code head} on {@code target} merges from; none means nothing can be judged. */
-    private static RevCommit mergeBase(Repository repo, RevCommit head, RevCommit target) throws IOException {
-        try (RevWalk walk = new RevWalk(repo)) {
-            walk.setRevFilter(RevFilter.MERGE_BASE);
-            walk.markStart(walk.parseCommit(head));
-            walk.markStart(walk.parseCommit(target));
-            RevCommit base = walk.next();
-            if (base == null) {
-                throw new BaseTipUnavailableException(head.name() + " shares no history with the base tip "
-                        + target.name());
-            }
-            return base;
-        }
-    }
-
-    private static RevCommit baseTip(RevWalk walk, String mergedBaseTip) throws IOException {
-        try {
-            return walk.parseCommit(ObjectId.fromString(mergedBaseTip));
-        } catch (MissingObjectException | IncorrectObjectTypeException | IllegalArgumentException missing) {
-            throw new BaseTipUnavailableException("the merged base tip " + mergedBaseTip
-                    + " is not in this repository: " + missing.getMessage());
-        }
-    }
-
-    /** Whether {@code path} has the same blob and mode in both commits, or is absent from both. */
-    private boolean sameEntry(String path, RevCommit tip, RevCommit base) throws IOException {
-        Repository repo = git.getRepository();
-        try (TreeWalk atTip = TreeWalk.forPath(repo, path, tip.getTree());
-             TreeWalk atBase = TreeWalk.forPath(repo, path, base.getTree())) {
-            if (atTip == null || atBase == null) {
-                return atTip == null && atBase == null;
-            }
-            return atTip.getObjectId(0).equals(atBase.getObjectId(0))
-                    && atTip.getFileMode(0).equals(atBase.getFileMode(0));
-        }
+        return agents;
     }
 
     /**

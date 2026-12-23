@@ -207,8 +207,7 @@ public class OrphanWatchdog {
         if (runtime instanceof dev.codespire.runtime.PublicationRuntime publication && publication.publicationHeld(unit)) {
             // An abandoned build may still be running, but its checkpoint remains held. No
             // ordinary salvage, terminal failure or deletion can stand in for a delivery decision.
-            stop(unit);
-            LOG.warn("publication is held; stopped the abandoned processes and retained their workspace");
+            new HeldStop(publication, registry).stop(unit);
             return;
         }
         AbandonedPublication publication = AbandonedPublication.of(runtime, unit);

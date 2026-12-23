@@ -11,6 +11,8 @@ import { diffLimitPayload, diffLimitText, validateDiffLimit } from './ReviewDiff
 import { putReviewMaxAgents, type StoredReviewMaxAgents } from '../reviewMaxAgentsApi';
 import { maxAgentsPayload, maxAgentsText, validateMaxAgents } from './ReviewMaxAgentsField';
 import { putAutomaticRestart, type StoredAutomaticRestart } from '../automaticRestartApi';
+import { putCheckLogLimit, type StoredCheckLogLimit } from '../checkLogLimitApi';
+import { checkLogLimitPayload, checkLogLimitText, validateCheckLogLimit } from './CheckLogLimitField';
 import { restartPayload, restartValues, validateRestart, type AutomaticRestartValues } from './AutomaticRestartFields';
 
 /** Every group the General page edits, as the form holds it; also what the form was filled from. */
@@ -33,6 +35,10 @@ export interface GeneralForm {
   restart: AutomaticRestartValues;
   /** Only on the form as loaded: the stored row cannot be used, so any Save must replace it. */
   restartInvalid?: boolean;
+  /** The CI log limit in KiB, as text: a blank field sends null (the default, 256), never 0. */
+  checkLog: string;
+  /** Only on the form as loaded: the stored limit is not a valid one, so a blank Save must still clear it. */
+  checkLogInvalid?: boolean;
 }
 
 /**
@@ -41,7 +47,7 @@ export interface GeneralForm {
  */
 export function validateGeneral(form: GeneralForm, loaded?: GeneralForm): string | null {
   return validateDiffLimit(form.diffLimit) ?? validateMaxAgents(form.maxAgents)
-    ?? validateRestart(form.restart) ?? validateCapFields(form.caps, loaded?.caps);
+    ?? validateRestart(form.restart) ?? validateCheckLogLimit(form.checkLog) ?? validateCapFields(form.caps, loaded?.caps);
 }
 
 /** The form fields for a stored limit: its text, and whether the stored row is invalid. */
@@ -59,6 +65,11 @@ export function restartFields(stored: StoredAutomaticRestart): Pick<GeneralForm,
   return { restart: restartValues(stored), restartInvalid: stored.invalidStoredValue === true };
 }
 
+/** The form fields for a stored CI log limit: its text, and whether the stored row is invalid. */
+export function checkLogFields(stored: StoredCheckLogLimit): Pick<GeneralForm, 'checkLog' | 'checkLogInvalid'> {
+  return { checkLog: checkLogLimitText(stored), checkLogInvalid: stored.invalidStoredValue === true };
+}
+
 /**
  * Writes only the groups that moved since `loaded` (an untouched group is not rewritten because its sibling was) and
  * returns what the server stored, since it clamps out-of-range values. An invalid stored limit is always written, so a
@@ -68,7 +79,8 @@ export async function saveChangedGroups(form: GeneralForm, loaded: GeneralForm):
   const sendsDiffLimit = loaded.diffLimitInvalid === true || form.diffLimit.trim() !== loaded.diffLimit;
   const sendsMaxAgents = loaded.maxAgentsInvalid === true || form.maxAgents.trim() !== loaded.maxAgents;
   const sendsRestart = loaded.restartInvalid === true || differs(form.restart, loaded.restart);
-  const [review, conversation, caps, limit, agents, restart] = await Promise.all([
+  const sendsCheckLog = loaded.checkLogInvalid === true || form.checkLog.trim() !== loaded.checkLog;
+  const [review, conversation, caps, limit, agents, restart, checkLog] = await Promise.all([
     form.review.maxAttempts !== loaded.review.maxAttempts ? setReviewSettings(form.review) : Promise.resolve(loaded.review),
     differs(form.conversation, loaded.conversation)
       ? setConversationSettings(form.conversation)
@@ -85,8 +97,11 @@ export async function saveChangedGroups(form: GeneralForm, loaded: GeneralForm):
     sendsRestart
       ? putAutomaticRestart(restartPayload(form.restart)).then(restartFields)
       : Promise.resolve({ restart: loaded.restart, restartInvalid: loaded.restartInvalid }),
+    sendsCheckLog
+      ? putCheckLogLimit(checkLogLimitPayload(form.checkLog)).then(checkLogFields)
+      : Promise.resolve({ checkLog: loaded.checkLog, checkLogInvalid: loaded.checkLogInvalid }),
   ]);
-  return { review, conversation, caps, ...limit, ...agents, ...restart };
+  return { review, conversation, caps, ...limit, ...agents, ...restart, ...checkLog };
 }
 
 function differs(a: unknown, b: unknown): boolean {

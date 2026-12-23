@@ -11,7 +11,7 @@ type Item = Parameters<typeof ReviewFixRounds>[0]['item'];
 const requested = { sequence: 9, type: 'REVIEW_FIX_REQUESTED', reason: 'review_fix_requested', occurredAt: '1970-01-01T00:00:00Z', generation: 1 };
 function item(events: Item['events']): Item { return { id: 'TEST-item', generation: 1, events }; }
 function round(overrides: Partial<ReviewFixView> = {}): ReviewFixView {
-  return { id: 'TEST-fix-1', round: 1, pullRequest: 901, reviewedHead: 'b'.repeat(40), fixedHead: null, state: 'fixing', reason: null, note: null,
+  return { id: 'TEST-fix-1', round: 1, pullRequest: 901, reviewedHead: 'b'.repeat(40), fixedHead: null, state: 'fixing', targetKind: 'findings', reason: null, note: null,
     targets: [{ number: 1, key: 't:TEST-thread-1', severity: 'BLOCKER', location: 'TEST-file:3', message: 'TEST unresolved blocker', threadRef: null, blocking: true },
       { number: 2, key: 'l:TEST-other-file:4', severity: 'MINOR', location: 'TEST-other-file:4', message: 'TEST lesser finding', threadRef: null, blocking: false }],
     left: [], stillOpen: null, sameModel: false, createdAt: '1970-01-01T00:00:00Z', runId: 'TEST-run-1', verification: null, ...overrides };
@@ -48,6 +48,22 @@ it('shows each round with its heads, run, verify and what is still blocking', as
   expect(rounds).toHaveTextContent('T2 · minor · TEST-other-file:4');
 });
 
+it('tells a merge conflict from the failed checks repaired in the same run', async () => {
+  const conflict = { number: 1, key: 'conflict', severity: 'BLOCKER', location: 'main', message: 'Merge conflict', threadRef: null, blocking: true };
+  const check = { number: 1, key: 'check:1', severity: 'BLOCKER', location: 'Check 1', message: 'Check failed', threadRef: null, blocking: true };
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ state: 'conflicted', targetKind: 'conflict', targets: [conflict], fixedHead: 'f'.repeat(40) }),
+    round({ id: 'TEST-fix-2', round: 2, targetKind: 'checks', targets: [check, { ...conflict, number: 2 }] }),
+  ));
+  show(item([requested]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent('pushed, then the pull request conflicted again');
+  expect(rounds).toHaveTextContent('1 conflict to fix');
+  expect(rounds).toHaveTextContent('2 problems to fix');
+  expect(rounds).toHaveTextContent('T1 · failed check');
+  expect(rounds).toHaveTextContent('T2 · merge conflict');
+});
+
 it('names the hand-off, the findings the fixer left and a shared model', async () => {
   vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(round({ state: 'handed', reason: 'review_fix_findings_left', sameModel: true,
     left: [{ number: 1, reason: 'TEST <b>the reviewer misread the caller</b>' }] })));
@@ -60,4 +76,105 @@ it('names the hand-off, the findings the fixer left and a shared model', async (
   expect(rounds).toHaveTextContent('T1: TEST <b>the reviewer misread the caller</b>');
   expect(rounds.querySelector('b')).toBeNull();
   expect(rounds).toHaveTextContent('same model');
+});
+
+it('identifies the push that failed CI without claiming the findings were resolved', async () => {
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ state: 'ci_failed', fixedHead: 'f'.repeat(40), verification: 'PASSED' }),
+  ));
+  show(item([requested]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent('CI failed on the push · from bbbbbbb to fffffff');
+  expect(rounds).toHaveTextContent('verify passed · review skipped · remaining count unknown');
+  expect(rounds).toHaveTextContent('2 findings to fix');
+  expect(rounds).not.toHaveTextContent('every target resolved');
+  expect(screen.getByRole('link', { name: 'Open run' })).toHaveAttribute('href', '/runs/TEST-run-1');
+});
+
+it('names failed checks and leftovers without rendering job diagnostics as findings', async () => {
+  const target = { number: 1, key: 'check:1', severity: 'BLOCKER', location: 'Check 1',
+    message: 'TEST-private-log', threadRef: null, blocking: true };
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ targetKind: 'checks', state: 'handed', targets: [target], left: [{ number: 1, reason: 'Check unresolved' }] }),
+  ));
+  show(item([requested]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent('handed to you');
+  expect(rounds).toHaveTextContent('1 check to fix');
+  expect(rounds).toHaveTextContent('T1 · failed check');
+  expect(rounds).toHaveTextContent('The fixer left one check');
+  expect(rounds).not.toHaveTextContent(/finding|TEST-private-log|blocks approval/);
+});
+
+it('does not claim that a reviewed check repair resolved every check', async () => {
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ targetKind: 'checks', state: 'done', fixedHead: 'f'.repeat(40), stillOpen: null }),
+  ));
+  show(item([requested]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent('remaining check count unknown');
+  expect(rounds).not.toHaveTextContent('every target resolved');
+});
+
+it('says in words why the run of a round was refused', async () => {
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ state: 'handed', reason: 'review_fix_run_failed', note: 'key_budget_reached:2027-01-01', runId: null }),
+  ));
+  show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason: 'review_fix_run_failed' }]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent('The first budget starts again on 2027-01-01 (UTC).');
+  expect(rounds).not.toHaveTextContent('key_budget_reached');
+});
+
+it.each([
+  ['review_fix_checks_unreported', 'did not report which failed checks'],
+  ['review_fix_checks_left', 'left a failed check unresolved'],
+  ['review_fix_run_failed', 'repair run failed'],
+  ['review_fix_merge_missing', 'did not finish the merge'],
+  ['review_fix_protected_paths', 'changed protected files'],
+  ['review_fix_stopped', 'repair stopped'],
+  ['review_fix_item_limit_reached', 'maxRunsPerItem'],
+])('explains %s in the check round', async (reason, message) => {
+  const limit = reason === 'review_fix_item_limit_reached';
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ targetKind: 'checks', state: 'handed', reason, note: limit ? 'maxRunsPerItem' : null, runId: limit ? null : 'TEST-run' }),
+  ));
+  show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason }]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent(message);
+  expect(rounds).not.toHaveTextContent(/finding/);
+  if (limit) expect(screen.queryByRole('link', { name: 'Open run' })).toBeNull();
+});
+
+it('warns about CI logs over the limit, also for a hand-off that made no round', async () => {
+  const notice = { head: 'b'.repeat(40), limitKib: 256, logs: 7, oversized: 1, largestBytes: 1_861_737 };
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue({ ...view(), logNotice: notice });
+  show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason: 'review_fix_checks_unlocated' }]));
+  const warning = await screen.findByText(/longer than the CI log limit/);
+  expect(warning).toHaveTextContent('1 of 7 CI job logs on bbbbbbb is longer than the CI log limit of 256 KiB. The largest is 1.8 MiB.');
+  expect(warning).not.toHaveTextContent('not used at any limit');
+  expect(screen.queryByRole('list', { name: 'Review fix rounds' })).toBeNull();
+});
+
+it('says so when the real size is not known', async () => {
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue({ ...view(round()),
+    logNotice: { head: 'b'.repeat(40), limitKib: 512, logs: 3, oversized: 2, largestBytes: null } });
+  show(item([requested]));
+  const warning = await screen.findByText(/longer than the CI log limit/);
+  expect(warning).toHaveTextContent('over 16 MiB; its exact size is not known');
+  expect(warning).toHaveTextContent('A log over 16 MiB is not used at any limit.');
+  expect(screen.getByRole('list', { name: 'Review fix rounds' })).toBeInTheDocument();
+});
+
+it.each([
+  [256, 5_242_880, 'raise the limit in Settings → General', 'highest limit'],
+  [4096, 5_242_880, 'This is the highest limit. Open the job', 'raise the limit'],
+  [256, 20_971_520, 'could not use this log, because it is over 16 MiB', 'read only the end'],
+])('at %i KiB and %i bytes says what helps', async (limitKib, largestBytes, said, unsaid) => {
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue({ ...view(),
+    logNotice: { head: 'b'.repeat(40), limitKib, logs: 1, oversized: 1, largestBytes } });
+  show(item([requested]));
+  const warning = await screen.findByText(/longer than the CI log limit/);
+  expect(warning).toHaveTextContent(said);
+  expect(warning).not.toHaveTextContent(unsaid);
 });

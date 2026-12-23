@@ -10,7 +10,7 @@ const blocking: AttentionItem = {
   severity: 'BLOCKING',
   subject: null,
   message: 'No enabled LLM provider is marked as the default, so no review can run.',
-  action: '/settings/llm',
+  action: '/settings/ai-providers',
   dismiss: null,
 };
 
@@ -279,9 +279,9 @@ describe('AttentionBell', () => {
       'href',
       '/settings/webhooks?edit=TEST-id-1',
     );
-    expect(screen.getByRole('link', { name: 'Settings · LLM' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Settings · AI providers' })).toHaveAttribute(
       'href',
-      '/settings/llm',
+      '/settings/ai-providers',
     );
   });
 
@@ -289,7 +289,7 @@ describe('AttentionBell', () => {
    * The renamed screens label their rows by the new path, and a row still carrying the old path —
    * emitted by a service not yet upgraded — labels the same way rather than falling to "Open".
    */
-  it('labels the Accounts and Repositories rows, old path or new', async () => {
+  it('labels the rows of a renamed screen, old path or new', async () => {
     const renamed: AttentionItem = {
       code: 'WEBHOOK_DELIVERIES_REJECTED',
       severity: 'WARNING',
@@ -307,13 +307,18 @@ describe('AttentionBell', () => {
       action: '/settings/accounts',
       dismiss: null,
     };
-    await renderWithFeeds([accounts], [renamed, legacy]);
+    const models: AttentionItem = {
+      ...accounts, code: 'MODEL_NOT_PRICEABLE', message: 'No price.', action: '/settings/ai-providers?tab=models',
+    };
+    const oldModels: AttentionItem = { ...models, message: 'Old model row.', action: '/settings/llm' };
+    await renderWithFeeds([accounts, models, oldModels], [renamed, legacy]);
     await waitFor(() => screen.getByTestId('attention-count'));
     screen.getByTestId('attention-toggle').click();
     await waitFor(() => expect(screen.getByText(renamed.message)).toBeInTheDocument());
 
     expect(screen.getAllByRole('link', { name: 'Settings · Repositories' })).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'Settings · Accounts' })).toHaveAttribute('href', '/settings/accounts');
+    expect(screen.getAllByRole('link', { name: 'Settings · AI providers' })).toHaveLength(2);
   });
 
   /** CREDENTIAL_REJECTED subjects are provider names with no cross-registry uniqueness, so two rows
@@ -327,7 +332,7 @@ describe('AttentionBell', () => {
       action: '/settings/providers',
       dismiss: null,
     };
-    const llm: AttentionItem = { ...scm, message: "The LLM provider's credential was rejected.", action: '/settings/llm' };
+    const llm: AttentionItem = { ...scm, message: 'The API key was rejected.', action: '/settings/ai-providers' };
     await renderWithFeeds([scm, llm], []);
     await waitFor(() => expect(screen.getByTestId('attention-count')).toHaveTextContent('2'));
   });
@@ -385,7 +390,7 @@ describe('AttentionBell', () => {
       severity: 'WARNING',
       subject: null,
       message: '3 LLM call(s) could not be priced, so the reported cost is lower than the real spend.',
-      action: '/settings/llm',
+      action: '/settings/ai-providers?tab=models',
       dismiss: '/api/attention/ack/LLM_COST_UNPRICED',
     };
     await renderWithFeeds([unpriced], []);

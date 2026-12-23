@@ -20,11 +20,12 @@ final class AgentFailureReasons {
     static final String EXPIRED = "expired before it started";
     static final String OUTCOME_UNKNOWN = "the call's outcome is unknown";
     static final String REFUSED_MODEL = "refused: the review's model may not be paid for now";
+    static final String REFUSED_KEY = "refused: the review's provider has no API key that can pay now";
     static final String REFUSED_CAP = "refused: a spending cap was reached";
     static final String REFUSED_ACCOUNT = "refused: the repository's account is unavailable";
 
-    private static final Set<String> KNOWN = Set.of(CALL_FAILED, CALL_FAILED_TWICE, REFUSED_MODEL, REFUSED_CAP,
-            REFUSED_ACCOUNT, EXPIRED, "not in this review's plan", "its stored answer could not be read",
+    private static final Set<String> KNOWN = Set.of(CALL_FAILED, CALL_FAILED_TWICE, REFUSED_MODEL, REFUSED_KEY,
+            REFUSED_CAP, REFUSED_ACCOUNT, EXPIRED, "not in this review's plan", "its stored answer could not be read",
             OUTCOME_UNKNOWN, AgentResults.DEADLINE_FAILURE);
 
     /** The reasons that can go away by themselves; every other one needs a person or repeats. */
@@ -51,6 +52,15 @@ final class AgentFailureReasons {
     static String lastAttemptReason(String reason) {
         String kept = publicReason(reason);
         return CALL_FAILED.equals(kept) ? CALL_FAILED_TWICE : kept;
+    }
+
+    /** Whether a call was made and failed; a key its vendor refuses looks the same, so it is worth a check. */
+    static boolean callFailed(FailedAgent failed) {
+        return CALL_FAILED.equals(failed.reason()) || CALL_FAILED_TWICE.equals(failed.reason());
+    }
+
+    static boolean anyRefusedForKey(List<FailedAgent> failed) {
+        return failed.stream().map(FailedAgent::reason).anyMatch(REFUSED_KEY::equals);
     }
 
     /** A review that failed for its agents can go away only when each failed agent's reason can, and one is named. */

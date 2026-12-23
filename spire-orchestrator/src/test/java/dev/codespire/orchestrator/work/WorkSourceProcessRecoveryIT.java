@@ -37,6 +37,23 @@ class WorkSourceProcessRecoveryIT extends WorkFixture {
         event.putObject("label").put("name",LABEL);event.putObject("actor").put("id",900123);
         forge.stubFor(get(urlEqualTo(other+"/timeline?per_page=100&page=1")).willReturn(okJson(mapper.createArrayNode().add(event).toString())));
     }
+    private ObjectNode knownIdle() {
+        var idle = ticket().put("id", 50003).put("number", 44).put("html_url", forge.baseUrl()+"/"+scope+"/issues/44");
+        idle.putArray("labels");
+        var registered = sources.get(source).orElseThrow();
+        var ref = new WorkIssueRef(issue.ref().type(), issue.ref().origin(), "10001", "50003");
+        String id = WorkItemIds.of(registered.scm(), registered.forgeOrigin(), registered.repository(), ref);
+        extraItems.add(id);
+        String idlePath = "/repos/"+scope+"/issues/44";
+        forge.stubFor(get(urlEqualTo(idlePath)).willReturn(okJson(idle.toString())));
+        forge.stubFor(get(urlEqualTo(idlePath+"/timeline?per_page=100&page=1")).willReturn(okJson("[]")));
+        forge.stubFor(get(urlEqualTo(listing(1))).willReturn(okJson(mapper.createArrayNode().add(idle).toString())));
+        assertTrue(scanner.scan(source));
+        assertEquals("not_eligible", store.load(id).workflowStatus());
+        forge.resetRequests();
+        return idle;
+    }
+
     @Test void restartResumesAfterCommittedCursor() throws Exception {
         String secondId=otherId();otherReads(false);
         forge.stubFor(get(urlEqualTo(listing(1))).willReturn(okJson(mapper.createArrayNode().add(ticket()).toString())
@@ -58,27 +75,33 @@ class WorkSourceProcessRecoveryIT extends WorkFixture {
         forge.verify(0,getRequestedFor(urlEqualTo(listing(1))));
     }
     @Test void restartResumesInsideAStagedPageWithoutRefetchingIt() throws Exception {
+        var idle = knownIdle();
+        scanner.request(source);
         String secondId=otherId();otherReads(true);
-        forge.stubFor(get(urlEqualTo(listing(1))).willReturn(okJson(mapper.createArrayNode().add(ticket()).add(otherTicket()).toString())));
+        forge.stubFor(get(urlEqualTo(listing(1))).willReturn(okJson(mapper.createArrayNode().add(ticket()).add(idle).add(otherTicket()).toString())));
         Process first=startScanner("TEST-mid-page-first");
         await().atMost(Duration.ofSeconds(45)).untilAsserted(()-> {
             assertAlive(first);assertNotNull(store.load(itemId));
             assertFalse(forge.findAll(getRequestedFor(urlEqualTo("/repos/"+scope+"/issues/43"))).isEmpty());
             assertEquals(1,count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?",source));
         });
-        kill(first);assertNull(store.load(secondId));assertEquals(1,store.history(itemId).size());
+        kill(first);
+        forge.verify(0, getRequestedFor(urlEqualTo("/repos/"+scope+"/issues/44")));
+        assertNull(store.load(secondId));assertEquals(1,store.history(itemId).size());
         forge.resetRequests();otherReads(false);
         forge.stubFor(get(urlEqualTo(listing(1))).willReturn(aResponse().withStatus(503)));
         Process second=startScanner("TEST-mid-page-second");
         await().atMost(Duration.ofSeconds(45)).untilAsserted(()-> {
             assertAlive(second);assertNotNull(store.load(secondId));assertEquals(0,count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?",source));
         });
-        kill(second);assertTwoSingleAdmissions(secondId);
+        kill(second);
+        assertTwoSingleAdmissions(secondId);
         forge.verify(0,getRequestedFor(urlEqualTo(listing(1))));
         forge.verify(0,getRequestedFor(urlEqualTo(path)));
+        forge.verify(0,getRequestedFor(urlEqualTo("/repos/"+scope+"/issues/44")));
     }
     void assertTwoSingleAdmissions(String secondId) throws Exception {
-        assertEquals(2,count("SELECT count(*) FROM work_item WHERE source_id=?",source));
+        assertEquals(1 + extraItems.size(),count("SELECT count(*) FROM work_item WHERE source_id=?",source));
         assertEquals(1,store.history(itemId).size());assertEquals(1,store.history(secondId).size());
         assertEquals(0,count("SELECT count(*) FROM factory_run WHERE work_item_id=?",itemId));
         assertEquals(0,count("SELECT count(*) FROM factory_run WHERE work_item_id=?",secondId));

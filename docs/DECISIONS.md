@@ -4,6 +4,62 @@ Architecture decision records for Code Spire. Newest first.
 
 ---
 
+## ADR-053 — A store for finished builds is set in the app, and disk stays the default
+
+**Status:** the setting (artyomsv/code-spire#673) and the messages, tables and commands (artyomsv/code-spire#674) are built (2026-12-23)
+and tested in CI. The settings card also passed a check on a local stack over plain HTTP. No build is stored in a bucket yet: that is artyomsv/code-spire#682.
+
+**Context.** A finished build waits on disk for its decision: a claim on Kubernetes, a volume on Docker. With several builds at a
+time these disks fill the quota, and a claim ties a build to the node or the zone of its disk. An S3-compatible bucket has
+neither limit. Many installations have no such store, so it cannot be required.
+
+**Decision.**
+- **Disk is the default, and the store is a choice.** An admin chooses it in Settings → General, "Build storage".
+- **The keys come from the form only,** and are stored encrypted. There is no environment variable, ConfigMap or Secret for
+  them and no fallback, so there is one place to look and one place to change them.
+- **A place is an address, a bucket and a path.** Each has a row in `build_store`. Choosing another place retires the row before
+  and keeps its keys, because builds may still be there. Choosing the first place again uses its first row.
+- **A saved key stays with its address, bucket and path style.** These decide the host that is called: with the path style off
+  that is `<bucket>.<address>`. For another one both keys must be typed. A place that was saved before uses its own keys, and
+  a new path in the selected bucket takes the keys of the selected place. An admin who cannot read a key
+  must not be able to send it to a server of their own.
+- **The address is checked at the connect, in the client's name lookup,** not only when it is typed. Both look at the host
+  that is really called. Loopback, link-local and
+  unspecified addresses are refused there. Private ones are allowed: that is where a store of your own is.
+- **Each key is encrypted for its own column and its own place:** address, bucket, path and path style. A person who can write
+  to the table but has no keyset can neither read a key nor change where it is used. The region is left out, because it does
+  not change where a request goes. Only `BuildStoreCipher` opens the keys, also for artyomsv/code-spire#674 and later tasks.
+- **Failures have names.** The client gives one cause of a fixed list and never the text or the address of a call.
+- **Test asks for an object that does not exist.** A key that may not list the bucket gets "access denied" for it, and then a
+  lost build and a refused key look the same. So such a key does not pass.
+- **A module of its own, `spire-object-store`,** on the AWS SDK for Java 2 with its Apache client. No type of the SDK is in its
+  public surface. It is not the `BlobStore` port, which holds review context in Postgres.
+
+**Amended 2026-12-23 (artyomsv/code-spire#674, step 1: messages, tables, the object and the commands; built, tested in CI, no build
+is moved yet).**
+- **One object for each build: one bundle, encrypted.** A test proves that one bundle is enough for a check, for the
+  next step after several steps, and for a publication. So nothing else of the disk has to be kept. The gate, which has a clone
+  from the forge, proves for each build which bundle that is; without a proof the build stays on its disk.
+- **The object is named in the row before it can exist.** The claim of a build writes the store, the name and the data key. A
+  crash after the upload therefore leaves a debt that a sweep pays, and never an object that nobody knows.
+- **The disk is the copy until the store confirmed the object.** A failed upload keeps the disk and the build goes on.
+- **Only "404" means that a build is lost.** Every other answer, and none, releases nothing. Three names say where it was
+  noticed. `RUNTIME_UNAVAILABLE`: the run worker asked before a step or a retried build and started no container. `STORE_UNAVAILABLE`: a
+  container of the publisher could not read the object. `RunWorkStoreUnavailable`: the run worker did not take a publication
+  permit, and the delivery waits.
+- **A delivery waits for a silent store.** The orchestrator asks before it sends a permit, at most once a minute for each store. The
+  run worker asks before it claims the permit, and else claims nothing. Neither cancels the run. The bell names the store.
+- **The keys travel two ways.** Each command brings the stores it needs. `cs.build-stores` brings all of them after a change and
+  every ten minutes, because the sweep needs the keys of a store for which no command comes any more.
+- **Only an admin deletes a store,** and not while an open work item needs it. A list that does not name a store removes
+  nothing: only its id among the deleted ones does. The keys are in the setting and in the run worker's copy, and in no other row, so a delete removes them. Time alone deletes nothing, because a ready build waits with no limit.
+
+**Consequences.** The orchestrator grows by the AWS SDK, and since artyomsv/code-spire#674 the run worker too. A store that is reached only through a proxy cannot be used, because a
+proxy looks names up itself and the check would see the proxy. A save does not need a passed test, so a wrong setting can be
+saved; the form warns. MinIO is no longer named as the store to install, because its repository is archived.
+
+---
+
 ## ADR-052 — The Kubernetes run unit is two pods
 
 **Status:** slice 2 (hardening) is built on PR #462 and proven in CI only (see the 2026-11-30 amendment). Slice 1:
@@ -90,7 +146,8 @@ slice's live proof (a scratch install on the homelab, then `spired.dev`) is not 
   harness's paths. A third-party route must declare them.
 - **A quota.** The chart bounds the run namespace with a `ResourceQuota` (`pods` 10, `requests.cpu` 2,
   `requests.memory` 4Gi, `limits.cpu` 12, `limits.memory` 12Gi, sized for two review units and the self-check). It
-  must grow with `reviewConcurrency`.
+  must grow with `reviewConcurrency`. *Since 2026-12-22 (artyomsv/code-spire#669)* the render compares the keys it can read (whole numbers, deploy/README.md) with the
+  review slots, the build slots and one sign-in, and refuses a quota that is too small.
 - **The worker's start takes longer,** so the chart's startup probe is `runWorker.startupSeconds` (480): a JVM start
   of 120 s, the unit start timeout (300 s) and the seal deadline (60 s). The HTTP port opens only after the
   self-check returns.
@@ -158,7 +215,7 @@ cluster ([record](factory/M5-K8S-DRAFTS-ACCEPTANCE.md)).
   command, `spire-publish-none`; a unit with inputs and a publisher that can push is refused.
 - **The refusal is per kind of work** (`RunRuntime.refusalOf(LaneWork)`), `kubernetes_cannot_build` for a pushing run and a
   held build. It replaces `kubernetes_reviews_only`.
-- **The chart proxies every unit** (`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`). The application default stays `REVIEWS`.
+- **The chart proxies every unit** (`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`). The application default stayed `REVIEWS` until 2026-12-22 (ADR-050).
 - **`SPIRE_RUN_BUILD_LANE=off`** is for a Kubernetes worker beside a Docker one. All run workers share one consumer group on
   `cs.run-commands`, so the Kubernetes worker took some builds and refused them, and its recovery sweep ended the Docker
   worker's running verifies. Rejected: a topic of its own for drafts (a wire change that a later step makes useless) and a
@@ -204,7 +261,7 @@ this arm.
   abandoned held unit at each sweep; whether a build may publish is the database's answer.
 - **Work that can no longer be published is released after a set time, on both arms** (`spire.run.held-retention`, 7 days;
   operator decision 2026-12-18). A row says which arm holds its unit, so a worker of another arm leaves it alone.
-- **A build that continues another run** (a later plan step, a retried build, a land fix) is its own kind of lane work,
+- **A build that continues earlier work** (a later plan step, a retried build, or a land fix on the delivered branch) is its own kind of lane work,
   `CONTINUED_BUILD`, refused here as `kubernetes_cannot_continue_a_build` until step 6.
 - **A build that continues** (amended 2026-12-19, step 6). A later plan step and a retried build read the previous
   run's handoff, which is a parked unit's claim that no pod holds. The new unit's `fetch` init container mounts it
@@ -263,6 +320,12 @@ this arm.
 - **Not supported:** two build-lane workers on one run namespace. A sibling's watchdog can cancel a live verify, which
   deletes its Secret.
 - Design: [the step 5 design](superpowers/specs/2026-12-18-factory-on-kubernetes-step-5-design.md).
+
+**Amended 2026-12-22 (artyomsv/code-spire#668, several factory runs at a time).** One run worker may have several held
+builds, checks and pushing runs in the run namespace at once (ADR-050, amended the same day). The arm needed no change:
+every object is named for its run, and one build has one user at a time (artyomsv/code-spire#667). The run namespace's
+quota does not grow by itself: raise it before the number of slots, or a run fails `quota_exceeded`. Two build-lane
+workers on one run namespace are still not supported.
 
 ---
 
@@ -328,6 +391,39 @@ Claude Code reviews on an API key (the "Step 3b" part below), is on PR #404; its
 (docs/factory/HARNESS-REVIEWS-3B-ACCEPTANCE.md). Supersedes ADR-018's rule for a review that runs on a harness: such a review's call is not
 brokered to the review worker as an `LlmCredential`; it runs as a factory run.
 
+**Amended 2026-12-23 (artyomsv/code-spire#671, work waits for a free slot).** The orchestrator sends a draft, a build of a
+work item or a check only while the run workers have a free build slot, so the queue is the database and not Kafka.
+Each run worker reports its slots every 30 s; a worker that is silent for 90 s has none. In use are the runs with no end
+yet, the finished builds whose result is not applied yet (their check is about to wait) and the checks with no answer yet, each for a limited time, because a slot that never comes back is worse than one run
+too many. The order is: a check, a build that continues an item, a first build, a draft; the repository with the fewest in
+use; the oldest. A row moves up one rank every 30 minutes with no upper end, so nothing waits for ever. The claim tries
+an advisory lock and never waits for it: the next pass comes in seconds, and a wait inside a claim could deadlock with
+the row locks it holds. A `/fix` and a manual run are sent at once, because a person waits for them, and they count.
+A pass ends at the first claim that finds no slot, because a slot that becomes free a moment later belongs to the row that
+missed it. While no worker has ever reported there is no limit, which is what an install with an older worker needs. Rejected: a number of
+slots in the orchestrator's own settings, because it would drift from the workers'; and priorities in Kafka, which has none.
+
+**Amended 2026-12-22 (artyomsv/code-spire#668, several factory runs at a time).** The build lane has a named pool too,
+`build-runs`, with `SPIRE_RUN_BUILD_CONCURRENCY` slots for each run worker (default 1). A specification, a plan, a build,
+a `/fix` and a check each take one slot, whatever their kind. The lane is unordered: each run has one execute command, and
+a check is sent after the result of its build, so no two commands need an order. The two lanes never share a slot, and
+control stays on the default executor, so it waits for neither. **A stop.** The library interrupts the threads of a named pool after `shutdown-timeout`
+(5000 ms here; its default of 60 s is the whole stop grace). An interrupted wait looks like a run that failed, so a build,
+a `/fix` or a check that a stop interrupts is left as a killed process would leave it (`WorkerStopped`): no result, no
+removal, no change of a row or a lease. The next worker reports it, as before. A `/fix` whose result is decided is not
+left: its unit is removed next and nothing else names the run, so the stop waits for its report, as for a review's. Rejected: a stop that lets running builds
+finish, because it needs a longer grace and a second worker (a later part of artyomsv/code-spire#666); and a number
+of slots for each kind of run, because the limit is the machine's and each kind takes the same room.
+
+**Amended 2026-12-22 (artyomsv/code-spire#662, no API key in an agent).** Replaces "Which units" of the "Step 3" part
+below where they differ. `spire.run.credential-proxy.mode` defaults to `ALL` on every arm. A run on an API key whose unit
+would have no model proxy (the mode, egress `off`, or a harness with no route) no longer runs with the key in its agent: the
+run worker refuses it, `credential_proxy_required`, before a container or a secret exists. An API key is shared by every run
+it pays for, and the agent runs code that could send it anywhere. A subscription seat is not refused: its file holds no
+refresh token. Rejected: a warning in place of the refusal, because nobody reads it before the key is gone, and a setting
+that allows the old behaviour, because it would be set once and forgotten. A Docker build keeps its package downloads
+through a web proxy of its own (docs/factory/RUN-TOPOLOGY.md §6B.3).
+
 **Amended 2026-12-02 (PR #485, seat limits).** A seat that reaches its vendor limit rests until the vendor's reset; an API key that answers 429 is not rested (operator decision B). When every seat rests, a harness review is refused with the reset time and never falls back to a key. See docs/CONTRACT.md and docs/superpowers/specs/2026-12-02-seat-limits-and-usage-view-design.md.
 
 **Context.** The operator wants a repository to be able to review with an agent harness (Codex on an API key or a
@@ -387,7 +483,8 @@ review behind an hour-long build would wait an hour.
 
 **Rejected.**
 - **Running the harness in the review worker.** ADR-029: the review worker holds forge clients and no sandbox.
-- **Review runs on the build lane.** One execute slot, ordered: a review would wait behind a build.
+- **Review runs on the build lane.** Few slots, and a build holds one for up to an hour: a review would wait behind
+  a build.
 - **Charging the run plane and the review both.** One call would count twice against the cap.
 
 **Step 5: first reviews on a harness** ([step 5 plan](superpowers/plans/2026-11-01-harness-reviews-5-first-reviews.md),
@@ -1112,7 +1209,7 @@ accepts a result that is not passed" was written, and no answer accepted one.
   command, not a pull request review, not a profile: `autonomous` never accepts by itself. No profile or repository
   setting switches it off; the administrator role is the control.
 - **What may be accepted.** `WorkVerification.ACCEPTABLE_REASONS`: `no_checks_declared`, `tool_missing`,
-  `timed_out`, `verify_could_not_run`. Not `FAILED` (a check ran and said no), not `checkpoint_missing` (nothing
+  `timed_out`, `verify_could_not_run`, `runtime_quota_full` (since 2026-12-23). Not `FAILED` (a check ran and said no), not `checkpoint_missing` (nothing
   to deliver), not `step_run_failed` (the result names the step before it).
 - **What it records.** The result stays `UNVERIFIED`. `WorkExecution.acceptance` (`WorkAcceptance`: gate, operator,
   note, time) rides beside it. `WorkExecution.deliverable()`, a pass or an accepted unverified result, replaces "passed"
@@ -1141,7 +1238,7 @@ accepts a result that is not passed" was written, and no answer accepted one.
   accept; before the expiry, Retry build gives a new gate at the price of one run.
 
 **Consequences.**
-- A verify holds the run worker's one execution slot. Its time limit (prepare and checks together)
+- A verify holds one of the run worker's build slots. Its time limit (prepare and checks together)
   is bounded by the run worker's maximum wall clock, which sizes the Kafka ack window.
 - `maxRunsPerItem` ends a retry loop. Automatic retries belong to the plan coordinator (a later M4
   slice).
@@ -2116,6 +2213,22 @@ axis of the window (`SpendWindow`). An `UNMETERED` API provider still counts on 
 day: a seat's zero-cost calls helped fill a 40-call cap and every seat review was refused. A seat's own vendor
 limits (quota headroom) are the separate control. A refusal now names its axis: `deployment_call_cap_reached`
 or `deployment_spend_cap_reached`.
+
+*Amended 2026-12-22 (operator decision): one API key may pay for reviews and for runs.* Built, not live-proven
+([design](superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md)). V52 kept the two apart, because a harness key was given to an
+agent with full shell access that works on an untrusted ticket. That reason is gone: since the same day no API key is in
+an agent. `SPIRE_RUN_CREDENTIAL_PROXY_MODE` is `ALL` by default, the run's model proxy holds the key, and a run on an API
+key without a model proxy is refused, `credential_proxy_required` (ADR-050, amended 2026-12-22). So one pool holds every
+API key and the operator enters a key once.
+- A key belongs to one provider. A harness run takes a key of its harness's vendor from any switched-on provider of that
+  vendor. The order is still least recently exhausted, then least recently used.
+- **A harness takes keys only from a provider at the vendor's own address.** A harness always calls the vendor's host. The
+  key of a compatible gateway must not be sent to the vendor, nor marked rejected because the vendor does not know it.
+- An API key's 429 still rests nothing. A key can have a budget (ADR-023, amended 2026-12-22), and a run that finds
+  only keys over budget is refused `key_budget_reached` with the reset date.
+- Seats do not change: they have no provider and no budget, and they never pay for the API path.
+- What sharing costs: a key that the vendor refuses or limits now affects reviews and runs together. Two keys on one
+  provider lessen that.
 
 **Consequence, unforeseen.** OpenAI states in its own terms that generated code may carry third-party
 licences. A factory merges such code at volume, so licence provenance is a real pipeline concern
@@ -3112,6 +3225,21 @@ budgets and every real total keep reading `cost_millicents`. Null means no rate 
 that start's rate, not the rate of the day the call ran. `paid_by` is its own column because an unmetered self-hosted
 model charges zero too and is not a seat.
 
+**Amended 2026-12-22: a budget for each API key, read from this ledger.** Built, not live-proven
+([design](superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md)). A key may have a monthly budget and a reset day (V159). What
+it spent is the sum of `cost_millicents` over the lines whose `credential_ref` is the key, since the last reset: midnight
+UTC on the reset day, or on the month's last day when the month is shorter. When that sum reaches the budget, the pool
+skips the key.
+- Nothing is stored about "budget reached": it is read each time. A raised budget or a new period returns the key with no
+  other step.
+- Archived charges count, as they do for the deployment caps. A line with no known price adds nothing, and the page
+  shows how many such calls there are. The deployment call cap still bounds them.
+- A key can go over its budget. A charge is written after its call, a run is never cut in the middle, and two calls can
+  choose the same key at once. The page shows the real sum.
+- A refusal for a budget is not restarted automatically (ADR-016). The reset can be weeks away.
+- The budget knows only what this app spent. It does not read the vendor's account, and it does not stop the key there.
+- A seat has no budget: its charge is an asserted zero.
+
 ---
 
 ## ADR-022 — Operator auth is a cookie session per service, not a bearer token
@@ -3493,6 +3621,40 @@ provider's vendor (400 otherwise, naming the reason); at runtime a mismatch from
 switched-off model still runs, with an attention warning. A default provider with no default model refuses
 reviews `NO_DEFAULT_MODEL`. A provider's type is fixed after create. The wire record `LlmCredential` is
 unchanged: the orchestrator fills its `model` from the choice.
+
+**Amended (2026-12-22): a provider's keys are in the shared pool.** Built, not live-proven
+([design](superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md)). A provider is now a name, a type and a base URL. Its keys are
+rows of `harness_credential` with a `provider_id` (V159), the same rows that pay for runs (ADR-031, amended the same
+day). `llm_provider.api_key` is emptied at the first start and a later release drops it.
+- A review on the API path takes a key of **its** provider, in rotation. The key is chosen once for each review round or
+  reply (`review_key_use`), so a round's calls share one key. If the key stops being usable, the next call takes another.
+  Each command carries the key's id, and each answer names it (`ModelUsage.paidBy`), so a charge names the key that paid
+  and not the key the round uses by then.
+- A provider with no usable key ends the review `refused` (`NO_USABLE_KEY`, `KEY_BUDGET_REACHED` or
+  `KEY_ADDRESS_CHANGED`). It never falls back
+  to another provider: the operator chose who reads the code. If the refusal comes at the verify step, the review is
+  already paid for, so it is posted unverified with the reason.
+- The review worker does not say that a vendor refused a key. When a review or a separate agent fails, the
+  orchestrator checks the key it used, in the background, and marks it rejected only on a 401, the rule of a run. A 403 is
+  logged: it can be about the server's address, and the pool is shared. The Check an operator presses marks on both.
+- A reply refused for want of a key writes `FollowUpRefused` in its thread and leaves the review's note alone.
+- One refused key is one bell row. When no key of its provider can pay, that provider's row is the one; when no key of
+  its vendor can pay for a run, the vendor's.
+- A key is changed in place, `PUT /api/llm-providers/{providerId}/keys/{keyId}`. A new or added secret comes with `baseUrl`,
+  the provider's address as the operator saw it (400 without it). When the provider has another one by now the answer is
+  409 and the secret is sent nowhere: another session can move a provider while the form is open. The secret is then
+  tested, and is stored only while the provider still has that address (409 otherwise). A secret and its address are
+  always read together, for a call and for a check. The id stays, so older runs and charges keep their link. `PUT /api/llm-providers/{id}` refuses an `apiKey`.
+- **A stored key belongs to the address it was accepted at, and does not follow its provider to a new one.** The rule is one
+  predicate, `UsableKeys`, in every statement that picks or counts a key, so it holds for reviews, a round's own key,
+  harness runs and builds. After an address change the keys wait. Setting the address back frees them. A passing Check at
+  the address on the operator's card, or a new secret, accepts the new address; a label or a budget does not. The Check
+  is refused with 409 when the card is out of date: the provider has another address, or the key was replaced and has
+  another `secret_version`. A replaced key keeps its id, so the id does not say which secret the operator meant. A refused Check at a new address does not mark the key rejected: the
+  key may still be good at the old one. The background check of a failed review asks nobody about a key that is
+  switched off, erased or waiting. Rejected: a hint on the card that asks for a Check. The next review could still send
+  the vendor's key to a gateway before anybody read it.
+- A provider with a switched-on key cannot be deleted (409, `provider_has_active_keys`).
 
 ---
 

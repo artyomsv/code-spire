@@ -113,7 +113,7 @@ public class RunCharges {
             Optional<UUID> credential = runs.harnessCredentialOf(runId);
             // Priced by how the run PAID, not by its model: a subscription run's tokens cost nothing per
             // token, and the same model's API-key run must still be priced (M3.5 part F, design §5.7).
-            // Read from the run, not through its credential: a re-armed dispatch clears the credential.
+            // Read from the run, not through its credential: a re-armed dispatch can clear the credential.
             boolean subscription = runs.paidByOf(runId)
                     .filter(dev.codespire.contract.work.PayWith.SUBSCRIPTION::equals).isPresent();
             List<ChargeLine> lines = subscription ? pricer.priceSeat(model, usage) : pricer.priceCall(model, usage);

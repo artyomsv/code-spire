@@ -80,16 +80,6 @@ import java.util.function.Consumer;
  */
 public final class DockerRunRuntime implements PublicationRuntime {
 
-    /**
-     * The JDK's own logger, not a framework one.
-     *
-     * <p>This module is Apache-2.0 and carries exactly two dependencies — the runtime SPI and the
-     * Docker client. Pulling a logging framework in for one warning would widen that for every
-     * consumer of a reference adapter, and {@code System.Logger} routes into whichever backend the
-     * host service already has.
-     */
-    private static final System.Logger LOG = System.getLogger(DockerRunRuntime.class.getName());
-
     static final String RUN_ID_LABEL = "dev.codespire.runId";
 
     static final String ROLE_LABEL = "dev.codespire.role";
@@ -103,11 +93,11 @@ public final class DockerRunRuntime implements PublicationRuntime {
 
     private static final String INIT = "init";
 
-    private static final String AGENT = "agent";
+    static final String AGENT = "agent";
 
-    private static final String PUBLISHER = "publisher";
+    static final String PUBLISHER = "publisher";
 
-    private static final String DELIVERY = "delivery-publisher";
+    static final String DELIVERY = "delivery-publisher";
     /** A verify unit's containers (M4): discovered with their run, killed by cancel, never a unit handle. */
     static final String VERIFY = "verify";
     static final String VERIFY_ATTEMPT_LABEL = "dev.codespire.verifyAttempt";
@@ -169,6 +159,8 @@ public final class DockerRunRuntime implements PublicationRuntime {
 
     private final DockerClient client;
 
+    private final ContainerKill kill;
+
     /**
      * How a private registry is authenticated, or null for an anonymous pull.
      *
@@ -200,6 +192,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
                 .sslConfig(config.getSSLConfig())
                 .build();
         this.client = DockerClientImpl.getInstance(config, http);
+        this.kill = new ContainerKill(client);
         this.networks = new DockerRunNetworks(client, java.util.Objects.requireNonNull(egressImage, "egressImage"));
     }
 
@@ -210,6 +203,12 @@ public final class DockerRunRuntime implements PublicationRuntime {
     @Override
     public RuntimeType type() {
         return RuntimeType.DOCKER;
+    }
+
+    /** A build here could download packages before its credential moved to a model proxy, and must still. */
+    @Override
+    public boolean keepsInstalledInternet() {
+        return true;
     }
 
     @Override
@@ -249,7 +248,6 @@ public final class DockerRunRuntime implements PublicationRuntime {
     }
 
     private RunHandle create(RunUnitSpec spec, PublicationKey binding) {
-        DockerRunNetworks.refuseAWebProxy(spec);
         if (spec.egress().proxiesTheAgent()) {
             // Before anything exists: a corporate proxy the egress proxy cannot chain to refuses the run here.
             dev.codespire.runtime.TinyproxyConfig.upstreamLines(spec.enterprise());
@@ -283,7 +281,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
         int initExit;
         try {
             // Bounded: the init container clones from a forge, and an unbounded wait on a stalled
-            // clone would hold the dispatcher's one ordered slot for ever with no run to show for it.
+            // clone would hold one of the dispatcher's slots for ever with no run to show for it.
             initExit = client.waitContainerCmd(initId)
                     .exec(new WaitContainerResultCallback())
                     .awaitStatusCode((int) INIT_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
@@ -319,7 +317,8 @@ public final class DockerRunRuntime implements PublicationRuntime {
      * The unit's networks and sidecars, before the agent exists, so its first call already has somewhere to go. Labelled
      * like the volumes, so destroy and the watchdog find the networks and the proxies by the run id alone. A model
      * proxy too (harness reviews step 3): on the model network with the egress proxy, which then enforces the spec's
-     * hosts whatever its mode, and on the agent's network as spire-model.
+     * hosts whatever its mode, and on the agent's network as spire-model. A web proxy beside it runs the egress
+     * proxy's image.
      */
     private void openNetworks(RunUnitSpec spec, Map<String, String> labels) {
         ensureImage(networks.image());
@@ -762,12 +761,19 @@ public final class DockerRunRuntime implements PublicationRuntime {
             containerOf(handle.runId(), role).ifPresent(this::killQuietly);
         }
         for (Container container : containersOf(handle.runId())) {
-            String role = container.getLabels().get(ROLE_LABEL);
-            if (DELIVERY.equals(role) || VERIFY.equals(role) || DockerRunNetworks.PROXY.equals(role)
-                    || ModelProxyContainer.ROLE.equals(role)) {
+            if (ContainerKill.isBesideTheBuild(container.getLabels().get(ROLE_LABEL))) {
                 killQuietly(container.getId());
             }
         }
+    }
+
+    @Override
+    public boolean hasLiveProcess(RunHandle handle) {
+        return containersOf(handle.runId()).stream().anyMatch(DockerRunRuntime::isLiveAndStoppable);
+    }
+
+    private static boolean isLiveAndStoppable(Container container) {
+        return ContainerKill.isLiveAndStoppable(container.getLabels().get(ROLE_LABEL), container.getState());
     }
 
     @Override
@@ -904,16 +910,17 @@ public final class DockerRunRuntime implements PublicationRuntime {
     private void stopProxy(RunHandle handle) {
         containerOf(handle.runId(), ModelProxyContainer.ROLE).ifPresent(this::stopQuietly);
         containerOf(handle.runId(), DockerRunNetworks.PROXY).ifPresent(this::stopQuietly);
+        containerOf(handle.runId(), DockerRunNetworks.WEB).ifPresent(this::stopQuietly);
     }
 
     @Override
     public List<dev.codespire.runtime.EgressAttempt> egressOf(RunHandle handle) {
-        return networks.egressOf(handle.runId());
+        return networks.records().egressOf(handle.runId());
     }
 
     @Override
     public dev.codespire.runtime.ModelProxyReport modelProxyOf(RunHandle handle) {
-        return networks.modelProxyOf(handle.runId());
+        return networks.records().modelProxyOf(handle.runId());
     }
 
     /**
@@ -1138,27 +1145,9 @@ public final class DockerRunRuntime implements PublicationRuntime {
         return Duration.ofNanos(System.nanoTime() - startedAtNanos);
     }
 
-    /**
-     * Kill a container that may already be gone.
-     *
-     * <p>Quiet about the expected case ONLY. The comment here used to read "already stopped" over a
-     * catch that swallowed everything, so a kill the daemon actually refused left a live agent
-     * running with no log line anywhere — and the caller had just decided the run was over.
-     * {@code NotFoundException} and {@code NotModifiedException} are the two the library raises for
-     * a container that is gone or already stopped; anything else is a real failure and is said out
-     * loud, without changing the outcome, because a best-effort kill that throws would lose the
-     * terminal result and leave the run 'running' forever.
-     */
+    /** {@link ContainerKill#quietly}. */
     void killQuietly(String containerId) {
-        try {
-            client.killContainerCmd(containerId).exec();
-        } catch (NotFoundException | NotModifiedException expected) {
-            // Gone, or already stopped. Both are the outcome this call wanted.
-        } catch (RuntimeException e) {
-            LOG.log(System.Logger.Level.WARNING,
-                    "container " + containerId + " could not be killed (" + e.getClass().getSimpleName()
-                            + "); it may still be running", e);
-        }
+        kill.quietly(containerId);
     }
 
     private Optional<String> containerOf(String runId, String role) {

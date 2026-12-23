@@ -1447,7 +1447,7 @@
   /* A plan's steps in the Build step (M4 slice 3): one row each, with the agent's summary expandable beneath. */
   .step-rows { margin-top: 10px; }
   .step-row { align-items: baseline; }
-  .step-row.empty, .step-row.waiting { color: var(--text-3); }
+  .step-row.empty, .step-row.waiting, .step-row.queued { color: var(--text-3); }
   .step-state { font-size: 12px; color: var(--text-3); }
   .step-summary { flex-basis: 100%; margin: 4px 0 0 16px; font-size: 12.5px; line-height: 1.55; }
   .step-summary dt { color: var(--text-3); }
@@ -1924,6 +1924,7 @@
   }
   .jc.done { background: var(--good); color: #fff; }
   .jc.now-waiting, .jc.now-running { background: var(--iris); color: #fff; box-shadow: 0 0 0 2px var(--iris-soft); }
+  .jc.now-queued { background: var(--iris-soft); color: var(--iris-ink); border: 1px dashed var(--iris); }
   .jc.now-blocked { background: var(--warn); color: #fff; box-shadow: 0 0 0 2px var(--warn-soft); }
   .jc.now-failed { background: var(--crit); color: #fff; box-shadow: 0 0 0 2px var(--crit-soft); }
   .jc.now-stopped, .jc.now-ignored { background: var(--muted); color: #fff; }
@@ -2261,3 +2262,29 @@
 .whats-new-range { margin: 0; font-size: 12px; color: var(--text-3); }
 .whats-new-more { list-style: none; margin-left: -18px; color: var(--text-3); }
 .whats-new .changelog-group { padding: 0; }
+
+/* ---- AI providers (src/components/ai-providers) ---- */
+.ai-tabs { margin-bottom: 16px; }
+.ai-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 16px; }
+.ai-head p { margin: 0; font-size: 12.5px; color: var(--text-3); }
+.ai-card-head { flex-wrap: wrap; gap: 10px 16px; }
+.ai-card-head .prov-actions { flex-wrap: wrap; }
+.ai-card-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.ai-address { overflow-wrap: anywhere; }
+.ai-line { padding: 12px 18px; }
+/* Below this width the table scrolls inside its own box, so the actions stay on one line on a phone. */
+.ai-keys { min-width: 860px; }
+.prov-table tbody th {
+  padding: 13px 18px; border-bottom: 1px solid var(--border);
+  font-size: 13px; font-weight: 600; text-align: left; color: var(--text); vertical-align: middle;
+}
+.prov-table tbody tr:last-child th { border-bottom: none; }
+.ai-keys .prov-actions { align-items: center; }
+.ai-keys .chip.ok { background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 32%, transparent); color: var(--good); }
+.ai-keys .chip.danger { background: var(--crit-soft); border-color: color-mix(in srgb, var(--crit) 32%, transparent); color: var(--crit); }
+.key-meter { max-width: 190px; height: 5px; margin-top: 5px; border-radius: 3px; background: var(--hover); overflow: hidden; }
+.key-meter span { display: block; height: 100%; border-radius: 3px; background: var(--good); }
+.key-meter.full span { background: var(--warn); }
+.seat-windows { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.seat-window { flex: 1 1 150px; max-width: 190px; }
+.seat-window-head { display: flex; justify-content: space-between; gap: 10px; }

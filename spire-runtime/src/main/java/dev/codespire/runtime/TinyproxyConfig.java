@@ -40,11 +40,6 @@ public final class TinyproxyConfig {
     public record Listener(int port, String allow) {
     }
 
-    /** The egress proxy of a Docker unit, which listens on {@link EgressPolicy#PROXY_PORT} for its internal subnet. */
-    public static String configFor(EgressPolicy egress, EnterpriseEnvironment enterprise, String subnet) {
-        return configFor(egress, enterprise, new Listener(EgressPolicy.PROXY_PORT, subnet));
-    }
-
     public static String configFor(EgressPolicy egress, EnterpriseEnvironment enterprise, Listener listener) {
         List<String> lines = new ArrayList<>(List.of(
                 "Port " + listener.port(),

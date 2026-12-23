@@ -252,8 +252,123 @@ something that happened because they typed `up`.
 socket must carry a profile. Delete the one line and the build fails rather than the next
 `compose up` quietly mounting your socket.
 
+**Give the container the socket's group.** The run worker runs as user 1001, not as root, so it can use the mounted
+socket only when it is in the group that owns it. Without that it starts, but it can read no image and run nothing. This
+command shows the group's number, on Linux and on Docker Desktop (on Windows, use PowerShell):
+
+```bash
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock alpine stat -c '%g' /var/run/docker.sock
+```
+
+On Linux it is the number of the host's `docker` group, and `stat -c '%g' /var/run/docker.sock` on the host says the
+same. On Docker Desktop it is usually `0`. Put the number in a file of your own, for example `deploy/compose.socket.yml`:
+
+```yaml
+services:
+  run-worker:
+    group_add: ["0"]   # the number that the command printed
+```
+
+Then add `-f deploy/compose.socket.yml` after the other `-f` in every `docker compose` command. Group `0` is a group: the
+container still runs as user 1001. Do not set `user: root`; the group is enough. If you set `SPIRE_RUN_DOCKER_SOCKET`, use
+that path before the first `:` of the command. A remote daemon (`SPIRE_RUN_DOCKER_HOST`) needs no group.
+
 The cheapest mitigation is a daemon that is not this host — point `SPIRE_RUN_DOCKER_HOST` at a
 remote or rootless one and drop the socket mount.
+
+### Several builds at a time
+
+The run worker does 2 reviews and 1 factory run at once by default. A specification, a plan, a build, a `/fix` and a
+check each take one build slot until they end. Reviews have slots of their own and never wait behind a build.
+
+| | Build slots | Review slots |
+|---|---|---|
+| Docker (`deploy/.env`) | `SPIRE_RUN_BUILD_CONCURRENCY` (1) | `SPIRE_RUN_REVIEW_CONCURRENCY` (2) |
+| Kubernetes (chart value) | `runWorker.buildConcurrency` (1) | `runWorker.reviewConcurrency` (2) |
+
+Each is a whole number of at least 1. The run worker logs both numbers when it starts ("run slots of this worker").
+
+**Work waits for a free slot in the database.** The run worker tells the orchestrator its build slots every 30 seconds, and
+the orchestrator sends no more work than that. What goes first: a check, then a build that continues an item (a later
+step, a retry, a fix), then a first build, then a specification or a plan. Inside each kind the repository with the fewest
+runs in hand goes first. Work that waits moves up one kind every 30 minutes. A `/fix` and a run that you start by hand do
+not wait here, but they count.
+
+- When work waits and no run worker with a build slot has reported for 90 seconds, the bell says so. Start the run worker,
+  or switch its build lane on.
+- A run that has not ended `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90m; chart value `factory.slotHoldLimit`) after its agent
+  started, or after its own start when no agent did, no longer counts, and the bell names it. Keep this above `SPIRE_FACTORY_WALL_CLOCK_SECONDS`, or the orchestrator logs a warning.
+- An older run worker does not report. While no worker has ever reported, all work is sent at once, as before.
+- To go back to an older run worker, stop the new one, wait until the orchestrator has read its last message, empty the
+  table `orchestrator.run_worker`, and check after a minute that it is still empty. Else work waits for ever. The commands are
+  in `docs/HISTORY.md`, "Upgrading from v0.4.0".
+
+**On Docker**, one slot needs up to 2 CPUs and 4 GiB for its agent, plus its helper containers. Nothing checks the host:
+make sure it has that much free for every slot, reviews included. Then set the variable and run `docker compose up -d`
+again with the same files and profile. A build slot number that is not a number stops the worker, with a message that
+names `smallrye.messaging.worker.build-runs.max-concurrency`.
+
+**On Kubernetes**, raise the quota of the run namespace (`runWorker.runs.quota`) in the same change. For one more build
+slot, add to what you have now:
+
+| Quota key | Add for one more build slot | Default (2 reviews, 1 build) | For 2 reviews, 2 builds |
+|---|---|---|---|
+| `pods` | 3 | 14 | 17 |
+| `requests.cpu` | 450m | 2 | 2450m |
+| `requests.memory` | 1376Mi | 5Gi | 6496Mi |
+| `limits.cpu` | 4500m | 17 | 21500m |
+| `limits.memory` | 5184Mi | 18Gi | 23616Mi |
+| `persistentvolumeclaims` | 2 | 13 | 15 |
+| `requests.storage` | 4Gi (`runWorker.runs.disk.size`, and once more the larger of it and 2Gi) | 26Gi | 30Gi |
+
+```yaml
+runWorker:
+  buildConcurrency: 2
+  runs:
+    quota:
+      pods: "17"
+      requests.cpu: 2450m
+      requests.memory: 6496Mi
+      limits.cpu: 21500m
+      limits.memory: 23616Mi
+      persistentvolumeclaims: "15"
+      requests.storage: 30Gi
+```
+
+- The requests are for the default `runWorker.runs.requests` (250m, 1Gi). If you raise those, add the difference for every
+  slot and once for the sign-in.
+- A build slot can hold two disks at once. A build that starts from an earlier build's checkpoint (a later plan step
+  or an ordinary retry) has its own disk and the earlier build's, each of `runWorker.runs.disk.size`. A land fix and its retries
+  clone the approved branch head, so they mount only their own disk; the disk of a failed fix is kept, like that of a build that waits. A check has the build's disk and one of
+  its own, always 2Gi. So with `disk.size: 5Gi` a slot needs 10Gi, and with `1Gi` it needs 3Gi. A build that waits needs one
+  disk more.
+- One more review slot needs the first five rows, and no claim and no storage.
+- The cluster itself must have that much free. The quota is a limit and reserves nothing.
+- The render refuses a quota that is too small for the slots and one seat sign-in. It names each key and the smallest value
+  that fits. It reads only these forms: pods and claims as `14`, CPU as `2` or `500m`, memory and storage as `5Gi` or
+  `512Mi`. A quota key in another form (`0.5`, `1.5Gi`, `18G`) is not checked. `requests.cpu` and `requests.memory` are
+  also not checked when that value of `runWorker.runs.requests` is in another form, and `requests.storage` is not checked
+  when `runWorker.runs.disk.size` is. The render says nothing about a key it did not check.
+- The smallest value leaves no room for more. An approved delivery makes a publisher pod that takes no slot (requests 100m
+  and 256Mi, limits 1 CPU and 2Gi). The default quota has room for one beside a full house, and the table keeps it.
+- With `runWorker.buildLane: "off"` there are no build slots, so the render asks no room for them.
+- Set the numbers of the sum only with chart values. The render refuses these names in `runWorker.extraEnv`, also with a
+  profile in front (`_PROD_SMALLRYE_...`): `SPIRE_RUN_BUILD_CONCURRENCY`, `SPIRE_RUN_REVIEW_CONCURRENCY`,
+  `SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY`, `SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY`,
+  `SPIRE_RUN_BUILD_LANE`, `SPIRE_RUN_K8S_REQUEST_CPU`, `SPIRE_RUN_K8S_REQUEST_MEMORY` and `SPIRE_RUN_K8S_DISK_SIZE`.
+- The render cannot see such a setting in two other places, so never put it there, or the worker needs more than the quota
+  was checked for. One is a Secret or ConfigMap of `runWorker.extraEnvFrom`: the two `SMALLRYE_` names, and any of the
+  eight with a profile in front. The other is a Java option or a file of settings that `runWorker.extraEnv` names
+  (`JAVA_TOOL_OPTIONS`, `QUARKUS_CONFIG_LOCATIONS`, `SMALLRYE_CONFIG_LOCATIONS`).
+
+**A build that waits or failed keeps its claim.** It keeps it while it waits for your decision, and for
+`runWorker.runs.heldRetention` (7 days) after it failed or was stopped. So size `persistentvolumeclaims` and
+`requests.storage` for the builds that may wait, not only for those that run: one claim of
+`runWorker.runs.disk.size` for each of them, on top of the two for each slot. A full quota fails a new run with
+`quota_exceeded`, and a check with `runtime_quota_full`. Neither waits for room, and a build, a `/fix` or a check is not tried again by itself.
+
+**Update the run worker when no build runs.** A restart loses every running build, `/fix` and check, and with more slots
+that is more of them. A person must then resume each item, and ask again for each `/fix`.
 
 ### The run worker on Kubernetes (reviews, specifications, plans and fixes)
 
@@ -316,7 +431,8 @@ claim `unit-<id>-handoff`; pods, Secrets and policies exist only while something
 
 | The run or the item says | It means | Do |
 |---|---|---|
-| `quota_exceeded` in a run's failure | the quota has no room for another claim or pod | let waiting builds finish or stop their items; raise `runWorker.runs.quota`; lower `heldRetention` |
+| `quota_exceeded` in a run's failure | the quota has no room for another claim or pod | let waiting builds finish; free the claim of a stopped one (below); raise `runWorker.runs.quota`; lower `heldRetention`. Then start the work again |
+| `runtime_quota_full` at the verify gate | the same, for the checks of a build | the same, then Retry build |
 | `HANDOFF_LOST` | the build's disk is gone (its node on node-bound storage, or a deleted claim) | the item is built again; use network storage |
 | `CHECKPOINT_MISSING` | a plan step could not read the build before it | Retry build starts from the base |
 | `verify_could_not_run` | the checks could not start; only the run worker's log names why | read that log, then Retry build |
@@ -356,13 +472,14 @@ What the chart renders when enabled:
   `pod-security.kubernetes.io/enforce: restricted` and a `default-deny` policy. Set `runWorker.runs.createNamespace:
   false` to use one that exists; then put the label on it yourself. Each unit adds two policies and removes them.
 - A **ResourceQuota** `spire-run-units` in the run namespace (`runWorker.runs.quota`; every key is required, an
-  empty one fails the render). The default is sized for `reviewConcurrency: 2` and one specification or plan run: one unit at its limits is about
+  empty one fails the render). The default is sized for `reviewConcurrency: 2` and `buildConcurrency: 1`: one unit at its limits is about
   4 CPUs and 4.8 GiB (unit pod 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check
   adds four small pods (0.5 CPU / 256 MiB each at their limits) at every start, and a
   seat sign-in adds one pod while it runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). A run whose
   agent may open the web has one more pod (0.5 CPU / 256 MiB). So 3 units, the
   self-check and a sign-in fit in 14 pods, 17 CPUs and 18 GiB of limits. Claims are counted too: 13 of them and 26 GiB
-  (`persistentvolumeclaims`, `requests.storage`); raise the second with `disk.size`. **Raise the quota with `reviewConcurrency`**, in a values file or with
+  (`persistentvolumeclaims`, `requests.storage`); raise the second with `disk.size`. **Raise the quota with
+  `reviewConcurrency` and `buildConcurrency`** ("Several builds at a time", above), in a values file or with
   the dot escaped: `--set 'runWorker.runs.quota.limits\.cpu=24'`. An unescaped `--set runWorker.runs.quota.limits.cpu`
   makes a nested map, and the render fails naming the key rather than ignore it.
 - A **startup probe** on the run worker of `runWorker.startupSeconds` (default 480). The run worker's HTTP port
@@ -452,6 +569,8 @@ A cluster must have:
 | `runWorker.buildLane` | `SPIRE_RUN_BUILD_LANE` | `"on"` | `"on"` or `"off"`, quoted; see the table above. Anything else fails the render. |
 | not a chart value | `SPIRE_RUN_CREDENTIAL_PROXY_MODE` | `ALL` | set by the chart: this arm runs no agent that holds a model credential. The render fails if `runWorker.extraEnv` names it. |
 | `runWorker.startupSeconds` | (the startup probe) | 480 | must be at least 120 + `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` + `SPIRE_RUN_K8S_SEAL_DEADLINE` |
+| `runWorker.reviewConcurrency` | `SPIRE_RUN_REVIEW_CONCURRENCY` | 2 | reviews at once; a whole number of at least 1, or the render fails. Not set (`helm upgrade --reuse-values`): 2 |
+| `runWorker.buildConcurrency` | `SPIRE_RUN_BUILD_CONCURRENCY` | 1 | factory runs at once; the same rule. Not set: 1. See "Several builds at a time" |
 | `runWorker.runs.quota.*` | | seven keys | see the quota above |
 | `runWorker.runs.disk.size` | `SPIRE_RUN_K8S_DISK_SIZE` | `2Gi` | the claim of a run that pushes |
 | `runWorker.runs.disk.storageClass` | `SPIRE_RUN_K8S_DISK_STORAGE_CLASS` | empty | empty: the cluster's default class |
@@ -497,13 +616,13 @@ another target is a policy that does not hold; do not use `none` for it. Also un
 |---|---|---|
 | `IMAGE_UNAVAILABLE`, after about two minutes | a node could not pull an image of the unit | check the image name, the tag and the registry's access |
 | `SANDBOX_LOST` with a reason such as `Evicted` | the cluster removed the pod (a drain, pressure on the node, a preemption) | nothing; automatic restart runs the review again. If it repeats, check the node's memory and disk. A unit that filled its own volume is not in this row: the detail says so, and no restart follows |
-| `quota_exceeded` in the detail | the run namespace is full | raise `runWorker.runs.quota`, or lower `reviewConcurrency` |
+| `quota_exceeded` in the detail | the run namespace is full | raise `runWorker.runs.quota`, or lower `reviewConcurrency` or `buildConcurrency` |
 | `WORKER_FAILED` with `worker_stopped` | the run worker stopped during the review (a deploy, a drain or a restart) | nothing; automatic restart runs the review again |
 
 A deploy of the run worker ends its open reviews. The pod gets 60 s for it (`terminationGracePeriodSeconds`; Compose
-sets `stop_grace_period: 60s`), and the worker's whole stop ends within `SPIRE_RUN_SHUTDOWN_BUDGET` (default `45s`;
-keep it below the 60 s). It stops every open review's unit, sends every `worker_stopped` report, then waits for the
-broker with the time left. A review that is already finished reports its own result: the worker waits for that report
+sets `stop_grace_period: 60s`). The worker ends its reviews within `SPIRE_RUN_SHUTDOWN_BUDGET` (default `45s`), and then
+interrupts its builds, which takes up to 7 s more. Keep the budget below 53 s, or the worker refuses to start. Within the
+budget it stops every open review's unit, sends every `worker_stopped` report, then waits for the broker with the time left. A review that is already finished reports its own result: the worker waits for that report
 too, within the same budget. A report not taken by then is left to the next worker's watchdog.
 
 **The run worker's liveness.** Every 30 s the worker writes the heartbeat of the leases it holds
@@ -533,7 +652,7 @@ to notice it + the shutdown budget + 60 s of stop grace is below the stale horiz
 default). The time to notice it is the larger of 60 s of probes and `SPIRE_RUN_LEASE_HEARTBEAT`, because under Compose
 the self-exit looks once per heartbeat: with a 150 s heartbeat the longest limit is 600 − 150 − 45 − 60 − 1 = 344 s.
 
-**Signing a Codex seat in on Kubernetes.** A harness review can be paid with a Codex seat (Settings → Harness credentials
+**Signing a Codex seat in on Kubernetes.** A harness review can be paid with a Codex seat (Settings → AI providers → Harnesses
 → sign in). Nothing new is installed: the run worker you deployed does it, with the same ServiceAccount and the same
 Role. **The Role does not grow.** What you do and see:
 
@@ -602,10 +721,82 @@ Two optional variables change that, in `deploy/.env` for Compose or `orchestrato
 | `SPIRE_LLM_CATALOG_URL` | the file on `master` through raw.githubusercontent.com | Another https copy (a fork, a tag, an internal server), or `none` to use only the copy built into the image. |
 | `SPIRE_LLM_CATALOG_REFRESH_INTERVAL` | `6h` | How often the URL is read; `off` reads it once at startup. |
 
-A file that fails validation, or a URL that does not answer, never replaces the catalog in use; Settings → LLM →
+A file that fails validation, or a URL that does not answer, never replaces the catalog in use; Settings → AI providers →
 Models shows the last error and the attention row `LLM_CATALOG_STALE` appears after three missed intervals. A
 manual model in Settings with the same name as a catalog model wins on that install. Claude Code offers every
 enabled Anthropic model the catalog and the manual models hold; its image carries no model list.
+
+## API keys and budgets
+
+Settings → AI providers holds every vendor key. One key can pay for reviews and for agent runs, so you enter it once.
+
+- A provider is a name, a vendor type and a base URL. It has one or more keys, and the app uses them in turn.
+- An agent run uses only keys of a provider at the vendor's own address. A key for a compatible gateway pays for
+  reviews on the API only.
+- A key can have a monthly budget in USD and a reset day. When this app has spent the budget, it stops using the key
+  until the reset day (midnight UTC) or until you raise the budget. The last call or run can go over it. The app does not
+  see what the same key spends elsewhere, so set a limit at the vendor too.
+- Enter one key once. If two providers hold the same key, which an upgrade can cause, the budget counts each copy alone:
+  split it, or remove one copy. The orchestrator's log names such keys at the upgrade.
+- To replace a key, edit it and enter the new one. The app tests it before it saves it.
+
+An upgrade to the release that adds this moves your keys and cannot be undone without a backup. Do the steps in
+docs/HISTORY.md, "Upgrading (one pool of provider keys)", first.
+
+## Build storage
+
+Settings → General → **Build storage** says where a finished build is to be kept while it waits. **Disk** is the default and
+needs nothing. **S3** is any S3-compatible bucket: a cloud store, or one of your own such as Garage or SeaweedFS.
+
+Today every build is still kept on disk, also with S3 selected; a later release starts to use the bucket.
+
+A place that you no longer use stays in the card with its keys, because a build may be in it. You can delete it when no open
+work item has a build there. The run worker needs the keys to delete the objects of ended work items, and it only starts
+with that after `SPIRE_RUN_HELD_RETENTION` (7 days by default). With `0` it never does. A store that gives no answer delays it more. So
+look into the bucket before you delete the place: what is there at that moment stays there.
+
+1. Make a bucket that nothing else writes to. The app does not make it.
+2. Make a key that may do only what is needed:
+
+   | Right | On | Why |
+   |---|---|---|
+   | write, read and delete objects | the path in the bucket | to keep a build and remove it later |
+   | list | the bucket | without it the store answers "access denied" for a missing object, and the app cannot tell a lost build from a refused key |
+
+   As an AWS policy, for the bucket `my-builds` and the path `builds`:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+         "Resource": "arn:aws:s3:::my-builds/builds/*"
+       },
+       {
+         "Effect": "Allow",
+         "Action": "s3:ListBucket",
+         "Resource": "arn:aws:s3:::my-builds"
+       }
+     ]
+   }
+   ```
+
+   With an empty path the first resource is `arn:aws:s3:::my-builds/*`. Whether a list right that is limited to the path is
+   enough depends on the store. **Test** shows it.
+3. Enter the address without the bucket, the region, the bucket, the path and both keys. For AWS the address is
+   `https://s3.<region>.amazonaws.com`, with "Path-style address" off. Most other stores want it on.
+4. Press **Test**. It writes, reads and deletes one small file, and asks for one that does not exist. Then save.
+
+- The keys are entered here only. No environment variable or Secret sets them. They are stored encrypted with
+  `SPIRE_ENCRYPTION_KEYSET`.
+- `http://` works only for a private address, and then the builds cross your network unencrypted.
+- The orchestrator calls the store directly. It uses no proxy, and it refuses loopback (`localhost`), link-local and unspecified
+  addresses. With "Path-style address" off it calls `<bucket>.<address>`, so that name must lead to the store. A store in the same Compose project is reached by its service name.
+- Another address, bucket or path is another place. The old one is kept with its keys, so do not delete the old bucket.
+- Saved keys go on to another path of the same bucket. A path that was saved before uses its own keys again. The card shows
+  the end of the access key that Test and Save would use. Another address, bucket or path-style choice needs both keys again.
 
 ## Verifying a deployment
 

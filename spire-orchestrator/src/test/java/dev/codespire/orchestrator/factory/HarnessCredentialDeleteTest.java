@@ -1,5 +1,11 @@
 package dev.codespire.orchestrator.factory;
 
+import dev.codespire.contract.review.TokenType;
+import dev.codespire.orchestrator.llm.CallRefs;
+import dev.codespire.orchestrator.llm.ChargeCall;
+import dev.codespire.orchestrator.llm.ChargeKind;
+import dev.codespire.orchestrator.llm.ChargeLine;
+import dev.codespire.orchestrator.llm.ReviewSpend;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -10,6 +16,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.UUID;
 
 import static io.restassured.RestAssured.given;
@@ -24,7 +31,9 @@ class HarnessCredentialDeleteTest {
 
     @Inject HarnessCredentialPool pool;
     @Inject SeatUsageStore usage;
+    @Inject dev.codespire.orchestrator.llm.ReviewKeyUse keyUse;
     @Inject FactoryRunProjection runs;
+    @Inject dev.codespire.orchestrator.readmodel.ReviewProjection reviews;
     @Inject HarnessSignIns signIns;
     @Inject dev.codespire.encryption.EncryptionService encryption;
     @Inject DataSource dataSource;
@@ -34,7 +43,7 @@ class HarnessCredentialDeleteTest {
     }
 
     private UUID switchedOffKey(String label) {
-        UUID id = pool.add(label, "openai", "https://api.openai.com", "TEST-key-to-delete").id();
+        UUID id = TestPoolKeys.add(label, "openai", "TEST-key-to-delete");
         pool.remove(id);
         return id;
     }
@@ -59,7 +68,7 @@ class HarnessCredentialDeleteTest {
         assertEquals(HarnessCredentialPool.Deletion.DELETED, pool.delete(id));
 
         assertEquals(0, rows("SELECT count(*) FROM harness_credential WHERE id = ?", id));
-        UUID again = pool.add(label, "openai", "https://api.openai.com", "TEST-key-again").id();
+        UUID again = TestPoolKeys.add(label, "openai", "TEST-key-again");
         pool.remove(again);
     }
 
@@ -84,8 +93,49 @@ class HarnessCredentialDeleteTest {
         HarnessSignIns.Started signIn = signIns.start(label, "codex", "TEST-operator");
         assertNull(signIn.refusal(), "an erased member's name is free for a new sign-in");
         signIns.cancel(signIn.view().id(), "TEST: only the name was checked");
-        UUID again = pool.add(label, "openai", "https://api.openai.com", "TEST-key-again").id();
+        UUID again = TestPoolKeys.add(label, "openai", "TEST-key-again");
         pool.remove(again);
+    }
+
+    /** A review's charge names the key that paid. Without the row the spending page could not say whose spend it was. */
+    @Test
+    void aMemberAChargeNamesIsErasedAndKeptForTheCharge() throws SQLException {
+        UUID id = switchedOffKey(label());
+        String reviewId = "review::TEST-delete/TEST-repo#" + UUID.randomUUID();
+        reviews.recordCharges(ChargeCall.forReview(new ReviewSpend(reviewId,
+                CallRefs.of(reviewId, "TEST-commit", ChargeKind.REVIEW), ChargeKind.REVIEW, id.toString()),
+                "TEST-model", List.of(ChargeLine.unmetered(TokenType.INPUT, 1))));
+        try {
+            assertEquals(HarnessCredentialPool.Deletion.ERASED, pool.delete(id));
+
+            assertEquals(1, rows("SELECT count(*) FROM harness_credential WHERE id = ? AND api_key IS NULL"
+                    + " AND erased_at IS NOT NULL", id));
+        } finally {
+            rowsDeleted("DELETE FROM llm_charge WHERE credential_ref = CAST(CAST(? AS uuid) AS text)", id);
+        }
+    }
+
+    /**
+     * A review round uses the key and its call has not answered yet. The answer names the key by its id, so the row must
+     * be there when the charge arrives.
+     */
+    @Test
+    void aMemberAReviewRoundUsesIsErasedAndKeptForItsCharge() throws SQLException {
+        UUID id = switchedOffKey(label());
+        keyUse.record("review::TEST-delete/TEST-repo#" + UUID.randomUUID(), "TEST-commit", id);
+
+        assertEquals(HarnessCredentialPool.Deletion.ERASED, pool.delete(id));
+
+        assertEquals(1, rows("SELECT count(*) FROM harness_credential WHERE id = ? AND api_key IS NULL"
+                + " AND erased_at IS NOT NULL", id));
+        assertEquals(1, rows("SELECT count(*) FROM review_key_use WHERE credential_id = ?", id));
+    }
+
+    private void rowsDeleted(String sql, UUID id) throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setObject(1, id);
+            ps.executeUpdate();
+        }
     }
 
     /**
@@ -112,7 +162,7 @@ class HarnessCredentialDeleteTest {
      */
     @Test
     void aKeyErasedWhileAPickWaitsIsNotReturnedNorMarkedRefused() throws Exception {
-        UUID id = pool.add(label(), "openai", "https://api.openai.com", "TEST-key-erased-in-flight").id();
+        UUID id = TestPoolKeys.add(label(), "openai", "TEST-key-erased-in-flight");
         java.util.List<UUID> others = new java.util.ArrayList<>();
         try (Connection other = dataSource.getConnection()) {
             other.setAutoCommit(false);
@@ -152,7 +202,7 @@ class HarnessCredentialDeleteTest {
     /** A member still switched on could be picked by a build at this moment, so it must be switched off first. */
     @Test
     void aMemberStillSwitchedOnIsRefused() {
-        UUID id = pool.add(label(), "openai", "https://api.openai.com", "TEST-key-on").id();
+        UUID id = TestPoolKeys.add(label(), "openai", "TEST-key-on");
         try {
             assertEquals(HarnessCredentialPool.Deletion.STILL_ON, pool.delete(id));
             assertTrue(listed(id));
@@ -183,7 +233,7 @@ class HarnessCredentialDeleteTest {
     @Test
     @TestSecurity(user = "op", roles = "spire-admin")
     void theScreenIsToldToSwitchItOffFirst() {
-        UUID id = pool.add(label(), "openai", "https://api.openai.com", "TEST-key-rest").id();
+        UUID id = TestPoolKeys.add(label(), "openai", "TEST-key-rest");
         try {
             given().when().post("/api/harness-credentials/" + id + "/delete")
                     .then().statusCode(409).body(org.hamcrest.Matchers.containsString("harness_credential_still_on"));

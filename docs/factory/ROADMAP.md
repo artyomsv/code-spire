@@ -537,6 +537,14 @@ one small test on DOKS staging (docs/superpowers/specs/2026-12-19-factory-on-kub
 stand-in agent, M5-K8S-FACTORY-ACCEPTANCE.md, where the home cluster found that verify failed on every new block volume); (8) S3 as a second store, optional. Design of step 1, with the whole path:
 docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-1-design.md.
 
+**Many builds at once, started 2026-12-22** (artyomsv/code-spire#666), in four parts: (1) **slots**: one run worker has
+several factory runs in hand (artyomsv/code-spire#667, artyomsv/code-spire#668, artyomsv/code-spire#669), merged and
+live-proven 2026-12-22 with three slots and a stand-in agent on Docker, on local kind and on the home cluster, where a
+build's volume moved to another node (PARALLEL-BUILDS-ACCEPTANCE.md, artyomsv/code-spire#670); (2) a fair and visible
+queue, merged and live-proven 2026-12-23 with a stand-in agent on local kind (QUEUE-ACCEPTANCE.md, artyomsv/code-spire#671,
+artyomsv/code-spire#672); (3) S3 as a second store for waiting builds, of which only the setting is built
+(artyomsv/code-spire#673); (4) several run workers, not built.
+
 **Exit criterion.** The harness review lane is live on `spired.dev`: `REVIEW`, `RECONCILE`, `FOLLOWUP` and fork pull
 requests; Codex on a key and on a seat; Claude Code on a key. No harness name in the Kubernetes arm, the chart or a
 policy, and no new entry in the `spire-arch` allowlist that is not a composition root.

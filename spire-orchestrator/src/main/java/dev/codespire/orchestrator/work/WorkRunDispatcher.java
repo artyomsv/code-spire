@@ -3,14 +3,16 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.work.*;
 import dev.codespire.orchestrator.factory.*;
 import io.quarkus.narayana.jta.QuarkusTransaction;
-import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import javax.sql.DataSource;
 import java.sql.*;
 import java.util.*;
 
-/** The committed claim precedes broker dispatch. An uncertain outcome never authorizes an automatic resend. */
+/**
+ * Sends one waiting build when {@link FactoryQueue} says so. The committed claim precedes broker dispatch. An uncertain
+ * outcome never authorizes an automatic resend.
+ */
 @ApplicationScoped
 public class WorkRunDispatcher {
     @Inject DataSource dataSource;
@@ -20,29 +22,20 @@ public class WorkRunDispatcher {
     @Inject FactoryRunProjection runs;
     @Inject WorkRunTransport transport;
     @Inject WorkLandFixes landFixes;
+    @Inject FactorySlots slots;
 
-    @Scheduled(every="${spire.work-run-interval:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
-    public void drain() {
-        List<UUID> pending=new ArrayList<>();
-        // M2's admin dispatch-resolution endpoint records a proven never-ran outcome as DISPATCH_FAILED.
-        // Only that explicit proof (or a definite broker miss) may re-arm an uncertain item claim.
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect e SET state='pending',reason='dispatch_resolved_never_ran' FROM factory_run r WHERE e.run_id=r.run_id AND e.state='uncertain' AND e.result_payload IS NULL AND r.status='failed' AND r.failure_cause='DISPATCH_FAILED'")) {
-            ps.executeUpdate();
-        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT attempt_id FROM work_run_effect WHERE state='pending' ORDER BY created_at LIMIT 20");ResultSet rs=ps.executeQuery()) {
-            while(rs.next())pending.add(rs.getObject(1,UUID.class));
-        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-        for(UUID id:pending)dispatch(id);
-    }
-    public void dispatch(UUID attempt) {
+    /** @return whether the build holds a slot now: it was sent, or nobody can say that it was not
+     *  @throws NoFreeSlot when the build may go and no slot is free for it */
+    public boolean dispatch(FactoryTurn turn) {
+        UUID attempt=turn.attemptId();
         String itemId;
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT work_item_id FROM work_run_effect WHERE attempt_id=?")) {
-            ps.setObject(1,attempt);try(ResultSet rs=ps.executeQuery()){if(!rs.next())return;itemId=rs.getString(1);}
+            ps.setObject(1,attempt);try(ResultSet rs=ps.executeQuery()){if(!rs.next())return false;itemId=rs.getString(1);}
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         WorkItemEvent read=store.load(itemId);
         var observed=transitions.observe(read);
-        WorkRunAssembly.Prepared prepared=QuarkusTransaction.requiringNew().call(()->claim(itemId,attempt,read,observed));
-        if(prepared==null)return;
+        WorkRunAssembly.Prepared prepared=QuarkusTransaction.requiringNew().call(()->claim(itemId,turn,read,observed));
+        if(prepared==null)return false;
         RunLaunch.Outcome outcome;
         try { outcome=transport.dispatch(prepared.command()); }
         catch(RuntimeException unknown) { outcome=new RunLaunch.Uncertain(new IllegalStateException("Item dispatch outcome is unknown",unknown)); }
@@ -50,8 +43,10 @@ public class WorkRunDispatcher {
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect SET state=?,reason=? WHERE attempt_id=? AND state='uncertain'")) {
             ps.setString(1,state);ps.setString(2,"uncertain".equals(state)?"dispatch_uncertain":null);ps.setObject(3,attempt);ps.executeUpdate();
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
+        return !"pending".equals(state);
     }
-    private WorkRunAssembly.Prepared claim(String id,UUID attempt,WorkItemEvent read,WorkItemTransitions.Observation observed) {
+    private WorkRunAssembly.Prepared claim(String id,FactoryTurn turn,WorkItemEvent read,WorkItemTransitions.Observation observed) {
+        UUID attempt=turn.attemptId();
         try(Connection c=dataSource.getConnection()) {
             if(!transitions.current(c,observed))return null;
             WorkItemTransitions.lockItem(c,id);
@@ -79,6 +74,9 @@ public class WorkRunDispatcher {
             WorkRunAssembly.Prepared prepared;
             // A land fix builds on its own pull request's branch from the approved head (A7); null for every other build.
             WorkLandFixes.Fix fix=landFixes.current(c,history).orElse(null);
+            // Here and no earlier, so that a build which may not run is refused with no slot free. Here and no later, so
+            // that the key and the seat are chosen when the build goes out.
+            slots.requireFree(c,turn);
             try { prepared=assembly.assemble(c,observed.source(),item,observed.artifacts(),fix); }
             catch(IllegalStateException | jakarta.ws.rs.BadRequestException unavailable) {
                 // The assembly names the rule that refused. Collapsing every cause into one word left an
@@ -88,9 +86,10 @@ public class WorkRunDispatcher {
             if(!runs.queued(prepared.row(),"Prepared work item "+item.issue().issueKey(),item.repositoryId())) {
                 refuse(c,attempt,"run_already_recorded");return null;
             }
-            try(PreparedStatement ps=c.prepareStatement("UPDATE factory_run SET work_item_id=?,work_phase_attempt_id=? WHERE run_id=? AND (work_item_id IS NULL OR (work_item_id=? AND work_phase_attempt_id=?))")) {
-                ps.setString(1,id);ps.setObject(2,attempt);ps.setString(3,prepared.command().runId());
-                ps.setString(4,id);ps.setObject(5,attempt);
+            try(PreparedStatement ps=c.prepareStatement("UPDATE factory_run SET work_item_id=?,work_phase_attempt_id=?,asked_store_id=?,held_why=? WHERE run_id=? AND (work_item_id IS NULL OR (work_item_id=? AND work_phase_attempt_id=?))")) {
+                ps.setString(1,id);ps.setObject(2,attempt);
+                ps.setObject(3,prepared.store()==null?null:prepared.store().id(),Types.OTHER);ps.setString(4,prepared.store()==null?null:prepared.store().why());
+                ps.setString(5,prepared.command().runId());ps.setString(6,id);ps.setObject(7,attempt);
                 if(ps.executeUpdate()!=1)throw new IllegalStateException("Run association already exists");
             }
             // A plan step's required start (M4 slice 3, A2): its ready must name it, and its loss is recorded against it.

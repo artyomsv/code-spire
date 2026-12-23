@@ -18,7 +18,11 @@ import static org.junit.jupiter.api.Assertions.*;
 abstract class WorkPreparedFixture extends WorkFixture {
     @Inject WorkItemTransitions transitions;
     @Inject WorkArtifacts artifacts;
-    @Inject WorkRunDispatcher dispatcher;
+    @Inject WorkRunDispatcher builds;
+    @Inject FactoryQueueRows queueRows;
+    @Inject FactorySlots factorySlots;
+    /** The builds alone, whatever else waits. */
+    EffectDrain dispatcher;
     @Inject HarnessCredentialPool pool;
     @Inject FactoryConfig factoryConfig;
     @Inject RunLaunch actualLaunch;
@@ -26,7 +30,9 @@ abstract class WorkPreparedFixture extends WorkFixture {
     final List<RunCommand.ExecuteWorkRun> heldCommands=new ArrayList<>();
     /** Every verify sent to the run worker; the real dispatcher claims, only the bus is a TEST boundary (M4). */
     final List<RunCommand.VerifyWork> verifies=new ArrayList<>();
-    @Inject WorkVerifyDispatcher verifier;
+    @Inject WorkVerifyDispatcher checks;
+    /** The checks alone, whatever else waits. */
+    EffectDrain verifier;
     @Inject WorkVerifyResults verifyResults;
     static final List<String> CHECKS=List.of("TEST-check");
     final Map<String,WorkPolicy.Profile> profiles=new LinkedHashMap<>();
@@ -40,6 +46,7 @@ abstract class WorkPreparedFixture extends WorkFixture {
     static final String BASE="a".repeat(40);
 
     @BeforeEach void prepareFixture() throws Exception {
+        dispatcher=EffectDrain.ofBuilds(queueRows,builds);verifier=EffectDrain.ofChecks(queueRows,checks);
         QuarkusMock.installMockForType(new RunCommandEmitter() {
             @Override public void dispatch(RunCommand command) {
                 try { assertEquals(1,count("SELECT count(*) FROM work_run_effect e JOIN factory_run r ON r.run_id=e.run_id WHERE e.run_id=? AND e.state='uncertain' AND r.work_item_id=e.work_item_id",command.runId()),"The associated claim must be committed before dispatch"); }
@@ -63,7 +70,7 @@ abstract class WorkPreparedFixture extends WorkFixture {
                 verifies.add(command);return new RunLaunch.Dispatched();
             }
         },WorkVerifyTransport.class);
-        credential=pool.add("TEST-prepared-pool-"+UUID.randomUUID(),"openai","https://api.openai.com","TEST-prepared-key").id();
+        credential=TestPoolKeys.add("TEST-prepared-pool-"+UUID.randomUUID(), "openai", "TEST-prepared-key");
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("INSERT INTO llm_model(id,type,name,label,pricing_mode) VALUES (?,'openai',?,?,'UNMETERED')")) {
             ps.setObject(1,modelId);ps.setString(2,model);ps.setString(3,model);ps.executeUpdate();
         }
@@ -138,6 +145,26 @@ abstract class WorkPreparedFixture extends WorkFixture {
         assertEquals("deliver",store.load(id).phase());
         return store.load(id).progress().attemptId();
     }
+    /**
+     * One run worker with {@code slots} for this test's repository. The rows that other tests left behind may hold some
+     * too, so it gets those on top. {@link #cleanWork} forgets it, because with no worker known there is no gate.
+     */
+    void workerWithSlots(int slots) throws SQLException {
+        FactorySlots.Usage usage=factorySlots.usage();
+        executeWith("DELETE FROM run_worker");
+        executeWith("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at) VALUES ('TEST-run-worker','DOCKER',?,1,now())",
+                slots+usage.inUse()-usage.byRepository().getOrDefault(repository,0));
+    }
+    int slotsInUse() {return factorySlots.usage().byRepository().getOrDefault(repository,0);}
+    /** What waits for a slot in this test's repository. */
+    List<FactoryOrder.Kind> queueKinds() {
+        return queueRows.pending().stream().filter(row->repository.equals(row.repositoryId())).map(FactoryOrder.Pending::kind).toList();
+    }
+    /** Sends the waiting fix of an item. It continues the item, so it goes before the first builds of other items. */
+    void drainFix() {
+        assertEquals(List.of(FactoryOrder.Kind.CONTINUATION),queueKinds());
+        dispatcher.drain();
+    }
     void register(String id) {
         var outcome=transitions.prepare(id,store.history(id).size(),preparation("TEST-prepared-admin"));assertEquals(200,outcome.status(),outcome.reason());
     }
@@ -151,6 +178,6 @@ abstract class WorkPreparedFixture extends WorkFixture {
     long runCount(String id) throws Exception {return count("SELECT count(*) FROM factory_run WHERE work_item_id=?",id);}
     @Override @AfterEach void cleanWork() throws Exception {
         try {super.cleanWork();}
-        finally {if(credential!=null)pool.remove(credential);execute("DELETE FROM llm_model WHERE id=?",modelId);}
+        finally {executeWith("DELETE FROM run_worker");if(credential!=null)pool.remove(credential);execute("DELETE FROM llm_model WHERE id=?",modelId);}
     }
 }

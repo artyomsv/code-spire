@@ -1,16 +1,16 @@
 import { render, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
-import SettingsLlmProviders from '../components/SettingsLlmProviders';
+import ModelsTab from '../components/ai-providers/ModelsTab';
 import * as api from '../api';
 import { queryWrapper } from './queryWrapper';
 import { catalogView } from './catalogFixtures';
 
-/** Settings → LLM, inside a router and a fresh query cache unless one is passed. */
-export const renderLlmSettings = (wrapper = queryWrapper()) =>
+/** The Models tab, inside a router and a fresh query cache unless one is passed. */
+export const renderModelsTab = (wrapper = queryWrapper()) =>
   render(
     <MemoryRouter>
-      <SettingsLlmProviders />
+      <ModelsTab />
     </MemoryRouter>,
     { wrapper },
   );
@@ -24,8 +24,8 @@ export function stubLlmSettingsReads() {
 
 export const llmProvider = (over: Partial<api.LlmProviderView> = {}): api.LlmProviderView => ({
   id: 'TEST-provider-1', name: 'TEST-provider', type: 'openai', baseUrl: 'https://llm.example.test/v1',
-  temperature: 0.2, maxTokens: null, hasApiKey: true, enabled: true, isDefault: true,
-  createdAt: '1970-01-01T00:00:00Z', lastCheckAt: null, lastCheckOk: null, lastCheckError: null, ...over,
+  temperature: 0.2, maxTokens: null, usableKeys: 1, enabled: true, isDefault: true,
+  createdAt: '1970-01-01T00:00:00Z', ...over,
 });
 
 export const manualModel = (over: Partial<api.LlmModelView> = {}): api.LlmModelView => ({

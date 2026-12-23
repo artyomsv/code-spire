@@ -5,6 +5,7 @@ import type { WorkItemDetail } from '../../api';
 import { formatEventTime } from '../../format';
 import { actorLabel } from '../actorsApi';
 import { JOURNEY, journeyCells, landNote, landProgress, type Cell, type JourneyPhase } from './workJourney';
+import { queueHint, queuePlace, queueText } from './workQueue';
 import { workReason } from './workReasons';
 import VerifyResult from './VerifyResult';
 import DraftArtifact from './DraftArtifact';
@@ -14,7 +15,7 @@ import { STEPS_BINDING, workSteps } from './workPreparationApi';
 import { workKeys } from './workQueries';
 
 type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'phase' | 'workflowStatus' | 'reason' | 'effectiveModes' | 'profile' | 'appliedLabels' | 'ignoredLabels'
-  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land'>;
+  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue'>;
 
 /** Proof only from this attempt. An entry that does not say its attempt is history, never current proof. */
 const current = (item: Item, generation: number | undefined) => generation !== undefined && generation === item.generation;
@@ -39,11 +40,21 @@ function modeWords(mode: string | undefined) {
 /** A cell becomes a step state: the factory-step vocabulary plus the three states a run adds. */
 function stepState(cell: Cell) {
   if (cell === 'done' || cell === 'now-done') return 'done';
-  if (cell === 'now-waiting' || cell === 'now-running') return 'editing';
+  if (cell === 'now-waiting' || cell === 'now-queued' || cell === 'now-running') return 'editing';
   if (cell === 'now-blocked') return 'missing';
   if (cell === 'now-failed') return 'failed';
   if (cell === 'now-stopped' || cell === 'now-ignored') return 'stopped';
   return 'later';
+}
+
+/** Why the item stands at the current step. One that waits for a build slot has started its phase, but nothing runs. */
+function CurrentReason({ item }: { item: Item }) {
+  const place = queuePlace(item);
+  if (!place) return <p className="work-reason">{workReason(item.reason)}</p>;
+  return <>
+    <p className="work-reason">{queueText(place)}</p>
+    <p className="factory-note">{queueHint(place)}</p>
+  </>;
 }
 
 function Intake({ item }: { item: Item }) {
@@ -109,7 +120,7 @@ function Decisions({ item, phase }: { item: Item; phase: string }) {
 function PlanSteps({ item }: { item: Item }) {
   const stepped = item.preparation?.bindingVersion === STEPS_BINDING;
   const steps = useQuery({ queryKey: workKeys.steps(item.id), queryFn: () => workSteps(item.id), enabled: stepped });
-  return stepped ? <StepRows rows={steps.data?.rows ?? []} /> : null;
+  return stepped ? <StepRows rows={steps.data?.rows ?? []} isWaiting={queuePlace(item) !== null} /> : null;
 }
 
 function Build({ item }: { item: Item }) {
@@ -216,7 +227,7 @@ export default function WorkItemSteps({ item, current: actions }: { item: Item; 
             <span className="factory-k">{phase} · {modeWords(item.effectiveModes?.[phase.toUpperCase()])}</span>
           </div>
           {(!later || phase === 'land' && landSays) && <div className="factory-body">
-            {now && <p className="work-reason">{workReason(item.reason)}</p>}
+            {now && <CurrentReason item={item} />}
             <Evidence item={item} phase={phase} />
             {now && actions}
           </div>}

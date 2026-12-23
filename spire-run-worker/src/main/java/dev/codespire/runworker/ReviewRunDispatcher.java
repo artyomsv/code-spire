@@ -89,7 +89,7 @@ public class ReviewRunDispatcher {
         if (command instanceof RunCommand.ExecuteUntrustedReviewRun fork) {
             // A fork's review (step 8) takes the same claim, lease and result path; only its unit is built differently.
             return new RunExecution(lane()).execute(message, fork.execution(),
-                    keeper -> begun(fork.runId(), () -> launcher.launchUntrustedReview(fork, keeper)));
+                    keeper -> begun(fork.execution(), () -> launcher.launchUntrustedReview(fork, keeper)));
         }
         if (!(command instanceof RunCommand.ExecuteReviewRun review)) {
             LOG.warnf("run %s: a %s arrived on cs.review-runs, where only review runs are run; it was NOT run",
@@ -98,12 +98,12 @@ public class ReviewRunDispatcher {
             return RunExecution.DONE;
         }
         return new RunExecution(lane()).execute(message, review.execution(),
-                keeper -> begun(review.runId(), () -> launcher.launchReview(review, keeper)));
+                keeper -> begun(review.execution(), () -> launcher.launchReview(review, keeper)));
     }
 
     /** Every review run begins in the registry before its launch, so a stopping worker can answer for it. */
-    private RunResult begun(String runId, Supplier<RunResult> launch) {
-        registry.begin(runId);
+    private RunResult begun(RunCommand.ExecuteRun execute, Supplier<RunResult> launch) {
+        registry.begin(execute.runId(), execute.payer());
         return launch.get();
     }
 

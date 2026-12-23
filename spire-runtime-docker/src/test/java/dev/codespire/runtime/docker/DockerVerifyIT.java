@@ -111,6 +111,27 @@ class DockerVerifyIT {
         assertNotEquals(Integer.valueOf(0), run.checks().getFirst().exitCode());
     }
 
+    /** The run worker tells a removed check from a failed one by this code. */
+    @Test void aRemovalKillsARunningCheckWithTheCodeOfAKill() throws Exception {
+        RunHandle held = held("removed", "true");
+        CompletableFuture<VerifyRun> running = CompletableFuture.supplyAsync(
+                () -> runtime.verifyHeld(held, KEY, verify(held, Duration.ofSeconds(120), "sleep 60"), () -> true));
+        awaitRunningCheck(held.runId());
+        runtime.removeVerify(held, attempt);
+        assertEquals(137, running.get(60, TimeUnit.SECONDS).checks().getFirst().exitCode());
+    }
+
+    /** On the empty volume that the daemon would make, every command that needs the tree fails by itself. */
+    @Test void aCheckWhoseTreeWasRemovedBeforeItStartedHasNoExitCode() {
+        RunHandle held = held("no-tree", "true");
+        VerifyRun run = runtime.verifyHeld(held, KEY, verify(held, Duration.ofSeconds(60), "exit 1"), () -> {
+            runtime.removeVerify(held, attempt);
+            return true;
+        });
+        assertNull(run.checks().getFirst().exitCode());
+        assertFalse(run.timedOut());
+    }
+
     private RunHandle held(String suffix, String agent) {
         String id = "TEST-verify-" + suffix;
         clear(id);

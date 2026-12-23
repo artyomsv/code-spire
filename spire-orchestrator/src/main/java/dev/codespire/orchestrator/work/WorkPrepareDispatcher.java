@@ -10,21 +10,20 @@ import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.orchestrator.factory.RunLaunch;
 import dev.codespire.orchestrator.factory.WorkDraftAssembly;
 import io.quarkus.narayana.jta.QuarkusTransaction;
-import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import javax.sql.DataSource;
 
 /**
- * Dispatches the pending specification runs of generated items (M4 slice 3, A4), the pattern of {@link WorkRunDispatcher}:
+ * Dispatches a pending specification or plan run of a generated item (M4 slice 3, A4) when {@link FactoryQueue} says so,
+ * the pattern of {@link WorkRunDispatcher}:
  * the claim commits {@code pending → uncertain} before the broker send, a definite miss re-arms the row, and an
  * uncertain send is never repeated. Only M2's explicit dispatch resolution, which records a proven never-ran run as
  * DISPATCH_FAILED, re-arms an uncertain row. The ticket and the base head are read before the claim, outside any lock;
@@ -50,34 +49,22 @@ public class WorkPrepareDispatcher {
     @Inject WorkPrepareReads reads;
     @Inject BuildDefaults defaults;
     @Inject WorkItemArtifacts artifacts;
+    @Inject FactorySlots slots;
 
-    /** What a claim works from: the effect row, the authority observed, and the remote reads. */
-    private record Claim(WorkPrepareReads.Effect effect, WorkItemTransitions.Observation observed, WorkPrepareReads.Reads remote) {}
+    /** What a claim works from: its turn, the effect row, the authority observed, and the remote reads. */
+    private record Claim(FactoryTurn turn, WorkPrepareReads.Effect effect, WorkItemTransitions.Observation observed, WorkPrepareReads.Reads remote) {}
 
-    @Scheduled(every = "${spire.work-prepare-interval:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
-    public void drain() {
-        execute("""
-                UPDATE work_prepare_effect e SET state='pending',reason='dispatch_resolved_never_ran',updated_at=now() FROM factory_run r
-                 WHERE e.run_id=r.run_id AND e.state='uncertain' AND e.result_payload IS NULL AND r.status='failed' AND r.failure_cause='DISPATCH_FAILED'
-                """);
-        List<UUID> pending = new ArrayList<>();
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("SELECT attempt_id FROM work_prepare_effect WHERE state='pending'"
-                     + " AND (retry_after IS NULL OR retry_after<=now()) ORDER BY created_at LIMIT 20");
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) pending.add(rs.getObject(1, UUID.class));
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-        for (UUID attempt : pending) dispatch(attempt);
-    }
-
-    public void dispatch(UUID attempt) {
+    /** @return whether the run holds a slot now: it was sent, or nobody can say that it was not
+     *  @throws NoFreeSlot when the run may go and no slot is free for it */
+    public boolean dispatch(FactoryTurn turn) {
+        UUID attempt = turn.attemptId();
         WorkPrepareReads.Effect effect = reads.effect(attempt);
-        if (effect == null) return;
+        if (effect == null) return false;
         WorkItemEvent read = store.load(effect.itemId());
         WorkItemTransitions.Observation observed = transitions.observe(read.sourceId(), read.issue());
         WorkPrepareReads.Reads remote = reads.read(read, observed);
-        WorkDraftAssembly.Prepared prepared = QuarkusTransaction.requiringNew().call(() -> claim(new Claim(effect, observed, remote)));
-        if (prepared == null) return;
+        WorkDraftAssembly.Prepared prepared = QuarkusTransaction.requiringNew().call(() -> claim(new Claim(turn, effect, observed, remote)));
+        if (prepared == null) return false;
         RunLaunch.Outcome outcome;
         try { outcome = transport.dispatch(prepared.command()); }
         catch (RuntimeException unknown) { outcome = new RunLaunch.Uncertain(new IllegalStateException("Draft dispatch outcome is unknown", unknown)); }
@@ -93,6 +80,7 @@ public class WorkPrepareDispatcher {
             ps.setObject(3, attempt);
             ps.executeUpdate();
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+        return !"pending".equals(state);
     }
 
     private WorkDraftAssembly.Prepared claim(Claim claim) {
@@ -106,9 +94,11 @@ public class WorkPrepareDispatcher {
             if (claim.remote().deferral() != null) { defer(c, claim, history); return null; }
             String refusal = refusal(claim, history, item);
             if (refusal != null) { stop(c, history, new Stop(attempt, refusal)); return null; }
-            // The setup changed after it was read: the next drain reads it again, with the head of its base branch.
+            // The setup changed after it was read: the next pass reads it again, with the head of its base branch.
             if (defaults.get(c, item.repositoryId(), false).revision() != claim.remote().setup().revision()) return null;
             if (setupChangedSinceSpecification(claim, item)) { stop(c, history, new Stop(attempt, "draft_setup_changed")); return null; }
+            // After the refusals and the deferral, so that those need no free slot.
+            slots.requireFree(c, claim.turn());
             return claimed(c, claim, item);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         catch (java.io.IOException failure) { throw new IllegalStateException("Cannot persist the draft dispatch", failure); }
@@ -255,10 +245,5 @@ public class WorkPrepareDispatcher {
             ps.setString(1, reason); ps.setObject(2, attempt);
             ps.executeUpdate();
         }
-    }
-
-    private void execute(String sql) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) { ps.executeUpdate(); }
-        catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 }

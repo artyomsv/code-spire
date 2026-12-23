@@ -28,6 +28,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import static dev.codespire.orchestrator.review.checks.ChecksWaitDecisionTest.HEAD;
 import static dev.codespire.orchestrator.review.checks.ChecksWaitDecisionTest.pullRequest;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The wait reads through the reviewer's real read-only wrapper: the checks the forge says a review waits for, not the
@@ -173,7 +175,11 @@ class ChecksReaderTest {
     }
 
     private static final class ForgeFault extends RuntimeException implements ScmApiException {
-        @Override public int status() { return 200; }
+        private final int status;
+
+        private ForgeFault(int status) { this.status = status; }
+
+        @Override public int status() { return status; }
 
         @Override public String reason() { return "TEST-FAULT"; }
     }
@@ -184,10 +190,30 @@ class ChecksReaderTest {
             @Override public boolean available() { return true; }
 
             @Override public ReviewChecks readForReview(ReviewRead read) {
-                throw new ForgeFault();
+                throw new ForgeFault(200);
             }
         });
         assertEquals(ChecksVerdict.Kind.UNREADABLE, verdict.kind());
         assertEquals("TEST-FAULT", verdict.reason());
+        assertFalse(verdict.lasting());
+    }
+
+    /** The adapter wraps a refused requirements read, so the cause is looked at too. */
+    @Test
+    void aRefusedReadIsLasting() {
+        ChecksVerdict verdict = read(new PullRequestLander() {
+            @Override public boolean available() { return true; }
+
+            @Override public ReviewChecks readForReview(ReviewRead read) {
+                throw new IllegalStateException("TEST-wrapped", new ForgeFault(403));
+            }
+        });
+        assertEquals(ChecksVerdict.Kind.UNREADABLE, verdict.kind());
+        assertTrue(verdict.lasting());
+    }
+
+    @Test
+    void aRedVerdictCarriesTheChecksTheGateCounted() {
+        assertEquals(OPTIONAL_RED.failed(), read(new Forge(OPTIONAL_RED)).askedIn(CheckScope.ALL).red());
     }
 }

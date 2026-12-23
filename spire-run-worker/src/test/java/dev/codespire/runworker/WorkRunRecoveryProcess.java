@@ -27,10 +27,8 @@ public final class WorkRunRecoveryProcess {
         PGSimpleDataSource source=new PGSimpleDataSource();source.setUrl(input.path("url").asText());
         source.setUser(input.path("username").asText());source.setPassword(input.path("password").asText());
         var encryption=new EncryptionService(input.path("keyset").asText());
-        WorkRunStore store=new WorkRunStore();store.dataSource=source;store.mapper=mapper;store.encryption=encryption;
-        WorkspaceLeases leases=new WorkspaceLeases();leases.dataSource=source;store.leases=leases;
-        RunClaimStore claims=new RunClaimStore();claims.dataSource=source;
-        RunRegistry registry=new RunRegistry();
+        Stores stores=Stores.on(source,mapper,encryption);
+        WorkRunStore store=stores.runs();WorkspaceLeases leases=stores.leases();RunClaimStore claims=stores.claims();
         Credentials credentials=new Credentials();credentials.mapper=mapper;credentials.encryption=encryption;
         var environment=new EnterpriseEnvironmentConfig(){
             @Override public EnterpriseEnvironment environment(){return EnterpriseEnvironment.NONE;}
@@ -40,7 +38,7 @@ public final class WorkRunRecoveryProcess {
         builder.publisherImage="spire-publisher:latest";builder.maxWallClockSeconds=60;builder.egressMode=dev.codespire.runtime.EgressPolicy.Mode.OFF;
         RunFailures failures=new RunFailures();failures.credentials=credentials;failures.enterprise=environment;
         AtomicInteger builds=new AtomicInteger();HarnessAdapter harness=WorkItemRunFixture.testHarness(builds);
-        DockerRunRuntime docker=new DockerRunRuntime();
+        DockerRunRuntime docker=new DockerRunRuntime();builder.runtime=docker;
         // Restrict discovery to this exact fixture so a TEST watchdog cannot inspect unrelated units.
         PublicationRuntime runtime=(PublicationRuntime)Proxy.newProxyInstance(WorkRunRecoveryProcess.class.getClassLoader(),
                 new Class<?>[]{PublicationRuntime.class},(proxy,method,arguments)->{
@@ -67,10 +65,9 @@ public final class WorkRunRecoveryProcess {
         RunResultReporter reporter=new RunResultReporter(){@Override public boolean report(RunResult result){reports.add(result);return !mode.equals("build");}};
         RunLauncher launcher=new RunLauncher();launcher.runtime=runtime;launcher.builder=builder;launcher.failures=failures;
         launcher.harnesses=new HarnessRegistry(){@Override public HarnessAdapter forName(String name){return harness;}};
-        WorkRunWorker worker=new WorkRunWorker();worker.store=store;worker.claims=claims;worker.leases=leases;worker.registry=registry;
+        WorkRunWorker worker=worker(stores,runtime);
         HeldUnitSuccessors successors=new HeldUnitSuccessors();successors.credentials=credentials;successors.enterprise=environment;successors.publisherImage=builder.publisherImage;successors.maxWallClockSeconds=builder.maxWallClockSeconds;
-        worker.launcher=launcher;worker.successors=successors;worker.runtime=runtime;worker.failures=failures;worker.results=reporter;worker.staleAfterSeconds=60;
-        worker.transcript=new RunTranscript(){@Override public void emit(RunEventRecord event,java.util.function.BiConsumer<Void,Throwable> done){done.accept(null,null);}};
+        worker.launcher=launcher;worker.successors=successors;worker.failures=failures;worker.results=reporter;
         if(mode.equals("build")) {
             worker.execute(Message.of((RunCommand)command),command).toCompletableFuture().join();
             var held=store.find(id).orElseThrow();
@@ -78,7 +75,7 @@ public final class WorkRunRecoveryProcess {
             new CountDownLatch(1).await(); // Parent measures the held remote before killing this owner.
         } else {
             OrphanWatchdog watchdog=new OrphanWatchdog();watchdog.runtime=runtime;watchdog.leases=leases;watchdog.claims=claims;
-            watchdog.registry=registry;watchdog.results=reporter;watchdog.enabled=true;watchdog.staleAfterSeconds=60;
+            watchdog.registry=worker.registry;watchdog.results=reporter;watchdog.enabled=true;watchdog.staleAfterSeconds=60;
             if(!mode.equals("hold"))watchdog.sweep(); // The hold probe stops inside explicit control, before any orphan stop.
             write(mapper,directory,"recovered-"+mode+".json",Map.of("held",runtime.publicationHeld(new RunHandle(id,id)),
                     "head",store.find(id).orElseThrow().ready().head(),"builds",builds.get(),"owner",leases.ownerId()));
@@ -92,6 +89,26 @@ public final class WorkRunRecoveryProcess {
                     "builds",builds.get(),"reports",reports,"pending",store.pendingResults().stream().filter(result->result.runId().equals(id)).count()));
         }
         launcher.stopStreams();System.exit(0);
+    }
+    /** The tables of one worker process. */
+    private record Stores(PGSimpleDataSource source,WorkRunStore runs,WorkspaceLeases leases,RunClaimStore claims) {
+        static Stores on(PGSimpleDataSource source,ObjectMapper mapper,EncryptionService encryption) {
+            WorkspaceLeases leases=new WorkspaceLeases();leases.dataSource=source;
+            WorkRunStore runs=new WorkRunStore();runs.dataSource=source;runs.mapper=mapper;runs.encryption=encryption;runs.leases=leases;
+            RunClaimStore claims=new RunClaimStore();claims.dataSource=source;
+            return new Stores(source,runs,leases,claims);
+        }
+    }
+    /** A worker on these tables, as a deployment wires it; its caller adds what launches and what reports. */
+    private static WorkRunWorker worker(Stores stores,PublicationRuntime runtime) {
+        HeldBuildUsers users=new HeldBuildUsers();users.dataSource=stores.source();users.runtime=runtime;users.registry=new RunRegistry();
+        WorkPublicationClaims publications=new WorkPublicationClaims();
+        publications.dataSource=stores.source();publications.store=stores.runs();publications.leases=stores.leases();publications.users=users;
+        WorkRunWorker worker=new WorkRunWorker();worker.stored=new FakeStoredBuilds();worker.declined=new FakeDeclinedPermits();worker.users=users;worker.publications=publications;
+        worker.store=stores.runs();worker.claims=stores.claims();worker.leases=stores.leases();
+        worker.registry=users.registry;worker.runtime=runtime;worker.staleAfterSeconds=60;
+        worker.transcript=new RunTranscript(){@Override public void emit(RunEventRecord event,java.util.function.BiConsumer<Void,Throwable> done){done.accept(null,null);}};
+        return worker;
     }
     static void write(ObjectMapper mapper,Path directory,String name,Object value) throws Exception {
         Object encoded=value;

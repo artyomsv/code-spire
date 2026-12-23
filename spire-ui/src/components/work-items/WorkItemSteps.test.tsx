@@ -227,6 +227,13 @@ it('the build step lists plan steps', async () => {
   expect(step('Build').getByText(/TEST-step-2/)).toBeInTheDocument();
   expect(read).toHaveBeenCalledWith('TEST-item');
 });
+it.each(['building', 'verifying'] as const)('does not say that a plan step is %s while it waits for a slot', async state => {
+  const row = (index: number, value: StepRow['state']): StepRow => ({ index, title: `TEST-step-${index + 1}`, state: value, head: null, summaryState: null, summary: null });
+  vi.spyOn(preparationApi, 'workSteps').mockResolvedValue({ rows: [row(0, 'passed'), row(1, state), row(2, 'waiting')] });
+  show(stepped({ queue: { position: 2, waiting: 3, reason: 'waiting_for_slot' } }));
+  const rows = within(await screen.findByRole('list', { name: 'Plan steps' })).getAllByRole('listitem');
+  expect(rows.map(item => item.querySelector('.step-state')?.textContent)).toEqual(['passed', 'queued', 'waiting']);
+});
 // The steps are re-read on the item's notice (work_step_summary has an item trigger), no longer whenever it moves.
 it('reads the plan steps once per item', async () => {
   const read = vi.spyOn(preparationApi, 'workSteps').mockResolvedValue({ rows: [] });

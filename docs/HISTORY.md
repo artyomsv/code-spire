@@ -4087,8 +4087,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   Upgrading: the orchestrator only, in any order with the run worker; no migration. Items stopped before the upgrade
   get no hold.
 - **The factory on Kubernetes, step 6 part 2: a build that continues (2026-12-19, branch
-  `feat/k8s-continued-builds`).** A later plan step, a retried build and a land fix run on Kubernetes. The new unit's
-  clone mounts the previous run's claim read-only, and its proxy pod mounts it in the seal so the scheduler puts both
+  `feat/k8s-continued-builds`).** A later plan step, a retried build and a land fix run on Kubernetes. A land fix
+  clones the delivered branch. For a build that starts from a checkpoint, the new unit's clone mounts the previous run's claim read-only, and its proxy pod mounts it in the seal so the scheduler puts both
   pods where the claim is. The check of the design found that the arm could not report a missing checkpoint the way
   Docker does: the run worker asked only whether the previous unit is found, and on Kubernetes a parked unit is found
   by its anchor even when its claim is gone. The port got `checkpointReadable`. Upgrading: roll the run worker; the
@@ -4261,8 +4261,508 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   their item, and no way to stop a handed-over item; each is fixed with a test. Review `approve` waits as before. The work item page lists the rounds.
   Upgrade: roll the orchestrator (V152) with the dashboard.
 
+<<<<<<< HEAD
 - **Work item filters (2026-12-21).** All now excludes `not_eligible` before counting and paging
   when `status` is missing or blank. Explicit single and comma-separated selections still match
   any named status, including `not_eligible`. The dashboard reads the global `counts.all` alongside
   individual status counts, so switching filters changes the pager's `total` while chip counts
   stay stable on unchanged data. Live verification is pending in [UNVERIFIED.md](UNVERIFIED.md).
+=======
+- **Review fix round history (2026-12-21).** V156 adds `target_kind` to distinguish checks from
+  findings and keeps existing rounds as findings. A `ci_failed` round records the failed push in
+  `fixed_head` with `still_open` unknown because the review was skipped. The dashboard shows both
+  heads, the run and verify outcome. The migration preserves encrypted targets, leftovers, the
+  per-head unique key and change notifications. Automatic handling of the skip is a separate step.
+
+- **Check evidence for review fixes (2026-12-21).** A skipped review has no current findings.
+  The new reader uses the delivered commit's checks and statuses, rejects incomplete inventories
+  and keeps a bounded diagnostic from each failed job when available. One actionable error can
+  support a mixed batch. The dispatcher reads the encrypted targets and selects check instructions
+  by the round's stored kind. Findings keep their existing prompt. This adds the evidence and
+  dispatch path only. Automatic requests after a skip remain separate.
+
+- **Blocked check repairs (2026-12-21).** The review fix decision now hands insufficient
+  evidence to the operator before creating a batch. Checks share the cumulative findings
+  limits. An unresolved check, cancellation or failed repair keeps the delivered pull request
+  and offers Stop. A bare `LEFT T<n>` also blocks a check repair. The original findings syntax
+  still requires an explanation. Tests seed the decision independently of skip detection.
+
+- **Automatic repair after a CI skip (2026-12-21).** A findings fix on artyomsv/code-spire#648
+  pushed a head that failed CI. Review waited at `review_skipped` and the prior batch stayed
+  `fixing`. Review `auto` now checks the current cancellation and delivery under lock, records
+  the failed push and starts one check batch or hands over in the same transaction. The repair
+  follows the existing verify and delivery path back to review. A claimed revival wins, and
+  Review `approve` keeps waiting. Live acceptance remains pending.
+  The first review (mole) found that the repair disagreed with the review gate. It now asks the gate itself for the
+  live pull request and the checks the repository waits for, counts each workflow's job apart, treats every result
+  that is not passing or running as a failure, and starts nothing when the item's policy moved on. The check reads
+  left the review sweep for a bounded queue. Job logs give only positions, error codes and test names, never message
+  text, and the API shows check numbers instead of job names. A repair without a report is handed over
+  (`review_fix_checks_unreported`), and a checks round that a review ended has an unknown remaining count.
+  The second review found that the repair still listed the checks a second time and joined the two lists by name. It
+  now takes the failed checks, with their log handles, from the gate's own verdict, waits while any of them runs, and
+  tests the "Wait for" setting again under the locks. A gate read refused for good hands the item over. Deviations that
+  were not read whole hold the repair. Test display names and matrix values stay out of the prompt. The REST read of
+  check runs fails when a page boundary moved. The third review closed three more ways past those guards: a check list
+  longer than one read is told apart from running checks and hands over, a job is named only as far as the repository's
+  workflow files hold its name, and a report with a field written twice or an unclear `LEFT` is not published. Upgrading: roll the run worker too; an old one does not send
+  `deviationsIncomplete`, and its malformed report reads as an empty one.
+
+- **Work item repository choices (2026-12-21).** Viewers and administrators can read
+  `GET /api/work-items/repositories`. Checking for a configured source includes repositories
+  with no items and keeps multiple sources from duplicating a choice. The read exposes only the
+  repository UUID, workspace, slug, forge type and forge host. Source administration stays restricted to admins.
+  The same UUID now scopes `GET /api/work-items?repo=<key>`. Pages and totals honor the selected
+  statuses while counts cover every status in that repository.
+  Both roles can choose a repository on Work items, including one with only disabled sources.
+  Choosing or clearing it keeps the status and starts at page one. Shared links and browser
+  history restore the selection, status and page.
+  Refresh and live updates keep rows, totals and the Needs you banner in that repository.
+  Refresh also reads the menu again. V155 adds the index the repository reads use.
+
+- **Factory activity polling (2026-12-21).** Twenty idle `not_eligible` items could fill
+  the entire comment batch ahead of a gate answer. The poller now excludes idle items
+  before the limit and rechecks before client creation. Open gates, outstanding execution
+  and delivered pull requests remain in rotation. GitHub already skips comment polling
+  before client creation. [Caller measurements](factory/REQUEST-BASELINE.md) and the live
+  issue and timeline comparison remain pending.
+
+- **Factory candidate scans (2026-12-21).** The GitHub list can now rule out mapped
+  labels for a known idle issue. Staging checks the stored decision, authority and
+  location before omitting it. A skipped page still advances to the next page.
+  Mapped labels always need fresh attribution, even after a previous rejection.
+  Separate admission tests cover signed delivery, missed events and replay.
+  The [request comparison](factory/REQUEST-BASELINE.md) checks repeated traces by
+  caller, item and endpoint. Only the comparator ran on synthetic inputs here.
+  The Java suites, controlled counts and both live windows remain pending.
+
+- **No API key in an agent (2026-12-22, artyomsv/code-spire#662).** A Docker build ran with its API key in the agent's
+  environment, where code the agent runs could read it. `SPIRE_RUN_CREDENTIAL_PROXY_MODE` now defaults to `ALL`, so
+  every run keeps its credential in the model proxy. A run on an API key with no model proxy is refused,
+  `credential_proxy_required`, before a container exists; a review and a reply are then refused, not failed, and the
+  run page says what to change. A subscription seat is not refused, and a fork keeps `fork_requires_credential_proxy`.
+  Before that, the Docker arm got a web proxy beside the model proxy, so a build still downloads packages and the
+  List and Open internet settings work there. Live-proven 2026-12-22 on the dev stack on Docker: a build by Codex on a
+  seat, a review by Claude Code on an API key, both refusals, and List and Open with a stand-in agent. No model has
+  finished a build on an API key (docs/UNVERIFIED.md).
+
+  Upgrading (run worker on Docker; the Helm chart already sets `ALL`):
+  - Roll the orchestrator before the run worker. An older orchestrator does not know `credential_proxy_required`: it
+    records such a review or reply as failed, with no attention row that names the reason. Nothing runs either way.
+  - The run worker's host needs the `spire-model-proxy` image. From GHCR the worker pulls it. For a local build run
+    `./gradlew :spire-model-proxy:installDist && docker build -t spire-model-proxy:latest spire-model-proxy`, and rebuild
+    the egress proxy image with `./deploy/egress/build.sh`. Without the image every run now fails `IMAGE_UNAVAILABLE`,
+    builds included.
+  - Remove `SPIRE_RUN_CREDENTIAL_PROXY_MODE` from `.env` if it is `REVIEWS` or `OFF`. Under `REVIEWS` every build on an
+    API key is refused, and under `OFF` every run on one.
+  - `SPIRE_RUN_EGRESS_MODE=off` refuses every run on an API key. Use `report` or `enforce`. `deploy/compose.yml` and
+    `deploy/compose.ghcr.yml` now pass this setting to the worker. They ignored it before, so check the value in `.env`.
+
+- **Check repair evidence (2026-12-22, artyomsv/code-spire#663).** The first two items the check repair woke by itself
+  were handed over although their logs name the error: the reader took the last 100 lines of 16 KiB, and the error stood
+  209 to 1351 lines from the end. It now takes 256 KiB, looks only at the steps that failed, and reads the check run's
+  annotations as a second source, their places without their messages. A hand-off tells a failed read
+  (`review_fix_checks_insufficient`) from checks that were read and name no place (`review_fix_checks_unlocated`).
+  The size is a setting (Settings → General, "CI log limit", 16 to 4096 KiB), and the item warns when a log is longer,
+  with the largest log's real size. The scan runs the scrub only on lines that have a fact: twelve 1.8 MB logs took 27 s
+  on two cores before that, over the 20-second budget.
+  Upgrading: V157 adds `work_check_log_notice`; roll the orchestrator. Recheck an item that was handed over before.
+
+- **One user of a held build at a time (2026-12-22, artyomsv/code-spire#667).** A held build keeps its commits on one
+  disk. A check, a retry, a later plan step, a delivery and a removal all use it, and only the one build slot kept
+  them apart. Now each claim takes one database lock for the held build and is refused when another user is there. A
+  permit is judged whole before it ends a check. A check whose removal failed is remembered, in
+  `work_verify.cleaned_at`, and the next user removes it. On Kubernetes each verify attempt has Secrets of its own:
+  one shared name let a late removal of one attempt delete the credential of the next. Not live-proven
+  (docs/UNVERIFIED.md, "The factory on Kubernetes, step 5").
+
+  Upgrading (run worker only; no setting, no message and no orchestrator change):
+  - Migration run worker V7 adds `runworker.work_verify.cleaned_at` and an index, and makes the index
+    `work_run_started_from` again. It runs when the new worker starts. A finished check of a build whose work is still
+    kept is removed once more by the next user, because an older worker did not record a removal that failed.
+  - Stop the old run worker before the new one starts when you can: an old worker takes no part in the new refusals, so
+    the two can still use one held build at the same time. A check that an old worker finishes after the migration is
+    removed once more by the next user, which does no harm.
+  - Going back needs no database change: an older worker ignores the new column.
+
+- **Conflict repair in the review step (2026-12-22, artyomsv/code-spire#664).** GitHub starts no checks on a pull request
+  that conflicts with its base, so three factory items waited for checks that never came. The review wait now stores the
+  conflict it reads, and with Review `auto` the item gets one batch that merges the base branch's current commit,
+  together with the checks that failed. GitHub's own `base.sha` was measured stale, so the branch itself is asked. The
+  first review round found that the start guard trusted the latest forge answer, held the repair's own pushed head and
+  raced with the repair: the start's claim now takes the repair's lock and asks for a batch on that very head. The second
+  found that GitHub's first answer is often "not known yet", so a head without checks is asked again for about a minute.
+  Live-proven the same day on the dev stack for one conflict: `artyomsv/spire-test#184` was repaired and reviewed, and
+  `artyomsv/spire-test#185`, which the factory did not make, was named and left alone (docs/UNVERIFIED.md).
+  Upgrading: V158 adds columns to `review_checks_wait` and `work_review_fix`; roll the orchestrator. An item that already
+  waits is picked up by itself. A conflicting pull request with no required check waits about 5 minutes longer.
+
+- **Several factory runs at a time (2026-12-22, artyomsv/code-spire#668).** The build lane took one record at a time. It
+  has a named pool now, with `SPIRE_RUN_BUILD_CONCURRENCY` slots (default 1), and its start logs the slots of both lanes.
+  The trap was the stop. The messaging library interrupts a named pool's threads, after 60 s by default, which is the
+  whole stop grace. The builds were on the default executor before, so nothing interrupted them. An interrupted wait
+  looks like a failed agent, a failed check or a unit that did not start, and each of those would have been recorded,
+  reported and cleaned up. `WorkerStopped` ends such a thread as the kill would have done. A `/fix` whose result is
+  decided is the exception: its unit goes next, and without it nothing names the run, so the stop waits for its report.
+  The review found two faults of more than one slot: a repeated check command took away the mark of the check that ran,
+  and one slot sent the result of a build that another slot still cleaned up after. Not live-proven
+  (docs/UNVERIFIED.md, "Several factory runs at a time").
+
+  Upgrading (run worker only; no migration, no message and no orchestrator change):
+  - Nothing to set. Without `SPIRE_RUN_BUILD_CONCURRENCY` one factory run is in hand at a time, as before. The chart has no
+    value for it yet: use `runWorker.extraEnv`, and raise the run namespace's quota first.
+  - A stop is different even with one slot. Before, the kill ended a running build. Now the worker interrupts it about 5
+    to 7 seconds after the reviews have ended, and the process ends earlier. The build is lost as before, and the next
+    worker reports it about 10 minutes later as `SALVAGE_FAILED`. With more slots every running build is lost, so update
+    the worker when no build runs.
+  - With the shipped pool settings `SPIRE_RUN_SHUTDOWN_BUDGET` must be below 53 seconds, or the worker refuses to start.
+    Lower it before you upgrade.
+
+- **Build slots in the chart, Compose and the guide (2026-12-22, artyomsv/code-spire#669).** `runWorker.buildConcurrency`
+  is `SPIRE_RUN_BUILD_CONCURRENCY` in the chart, and both Compose files pass both slot numbers through. The render now
+  compares the quota with the review slots, the build slots and one seat sign-in, and names each key that is too small with
+  the smallest value that fits. It reads whole numbers only (`14`, `500m`, `5Gi`, `512Mi`). A key in another form is not
+  checked, and neither is one whose agent request or disk size is in another form (deploy/README.md). The pod sizes are repeated for the chart in `files/unit-sizes.yaml`, and two Java tests
+  compare that file with the code. Reading the code changed two numbers of the plan. A slot needs `disk.size` and
+  once more the larger of it and 2Gi: a check's disk is always 2Gi, and a build that starts from an earlier one keeps that
+  build's disk beside its own. A sign-in pod's request follows `runWorker.runs.requests` as an agent's does. An approved delivery's
+  publisher pod takes no slot and is not counted (docs/UNVERIFIED.md, "Several factory runs at a time").
+
+  Upgrading (chart installs with the run worker on; no migration, no message and no order):
+  - An install that raised `runWorker.reviewConcurrency`, or set a smaller `runWorker.runs.quota`, may fail to render. The
+    message has the values to set. Before, such an install could fail a run with `quota_exceeded` when every slot was in use.
+  - `runWorker.reviewConcurrency` must be a whole number of at least 1.
+  - An install that set `SPIRE_RUN_BUILD_CONCURRENCY` in `runWorker.extraEnv` fails to render: remove it there and set
+    `runWorker.buildConcurrency`. An `extraEnvFrom` Secret or ConfigMap that holds it does nothing now: the chart's value
+    wins. The names of the thread pools behind the slots (`SMALLRYE_MESSAGING_WORKER_BUILD_RUNS_MAX_CONCURRENCY` and the
+    one for `REVIEW_RUNS`) are refused in `extraEnv` too, also with a profile in front (`_PROD_...`), and must not be in an `extraEnvFrom` Secret or ConfigMap: there they
+    would win, and the render cannot see them. The same is true of `SPIRE_RUN_BUILD_LANE`, `SPIRE_RUN_K8S_REQUEST_CPU`,
+    `SPIRE_RUN_K8S_REQUEST_MEMORY` and `SPIRE_RUN_K8S_DISK_SIZE` with a profile in front.
+  - `helm upgrade --reuse-values` works: the older values have no `buildConcurrency`, and that means 1.
+
+- **One pool of provider keys, budgets, and one page (2026-12-22, V159).** A vendor key was entered twice, once for
+  reviews and once for agent runs, and a run's key could not be replaced in place. Settings → AI providers now replaces
+  the two screens. Each provider has its keys, and one key can pay for reviews and for runs (ADR-031, amended). A key is
+  replaced in place, is tested before it is saved, and can have a monthly budget with a reset day (ADR-023, amended). A
+  subscription seat shows its usage and when each window starts again. The old addresses redirect. Live-proven
+  2026-12-22 on a copy of the dev stack on Docker, except for the points in docs/UNVERIFIED.md
+  (PR artyomsv/code-spire#681).
+
+  **Upgrading (one pool of provider keys):**
+  1. Back up the database, and keep the encryption keyset with it. **There is no rollback without this backup**: the new
+     version moves the keys, and an older orchestrator then finds none.
+  2. Stop every orchestrator. An old one that still runs reads the column that the new one empties.
+  3. Start the new orchestrator. It moves the keys before it does any other work. Then roll the review workers and the run
+     workers. Until a review worker is rolled its answers do not name their key, and a charge names the key the review
+     uses at that moment.
+  4. Read its log for keys it could not move, and open Settings → AI providers to check the result.
+
+  What can be different after the upgrade:
+  - Keys are shared at once. A review key at the vendor's own address now pays for builds too, and a build key pays for
+    the reviews of the provider it is linked to.
+  - A key that could not be decrypted is named in the log at every start. Its provider's reviews are refused, unless the
+    provider has another usable key. Enter the key again on the page.
+  - A build key whose only matching provider is switched off gets a new provider and still pays for builds. If a provider
+    is switched off later, its keys stop paying for builds too.
+  - A build key saved with an address that is not the vendor's own stops paying for builds. A harness always calls the
+    vendor, whatever the address says. The key still pays for reviews of its provider.
+  - A provider whose own key is the same as a build key it has, and that build key is switched off or rejected, has no
+    usable key, unless it has another one. Switch the key on when it is off. Press Check, or clear the rejection, when it
+    is rejected. A key that is off and rejected needs both. The log names the provider and the key. The upgrade does not
+    switch it on: somebody switched it off.
+  - If a provider's own key is the same as a build key of that provider, one key stays. If two providers of one vendor
+    have the same key, each keeps its copy, because repositories name the provider that pays. The log of the first start
+    names both labels and both providers. **A budget counts each copy
+    alone: split it between the copies, or remove one copy.** A copy that you replace, or that the vendor refuses, leaves
+    the other in use.
+  - A provider key that failed its last check before the upgrade is moved as a usable key, for builds too. The log names
+    it. Press Check, or replace it.
+  - Build keys at an address no switched-on provider had get a new provider, named after the first of them. It is not
+    the default.
+  - A script that called `POST /api/harness-credentials` must use `POST /api/llm-providers/{id}/keys`. A script that
+    changed a key with `PUT /api/llm-providers/{id}` must use `PUT /api/llm-providers/{id}/keys/{keyId}`. The check of a
+    provider, `POST /api/llm-providers/{id}/check`, is now a check of a key, `POST …/keys/{keyId}/check`.
+  - A key is now tied to the address it was accepted at. The upgrade ties each key to the address its provider has at that
+    moment. When you change a provider's address later, its keys wait and its reviews are refused with
+    `key_address_changed` until you press Check on a key or enter a new one. Set the address back and they work again.
+    A trailing slash is no change.
+  - A script that checks a key must send `{"baseUrl": …, "secretVersion": …}` too: the address of the provider and
+    the `secretVersion` that `GET …/keys` shows for the key. Without one of them the answer is 400. When the provider
+    has another address by now, or the key was replaced, it is 409 and the key is sent nowhere.
+  - A script that sends an `apiKey` to one of the two `keys` addresses must also send `baseUrl`, the address of the
+    provider as `GET /api/llm-providers` shows it. Without it the answer is 400. When the provider has another address by
+    now it is 409, and the key is sent nowhere. A change of the label or the budget alone needs no `baseUrl`.
+  - A provider's reviews now use its keys in turn. A key whose account has no credit left stays Available and passes a
+    Check, so each review that gets it fails. Switch such a key off, or add credit.
+  - No key has a budget until you set one. An API review from before the upgrade names no key, so "Spent by this app" starts
+    too low: set the first budget lower, or count on it from the next reset.
+
+- **The base merge of a conflict repair is made by init (2026-12-23, artyomsv/code-spire#694).** The prompt told the agent
+  to merge the base and also never to change a protected file. A merge changes every file the base changed, so one agent
+  kept the old protected files and the gate refused it, and another did not merge. Now the trusted init merges the exact
+  commit the gate excuses and commits it, conflict marks included; the agent resolves what is listed in
+  `.git/spire-conflicts`, and the gate publishes nothing while a mark is left (`MERGE_UNRESOLVED`). A land fix does the
+  same and now merges the base branch's current commit, not GitHub's older `base.sha`. The trap: a conflict's marks are
+  in the first bundle, so an agent that failed for its own reason would report them; the agent's cause goes first.
+  A Recheck keeps the failed
+  round and its run in the list (V162, `superseded`). The agent images hand the step summary over before each bundle, so a
+  build that is refused while the agent runs still says what it left.
+  **Upgrading:** follow "Upgrading from v0.4.0" at the end of this file. Let the factory work end first, a conflict repair
+  above all. Then update everything to one version, the orchestrator before the run worker. No order is clean for a repair in
+  progress: with the orchestrator first, a repair can be told that a merge is there which nobody made. It is then handed over
+  as `review_fix_merge_missing`, and a Recheck tries again.
+
+- **Four faults that the proof of parallel builds found (2026-12-23, after v0.4.0, artyomsv/code-spire#690).** Fixed and tested in CI, not
+  live-proven.
+  - **The blocked-thread warning.** The messaging library makes a named pool with the limit of the whole process (60 s) and
+    has no setting for another. Vert.x keeps named pools by name and never changes one that exists, so `RunSlotPools` makes
+    both run pools first, each with its lane's `unprocessed-record-max-age.ms`. Other worker
+    pools and event loops keep their own configured limits.
+  - **The watchdog and a kept build.** It still asks the runtime to stop a kept build at every sweep. It now looks
+    before the stop (`PublicationRuntime.hasLiveProcess`), and again after it only when the first look found a live process
+    or failed, or the stop was refused. A look decides only what is logged (`HeldStop`), one line for each stop. So silence
+    says that nothing ran before the stop and that the stop was accepted. On Docker a refused kill of a container that has
+    ended is no warning. The owner of the build is asked for again after the look, right before the stop, so a
+    check or a publication that began during the look is left alone. One that begins during the stop itself can still be
+    ended by it, as before.
+  - **A full quota.** The checks of a build report `runtime_quota_full`, which can be accepted or retried like
+    `verify_could_not_run`. The head that was prepared is compared first, also when the quota refuses the checks after it: a
+    known other head is `checkpoint_missing`, which nobody can accept. The run page reads the quota from the failure detail,
+    and a held build whose gate pod the quota refused now carries that detail.
+  - **The Docker socket.** `deploy/README.md`, "Give the container the socket's group". It is text only: no file sets a group.
+
+  Upgrading (no migration and nothing to set):
+  - Roll the orchestrator with its dashboard before the run worker. An older orchestrator cannot read `runtime_quota_full`:
+    it drops that result, and the item waits until its check limit and 15 minutes are over, then says `verify_could_not_run`.
+  - **No way back once a `runtime_quota_full` result is stored.** An orchestrator stores a result before it applies it, and
+    an older one cannot read it: that item waits at its check, and no deadline ends it. After it is applied the reason stays
+    in the item's events, and an older orchestrator cannot load the item. An older run worker cannot read such a result that
+    was not sent yet, and then sends no later one. To retry or stop the item does not remove it. Then go back only with a
+    backup of the database from before the upgrade, or to a version that knows the reason.
+- **Factory work waits for a free slot, in a fair order (2026-12-23, artyomsv/code-spire#671).** Part 2 of
+  artyomsv/code-spire#666. Tested in CI, and live-proven the same day (the entry "The queue ran live" below). A run worker reports its build slots on `cs.run-worker-status`
+  every 30 s (V160 `run_worker`). `FactoryQueue` replaces the three schedules that sent every waiting row at once: one pass
+  orders the drafts, builds and checks together (`FactoryOrder`) and the claim of each asks `FactorySlots` for a free slot
+  under a lock that is tried and never waited for. Before, the first repository with ten tickets filled Kafka, and
+  the next repository waited behind all of them.
+  - **Found on the way.** A check whose item has no execution any more was never closed by `WorkVerifyDeadline`: it skipped
+    the row for ever. With slots that would hold one for ever, so the deadline now closes the row.
+
+  Upgrading (V160 runs at start, nothing to set):
+  - Roll the orchestrator before the run worker. While no worker has reported, all work is sent at once, as before.
+  - Upgrade every run worker. An older one beside a new one does not report, so its slots are not counted.
+  - To go back to an older run worker, empty `orchestrator.run_worker` after the new one has stopped and its last message was
+    read. Else no work is sent: the orchestrator knows of a worker and sees none. The steps are in "Upgrading from v0.4.0".
+  - While the orchestrator itself is replaced, the old one still sends without a limit. That work waits in Kafka, as before.
+- **The line for a build slot on the screens (2026-12-23, artyomsv/code-spire#672).** Part 2 of artyomsv/code-spire#666.
+  Tested in CI, and live-proven the same day (the entry "The queue ran live" below). An item that waits looked the same as one that runs. `FactoryQueueView` now gives each item its
+  place in the order that `FactoryQueue` sends with, `GET /api/factory-queue` gives the slots, and the Work items list and the
+  item say "Waiting for a slot, 3rd of 5" or that no run worker takes the work.
+  - **Found on the way.** To compare each pass only with the end of the last one misses the usual case with one slot: a build
+    ends, a screen reads the line, and the next pass gives the slot to its check. The numbers are then the old ones again, so no
+    notice would go out and the screen would keep what it read. A pass now also compares what it finds before it sends.
+  - **Found by the review.** The counts and the rows were two reads, so a build sent between them could hide a wait. They are
+    one snapshot now (`ReadSnapshot`, which was `DashboardSnapshot`), for the pass too. `FactoryOrder` compared the first row of every
+    repository for each place; it now keeps those rows sorted, because the whole order is made at each screen read.
+
+  Upgrading: nothing to do, and no migration.
+- **The build storage setting (2026-12-23, artyomsv/code-spire#673).** First task of part 3 of artyomsv/code-spire#666. Tested in
+  CI. The card was tried the same day in a browser against a SeaweedFS over HTTP: a wrong key, a save, another bucket, an address
+  changed by hand in the database, and the way back to disk. A cloud store and TLS were not tried. An admin chooses in Settings → General where finished builds are to be kept: on disk, the default, or
+  in an S3-compatible bucket (V161 `build_store` and `build_store_selection`, ADR-053). Nothing uses the bucket yet. The client
+  is the new module `spire-object-store`: the AWS SDK for Java 2 behind small types of our own, one attempt for each call, a name
+  lookup that refuses loopback, link-local and unspecified addresses at every connect, and a named cause instead of the store's text.
+  - **The test server is SeaweedFS** (`S3TestServer`, Apache-2.0, pinned by digest). It checks signatures and the rights of a key.
+    MinIO's repository is archived, and Garage is AGPL. The later storage tasks use the same server.
+  - **Found on the way.** The root build held `httpclient5` at 5.6.3 for an advisory. The SDK asks for 5.6.4, so the force would
+    have pinned it down. It is 5.6.4 now.
+
+  Upgrading (V161 runs at start, nothing to set):
+  - Roll the orchestrator before the dashboard. An older orchestrator does not know the setting, and the card then says that it
+    cannot be read.
+  - An older orchestrator can run on this database: it does not read the new tables.
+- **The queue ran live, and a check waited behind a new build (2026-12-23, artyomsv/code-spire#671).** The record is
+  docs/factory/QUEUE-ACCEPTANCE.md: 27 builds on a local kind cluster with a stand-in agent, a restarted, a stopped and a
+  dead run worker, and two orchestrators. 6 of 26 checks waited behind a new build, for 8 s to 3 minutes.
+  - **The cause.** The result of a build is handled in three transactions: the run becomes `awaiting_delivery`, the result is
+    stored, and the item goes on, which makes the row of the check. The slot was free after the first. The first idea was
+    to count a build whose result is stored but not applied. A pass between the first two transactions still found a
+    free slot, so the test that stops after each transaction would have failed.
+  - **The repair.** A run at `awaiting_delivery` counts until its item goes on or its result is marked as applied
+    (`ready_processed`), for 2 minutes at most: a tracker that is away would otherwise hold the slot. The mark alone was not
+    enough. It is written after the row of the check, so a build and its own check could count together. The screens use the
+    same count. A claim now also reads the waiting rows again under the lock and ranks them with its own time, because a `/fix`
+    or another orchestrator can take the slot that a pass had planned with.
+  - A verification that comes again after it was applied is no longer a warning. Another result for the same check still is.
+  - **The second run (the same day).** After an upgrade from v0.4.0, 12 checks went before each new build. In 9 of them a build
+    was waiting, so only these test the repair (the same record, "The second run").
+
+  Upgrading: nothing to do, and no migration.
+
+- **Finished builds in a store, step 1 (2026-12-23, artyomsv/code-spire#674).** Second task of part 3 of artyomsv/code-spire#666. Tested in
+  CI, not live-proven. **No build is moved yet:** with S3 selected every build still stays on its disk, until
+  artyomsv/code-spire#682. New are the commands of the publisher image that encrypt one bundle and send or fetch it
+  (`spire-handoff-store`, and a download in the clone, check and publish commands), the run worker's copy of the stores (V8), the
+  store in the commands and the place in the result, the topic `cs.build-stores`, the wait of a delivery for a silent store with a
+  bell row, the delete of an earlier store, and "Kept in" on the run page (V163).
+  - **One bundle is enough, and it has to be proved.** The handoff directory can hold several. A test with real git shows that
+    one that carries the approved head serves a check, the next step after several steps, and a publication. But a broken bundle can name the
+    right head too: its reference is read without its content. So the gate rebuilds the head from one bundle in an empty
+    repository and reports the checksum of that file (`store_bundle`), and only that file is uploaded.
+  - **The first review found the keys in five more places.** A command with a store was saved whole in the run worker's build,
+    check and publication rows and in the orchestrator's delivery row. An admin who deleted the store deleted none of these.
+    No row holds them now, and a deleted store leaves a mark in the run worker, so that a late command does not bring it back.
+  - **A permit that is given back is a race on both sides.** The run worker records that it did not take the permit, so a second
+    copy cannot publish, and it sends the report until the broker has it. The orchestrator lets a permit expire only while the
+    row still waits for that same permit.
+
+  Upgrading (orchestrator V163 and run worker V8 run at start, nothing to set):
+  - Follow "Upgrading from v0.5.0" at the end of this file. An older run worker does not know the store in a command and keeps the
+    build on its disk, which is right.
+  - **Before a run worker is rolled back, select Disk and wait until no stored build is left.** An older one looks only at its
+    disk, sees a stored build as lost and ends it. Until artyomsv/code-spire#682 there is no stored build, so there is nothing to wait for.
+  - An older orchestrator can run on this database while no store was deleted. A deleted one has no keys, and the older
+    setting page cannot read it.
+
+## Upgrading from v0.4.0
+
+One order for everything after v0.4.0, up to V162. **It ran once from v0.4.0, on 2026-12-23**, on a local Kubernetes cluster with
+the chart, Helm 4.2.2 and a stand-in agent (docs/factory/QUEUE-ACCEPTANCE.md, "The second run"). Not tried: Compose, Helm 3,
+an upgrade while work runs, and a restore of the backup. The point on land fixes in step 1 comes from reading the code and
+was not in that run. A test also runs the query below on the database schema of this
+version (`FactoryDrainQueryIT`).
+
+1. **Let the factory work end.**
+   - First answer or stop each land fix for a conflict or for a branch behind its base that waits at the verify step. The Land
+     step of the item names it. It keeps the text of v0.4.0, which tells the agent to merge the base. The new version has already
+     made that merge, so a Retry build after the update can cost a run that publishes nothing.
+   - Then add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Wait until the query below gives 0
+     in every row. Other builds that wait for a decision may stay.
+2. **Make a backup of the database.** An older orchestrator cannot read some of the new reasons, so this is the way back. With
+   the Postgres of the chart, run this in bash. It makes a new file that only you can read and never writes over an older one:
+
+   ```bash
+   (
+     umask 077
+     set -o noclobber
+     backup="spire-$(date -u +%Y%m%dT%H%M%SZ).dump"
+     if kubectl -n <namespace> exec spire-postgres-0 -- pg_dump -U <user> -d <database> -Fc > "$backup" &&
+        kubectl -n <namespace> exec -i spire-postgres-0 -- pg_restore -l < "$backup" > /dev/null
+     then echo "Backup made: $backup"
+     else echo "NO BACKUP. Do not go on." >&2; exit 1
+     fi
+   )
+   ```
+
+   This form did not run live. The live run wrote the dump to a file in the pod, listed it there and then copied it out. No
+   backup was restored. The list shows that the file is a backup, not that a restore works.
+
+3. **Update the orchestrator, then the dashboard, then the run worker with its publisher image, all to one version.** The
+   orchestrator names the agent image, so that image goes with it. With Helm all of this is one `helm upgrade`. It starts all
+   of them together and does not keep this order. With the factory work ended, no harm was seen from that.
+4. **Check, then allow work again.** The orchestrator logged V160, V161 and V162. The run worker is Ready.
+   `GET /api/factory-queue` gives a number in `slots`, not null.
+
+```sql
+SET search_path TO orchestrator;
+SELECT 'runs' AS what, count(*) FROM factory_run WHERE status IN ('queued','running','dispatch_uncertain')
+UNION ALL SELECT 'tickets to prepare', count(*) FROM work_item i
+  LEFT JOIN work_item_preparation_attempt a ON a.work_item_id = i.id AND a.generation = i.generation
+  WHERE i.workflow_status = 'awaiting_input' AND COALESCE(a.attempts, 0) < 5
+    AND (i.preparation_mode = 'composed' AND i.reason = 'specification_required'
+      OR i.preparation_mode = 'generated' AND i.reason IN ('specification_to_write','plan_to_write'))
+UNION ALL SELECT 'drafts', count(*) FROM work_prepare_effect WHERE state IN ('pending','uncertain','sent')
+UNION ALL SELECT 'builds', count(*) FROM work_run_effect e LEFT JOIN factory_run r ON r.run_id = e.run_id
+  WHERE e.state IN ('pending','uncertain') AND e.result_payload IS NULL
+    OR NOT e.ready_processed AND (e.ready_payload IS NOT NULL OR r.status = 'awaiting_delivery')
+UNION ALL SELECT 'checks', count(*) FROM work_verify_effect WHERE state IN ('pending','uncertain','sent','reported')
+UNION ALL SELECT 'deliveries', count(*) FROM work_delivery_effect e JOIN work_item i ON i.id = e.work_item_id
+  WHERE e.state IN ('pending','publishing','pushed')
+    OR e.state = 'proposing' AND i.workflow_status NOT IN ('suspended','retired')
+UNION ALL SELECT 'reviews', count(*) FROM work_item WHERE phase = 'review' AND workflow_status = 'active'
+  AND (reason IN ('review_in_progress','review_waits_on_conflict','review_fix_waits_for_manual_fix')
+    OR reason <> 'review_blockers_open' AND updated_at > now() - interval '1 hour')
+UNION ALL SELECT 'lands', count(*) FROM work_land_effect e JOIN work_item i ON i.id = e.work_item_id
+  WHERE e.state IN ('pending','checking','waiting_checks','merging','uncertain')
+    AND i.phase = 'land' AND i.workflow_status = 'active';
+```
+
+What the rows say:
+- Each row counts work that can go on without a person. **A row that does not go to 0 is a fault:** look at that item or run
+  first.
+- One such fault needs no repair before the update. In v0.4.0 a check stays open when its run worker never answered and its item
+  has begun another build that is not ready. When only `checks` is above 0, for longer than the time limit of the check
+  (30 minutes by default) and 15 minutes more, and its item is such a one, go on. The new version closes that check.
+- `runs` has the review runs of a harness too. `reviews` has the pull requests of the factory: their review can start a fix.
+- A fix of a review or of a land has no row of its own. It is a build, a check, a delivery and a review as any other, and the
+  row of the fix stays in `fixing` after it ended.
+- `tickets to prepare` leaves out a ticket that the factory could not prepare in five tries. It is tried again, 30 minutes
+  later at the latest, so do not repair its cause during the update.
+- `reviews` leaves out a review that is not under way and did not change for an hour.
+
+**Do not switch a work source off to stop the work.** An open item then reads `source_unavailable` and loses its authority.
+
+**Do not set `runWorker.enabled=false`.** The run namespace is a part of the chart under that value, so Helm removes it, with the
+disks of all builds that wait.
+
+**To go back with everything,** use the backup. An older orchestrator cannot load an item that has recorded `runtime_quota_full`.
+
+**To go back with the run worker only** (the orchestrator stays new and must be up). The Kubernetes steps ran
+once, on 2026-12-23, with the broker of the chart; the Compose steps did not. An older run worker does not report its slots.
+When the table `run_worker` has a row and no worker reports, all factory work waits, so the table must be empty. The last
+message of the new worker can come after you emptied it and makes a row again, so check two times:
+
+1. Stop the new run worker.
+   - Kubernetes: `kubectl -n <namespace> scale deployment/spire-run-worker --replicas=0`. Wait until
+     `kubectl -n <namespace> get pods -l app.kubernetes.io/component=run-worker` shows no pod.
+   - Compose: `docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env --profile factory stop run-worker`.
+2. Wait until the orchestrator has read all its messages: no line shows a `LAG` above 0.
+   - Kubernetes with the broker of the chart:
+     `kubectl -n <namespace> exec spire-redpanda-0 -- rpk group describe spire-orchestrator-run-worker-status`.
+   - Compose:
+     `docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env exec redpanda rpk group describe spire-orchestrator-run-worker-status`.
+   - Your own broker: ask its tool for the lag of the group `spire-orchestrator-run-worker-status`.
+3. Run `DELETE FROM orchestrator.run_worker;`.
+4. Wait one minute. `SELECT count(*) FROM orchestrator.run_worker;` must give 0, and `GET /api/factory-queue` must give null in
+   `slots`. If not, go back to step 2.
+5. Start the older run worker, with the publisher and proxy images of its own version. On Kubernetes, `kubectl set image`,
+   `kubectl set env` and `--replicas=1` do this for the one Deployment.
+
+**While the older run worker runs, do not let the factory repair a merge conflict or a branch behind its base.** The new
+orchestrator tells the agent that the merge is there, and the older worker does not make it. Such a run normally publishes
+nothing, and a Recheck or a Retry land pays for another one. Resolve the conflict by hand, or wait for the new worker.
+
+**To go forward again,** add `--force-conflicts` to the next `helm upgrade`. Without it Helm 4.2.2 refused, with `conflicts with
+"kubectl-set"` for the four images: the release then reads `failed` and the older worker stays. With it the new version came
+back. Helm 3 was not tried.
+
+## Upgrading from v0.5.0
+
+For everything after v0.5.0, up to orchestrator V163 and run worker V8 (artyomsv/code-spire#674). **This order was not run.** It comes from
+reading the code of both versions.
+
+1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
+   query of "Upgrading from v0.4.0" gives 0 in every row. It is right for v0.5.0 too: this change adds no state to an effect.
+   - What must end is work in progress. The run worker is replaced, and an update under a running build was never tried.
+   - Builds that wait for a decision may stay, also a land fix. They stay on their disk, and V8 only adds empty columns to their rows.
+2. **Make a backup of the database,** as in step 2 of "Upgrading from v0.4.0".
+3. **Update the orchestrator, then the dashboard, then the run worker with its publisher image, all to one version.** With Helm all of
+   this is one `helm upgrade`, which does not keep the order. No order loses a build: each side ignores a field that it does not know,
+   and with S3 selected or not, every build stays on its disk. While the orchestrator is the older one, the dashboard cannot delete
+   an earlier place.
+4. **Check, then allow work again.** The orchestrator logged V163 and the run worker V8. The run worker is Ready, and
+   `GET /api/factory-queue` gives a number in `slots`, not null.
+
+There is nothing to set. Build storage may stay as it is.
+
+**The topic `cs.build-stores` is new.** The orchestrator writes it, and each run worker reads it with a consumer group of its own, whose
+name begins with `spire-run-worker-build-stores-` and is new at each start. A broker that makes topics by itself needs nothing. On
+another one, make the topic and allow both before the update. The list is sent again every ten minutes, so a lost record is no harm.
+
+**To go back with the run worker only,** start the older one with the publisher and proxy images of its own version. The table `run_worker`
+needs no change here: the run worker of v0.5.0 reports its slots. First select Disk and wait until no build is left in a store. Until
+artyomsv/code-spire#682 there is none.
+
+**To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
+an older one cannot read. A deleted place has no keys, and the older setting page cannot read it. Then use the backup.
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86

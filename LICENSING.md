@@ -20,6 +20,7 @@ libraries you build *against* are Apache-2.0, the services you *run* are FSL.
 | `spire-scm-github` | Apache-2.0 | Same. |
 | `spire-scm-gitlab` | Apache-2.0 | Same. |
 | `spire-http` | Apache-2.0 | Shared pinned-redirect JSON client every context adapter builds on. No product value on its own. |
+| `spire-object-store` | Apache-2.0 | A small client for one S3-compatible bucket. No product value on its own. |
 | `spire-context-jira` | Apache-2.0 | Reference context provider. |
 | `spire-context-confluence` | Apache-2.0 | Same. |
 | `spire-context-github` | Apache-2.0 | Same. |
@@ -34,7 +35,7 @@ libraries you build *against* are Apache-2.0, the services you *run* are FSL.
 | `spire-harness` | Apache-2.0 | The agent-execution SPI. Every harness arm compiles against it (ADR-030). |
 | `spire-harness-codex` | Apache-2.0 | Reference harness arm — the worked example a second arm copies. |
 | `spire-harness-claude-code` | Apache-2.0 | Harness arm for Claude Code: review runs only, behind the model proxy, paid with an API key. Its image is published publicly, though the CLI is Anthropic's (see "Published images"). |
-| `spire-secrets` | Apache-2.0 | One credential scrubber, for every process that writes a failure message a human reads. JDK-only ON PURPOSE: the run worker must not inherit a git library to obtain it. |
+| `spire-secrets` | Apache-2.0 | One credential scrubber, for every process that writes a failure message a human reads, and the rule for which network address a store may have. JDK-only ON PURPOSE: the run worker must not inherit a git library to obtain it. |
 | `spire-workspace` | Apache-2.0 | The publisher's git library: bare clone, bundle fetch, diff, gated push. |
 | `spire-runtime` | Apache-2.0 | The run-placement SPI. Every runtime arm implements it (ADR-039). |
 | `spire-runtime-docker` | Apache-2.0 | Reference runtime arm — the three-container unit on a Docker daemon. |

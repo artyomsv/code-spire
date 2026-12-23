@@ -4,6 +4,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.orchestrator.caps.CapRefusal;
 import dev.codespire.orchestrator.factory.RunLaunch;
+import dev.codespire.orchestrator.factory.KeyAddressChangedException;
 import dev.codespire.orchestrator.factory.SeatsRestingException;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import org.junit.jupiter.api.Test;
@@ -32,6 +33,9 @@ class ReviewRunDispatchTest extends ReviewRunDispatchFixture {
         RunCommand.ExecuteReviewRun command = assertInstanceOf(RunCommand.ExecuteReviewRun.class, reviewLane.getFirst());
         assertEquals(1500, command.execution().maxWallClockSeconds());
         assertEquals(1500L, rows.getFirst().wallClockSeconds(), "the admitted row keeps the run's allowance");
+        assertEquals(SECRET_VERSION, rows.getFirst().credentialVersion(), "the row names the secret the run was given");
+        assertEquals(new dev.codespire.contract.work.HarnessPayer(MEMBER.toString(), SECRET_VERSION),
+                command.execution().payer(), "and the command says the same, for the worker to return");
     }
 
     @Test
@@ -89,6 +93,29 @@ class ReviewRunDispatchTest extends ReviewRunDispatchFixture {
 
         assertEquals(new ReviewRunDispatch.Refused(
                 new SeatsRestingException("codex", back).runRefusal()), outcome);
+        assertTrue(rows.isEmpty(), "a refusal writes no row");
+        assertTrue(reviewLane.isEmpty() && buildLane.isEmpty(), "and sends nothing");
+    }
+
+    @Test
+    void aSpentKeyBudgetRefusesTheDispatchWithTheDate() {
+        fundingBudgetResets = java.time.Instant.parse("2027-01-01T00:00:00Z");
+
+        ReviewRunDispatch.Outcome outcome = dispatch().dispatch(REQUEST);
+
+        assertEquals(new ReviewRunDispatch.Refused("No TEST-vendor key can be used now, and at least one has reached"
+                + " its budget. The first budget starts again on 2027-01-01 00:00 UTC. Raise a budget to continue."), outcome);
+        assertTrue(rows.isEmpty(), "a refusal writes no row");
+        assertTrue(reviewLane.isEmpty() && buildLane.isEmpty(), "and sends nothing");
+    }
+
+    @Test
+    void aKeyThatWaitsForACheckRefusesTheDispatchWithWhatToPress() {
+        fundingKeyWaits = true;
+
+        ReviewRunDispatch.Outcome outcome = dispatch().dispatch(REQUEST);
+
+        assertEquals(new ReviewRunDispatch.Refused(new KeyAddressChangedException("TEST-vendor").runRefusal()), outcome);
         assertTrue(rows.isEmpty(), "a refusal writes no row");
         assertTrue(reviewLane.isEmpty() && buildLane.isEmpty(), "and sends nothing");
     }

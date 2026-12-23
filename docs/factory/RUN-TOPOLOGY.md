@@ -205,7 +205,7 @@ has been adding entries to that list for a decade.
 Two files travel beside the bundles. The harness writes `$SPIRE_ARTIFACT` (a specification or plan) and
 `$SPIRE_STEP_SUMMARY` (a plan step's decisions, JSON) in its scratch directory; after the final
 checkpoint and before `DONE` the entrypoint copies each to `/handoff/artifact.md` and
-`/handoff/step-summary.json`, as content and never as a link ([AGENT-IMAGE-CONTRACT.md](./AGENT-IMAGE-CONTRACT.md),
+`/handoff/step-summary.json` (the summary also before each bundle, for a publisher that refuses one), as content and never as a link ([AGENT-IMAGE-CONTRACT.md](./AGENT-IMAGE-CONTRACT.md),
 clause `handoff-files`). The publisher reads them as regular files only, without following a link, capped at
 32 KiB and 8 KiB, and as UTF-8 only, and reports them as outcome lines (`artifact`, `step_summary`, or
 `handoff_file_refused` naming why). It never fails a run over them; the run worker decides.
@@ -387,8 +387,19 @@ waits behind a build. The run worker reads two command topics:
 
 | Lane | Topic | Group | Concurrency |
 |---|---|---|---|
-| build | `cs.run-commands` | `spire-run-worker` | one run at a time, ordered |
+| build | `cs.run-commands` | `spire-run-worker` | `SPIRE_RUN_BUILD_CONCURRENCY` (default 1), its own pool |
 | review | `cs.review-runs` | `spire-run-worker-reviews` | `SPIRE_RUN_REVIEW_CONCURRENCY` (default 2), its own pool |
+
+On the build lane a specification, a plan, a build, a `/fix` and a check each take one slot until they end. A cancel, a
+hold and a publish permit ride `cs.run-control` and never wait for a slot. The worker's start logs both numbers.
+
+**When the worker stops,** it first claims nothing more, then ends and reports the read-only runs (within
+`SPIRE_RUN_SHUTDOWN_BUDGET`, default 45 s), then waits 5 s for the threads of both pools and interrupts them. A build, a
+`/fix` or a check that is interrupted is left as a killed process would leave it: its row, its lease and its unit stay,
+and it reports nothing. The next worker reports a check on its first recovery sweep, and a build or a `/fix` when its
+lease is old. One case is different: a `/fix` whose result is decided is waited for like a finished review, because its
+unit is removed next and nothing else names the run. The worker refuses to start when the budget and that wait do not
+fit in the 60 s before the kill: with the shipped pool settings the budget must be below 53 seconds.
 
 The review lane takes the same `execute` and `cancel` claims as the build lane, so a redelivered command
 starts no second unit and a cancel that arrives before the start stops it ever starting. It reads from `earliest`,
@@ -448,9 +459,17 @@ the admission refuses the run when the pull request is no longer `OPEN` or its r
 
 ### 6B.1 The model proxy (harness reviews step 3)
 
-Since step 3 a review unit's agent holds no model credential. `spire.run.credential-proxy.mode`
-(`SPIRE_RUN_CREDENTIAL_PROXY_MODE`) is `OFF`, `REVIEWS` (the default: review-lane units only) or `ALL` (factory builds
-too); with the egress mode `off` no unit is proxied. A proxied unit gets one more container, the model proxy
+`spire.run.credential-proxy.mode` (`SPIRE_RUN_CREDENTIAL_PROXY_MODE`) is `OFF`, `REVIEWS` (review-lane units only) or
+`ALL` (the default since 2026-12-22: factory builds too); with the egress mode `off` no unit is proxied.
+
+**An API key is never in an agent.** A run on an API key whose unit would have no model proxy is refused: the mode does not
+proxy its kind, the egress mode is `off`, or the harness declares no route. The run fails `BAD_COMMAND` with the detail
+`credential_proxy_required` before a container or a secret exists (`AgentCredential.direct`, where every unproxied unit
+passes). A review is then `refused` with an attention row, a reply is `FollowUpRefused`, and the run page says what to
+change. A run on a subscription seat is not refused: without a model proxy its agent holds the sign-in file, which has no
+refresh token. A fork keeps its own refusal (§6B.2).
+
+A proxied unit without web access gets one more container, the model proxy
 (`spire-model-proxy`, image `SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`, default `spire-model-proxy:latest`), and a second
 internal network:
 
@@ -459,9 +478,12 @@ agent network (internal):   agent ── model proxy ("spire-model:8080")
 model network (internal):            model proxy ── egress proxy ("spire-egress") ── vendor
 ```
 
-- The **agent** is on the agent network only. It is handed placeholder credential values and no proxy variables, only
-  the deployment's trust; its harness calls `http://spire-model:8080` in plain HTTP. It cannot reach the egress proxy:
-  the egress proxy is not on its network.
+A unit with web access gets a web proxy too, `spire-web:8891` on the agent network (below, "On Docker the web proxy").
+
+- The **agent** is on the agent network only. It is handed placeholder credential values and the deployment's trust. It
+  gets no proxy variables, unless the unit has a web proxy: then `HTTPS_PROXY=http://spire-web:8891` and
+  `NO_PROXY=spire-model,localhost,127.0.0.1,::1`; its harness calls `http://spire-model:8080` in plain HTTP. It
+  cannot reach the egress proxy: the egress proxy is not on its network.
 - The **model proxy** is on both. It drops every credential header the agent sends (`Authorization`, `x-api-key`,
   `chatgpt-account-id`, `Cookie`, `Proxy-Authorization`), injects the real one (a bearer API key, an `x-api-key`, or a
   seat's access token with its account id), and forwards only the route's paths: exact paths for an API key
@@ -489,7 +511,7 @@ model network (internal):            model proxy ── egress proxy ("spire-egr
   60 minutes for one response (a stalled or endless body breaks the agent's response). The run's wall clock, which
   kills the whole unit, stays the outer bound.
 - The **egress proxy** is on the model network only, and for a proxied unit it **enforces** the harness's declared
-  hosts whatever the global egress mode, so `report` does not open a proxied unit.
+  hosts whatever the global egress mode, so `report` does not open the way to the model.
 
 Since PR #485 (2026-12-02) it also writes `spire-limit <route> <status> at=<epochSeconds> [<name>=<number> ...]` for every 429 and for a changed set of `x-codex-*` numbers: plain numbers only, at most 16 pairs, never a token, an account id or a body (docs/CONTRACT.md). An old run worker ignores the line.
 
@@ -507,7 +529,7 @@ failed anyway: a 401 on a model call path (`/v1/responses`, `/backend-api/codex/
 `CREDENTIAL_REJECTED`, which marks the pool member; a refused request fails it as `BLOCKED_EGRESS`, the detail
 saying the model proxy refused a request the harness does not declare (`<refused>`, never the path); a 403 keeps the adapter's own cause (and names no path). Before the unit is created the
 worker looks the image up; a missing one fails a proxied run as `IMAGE_UNAVAILABLE`, naming
-`SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`, and leaves unproxied runs alone. The worker also logs a missing image at startup.
+`SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`. Under `ALL` that is every run, builds included. The worker also logs a missing image at startup.
 
 The runtime starts the model proxy and waits up to 120 s for it to listen before the agent starts (the egress proxy
 waits 20 s). It listened in about 2 s in the live acceptance; once it was running and not seen listening within the
@@ -515,8 +537,8 @@ earlier 30 s, cause unknown, and the run failed `RUNTIME_UNAVAILABLE` with nothi
 first or never listens now fails the run with its state, exit code and OOMKilled flag, and the last 20 lines (at most
 2 KiB) of its own log: for the model proxy, request lines and start-up refusals that name a variable, never a value.
 
-The adapter declares the route (`HarnessAdapter.credentialRoute`); a harness that declares none runs unproxied with
-the real credential, as before. Two declare one:
+The adapter declares the route (`HarnessAdapter.credentialRoute`); a harness that declares none cannot
+run on an API key. Two declare one:
 
 - **Codex:** a custom model provider at `http://spire-model:8080` and, on a seat, a generated placeholder
   `auth.json`.
@@ -552,8 +574,8 @@ before step 8 drops it), carrying the forge's own ref for the head: `refs/pull/<
   `spire/review-<prId>`. The fork's own branch name never reaches the unit. Absent after the third try, init fails
   `CLONE_FAILED` naming the commit and the ref. The target branch is still kept as `refs/spire-base/<target>`, so the
   rules still come from it.
-- The unit must have a model proxy (§6B.1). The run worker refuses an untrusted unit before asking the harness when
-  the mode does not proxy reviews or egress is off, and after the build when the arm has no route, with
+- The unit must have a model proxy (§6B.1). The run worker refuses an untrusted unit before it builds one, when
+  the mode does not proxy reviews, egress is off or the arm has no route, however the run is paid, with
   `BAD_COMMAND` and the detail `fork_requires_credential_proxy`, before a container exists. That holds for Codex and
   Claude Code. The review is `refused` with an attention row; a reply is `FollowUpRefused`. With
   `SPIRE_RUN_CREDENTIAL_PROXY_MODE=OFF` every fork review is refused this way.
@@ -724,8 +746,22 @@ to pod P (measured with codex-cli 0.156.1: with an empty `NO_PROXY` it goes to t
 `unit-<d>-to-web-policy` lets U reach W, and `unit-<d>-web-policy` lets W reach DNS and 443 and 80 on public addresses, plus
 `runWorker.runs.egress.agentCidrs` for a list. It is a pod of its own so that traffic the agent chooses never meets the
 pod that holds the model credential. W's log joins `egressOf` as source `web`; a refused or unreached web host is never the run's
-failure cause. Off adds no pod. On Docker the setting replaces the mode and the hosts of the unit's one egress proxy; a Docker unit
-behind a model proxy (`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`) refuses List and Open, `agent_internet_needs_unproxied_docker`.
+failure cause. Off adds no pod.
+
+**On Docker** the web proxy is one more container of the unit, label role `web`, from the egress proxy's image, with the same
+address `http://spire-web:8891`. It is on the default bridge and the agent's network, never on the model proxy's second network,
+and holds no model or forge credential. Its configuration can hold the corporate proxy's authentication.
+It stops with the run. What it lets through, for a run that writes code:
+
+| Repository setting | Egress mode `report` | Egress mode `enforce` |
+|---|---|---|
+| none | every host: a Docker build had that before its credential left the agent | no web proxy |
+| Off | no web proxy | no web proxy |
+| List | the listed hosts | the listed hosts |
+| Open | every host | every host |
+
+A unit with no model proxy (a seat's, when the mode does not proxy it) has one egress proxy, and there the setting replaces that
+proxy's mode and hosts. Without an egress proxy (`off`) any setting is refused, `agent_internet_needs_egress_proxy`.
 
 **A held build (step 4 of the factory on Kubernetes).** A work item's first build is a unit that writes to the claim, as a
 run that pushes does, and its late pod is a gate:
@@ -759,7 +795,7 @@ label, the label `dev.codespire/verify-attempt` and the anchor as its owner.
 
 | Pod | Role label | What it runs | What it holds | Its policy |
 |---|---|---|---|---|
-| `…-prepare` | `verify-prepare` | a seal, then `spire-verify-prepare` (publisher image) | the Secret `unit-<d>-env-verify` (the forge's read credential, which can push), the handoff claim read-only, the verify claim | DNS, public addresses, the forge's blocks; no ingress |
+| `…-prepare` | `verify-prepare` | a seal, then `spire-verify-prepare` (publisher image) | the Secret `unit-<d>-env-verify-<a>` (the forge's read credential, which can push), the handoff claim read-only, the verify claim | DNS, public addresses, the forge's blocks; no ingress |
 | `…-checks` | `verify` | a seal, then each command as an init container and the last as the pod's container (agent image, `/bin/sh -c`, in `/workspace`) | the verify claim and a memory `/tmp`; no Secret, no token, no handoff | DNS only; no ingress |
 
 The order is the guard: the prepare pod ends, its exit code and its `prepared` line are read, the Secret is deleted by
@@ -773,16 +809,44 @@ One time limit, from the call's start, covers both pods; each pod's own deadline
 cannot start (no node, no image, a configuration error) is named after the start timeout and the seal deadline, not at the
 time limit. On a timeout or a stop the statuses and the last lines are read first and the pod is deleted after: a deleted
 pod has no log. The check that ran at the limit gets no exit code. Tails are the last 200 lines, bounded as on Docker
-(`CheckTail`). `removeVerify` deletes the pods first, then the policies, the Secret and the claim, until none is
-listed. A permit removes any verify leftover before it writes its mark, because a verify pod left on another node would
+(`CheckTail`). `removeVerify` deletes the pods first, then the Secrets, the policies and the claim, until none is
+listed. Each attempt has its own Secrets, so a late removal of one attempt cannot take the credential of the next. The
+Role may not list Secrets, so a cancel, a park and a release find the attempts by their claims (`VerifySecrets`): an
+attempt's claim is made before its Secrets and deleted after them. A permit removes any verify leftover before it writes its mark, because a verify pod left on another node would
 hold the handoff claim. A cancel deletes the Secret and leaves the verify's pods; the worker that verifies has the run
 registered, so only another worker's watchdog could do that, and two build-lane workers on one run namespace are not
 supported.
 
+**One user of a held build at a time** (`HeldBuildUsers`, artyomsv/code-spire#667), on every arm. A check, a build that
+starts from the held build and a publication each take one database lock per held build at their claim
+(`HeldBuildRows`), and the claim says who is let in:
+
+- A check is refused when the build is published or retired, or when another build starts from it. Its row is stored
+  finished with "could not run" in the claim, and it made nothing.
+- A build that starts from the held build is refused when that one is being published or waits for its removal, or when
+  another build already starts from it. It is stored finished with `RUNTIME_UNAVAILABLE`, detail `held_build_in_use`, and nothing is created.
+- A permit is judged as a whole first: its binding, head and time, a cancel, a revocation, and a build that starts from
+  the same work. One that is not good publishes nothing and ends no check. Its time is read after the lock, and it waits
+  for the lock no longer than it is valid.
+
+Whoever is let in then ends the checks in its way: those that run, and those that ended and whose removal failed
+(`runworker.work_verify.cleaned_at` is null). It removes each check until a removal succeeds that began after the row
+said that the check is over: the row is written before the check's first object, so objects alone prove nothing. A
+permit claims again after that. A build that waited asks again whether it was cancelled or revoked, and a check asks
+again the same of the build it checks. A build that could
+not end the check creates nothing and fails with `held_build_in_use`.
+
+A check that is ended this way, or by a stop of its build, is reported as "could not run" and never as a failed check:
+its exit code can be the kill's. A worker of another runtime arm cannot see the build's objects, so it leaves the
+removal owed.
+
+The wait gives up after 3 minutes, a permit's at its expiry if that is sooner, and nothing starts after that. A removal
+that has already begun is not interrupted: on Kubernetes one can take a minute, so the answer can come that much later.
+
 **What the checks may open** follows the repository's internet setting (`VerifyUnitSpec.internet`, read from the held
 build's own command). With no setting, and with Off, the checks pod's policy opens DNS only. With a list or with Open
 the attempt has a third pod, `unit-<d>-verify-<a>-web` (role `verify-web`): the egress image as a web proxy with the
-Secret `unit-<d>-env-verify-web`, which is its configuration and no credential. It is made after the prepare Secret,
+Secret `unit-<d>-env-verify-web-<a>`, which is its configuration and no credential. It is made after the prepare Secret,
 pod and policy are gone, and the checks pod is made only once it listens. Its policy takes the checks pod of the same
 attempt on port 8891 and reaches DNS and public addresses, and for a list the blocks opened for agents. The checks
 policy adds that one port. The checks get the proxy variables, `JAVA_TOOL_OPTIONS` and a host alias `spire-web`. The two
@@ -939,7 +1003,7 @@ Two tokens, different scopes, different containers — **the design. Not what sh
 | Credential | Container | Scope | Notes |
 |---|---|---|---|
 | clone token | `fetch` init | read-only **by design; today the write token** | the AGENT never holds anything that can write; the init container currently does |
-| model credential | `agent`, or the model proxy in a proxied unit | model API only | subscription `auth.json` or API key (ADR-031); in a proxied unit (§6B.1, review units by default) the agent holds a placeholder and the model proxy holds the key, or only a seat's access token and account id |
+| model credential | `agent`, or the model proxy in a proxied unit | model API only | subscription `auth.json` or API key (ADR-031); in a proxied unit (§6B.1, every unit by default) the agent holds a placeholder and the model proxy holds the key, or only a seat's access token and account id |
 | push token | `publish` | write, **machine account** (ADR-038) | never the review bot's |
 
 The residual risk, stated rather than hidden: **a write credential lives in the run pod.** For a

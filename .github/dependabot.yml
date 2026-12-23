@@ -29,6 +29,10 @@ updates:
       langchain4j:
         patterns:
           - "dev.langchain4j*"
+      # The AWS SDK's modules share one version. Check the httpclient5 force in the root build with each bump.
+      aws-sdk:
+        patterns:
+          - "software.amazon.awssdk*"
 
   - package-ecosystem: npm
     directory: /spire-ui

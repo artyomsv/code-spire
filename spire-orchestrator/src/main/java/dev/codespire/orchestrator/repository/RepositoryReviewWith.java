@@ -51,11 +51,16 @@ public class RepositoryReviewWith {
         });
     }
 
+    private static IllegalArgumentException unknownProvider(UUID provider) {
+        return new IllegalArgumentException("LLM provider " + provider
+                + " does not exist; choose one listed in Settings → AI providers");
+    }
+
     /** Looked up before any write, so an id naming no provider is the caller's mistake (400), not a key violation. */
     private void requireReviewProvider(RepositoryInput input) {
         UUID provider = input.reviewLlmProviderId();
         if (provider != null && llmProviders.get(provider).isEmpty()) {
-            throw new IllegalArgumentException("LLM provider " + provider + " does not exist; choose one listed in Settings → LLM");
+            throw unknownProvider(provider);
         }
     }
 
@@ -108,7 +113,7 @@ public class RepositoryReviewWith {
         }
         if (stored.equals(new ReviewLlmChoice(provider, model))) return;
         String type = llmProviders.get(provider).map(LlmProviderView::type).orElseThrow(
-                () -> new IllegalArgumentException("LLM provider " + provider + " does not exist; choose one listed in Settings → LLM"));
+                () -> unknownProvider(provider));
         try {
             llmChoice.requireChoice(type, model);
         } catch (LlmDefaultModel.ChoiceRefused refused) {

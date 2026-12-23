@@ -1,6 +1,129 @@
 {
   "releases": [
     {
+      "version": "0.5.0",
+      "date": "2026-12-23",
+      "entries": [
+        {
+          "type": "added",
+          "headline": "Settings can hold an S3-compatible store for finished builds, with a Test button",
+          "refs": [
+            "artyomsv/code-spire#673"
+          ]
+        },
+        {
+          "type": "added",
+          "headline": "Work items show what waits for a build slot, its place in the line, and why",
+          "refs": [
+            "artyomsv/code-spire#672"
+          ]
+        },
+        {
+          "type": "changed",
+          "headline": "Builds wait for a free slot in a fair order, and repositories take turns",
+          "refs": [
+            "artyomsv/code-spire#671"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "A repair of a merge conflict no longer fails on protected files the base branch changed",
+          "refs": [
+            "artyomsv/code-spire#694"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "A full cluster quota is named at the check step, and a waiting build no longer fills the log",
+          "refs": [
+            "artyomsv/code-spire#690"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.4.0",
+      "date": "2026-12-23",
+      "entries": [
+        {
+          "type": "added",
+          "headline": "Set how many factory runs run at once in the Helm chart and Compose",
+          "refs": [
+            "artyomsv/code-spire#669"
+          ]
+        },
+        {
+          "type": "added",
+          "headline": "One run worker can do several factory runs at the same time",
+          "refs": [
+            "artyomsv/code-spire#668"
+          ]
+        },
+        {
+          "type": "added",
+          "headline": "Enter an API key once for reviews and agent runs, and give it a monthly budget",
+          "refs": [
+            "artyomsv/code-spire#681"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "The repair of a failed check finds errors that are far from the end of the job log",
+          "refs": [
+            "artyomsv/code-spire#663"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "The factory repairs a pull request that conflicts with its base while its review waits",
+          "refs": [
+            "artyomsv/code-spire#664"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "Retry build no longer runs beside a late check of the same build",
+          "refs": [
+            "artyomsv/code-spire#667"
+          ]
+        },
+        {
+          "type": "security",
+          "headline": "An API key is never inside the agent of a run, builds included",
+          "refs": [
+            "artyomsv/code-spire#662"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.3.6",
+      "date": "2026-12-22",
+      "entries": [
+        {
+          "type": "fixed",
+          "headline": "With Review on auto, the factory can repair failed checks that stopped the review",
+          "refs": []
+        }
+      ]
+    },
+    {
+      "version": "0.3.5",
+      "date": "2026-12-21",
+      "entries": [
+        {
+          "type": "added",
+          "headline": "Viewers and administrators can filter Work items by repository and share the view",
+          "refs": []
+        },
+        {
+          "type": "fixed",
+          "headline": "Idle work items no longer delay tracker comment checks",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "0.3.4",
       "date": "2026-12-21",
       "entries": [

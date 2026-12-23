@@ -7,15 +7,24 @@ it('binds resume to the displayed revision and explicit readmission choice', asy
   expect(JSON.parse(String(vi.mocked(auth.apiFetch).mock.calls[0][1]?.body))).toEqual({ expectedRevision: 11, readmit: true });
 });
 it('passes the workflow filter to the server that calculates page totals', async () => {
-  await getWorkItems(50, 25, ['waiting_approval']);
+  await getWorkItems({ offset: 50, limit: 25, statuses: ['waiting_approval'] });
   expect(auth.apiFetch).toHaveBeenCalledWith('/api/work-items?offset=50&limit=25&status=waiting_approval');
 });
 // "Needs you" is several statuses; the server must receive all of them, not the first.
 it('sends every status of a grouped filter in one request', async () => {
-  await getWorkItems(0, 50, ['waiting_approval', 'awaiting_input', 'suspended']);
+  await getWorkItems({ statuses: ['waiting_approval', 'awaiting_input', 'suspended'] });
   expect(auth.apiFetch).toHaveBeenCalledWith('/api/work-items?offset=0&limit=50&status=waiting_approval%2Cawaiting_input%2Csuspended');
 });
+<<<<<<< HEAD
 it('omits status for All so the server excludes ineligible items', async () => {
   await getWorkItems(0, 50, []);
+=======
+it('sends no status when the filter is every status', async () => {
+  await getWorkItems({ repo: '' });
+>>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
   expect(auth.apiFetch).toHaveBeenCalledWith('/api/work-items?offset=0&limit=50');
+});
+it('encodes the repository as a single parameter alongside the status', async () => {
+  await getWorkItems({ statuses: ['active'], repo: 'TEST-a&b+c' });
+  expect(auth.apiFetch).toHaveBeenCalledWith('/api/work-items?offset=0&limit=50&status=active&repo=TEST-a%26b%2Bc');
 });

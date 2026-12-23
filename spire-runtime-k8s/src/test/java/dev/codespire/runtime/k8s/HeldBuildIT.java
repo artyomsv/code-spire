@@ -19,6 +19,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -75,11 +80,15 @@ class HeldBuildIT {
         RunHandle handle = runtime.createHeld(unit, BINDING);
         assertTrue(runtime.publicationHeld(handle));
         assertNull(publisherSecret(unit.runId()), "the write credential is in the cluster while the agent runs");
-        assertTrue(runtime.salvage(handle).salvaged());
-        PublishEnd gate = runtime.publish(handle, lines::add);
-        assertEquals(PublishEnd.ended(), gate, lines.toString());
-        runtime.park(handle);
+        gateAndPark(handle, lines);
         return handle;
+    }
+
+    private void gateAndPark(RunHandle handle, List<String> gateLines) {
+        assertTrue(runtime.salvage(handle).salvaged());
+        PublishEnd gate = runtime.publish(handle, gateLines::add);
+        assertEquals(PublishEnd.ended(), gate, gateLines.toString());
+        runtime.park(handle);
     }
 
     private Object publisherSecret(String runId) {
@@ -153,6 +162,54 @@ class HeldBuildIT {
 
         assertNull(claim(runId), "the disk outlived its release");
         assertEquals(List.of(), restarted.discoverUnits());
+    }
+
+    /**
+     * Two build slots of one worker (artyomsv/code-spire#668): both units exist before either is read, and each build is
+     * gated, parked and published with its own work.
+     */
+    @Test
+    void twoBuildsAtOnceAreEachParkedAndPublishedWithTheirOwnWork() throws Exception {
+        RunUnitSpec first = held(ClusterUnits.runId(), "echo TEST-first > /handoff/work; sleep 3");
+        RunUnitSpec second = held(ClusterUnits.runId(), "echo TEST-second > /handoff/work; sleep 3");
+        CountDownLatch bothExist = new CountDownLatch(2);
+        try (ExecutorService slots = Executors.newFixedThreadPool(2)) {
+            Future<List<String>> firstGate = slots.submit(() -> gateLinesOf(first, bothExist));
+            Future<List<String>> secondGate = slots.submit(() -> gateLinesOf(second, bothExist));
+            assertHandoff("TEST-first", firstGate.get(10, TimeUnit.MINUTES));
+            assertHandoff("TEST-second", secondGate.get(10, TimeUnit.MINUTES));
+        }
+
+        assertParkedAndPublished(first, "TEST-first");
+        assertParkedAndPublished(second, "TEST-second");
+    }
+
+    private List<String> gateLinesOf(RunUnitSpec unit, CountDownLatch bothExist) throws InterruptedException {
+        RunHandle handle = runtime.createHeld(unit, BINDING);
+        bothExist.countDown();
+        assertTrue(bothExist.await(5, TimeUnit.MINUTES), "the other build never started");
+        List<String> gateLines = new ArrayList<>();
+        gateAndPark(handle, gateLines);
+        return gateLines;
+    }
+
+    private void assertParkedAndPublished(RunUnitSpec unit, String work) {
+        assertEquals(List.of(), whatIsNotParked(unit.runId()));
+        assertNotNull(claim(unit.runId()));
+        RunHandle handle = runtime.discoverUnits().stream().filter(found -> found.runId().equals(unit.runId()))
+                .findFirst().orElseThrow();
+        List<String> published = new ArrayList<>();
+        assertTrue(runtime.publishHeld(handle, BINDING, UUID.randomUUID(), permitted(unit), published::add, () -> true)
+                .salvaged(), published.toString());
+        assertHandoff(work, published);
+        runtime.destroyHeld(handle, BINDING);
+        assertNull(claim(unit.runId()));
+    }
+
+    /** This build's work and no other. */
+    private static void assertHandoff(String work, List<String> printed) {
+        assertEquals(List.of("TEST-handoff " + work),
+                printed.stream().filter(line -> line.startsWith("TEST-handoff TEST-")).toList(), printed.toString());
     }
 
     /** A watchdog sweep cancels every abandoned held unit. That must leave a parked build publishable. */

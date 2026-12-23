@@ -135,7 +135,7 @@ class LlmDefaultModelResourceTest {
     /** This suite's provider, made the only default by SQL (through the API it would need a model). */
     private UUID defaultOpenaiProvider() {
         UUID id = UUID.fromString(providers.create(new LlmProviderInput("TEST-ldmr-openai", "openai",
-                "https://llm.example.invalid", "TEST-key", null, null, true, false, null)).id());
+                "https://llm.example.invalid", null, null, null, true, false, null)).id());
         try {
             execute("UPDATE llm_provider SET is_default = FALSE WHERE is_default");
             execute("UPDATE llm_provider SET is_default = TRUE WHERE id=?", id);

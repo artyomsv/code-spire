@@ -12,6 +12,7 @@ import java.util.List;
  * needs the asked head prepared and every declared command run to exit 0.
  */
 final class VerifyOutcomes {
+    private static final String COULD_NOT_RUN = "verify_could_not_run";
     private static final int NOT_EXECUTABLE = 126, NOT_FOUND = 127;
     /**
      * A passing check's output is context, not evidence: its last lines only. The check that decided the
@@ -21,6 +22,12 @@ final class VerifyOutcomes {
     static final int PASSING_TAIL_CHARS = 2 * 1024;
 
     private VerifyOutcomes() {
+    }
+
+    /** A check that was not let in, because its held build has another user or waits no longer. */
+    static WorkVerification refused(RunCommand.VerifyWork command) {
+        return new WorkVerification(command.attemptId(), command.head(), WorkVerification.Outcome.UNVERIFIED,
+                COULD_NOT_RUN, List.of());
     }
 
     static WorkVerification classify(RunCommand.VerifyWork command, VerifyRun run) {
@@ -42,16 +49,19 @@ final class VerifyOutcomes {
     private static String reason(RunCommand.VerifyWork command, VerifyRun run) {
         if (command.commands().isEmpty()) return "no_checks_declared";
         if (run.prepare() == VerifyRun.Prepare.CHECKPOINT_MISSING) return "checkpoint_missing";
-        if (run.prepare() == VerifyRun.Prepare.FAILED) return run.timedOut() ? "timed_out" : "verify_could_not_run";
+        // Before every reason a person may accept: a head that is known to be another build's is never accepted as this one.
+        if (run.preparedHead() != null && !command.head().equals(run.preparedHead())) return "checkpoint_missing";
+        if (run.prepare() == VerifyRun.Prepare.NO_ROOM) return WorkVerification.QUOTA_FULL;
+        if (run.prepare() == VerifyRun.Prepare.FAILED) return run.timedOut() ? "timed_out" : COULD_NOT_RUN;
         // The prepared tree is the one a pass would vouch for; any other head is not this build.
         if (!command.head().equals(run.preparedHead())) return "checkpoint_missing";
         if (run.timedOut()) return "timed_out";
         for (VerifyRun.Check check : run.checks()) {
-            if (check.exitCode() == null) return "verify_could_not_run";
+            if (check.exitCode() == null) return COULD_NOT_RUN;
             // Inferred, not proven: the shell's codes for "cannot run" and "not found", which a suite could also use.
             if (check.exitCode() == NOT_EXECUTABLE || check.exitCode() == NOT_FOUND) return "tool_missing";
             if (check.exitCode() != 0) return "check_failed";
         }
-        return run.checks().size() == command.commands().size() ? null : "verify_could_not_run";
+        return run.checks().size() == command.commands().size() ? null : COULD_NOT_RUN;
     }
 }

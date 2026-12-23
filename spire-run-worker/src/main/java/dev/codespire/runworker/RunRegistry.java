@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import dev.codespire.contract.work.HarnessPayer;
 import dev.codespire.runtime.RunHandle;
 import jakarta.enterprise.context.ApplicationScoped;
 
@@ -13,10 +14,10 @@ import java.util.stream.Collectors;
 /**
  * The runs this replica is executing right now, so a cancel can reach one.
  *
- * <p>The command channel is deliberately ordered and blocking: the launcher holds it for the run's
- * whole duration. So a cancel arriving on that channel would queue behind the very run it cancels
- * and take effect when the run had already finished. Control rides its own topic into a listener
- * beside the executor, and this is the map that lets the two meet.
+ * <p>The command channel is deliberately blocking: a run holds one of its few slots for the run's
+ * whole duration. So a cancel arriving on that channel would wait for a free slot, which may be the
+ * slot of the very run it cancels, and take effect when that run had already finished. Control rides
+ * its own topic into a listener beside the executor, and this is the map that lets the two meet.
  *
  * <p><b>In memory, and deliberately not durable.</b> A handle is only useful to the process holding
  * the containers; a restarted replica cannot cancel a run it is no longer executing, and its stale
@@ -37,9 +38,13 @@ public class RunRegistry {
 
     /**
      * The runs that end with their worker and began here, and who took each one's terminal result: the read-only runs
-     * (reviews, specifications and plans), and a pushing run on an arm that publishes after the agent.
+     * (reviews, specifications and plans), a pushing run on an arm that publishes after the agent, and any run whose
+     * result is {@link #decided}.
      */
     private final Map<String, AtomicReference<Answer>> readOnlyRuns = new ConcurrentHashMap<>();
+
+    /** Who pays for each of {@link #readOnlyRuns} that names a payer: a stopping worker's report is charged too. */
+    private final Map<String, HarnessPayer> payers = new ConcurrentHashMap<>();
 
     private volatile boolean stopping;
 
@@ -96,6 +101,7 @@ public class RunRegistry {
     public void forget(String runId) {
         live.remove(runId);
         readOnlyRuns.remove(runId);
+        payers.remove(runId);
     }
 
     /**
@@ -104,6 +110,15 @@ public class RunRegistry {
      * <p>Recorded before the flag is read, as {@link #stop} sets the flag before {@link #unanswered} is read: whichever
      * comes second sees the other, so no run starts that the stop did not see.
      */
+    void begin(String runId, HarnessPayer payer) {
+        // First, so the stop never sees an open run whose payer is not here yet.
+        if (payer != null) {
+            payers.put(runId, payer);
+        }
+        begin(runId);
+    }
+
+    /** A run whose command names no payer. */
     void begin(String runId) {
         readOnlyRuns.put(runId, new AtomicReference<>(Answer.OPEN));
         if (stopping) {
@@ -121,6 +136,14 @@ public class RunRegistry {
                 || answer.get() == Answer.OWN_THREAD;
     }
 
+    /**
+     * A run that did not begin here has its result, and its unit goes next. Its own thread keeps the answer from now on:
+     * a stop waits for it, leaves it alone, and keeps a unit that is not removed yet.
+     */
+    void decided(String runId) {
+        readOnlyRuns.putIfAbsent(runId, new AtomicReference<>(Answer.OWN_THREAD));
+    }
+
     /** Whether the stopping worker answers for this run. */
     boolean stopAnswers(String runId) {
         AtomicReference<Answer> answer = readOnlyRuns.get(runId);
@@ -128,15 +151,15 @@ public class RunRegistry {
     }
 
     /**
-     * Whether a read-only run's unit stays for the next worker: the stop answers for the run, or the worker stops and the
-     * run's own result is not out yet. A unit removed before its result is out leaves nothing that names the run.
+     * Whether the unit of a run that a stop waits for stays for the next worker: the stop answers for the run, or the
+     * worker stops and the run's own result is not out yet. A unit removed before its result is out leaves nothing that names the run.
      */
     boolean keepsUnit(String runId) {
         AtomicReference<Answer> answer = readOnlyRuns.get(runId);
         return answer != null && (stopping || answer.get() == Answer.STOP);
     }
 
-    /** Whether a read-only run's own thread took its answer and has not finished with it. */
+    /** Whether a run's own thread took its answer and has not finished with it. */
     boolean isReporting() {
         return readOnlyRuns.values().stream().anyMatch(answer -> answer.get() == Answer.OWN_THREAD);
     }
@@ -145,6 +168,11 @@ public class RunRegistry {
     boolean answerIfOpen(String runId) {
         AtomicReference<Answer> answer = readOnlyRuns.get(runId);
         return answer != null && answer.compareAndSet(Answer.OPEN, Answer.STOP);
+    }
+
+    /** Who pays for a read-only run that began here; empty when its command named nobody. */
+    Optional<HarnessPayer> payerOf(String runId) {
+        return Optional.ofNullable(payers.get(runId));
     }
 
     /** The read-only runs that began here and have not answered. */
@@ -160,6 +188,15 @@ public class RunRegistry {
 
     boolean isStopping() {
         return stopping;
+    }
+
+    /**
+     * Whether a stop leaves this run as it is, for the next worker's recovery: a build, a check, or a pushing run whose
+     * publisher works beside its agent. The runs that {@link #begin} are not, nor is one whose result is
+     * {@link #decided}: the stop answers for them, or waits for their own answer ({@link ReadOnlyRunShutdown}).
+     */
+    boolean isAbandoned(String runId) {
+        return stopping && !readOnlyRuns.containsKey(runId);
     }
 
     /**

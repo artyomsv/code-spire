@@ -192,6 +192,12 @@ public class FixRunDispatcher {
                 return new Refused("no harness credential is available; capacity returns at "
                         + resting.capacityReturnsAt());
             }
+            case HarnessCredentialPool.Selection.OverBudget over -> {
+                return new Refused(HarnessKeys.budgetReached(harness, over.resetsAt()).runRefusal());
+            }
+            case HarnessCredentialPool.Selection.AddressChanged ignored -> {
+                return new Refused(HarnessKeys.addressChanged(harness).runRefusal());
+            }
             case HarnessCredentialPool.Selection.AllRejected rejected -> {
                 return new Refused("all " + rejected.count() + " harness credential(s) were refused by "
                         + "their provider, and nothing recovers on its own — an operator must "
@@ -211,7 +217,8 @@ public class FixRunDispatcher {
                 credentials.packScm(planned.runId(), account.get().botUsername(), account.get().secret()),
                 credentials.packHarness(planned.runId(), credential.apiKey()))
                 .onExistingBranch(planned.protectedBranch())
-                .withAgentInternet(internet.get(repositoryId.orElseThrow()).setting());
+                .withAgentInternet(internet.get(repositoryId.orElseThrow()).setting())
+                .paidWith(credential.payer());
 
         // Recorded BEFORE the launch, so a run can never exist on the bus without a row -- the same
         // ordering the REST endpoint keeps, and the reason RunLaunch may assume the row is there.
@@ -219,7 +226,7 @@ public class FixRunDispatcher {
         if (!runs.queued(new FactoryRunProjection.QueuedRun(planned.runId(), harness, model,
                 planned.baseBranch(), planned.baseCommit(), planned.branch(),
                 account.get().botUsername(), credential.id())
-                .asFixFor(reviewId, threadRef, commentId),
+                .withCredentialVersion(credential.secretVersion()).asFixFor(reviewId, threadRef, commentId),
                 // Kept for the same reason as a build run's, though a fix run proposes nothing: the
                 // runs list shows what each run was asked to do, and a blank there for half the rows
                 // would read as "nothing was asked" rather than "this one pushes onto an open one".

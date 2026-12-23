@@ -29,7 +29,7 @@ export default {
     tout(3, 'o4', 'cs.harness-*-results', 'image facts, sign-in'),
     tout(4, 'o5', 'cs.dlq', 'records that failed'),
 
-    n('d1', 'part', X[0], Y[0], PW, PH, 'RunDispatcher', ['the build lane,', 'one after another']),
+    n('d1', 'part', X[0], Y[0], PW, PH, 'RunDispatcher', ['the build lane,', '1 at a time by default']),
     n('d2', 'part', X[1], Y[0], PW, PH, 'ReviewRunDispatcher', ['the review lane,', '2 at a time for each replica']),
     n('ctl', 'part', X[2], Y[0], PW, PH, 'RunControlListener', ['cancel, steer,', 'hold, publish']),
     n('exec', 'part', X[0], Y[1], PW, PH, 'RunExecution', ['claims the run, acks,', 'takes the lease']),
@@ -55,6 +55,7 @@ export default {
     lib(6, 'spire-secrets', 'SecretScrub'),
     lib(7, 'spire-encryption', 'Tink'),
     lib(8, 'spire-runtime-k8s', 'pods, policies, secrets'),
+    lib(9, 'spire-object-store', 'one S3 bucket'),
   ],
   edges: [
     e('inbus', 'rw', 'async', 'reads', { ao: 0, bo: -114 }),
@@ -90,7 +91,7 @@ export default {
       'It does not parse a review. It hands the answer back as `RunReviewArtifact`.',
     ] },
     { h: 'Three lanes in', wide: true, head: ['Topic', 'Handler', 'Commands', 'How it is read'], rows: [
-      ['`cs.run-commands`', '`RunDispatcher`', '`ExecuteRun`, `ExecuteWorkRun`, `ExecuteWorkDraftRun`, `VerifyWork`', 'In order. It starts at the newest record.'],
+      ['`cs.run-commands`', '`RunDispatcher`', '`ExecuteRun`, `ExecuteWorkRun`, `ExecuteWorkDraftRun`, `VerifyWork`', 'Its own pool, without order. One build slot for each run or check, held to its end. `SPIRE_RUN_BUILD_CONCURRENCY`, default 1. It starts at the newest record.'],
       ['`cs.review-runs`', '`ReviewRunDispatcher`', '`ExecuteReviewRun`, `ExecuteUntrustedReviewRun`', 'Its own pool, so a review never waits behind a build. `SPIRE_RUN_REVIEW_CONCURRENCY`, default 2. It starts at the oldest record. The init of a review unit clones shallow: `SPIRE_RUN_REVIEW_CLONE_DEPTH`, default 100, and `0` clones everything.'],
       ['`cs.run-control`', '`RunControlListener`', '`CancelRun`, `SteerRun`, `HoldWorkRun`, `PublishWorkRun`', 'Each replica has its own consumer group, so every replica sees every record.'],
     ] },
@@ -105,12 +106,16 @@ export default {
       ['8. Report', '`LaneResults`', 'Writes the final result to `cs.run-results` and waits for the ack. If the worker stops, the read-only unit is stopped after that, and the next worker removes it.'],
     ] },
     { h: 'Data it owns', p: [
-      'Postgres schema `runworker`, six migrations: `run_claim`, `run_lease`, `work_run`, `work_publication_revocation`, `work_verify`, and the columns that say when a held build\'s kept work was released and which arm holds it.',
+      'Postgres schema `runworker`, eight migrations: `run_claim`, `run_lease`, `work_run`, `work_publication_revocation`, `work_verify`, and the columns that say when a held build\'s kept work was released, which arm holds it, and when nothing of a check was left. V8 adds `build_store`, this worker\'s copy of the build stores, and the object of a held build in `work_run`.',
+      'It reads the build stores from `cs.build-stores` (not drawn). `HeldObjectSweep` deletes the objects of released builds. No build is put in a store yet.',
       'A held build that can no longer be published keeps its work for `SPIRE_RUN_HELD_RETENTION` (7 days), on both arms. Then a sweep removes it.',
       'Secrets never reach the log. `SecretLogFilter` and `SecretScrub` remove every live secret from log lines.',
     ] },
     { h: 'Coupling to watch', items: [
       'On Docker it needs the Docker socket of its host. On Kubernetes the Helm chart deploys it (`runWorker.enabled`, off by default) with a namespaced Role on a separate run namespace, and it runs proxied reviews, specifications, plans, `/fix` runs and every build of a work item: its first build, a later plan step, a retried build and a land fix. Beside a Docker run worker, set `SPIRE_RUN_BUILD_LANE=off` on it: all run workers share one consumer group on `cs.run-commands`.',
+      'The chart sets both slot numbers (`runWorker.buildConcurrency`, `runWorker.reviewConcurrency`) and refuses a quota that cannot hold them (sheet 16). On Docker nothing checks the host.',
+      'It reports its build slots to `cs.run-worker-status` (not drawn) after its startup checks, every 30 s, and as 0 when it stops. The orchestrator sends no more specifications, plans, work-item builds and checks than that. A `/fix` and a manual run are sent at once.',
+      'A stop of the worker loses every running build, `/fix` and check, so more slots can lose more. Reviews, specifications and plans are reported as stopped.',
       'On Kubernetes it runs a cluster self-check before it takes a run (sheet 16). A cluster that fails it stops the startup.',
       'It pulls a unit image only when the daemon does not have it. A new image version needs a pin or a manual pull.',
       'The publisher, egress proxy and model proxy images are settings of this service (`SPIRE_PUBLISHER_IMAGE`, `SPIRE_RUN_EGRESS_IMAGE`, `SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`).',
