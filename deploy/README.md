@@ -252,6 +252,27 @@ something that happened because they typed `up`.
 socket must carry a profile. Delete the one line and the build fails rather than the next
 `compose up` quietly mounting your socket.
 
+**Give the container the socket's group.** The run worker runs as user 1001, not as root, so it can use the mounted
+socket only when it is in the group that owns it. Without that it starts, but it can read no image and run nothing. This
+command shows the group's number, on Linux and on Docker Desktop (on Windows, use PowerShell):
+
+```bash
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock alpine stat -c '%g' /var/run/docker.sock
+```
+
+On Linux it is the number of the host's `docker` group, and `stat -c '%g' /var/run/docker.sock` on the host says the
+same. On Docker Desktop it is usually `0`. Put the number in a file of your own, for example `deploy/compose.socket.yml`:
+
+```yaml
+services:
+  run-worker:
+    group_add: ["0"]   # the number that the command printed
+```
+
+Then add `-f deploy/compose.socket.yml` after the other `-f` in every `docker compose` command. Group `0` is a group: the
+container still runs as user 1001. Do not set `user: root`; the group is enough. If you set `SPIRE_RUN_DOCKER_SOCKET`, use
+that path before the first `:` of the command. A remote daemon (`SPIRE_RUN_DOCKER_HOST`) needs no group.
+
 The cheapest mitigation is a daemon that is not this host — point `SPIRE_RUN_DOCKER_HOST` at a
 remote or rootless one and drop the socket mount.
 
@@ -329,7 +350,7 @@ runWorker:
 `runWorker.runs.heldRetention` (7 days) after it failed or was stopped. So size `persistentvolumeclaims` and
 `requests.storage` for the builds that may wait, not only for those that run: one claim of
 `runWorker.runs.disk.size` for each of them, on top of the two for each slot. A full quota fails a new run with
-`quota_exceeded`. The run does not wait for room.
+`quota_exceeded`, and a check with `runtime_quota_full`. Neither waits for room, and a build, a `/fix` or a check is not tried again by itself.
 
 **Update the run worker when no build runs.** A restart loses every running build, `/fix` and check, and with more slots
 that is more of them. A person must then resume each item, and ask again for each `/fix`.
@@ -395,7 +416,8 @@ claim `unit-<id>-handoff`; pods, Secrets and policies exist only while something
 
 | The run or the item says | It means | Do |
 |---|---|---|
-| `quota_exceeded` in a run's failure | the quota has no room for another claim or pod | let waiting builds finish or stop their items; raise `runWorker.runs.quota`; lower `heldRetention` |
+| `quota_exceeded` in a run's failure | the quota has no room for another claim or pod | let waiting builds finish; free the claim of a stopped one (below); raise `runWorker.runs.quota`; lower `heldRetention`. Then start the work again |
+| `runtime_quota_full` at the verify gate | the same, for the checks of a build | the same, then Retry build |
 | `HANDOFF_LOST` | the build's disk is gone (its node on node-bound storage, or a deleted claim) | the item is built again; use network storage |
 | `CHECKPOINT_MISSING` | a plan step could not read the build before it | Retry build starts from the base |
 | `verify_could_not_run` | the checks could not start; only the run worker's log names why | read that log, then Retry build |

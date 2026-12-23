@@ -138,8 +138,23 @@ guide gives, and on the home cluster. A build waited for a slot, a cancel freed 
 
 - **Checks and gates of many builds can meet on one node.** Only a unit's proxy pod prefers a node of its own. On the home
   cluster three units ran on three nodes, and every later pod of all of them on one. What that does under load is not known.
-- **The log.** A slot that waits for its agent makes Quarkus log a blocked-thread warning with a stack every 2 seconds (4 MB
-  in 16 minutes with three slots). It was seen, not fixed.
+- **The four faults the proof found are fixed and not live-proven** (artyomsv/code-spire#690, 2026-12-23). No worker with the
+  fixes has run a build outside CI. Six limits stay:
+  - The two run pools have their own limit for the blocked-thread warning, the lane's `unprocessed-record-max-age.ms`. The
+    publication of an approved build runs on the control channel's threads and still warns after 60 seconds.
+  - An older version cannot read a stored `runtime_quota_full` result, nor load an item that has recorded it, also after a
+    retry. That was read in the code, not tried.
+  - The watchdog can still end a check or a publication of a kept build that begins while its stop of that same build runs.
+    The gap is older than these fixes and is one stop call long, once per sweep (5 minutes). A check may then end as "could
+    not run" or as failed with exit code 137, and Retry build repeats it. On Docker a publication may be recorded as
+    failed, also when its push had got through. It was never seen. To close it, every user of a
+    held build would have to wait for the watchdog, with a claim already written.
+  - A pod on a lost node that is already being deleted counts as stopped, so the watchdog is silent about it.
+  - `runtime_quota_full` names a refusal of the checks' claim, pods or policies. The run page reads a full quota from the
+    run's failure detail, by the Kubernetes arm's exact words. A quota that refuses for another reason than "exceeded quota"
+    keeps the general reason.
+  - The Docker socket's group was found with `group_add: ["0"]` on Docker Desktop only. The guide's command was not run on a
+    Linux host.
 
 **What would settle it.** A worker restart while three builds run, and three real agents at once.
 

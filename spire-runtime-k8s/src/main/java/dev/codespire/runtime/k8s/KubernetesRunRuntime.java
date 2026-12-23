@@ -173,9 +173,8 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
      */
     @Override
     public void cancel(RunHandle handle) {
-        String runId = handle.runId();
-        publishing.forget(runId);
-        teardown.cancel(runId, () -> attachments.closeAll(runId));
+        publishing.forget(handle.runId());
+        teardown.cancel(handle.runId(), () -> attachments.closeAll(handle.runId()));
     }
 
     /** Its create reads the unit's cancel mark between its steps, so a cancel must set it for any unit. */
@@ -223,6 +222,11 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     @Override
     public boolean publicationHeld(RunHandle handle) {
         return held.isHeld(handle.runId());
+    }
+
+    @Override
+    public boolean hasLiveProcess(RunHandle handle) {
+        return held.hasPodAtWork(handle.runId());
     }
 
     @Override

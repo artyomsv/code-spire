@@ -5,8 +5,10 @@ import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
 import io.fabric8.kubernetes.api.model.ConfigMap;
+import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -33,12 +35,16 @@ final class HeldUnits {
         }
     }
 
+    private final KubernetesClient client;
+    private final String namespace;
     private final UnitAnchor anchors;
     private final UnitTeardown teardown;
     private final HeldPublication publication;
     private final HandoffStore handoff;
 
     HeldUnits(KubernetesClient client, KubernetesRuntimeConfig config, HandoffStore handoff) {
+        this.client = client;
+        this.namespace = config.namespace();
         this.handoff = handoff;
         this.anchors = new UnitAnchor(client, config.namespace());
         this.teardown = new UnitTeardown(client, config.namespace());
@@ -48,6 +54,18 @@ final class HeldUnits {
     /** Read from the cluster, never from this worker's memory. False for a unit that is gone. */
     boolean isHeld(String runId) {
         return anchors.read(runId).filter(UnitAnchor::isHeld).isPresent();
+    }
+
+    /** False for a parked build, and while the only pod at work is the publisher of a permit, which no cancel stops. */
+    boolean hasPodAtWork(String runId) {
+        try {
+            boolean hasPermit = anchors.read(runId).flatMap(UnitAnchor::permitOf).isPresent();
+            List<Pod> pods = client.pods().inNamespace(namespace)
+                    .withLabel(UnitNames.UNIT_LABEL, UnitNames.digest(runId)).list().getItems();
+            return StoppablePods.isOneAtWork(pods, new StoppablePods.UnitOfRun(runId, hasPermit));
+        } catch (KubernetesClientException refused) {
+            throw ApiServerFault.failed("read of the pods of run " + runId, refused);
+        }
     }
 
     /** A parked unit is found by its anchor alone: the claim with the agent's work must be there too. */

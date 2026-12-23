@@ -112,19 +112,23 @@ of the check's row was set back by 30 minutes in the test's own database; everyt
 
 ## Faults found
 
-None stopped a build, and none was fixed here.
+None stopped a build. artyomsv/code-spire#690 fixed all four on 2026-12-23. The fixes are tested in CI and not
+live-proven; each entry says what changed.
 
 1. **A warning every 2 seconds for each busy slot.** `BlockedThreadChecker` logs `Thread Thread[build-runs-1,5,main] has
    been blocked for ... ms, time limit is 60000 ms` with a full stack, about 5 KB, from the first minute of every build
    to its end. With three slots that was 784 lines and 4 MB in 16 minutes, and it hides the worker's own lines. A review slot
-   does the same. A long wait is normal there.
+   does the same. A long wait is normal there. *Fixed:* a slot may be busy as long as its lane allows before the warning.
 2. **A held build is "stopped" again every 5 minutes.** `OrphanWatchdog` logs `publication is held; stopped the abandoned
    processes and retained their workspace` for each kept build, on Docker with one `could not be killed` warning for
-   each of its ended containers. It goes on as long as the build is kept.
+   each of its ended containers. It goes on as long as the build is kept. *Fixed:* a kept build with no running process
+   is passed by in silence; one that still runs is stopped and named.
 3. **The gate does not name a full quota.** `verify_could_not_run` is all that an operator sees, and a third build fails for good
-   although room may come back a minute later (step C).
+   although room may come back a minute later (step C). *Fixed in part:* the gate says `runtime_quota_full` and the run page
+   says what to do. Nothing is tried again by itself yet (artyomsv/code-spire#671).
 4. **The packaged run worker could not use the Docker socket on Docker Desktop.** It runs as user 1001. It started, but
    it could read no unit image until the container was given group 0 (`group_add: ["0"]`). The guide does not say so.
+   *Fixed:* `deploy/README.md` says how to find the socket's group and how to add it.
 
 ## What the proof did not cover
 

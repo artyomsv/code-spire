@@ -3,6 +3,8 @@ package dev.codespire.runtime.k8s;
 import dev.codespire.runtime.RuntimeCallFailedException;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import java.net.HttpURLConnection;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Pattern;
 
 /**
@@ -20,14 +22,15 @@ final class ApiServerFault {
     /** The quota admission plugin's words; a Forbidden with them is a full namespace, not a missing permission. */
     private static final String QUOTA_TEXT = "exceeded quota";
 
-    private static final String QUOTA_EXCEEDED = ", quota_exceeded";
+    private static final String QUOTA_EXCEEDED = "quota_exceeded";
 
     private ApiServerFault() {
     }
 
     /** The exception the arm throws to the worker for a failed call: what failed, and the answer; no cause. */
     static RuntimeCallFailedException failed(String what, KubernetesClientException fault) {
-        return new RuntimeCallFailedException(what + ": " + describe(fault));
+        String message = what + ": " + describe(fault);
+        return isQuota(fault) ? RuntimeCallFailedException.quotaFull(message) : new RuntimeCallFailedException(message);
     }
 
     static String describe(KubernetesClientException fault) {
@@ -36,15 +39,19 @@ final class ApiServerFault {
             return "the API server could not be reached";
         }
         String reason = fault.getStatus() == null ? null : fault.getStatus().getReason();
-        if (reason == null || !REASON.matcher(reason).matches()) {
-            return "the API server answered " + code;
+        List<String> named = new ArrayList<>();
+        if (reason != null && REASON.matcher(reason).matches()) {
+            named.add(reason);
         }
-        return "the API server answered " + code + " (" + reason + (isQuota(fault) ? QUOTA_EXCEEDED : "") + ")";
+        if (isQuota(fault)) {
+            named.add(QUOTA_EXCEEDED);
+        }
+        return "the API server answered " + code + (named.isEmpty() ? "" : " (" + String.join(", ", named) + ")");
     }
 
     /** Read from the Status message, of which nothing is carried: it names the quota and the namespace's use. */
-    private static boolean isQuota(KubernetesClientException fault) {
-        String message = fault.getStatus().getMessage();
+    static boolean isQuota(KubernetesClientException fault) {
+        String message = fault.getStatus() == null ? null : fault.getStatus().getMessage();
         return fault.getCode() == HttpURLConnection.HTTP_FORBIDDEN && message != null && message.contains(QUOTA_TEXT);
     }
 }

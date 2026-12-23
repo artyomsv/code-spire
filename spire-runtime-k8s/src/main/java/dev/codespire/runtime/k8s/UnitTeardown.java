@@ -108,8 +108,7 @@ final class UnitTeardown {
      * @param spared names of a pod and a Secret that stay
      */
     private void deleteEvery(String runId, Set<String> spared, Consumer<String> fault) {
-        for (String pod : List.of(UnitNames.proxyPod(runId), UnitNames.webPod(runId), UnitNames.unitPod(runId),
-                UnitNames.gatePod(runId), UnitNames.publisherPod(runId))) {
+        for (String pod : StoppablePods.names(runId)) {
             if (spared.contains(pod)) {
                 continue;
             }

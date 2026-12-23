@@ -14,6 +14,16 @@ it('says what to change when an API key has no model proxy, and leaves a fork it
   expect(runRefusal('BAD_COMMAND', 'IllegalStateException: fork_requires_credential_proxy')).toBeNull();
 });
 
+it('says what to do when the run namespace is full, and only then', () => {
+  const full = 'could not create the unit of run TEST-run: the API server answered 403 (Forbidden, quota_exceeded)';
+  expect(runRefusal('RUNTIME_UNAVAILABLE', full)).toContain('raise the quota');
+  expect(runRefusal('RUNTIME_UNAVAILABLE', 'could not create the unit of run TEST-run: the API server answered 403 (Forbidden)')).toBeNull();
+  expect(runRefusal('RUNTIME_UNAVAILABLE', 'could not create the unit of run TEST-run: the API server answered 403 (quota_exceeded)')).toContain('raise the quota');
+  expect(runRefusal('WORKER_FAILED', `the build's checkpoint was not observed: the publisher pod could not be created: ${full}`)).toContain('raise the quota');
+  expect(runRefusal('RUNTIME_UNAVAILABLE', null)).toBeNull();
+  expect(runRefusal('AGENT_FAILED', full)).toBeNull();
+});
+
 it('leaves a failure that only mentions a refusal as it came', () => {
   expect(runRefusal('BAD_COMMAND', 'IllegalStateException: TEST: credential_proxy_required')).toBeNull();
   expect(runRefusal('BAD_COMMAND', 'credential_proxy_required, TEST')).toBeNull();
