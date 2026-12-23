@@ -5,12 +5,14 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.StepSummary;
 import dev.codespire.secrets.SecretScrub;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * Reads the step summary a held build handed over (M4 slice 8, §6.8, A9, A13) into the contract's capped record.
@@ -42,6 +44,16 @@ final class StepSummaries {
     /** The summary the publisher reported, scrubbed; null when none arrived or it was not a JSON object. */
     static StepSummary from(PublisherOutcome outcome, SecretScrub scrub) {
         return outcome.stepSummary().flatMap(json -> parse(json, scrub)).orElse(null);
+    }
+
+    /** A held build that failed or was refused, with the summary its agent wrote: it says what the agent left, and why. */
+    static RunResult attached(RunResult result, PublisherOutcome outcome, Supplier<SecretScrub> scrub) {
+        if (outcome.stepSummary().isEmpty()) return result;
+        return switch (result) {
+            case RunResult.RunFailed failed -> failed.withStepSummary(from(outcome, scrub.get()));
+            case RunResult.RunFinished finished -> finished.withStepSummary(from(outcome, scrub.get()));
+            default -> result;
+        };
     }
 
     static Optional<StepSummary> parse(String json, SecretScrub scrub) {

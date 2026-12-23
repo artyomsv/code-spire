@@ -196,10 +196,12 @@ class LatePublishHeldTest {
     @Test
     void aBuildThatCannotBeParkedIsNotReadyAndKeepsItsUsage() {
         arm.parkFails = new IllegalStateException("TEST-secret stays");
+        arm.gate = List.of(HeldRunLauncherTest.SUMMARY, HeldRunLauncherTest.CHECKPOINT);
 
         RunResult.RunFailed failed = assertPublisherFailed(launch());
 
         assertTrue(failed.detail().startsWith(UnitRelease.NOT_PARKED), failed.detail());
+        assertEquals(List.of("LEFT T1: TEST-reason"), failed.stepSummary().deviations(), "the new failure keeps the summary");
     }
 
     @Test

@@ -81,6 +81,19 @@ final class PublisherEnvironments {
     }
 
     /**
+     * The commit of the pull request's base that init merges before the agent starts and that the gate excuses
+     * (artyomsv/code-spire#694): one name and one value for init, the held publisher and the permitted one.
+     */
+    private static final String MERGED_BASE_TIP = "SPIRE_MERGED_BASE_TIP";
+
+    /** What init is told when the build works on the pull request's own branch: the base to keep, and what to merge. */
+    static ContainerSpec heldInit(ContainerSpec init, RunCommand.ExecuteWorkRun command) {
+        ContainerSpec fetching = RunUnitBuilder.withVariable(init, RunUnitBuilder.FETCH_BRANCH, command.execution().protectedBranch());
+        return command.mergedBaseTip() == null ? fetching
+                : RunUnitBuilder.withVariable(fetching, MERGED_BASE_TIP, command.mergedBaseTip());
+    }
+
+    /**
      * What the held publisher is told beside the ordinary environment. A land fix's merged base tip: the held gate sees the
      * base merge before any permit exists, so it excuses the same orchestrator-issued tip the permit will; without it a base
      * that edited a workflow is refused before any checkpoint (M4 slice 7a). A build that starts from a checkpoint names its
@@ -92,7 +105,7 @@ final class PublisherEnvironments {
         String start = command.execution().startFromHead();
         if (command.mergedBaseTip() == null && start == null && !command.emptyAllowed()) return publisher;
         Map<String, String> env = new HashMap<>(publisher.environment());
-        if (command.mergedBaseTip() != null) env.put("SPIRE_MERGED_BASE_TIP", command.mergedBaseTip());
+        if (command.mergedBaseTip() != null) env.put(MERGED_BASE_TIP, command.mergedBaseTip());
         if (start != null) env.put("SPIRE_START_HEAD", start);
         if (command.emptyAllowed()) env.put("SPIRE_EMPTY_ALLOWED", "1");
         return new ContainerSpec(publisher.image(), publisher.argv(), Map.copyOf(env), publisher.mounts());
@@ -123,7 +136,7 @@ final class PublisherEnvironments {
         }
         Map<String, String> env = new HashMap<>();
         env.put("SPIRE_EXPECTED_REMOTE_HEAD", permit.expectedRemoteHead());
-        if (permit.mergedBaseTip() != null) env.put("SPIRE_MERGED_BASE_TIP", permit.mergedBaseTip());
+        if (permit.mergedBaseTip() != null) env.put(MERGED_BASE_TIP, permit.mergedBaseTip());
         return env;
     }
 }

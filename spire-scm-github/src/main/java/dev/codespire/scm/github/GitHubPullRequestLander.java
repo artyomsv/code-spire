@@ -42,6 +42,8 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     private static final ObjectMapper MESSAGES = new ObjectMapper();
     /** GitHub's merge state of a pull request that conflicts with its base. */
     static final String DIRTY = "dirty";
+    /** The merge states whose land fix merges the base branch. */
+    private static final Set<String> MERGES_BASE = Set.of(DIRTY, "behind");
 
     private final GitHubClient client;
 
@@ -57,7 +59,25 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     @Override
     public LandState read(RepoRef repo, long pullRequest) {
         JsonNode pull = pull(repo, pullRequest);
-        return landState(pull, checks(repo, headOf(pull)));
+        CheckSummary checks = checks(repo, headOf(pull));
+        return landState(MERGES_BASE.contains(pull.path("mergeable_state").asText("")) ? onCurrentBase(repo, pull) : pull, checks);
+    }
+
+    /**
+     * A land fix merges the base branch, so it needs its commit of now, as {@link #atBaseTip} says for a review. For an open
+     * pull request a branch that is not found fails the read, which land tries again: GitHub's older commit would leave the
+     * conflict there. A closed one is not fixed, and its base may be gone for good, so it is read as it is.
+     */
+    private JsonNode onCurrentBase(RepoRef repo, JsonNode pull) {
+        if (!"open".equals(text(pull.path("state"))) || !(pull.path("base") instanceof ObjectNode base)) return pull;
+        String branch = base.path("ref").asText("");
+        String tip = refSha(repo, encodeBranch(branch));
+        if (tip == null) {
+            throw new IllegalStateException("GitHub has no base branch " + branch + " in " + repo.full()
+                    + ", so the commit a land fix must merge is not known");
+        }
+        base.put("sha", tip);
+        return pull;
     }
 
     /**

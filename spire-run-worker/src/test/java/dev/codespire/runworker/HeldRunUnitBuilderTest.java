@@ -149,9 +149,11 @@ class HeldRunUnitBuilderTest {
         RunUnitSpec merging=builder.builtHeld(landFix("TEST-run").withMergedBaseTip("e".repeat(40)),new CodexAdapter()).unit();
         assertEquals("e".repeat(40),merging.publisher().environment().get("SPIRE_MERGED_BASE_TIP"));
         assertEquals(List.of("spire-publish-held"),merging.publisher().argv());
+        assertEquals("e".repeat(40),merging.init().environment().get("SPIRE_MERGED_BASE_TIP"),"init merges the commit the gate excuses");
         assertFalse(merging.agent().environment().containsKey("SPIRE_MERGED_BASE_TIP"));
         RunUnitSpec failedChecks=builder.builtHeld(landFix("TEST-run"),new CodexAdapter()).unit();
         assertFalse(failedChecks.publisher().environment().containsKey("SPIRE_MERGED_BASE_TIP"));
+        assertFalse(failedChecks.init().environment().containsKey("SPIRE_MERGED_BASE_TIP"));
     }
     @Test void aPermitMustExcuseTheSameBaseTipAsTheHeldBuild() throws Exception {
         RunCommand.ExecuteWorkRun merging=landFix("TEST-run").withMergedBaseTip("e".repeat(40));RunUnitSpec held=builder.builtHeld(merging,new CodexAdapter()).unit();

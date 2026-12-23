@@ -547,7 +547,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   step summary (nothing pushed); Stop (`REVIEW_FIX_STOPPED`) ends a handed-over item. A `/fix` and a batch never run at once: both
   take `WorkReviewFixRows.lock`. A pull request that conflicts with its base while its review waits for checks gets a
   batch too (V158, artyomsv/code-spire#664; the main path live-proven 2026-12-22 on `spire-test` #184): the wait's read stores the conflict, the item sweep
-  never asks the forge. GitHub's `base.sha` and `baseRefOid` are stale: merge the branch's current commit.
+  never asks the forge. GitHub's `base.sha` and `baseRefOid` are stale: merge the branch's current commit. Init makes that merge (`BaseMerge`,
+  artyomsv/code-spire#694): never ask an agent to merge a base, because it may not change the protected files a merge changes.
   The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
 
 - **AI providers: shared keys** (V159, ADR-018/023/031 amended 2026-12-22; live-proven the same day on an isolated copy of the dev stack on Docker). `harness_credential` is the one
@@ -567,7 +568,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   a log line or an exception: only a `StoreFault` leaves the module. The address check is `AddressGuard`, at each connect; it has no switch
   for loopback, so a test reaches its server at a private address (`TestAddresses`, `S3TestServer`). It is not the `BlobStore` port
   (docs/UNVERIFIED.md, "Build storage setting").
-  **Step 1 of the use** (artyomsv/code-spire#674, V162, run worker V8, ADR-053 amended; in CI, not live-proven): everything but the upload
+  **Step 1 of the use** (artyomsv/code-spire#674, V163, run worker V8, ADR-053 amended; in CI, not live-proven): everything but the upload
   itself, which is artyomsv/code-spire#682, so every build still stays on its disk. Only a 404 means that a build is lost: every other
   fault is `STORE_UNAVAILABLE` and must release, cancel or report nothing. The claim names the object before it can exist, and
   the disk goes only after `stored_at`. A new way to end a held build must leave `released_at`, or its object is never deleted. A

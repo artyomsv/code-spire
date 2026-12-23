@@ -79,6 +79,10 @@ tasks.test {
     inputs.file(rootProject.layout.projectDirectory.file("deploy/helm/spire/files/unit-sizes.yaml"))
         .withPropertyName("chartUnitSizes")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    // TestImages builds an agent from this script. Undeclared, a change to it takes the old result from the cache.
+    inputs.file(rootProject.layout.projectDirectory.file("deploy/agent/spire-agent-entrypoint.sh"))
+        .withPropertyName("agentEntrypoint")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     // Each stop of the worker needs an application of its own (WorkerStopCase), and the clients of a stopped
     // application outlive it. Gradle's 512 MB were full at the third application.
     maxHeapSize = "2g"

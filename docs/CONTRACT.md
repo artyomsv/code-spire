@@ -41,7 +41,9 @@ leniently (unknown fields and non-text items skipped; a value that is not a JSON
 most 20 items per list, cuts an item over 500 characters on a character boundary with an ellipsis, strips control
 characters and scrubs every credential the run was given. The record refuses anything over those caps. Null means
 no summary, never an empty one, and a ready written before the field existed reads as null; the six-component
-constructor carries none, and `withStepSummary` rebuilds with it. `deviationsIncomplete` is true when the deviations
+constructor carries none, and `withStepSummary` rebuilds with it. A held build that failed or that the gate refused
+carries it too (`RunFailed.stepSummary`, `RunFinished.stepSummary`, artyomsv/code-spire#694), null when there is none.
+`deviationsIncomplete` is true when the deviations
 were not read whole: no list, an item that is not text, more than 20 items, a field written twice, or text after the
 object. It is false in a summary written before
 the field existed. Only a check repair acts on it.
@@ -456,13 +458,21 @@ current generation's batches with their run and verify outcome.
 **A conflict (artyomsv/code-spire#664, V158).** GitHub starts no `pull_request` workflow on a pull request that conflicts
 with its base. The review wait's own read of the pull request stores `review_checks_wait.conflicting` (null until GitHub
 has said; an unknown answer keeps the last one), and the item sweep reads that row, never the forge. With Review `auto`
-such an item gets one batch, kind `conflict`: the run merges the base branch's current commit, named by its id, and
-gets it as its merged base, as a land fix does. While that commit is not known no batch starts. A review skipped for
+such an item gets one batch, kind `conflict`. The run's init merges the base branch's current commit before the agent
+starts (`SPIRE_MERGED_BASE_TIP`, `BaseMerge`; a land fix for a conflict or a branch behind does the same) and commits
+it with its conflict marks, so the agent only resolves the files listed in `.git/spire-conflicts` and the base's
+protected files stay as the base has them. A last bundle that still holds a mark fails the run `MERGE_UNRESOLVED`: an end mark of this merge, or, in a file that
+conflicted, more opening or separator lines than its own text has (`OwnMarkLines` makes the merge again to know). A protected file that both sides changed is refused as protected when it
+stays as the pull request had it, because that would undo the base's change: a person resolves it. While that commit is not known no batch starts. A review skipped for
 failed checks gets it too when its checks can no longer finish. Failed checks on the same head, those of a list that has
 not finished included, are repaired in the same batch, kind
 `checks` with `base_tip` set; checks whose logs name no place do not stop the repair. Checks that are green start the
 review, and land repairs the conflict. The hand-off reasons name the conflict: `review_fix_conflict_left` (any target
-of the batch left, or not reported: nothing was pushed, so the conflict stands), `review_fix_conflict_run_failed`, `review_fix_conflict_already_tried`, `review_fix_conflict_limit_reached`. A push
+of the batch left, or not reported: nothing was pushed, so the conflict stands), `review_fix_conflict_run_failed`, `review_fix_conflict_already_tried`, `review_fix_conflict_limit_reached`,
+and `review_fix_merge_missing` (marks are left, or the base's commit is not in the build). `review_fix_protected_paths`
+is for every kind of batch: the gate refused it, and the batch's note names the files. A batch that merges the base and
+was handed over for a failed run, a missing merge or protected files does not use its head up: a Recheck makes a new
+one, and the earlier one stays in the list, superseded (`WorkReviewFixHeads.release`, V162). One whose fixer left a target does. A push
 that conflicts again ends its batch as `conflicted`. With another Review mode the item waits with
 `review_waits_on_conflict`; `waitsOnConflict` on the review's list row and detail says the same for every pull request. A
 conflict just found holds a start that is not green once per round, until the next read (`conflicting_since`, asked for in

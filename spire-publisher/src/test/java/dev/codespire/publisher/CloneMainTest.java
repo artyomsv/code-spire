@@ -86,6 +86,26 @@ class CloneMainTest {
                 () -> CloneMain.depthOf(Map.of("SPIRE_CLONE_DEPTH", "deep"))).getMessage().contains("not a number"));
     }
 
+    /** A base to merge that is no full sha is refused by name before the clone, never merged as whatever it resolves to. */
+    @Test void aBaseTipThatIsNoFullShaIsCloneFailed() {
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        Map<String, String> env = Map.of(
+                "SPIRE_REMOTE_URI", "https://forge.example.com/TEST/repo.git",
+                "SPIRE_BRANCH", "spire/work-TEST",
+                "SPIRE_BASE_COMMIT", "0123456789abcdef0123456789abcdef01234567",
+                "SPIRE_CLONE_USERNAME", "TEST-user",
+                "SPIRE_CLONE_SECRET", "TEST-secret-value",
+                "SPIRE_WORKSPACE_DIR", dir.resolve("ws").toString(),
+                "SPIRE_MERGED_BASE_TIP", "main");
+
+        assertEquals(1, CloneMain.run(env, new PrintStream(captured, true)));
+
+        String text = captured.toString();
+        assertTrue(text.contains("CLONE_FAILED"), text);
+        assertTrue(text.contains("SPIRE_MERGED_BASE_TIP must be a full sha"), text);
+        assertFalse(Files.exists(dir.resolve("ws")));
+    }
+
     /** {@code run} reports a malformed ref as CLONE_FAILED, before any network call. */
     @Test void aBadFetchRefIsCloneFailed() {
         ByteArrayOutputStream captured = new ByteArrayOutputStream();
