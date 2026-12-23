@@ -5,8 +5,12 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import javax.sql.DataSource;
 
 /** The last status of each run worker. {@link FactorySlots} reads the slots of the ones seen lately. */
@@ -18,6 +22,10 @@ public class RunWorkers {
 
     @Inject
     DataSource dataSource;
+
+    /** One run worker whose slots count now. */
+    public record Seen(String arm, int slots, Instant seenAt) {
+    }
 
     /**
      * Keeps the status, and forgets the workers not seen for a day. Only a status that was just kept removes others, so
@@ -52,5 +60,21 @@ public class RunWorkers {
         } catch (SQLException failure) {
             throw WorkSourceRegistry.database(failure);
         }
+    }
+
+    /** The workers whose slots {@link FactorySlots#usage(Connection)} counts on the same snapshot, in a fixed order. */
+    static List<Seen> seenLately(Connection c) throws SQLException {
+        List<Seen> seen = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT arm, build_slots, seen_at FROM run_worker WHERE seen_at > now() - make_interval(secs => ?)"
+                        + " ORDER BY arm, worker_id")) {
+            ps.setLong(1, FactorySlots.WORKER_SILENCE.toSeconds());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    seen.add(new Seen(rs.getString(1), rs.getInt(2), rs.getTimestamp(3).toInstant()));
+                }
+            }
+        }
+        return seen;
     }
 }

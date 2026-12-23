@@ -14,7 +14,10 @@ import { workReason } from './workReasons';
 import { FILTERS, filterById, nextAction } from './workJourney';
 import { useTicketTitles } from './useTicketTitles';
 import { useWorkItemChanges } from './useWorkItemChanges';
+import type { QueuePlace } from './factoryQueueApi';
+import { queueText } from './workQueue';
 import { workKeys } from './workQueries';
+import BuildSlots from './BuildSlots';
 import WorkItemTable from './WorkItemTable';
 import DecisionPanel from './DecisionPanel';
 import PastDecisions from './PastDecisions';
@@ -37,7 +40,14 @@ const STATES = new Map(Object.entries({
   failed: { label: 'Failed', tone: 'failed' },
 } satisfies Record<WorkWorkflowStatus, { label: string; tone: string }>));
 
-export function WorkflowStatus({ status }: { status: string }) {
+interface WorkflowStatusProps {
+  status: string;
+  /** The place of an item that waits for a build slot (`queuePlace`); it says more than "Active". */
+  queue: QueuePlace | null;
+}
+
+export function WorkflowStatus({ status, queue }: WorkflowStatusProps) {
+  if (queue) return <span className={`pill ${queue.reason === 'waiting_for_slot' ? 'cancelled' : 'refused'}`}>{queueText(queue)}</span>;
   const state = STATES.get(status) ?? { label: `Unknown (${status})`, tone: 'refused' };
   return <span className={`pill ${state.tone}`}>{state.label}</span>;
 }
@@ -72,7 +82,10 @@ function useRefresh() {
   const client = useQueryClient();
   const [notice, setNotice] = useState(''), [scanning, setScanning] = useState(false);
   const admin = canAdminister(useMe().me);
-  const reread = () => void client.invalidateQueries({ queryKey: workKeys.lists() });
+  function reread() {
+    void client.invalidateQueries({ queryKey: workKeys.lists() });
+    void client.invalidateQueries({ queryKey: workKeys.queue() });
+  }
 
   // A source is re-read every 5 minutes unless a scan is requested, so Refresh asks for one first.
   // The request only sets a flag; the scanner reads the tracker on its next sweep, about 30 seconds
@@ -108,6 +121,7 @@ function WorkItemsHeader({ query, refresh }: HeaderProps) {
     <div className="prov-head">
       <h2 className="prov-title">Work items</h2>
       {updatedAt && <span className={error ? 'chip warn' : 'prov-sub'}>{error ? `Not updated since ${formatEventTime(updatedAt)}` : `Updated ${formatEventTime(updatedAt)}`}</span>}
+      <BuildSlots />
       {feed.status === 'down' && <span className="chip warn">Live updates paused</span>}
       <div className="prov-actions">
         <button className="btn-ghost" type="button" onClick={() => setParams({ ...Object.fromEntries(params), history: '1' })}>Past decisions</button>

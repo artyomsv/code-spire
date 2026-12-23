@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeSet;
 import java.util.UUID;
 
 /**
@@ -25,7 +26,8 @@ import java.util.UUID;
  * shows the order calls {@link #of}.
  *
  * <p>The rows of one repository never change places, so each repository has its own sorted queue and only the first
- * row of each is compared.
+ * row of each is compared. Those first rows are kept sorted, and a row that takes a slot moves only its own repository:
+ * the screens and the passes make the whole order again and again, so its cost must not be rows times repositories.
  */
 public final class FactoryOrder {
 
@@ -44,8 +46,8 @@ public final class FactoryOrder {
         DRAFT
     }
 
-    /** One waiting row. {@code attemptId} is the key of its effect row. */
-    public record Pending(Kind kind, UUID attemptId, UUID repositoryId, Instant createdAt) {
+    /** One waiting row of the item {@code workItemId}. {@code attemptId} is the key of its effect row. */
+    public record Pending(Kind kind, UUID attemptId, String workItemId, UUID repositoryId, Instant createdAt) {
     }
 
     /** The rank is computed once: it holds for the whole order, which is made at one moment. */
@@ -65,6 +67,9 @@ public final class FactoryOrder {
 
     private final Map<UUID, Integer> inUse;
 
+    /** The first row of each queue, sorted with {@link #inUse}: take a repository's row out before its count changes. */
+    private final TreeSet<Ranked> heads;
+
     private final Instant now;
 
     FactoryOrder(Collection<Pending> pendingRows, Map<UUID, Integer> inUseByRepository, Instant now) {
@@ -73,6 +78,8 @@ public final class FactoryOrder {
         pendingRows.stream().map(row -> new Ranked(row, rank(row, now)))
                 .sorted(Comparator.comparingLong(Ranked::rank).thenComparing(Ranked::createdAt).thenComparing(Ranked::attemptId))
                 .forEach(ranked -> queues.computeIfAbsent(ranked.row().repositoryId(), repository -> new ArrayDeque<>()).add(ranked));
+        heads = new TreeSet<>(firstToGo(inUse));
+        queues.values().forEach(queue -> heads.add(queue.getFirst()));
     }
 
     /**
@@ -82,7 +89,7 @@ public final class FactoryOrder {
      * @param pendingRows       every waiting row, with no limit ({@link FactoryQueueRows#pending()}); a part of them
      *                          gives a part of the order, with wrong places
      * @param inUseByRepository the slots in use now, and
-     * @param now               the moment they were counted, both from one {@link FactorySlots#usage()}
+     * @param now               the moment they were counted, both from one {@link FactoryQueueView.Found}
      */
     public static List<Pending> of(Collection<Pending> pendingRows, Map<UUID, Integer> inUseByRepository, Instant now) {
         FactoryOrder order = new FactoryOrder(pendingRows, inUseByRepository, now);
@@ -96,15 +103,18 @@ public final class FactoryOrder {
 
     /** Takes the row that goes first now, or nothing when no row is left. */
     Optional<Pending> next() {
-        Optional<Deque<Ranked>> first = queues.values().stream().min(Comparator.comparing(Deque::getFirst, firstToGo(inUse)));
-        if (first.isEmpty()) {
+        Ranked first = heads.pollFirst();
+        if (first == null) {
             return Optional.empty();
         }
-        Pending row = first.get().removeFirst().row();
-        if (first.get().isEmpty()) {
-            queues.remove(row.repositoryId());
+        Deque<Ranked> queue = queues.get(first.row().repositoryId());
+        queue.removeFirst();
+        if (queue.isEmpty()) {
+            queues.remove(first.row().repositoryId());
+        } else {
+            heads.add(queue.getFirst());
         }
-        return Optional.of(row);
+        return Optional.of(first.row());
     }
 
     /**
@@ -115,12 +125,19 @@ public final class FactoryOrder {
     boolean isStillFirst(Pending row, Map<UUID, Integer> counts) {
         Comparator<Ranked> firstToGo = firstToGo(counts);
         Ranked taken = new Ranked(row, rank(row, now));
-        return queues.values().stream().map(Deque::getFirst).noneMatch(head -> firstToGo.compare(head, taken) < 0);
+        return heads.stream().noneMatch(head -> firstToGo.compare(head, taken) < 0);
     }
 
     /** The row took a slot, so its repository has one more in use. */
     void holds(Pending row) {
+        Deque<Ranked> queue = queues.get(row.repositoryId());
+        if (queue != null) {
+            heads.remove(queue.getFirst());
+        }
         inUse.merge(row.repositoryId(), 1, Integer::sum);
+        if (queue != null) {
+            heads.add(queue.getFirst());
+        }
     }
 
     /** The rows nobody took, in no order. */

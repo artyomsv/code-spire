@@ -56,7 +56,7 @@ export default {
     { h: 'How the app gets data', items: [
       'There is one way. React Query keeps each server answer, and a WebSocket frame says that something changed. No screen polls.',
       '`api.ts` wraps every REST call. An auth failure (HTTP 499) starts a sign-in for the prefix that refused.',
-      'Reviews, Runs and Work items read pages of 50 from the server. Filter, search and page live in the URL (`useListParams`, `Pager`). A live frame re-reads the cached pages.',
+      'Reviews, Runs and Work items read pages of 50 from the server. Filter, search and page live in the URL (`useListParams`, `Pager`). A live frame re-reads the cached pages. The Work items list also shows the build slots in use and how much work waits (`/api/factory-queue`).',
       '`useLiveSocket` is the only place that opens a socket. After a drop it checks the session, then connects again after 1.5 s.',
       '`liveCache.ts` is the only place where a frame reaches the cache. It first cancels a REST read of the same key, so an old answer cannot replace a new frame.',
     ] },

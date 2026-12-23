@@ -25,7 +25,7 @@ public class FactoryQueue {
     FactoryQueueRows rows;
 
     @Inject
-    FactorySlots slots;
+    FactoryQueueView view;
 
     @Inject
     WorkVerifyDispatcher checks;
@@ -36,12 +36,25 @@ public class FactoryQueue {
     @Inject
     WorkPrepareDispatcher drafts;
 
+    @Inject
+    FactoryQueueNotices notices;
+
     @Scheduled(every = "${spire.work-run-interval:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void pass() {
+        try {
+            sendWaiting();
+        } finally {
+            notices.tell();
+        }
+    }
+
+    private void sendWaiting() {
         rows.rearmNeverRan();
         rows.checksWithoutCommands().forEach(this::settle);
-        FactorySlots.Usage usage = slots.usage();
-        FactoryOrder order = new FactoryOrder(rows.pending(), usage.byRepository(), usage.now());
+        FactoryQueueView.Found found = view.find();
+        FactorySlots.Usage usage = found.usage();
+        notices.found(usage, found.pending());
+        FactoryOrder order = new FactoryOrder(found.pending(), usage.byRepository(), usage.now());
         send(order, usage.free());
         // These wait for a slot. One that is stale, or that has no commands after all, does not have to. A build and a
         // draft would ask the tracker and the forge first, so they wait for their turn.

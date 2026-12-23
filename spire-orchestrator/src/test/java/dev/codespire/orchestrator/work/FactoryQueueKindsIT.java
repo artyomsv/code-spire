@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.orchestrator.work.FactoryOrder.Kind;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import jakarta.inject.Inject;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,27 @@ import org.junit.jupiter.api.Test;
 @QuarkusTest
 @TestSecurity(user = "TEST-spec-admin", roles = "spire-admin")
 class FactoryQueueKindsIT extends WorkStepsFixture {
+
+    @Inject FactoryQueueView view;
+
+    /** The build of an item is in {@link FactoryQueueViewIT}. */
+    @Test
+    void theItemOfADraftAndOfACheckHasAPlace() throws Exception {
+        String id = started("autonomous", 94);
+        workerWithSlots(0);
+        assertEquals(List.of(Kind.DRAFT), queueKinds());
+        assertTrue(view.find().shown().places().containsKey(id), "a draft");
+
+        executeWith("DELETE FROM run_worker");
+        saga.on(artifact(dispatched(), SPEC));
+        draftSweep.sweep();
+        saga.on(artifact(dispatched(), plan(1)));
+        dispatcher.drain();
+        saga.on(ready(last(), "1".repeat(40), "TEST-decision"));
+        workerWithSlots(0);
+        assertEquals(List.of(Kind.CHECK), queueKinds());
+        assertTrue(view.find().shown().places().containsKey(id), "a check");
+    }
 
     @Test
     void aFirstStepIsAFirstBuildAndTheLaterOnesAndARetryContinueTheItem() throws Exception {
