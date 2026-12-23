@@ -56,13 +56,15 @@ final class WorkReviewFixFailure {
                 return publication(c, facts, run);
             }
         }
-        if (WorkReviewFixLifecycle.PUSH_AGAIN.equals(item.reason()) && WorkReviewFixLifecycle.inProgress(facts)
+        if (WorkReviewFixLifecycle.inProgress(facts)
                 && !"publication_failed".equals(refusal.reason())) {
             var request = WorkReviewFixLifecycle.request(facts);
             String reason = "review_fix_publication_failed";
             WorkReviewFixRows.handed(c, request.progress().attemptId(), reason,
-                    "checkpoint_lost".equals(refusal.reason()) ? "CHECKPOINT_MISSING" : "GATE_REFUSED");
-            return WorkReviewFixLifecycle.handed(item, reason, request.progress().execution());
+                    "checkpoint_lost".equals(refusal.reason()) ? "CHECKPOINT_MISSING" : null);
+            var execution = item.progress().execution();
+            return WorkReviewFixLifecycle.handed(item, reason, execution != null && WorkReviewFixRows.pushed(c, execution)
+                    ? execution : request.progress().execution());
         }
         return WorkItemLifecycle.state(item, "stopped", refusal.reason(), "WORK_ITEM_REFUSED",
                 item.gate(), item.progress().reserve(false));
@@ -71,7 +73,8 @@ final class WorkReviewFixFailure {
     private static WorkItemEvent publication(Connection c, List<WorkItemEvent> facts,
                                               FactoryRunProjection.RunView run) throws SQLException {
         WorkItemEvent request = WorkReviewFixLifecycle.request(facts);
-        RunFailureCause cause = RunFailureCause.of(run.failureCause());
+        RunFailureCause cause = "push_gate_refused".equals(run.status()) ? RunFailureCause.GATE_REFUSED
+                : RunFailureCause.of(run.failureCause());
         String reason = cause == RunFailureCause.PUSH_REJECTED
                 ? "review_fix_forge_refused" : "review_fix_publication_failed";
         String note = cause == RunFailureCause.PUSH_REJECTED ? PushFailure.category(run.failureDetail()) : cause.name();

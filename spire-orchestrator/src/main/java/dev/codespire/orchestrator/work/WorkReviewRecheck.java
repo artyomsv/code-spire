@@ -27,8 +27,23 @@ class WorkReviewRecheck {
                 && "deliver".equals(item.progress().attemptPhase());
     }
 
-    WorkItemTransitions.Outcome prepare(Connection c, List<WorkItemEvent> facts,
-            WorkItemTransitions.Observation observed, WorkItemEvent next, boolean unchanged) throws SQLException {
+    @Inject WorkDelivery deliveries;
+
+    record Evidence(List<WorkItemEvent> facts, WorkItemTransitions.Observation observed, WorkItemEvent next,
+                    boolean unchanged) {}
+    private record Batch(WorkItemEvent item, String review, UUID fix) {}
+    private record Round(Batch batch, String run, boolean mergesBase) {}
+    private record Dispatch(WorkItemEvent item, WorkControl control, UUID fix) {}
+
+    static boolean unchanged(WorkItemEvent seen, WorkItemTransitions.Observation observed, WorkLandReads forge) {
+        return seen != null && legacy(seen) && observed.evidence().failure() == null
+                && forge.reviewedHeadUnchanged(seen, observed.source());
+    }
+
+    WorkItemTransitions.Outcome prepare(Connection c, Evidence evidence) throws SQLException {
+        var facts = evidence.facts();
+        var observed = evidence.observed();
+        var next = evidence.next();
         var item = facts.getLast();
         boolean limit = LIMITS.contains(item.reason());
         if (!limit && !legacy(item) && !FAILURES.contains(item.reason())) return null;
@@ -40,31 +55,44 @@ class WorkReviewRecheck {
         String review = ReviewIds.reviewId(observed.source().repository(), reviewed.pullRequest().number());
         WorkReviewFixRows.lock(c, review);
         if (unsettled(c, item.workItemId())) return conflict(item, "publication_unavailable");
-        Boolean mergesBase = matchingBatch(c, item, review, fix);
+        Boolean mergesBase = matchingBatch(c, new Batch(item, review, fix));
         if (mergesBase == null) {
             // A cap reached before review started has no review attempt or batch of its own.
             if (limit && "policy_cap_reached".equals(next.reason())) return conflict(item, item.reason());
             return null;
         }
-        String run = null;
-        if (!limit) {
-            var span = facts.reversed().stream().takeWhile(event -> event != request).toList();
-            if (span.stream().anyMatch(event -> "deliver".equals(event.phase())
-                    && "PHASE_COMPLETED".equals(event.milestone()))) return null;
-            var claims = span.stream().filter(event -> "BUILD_DISPATCH_CLAIMED".equals(event.milestone())).toList();
-            if (claims.isEmpty()) return null;
-            var dispatch = claims.getFirst();
-            if (dispatch.control() == null || dispatch.control().build() == null
-                    || !dispatch.progress().attemptId().equals(dispatch.control().build().buildAttemptId())) return null;
-            if (legacy(item)) {
-                if (!refusals.matches(c, new LegacyReviewRefusal.Evidence(span, request, dispatch.control()))) return null;
-                if (!unchanged) return conflict(item, "publication_unavailable");
-            } else if (!unpublished(c, item, dispatch.control(), fix)) return null;
-            run = dispatch.control().runId();
-            for (var previous : claims.subList(1, claims.size())) {
-                if (previous.control() == null || competing(c, previous.control().runId())) return null;
-            }
+        String run = limit ? null : eligibleRun(c, facts, request);
+        if (!limit && run == null) return null;
+        if (legacy(item) && !evidence.unchanged()) return conflict(item, "publication_unavailable");
+        return supersede(c, new Round(new Batch(item, review, fix), run, mergesBase), next);
+    }
+
+    private String eligibleRun(Connection c, List<WorkItemEvent> facts, WorkItemEvent request) throws SQLException {
+        var item = facts.getLast();
+        var fix = request.progress().attemptId();
+        var span = facts.reversed().stream().takeWhile(event -> event != request).toList();
+        if (span.stream().anyMatch(event -> "deliver".equals(event.phase())
+                && "PHASE_COMPLETED".equals(event.milestone()))) return null;
+        var claims = span.stream().filter(event -> "BUILD_DISPATCH_CLAIMED".equals(event.milestone())).toList();
+        if (claims.isEmpty()) return null;
+        var dispatch = claims.getFirst();
+        if (dispatch.control() == null || dispatch.control().build() == null
+                || !dispatch.progress().attemptId().equals(dispatch.control().build().buildAttemptId())) return null;
+        if (legacy(item)) {
+            if (!refusals.matches(c, new LegacyReviewRefusal.Evidence(span, request, dispatch.control()))) return null;
+            
+        } else if (!unpublished(c, new Dispatch(item, dispatch.control(), fix))) return null;
+        String run = dispatch.control().runId();
+        for (var previous : claims.subList(1, claims.size())) {
+            if (previous.control() == null || competing(c, previous.control().runId())) return null;
         }
+        return run;
+    }
+
+    private WorkItemTransitions.Outcome supersede(Connection c, Round round, WorkItemEvent next) throws SQLException {
+        var item = round.batch().item();
+        var review = round.batch().review();
+        var fix = round.batch().fix();
         // Keep a reusable hand-off intact if the authority read failed or review cannot start.
         boolean capped = "policy_cap_reached".equals(next.reason());
         if ((!capped && !"PHASE_STARTED".equals(next.milestone())) || !WorkReview.reviewAuto(next)
@@ -78,11 +106,12 @@ class WorkReviewRecheck {
             ps.setObject(1, fix);
             if (ps.executeUpdate() != 1) throw new SQLException("Lost locked review hand-off");
         }
-        if (!limit) WorkRunHoldOutbox.withdraw(c, item.workItemId(), run, item.progress().attemptId());
+        if (round.run() != null) WorkRunHoldOutbox.withdraw(c, new WorkRunHoldOutbox.Retirement(
+                item.workItemId(), round.run(), item.progress().attemptId()));
         if (capped) {
-            String reason = mergesBase ? "review_fix_conflict_limit_reached" : "review_fix_item_limit_reached";
+            String reason = round.mergesBase() ? "review_fix_conflict_limit_reached" : "review_fix_item_limit_reached";
             return new WorkItemTransitions.Outcome(200, reason, next.progress().limitReachedKeepingExecution(next.policy().limits()),
-                    WorkReviewFixLifecycle.handed(next, reason, reviewed));
+                    WorkReviewFixLifecycle.handed(next, reason, item.progress().execution()));
         }
         return null;
     }
@@ -111,7 +140,10 @@ class WorkReviewRecheck {
         }
     }
 
-    private static Boolean matchingBatch(Connection c, WorkItemEvent item, String review, UUID fix) throws SQLException {
+    private static Boolean matchingBatch(Connection c, Batch batch) throws SQLException {
+        var item = batch.item();
+        var review = batch.review();
+        var fix = batch.fix();
         try (var ps = c.prepareStatement("""
                 SELECT base_tip IS NOT NULL FROM work_review_fix
                  WHERE fix_id=? AND work_item_id=? AND generation=? AND reviewed_head=? AND pr_number=? AND review_id=?
@@ -130,10 +162,13 @@ class WorkReviewRecheck {
 
     /** A parked notification proves the worker observed the original lease after its last write.
      * A terminal gate refusal proves no write began. A generic rejection or expiry proves neither. */
-    private static boolean unpublished(Connection c, WorkItemEvent item, WorkControl dispatch, UUID fix) throws SQLException {
+    private boolean unpublished(Connection c, Dispatch evidence) throws SQLException {
+        var item = evidence.item();
+        var dispatch = evidence.control();
         boolean gate;
+        boolean confirmed;
         try (var ps = c.prepareStatement("""
-                SELECT r.status, r.failure_cause, r.ended_at
+                SELECT r.status, r.failure_cause, r.ended_at, r.unpublished_attempt_id
                   FROM work_run_effect e JOIN factory_run r ON r.run_id=e.run_id
                    AND r.work_phase_attempt_id=e.attempt_id AND r.work_item_id=e.work_item_id
                  WHERE e.work_item_id=? AND e.generation=? AND e.attempt_id=? AND e.run_id=?
@@ -150,13 +185,25 @@ class WorkReviewRecheck {
                 String status = rs.getString(1);
                 gate = rs.getTimestamp(3) != null && ("push_gate_refused".equals(status)
                         || "failed".equals(status) && "GATE_REFUSED".equals(rs.getString(2)));
-                if (!gate && !"awaiting_delivery".equals(status) && !"cancelled".equals(status)) return false;
+                confirmed = "failed".equals(status) && rs.getTimestamp(3) != null
+                        && item.progress().attemptId().equals(rs.getObject(4));
+                if (!gate && !confirmed && !"awaiting_delivery".equals(status) && !"cancelled".equals(status)) return false;
             }
         }
+        return deliveriesAgree(c, evidence, new Proof(gate, confirmed));
+    }
+
+    private record Proof(boolean gate, boolean confirmed) {}
+
+    private boolean deliveriesAgree(Connection c, Dispatch evidence, Proof proof) throws SQLException {
+        var item = evidence.item();
+        var dispatch = evidence.control();
         boolean build = "build".equals(item.progress().attemptPhase());
         boolean current = false;
+        var parked = new java.util.HashSet<UUID>();
+        UUID predecessor = null;
         try (var ps = c.prepareStatement("""
-                SELECT attempt_id, parked_fix_id, state, work_item_id, generation, reason, request IS NOT NULL
+                SELECT attempt_id, parked_fix_id, state, work_item_id, generation, reason, request IS NOT NULL, permit IS NULL
                   FROM work_delivery_effect WHERE run_id=? FOR UPDATE
                 """)) {
             ps.setString(1, dispatch.runId());
@@ -166,14 +213,43 @@ class WorkReviewRecheck {
                             || item.generation() != rs.getLong(5) || rs.getBoolean(7)) return false;
                     boolean latest = item.progress().attemptId().equals(rs.getObject(1));
                     if (latest) current = true;
-                    if (latest && gate && "publication_failed".equals(rs.getString(6))
-                            && "review_fix_publication_failed".equals(item.reason())) continue;
+                    if (latest && "publication_failed".equals(rs.getString(6))
+                            && (proof.confirmed() || proof.gate() && "review_fix_publication_failed".equals(item.reason()))) continue;
+                    if (latest && "review_fix_publication_failed".equals(item.reason())) {
+                        if (rs.getBoolean(8) && rs.getObject(2) == null) continue;
+                        if (!"checkpoint_lost".equals(rs.getString(6)) || rs.getObject(2) != null) return false;
+                        predecessor = lostPredecessor(c, evidence);
+                        if (predecessor == null) return false;
+                        continue;
+                    }
                     if (latest && !"review_fix_forge_refused".equals(item.reason())) return false;
-                    if (!fix.equals(rs.getObject(2)) || !"review_fix_forge_refused".equals(rs.getString(6))) return false;
+                    if (!evidence.fix().equals(rs.getObject(2)) || !"review_fix_forge_refused".equals(rs.getString(6))) return false;
+                    parked.add(rs.getObject(1, UUID.class));
                 }
             }
         }
-        return build ? gate && item.progress().attemptId().equals(dispatch.build().buildAttemptId())
+        if (predecessor != null && !parked.contains(predecessor)) return false;
+        return build ? proof.gate() && item.progress().attemptId().equals(dispatch.build().buildAttemptId())
                 : current && "deliver".equals(item.progress().attemptPhase());
+    }
+
+    private UUID lostPredecessor(Connection c, Dispatch evidence) throws SQLException {
+        var item = evidence.item();
+        var attempt = item.progress().attemptId();
+        try {
+            var retry = deliveries.storedCommand(c, attempt);
+            if (retry == null || !retry.runId().equals(evidence.control().runId())) return null;
+            var permit = retry.permit();
+            if (!permit.reviewFix() || !attempt.equals(permit.deliveryAttemptId()) || permit.parkedAttemptId() == null
+                    || !permit.work().equals(evidence.control().build())
+                    || !permit.expectedRemoteHead().equals(item.progress().execution().head())) return null;
+            var old = deliveries.storedCommand(c, permit.parkedAttemptId());
+            return old != null && old.runId().equals(retry.runId()) && old.permit().reviewFix()
+                    && old.permit().deliveryAttemptId().equals(permit.parkedAttemptId())
+                    && old.permit().work().equals(permit.work()) && old.permit().head().equals(permit.head())
+                    && old.permit().expectedRemoteHead().equals(permit.expectedRemoteHead())
+                    && java.util.Objects.equals(old.permit().mergedBaseTip(), permit.mergedBaseTip())
+                    ? permit.parkedAttemptId() : null;
+        } catch (java.io.IOException unreadable) { return null; }
     }
 }

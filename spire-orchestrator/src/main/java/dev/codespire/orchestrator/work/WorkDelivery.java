@@ -56,86 +56,20 @@ public class WorkDelivery {
         return "pr".equals(mode) || "draft_pr".equals(mode) && clients.pullRequestSink(account.get()).supportsDrafts();
     }
 
+    private volatile UUID cursor = new UUID(0, 0);
+
     @Scheduled(every="${spire.work-delivery-interval:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
     public void drain() {
         List<UUID> ids=new ArrayList<>();
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT attempt_id FROM work_delivery_effect WHERE state NOT IN ('delivered','refused') ORDER BY created_at LIMIT 20");ResultSet rs=ps.executeQuery()) {
-            while(rs.next())ids.add(rs.getObject(1,UUID.class));
+        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT attempt_id FROM work_delivery_effect WHERE state NOT IN ('delivered','refused') ORDER BY (attempt_id <= ?), attempt_id LIMIT 20")) {
+            ps.setObject(1, cursor);
+            try (var rs=ps.executeQuery()) { while(rs.next())ids.add(rs.getObject(1,UUID.class)); }
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-        for(UUID id:ids)advance(id);
+        for(UUID id:ids) { cursor = id; advance(id); }
     }
 
-    /** A broker replay can withdraw a lost checkpoint, but never restore one or spend another permit. */
     public void parked(RunPublicationParked notice) {
-        Effect seen = read(notice.deliveryAttemptId());
-        if (seen == null || !seen.run().equals(notice.runId()) || !seen.item().equals(notice.work().workItemId())
-                || seen.generation() != notice.work().generation()) return;
-        transitions.underLock(seen.item(), (c, history, item) -> {
-            Effect effect = lockDelivery(c, seen);
-            if (effect == null || item.generation() != seen.generation() || !matchesPermit(c, notice)) return null;
-            if ("refused".equals(effect.state())) {
-                if (!notice.available()) {
-                    WorkRunHoldOutbox.withdraw(c, effect);
-                    lostBeforeClaim(c, history, item, effect);
-                }
-                return null;
-            }
-            var facts = WorkItemTransitions.facts(history);
-            if (!"publishing".equals(effect.state()) || !WorkReviewFixFailure.current(item, effect)
-                    || !WorkReviewFixLifecycle.inProgress(facts)) return null;
-            var execution = item.progress().execution();
-            var request = WorkReviewFixLifecycle.request(facts);
-            UUID fix = request.progress().attemptId();
-            if (!notice.work().equals(execution.build()) || !notice.head().equals(execution.head())
-                    || !notice.runId().equals(execution.runId())
-                    || !notice.reviewedHead().equals(request.progress().execution().head())) return null;
-            try (var ps = c.prepareStatement("""
-                    SELECT review_id FROM work_review_fix
-                    WHERE fix_id=? AND work_item_id=? AND generation=? AND reviewed_head=? AND state='fixing'
-                    """)) {
-                ps.setObject(1, fix);
-                ps.setString(2, effect.item());
-                ps.setLong(3, effect.generation());
-                ps.setString(4, notice.reviewedHead());
-                try (var rows = ps.executeQuery()) {
-                    if (!rows.next()) return null;
-                    WorkReviewFixRows.lock(c, rows.getString(1));
-                }
-            }
-            try (var ps = c.prepareStatement("""
-                    UPDATE work_delivery_effect SET state='refused',reason='review_fix_forge_refused',
-                        parked_fix_id=?,parked_available=?
-                    WHERE attempt_id=? AND state='publishing'
-                      AND EXISTS (SELECT 1 FROM factory_run WHERE run_id=? AND status='awaiting_delivery'
-                          AND checkpoint_head=? AND ended_at IS NULL)
-                      AND NOT EXISTS (SELECT 1 FROM work_run_hold_outbox WHERE run_id=?)
-                    """)) {
-                ps.setObject(1, fix);
-                ps.setBoolean(2, notice.available());
-                ps.setObject(3, effect.attempt());
-                ps.setString(4, effect.run());
-                ps.setString(5, notice.head());
-                ps.setString(6, effect.run());
-                if (ps.executeUpdate() != 1) return null;
-            }
-            String reason = "review_fix_forge_refused";
-            WorkReviewFixRows.handed(c, fix, reason, "INTERNAL");
-            var next = WorkReviewFixLifecycle.handed(item, reason, request.progress().execution());
-            transitions.decide(c, new WorkItemTransitions.Decision(history, next, "delivery-parked:" + effect.attempt()));
-            return null;
-        });
-    }
-
-    /** A loss can cross the click. The worker sets checkpoint_lost only while the predecessor
-     * is still parked, and its claim cannot pass that flag. Later attempts ignore this notice. */
-    private void lostBeforeClaim(Connection c, List<dev.codespire.contract.event.EventEnvelope> history,
-                                 WorkItemEvent item, Effect spent) throws SQLException, java.io.IOException {
-        if (!WorkReviewFixLifecycle.PUSH_AGAIN.equals(item.reason()) || !"active".equals(item.workflowStatus())) return;
-        var current = read(c, item.progress().attemptId(), true);
-        if (current == null || !"publishing".equals(current.state()) || !current.run().equals(spent.run())) return;
-        var retry = storedCommand(c, current.attempt());
-        if (retry != null && spent.attempt().equals(retry.permit().parkedAttemptId()))
-            stopLocked(c, history, item, current, "checkpoint_lost");
+        new ParkedDelivery(this, transitions).parked(notice);
     }
 
     RunCommand.PublishWorkRun storedCommand(Connection c, UUID attempt) throws SQLException, java.io.IOException {
@@ -149,15 +83,6 @@ public class WorkDelivery {
         }
     }
 
-    private boolean matchesPermit(Connection c, RunPublicationParked notice) throws SQLException, java.io.IOException {
-        var command = storedCommand(c, notice.deliveryAttemptId());
-        if (command == null) return false;
-        var permit = command.permit();
-        return permit.reviewFix() && notice.runId().equals(command.runId()) && notice.work().equals(permit.work())
-                && notice.deliveryAttemptId().equals(permit.deliveryAttemptId()) && notice.head().equals(permit.head())
-                && notice.reviewedHead().equals(permit.expectedRemoteHead());
-    }
-
     public void advance(UUID id) {
         Effect effect=read(id);if(effect==null || Set.of("delivered","refused").contains(effect.state()))return;
         if("publishing".equals(effect.state())) {
@@ -168,7 +93,16 @@ public class WorkDelivery {
             } else if(!clock.now().isBefore(effect.expires())) {
                 // A write can have landed before expiry. Keep its claim until the worker reconciles it.
                 if (WorkReviewFixFailure.current(store.load(effect.item()), effect)
-                        && WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(store.history(effect.item())))) return;
+                        && WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(store.history(effect.item())))) {
+                    // The worker can close only the exact unclaimed predecessor under the claim lock.
+                    try (var c = dataSource.getConnection()) {
+                        var command = storedCommand(c, id);
+                        if (command != null && command.permit().reviewFix()) transport.publish(command);
+                    } catch (SQLException | java.io.IOException failure) {
+                        throw new IllegalStateException("Cannot request publication reconciliation", failure);
+                    }
+                    return;
+                }
                 stop(effect,"publication_permit_expired");cancelRefused(effect);return;
             } else {
                 // A permit is a short lease, not permanent authority. Cancel when a later
@@ -177,9 +111,8 @@ public class WorkDelivery {
                 var authority=transitions.observe(store.load(effect.item()));
                 Claim retry = QuarkusTransaction.requiringNew().call(()->claim(waiting,authority));
                 if (retry != null && retry.permit() != null) {
-                    // Crash before broker acknowledgement repeats only this encrypted, expiring command.
-                    if (transport.publish(retry.permit()) instanceof RunLaunch.Dispatched)
-                        state(waiting, "publishing", null);
+                    // A broker ack does not prove acceptance. Redelivery contends for the same durable claim.
+                    transport.publish(retry.permit());
                 }
                 cancelRefused(effect);
                 return;
@@ -200,6 +133,7 @@ public class WorkDelivery {
         if(claim==null)return;
         if(claim.permit()!=null) {
             RunLaunch.Outcome sent=transport.publish(claim.permit());
+            if (claim.permit().permit().reviewFix()) return;
             if(sent instanceof RunLaunch.DefiniteMiss)state(before,"pending","publication_dispatch_missed");
             else if(sent instanceof RunLaunch.Uncertain)state(before,"publishing","publication_dispatch_uncertain");
             return;
@@ -279,8 +213,12 @@ public class WorkDelivery {
     }
 
     /** Called in the same transaction as consumption. The sweep dispatches only after commit. */
-    void issueRetry(Connection c, WorkItemEvent next, WorkPublicationPermit spent, WorkItemTransitions.Observation observed)
-            throws SQLException {
+    record Retry(WorkItemEvent next, WorkPublicationPermit spent, WorkItemTransitions.Observation observed) {}
+
+    void issueRetry(Connection c, Retry retry) throws SQLException {
+        var next = retry.next();
+        var spent = retry.spent();
+        var observed = retry.observed();
         var effect = read(c, next.progress().attemptId(), true);
         if (effect == null || !"pending".equals(effect.state())) throw new SQLException("Missing repair delivery");
         var issued = claim(effect, observed, spent.deliveryAttemptId());
@@ -311,14 +249,14 @@ public class WorkDelivery {
             // Read under the item lock, like the run dispatcher's: a land fix pushes with the lease on the approved head.
             WorkLandFixes.Fix fix=landFixes.current(c,history).orElse(null);
             if(account==null){stopLocked(c,history,item,effect,"factory_account_unavailable");return null;}
-            if ("publishing".equals(effect.state()) && WorkReviewFixLifecycle.PUSH_AGAIN.equals(item.reason())) {
-                try (var ps = c.prepareStatement("SELECT permit FROM work_delivery_effect WHERE attempt_id=? AND reason='retry_dispatch_pending'")) {
+            if ("publishing".equals(effect.state()) && WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(history))) {
+                try (var ps = c.prepareStatement("SELECT permit FROM work_delivery_effect WHERE attempt_id=?")) {
                     ps.setObject(1, effect.attempt());
                     try (var rows = ps.executeQuery()) {
                         if (!rows.next()) return null;
                         var command = mapper.readValue(encryption.decrypt(rows.getBytes(1),
                                 "work-delivery-permit:" + effect.attempt()), RunCommand.PublishWorkRun.class);
-                        return command.permit().validAt(clock.now()) ? new Claim(command, null, null) : null;
+                        return command.permit().reviewFix() && command.permit().validAt(clock.now()) ? new Claim(command, null, null) : null;
                     }
                 }
             }
@@ -412,12 +350,12 @@ public class WorkDelivery {
             }
         }
     }
-    private Effect lockDelivery(Connection c,Effect effect) throws SQLException {
+    Effect lockDelivery(Connection c,Effect effect) throws SQLException {
         lockItemRow(c,effect.item());
         return read(c,effect.attempt(),true);
     }
-    private Effect read(UUID id) {try(Connection c=dataSource.getConnection()){return read(c,id,false);}catch(SQLException failure){throw WorkSourceRegistry.database(failure);}}
-    private Effect read(Connection c,UUID id,boolean lock) throws SQLException {
+    Effect read(UUID id) {try(Connection c=dataSource.getConnection()){return read(c,id,false);}catch(SQLException failure){throw WorkSourceRegistry.database(failure);}}
+    Effect read(Connection c,UUID id,boolean lock) throws SQLException {
         String sql=lock?"SELECT * FROM work_delivery_effect WHERE attempt_id=? FOR UPDATE":"SELECT * FROM work_delivery_effect WHERE attempt_id=?";
         try(PreparedStatement ps=c.prepareStatement(sql)){ps.setObject(1,id);try(ResultSet rs=ps.executeQuery()){
             if(!rs.next())return null;Timestamp expires=rs.getTimestamp("permit_expires_at");
@@ -456,7 +394,7 @@ public class WorkDelivery {
             catch(java.io.IOException failure){throw new IllegalStateException("Cannot record delivery refusal",failure);}
         });
     }
-    private void stopLocked(Connection c,List<dev.codespire.contract.event.EventEnvelope> history,WorkItemEvent item,Effect effect,String reason) throws SQLException,java.io.IOException {
+    void stopLocked(Connection c,List<dev.codespire.contract.event.EventEnvelope> history,WorkItemEvent item,Effect effect,String reason) throws SQLException,java.io.IOException {
         if (!state(effect, "refused", reason) || !WorkReviewFixFailure.current(item, effect)) return;
         WorkReviewFixFailure.Refusal refusal = new WorkReviewFixFailure.Refusal(history, effect, reason);
         WorkItemEvent next = WorkReviewFixFailure.delivery(c, refusal, runs);

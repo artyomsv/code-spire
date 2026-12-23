@@ -16,27 +16,29 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
     @Inject WorkPushAgain pushes;
 
     @Test void conflictGateStatusAloneAllowsOneReplacement() throws Exception {
-        conflictGate(true);
+        conflictGate(GateEvidence.STATUS);
     }
 
     @Test void conflictGateCauseAloneAllowsOneReplacement() throws Exception {
-        conflictGate(false);
+        conflictGate(GateEvidence.CAUSE);
     }
 
-    private void conflictGate(boolean statusOnly) throws Exception {
+    private enum GateEvidence { STATUS, CAUSE }
+
+    private void conflictGate(GateEvidence evidence) throws Exception {
         String id = delivered(61);
         waitingOnConflict(id);
         conflicts(HEAD);
         observer.advance(id);
         var fix = dispatchedFix();
-        RunResult failed = statusOnly
+        RunResult failed = evidence == GateEvidence.STATUS
                 ? new RunResult.RunFinished(fix.runId(), null, List.of("TEST-file"),
                     List.of(new RunResult.BlockedChange("TEST-file", "MODIFY")), Map.of("INPUT", 7L), false, List.of())
                 : new RunResult.RunFailed(fix.runId(), "GATE_REFUSED", "TEST gate", false, Map.of("INPUT", 7L), List.of());
         saga.on(failed);
         var run = runs.find(fix.runId()).orElseThrow();
-        assertEquals(statusOnly ? "push_gate_refused" : "failed", run.status());
-        assertEquals(statusOnly ? null : "GATE_REFUSED", run.failureCause());
+        assertEquals(evidence == GateEvidence.STATUS ? "push_gate_refused" : "failed", run.status());
+        assertEquals(evidence == GateEvidence.STATUS ? null : "GATE_REFUSED", run.failureCause());
         freshObserver().advance(id);
         handedAtReview(id, "review_fix_conflict_run_failed", HEAD);
         assertNull(fixResource.get(id).pushAgain());
