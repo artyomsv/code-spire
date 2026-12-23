@@ -416,7 +416,10 @@ mounts a build's disk. When units end with "did not start" on such storage, rais
 control channel (`MP_MESSAGING_INCOMING_RUN_CONTROL_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`, 1,500,000), at least
 the start timeout, the seal deadline, `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` (600 s) and 5 minutes together; and
 `factory.publicationPermitSeconds`, which must cover a publisher pod's start, attach, seal, clone and push. The run
-worker refuses to start, and says which number, when a record age is too low for the waits.
+worker refuses to start, and says which number, when a record age is too low for the waits. The record age of the build lane
+(`MP_MESSAGING_INCOMING_RUN_COMMANDS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`, 6,300,000) needs this sum:
+the longest run (`SPIRE_RUN_MAX_WALL_CLOCK_SECONDS`), five times the start timeout, four times the seal deadline, twice the publish timeout,
+twice `SPIRE_RUN_K8S_INIT_TIMEOUT` (300 s), and 6 minutes. That is 5,700 s at the defaults. The gate of a build is in it two times, because it may be made a second time.
 
 **Looking after builds on the cluster.** In the run namespace a build is a ConfigMap `unit-<id>` (its anchor) and a
 claim `unit-<id>-handoff`; pods, Secrets and policies exist only while something runs.
@@ -550,6 +553,7 @@ A cluster must have:
   self-hosted forge on a private address needs `runWorker.runs.egress.extraCidrs`; the run worker refuses to start
   on `/0`, a block holding a whole private range or a supernet of one, a link-local or loopback block, an IPv6 block
   or a malformed one.
+  A build store that is not on a public address on port 443 or 80 needs `runWorker.runs.egress.store` ("Build storage" below).
   An internal package registry that an agent may use needs `runWorker.runs.egress.agentCidrs`, by the same rule. It opens for
   the agent of every repository whose "What it may open" is a list; that list must name the registry's host too.
   These CIDRs are for addresses outside the cluster: Cilium, for one, never matches a pod of the same cluster by
@@ -574,7 +578,8 @@ A cluster must have:
 | `runWorker.runs.quota.*` | | seven keys | see the quota above |
 | `runWorker.runs.disk.size` | `SPIRE_RUN_K8S_DISK_SIZE` | `2Gi` | the claim of a run that pushes |
 | `runWorker.runs.disk.storageClass` | `SPIRE_RUN_K8S_DISK_STORAGE_CLASS` | empty | empty: the cluster's default class |
-| `runWorker.extraEnv` | `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` | 600 s | how long the publisher pod may clone, check and push. Raising it needs a higher record age on `run-commands-in`; the worker refuses to start without it and names the setting |
+| `runWorker.runs.egress.store` | `SPIRE_RUN_K8S_EGRESS_STORE_PORT` with `SPIRE_RUN_K8S_EGRESS_STORE_CIDR`, or with `SPIRE_RUN_K8S_EGRESS_STORE_NAMESPACE` and `SPIRE_RUN_K8S_EGRESS_STORE_POD_LABELS` (`key=value`, with commas between) | empty | the way to a build store that is not on a public address on port 443 or 80; see [Build storage](#build-storage). Set the variables yourself only for a run worker outside the cluster |
+| `runWorker.extraEnv` | `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` | 600 s | how long the publisher pod may clone, check and push. Raising it needs a higher record age on `run-commands-in`, by twice as much; the worker refuses to start without it and names the setting |
 | not a chart value | `SPIRE_RUN_K8S_SELF_CHECK` | `enforce` | `skip` turns the start-up check off, for a worker outside the cluster. The chart never sets it, and the render fails if `runWorker.extraEnv` names it (an `extraEnvFrom` Secret or ConfigMap cannot be read at render time; keep it out of those). Any other value refuses startup. |
 | (the chart's pod labels) | `SPIRE_RUN_K8S_SELF_CHECK_WORKER_LABELS` | the chart's labels | how the self-check's probe policy finds the run worker pod |
 | `runWorker.extraEnv` | `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`, `SPIRE_RUN_K8S_SEAL_DEADLINE` | 300 s, 60 s | raising either needs a matching `startupSeconds`; `tests/render.sh` checks the rendered probe against the values set here (not against `extraEnvFrom`) |
@@ -748,7 +753,10 @@ docs/HISTORY.md, "Upgrading (one pool of provider keys)", first.
 Settings → General → **Build storage** says where a finished build is to be kept while it waits. **Disk** is the default and
 needs nothing. **S3** is any S3-compatible bucket: a cloud store, or one of your own such as Garage or SeaweedFS.
 
-Today every build is still kept on disk, also with S3 selected; a later release starts to use the bucket.
+With S3 selected, a run worker on Kubernetes puts an encrypted copy of each finished build in the bucket. The build stays on its
+disk too, and everything still reads the disk, so this does not free disk space yet. When a copy cannot be made, the build goes on
+and the run page says why. A store that is down later does not stop a delivery either. The time of a copy does not count against
+the time limit of the ticket. A run worker on Docker does not use the bucket yet.
 
 A place that you no longer use stays in the card with its keys, because a build may be in it. You can delete it when no open
 work item has a build there. The run worker needs the keys to delete the objects of ended work items, and it only starts
@@ -789,9 +797,30 @@ look into the bucket before you delete the place: what is there at that moment s
    `https://s3.<region>.amazonaws.com`, with "Path-style address" off. Most other stores want it on.
 4. Press **Test**. It writes, reads and deletes one small file, and asks for one that does not exist. Then save.
 
+**On Kubernetes, look at the way to the store too.** The pods of a run may open public addresses on port 443 and 80. A store on another
+address or port needs one value of the chart. Give one of the two shapes:
+
+```yaml
+runWorker:
+  runs:
+    egress:
+      store: {cidr: 192.0.2.10/32, port: 9000}                                 # outside the cluster
+      # store: {namespace: test-store, podLabels: {app: test-store}, port: 9000} # in this cluster
+```
+
+- For a store in the cluster use the second shape, because some network plugins never match a pod of the same cluster by an address.
+  `port` is then the port of the pod and not of the Service.
+- The chart refuses a block that holds a whole private range, and one that is loopback or link-local. A label needs a value. The setting
+  holds no key.
+- The rule is for the pods that run trusted code only. An agent and its checks do not get it.
+- **Test does not prove this.** It runs in the orchestrator, and that pod has another network. Look at "Kept in when finished" on the page of the
+  next finished build: it says S3, or why not.
+
 - The keys are entered here only. No environment variable or Secret sets them. They are stored encrypted with
   `SPIRE_ENCRYPTION_KEYSET`.
-- `http://` works only for a private address, and then the builds cross your network unencrypted.
+- `http://` works only for a private address. The builds are encrypted before they leave the pod, so nobody on the network can read
+  them. The rest of each request is not hidden: the address, the size, the access key without its secret, and the signed link. Who sees a
+  link can use it while it is valid, to replace that one object. An object that was replaced does not open with the key of the build.
 - The orchestrator calls the store directly. It uses no proxy, and it refuses loopback (`localhost`), link-local and unspecified
   addresses. With "Path-style address" off it calls `<bucket>.<address>`, so that name must lead to the store. A store in the same Compose project is reached by its service name.
 - Another address, bucket or path is another place. The old one is kept with its keys, so do not delete the old bucket.

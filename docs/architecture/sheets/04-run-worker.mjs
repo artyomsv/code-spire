@@ -107,7 +107,7 @@ export default {
     ] },
     { h: 'Data it owns', p: [
       'Postgres schema `runworker`, eight migrations: `run_claim`, `run_lease`, `work_run`, `work_publication_revocation`, `work_verify`, and the columns that say when a held build\'s kept work was released, which arm holds it, and when nothing of a check was left. V8 adds `build_store`, this worker\'s copy of the build stores, and the object of a held build in `work_run`.',
-      'It reads the build stores from `cs.build-stores` (not drawn). `HeldObjectSweep` deletes the objects of released builds. No build is put in a store yet.',
+      'It reads the build stores from `cs.build-stores` (not drawn). `HeldObjectSweep` deletes the objects of released builds. On Kubernetes the gate of a held build puts an encrypted copy of the build in the selected store (sheet 16). Its link to write one object is signed here, when the gate pod is made; the publisher that pushes later gets none. On Docker no build is put in a store yet. Every build stays on its disk, and everything still reads the disk.',
       'A held build that can no longer be published keeps its work for `SPIRE_RUN_HELD_RETENTION` (7 days), on both arms. Then a sweep removes it.',
       'Secrets never reach the log. `SecretLogFilter` and `SecretScrub` remove every live secret from log lines.',
     ] },
@@ -116,6 +116,7 @@ export default {
       'The chart sets both slot numbers (`runWorker.buildConcurrency`, `runWorker.reviewConcurrency`) and refuses a quota that cannot hold them (sheet 16). On Docker nothing checks the host.',
       'It reports its build slots to `cs.run-worker-status` (not drawn) after its startup checks, every 30 s, and as 0 when it stops. The orchestrator sends no more specifications, plans, work-item builds and checks than that. A `/fix` and a manual run are sent at once.',
       'A stop of the worker loses every running build, `/fix` and check, so more slots can lose more. Reviews, specifications and plans are reported as stopped.',
+      'On Kubernetes a build store on a private address, on another port than 443 or 80, or in the cluster needs `runWorker.runs.egress.store`. The worker then opens it in the policy of its four trusted pods (proxy, gate, publisher, and the prepare pod of a verify), and never for an agent or its checks (sheet 16). The chart and the worker both refuse a wrong value.',
       'On Kubernetes it runs a cluster self-check before it takes a run (sheet 16). A cluster that fails it stops the startup.',
       'It pulls a unit image only when the daemon does not have it. A new image version needs a pin or a manual pull.',
       'The publisher, egress proxy and model proxy images are settings of this service (`SPIRE_PUBLISHER_IMAGE`, `SPIRE_RUN_EGRESS_IMAGE`, `SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`).',

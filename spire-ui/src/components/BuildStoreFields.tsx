@@ -63,8 +63,8 @@ function StoreFields({ form, saved, keyInputs, change }: Props) {
       <LocationFields form={form} change={change} />
       {isPlainHttp(form) && (
         <p className="prov-error">
-          http:// is not encrypted: everyone on the network between here and the store can read the builds. Use it only
-          for a private address.
+          http:// is not encrypted. The builds are, before they are sent, so nobody on the network can read them. But
+          who sees a request can use its signed link to replace a build. Use it only for a private address.
         </p>
       )}
       <BuildStoreKeyFields form={form} saved={saved} inputs={keyInputs} change={change} />

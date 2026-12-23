@@ -4612,10 +4612,32 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   Upgrading (orchestrator V163 and run worker V8 run at start, nothing to set):
   - Follow "Upgrading from v0.5.0" at the end of this file. An older run worker does not know the store in a command and keeps the
     build on its disk, which is right.
-  - **Before a run worker is rolled back, select Disk and wait until no stored build is left.** An older one looks only at its
-    disk, sees a stored build as lost and ends it. Until artyomsv/code-spire#682 there is no stored build, so there is nothing to wait for.
+  - **An older run worker looks only at its disk.** Every build is still there, also after artyomsv/code-spire#682, so a rollback
+    loses none.
   - An older orchestrator can run on this database while no store was deleted. A deleted one has no keys, and the older
     setting page cannot read it.
+
+- **Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682).** Third task of part 3 of
+  artyomsv/code-spire#666. Tested in CI on kind, not live-proven. With S3 selected, the gate of a held build sends one encrypted
+  bundle to the bucket after its checkpoint lines, the run worker asks the store for the size and writes `stored_at`, and the ready
+  says where the build is. The claim stays and everything still reads it. Docker does not upload yet. The new chart value
+  `runWorker.runs.egress.store` opens a store on a private address or in the cluster, for the pods with trusted code only.
+  - **The upload cannot take the gate with it.** It runs in a thread of its own with a time limit, its lines are held back until it ended, and
+    the gate's exit code is decided before it starts. The disk limit of the gate's `/tmp` grew by the size of four of the largest bundles: a pod over
+    its limit is evicted.
+  - **The review found four ways in which a copy could still harm a build.** A delivery waited for a silent store although the disk had
+    the build: now the permit goes out, and the orchestrator asks the store only after a run worker gave a permit back, which none does while
+    it keeps every disk. A retry took
+    an object in the store for a readable start, and then failed because its disk was gone: now the disk alone decides. The time of the
+    upload counted against the ticket's time limit: now the active time ends before the gate starts. And a gate that was killed during the
+    upload lost a build that had passed. The first repair read the gate's log early and made the gate repeat its lines. The review showed that an answer could
+    still get lost, so both are gone: now the arm makes the gate once more, without a link, and the second one decides. Only the small step summary is still
+    printed twice, before the first and after the last checkpoint. A publisher that
+    pushes is never made twice.
+  - **An upload that nobody confirmed is shown.** Its object may be in the bucket although no build is recorded there, so the delete of an
+    earlier store warns about it too.
+
+  Upgrading: follow "Upgrading from v0.5.0". A store on a private address or in the cluster needs the chart value.
 
 ## Upgrading from v0.4.0
 
@@ -4731,7 +4753,7 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V163 and run worker V8 (artyomsv/code-spire#674). **This order was not run.** It comes from
+For everything after v0.5.0, up to orchestrator V164 and run worker V8 (artyomsv/code-spire#674, artyomsv/code-spire#682). **This order was not run.** It comes from
 reading the code of both versions.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
@@ -4741,24 +4763,42 @@ reading the code of both versions.
 2. **Make a backup of the database,** as in step 2 of "Upgrading from v0.4.0".
 3. **Update the orchestrator, then the dashboard, then the run worker with its publisher image, all to one version.** With Helm all of
    this is one `helm upgrade`, which does not keep the order. No order loses a build: each side ignores a field that it does not know,
-   and with S3 selected or not, every build stays on its disk. While the orchestrator is the older one, the dashboard cannot delete
+   and with S3 selected or not, every build stays on its disk; on Kubernetes the new run worker also puts a copy in the bucket. While the orchestrator is the older one, the dashboard cannot delete
    an earlier place.
-4. **Check, then allow work again.** The orchestrator logged V163 and the run worker V8. The run worker is Ready, and
+4. **Check, then allow work again.** The orchestrator logged V164 and the run worker V8. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
-There is nothing to set. Build storage may stay as it is.
+**The active time of a build on Kubernetes is shorter now,** also with Disk selected: the start and the work of its gate pod no longer count. So
+the "Active compute" of a run and the time that a ticket has used are a little lower for new builds than for old ones. Docker did not
+change.
+
+**If you set the record age of the build lane yourself on Kubernetes**
+(`MP_MESSAGING_INCOMING_RUN_COMMANDS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`), raise it to 6300000, the new default. A held build may now have two gate
+pods after its agent, so the run worker needs 5,700,000 at the default times and refuses to start with less. If you raised one of
+these times, the need grows by more: each extra second of `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` counts twice, of `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` five
+times and of `SPIRE_RUN_K8S_SEAL_DEADLINE` four times. On Docker nothing changes.
+
+**Check three lists of address blocks before the update, on Kubernetes.** The run worker now refuses to start when a block in
+`runWorker.runs.egress.extraCidrs`, `agentCidrs` or `deniedCidrs` is not a plain `address/prefix`: with a leading zero, a sign, a dot at the end
+or a space, also after a comma in the variable. An older one accepted `010.20.30.40/32`, for example. The chart does not check these lists, so `helm upgrade`
+succeeds and the new pod does not start. Its message names the variable and the block.
+
+**With Disk selected there is nothing to set.** With S3 selected on Kubernetes, the copies begin with the first build after the update.
+A store that is not on a public address on port 443 or 80 needs `runWorker.runs.egress.store` in the same update (deploy/README.md,
+"Build storage"). Without it no build fails: it stays on its disk, and the run page says that the store did not answer.
 
 **The topic `cs.build-stores` is new.** The orchestrator writes it, and each run worker reads it with a consumer group of its own, whose
 name begins with `spire-run-worker-build-stores-` and is new at each start. A broker that makes topics by itself needs nothing. On
 another one, make the topic and allow both before the update. The list is sent again every ten minutes, so a lost record is no harm.
 
 **To go back with the run worker only,** start the older one with the publisher and proxy images of its own version. The table `run_worker`
-needs no change here: the run worker of v0.5.0 reports its slots. First select Disk and wait until no build is left in a store. Until
-artyomsv/code-spire#682 there is none.
+needs no change here: the run worker of v0.5.0 reports its slots. Every build is still on its disk, where the older one reads
+it, so none is lost. The older one does not delete the copies: the new one does that when it is back, for builds that were released meanwhile too.
 
 **To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
 an older one cannot read. A deleted place has no keys, and the older setting page cannot read it. Then use the backup.
 
+<<<<<<< HEAD
 ## 2026-12-23 — Resume suspended work or restart from the configured base
 
 Added an administrator read for suspended items after the four-step delivery of artyomsv/code-spire#645.
@@ -4801,3 +4841,26 @@ an upgrade. Retain the reservation table when restoring the database.
 SET search_path TO orchestrator;
 SELECT 'restart closes' AS what, count(*) FROM work_restart_close WHERE state = 'sending';
 ```
+=======
+## Work-item subscription prices
+
+Both work-item GETs return a display-only `costs` object. Its `costMillicents` is the known API subtotal,
+`seatCost` carries the Reviews payer counts, missing-price counts and subscription subtotal, and `runs`
+lists each associated run by start time and ID with its kind, cost and list price. The orchestrator reads
+one page of run charges together, including specification, plan and retry runs across generations.
+Archived and review charges are excluded. Workflow progress and limits still use recorded usage.
+If a terminal run or a build awaiting delivery has no charge, the item counts one unpriced call
+for the recorded payer. Pending dispatches, review runs and failures known to precede the agent
+do not add a missing call.
+V164 queues run and charge changes durably. After commit, the publisher locks the affected runs to
+identify their current owners and notifies the existing change feed. Reassignments queue both owners.
+If publication fails, the changes stay queued for retry and the recorded spend remains committed.
+
+The list and detail share the Reviews cost formatting. Each shows real API spend above the blue
+subscription price when both apply. Each payer has its own missing-price count and tooltip. The
+workflow warning for unknown usage remains visible even when a subscription price is known.
+
+Run history on the detail page links each run ID and shows its kind and individual price using the
+Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
+A work-item notice refreshes the run rows and totals together from the same detail response.
+>>>>>>> spire-base-4bdcfa6f12df67d465e823c1e7944d797f26b163

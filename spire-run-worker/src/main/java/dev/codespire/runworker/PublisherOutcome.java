@@ -173,9 +173,9 @@ public final class PublisherOutcome {
                 || (failureCause != null && !NON_TERMINAL_CAUSES.contains(failureCause));
     }
 
-    /** Whether a held build's gate said how it ended: a checkpoint, a refusal or a failure of its own. */
+    /** Whether a held build's gate said how it ended: a checkpoint, no build at all, a refusal or a failure of its own. */
     boolean gateAnswered() {
-        return checkpointHead != null || refused()
+        return checkpointHead != null || nothingToPublish || refused()
                 || (failureCause != null && !NON_TERMINAL_CAUSES.contains(failureCause));
     }
 

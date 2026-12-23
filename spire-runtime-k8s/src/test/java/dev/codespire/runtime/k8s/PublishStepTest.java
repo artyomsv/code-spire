@@ -13,6 +13,7 @@ import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
@@ -74,7 +75,7 @@ class PublishStepTest {
     }
 
     private CompletableFuture<PublishEnd> publishing() {
-        return CompletableFuture.supplyAsync(() -> step.publish(RUN, lines::add));
+        return CompletableFuture.supplyAsync(() -> step.publish(RUN, Map.of(), lines::add));
     }
 
     @Test
@@ -102,6 +103,27 @@ class PublishStepTest {
         assertEquals(State.UNREAD, end.state());
         assertTrue(end.reason().contains("137") && end.reason().contains("OOMKilled"), end.reason());
         assertEquals(List.of("TEST-one"), lines);
+    }
+
+    /** It may have pushed, whatever is known of its end. Only the gate of a held build is made a second time. */
+    @Test
+    void aPublisherThatPushesIsNeverMadeAgain() throws Exception {
+        publisherPrints("TEST-one\n");
+        CompletableFuture<PublishEnd> publishing = publishing();
+        markPublisherEnded(137, "OOMKilled");
+        assertEquals(State.UNREAD, publishing.get(30, TimeUnit.SECONDS).state());
+
+        assertEquals(PublishEnd.notStarted(PublishStep.NOT_HELD_HERE), step.publish(RUN, Map.of(), lines::add));
+        assertEquals(PublishEnd.notStarted(PublishStep.NOT_HELD_HERE), step.gateAgain(RUN, lines::add));
+    }
+
+    /** Also when it was not published yet, and so is still held here. */
+    @Test
+    void aRunThatPushesHasNoSecondGate() {
+        assertEquals(PublishEnd.notStarted(PublishStep.NOT_HELD_HERE), step.gateAgain(RUN, lines::add));
+
+        assertNull(pod());
+        assertNull(secret());
     }
 
     @Test
@@ -133,7 +155,7 @@ class PublishStepTest {
     void aRunCancelledBeforeIsNeverPublished() {
         units.markAnchorCancelled(RUN);
 
-        assertEquals(PublishEnd.notStarted(PublishStep.CANCELLED), step.publish(RUN, lines::add));
+        assertEquals(PublishEnd.notStarted(PublishStep.CANCELLED), step.publish(RUN, Map.of(), lines::add));
         assertNull(pod());
         assertNull(secret());
     }
@@ -152,7 +174,7 @@ class PublishStepTest {
         PublishStep racing = new PublishStep(client, config, cancelsMeanwhile);
         racing.hold(new UnitContext(TestUnits.pushing(RUN), config, MockUnits.owner(RUN)));
 
-        assertEquals(PublishEnd.notStarted(PublishStep.CANCELLED), racing.publish(RUN, lines::add));
+        assertEquals(PublishEnd.notStarted(PublishStep.CANCELLED), racing.publish(RUN, Map.of(), lines::add));
         assertNull(pod());
         assertNull(secret());
     }
@@ -161,7 +183,7 @@ class PublishStepTest {
     void anAgentThatStillRunsIsNotPublished() {
         markUnit("Running");
 
-        assertEquals(PublishEnd.notStarted(PublishStep.AGENT_STILL_THERE), step.publish(RUN, lines::add));
+        assertEquals(PublishEnd.notStarted(PublishStep.AGENT_STILL_THERE), step.publish(RUN, Map.of(), lines::add));
         assertNull(secret());
     }
 
@@ -169,7 +191,7 @@ class PublishStepTest {
     void aRunThisWorkerDoesNotHoldIsNotPublished() {
         step.forget(RUN);
 
-        assertEquals(PublishEnd.notStarted(PublishStep.NOT_HELD_HERE), step.publish(RUN, lines::add));
+        assertEquals(PublishEnd.notStarted(PublishStep.NOT_HELD_HERE), step.publish(RUN, Map.of(), lines::add));
     }
 
     /** The read that asks for a late cancel may take a while; a publisher at work by then may have pushed. */
@@ -183,7 +205,7 @@ class PublishStepTest {
                 List.of(MockUnits.ended(PodSupport.SEAL, 0)), List.of(MockUnits.started(PublisherPod.PUBLISHER))));
 
         // The pod is there already, so the create is refused although a pod of this run exists: a lost response.
-        PublishEnd end = step.publish(RUN, lines::add);
+        PublishEnd end = step.publish(RUN, Map.of(), lines::add);
 
         assertEquals(State.UNREAD, end.state(), end.reason());
         assertNull(secret());

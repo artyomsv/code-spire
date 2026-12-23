@@ -6,6 +6,7 @@ import dev.codespire.contract.store.HeldIn;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
+import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.secrets.WithoutText;
 import java.util.Optional;
 import org.jboss.logging.Logger;
@@ -33,7 +34,7 @@ final class StoredWork {
     /**
      * Whether this permit is not taken, because the store that has the build gives no answer. Then nothing is claimed and
      * nothing is cancelled: the orchestrator is told, and sends a new permit later. An object that is gone is no such case:
-     * the publisher reports it.
+     * the publisher reports it. While an arm keeps every disk, this never holds up a delivery.
      */
     boolean isUnanswered(RunCommand.PublishWorkRun request) {
         if (worker.declined.isDeclined(request)) {
@@ -41,7 +42,7 @@ final class StoredWork {
         }
         Optional<WorkRunStore.Held> held = worker.store.find(request.runId());
         // A repeated permit of a build that is being published, or was, is the claim's to refuse.
-        if (held.isEmpty() || !"ready".equals(held.orElseThrow().state())
+        if (held.isEmpty() || !"ready".equals(held.orElseThrow().state()) || !needsTheStore(request.runId())
                 || worker.stored.ask(request.runId()) != StoreAnswer.NO_ANSWER || !worker.declined.decline(request)) {
             return false;
         }
@@ -50,10 +51,28 @@ final class StoredWork {
     }
 
     /**
+     * Only an arm that frees disks publishes from a store. On every other arm the build is on its disk or it is lost, and a
+     * store has nothing to say about that.
+     */
+    private boolean needsTheStore(String runId) {
+        if (!(worker.runtime instanceof PublicationRuntime publication) || !publication.dropsKeptWork()) {
+            return false;
+        }
+        try {
+            return !publication.checkpointReadable(worker.unitOf(runId));
+        } catch (RuntimeCallFailedException unanswered) {
+            return true; // The disk may be free already.
+        }
+    }
+
+    /**
      * Removes from the disk what the store has. A worker that died between the two leaves it to this pass. The store is
      * asked again first, because the disk is the last other copy.
      */
     void dropFromDisk(PublicationRuntime publication) {
+        if (!publication.dropsKeptWork()) {
+            return; // Else each pass would ask the store about builds whose disk stays whatever it says.
+        }
         for (String id : worker.stored.owedDrops()) {
             try {
                 Optional<WorkRunStore.Held> held = worker.store.find(id);

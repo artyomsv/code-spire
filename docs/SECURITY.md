@@ -192,10 +192,14 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   was saved before uses its own keys, and a new path in the selected bucket takes those of the selected place. The card shows
   which one by the end of the access key. A typed key stays in its input and is cleared by a save. No key, no signed link and no text of the store reaches a log
   line or an exception: the client (`spire-object-store`) gives a named cause only.
-- **A finished build in a build store** (ADR-053, artyomsv/code-spire#674; no arm uploads yet). The agent's container gets no link, no key and no way to
+- **A finished build in a build store** (ADR-053, artyomsv/code-spire#674 and artyomsv/code-spire#682; only on Kubernetes, and a copy: the disk keeps the build). The agent's container gets no link, no key and no way to
   the store. After it ended, a container of the publisher image encrypts one bundle and sends it. That container gets a signed
   link to one object and the data key of one build, and never the store's keys: only the run worker holds those, signs the
-  link, and gives it 30 minutes. The object is encrypted before it leaves, with a random key for each build that is stored
+  link, and gives it the time that the container may run. On Kubernetes that container is the gate of the build, which holds the
+  forge's write credential too. The link and the data key are in the Secret of that one pod, made with it and deleted after it. They
+  are in no stored unit, and the arm refuses to give them to a publisher that pushes. The network rule for a store
+  (`runWorker.runs.egress.store`) is on the proxy pod, the gate, the publisher and the pod that prepares a check, and never on the
+  agent's pod, a web proxy or the checks. The object is encrypted before it leaves, with a random key for each build that is stored
   encrypted in `runworker.work_run`, so who can read the bucket reads no code, and an object of another run does not open. The
   store's keys go to the run worker encrypted, in each command and on `cs.build-stores`; the broker sees no key. The link and the data
   key are secrets of a run: `OutcomeWriter` and the log filter remove them, and no exception holds them. A deleted store loses its

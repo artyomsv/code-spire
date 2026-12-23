@@ -33,6 +33,42 @@ evidence would settle it**.
 
 ---
 
+## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)
+
+**The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket and still its disk, and an
+upload never costs a build.
+
+**What tests hold it.**
+- **On a cluster** (`BuildStoreOnKindIT`, in the kind jobs of CI with Calico and with Cilium): a real clone and gate, a git remote and a SeaweedFS
+  on the Docker network of the node. With the store up: the build is ready in the store, an object is there with the size that was
+  recorded, and the claim is still there. With the store stopped: the build is ready on its disk with the reason `unreachable`.
+  This test does not read the object, so it does not prove that the content is encrypted or right.
+- **In the publisher's process** (`GateUploadTest`, with a stand-in for the store): the object is fetched, opened with its key and
+  compared with the bundle byte for byte. Also there: a store that refuses, one that never answers, and no time left.
+
+**What is open.**
+- **A cloud store and TLS.** The cluster test uses `http` to a private address. An `https` link from a gate pod was never followed.
+- **A store in the same cluster.** The rule with a namespace and pod labels is tested as a rendered policy and not with traffic.
+- **A slow or large upload in a pod.** Time-outs are tested in the gate's process with a stand-in, and the size of `/tmp` as a number.
+- **A gate that is lost during the upload.** A second gate answers for it. Tested against a stand-in for the Kubernetes API, and on kind for
+  two gates of one build, one after the other, with a stand-in publisher. No real node was drained and no real gate was evicted. When the node itself is lost, its pod
+  stays, and the build fails after 60 seconds although its disk may be whole.
+- **The time of the gates when the build fails.** For a failed build the ticket is charged with the whole time of the run, the gates
+  included, and a second gate makes that longer: up to 16 minutes more at the defaults. Only a ready build says its active time.
+- **Two clocks.** The gate gets the end of its time as a moment of the run worker's clock and compares it with the clock of its node. A
+  node that is ahead ends the upload too early, and the build is then on its disk only. A node that is behind may let it run past the end;
+  the build is ready then too. Neither was tried.
+- **A delivery while the store is down.** The first permit goes out, and the run worker publishes from the disk. Each service is tested alone,
+  and never both together.
+- **A worker that dies during the gate.** The rows are tested: the object is owed for deletion once the build is released. No process
+  was killed with a real upload under way.
+- **No live run.** No work item went from ticket to pull request with S3 selected.
+
+**What would settle it.** One work item on a local cluster with S3 selected, with the store stopped once during a build and once during a
+delivery.
+
+---
+
 ## Finished builds in a store, step 1 (2026-12-23, artyomsv/code-spire#674)
 
 **The claim.** Everything around a build in a store works: the encrypted object, the order of the writes, the wait for a silent
@@ -40,10 +76,10 @@ store, the deletes and the new keys after a change. Proven in CI: the publisher 
 worker's calls against a real SeaweedFS, the rows on both sides against a real database.
 
 **What is open.**
-- **No build is moved.** No arm uploads (artyomsv/code-spire#682), so with S3 selected every build still stays on its disk, and the
-  run page says that this run worker does not do it yet. No container was ever started with a signed link.
-- **`stored_at` is written by tests only.** So the drop of a disk, the delete of an object and a read from the store ran only
-  on rows that a test made.
+- **Only the Kubernetes arm uploads** (artyomsv/code-spire#682). On Docker with S3 selected every build stays on its disk, and the
+  run page says that this run worker does not do it yet.
+- **Nothing reads from the store and no arm frees a disk.** The drop of a disk, the delete of an object and a read from the store ran
+  only on rows that a test made.
 - **The two services together.** The list on `cs.build-stores`, a command with a store and `RunWorkStoreUnavailable` are tested on
   each side, never over one broker with both services.
 - **Several run workers.** Each keeps its own copy of the stores in one shared table. Two that learn at the same time are tested on rows only.
@@ -58,7 +94,7 @@ worker's calls against a real SeaweedFS, the rows on both sides against a real d
   not reach it.
 - **A large bundle.** The size limit and the time limit of a transfer were tested with small files.
 
-**What would settle it.** artyomsv/code-spire#682 and one work item from ticket to pull request with S3 selected, with the store stopped once
+**What would settle it.** One work item from ticket to pull request with S3 selected, with the store stopped once
 during a delivery.
 
 ---
@@ -70,7 +106,7 @@ host and the bucket it was saved for. Proven in CI: the client against a real Se
 rows and the answers against a real database, the card with fake reads.
 
 **What is open.**
-- **Nothing uses the store.** Every build is still on disk (artyomsv/code-spire#682).
+- **What uses the store** has sections of its own above: "Finished builds in a store", step 1 and step 2.
 - **What ran live** (2026-12-23, headless Chrome, an own Compose stack at master `1575ceddc`, SeaweedFS 4.58 over HTTP at a private address): a wrong secret key, a
   test that passed, a save, another bucket with the saved keys (refused, and the store got no request), an address changed by hand in
   the database (refused the same way), and the way back to disk. The keys were ciphertext in the database and in no log, and
@@ -3086,6 +3122,7 @@ scan finds it. Replay each route and check for a single gate under an approval
 policy. Confirm a denied actor cannot admit either fresh control item. Record both
 account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-comparison).
 
+<<<<<<< HEAD
 ## Suspended work recovery (2026-12-23)
 
 **Live proof pending.** Use the [before-and-after recording template](factory/AUTONOMY.md#live-verification-of-continue-at-review).
@@ -3138,3 +3175,24 @@ new build starts on the configured base and a different branch, with a new pull 
 success. Check that a failed close blocks competing work. The close APIs have no expected-head
 condition. A push between the final inspection and the write can leave the old request closed at
 a different head. Verify that the restart stays blocked and the human commit remains on the branch.
+=======
+## Work-item subscription prices
+
+After upgrading the orchestrator through V164, compare both work-item GETs for an existing seat-paid
+item with the stored prices of its specification and build runs. Check that the item total agrees with
+the individual runs without rerunning them. On a mixed item, confirm the API subtotal and budget usage
+exclude subscription prices. Watch the work-item feed during a new run and confirm its item refreshes
+after the charge commits without a workflow event. Check that the list and detail show the same blue
+subscription price and tooltip, with real spend above it on mixed items. For incomplete prices, hover
+over each subtotal or dash and check the missing-call count. Confirm any unknown usage warning remains
+visible alongside the price.
+
+On the detail page, follow Run history links for specification, plan, build and retry runs across
+attempts. Compare each price and tooltip with Runs, including an unlisted subscription run. Check
+that pending dispatches have no price and held builds retain their links. When a missing price
+arrives, verify the row and the item total refresh together without a manual reload.
+Check that a missing charge marks only its payer incomplete both while a build awaits delivery
+and after the run finishes. In a test deployment,
+reassign a run before a price edit commits and verify the new owner refreshes after publication.
+Confirm a failed publication leaves spend intact and a retry delivers the queued change.
+>>>>>>> spire-base-4bdcfa6f12df67d465e823c1e7944d797f26b163

@@ -72,13 +72,14 @@ export default {
     { h: 'Where the coupling is stronger than the design says', items: [
       'The orchestrator deletes rows in the schema of the review worker. This is the one direct database call between two services.',
       'The factory pipeline in the orchestrator is driven by timers that poll its tables, not by messages.',
-      'The orchestrator is large: about 435 source files in 27 top-level packages, and 163 migrations. The reviewer and the factory live in the same service and the same schema.',
+      'The orchestrator is large: about 435 source files in 27 top-level packages, and 164 migrations. The reviewer and the factory live in the same service and the same schema.',
       'The orchestrator and the review worker both need almost all forge and context adapters.',
       'Four Kafka topics have a writer but no reader, or a reader but no writer (sheet 12).',
     ] },
     { h: 'Two ways to deploy', head: ['', 'Docker Compose', 'Kubernetes (Helm)'], rows: [
       ['Services', 'ui, gateway, orchestrator, review worker, and the run worker behind the `factory` profile', 'ui, gateway, orchestrator, review worker, and the run worker when `runWorker.enabled`'],
       ['Run worker', 'Yes. It mounts the Docker socket of the host. It runs every kind of run. `SPIRE_RUN_REVIEW_CONCURRENCY` (2) and `SPIRE_RUN_BUILD_CONCURRENCY` (1) in `deploy/.env` say how many at once.', 'Off by default. It runs every kind of run that a model proxy can serve, as pods in a separate run namespace. A run that pushes and a work-item build keep their work on a claim (`runWorker.runs.disk`), and the quota of the namespace counts claims. `runWorker.reviewConcurrency` (2) and `runWorker.buildConcurrency` (1) say how many at once, and the chart refuses a quota that is too small for them. Beside a run worker on a Docker host, set `runWorker.buildLane: "off"` here.'],
+      ['Way to a build store', 'Not used yet: on Docker no build is put in a store.', 'Nothing to set for a store on a public address on port 443 or 80. For any other store, set `runWorker.runs.egress.store`: a block and a port, or the namespace, labels and port of its pods. It opens the store to four trusted pods only: the proxy pod, the gate, the publisher and the prepare pod of a verify (sheet 16).'],
       ['Postgres, Kafka', 'Containers in the stack', 'Bundled StatefulSets, or your own'],
       ['Identity provider', 'A Keycloak container', 'Your own by default'],
       ['TLS', 'An optional Caddy overlay', 'The Ingress'],

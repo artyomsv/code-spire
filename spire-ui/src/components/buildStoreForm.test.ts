@@ -47,7 +47,7 @@ group('what counts as a change', () => {
 
 group('the saved keys that the server would use', () => {
   const EARLIER: EarlierPlace = {
-    id: '00000000-0000-0000-0000-000000000001', waitingBuilds: 0, newestKeptAt: null,
+    id: '00000000-0000-0000-0000-000000000001', waitingBuilds: 0, newestKeptAt: null, newestSentAt: null,
     endpoint: 'https://s3.example.com', bucket: 'test-bucket', path: 'old', pathStyle: true, accessKeyEnd: 'AAAA',
     secretSet: true,
   };

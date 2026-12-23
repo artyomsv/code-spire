@@ -31,6 +31,7 @@ class LatePublishHeldTest {
     /** Prints the gate's lines when asked to publish, and records the gate and the park in {@code lifecycle}. */
     private static final class GateArm extends HeldRunLauncherTest.HeldRuntime {
         List<String> gate = List.of(HeldRunLauncherTest.CHECKPOINT);
+        Map<String, String> given;
         Runnable duringTheGate = () -> { };
         PublishEnd end = PublishEnd.ended();
         RuntimeException gateFails;
@@ -42,8 +43,9 @@ class LatePublishHeldTest {
         }
 
         @Override
-        public PublishEnd publish(RunHandle handle, Consumer<String> lines) {
+        public PublishEnd publish(RunHandle handle, Map<String, String> store, Consumer<String> lines) {
             lifecycle.add("gate");
+            given = store;
             gate.forEach(lines);
             duringTheGate.run();
             if (gateFails != null) {
@@ -76,6 +78,11 @@ class LatePublishHeldTest {
         @Override
         public boolean isAbandoned() {
             return abandoned;
+        }
+
+        @Override
+        public Map<String, String> storeEnvironment(StoreReport seen) {
+            return Map.of("TEST_STORE", "TEST-link");
         }
 
         @Override
@@ -140,6 +147,13 @@ class LatePublishHeldTest {
         assertEquals(List.of("create-held", "salvage"), arm.egressReadAfter,
                 "park deletes the proxy pod, and its records with it");
         assertTrue(arm.destroyed.isEmpty());
+    }
+
+    @Test
+    void onlyTheGateIsToldHowToSendTheBuild() {
+        launch();
+
+        assertEquals(Map.of("TEST_STORE", "TEST-link"), arm.given);
     }
 
     @Test

@@ -92,6 +92,16 @@ public final class OutcomeWriter {
         return new OutcomeWriter(out, List.copyOf(all));
     }
 
+    /** A writer to another stream, which removes the same secrets. */
+    OutcomeWriter to(PrintStream other) {
+        return new OutcomeWriter(other, hidden);
+    }
+
+    /** Writes the lines that a writer {@link #to} another stream wrote there. */
+    void copy(String lines) {
+        lines.lines().forEach(this::emit);
+    }
+
     /** The bundle that rebuilds the head alone, named by its SHA-256: the one that may go to the build store. */
     void storeBundle(String head, String sha256) {
         write(entry("event", "store_bundle", "head", head, "sha256", sha256));

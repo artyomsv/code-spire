@@ -45,6 +45,18 @@ public interface PublicationRuntime extends RunRuntime {
     }
 
     /**
+     * Runs the gate of a held build once more, when {@link #publish} ended {@link PublishEnd.State#UNREAD}. A gate changes
+     * nothing, so the second one may answer for the first. It gets nothing for a build store. The arm first removes the first
+     * gate and waits until it is gone; when that fails it starts none. Never for a publisher that pushes, because that one
+     * may have pushed. Blocks for at most one more {@link #publishWindow()}.
+     *
+     * @param lines gets each line of the second gate
+     */
+    default PublishEnd gateAgain(RunHandle handle, Consumer<String> lines) {
+        return PublishEnd.notStarted("this arm makes no second gate");
+    }
+
+    /**
      * Sends the work of a finished build to a build store, with a container that this arm starts after the agent's
      * container has ended. Called before {@link #park}, for a build that has work and whose own containers said nothing
      * about an upload. It removes nothing.
@@ -54,6 +66,16 @@ public interface PublicationRuntime extends RunRuntime {
      * @return whether this arm has such a container; the default has none, and the build stays on the disk
      */
     default boolean storeKeptWork(RunHandle handle,java.util.Map<String,String> environment,Consumer<String> lines) {
+        return false;
+    }
+
+    /**
+     * Whether {@link #dropKeptWork} of this arm can remove anything. While it cannot, nobody asks a build store about the
+     * builds it has only to keep their disks, and nobody asks one before a build starts from a checkpoint or is published:
+     * such an arm reads its disk and nothing else. So an arm must be able to read a build from a store before it answers
+     * true here. The default cannot.
+     */
+    default boolean dropsKeptWork() {
         return false;
     }
 

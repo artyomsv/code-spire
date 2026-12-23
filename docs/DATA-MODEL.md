@@ -395,7 +395,8 @@ is a new row. `factory_run` gets `asked_store_id` (the store that was selected w
 `NONE` for a plan step that committed nothing), `held_store_id`, `held_host` and `held_why`, as the run worker said them. One
 `held_why` is written at the dispatch: `keys_unreadable`, when the saved keys could not be opened and the build was sent without a store. No foreign keys, because the ids come back in a
 message. A place cannot be deleted while a build of an item that has not ended is held in it, or was sent with it and has not
-said where it is. A delivery that waits for a store has `work_delivery_effect.reason = 'build_store_unavailable'`, and
+said where it is. An upload that was not confirmed leaves only `asked_store_id`; the settings page warns about it before a delete, and
+does not refuse the delete. A delivery that waits for a store has `work_delivery_effect.reason = 'build_store_unavailable'`, and
 `not_before` says when a pass looks at it again (one minute later), so it does not take a place from other deliveries. Its `permit` holds no store.
 
 **Run worker V8** (schema `runworker`). `build_store` is this worker's copy of every store: `id`, `revision`, and `connection`
@@ -408,8 +409,8 @@ No row of this schema holds a command with a store: `work_run.execution`, `work_
 
 - `store_id`, `object_key`, `data_key`: written with the claim, before anything exists, so an uploaded object always has a row
   that names it. `data_key` is the random key of this one build, encrypted.
-- `stored_at`, `stored_bytes`: the store confirmed the object with this size. Only then is it read. Nothing writes them yet
-  (artyomsv/code-spire#682).
+- `stored_at`, `stored_bytes`: the store confirmed the object with this size. The run worker writes them after the store
+  gave the same size as the gate (artyomsv/code-spire#682). The disk stays, and is read first while it is there.
 - `handoff_dropped_at`: the disk of the build was removed because the object holds the build. A CHECK allows it only after
   `stored_at`.
 - `object_checked_at`, `object_deleted_at`: the object is a debt of its own. `released_at` is about the disk and does not wait

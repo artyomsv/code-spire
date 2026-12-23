@@ -81,6 +81,29 @@ class HeldUnitTest {
         assertEquals(PodFixtures.CONFIG.publishWindow().toSeconds(), gate.getSpec().getActiveDeadlineSeconds());
     }
 
+    /**
+     * A pod over its disk limit is evicted with its answer. The need is counted here from the largest bundle, 256 MiB, and
+     * not read from the production constant. The proof: its copy, the rebuilt pack, and as much again for what git adds to
+     * a pack. The upload: its copy and the encrypted one, which is a little longer.
+     */
+    @Test
+    void theGateHasRoomForWhatAStoreNeedsAndNoOtherPublisherGetsMore() {
+        long bundle = 256L * 1024 * 1024;
+        long proof = 4 * bundle;
+        long upload = bundle + bundle + 257 * 16 + 40;
+        long room = scratchOf(gate) - UNIT.spec().diskBytes();
+
+        assertTrue(room >= proof, "the proof has " + room);
+        assertTrue(room >= upload, "the upload has " + room);
+        assertEquals(UNIT.spec().diskBytes(), scratchOf(PublisherPod.of(UNIT, DISK, LatePublisher.PERMITTED)));
+    }
+
+    private static long scratchOf(Pod pod) {
+        return Long.parseLong(pod.getSpec().getVolumes().stream()
+                .filter(volume -> volume.getName().equals(PublisherPod.TMP_VOLUME)).findFirst().orElseThrow()
+                .getEmptyDir().getSizeLimit().toString());
+    }
+
     /** The label that opens a way to the forge must be on the gate's pod only. */
     @Test
     void theGatesPolicySelectsItsOwnPodOnly() {

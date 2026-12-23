@@ -24,7 +24,8 @@ import java.util.UUID;
  * <p>A stored key is used only for the address, the bucket and the path style it was saved for. These three decide which
  * host is called. Otherwise an admin who cannot read the key could have it sent to a server of their own.
  *
- * <p>Builds do not use the selected place yet: they are all kept on disk.
+ * <p>A run worker on Kubernetes puts a copy of each finished build in the selected place. Every build also stays on its disk,
+ * and everything still reads the disk.
  */
 @ApplicationScoped
 class BuildStoreSettings {

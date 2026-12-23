@@ -28,6 +28,18 @@ final class PublisherPod {
 
     private static final long TERMINATION_GRACE_SECONDS = 30;
 
+    /** The run worker gives this cap to every container that reads a bundle. */
+    private static final long LARGEST_BUNDLE_BYTES = 256L << 20;
+
+    /**
+     * What a gate needs beside its clone to send the build to a build store. It works in two phases, and the first removes
+     * its files before the second starts. The proof has a copy of the bundle and the repository that it rebuilds from it.
+     * The upload has a copy of the bundle and the encrypted copy. So each phase needs about two bundles. The other two are
+     * for the proof: git adds objects of the base to a rebuilt pack. A pod over its limit is evicted, so this limit is
+     * generous; it reserves nothing on the node.
+     */
+    static final long STORE_SCRATCH_BYTES = 4 * LARGEST_BUNDLE_BYTES + (16L << 20);
+
     private PublisherPod() {
     }
 
@@ -51,7 +63,7 @@ final class PublisherPod {
                 .withNewAffinity().withNodeAffinity(NodePlacement.awayFromControlPlane()).endAffinity()
                 .withInitContainers(seal(config))
                 .withContainers(publisher(spec, kind))
-                .withVolumes(volumes(spec, handoff))
+                .withVolumes(volumes(spec, handoff, kind))
                 .endSpec()
                 .build();
     }
@@ -86,12 +98,13 @@ final class PublisherPod {
     }
 
     /** The clone goes to /tmp, on the node's disk and bounded like the unit's own volumes. */
-    private static List<Volume> volumes(RunUnitSpec spec, HandoffStore handoff) {
+    private static List<Volume> volumes(RunUnitSpec spec, HandoffStore handoff, LatePublisher kind) {
         List<Volume> volumes = new ArrayList<>();
         for (Mount mount : spec.publisher().mounts()) {
             volumes.add(handoff.reader(spec.runId(), mount.volume()));
         }
-        volumes.add(PodSupport.diskEmptyDir(TMP_VOLUME, new Quantity(String.valueOf(spec.diskBytes()))));
+        long scratch = kind == LatePublisher.GATE ? spec.diskBytes() + STORE_SCRATCH_BYTES : spec.diskBytes();
+        volumes.add(PodSupport.diskEmptyDir(TMP_VOLUME, new Quantity(String.valueOf(scratch))));
         return volumes;
     }
 }

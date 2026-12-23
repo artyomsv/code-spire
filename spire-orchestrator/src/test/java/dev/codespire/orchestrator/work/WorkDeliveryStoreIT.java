@@ -63,17 +63,21 @@ class WorkDeliveryStoreIT extends WorkBuildStoreCase {
     @Test
     void aDeliveryThatWaitsStepsAsideForAMinute() throws Exception {
         aDeliveryFromAStore();
-        silent.add(buildStore);
         delivery.drain();
+        saga.on(unanswered());
+        silent.add(buildStore);
+        aMinuteLater();
+        delivery.drain();
+        assertEquals(1, permits.size(), "the store is still silent");
         assertEquals(1, effects(attempt, "not_before > now() AND not_before <= now() + INTERVAL '1 minute'"));
         silent.clear();
 
         delivery.drain();
-        assertTrue(permits.isEmpty(), "it was looked at before its time");
+        assertEquals(1, permits.size(), "it was looked at before its time");
         aMinuteLater();
         delivery.drain();
 
-        assertEquals(1, permits.size());
+        assertEquals(2, permits.size());
         assertEquals(1, effects(attempt, "state = 'publishing' AND not_before IS NULL"));
     }
 

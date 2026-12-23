@@ -12,6 +12,7 @@ import dev.codespire.runtime.PublishEnd;
 import dev.codespire.runtime.RunHandle;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 
@@ -31,7 +32,7 @@ class LatePublishTest {
     private final Observer observer = new Observer();
 
     /** Prints its lines when asked to publish, and records every call in {@code lifecycle}. */
-    private static final class LateArm extends RunLauncherTest.FakeRuntime {
+    private static final class LateArm extends HeldRunLauncherTest.HeldRuntime {
         List<String> late = List.of(PUSHED);
         PublishEnd end = PublishEnd.ended();
         RuntimeException publishFails;
@@ -42,13 +43,20 @@ class LatePublishTest {
         }
 
         @Override
-        public PublishEnd publish(RunHandle handle, Consumer<String> lines) {
+        public PublishEnd publish(RunHandle handle, Map<String, String> store, Consumer<String> lines) {
             lifecycle.add("publish");
+            assertEquals(Map.of(), store, "a run that pushes keeps no build");
             late.forEach(lines);
             if (publishFails != null) {
                 throw publishFails;
             }
             return end;
+        }
+
+        /** This arm can do it for a held build, so only the kind of the run keeps it from being asked. */
+        @Override
+        public PublishEnd gateAgain(RunHandle handle, Consumer<String> lines) {
+            throw new AssertionError("a publisher that pushes may have pushed, so there is no second one");
         }
 
         @Override
@@ -65,6 +73,11 @@ class LatePublishTest {
         @Override
         public void agentEnded() {
             arm.lifecycle.add("agentEnded");
+        }
+
+        @Override
+        public Map<String, String> storeEnvironment(StoreReport seen) {
+            throw new AssertionError("only a held build goes to a store");
         }
 
         @Override

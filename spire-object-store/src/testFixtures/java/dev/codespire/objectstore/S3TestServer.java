@@ -56,12 +56,24 @@ public final class S3TestServer implements AutoCloseable {
 
     /** Starts the server and makes the bucket. */
     public static S3TestServer start() {
-        GenericContainer<?> container = new GenericContainer<>(DockerImageName.parse(IMAGE))
+        return started(server());
+    }
+
+    /** The same in this network of Docker, for a test whose store is called by containers of that network too. */
+    public static S3TestServer start(String network) {
+        return started(server().withNetworkMode(network));
+    }
+
+    private static GenericContainer<?> server() {
+        return new GenericContainer<>(DockerImageName.parse(IMAGE))
                 .withCommand("server", "-s3", "-s3.config=" + RIGHTS_FILE, "-ip.bind=0.0.0.0",
                         "-s3.autoCreateBucket=false")
                 .withCopyToContainer(Transferable.of(rights()), RIGHTS_FILE)
                 .withExposedPorts(PORT)
                 .waitingFor(Wait.forHttp("/healthz").forPort(PORT).withStartupTimeout(START_LIMIT));
+    }
+
+    private static S3TestServer started(GenericContainer<?> container) {
         container.start();
         S3TestServer started = new S3TestServer(container);
         try {

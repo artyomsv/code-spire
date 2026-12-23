@@ -25,6 +25,15 @@ public final class KindRuntime {
         return runtime(config(namespace, EGRESS_IMAGE));
     }
 
+    /**
+     * The arm with a way to a forge and to a build store outside the cluster, each in its own rule.
+     *
+     * @param forgeCidr the block of the forge, which answers on port 80
+     */
+    public static KubernetesRunRuntime reaching(String namespace, String forgeCidr, StorePeer store) {
+        return runtime(config(namespace, EGRESS_IMAGE, List.of(forgeCidr)).withStore(store));
+    }
+
     /** A new namespace with a default-deny policy, named {@code prefix} plus a random suffix. */
     public static String newNamespace(String prefix) {
         return KindCluster.newNamespace(prefix);
@@ -38,9 +47,13 @@ public final class KindRuntime {
 
     /** The cluster's config with the given egress proxy image; the canaries are the worker's and the API's. */
     static KubernetesRuntimeConfig config(String namespace, String egressImage) {
+        return config(namespace, egressImage, List.of());
+    }
+
+    private static KubernetesRuntimeConfig config(String namespace, String egressImage, List<String> forgeCidrs) {
         return new KubernetesRuntimeConfig(namespace, PUBLISHER_IMAGE, egressImage,
                 List.of(KindCluster.canaryTarget()), apiAddress(),
-                KindCluster.dnsAddress(), "kube-system", Map.of("k8s-app", "kube-dns"), List.of(), List.of(), 5,
+                KindCluster.dnsAddress(), "kube-system", Map.of("k8s-app", "kube-dns"), forgeCidrs, List.of(), 5,
                 Duration.ofMillis(500), Duration.ofSeconds(60), Duration.ofSeconds(180), Duration.ofSeconds(120),
                 "50m", "64Mi", KubernetesRuntimeConfig.NodeCanary.KUBELET);
     }

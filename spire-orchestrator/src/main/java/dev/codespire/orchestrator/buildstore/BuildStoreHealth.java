@@ -15,8 +15,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.jboss.logging.Logger;
 
 /**
- * Whether a build store answers, asked before a delivery. One answer counts for a minute, so many waiting builds ask a
- * store that is down only once.
+ * Whether a build store answers, asked before a delivery that waits for it is sent again. One answer counts for a minute, so
+ * many waiting builds ask a store that is down only once.
  */
 @ApplicationScoped
 public class BuildStoreHealth {

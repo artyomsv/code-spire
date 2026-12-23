@@ -22,7 +22,8 @@ final class HeldResults {
         this.work = work;
     }
 
-    RunResult of(RunResult.RunFinished finished, PublisherOutcome outcome, long activeStarted) {
+    /** @param activeWallSeconds how long the build worked, without its gate where that runs after the agent */
+    RunResult of(RunResult.RunFinished finished, PublisherOutcome outcome, long activeWallSeconds) {
         RunCommand.ExecuteRun command = work.execution();
         if (finished.pushedRef() != null) {
             return failures.of(command, "PUBLISHER_FAILED",
@@ -30,7 +31,7 @@ final class HeldResults {
         }
         if (outcome.checkpointHead().isPresent() && !emptyRefused(outcome)) {
             return new RunResult.RunWorkReady(command.runId(), work.work(), outcome.checkpointHead().orElseThrow(),
-                    finished.changedPaths(), finished.tokenUsage(), RunLauncher.wallSecondsSince(activeStarted))
+                    finished.changedPaths(), finished.tokenUsage(), activeWallSeconds)
                     .withStepSummary(StepSummaries.from(outcome, failures.scrubFor(command)))
                     // Where it started, after any base fallback: the orchestrator compares it with the start it chose (A2).
                     .withStartFromHead(command.startFromHead())

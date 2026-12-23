@@ -3,7 +3,9 @@ package dev.codespire.runworker;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.store.HeldIn;
 import dev.codespire.runtime.LogChannel;
+import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.PublishEnd;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
@@ -12,6 +14,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 /**
  * When a unit's publisher is read: beside the agent, or after it on an arm with a {@link RunRuntime#publishWindow()}.
@@ -27,10 +30,10 @@ final class LatePublish {
 
     private final RunRuntime runtime;
     private final RunHandle handle;
-    private final PublisherOutcome outcome;
     private final boolean late;
     /** A held build: its late publisher is a gate, which answers with a checkpoint and can never have pushed. */
     private final boolean held;
+    private PublisherOutcome outcome;
     private PublishEnd end = PublishEnd.beside();
 
     /** @param wrapper the read-only or held command around the run, or null for an ordinary pushing run */
@@ -42,7 +45,7 @@ final class LatePublish {
         this.late = (wrapper == null || held) && publishesLate(runtime);
     }
 
-    /** What the unit's publisher has said so far, beside the agent or after it. */
+    /** What the unit's publisher has said so far, beside the agent or after it. A second gate's words replace the first's. */
     PublisherOutcome outcome() {
         return outcome;
     }
@@ -73,32 +76,61 @@ final class LatePublish {
         if (!late) {
             return;
         }
-        boolean isAllowed = observer.mayPublish();
-        WorkerStopped.check(observer::isAbandoned); // The records were read and a report was sent since the last look.
-        if (!isAllowed) {
+        Map<String, String> store = held ? observer.storeEnvironment(outcome.stored()) : Map.of();
+        if (!isAllowed(observer)) { // The last question: the gate holds the write credential.
             end = PublishEnd.notStarted(STOPPED);
             return;
         }
-        try {
-            end = runtime.publish(handle, outcome::accept);
-        } catch (RuntimeException e) {
-            end = PublishEnd.unread(e.getClass().getSimpleName() + ": " + e.getMessage());
-        }
-        WorkerStopped.check(observer::isAbandoned); // The wait for this publisher may have been interrupted.
-        if (end.state() == PublishEnd.State.ENDED && !answered()) {
-            end = PublishEnd.unread("the publisher ended and did not say how");
+        end = followed(() -> runtime.publish(handle, store, outcome::accept), outcome, observer);
+        if (held && end.state() == PublishEnd.State.UNREAD && isAllowed(observer)) {
+            gateAgain(observer);
         }
     }
 
-    private boolean answered() {
-        return held ? outcome.gateAnswered() : outcome.publicationReported();
+    /** The database is asked, and the records were read or a publisher was waited for since the last look at the worker. */
+    private static boolean isAllowed(RunObserver observer) {
+        boolean isAllowed = observer.mayPublish();
+        WorkerStopped.check(observer::isAbandoned);
+        return isAllowed;
+    }
+
+    /** How a publisher ended. One that ended without its answer is unread too: its log was cut, or began anew. */
+    private PublishEnd followed(Supplier<PublishEnd> publisher, PublisherOutcome said, RunObserver observer) {
+        PublishEnd ended;
+        try {
+            ended = publisher.get();
+        } catch (RuntimeException e) {
+            ended = PublishEnd.unread(e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
+        WorkerStopped.check(observer::isAbandoned); // The wait for this publisher may have been interrupted.
+        boolean isAnswered = held ? said.gateAnswered() : said.publicationReported();
+        return ended.state() == PublishEnd.State.ENDED && !isAnswered
+                ? PublishEnd.unread("the publisher ended and did not say how") : ended;
     }
 
     /**
-     * A held build whose gate did not end cleanly is no ready build, whatever checkpoint line was read: a gate that was
-     * killed may not have reached the last bundle. It is PUBLISHER_FAILED and never SALVAGE_FAILED, because a gate cannot
-     * have pushed. A build that failed already keeps its own cause, unless that is only the missing checkpoint: the gate
-     * says why there is none.
+     * Nobody could read what the gate said, for example because its pod was taken away during the upload. The build is paid
+     * for and on its disk, and a gate changes nothing, so the arm runs it once more and its answer is the build's. Only a held
+     * build comes here: a publisher that pushes may have pushed. The second gate sends nothing to a build store, and what the
+     * first one sent is not looked for, so the build is on its disk and says why.
+     */
+    private void gateAgain(RunObserver observer) {
+        PublisherOutcome second = new PublisherOutcome();
+        PublishEnd again = followed(() -> ((PublicationRuntime) runtime).gateAgain(handle, second::accept), second, observer);
+        if (again.state() != PublishEnd.State.ENDED) {
+            end = PublishEnd.unread(end.reason() + "; the second gate: " + again.reason());
+            return;
+        }
+        second.stored().notSent(outcome.stored().failure().orElse(HeldIn.NO_REPORT));
+        outcome = second;
+        end = again;
+    }
+
+    /**
+     * A held build whose gate did not end cleanly, the second one included, is no ready build, whatever checkpoint line was
+     * read: a gate that was killed may not have reached the last bundle. It is PUBLISHER_FAILED, and never SALVAGE_FAILED,
+     * because a gate cannot have pushed. A build that failed already keeps its own cause, unless that is only the missing
+     * checkpoint: the gate says why there is none.
      */
     private RunResult shapedHeld(RunResult result, RunFailures failures, RunLauncher.Launch launch) {
         boolean clean = !late || end.state() == PublishEnd.State.ENDED;

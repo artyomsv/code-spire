@@ -4,11 +4,14 @@ import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.nullValue;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.store.HeldIn;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -41,6 +44,49 @@ class WorkBuildStoreUseIT extends WorkBuildStoreCase {
 
         given().get(SETTING).then().body("earlier[0].waitingBuilds", equalTo(0));
         given().delete(SETTING + "/" + store).then().statusCode(200);
+    }
+
+    /** The object may be there, so the page must not say that nothing ever was. The build itself needs only its disk. */
+    @Test
+    void anUploadThatWasNotConfirmedIsShownAndKeepsNoStore() throws Exception {
+        UUID store = select("a");
+        ready(dispatch(55), HeldIn.disk("not_confirmed"));
+        selectDisk();
+
+        given().get(SETTING).then().body("earlier[0].waitingBuilds", equalTo(0)).body("earlier[0].newestKeptAt", nullValue())
+                .body("earlier[0].newestSentAt", notNullValue());
+        given().delete(SETTING + "/" + store).then().statusCode(200);
+    }
+
+    /** It may have been stopped after its upload, and it never said where its build is. */
+    @Test
+    void aRunThatFailedWithoutAReadyMayHaveSentItsBuild() throws Exception {
+        select("a");
+        RunCommand.ExecuteWorkRun command = dispatch(55);
+        selectDisk();
+        given().get(SETTING).then().body("earlier[0].newestSentAt", nullValue()); // It still runs.
+
+        saga.on(new RunResult.RunFailed(command.runId(), "AGENT_FAILED", "TEST-failure", false, null, List.of()));
+
+        given().get(SETTING).then().body("earlier[0].newestKeptAt", nullValue()).body("earlier[0].newestSentAt", notNullValue());
+    }
+
+    @Test
+    void aRunThatCertainlySentNothingIsNotShown() throws Exception {
+        select("a");
+        RunCommand.ExecuteWorkRun command = dispatch(55);
+        ready(command, HeldIn.disk(HeldIn.NOT_SUPPORTED));
+        selectDisk();
+        given().get(SETTING).then().body("earlier[0].newestSentAt", nullValue());
+
+        execute("UPDATE factory_run SET held_why = 'keys_unreadable' WHERE run_id = ?", command.runId());
+        given().get(SETTING).then().body("earlier[0].newestSentAt", nullValue());
+
+        execute("UPDATE factory_run SET held_why = NULL, held_in = 'NONE' WHERE run_id = ?", command.runId());
+        given().get(SETTING).then().body("earlier[0].newestSentAt", nullValue());
+
+        execute("UPDATE factory_run SET held_in = 'DISK' WHERE run_id = ?", command.runId());
+        given().get(SETTING).then().body("earlier[0].newestSentAt", notNullValue());
     }
 
     private static void refusesToDelete(UUID store) {

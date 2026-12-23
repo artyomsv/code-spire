@@ -119,6 +119,8 @@ tasks.register<Test>("kindTest") {
     useJUnitPlatform {
         includeTags("kind")
     }
+    // TestImages builds the git origin from this module's own files.
+    systemProperty("spire.repoRoot", rootDir.absolutePath)
     // A tag filter that matches nothing must fail the job, not pass it with zero tests.
     failOnNoDiscoveredTests = true
     // The CI cluster has one node, with no room for both suites' pods at once.

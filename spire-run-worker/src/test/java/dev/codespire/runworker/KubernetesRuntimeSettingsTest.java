@@ -22,7 +22,7 @@ class KubernetesRuntimeSettingsTest {
     private static final String RESOLV_CONF = "search TEST-app.svc.cluster.local\nnameserver 10.96.0.10\n"
             + "nameserver 10.96.0.11\noptions ndots:5\n";
 
-    /** Shared with {@link KubernetesSealSettingsTest}. */
+    /** Shared with {@link KubernetesSealSettingsTest} and {@link KubernetesStoreSettingsTest}. */
     static KubernetesRuntimeSettings settings() {
         KubernetesRuntimeSettings settings = new KubernetesRuntimeSettings();
         settings.namespace = Optional.of("TEST-runs");
@@ -30,6 +30,7 @@ class KubernetesRuntimeSettingsTest {
         settings.podIp = Optional.of("10.0.0.7");
         settings.seal = sealSettings();
         settings.extraCidrs = Optional.empty();
+        settings.store = new KubernetesStoreSettings();
         settings.deniedCidrs = Optional.empty();
         settings.dnsNamespace = "kube-system";
         settings.dnsLabels = Optional.of("k8s-app=kube-dns");
@@ -226,7 +227,8 @@ class KubernetesRuntimeSettingsTest {
 
     @Test
     void aMalformedPrefixOrAddressRefusesStartup() {
-        for (String malformed : new String[] {"10.20.30.40/33", "10.20.30/24", "10.20.30.400/32", "10.20.30.40/x"}) {
+        for (String malformed : new String[] {"10.20.30.40/33", "10.20.30/24", "10.20.30.400/32", "10.20.30.40/x",
+                "010.20.30.40/32", "10.20.30.40/032", "10.20.30.40./32", "10.20.30.40 /32", "+10.20.30.40/32"}) {
             KubernetesRuntimeSettings settings = settings();
             settings.extraCidrs = Optional.of(List.of(malformed));
             assertTrue(refusal(settings).contains("SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS"), malformed);

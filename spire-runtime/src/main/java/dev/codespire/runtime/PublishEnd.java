@@ -24,7 +24,10 @@ public record PublishEnd(State state, String reason) {
         /** The publisher never ran, so nothing was pushed. */
         NOT_STARTED,
 
-        /** The publisher ran, and how it ended or what it said could not be read: it may have pushed. */
+        /**
+         * The publisher ran, and how it ended or what it said could not be read: it may have pushed. Lines that were read
+         * are handed over.
+         */
         UNREAD
     }
 
