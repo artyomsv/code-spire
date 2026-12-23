@@ -135,6 +135,7 @@ export interface ReviewFixTarget { number: number; key: string; severity: string
 export interface ReviewFixLeft { number: number; reason: string }
 /** One review fix batch: one round of the loop on the delivered pull request. */
 export interface ReviewFixView {
+  superseded?: boolean;
   id: string;
   round: number;
   pullRequest: number;

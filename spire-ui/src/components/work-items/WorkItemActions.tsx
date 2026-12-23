@@ -131,6 +131,9 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   const resumeHint = canResume && item.workflowStatus === 'suspended' && !note.trim() ? 'Write a resume note to unlock Recheck and resume.' : null;
   return <div className="work-actions">
     {publicationFailed && <p className="factory-note">{workReason(item.reason)}</p>}
+    {canResume && item.reason === 'review_fix_forge_refused' && <p className="factory-note">
+      Recheck and resume releases any retained repair and checks the pull request again. A new repair counts toward the item limits.
+    </p>}
     {item.workflowStatus === 'suspended' && canResume && <SettingField label="Resume note" scope="work item" hint="Required. Why work may continue after a person took over; recorded with the resume.">
       <textarea aria-label="Resume note" disabled={busy !== null} value={note} onChange={event => setNote(event.target.value)} /></SettingField>}
     {resumeHint && <p id={resumeHintId} className="prov-sub">{resumeHint}</p>}

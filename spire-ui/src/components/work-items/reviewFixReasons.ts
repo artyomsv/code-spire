@@ -1,7 +1,7 @@
 /** Why the review fix loop waits or handed an item over, in the operator's words (artyomsv/code-spire#623). */
 export const REVIEW_FIX_REASONS: Record<string, string> = {
   review_fix_conflict_left: 'The pull request still conflicts with its base branch. The fixer left a problem open or did not report on its work, so nothing was pushed. See what it left under Review. Resolve the conflict and what is left by hand, or stop the item.',
-  review_fix_conflict_run_failed: 'The pull request conflicts with its base branch, and the run that had to resolve the conflict failed. Nothing was pushed. Inspect the run, then resolve the conflict by hand or stop the item.',
+  review_fix_conflict_run_failed: 'The pull request conflicts with its base branch, and the run that had to resolve the conflict failed. Inspect the run. If the push gate refused it, Recheck and resume can start a new repair within the item limits.',
   review_fix_conflict_already_tried: 'The pull request conflicts with its base branch, and the factory already attempted a repair on this commit. Resolve the conflict by hand, or stop the item.',
   review_fix_conflict_limit_reached: 'The pull request conflicts with its base branch, and a repair would go over a limit of this item. See the limit under Review. Raise it and recheck, resolve the conflict by hand or stop the item.',
   review_fix_push_again: 'The factory is checking the branch and trying to deliver the finished repair again.',
@@ -13,7 +13,7 @@ export const REVIEW_FIX_REASONS: Record<string, string> = {
   review_fix_checks_unlocated: 'CI failed. The factory read the end of the log and the annotations of every failed check that has them, but none names a file and line or a test. Access is not the problem. If a warning under Review says a log is over a limit below 4096 KiB, raise the limit and recheck. Open the failed jobs, then repair the branch by hand or stop the item.',
   review_fix_checks_left: 'The fixer left a failed check unresolved. Nothing was pushed. See the check numbers under Review, then repair the branch by hand or stop the item.',
   review_fix_checks_unreported: 'The fixer did not report which failed checks it repaired. Nothing was pushed. Inspect the run, then repair the branch by hand or stop the item.',
-  review_fix_run_failed: 'The repair run failed. Nothing was pushed. Inspect the run, then repair the branch by hand or stop the item.',
+  review_fix_run_failed: 'The repair run failed. Inspect the run. If the push gate refused it, Recheck and resume can start a new repair within the item limits.',
   review_fix_forge_refused: 'The forge refused the repair push. Check the pull request head and branch permissions before continuing.',
   review_fix_publication_failed: 'Publication of the repair failed. Check the run and the current pull request head before continuing.',
   review_fix_stopped: 'The repair stopped. Check the run and the current pull request head, then finish by hand or stop the item.',

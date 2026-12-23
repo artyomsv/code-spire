@@ -66,7 +66,7 @@ function RoundDetails({ round }: { round: ReviewFixView }) {
   const noun = nounOf(round);
   const count = round.targets.length;
   return <div>
-    <strong>Round {round.round}</strong> · {STATE_WORDS[round.state]} · from <code>{short(round.reviewedHead)}</code>
+    <strong>Round {round.round}</strong> · {round.superseded ? 'superseded by Recheck' : STATE_WORDS[round.state]} · from <code>{short(round.reviewedHead)}</code>
     {round.fixedHead && <> to <code>{short(round.fixedHead)}</code></>}
     {' · '}{formatEventTime(round.createdAt)}
     {round.runId && <> · <Link to={`/runs/${encodeURIComponent(round.runId)}`}>Open run</Link></>}

@@ -192,3 +192,17 @@ it.each([
   expect(rounds).toHaveTextContent(message);
   expect(rounds).not.toHaveTextContent(/TEST-secret|repair stopped|refs\/heads/);
 });
+
+it('keeps both runs on the same head and marks only the superseded round', async () => {
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
+    round({ state: 'handed', superseded: true, reason: 'review_fix_forge_refused', note: 'INTERNAL' }),
+    round({ id: 'TEST-fix-2', round: 2, runId: 'TEST-run-2', superseded: false }),
+  ));
+  show(item([requested]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent('Round 1 · superseded by Recheck · from bbbbbbb');
+  expect(rounds).toHaveTextContent('Internal forge error');
+  expect(rounds).toHaveTextContent('Round 2 · fixing · from bbbbbbb');
+  expect(screen.getAllByRole('link', { name: 'Open run' }).map(link => link.getAttribute('href')))
+    .toEqual(['/runs/TEST-run-1', '/runs/TEST-run-2']);
+});
