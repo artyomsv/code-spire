@@ -52,6 +52,27 @@ class WorkResumeDeliveredIT extends WorkReviewFixFixture {
         assertTrue(preview.choices().getLast().refusals().contains("regenerate_unavailable"));
     }
 
+    @Test
+    void reviewDetectsAConcurrentPushAndDoesNotConfuseItWithAMerge() throws Exception {
+        String id = delivered(61);
+        control.suspend(id, "scm", "TEST-takeover", "900123", HEAD);
+        String branch = store.load(id).control().branch();
+        stubBranch(branch, MOVED);
+        stubBranch("main", BASE_NOW);
+        String pull = pullJson("open", false, HEAD, "clean", null).replace("TEST-head", branch);
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(pull)));
+        checks(HEAD, "success");
+        WorkResumePreview.Preview raced = previews.preview(id);
+        assertEquals("pull_request_head_changed_during_read", raced.targets().refusal());
+        assertEquals(new ResumeBudget.Cost(0, 0, false), raced.choices().getFirst().builds());
+        mergedBy("900123");
+        WorkResumePreview.Preview merged = previews.preview(id);
+        assertNotEquals(raced.binding(), merged.binding());
+        for (ResumeOptions.Option option : merged.choices()) {
+            assertTrue(option.refusals().contains("readmission_landed"));
+        }
+    }
+
     private void stubBranch(String name, String sha) {
         forge.stubFor(get(urlPathMatching("/repos/" + scope + "/branches/" + ("main".equals(name) ? "main" : ".+")))
                 .willReturn(okJson(mapper.createObjectNode().put("name", name)

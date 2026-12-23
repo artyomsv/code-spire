@@ -8,6 +8,7 @@ import jakarta.inject.Inject;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -79,6 +80,22 @@ class WorkResumeResourceTest extends WorkStepsFixture {
         assertTrue(after.at("/choices/2/refusals").toString().contains("spec_capability_unavailable"));
         assertTrue(after.at("/choices/0/refusals").toString().contains("build_capability_unavailable"));
         assertNotEquals(before.path("binding"), after.path("binding"));
+    }
+
+    @Test @TestSecurity(user = "TEST-admin", roles = "spire-admin")
+    void updatedBaseDoesNotBecomeTheInterruptedStepsStartHead() throws Exception {
+        String id = building("autonomous", 284, 2);
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        String changed = "c".repeat(40);
+        String response = mapper.createObjectNode().put("name", "main")
+                .set("commit", mapper.createObjectNode().put("sha", changed)).toString();
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/branches/main")).willReturn(okJson(response)));
+        JsonNode result = readPreview(id);
+        assertEquals(HEAD, result.at("/choices/0/startHead").asText());
+        assertTrue(result.at("/choices/0/refusals").toString().contains("prepared_base_changed"));
+        assertEquals(changed, result.at("/choices/1/startHead").asText());
+        assertEquals(changed, result.at("/choices/2/startHead").asText());
+        assertNull(result.at("/targets/workBranch/head").textValue());
     }
 
     private JsonNode readPreview(String id) throws Exception {

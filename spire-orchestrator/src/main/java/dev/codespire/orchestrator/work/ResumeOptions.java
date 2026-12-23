@@ -12,7 +12,8 @@ public final class ResumeOptions {
     public enum Choice { CONTINUE, BACK_TO_PLAN, START_OVER }
 
     public record Option(Choice choice, String label, long generation, String consequence, String startHead,
-                  ResumeBudget.Cost builds, List<String> refusals) {
+                         ResumeBudget.Cost builds, List<String> refusals) {
+        @com.fasterxml.jackson.annotation.JsonProperty("available")
         public boolean isAvailable() {
             return refusals.isEmpty();
         }
@@ -40,7 +41,15 @@ public final class ResumeOptions {
     }
 
     List<Option> choices() {
-        return List.of(continuation(), restart(Choice.BACK_TO_PLAN), restart(Choice.START_OVER));
+        return List.of(evaluate(Choice.CONTINUE), evaluate(Choice.BACK_TO_PLAN), evaluate(Choice.START_OVER));
+    }
+
+    /** Command validation uses this same choice and its refusal list after rechecking the inputs. */
+    Option evaluate(Choice choice) {
+        return switch (choice) {
+            case CONTINUE -> continuation();
+            case BACK_TO_PLAN, START_OVER -> restart(choice);
+        };
     }
 
     private Option continuation() {
@@ -103,10 +112,7 @@ public final class ResumeOptions {
         requireMode(reasons, "intake");
         String head = evidence.targets().configuredBase().head();
         if (head == null) reasons.add("configured_base_unavailable");
-        String disposition = evidence.targets().pullRequest() == null ? "No pull request to close."
-                : "Close the old pull request and leave its branch intact.";
-        String consequences = "Advance one generation. Clear execution, steps and checkpoints. " + disposition
-                + " Build from the configured base on a new branch and deliver a new pull request on success.";
+        String consequences = restartDescription();
         if (choice == Choice.START_OVER) {
             if (item.draft() == null) reasons.add("regenerate_unavailable");
             requirePhase(reasons, "spec");
@@ -124,6 +130,13 @@ public final class ResumeOptions {
         return new Option(choice, "Go back to the plan decision", item.generation() + 1, consequences
                 + " Reuse the approved specification and plan. Start step one only after approval.",
                 head, cost, List.copyOf(reasons));
+    }
+
+    private String restartDescription() {
+        String disposition = evidence.targets().pullRequest() == null ? "No pull request to close."
+                : "Close the old pull request and leave its branch intact.";
+        return "Advance one generation. Clear execution, steps and checkpoints. " + disposition
+                + " Build from the configured base on a new branch and deliver a new pull request on success.";
     }
 
     private List<String> common() {
