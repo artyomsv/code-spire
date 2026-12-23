@@ -99,6 +99,14 @@ function takenOver(item: Detail) {
   return item.workflowStatus === 'suspended' && item.reason === 'human_takeover';
 }
 
+function TakeoverNotice({ item }: { item: Detail }) {
+  return <p className="factory-note">
+    <strong>{item.control?.takeover?.login || item.control?.operator || 'Unknown actor'}</strong>
+    {item.control?.takeover?.action && ` ${item.control.takeover.action}`}
+    {item.control?.note && ` · ${item.control.note}`}
+  </p>;
+}
+
 function Workflow({ item, tracker, notice, open, start, action, reread, invalidate }: DetailView) {
   const next = nextAction(item);
   return <>
@@ -121,11 +129,7 @@ function Workflow({ item, tracker, notice, open, start, action, reread, invalida
       {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/ai-providers?tab=models">Model prices</Link>}
       {next?.label === 'Prepare the task' && <button className="btn sm" type="button" onClick={() => open('prepare')}>Prepare the task</button>}
       {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
-      {takenOver(item) && <p className="factory-note">
-        <strong>{item.control?.takeover?.login || item.control?.operator || 'Unknown actor'}</strong>
-        {item.control?.takeover?.action && ` ${item.control.takeover.action}`}
-        {item.control?.note && ` · ${item.control.note}`}
-      </p>}
+      {takenOver(item) && <TakeoverNotice item={item} />}
       <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start}
         changed={(message, started) => started === action.current ? reread(message) : invalidate()} />
     </>} />
