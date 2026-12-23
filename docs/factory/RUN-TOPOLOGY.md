@@ -236,6 +236,18 @@ the run, Recheck can retire the spent opportunity and queue a hold for that exac
 the same transaction as the new review attempt. A replay of the spent permit cannot claim
 the parked run. Any new repair gets a separate run and its own publication checks.
 
+**Legacy publication evidence.** In 0.3.6 a held publisher could return a per-ref refusal
+inside a failed worker result. Recheck compares the original request, dispatch, verified
+checkpoint, delivery refusal and stopped hand-off with the batch, failed run, encrypted
+result and spent permit. The internal error must name the expected destination and carry
+the known rules-service marker. The run detail shows a safe refusal message. The reader
+never resends that permit or attempts to recover a workspace.
+
+The factory reads the branch before locking, then checks the observed item and revision
+under lock. A different, missing or unreadable head prevents replacement even if the old
+publisher reported a refusal. Neither permit expiry nor workspace removal proves delivery
+failed. A conflicting success record or outstanding claim keeps the head protected.
+
 ### 4.3 Why this is safe, one line each
 
 | Property | Why it holds |

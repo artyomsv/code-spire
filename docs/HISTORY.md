@@ -4515,3 +4515,8 @@ and resumes review on success. The dashboard follows availability through work-i
 Explicit Recheck can now replace a parked review repair or one refused by the push gate.
 V162 preserves the old rounds and charges while allowing one current round per reviewed head.
 The new attempt can repair a newly detected conflict even if the earlier run targeted findings.
+
+Recheck now recognizes the 0.3.6 publication failure that left an eight-target repair marked
+as stopped. It checks the historical run, permit and rejection against the branch before
+superseding the round. The original item keeps its history and charges. Run details hide
+the remote diagnostic. Live verification on artyomsv/code-spire#648 remains pending.

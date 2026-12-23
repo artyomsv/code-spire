@@ -439,6 +439,12 @@ each ID, reason and run and exposes `superseded`. Only current rows participate 
 The new review attempt evaluates today's findings, failed checks and conflicts under the ordinary
 locks and limits. A sweep cannot retire a batch. Prior usage stays charged.
 
+For a 0.3.6 `review_fix_stopped` hand-off, the preceding delivery must have failed with
+`publication_failed`. The same attempt must have a failed `WORKER_FAILED` projection,
+the original held publisher's internal rejection for that branch, a matching spent lease
+and no evidence of publication. Recheck requires a fresh read of the original reviewed
+head. The original reason stays in history. This path never offers Push again.
+
 The optional `WorkPublicationPermit.parkedAttemptId` names the exact spent permit replaced by
 a review repair. Ordinary delivery has no predecessor. Upgrade workers before enabling the
 command so every consumer understands the parked claim.
@@ -553,8 +559,8 @@ provider exceptions stay out of events, notes, logs and hand-off reasons.
 the matching failed push before handing over or starting a new batch. Insufficient evidence
 produces `REVIEW_FIX_HANDED` with `review_fix_checks_insufficient`, or `review_fix_checks_unlocated` for `UNLOCATED`, and no batch. Recheck can
 read fresh evidence. With targets, the same cumulative limits apply as for findings. The
-handed round names the exhausted policy limit in `note`. Only a limit hand-off can be removed
-on recheck. Neither outcome dispatches a run or charges the skipped review.
+handed round names the exhausted policy limit in `note`. Recheck preserves the limit
+hand-off in history. Neither outcome dispatches a run or charges the skipped review.
 
 Every check blocks publication. A check repair that ends without a step summary, or with
 `deviationsIncomplete` or an unclear `LEFT` (one that names no check of the batch) and no `LEFT` that could be read, did not say what it repaired, so it is handed over with
@@ -563,8 +569,8 @@ without a reason or a commit. The round records `review_fix_checks_left` and kee
 explanation encrypted. The dashboard shows only the unresolved numbers.
 A failed run uses `review_fix_run_failed` and a cancelled check repair uses `review_fix_stopped`.
 These outcomes hold the unpublished build, account for its usage once (including unknown cost)
-and return to `review / awaiting_input` on the delivered execution. Recheck cannot dispatch
-another batch on that head. Stop ends the item and leaves the pull request open.
+and return to `review / awaiting_input` on the delivered execution. Another batch on that
+head requires the Recheck evidence above. Stop ends the item and leaves the pull request open.
 
 `cs.registry-integration` carries `RepositoryRegistration`, keyed by registration UUID (not a
 review id). Its `type` discriminator is `RepositoryRegistration`; fields are `registrationId`,

@@ -2957,3 +2957,11 @@ and a conflict repair refused before publication. Race Recheck with Push again a
 Confirm a single decision, release of the old hold, retained usage and a fresh assessment of
 the current checks, findings and conflict. Verify the limit hand-off on an exhausted item.
 Leave artyomsv/code-spire#641 and artyomsv/code-spire#648 for operator verification after deployment.
+
+**0.3.6 upgrade proof pending, operator only.** After deployment, open the existing item for
+artyomsv/code-spire#641. Record its generation, usage and eight-target round at `379ecd36`.
+Choose **Recheck and resume** once. On artyomsv/code-spire#648 record the observed transition,
+current head, replacement round ID and repair kind. Verify that the old round is superseded,
+the generation and earlier charges remain intact and only one new repair starts. If blocked,
+record the reason and leave the proof pending. Do not readmit, delete rows or force the branch.
+Keep remote messages and credentials out of the evidence.

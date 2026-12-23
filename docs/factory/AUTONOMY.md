@@ -447,6 +447,15 @@ current findings, checks and conflict evidence. The new build counts toward the 
 The dashboard marks the earlier round as superseded and keeps its run and reason visible.
 A gate refusal never offers **Push again** or starts an automatic retry.
 
+**Upgrading from 0.3.6.** An older round can say the repair stopped even though publication
+failed. Choose **Recheck and resume** on the existing item. The factory checks the recorded
+refusal and reads the branch. If the internal forge refusal matches the round and the branch
+still points to the reviewed commit, the factory can start one fresh repair. It keeps the eight
+original targets in the incident's history even if today's problem is a merge conflict.
+The discarded workspace cannot be pushed again. Prior usage still counts and an exhausted
+limit returns the item to you. A missing or unreadable branch leaves the hand-off in place.
+A recorded push, an actual Stop or an unresolved delivery prevents replacement.
+
 With Review `auto` a blocking review no longer waits for a person. The factory builds one fix of every open finding,
 the blocking ones first, on the same pull request, verifies it, pushes it and lets the reviewer look again. Each round is one batch from
 the head its review held. The loop ends when the repository's rule finds nothing blocking; the item then goes to land. The severity ladder
