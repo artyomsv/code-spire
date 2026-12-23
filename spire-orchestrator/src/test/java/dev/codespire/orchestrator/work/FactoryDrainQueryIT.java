@@ -219,16 +219,17 @@ class FactoryDrainQueryIT extends FactoryQueueFixture {
         return counts;
     }
 
+    /** What the constraint on this column alone allows; one over two columns names only some of the values. */
     private Set<String> states(String table, String column) throws SQLException {
         Set<String> states = new TreeSet<>();
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid=?::regclass AND contype='c'")) {
+                "SELECT pg_get_constraintdef(k.oid) FROM pg_constraint k JOIN pg_attribute a ON a.attrelid=k.conrelid AND k.conkey=ARRAY[a.attnum]"
+                        + " WHERE k.conrelid=?::regclass AND k.contype='c' AND a.attname=?")) {
             ps.setString(1, table);
+            ps.setString(2, column);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    if (rs.getString(1).startsWith("CHECK ((" + column + " = ANY ")) {
-                        LITERAL.matcher(rs.getString(1)).results().forEach(literal -> states.add(literal.group(1)));
-                    }
+                    LITERAL.matcher(rs.getString(1)).results().forEach(literal -> states.add(literal.group(1)));
                 }
             }
         }
