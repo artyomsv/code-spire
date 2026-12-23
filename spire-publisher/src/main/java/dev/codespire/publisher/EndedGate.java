@@ -12,6 +12,9 @@ import java.util.List;
  * beside it, so nothing is waited for, whether the agent wrote DONE or was stopped before it could. It gates every bundle
  * in order and reports the checkpoint, as the held publisher does beside an agent. It never pushes: the one path that
  * pushes a whole handoff, {@link PublishCycle#handleAll}, is not called here.
+ *
+ * <p>With no build to report it says so. Silence would read the same as a log that was lost, and the run worker makes a
+ * second gate for such a log.
  */
 final class EndedGate {
     private EndedGate() {
@@ -33,7 +36,14 @@ final class EndedGate {
                 return false;
             }
         }
-        cycle.reportEmpty();
-        return cycle.finish();
+        boolean isEmptyStep = cycle.reportEmpty();
+        boolean isClean = cycle.finish();
+        if (isClean && cycle.checkpoint() != null) {
+            // Once more: the lines of a large build can fill the log, which then begins anew and has lost the first one.
+            HandoffReport.stepSummary(handoff, outcome);
+        } else if (isClean && !isEmptyStep) {
+            outcome.nothingToPublish();
+        }
+        return isClean;
     }
 }

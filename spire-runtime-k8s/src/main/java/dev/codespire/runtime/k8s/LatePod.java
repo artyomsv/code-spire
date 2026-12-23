@@ -15,8 +15,7 @@ import java.util.function.Consumer;
 /**
  * One publisher pod that runs after the agent ({@link LatePublisher}): its policy, its Secret with the write credential
  * and the pod are made together, and never with the unit. Its log is read whole once the pod has ended, not followed:
- * nothing has to react to a line, and a stream that breaks can then lose none. A gate that also sends the build to a build
- * store is read once before that too ({@link GateCopy}).
+ * nothing has to react to a line, and a stream that breaks can then lose none.
  */
 final class LatePod {
     private static final Duration POLL = Duration.ofSeconds(1);
@@ -47,9 +46,10 @@ final class LatePod {
     }
 
     /**
-     * A permitted publication may be tried again after a pod that never started: its policy is still there, and its
-     * Secret may be. The policy is the same one, so it stays; the Secret is made again, because the permit's credential
-     * may be newer. The arm may not read a Secret, so it deletes by name first.
+     * A permitted publication may be tried again after a pod that never started, and a gate may be made a second time: the
+     * policy is still there then. It is the same one and holds no credential, so it stays. A permit's Secret may be there
+     * too, and it is made again, because the credential may be newer. The arm may not read a Secret, so it deletes by name
+     * first.
      */
     void create(UnitContext unit, LatePublisher kind) {
         create(unit, kind, Map.of());
@@ -69,7 +69,7 @@ final class LatePod {
             client.network().v1().networkPolicies().inNamespace(namespace)
                     .resource(UnitPolicies.late(unit, unit.runId(), kind)).create();
         } catch (KubernetesClientException exists) {
-            if (kind != LatePublisher.PERMITTED || exists.getCode() != HttpURLConnection.HTTP_CONFLICT) {
+            if (kind == LatePublisher.PUSH || exists.getCode() != HttpURLConnection.HTTP_CONFLICT) {
                 throw exists;
             }
         }
@@ -124,34 +124,40 @@ final class LatePod {
         }
     }
 
-    /** How a pod is waited for: until when, who gets its lines, and what is kept of its log meanwhile. */
-    private record Wait(long deadline, Consumer<String> lines, GateCopy copy) {
+    /**
+     * Takes a gate's pod and Secret away and waits until the pod is gone: one that is still there may hold the claim, and
+     * then a second could not start. A pod of a lost node stays for as long as nobody removes the node.
+     *
+     * @return why the pod is not known to be gone; empty when it is
+     */
+    Optional<String> removed(Target target) {
+        long deadline = System.nanoTime() + UnitTeardown.PARK_WAIT.toNanos();
+        try {
+            withdraw(target);
+            while (podOf(target.podName(), deadline) != null) {
+                if (System.nanoTime() > deadline) {
+                    return Optional.of("the first pod is still there after " + UnitTeardown.PARK_WAIT);
+                }
+                pause("interrupted while the pod " + target.podName() + " was removed");
+            }
+            return Optional.empty();
+        } catch (KubernetesClientException refused) {
+            return Optional.of("the first pod could not be removed: " + ApiServerFault.describe(refused));
+        } catch (RuntimeCallFailedException unknown) {
+            return Optional.of(unknown.getMessage());
+        }
     }
 
     /** Waits for the pod's end and hands its lines over. The Secret goes with the end, whatever was read. */
     PublishEnd ended(Target target, long deadline, Consumer<String> lines) {
-        return ended(target, new Wait(deadline, lines, GateCopy.none()));
-    }
-
-    /**
-     * The same for a gate that sends the build to a build store when its own work is done. Its lines up to there are handed
-     * over even when its pod is gone, or is still at work at the deadline; the end is unread then.
-     */
-    PublishEnd endedAfterUpload(Target target, long deadline, Consumer<String> lines) {
-        FinishedLog log = new FinishedLog(client, config.namespace());
-        return ended(target, new Wait(deadline, lines, new GateCopy(() -> log.readLate(target))));
-    }
-
-    private PublishEnd ended(Target target, Wait wait) {
         try {
-            Pod pod = awaitEnd(target.podName(), wait);
-            Optional<String> log = pod == null ? Optional.empty() : logOf(target, wait.deadline());
-            if (log.isEmpty()) {
-                return wait.copy().unread(PublishStep.POD_GONE, wait.lines());
+            Pod pod = awaitEnd(target.podName(), deadline);
+            if (pod == null) {
+                return PublishEnd.unread(PublishStep.POD_GONE);
             }
-            return PublishStep.outcome(pod, log.map(wait.copy()::orThis), wait.lines());
+            return PublishStep.outcome(pod, logOf(target, deadline), lines);
         } catch (RuntimeCallFailedException | CutLogException unreadable) {
-            return wait.copy().unread(unreadable.getMessage(), wait.lines());
+            return PublishEnd.unread(unreadable.getMessage());
         } finally {
             dropSecret(target);
         }
@@ -163,23 +169,26 @@ final class LatePod {
     }
 
     /** The ended pod, or null when it is gone. */
-    private Pod awaitEnd(String name, Wait wait) {
+    private Pod awaitEnd(String name, long deadline) {
         while (true) {
-            Pod pod = podOf(name, wait.deadline());
+            Pod pod = podOf(name, deadline);
             if (pod == null || UnitOutcome.hasEnded(pod)) {
                 return pod;
             }
-            if (System.nanoTime() > wait.deadline()) {
+            if (System.nanoTime() > deadline) {
                 throw new RuntimeCallFailedException("the publisher pod " + name + " did not end within "
                         + config.publishWindow());
             }
-            wait.copy().look();
-            try {
-                Thread.sleep(POLL);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new RuntimeCallFailedException("interrupted while the publisher pod " + name + " was at work");
-            }
+            pause("interrupted while the publisher pod " + name + " was at work");
+        }
+    }
+
+    private static void pause(String whenInterrupted) {
+        try {
+            Thread.sleep(POLL);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeCallFailedException(whenInterrupted);
         }
     }
 

@@ -25,7 +25,7 @@ class EndedGateTest {
     private static final String BRANCH = "spire/TEST-gate";
     private static final String PUSHED = "\"event\":\"pushed\"";
     private static final String CHECKPOINT = "\"event\":\"checkpoint\"";
-    private static final String DONE = "{\"event\":\"gate_done\"";
+    private static final String NOTHING = "nothing_to_publish";
 
     @TempDir
     Path dir;
@@ -102,20 +102,7 @@ class EndedGateTest {
         assertEquals(0, gate(git.handoff, PublicationPolicy.held().forAStore(), List.of()), lines());
 
         assertEquals(git.agentHead(), lastCheckpointHead());
-        assertTrue(lines().strip().endsWith(DONE + ",\"head\":\"" + git.agentHead() + "\"}"), lines());
         assertFalse(lines().contains("store"), lines());
-    }
-
-    /** The run worker takes that line for "every bundle passed". */
-    @Test
-    void aGateThatRefusesABundleNeverSaysThatItIsDone() throws Exception {
-        git.commitAndBundle("one.txt", "TEST one");
-        git.commitAndBundle("guarded.txt", "TEST protected");
-
-        assertEquals(1, gate(git.handoff, PublicationPolicy.held(), List.of("guarded.txt")), lines());
-
-        assertTrue(lines().contains(CHECKPOINT), lines());
-        assertFalse(lines().contains(DONE), lines());
     }
 
     /** As on an arm that gates beside the agent. */
@@ -184,13 +171,40 @@ class EndedGateTest {
 
         assertTrue(lines().contains(CHECKPOINT + ",\"head\":\"" + git.base + "\""), lines());
         assertTrue(lines().contains("\"empty\":true"), lines());
+        assertFalse(lines().contains(NOTHING), "it has its answer: " + lines());
     }
 
+    /** It says so: the run worker takes silence for a log that was lost, and would make a second gate. */
     @Test
     void anEmptyHandoffOfAnyOtherBuildHasNoCheckpoint() throws Exception {
         assertEquals(0, gate(git.handoff, PublicationPolicy.held(), List.of()), lines());
 
-        assertFalse(lines().contains(CHECKPOINT), lines());
+        assertEquals("{\"event\":\"nothing_to_publish\"}", lines().strip());
+    }
+
+    @Test
+    void aGateWithACheckpointDoesNotSayThatThereIsNothing() throws Exception {
+        git.commitAndBundle("one.txt", "TEST one");
+
+        assertEquals(0, gate(git.handoff, PublicationPolicy.held(), List.of()), lines());
+
+        assertFalse(lines().contains(NOTHING), lines());
+    }
+
+    /** The checkpoint lines of a large build can fill the log, and then only its end is read. */
+    @Test
+    void theStepSummaryIsThereAgainAfterTheLastCheckpoint() throws Exception {
+        git.commitAndBundle("one.txt", "TEST one");
+        git.commitAndBundle("two.txt", "TEST two");
+        Files.writeString(git.handoff.resolve(HandoffFiles.STEP_SUMMARY), "{\"decisions\":[\"TEST decision\"]}");
+
+        assertEquals(0, gate(git.handoff, PublicationPolicy.held(), List.of()), lines());
+
+        List<String> all = lines().lines().toList();
+        assertEquals(4, all.size(), lines());
+        assertTrue(all.getFirst().contains("TEST decision"), lines());
+        assertTrue(all.get(1).contains(CHECKPOINT) && all.get(2).contains(CHECKPOINT), lines());
+        assertEquals(all.getFirst(), all.getLast());
     }
 
     @Test

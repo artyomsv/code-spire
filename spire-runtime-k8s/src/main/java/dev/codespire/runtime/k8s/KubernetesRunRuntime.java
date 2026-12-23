@@ -142,10 +142,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         }
     }
 
-    /**
-     * Follows the container's log from its start and returns when the stream ends, as the Docker arm does. It also
-     * returns when the unit is cancelled or destroyed, and when the calling thread is interrupted.
-     */
+    /** Follows a log from its start until it ends, the unit is cancelled or destroyed, or the thread is interrupted. */
     @Override
     public void attach(RunHandle handle, LogChannel channel, Consumer<String> lines) {
         new LogFollow(client, config.namespace(), attachments).follow(handle.runId(), channel, lines);
@@ -158,6 +155,11 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     }
 
     @Override
+    public PublishEnd gateAgain(RunHandle handle, Consumer<String> lines) {
+        return publishing.gateAgain(handle.runId(), lines);
+    }
+
+    @Override
     public PublishEnd abandonedPublication(RunHandle handle, Consumer<String> lines) {
         return new AbandonedPublisher(client, config, Clock.systemUTC()).read(handle.runId(), lines);
     }
@@ -167,10 +169,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         return config.publishWindow();
     }
 
-    /**
-     * Every pod and every Secret go; the anchor stays, marked first, so the unit is still discoverable
-     * ({@link UnitTeardown#cancel}). The publisher pod of a permit is left to its own deadline.
-     */
+    /** Pods and Secrets go, the marked anchor stays, a permit's publisher pod is left ({@link UnitTeardown#cancel}). */
     @Override
     public void cancel(RunHandle handle) {
         publishing.forget(handle.runId());

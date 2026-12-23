@@ -105,6 +105,27 @@ class PublishStepTest {
         assertEquals(List.of("TEST-one"), lines);
     }
 
+    /** It may have pushed, whatever is known of its end. Only the gate of a held build is made a second time. */
+    @Test
+    void aPublisherThatPushesIsNeverMadeAgain() throws Exception {
+        publisherPrints("TEST-one\n");
+        CompletableFuture<PublishEnd> publishing = publishing();
+        markPublisherEnded(137, "OOMKilled");
+        assertEquals(State.UNREAD, publishing.get(30, TimeUnit.SECONDS).state());
+
+        assertEquals(PublishEnd.notStarted(PublishStep.NOT_HELD_HERE), step.publish(RUN, Map.of(), lines::add));
+        assertEquals(PublishEnd.notStarted(PublishStep.NOT_HELD_HERE), step.gateAgain(RUN, lines::add));
+    }
+
+    /** Also when it was not published yet, and so is still held here. */
+    @Test
+    void aRunThatPushesHasNoSecondGate() {
+        assertEquals(PublishEnd.notStarted(PublishStep.NOT_HELD_HERE), step.gateAgain(RUN, lines::add));
+
+        assertNull(pod());
+        assertNull(secret());
+    }
+
     @Test
     void aFailedSealNamesItselfAndLeavesNeitherPodNorSecret() throws Exception {
         CompletableFuture<PublishEnd> publishing = publishing();

@@ -64,6 +64,23 @@ class RunAckBudgetPublishTest {
         assertTrue(refusal.getMessage().contains(RunAckBudget.CONTROL_CHANNEL), refusal.getMessage());
     }
 
+    /** The gate of a held build may be made twice: 1800 s, the drain of 60, two times 960, and the 300 s allowance. */
+    @Test
+    void aBuildThatIsHeldMayBeGatedTwice() {
+        HeldRunLauncherTest.HeldRuntime holding = new HeldRunLauncherTest.HeldRuntime();
+        holding.drainWindow = Duration.ofSeconds(60);
+        holding.publishWindow = Duration.ofSeconds(960);
+        budget.runtime = holding;
+        budget.controlMaxAgeMs = Duration.ofSeconds(1260).toMillis();
+        budget.maxAgeMs = Duration.ofSeconds(4080).toMillis();
+
+        assertDoesNotThrow(() -> budget.check(null));
+
+        budget.maxAgeMs -= 1;
+        IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> budget.check(null));
+        assertTrue(refusal.getMessage().contains(RunAckBudget.WORK_CHANNEL), refusal.getMessage());
+    }
+
     @Test
     void anArmThatRefusesPushingRunsPublishesNothingLate() {
         arm.refusals.put(LaneWork.PUSHING_RUN, "TEST-cannot-build");

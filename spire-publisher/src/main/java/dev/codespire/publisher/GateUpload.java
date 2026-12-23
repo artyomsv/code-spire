@@ -10,8 +10,8 @@ import java.util.Optional;
  * one bundle that may go there, and sends it. The build is finished by then, so nothing here may cost it: this work has a
  * thread and a time limit of its own ({@link StoreWork}), and the gate ends with its own answer whatever happened.
  *
- * <p>The gate says that it is done before this work starts. So a gate that is killed while it sends the build has given its
- * answer already.
+ * <p>A gate that is killed while it sends the build leaves nothing behind but, perhaps, an object. The run worker then has the
+ * build checked once more, by a gate that gets no link.
  */
 final class GateUpload {
 
@@ -56,24 +56,17 @@ final class GateUpload {
      * @param head the last checkpoint that was printed, or null when none was
      */
     void run(StoreBundle bundle, String head, OutcomeWriter outcome) {
-        if (head == null) {
-            return;
-        }
-        outcome.gateDone(head);
         if (!bundle.isAskedFor(head)) {
             return;
         }
         if (budget == null) {
             outcome.storeFailed(HandoffUpload.MISCONFIGURED);
-        } else {
-            new StoreWork(budget).run(outcome, (limit, lines) -> {
-                Optional<String> proved = bundle.report(head, limit, lines);
-                bundle.close(); // Its files are as large as those of the upload, and the disk need not hold both.
-                proved.ifPresent(sha256 -> new HandoffUpload(env, limit).run(sha256, lines));
-            });
+            return;
         }
-        // The upload may take minutes, and then a log that is full loses its first part. So the answer is in both parts.
-        outcome.repeatAnswer();
-        outcome.gateDone(head);
+        new StoreWork(budget).run(outcome, (limit, lines) -> {
+            Optional<String> proved = bundle.report(head, limit, lines);
+            bundle.close(); // Its files are as large as those of the upload, and the disk need not hold both.
+            proved.ifPresent(sha256 -> new HandoffUpload(env, limit).run(sha256, lines));
+        });
     }
 }

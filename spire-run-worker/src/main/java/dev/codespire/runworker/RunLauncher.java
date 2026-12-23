@@ -254,7 +254,7 @@ public class RunLauncher {
     private LogReaders read(Live live) {
         RunEventFold seen = new RunEventFold();
         LatePublish late = new LatePublish(runtime, live.handle(), live.launch().wrapper());
-        return new LogReaders(readAgent(live, seen), late.followBeside(streams), seen, late.outcome(), late);
+        return new LogReaders(readAgent(live, seen), late.followBeside(streams), seen, late);
     }
 
     private Future<?> readAgent(Live live, RunEventFold seen) {

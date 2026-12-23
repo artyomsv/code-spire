@@ -23,6 +23,8 @@ import org.junit.jupiter.api.Test;
 /** A whole held build on an arm whose gate runs after the agent and sends the build itself, as the cluster's does. */
 class GateSendsTheBuildTest extends KeptWorkUploadsCase {
 
+    private static final String SECOND_GATE = "second gate";
+
     /** The checkpoint first, then what the gate said about the store. */
     private final class GateArm extends HeldRunLauncherTest.HeldRuntime {
         private final List<String> prints;
@@ -31,6 +33,8 @@ class GateSendsTheBuildTest extends KeptWorkUploadsCase {
         private Map<String, String> given;
         private boolean wereScrubbed;
         private Runnable duringTheGate = () -> { };
+        private List<String> secondPrints = List.of(HeldRunLauncherTest.CHECKPOINT);
+        private PublishEnd secondEnd = PublishEnd.ended();
 
         private GateArm(String says) {
             this(List.of(HeldRunLauncherTest.CHECKPOINT, PROVED.replace(HeldBuildFixture.HEAD, HeldRunLauncherTest.HEAD), says));
@@ -54,6 +58,12 @@ class GateSendsTheBuildTest extends KeptWorkUploadsCase {
             prints.forEach(lines);
             duringTheGate.run();
             return end;
+        }
+
+        @Override public PublishEnd gateAgain(RunHandle handle, Consumer<String> lines) {
+            lifecycle.add(SECOND_GATE);
+            secondPrints.forEach(lines);
+            return secondEnd;
         }
 
         @Override public boolean storeKeptWork(RunHandle handle, Map<String, String> environment, Consumer<String> lines) {
@@ -105,49 +115,102 @@ class GateSendsTheBuildTest extends KeptWorkUploadsCase {
         assertEquals("park", arm.lifecycle.getLast());
     }
 
-    private static String done(String head) {
-        return "{\"event\":\"gate_done\",\"head\":\"" + head + "\"}";
-    }
-
     /** What a gate said, and how its container ended after that. */
-    private static GateArm killed(GateArm arm, PublishEnd end) {
+    private static GateArm lost(GateArm arm, PublishEnd end) {
         arm.end = end;
         return arm;
     }
 
-    /** Every bundle had passed, so a node that was drained during the upload costs the copy and not the build. */
+    private static GateArm killed(GateArm arm) {
+        return lost(arm, PublishEnd.unread("TEST-killed"));
+    }
+
+    /** A gate that was killed, and one whose log began anew during the upload: the disk is whole, so it is checked again. */
     @Test
-    void aGateThatIsKilledWhileItSendsLeavesTheBuildReadyOnTheDisk() {
-        GateArm arm = killed(new GateArm(List.of(HeldRunLauncherTest.CHECKPOINT, done(HeldRunLauncherTest.HEAD))),
-                PublishEnd.unread("TEST-killed"));
+    void aGateWhoseAnswerWasLostIsAnsweredByASecondOne() {
+        assertTheSecondGateIsTheBuilds(killed(new GateArm("plain text")));
+        assertTheSecondGateIsTheBuilds(lost(new GateArm(List.of("plain text", STORED)), PublishEnd.ended()));
+    }
+
+    /** The copy is not looked for: nobody knows how it ended. */
+    private void assertTheSecondGateIsTheBuilds(GateArm arm) {
+        arm.secondPrints = List.of("{\"event\":\"step_summary\",\"json\":\"{\\\"decisions\\\":[\\\"TEST-second\\\"]}\"}",
+                HeldRunLauncherTest.CHECKPOINT);
 
         RunResult.RunWorkReady ready = ready(arm, FOR_THE_STORE);
 
         assertEquals(HeldRunLauncherTest.HEAD, ready.head());
+        assertEquals(List.of("TEST-second"), ready.stepSummary().decisions());
         assertEquals(HeldIn.disk(HeldIn.NO_REPORT), ready.heldIn());
         assertEquals(0, asked);
         assertTrue(recorded.isEmpty());
-        assertEquals("park", arm.lifecycle.getLast());
+        assertEquals(List.of("gate", SECOND_GATE, "park"), arm.lifecycle.subList(2, arm.lifecycle.size()));
     }
 
-    /** Its last word is missing, is about another commit, or came before a failure or from no gate at all. */
     @Test
-    void aGateThatDidNotSayThatItsCheckpointIsTheBuildIsAFailure() {
-        PublishEnd unread = PublishEnd.unread("TEST-killed");
-        String isDone = done(HeldRunLauncherTest.HEAD);
+    void whatTheFirstGateSaidAboutTheStoreIsTheReason() {
+        GateArm arm = killed(new GateArm("{\"event\":\"store_failed\",\"cause\":\"access_denied\"}"));
 
-        assertNotReady(killed(new GateArm("plain text"), unread));
-        assertNotReady(killed(new GateArm(done("d".repeat(40))), unread));
-        assertNotReady(killed(new GateArm(List.of(isDone)), unread));
-        assertNotReady(killed(new GateArm(List.of(HeldRunLauncherTest.CHECKPOINT, isDone,
-                "{\"event\":\"failed\",\"cause\":\"PUBLISHER_FAILED\",\"detail\":\"TEST\"}")), unread));
-        assertNotReady(killed(new GateArm(isDone), PublishEnd.notStarted("TEST-quota")));
+        assertEquals(HeldIn.disk("access_denied"), ready(arm, FOR_THE_STORE).heldIn());
     }
 
-    private void assertNotReady(GateArm arm) {
+    /** The checkpoint of the first gate counts for nothing then, and the run page has both reasons. */
+    @Test
+    void aSecondGateThatIsLostTooIsAFailure() {
+        for (PublishEnd end : List.of(PublishEnd.unread("TEST-again"), PublishEnd.notStarted("TEST-again"))) {
+            GateArm arm = killed(new GateArm("plain text"));
+            arm.secondEnd = end;
+
+            RunResult.RunFailed failed = assertNotReady(arm);
+
+            assertTrue(failed.detail().contains("TEST-killed") && failed.detail().contains("TEST-again"), failed.detail());
+        }
+        GateArm silent = killed(new GateArm("plain text"));
+        silent.secondPrints = List.of("plain text");
+        assertNotReady(silent);
+    }
+
+    @Test
+    void whatTheSecondGateRefusesIsRefused() {
+        GateArm arm = killed(new GateArm("plain text"));
+        arm.secondPrints = List.of(HeldRunLauncherTest.CHECKPOINT,
+                "{\"event\":\"gate_refused\",\"blocked\":[{\"path\":\"TEST-file\",\"kind\":\"MODIFIED\"}]}");
+
+        assertTrue(assertInstanceOf(RunResult.RunFinished.class,
+                launched(FOR_THE_STORE, arm, HeldRunLauncherTest.CHECKPOINT)).refused());
+    }
+
+    /** One that never ran would not run now either, and one that answered needs no other. */
+    @Test
+    void onlyALostAnswerIsAskedForAgain() {
+        GateArm neverRan = lost(new GateArm("plain text"), PublishEnd.notStarted("TEST-quota"));
+        assertNotReady(neverRan);
+        GateArm hasNoBuild = new GateArm(List.of("{\"event\":\"nothing_to_publish\"}"));
+        assertNotReady(hasNoBuild);
+
+        assertFalse(neverRan.lifecycle.contains(SECOND_GATE));
+        assertFalse(hasNoBuild.lifecycle.contains(SECOND_GATE));
+    }
+
+    /** The second gate holds the write credential too. */
+    @Test
+    void aBuildThatWasStoppedDuringTheFirstGateGetsNoSecond() {
+        GateArm arm = killed(new GateArm("plain text"));
+        arm.duringTheGate = () -> {
+            isRevoked = true;
+            timesAsked = 1;
+        };
+
+        assertNotReady(arm);
+
+        assertFalse(arm.lifecycle.contains(SECOND_GATE));
+    }
+
+    private RunResult.RunFailed assertNotReady(GateArm arm) {
         RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class,
                 launched(FOR_THE_STORE, arm, HeldRunLauncherTest.CHECKPOINT));
         assertEquals("PUBLISHER_FAILED", failed.cause(), failed.detail());
+        return failed;
     }
 
     /** An item has a limit of time for its agents, and a slow store must not use it up. */
@@ -194,7 +257,7 @@ class GateSendsTheBuildTest extends KeptWorkUploadsCase {
     /** What the gate said may be cut short by the stop, so nothing is asked, recorded or parked. */
     @Test
     void aWorkerThatStopsDuringTheGateRecordsNothing() {
-        GateArm arm = new GateArm(STORED);
+        GateArm arm = killed(new GateArm(STORED));
         sizes = List.of(OptionalLong.of(4096));
         registry = new RunRegistry() {
             @Override public boolean isAbandoned(String runId) {
@@ -206,6 +269,7 @@ class GateSendsTheBuildTest extends KeptWorkUploadsCase {
         assertThrows(WorkerStopped.class, () -> launched(FOR_THE_STORE, arm, HeldRunLauncherTest.CHECKPOINT));
 
         assertEquals(0, asked);
+        assertFalse(arm.lifecycle.contains(SECOND_GATE));
         assertFalse(arm.lifecycle.contains("park"));
     }
 }

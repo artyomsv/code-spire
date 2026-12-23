@@ -1,38 +1,43 @@
 package dev.codespire.runtime.k8s;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.runtime.PublishEnd;
+import io.fabric8.kubernetes.api.model.Pod;
+import io.fabric8.kubernetes.api.model.StatusBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
+import io.fabric8.kubernetes.client.utils.Serialization;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** A gate that is killed or taken away while it sends its build to a build store. */
+/** A gate that was killed while it sent its build to a build store, and the second one that answers for it. */
 @EnableKubernetesMockClient(crud = true)
 class GateKilledTest {
     private static final String RUN = "TEST-run-gate-killed";
     private static final String NAMESPACE = HeldMocks.NAMESPACE;
+    private static final String GATE = UnitNames.gatePod(RUN);
     private static final Map<String, String> STORE = Map.of("TEST_STORE", "TEST");
-    private static final String CHECKPOINT = "{\"event\":\"checkpoint\",\"head\":\"TEST\"}";
-    private static final String DONE = "{\"event\":\"gate_done\",\"head\":\"TEST\"}";
+    private static final String KILLED = "Failed";
 
     KubernetesClient client;
     KubernetesMockServer server;
 
     private MockUnits units;
     private PublishStep step;
-    private final List<String> lines = new ArrayList<>();
-    private final CountDownLatch twoReads = new CountDownLatch(2);
+    private final List<String> first = new ArrayList<>();
+    private final List<String> second = new ArrayList<>();
+    private volatile String log = "TEST-first\n";
 
     @BeforeEach
     void anEndedAgentOfAHeldBuild() {
@@ -44,76 +49,94 @@ class GateKilledTest {
         client.pods().inNamespace(NAMESPACE).resource(UnitPod.of(unit, PodFixtures.PROXY_IP, held.disk())).create();
         units.setStatus(UnitNames.unitPod(RUN), new MockUnits.Status("Succeeded", null, List.of(), List.of()));
         step.hold(unit);
-    }
-
-    /** The answer to every read of the gate's log. */
-    private void gatePrints(String log, CountDownLatch wasRead) {
-        server.expect().get().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + UnitNames.gatePod(RUN)
+        server.expect().get().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + GATE
                 + "/log?pretty=false&container=" + PublisherPod.PUBLISHER + "&limitBytes=" + FinishedLog.MAX_LATE_LOG_BYTES)
-                .andReply(200, request -> {
-                    wasRead.countDown();
-                    return log;
-                }).always();
+                .andReply(200, request -> log).always();
     }
 
-    private CompletableFuture<PublishEnd> aGateAtWork(Map<String, String> store) {
-        CompletableFuture<PublishEnd> gating = CompletableFuture.supplyAsync(() -> step.publish(RUN, store, lines::add));
-        units.setStatus(UnitNames.gatePod(RUN), new MockUnits.Status("Running", null,
-                List.of(MockUnits.ended(PodSupport.SEAL, 0)), List.of(MockUnits.started(PublisherPod.PUBLISHER))));
-        return gating;
+    private void gateEnds(String phase, int exit) {
+        units.setStatus(GATE, new MockUnits.Status(phase, null, List.of(MockUnits.ended(PodSupport.SEAL, 0)),
+                List.of(MockUnits.ended(PublisherPod.PUBLISHER, exit))));
     }
 
-    private void takeThePodAway() {
-        client.pods().inNamespace(NAMESPACE).withName(UnitNames.gatePod(RUN)).delete();
+    /** Its pod stays in the cluster, as one that was evicted does. */
+    private void aGateThatWasKilled() throws Exception {
+        CompletableFuture<PublishEnd> gating = CompletableFuture.supplyAsync(() -> step.publish(RUN, STORE, first::add));
+        gateEnds(KILLED, 137);
+        assertEquals(PublishEnd.State.UNREAD, gating.get(60, TimeUnit.SECONDS).state());
+    }
+
+    /** The new pod has the name of the old one, so it is told by its status, which no kubelet has written yet. */
+    private void awaitTheSecondPod() throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        Pod pod = pod();
+        while (pod == null || pod.getStatus() != null && KILLED.equals(pod.getStatus().getPhase())) {
+            assertTrue(System.nanoTime() < deadline, "there is no second gate");
+            Thread.sleep(100);
+            pod = pod();
+        }
+    }
+
+    private Pod pod() {
+        return client.pods().inNamespace(NAMESPACE).withName(GATE).get();
     }
 
     private Object secret() {
         return client.secrets().inNamespace(NAMESPACE).withName(UnitNames.environmentSecret(RUN, "publisher")).get();
     }
 
-    /** A drained node takes the pod and its log. */
     @Test
-    void whatTheGateSaidBeforeItsPodWasTakenAwayIsHandedOver() throws Exception {
-        CountDownLatch wasRead = new CountDownLatch(1);
-        gatePrints(CHECKPOINT + "\n" + DONE + "\n", wasRead);
-        CompletableFuture<PublishEnd> gating = aGateAtWork(STORE);
-        assertTrue(wasRead.await(30, TimeUnit.SECONDS), "nobody read the log of the gate at work");
-        takeThePodAway();
+    void theSecondGateAnswersAndGetsNoWayToTheStore() throws Exception {
+        aGateThatWasKilled();
+        log = "TEST-second\n";
+        CompletableFuture<PublishEnd> gating = CompletableFuture.supplyAsync(() -> step.gateAgain(RUN, second::add));
+        awaitTheSecondPod();
+        assertNotNull(secret(), "it clones with it");
+        assertFalse(Serialization.asJson(secret()).contains("TEST_STORE"), "the link and the key were for the first gate");
+        gateEnds("Succeeded", 0);
 
-        assertEquals(PublishEnd.unread(PublishStep.POD_GONE), gating.get(60, TimeUnit.SECONDS));
+        assertEquals(PublishEnd.ended(), gating.get(60, TimeUnit.SECONDS));
 
-        assertEquals(List.of(CHECKPOINT, DONE), lines);
-        assertNull(secret(), "the credential goes whatever was read");
+        assertEquals(List.of("TEST-first"), first);
+        assertEquals(List.of("TEST-second"), second);
+        assertNull(secret(), "nothing needs it any more");
+        assertEquals(PublishEnd.notStarted(PublishStep.NOT_HELD_HERE), step.gateAgain(RUN, second::add), "there is no third");
     }
 
-    /** It may not have reached the last bundle, so nobody gets its checkpoint. */
+    /** The node with the first one may be lost, and then the claim is still there too. */
     @Test
-    void aGateThatWasTakenAwayBeforeItWasDoneHandsNothingOver() throws Exception {
-        gatePrints(CHECKPOINT + "\n", twoReads);
-        CompletableFuture<PublishEnd> gating = aGateAtWork(STORE);
-        assertTrue(twoReads.await(60, TimeUnit.SECONDS), "a gate that is not done is read again");
-        takeThePodAway();
+    void thereIsNoSecondGateWhileTheFirstOneCannotBeRemoved() throws Exception {
+        aGateThatWasKilled();
+        server.expect().delete().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + GATE)
+                .andReturn(403, new StatusBuilder().withCode(403).withReason("Forbidden").build()).always();
 
-        assertEquals(PublishEnd.unread(PublishStep.POD_GONE), gating.get(60, TimeUnit.SECONDS));
+        PublishEnd end = step.gateAgain(RUN, second::add);
 
-        assertEquals(List.of(), lines);
+        assertEquals(PublishEnd.State.NOT_STARTED, end.state(), end.reason());
+        assertTrue(end.reason().contains("could not be removed"), end.reason());
+        assertEquals(KILLED, pod().getStatus().getPhase(), "it is the first one");
+        assertNull(secret());
     }
 
-    /** Its pod stays and has its log. Each line comes once, although the log was read before too. */
     @Test
-    void theLinesOfAKilledGateAreHandedOverOnce() throws Exception {
-        CountDownLatch wasRead = new CountDownLatch(1);
-        gatePrints(CHECKPOINT + "\n" + DONE + "\n", wasRead);
-        CompletableFuture<PublishEnd> gating = aGateAtWork(STORE);
-        assertTrue(wasRead.await(30, TimeUnit.SECONDS), "nobody read the log of the gate at work");
-        units.setStatus(UnitNames.gatePod(RUN), new MockUnits.Status("Failed", null,
-                List.of(MockUnits.ended(PodSupport.SEAL, 0)),
-                List.of(MockUnits.ended(PublisherPod.PUBLISHER, 137, "OOMKilled"))));
+    void aBuildThatWasCancelledMeanwhileGetsNoSecondGate() throws Exception {
+        aGateThatWasKilled();
+        units.markAnchorCancelled(RUN);
 
-        PublishEnd end = gating.get(60, TimeUnit.SECONDS);
+        assertEquals(PublishEnd.notStarted(PublishStep.CANCELLED), step.gateAgain(RUN, second::add));
 
-        assertEquals(PublishEnd.State.UNREAD, end.state());
-        assertTrue(end.reason().contains("137"), end.reason());
-        assertEquals(List.of(CHECKPOINT, DONE), lines);
+        assertNull(pod());
+        assertNull(secret());
+    }
+
+    /** A cancel and a park forget the unit, and with it the write credential that a second gate would get. */
+    @Test
+    void aUnitThatWasForgottenGetsNoSecondGate() throws Exception {
+        aGateThatWasKilled();
+        step.forget(RUN);
+
+        assertEquals(PublishEnd.notStarted(PublishStep.NOT_HELD_HERE), step.gateAgain(RUN, second::add));
+
+        assertEquals(KILLED, pod().getStatus().getPhase());
     }
 }

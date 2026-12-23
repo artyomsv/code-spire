@@ -16,7 +16,6 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -36,30 +35,15 @@ class GateUploadTest extends StoredHandoffCase {
 
         assertEquals(0, gate(FOR_THE_STORE, upload()), output());
 
-        assertEquals(List.of("checkpoint", "checkpoint", "gate_done", "store_bundle", "stored", "checkpoint", "gate_done"),
-                events());
+        assertEquals(List.of("checkpoint", "checkpoint", "store_bundle", "stored"), events());
         List<String> lines = output().lines().toList();
         assertTrue(lines.get(1).contains("\"head\":\"" + git.agentHead()), output());
-        assertEquals("{\"event\":\"gate_done\",\"head\":\"" + git.agentHead() + "\"}", lines.get(2));
-        assertEquals("{\"event\":\"stored\",\"bytes\":" + store.objects.get(OBJECT).length + "}", lines.get(4));
+        assertEquals("{\"event\":\"stored\",\"bytes\":" + store.objects.get(OBJECT).length + "}", lines.get(3));
         Path read = dir.resolve("read");
         StoredHandoff.fetch(download(), new StoredHandoff.Wanted(git.agentHead(), read));
         assertArrayEquals(Files.readAllBytes(git.handoff.resolve("2.bundle")),
                 Files.readAllBytes(read.resolve(StoredHandoff.BUNDLE)));
         assertNoSecretInOutput();
-    }
-
-    /** The kubelet can begin a new log while the upload runs, and then only what follows the upload is read. */
-    @Test
-    void theAnswerIsThereAgainAfterTheUpload() throws Exception {
-        Files.writeString(git.handoff.resolve(HandoffFiles.STEP_SUMMARY), "{\"decisions\":[\"TEST decision\"]}");
-
-        assertEquals(0, gate(FOR_THE_STORE, upload()), output());
-
-        List<String> lines = output().lines().toList();
-        int stored = events().indexOf("stored");
-        assertEquals(List.of("step_summary", "checkpoint", "gate_done"), events().subList(0, 3));
-        assertEquals(lines.subList(0, 3), lines.subList(stored + 1, lines.size()));
     }
 
     /** The pod's disk has room for one of the two phases. */
@@ -155,7 +139,7 @@ class GateUploadTest extends StoredHandoffCase {
 
         assertEquals(0, gate(FOR_THE_STORE, env), output());
 
-        assertEquals(List.of("checkpoint", "gate_done"), events());
+        assertEquals(List.of("checkpoint"), events());
         assertEquals(0, store.requests);
     }
 
@@ -163,7 +147,6 @@ class GateUploadTest extends StoredHandoffCase {
     void aRefusedBuildAndABuildForTheDiskAreNotSent() throws Exception {
         assertEquals(1, PublisherMain.gateEnded(new PublisherMain.Gated(config(List.of("one.txt")), FOR_THE_STORE,
                 GateUpload.startedNow(upload())), new OutcomeWriter(stdout)));
-        assertFalse(output().contains("gate_done"), output());
         assertEquals(0, gate(PublicationPolicy.held(), upload()), output());
 
         assertEquals(0, store.requests);
@@ -174,17 +157,14 @@ class GateUploadTest extends StoredHandoffCase {
         return output().lines().map(line -> line.split("\"")[3]).toList();
     }
 
-    /** Exit 0, the checkpoint and its last word: what the run worker calls ready. */
+    /** Exit 0 and the checkpoint, which is what the run worker calls ready, and then the reason. */
     private void assertReadyWithout(Map<String, String> env, String cause) throws Exception {
         captured.reset();
         assertEquals(0, gate(FOR_THE_STORE, env), output());
 
         List<String> lines = output().lines().toList();
-        int end = lines.size();
         assertTrue(lines.getFirst().contains("\"event\":\"checkpoint\",\"head\":\"" + git.agentHead()), output());
-        assertEquals("gate_done", events().get(1), "it is done before it tries: " + output());
-        assertEquals(STORE_FAILED + cause + "\"}", lines.get(end - 3), output());
-        assertEquals(lines.subList(0, 2), lines.subList(end - 2, end));
+        assertEquals(STORE_FAILED + cause + "\"}", lines.getLast(), output());
         assertNoSecretInOutput();
     }
 

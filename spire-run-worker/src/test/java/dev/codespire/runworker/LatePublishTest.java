@@ -32,7 +32,7 @@ class LatePublishTest {
     private final Observer observer = new Observer();
 
     /** Prints its lines when asked to publish, and records every call in {@code lifecycle}. */
-    private static final class LateArm extends RunLauncherTest.FakeRuntime {
+    private static final class LateArm extends HeldRunLauncherTest.HeldRuntime {
         List<String> late = List.of(PUSHED);
         PublishEnd end = PublishEnd.ended();
         RuntimeException publishFails;
@@ -51,6 +51,12 @@ class LatePublishTest {
                 throw publishFails;
             }
             return end;
+        }
+
+        /** This arm can do it for a held build, so only the kind of the run keeps it from being asked. */
+        @Override
+        public PublishEnd gateAgain(RunHandle handle, Consumer<String> lines) {
+            throw new AssertionError("a publisher that pushes may have pushed, so there is no second one");
         }
 
         @Override

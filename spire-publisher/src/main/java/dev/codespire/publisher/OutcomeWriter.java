@@ -57,11 +57,6 @@ public final class OutcomeWriter {
     /** What {@link #scrub} was made from, so {@link #hiding} can add to it. */
     private final List<SecretScrub.Credential> hidden;
 
-    /** The last summary and the last checkpoint that were written, for {@link #repeatAnswer}; null when there was none. */
-    private String lastSummary;
-
-    private String lastCheckpoint;
-
     public OutcomeWriter() {
         this(System.out);
     }
@@ -107,21 +102,6 @@ public final class OutcomeWriter {
         lines.lines().forEach(this::emit);
     }
 
-    /** Every bundle passed the gate and {@code head} is the build. Only the work for a build store is left. */
-    void gateDone(String head) {
-        write(entry("event", "gate_done", "head", head));
-    }
-
-    /** Writes the last summary and the last checkpoint again, with the same words. */
-    void repeatAnswer() {
-        if (lastSummary != null) {
-            emit(lastSummary);
-        }
-        if (lastCheckpoint != null) {
-            emit(lastCheckpoint);
-        }
-    }
-
     /** The bundle that rebuilds the head alone, named by its SHA-256: the one that may go to the build store. */
     void storeBundle(String head, String sha256) {
         write(entry("event", "store_bundle", "head", head, "sha256", sha256));
@@ -148,8 +128,7 @@ public final class OutcomeWriter {
 
     /** Trusted publisher observation; the checkpoint remains unpublished. */
     public void checkpoint(String head, List<ChangedPath> changed) {
-        lastCheckpoint = serialise(entry("event", "checkpoint", "head", head, "changed", describe(changed)));
-        emit(lastCheckpoint);
+        write(entry("event", "checkpoint", "head", head, "changed", describe(changed)));
     }
 
     /** A held plan step that committed nothing (M4 slice 3, §6.7): its checkpoint is where it started. */
@@ -198,8 +177,7 @@ public final class OutcomeWriter {
 
     /** The agent's step summary, as the JSON text it wrote; parsed and capped by the run worker. */
     public void stepSummary(String json) {
-        lastSummary = serialise(entry("event", "step_summary", "json", scrub.clean(json)));
-        emit(lastSummary);
+        write(entry("event", "step_summary", "json", scrub.clean(json)));
     }
 
     /** A read-only run that committed anyway: {@code bundles} were left on the handoff and none was read. */
