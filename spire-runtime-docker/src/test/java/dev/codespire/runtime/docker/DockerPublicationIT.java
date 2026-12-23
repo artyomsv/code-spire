@@ -67,6 +67,21 @@ class DockerPublicationIT {
         }
     }
 
+    @Test void recoveryCannotRecreateAMissingWriterAndItsProbeIsTemporary() {
+        RunUnitSpec spec = unit("probe", "true", "true");
+        RunHandle handle = runtime.createHeld(spec, KEY);
+        runtime.salvage(handle);
+        var probe = spec.withPublisher(new ContainerSpec("alpine:3.20", List.of("sh", "-c", "echo TEST-observed"),
+                Map.of("SPIRE_OBSERVE_HEAD", "a".repeat(40)), spec.publisher().mounts()));
+        List<String> lines = new ArrayList<>();
+        UUID permit = UUID.randomUUID();
+        runtime.publishHeld(handle, KEY, permit, probe, lines::add);
+        assertTrue(lines.isEmpty());
+        runtime.reconcileHeld(handle, KEY, permit, probe, lines::add);
+        assertTrue(lines.contains("TEST-observed"));
+        assertEquals(3, containers(handle.runId()).size());
+    }
+
     @Test void anotherBindingCannotPublishOrDiscardTheWorkspace() {
         RunUnitSpec spec = unit("binding", "true", "true");
         RunHandle handle = runtime.createHeld(spec, KEY);

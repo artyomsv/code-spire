@@ -257,6 +257,24 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
     }
 
     /** A confirmed push stays evidence after its delivery is refused: a stop then keeps the pushed head. */
+    @Test void expiryWhileAwaitingReconciliationStillAcceptsThePublishedHead() throws Exception {
+        String id = delivered(61);
+        var fix = firstBatch(id);
+        var attempt = built(id, fix, FIXED);
+        delivery.advance(attempt);
+        int count = publications.size();
+        var expiry = publications.getLast().permit().expiresAt();
+        QuarkusMock.installMockForType(new WorkClock() {
+            @Override public java.time.Instant now() { return expiry; }
+        }, WorkClock.class);
+        delivery.advance(attempt);
+        assertEquals("deliver", store.load(id).phase());
+        pushed(id, fix, attempt);
+        assertEquals(count, publications.size());
+        assertEquals("review", store.load(id).phase());
+        assertEquals(FIXED, store.load(id).progress().execution().head());
+    }
+
     @Test void aPushStaysPushedAfterItsDeliveryIsRefused() throws Exception {
         String id=delivered(61);RunCommand.ExecuteWorkRun fix=firstBatch(id);UUID attempt=built(id,fix,FIXED);
         WorkExecution built=store.load(id).progress().execution();

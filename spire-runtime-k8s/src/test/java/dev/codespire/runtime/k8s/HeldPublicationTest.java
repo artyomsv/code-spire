@@ -46,6 +46,30 @@ class HeldPublicationTest {
         held.seedParked(RUN);
     }
 
+    @Test void recoveryReadsWithoutMarkingOrCreatingAWriter() throws Exception {
+        var original = TestUnits.permitted(RUN);
+        var publisher = original.publisher();
+        var probe = original.withPublisher(new dev.codespire.runtime.ContainerSpec(publisher.image(), publisher.argv(),
+                java.util.Map.of("SPIRE_OBSERVE_HEAD", "a".repeat(40)), publisher.mounts()));
+        var runtime = units.runtime();
+        runtime.publishHeld(MockUnits.handle(RUN), HeldMocks.BINDING, PERMIT, probe, lines::add);
+        assertNull(pod());
+        assertNull(permitOnTheAnchor());
+        String name = LatePublisher.OBSERVE.podName(RUN);
+        server.expect().get().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + name
+                + "/log?pretty=false&container=" + PublisherPod.PUBLISHER + "&limitBytes=" + FinishedLog.MAX_LATE_LOG_BYTES)
+                .andReturn(200, PUSHED + "\n").always();
+        var observing = CompletableFuture.runAsync(() -> runtime.reconcileHeld(MockUnits.handle(RUN),
+                HeldMocks.BINDING, PERMIT, probe, lines::add));
+        units.awaitPod(name);
+        units.setStatus(name, new MockUnits.Status("Succeeded", null, List.of(MockUnits.ended(PodSupport.SEAL, 0)),
+                List.of(MockUnits.ended(PublisherPod.PUBLISHER, 0, null))));
+        observing.get(30, TimeUnit.SECONDS);
+        assertEquals(List.of(PUSHED), lines);
+        assertNull(pod());
+        assertNull(permitOnTheAnchor());
+    }
+
     private Finalization publish(BooleanSupplier mayStart) {
         return units.runtime().publishHeld(MockUnits.handle(RUN), HeldMocks.BINDING, PERMIT, TestUnits.permitted(RUN),
                 lines::add, mayStart);

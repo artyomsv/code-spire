@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkRunWorkerTest {
     final RunCommand.ExecuteWorkRun command=HeldRunLauncherTest.COMMAND;
     final RunResult.RunWorkReady ready=new RunResult.RunWorkReady(command.runId(),command.work(),HeldRunLauncherTest.HEAD,List.of("TEST-file"),Map.of("INPUT",7L),9);
-    final RunCommand.PublishWorkRun permit=new RunCommand.PublishWorkRun(command.runId(),new WorkPublicationPermit(command.work(),UUID.randomUUID(),ready.head(),Instant.now().minusSeconds(1),Instant.now().plusSeconds(60),List.of()),"TEST-current-scm");
+    RunCommand.PublishWorkRun permit=new RunCommand.PublishWorkRun(command.runId(),new WorkPublicationPermit(command.work(),UUID.randomUUID(),ready.head(),Instant.now().minusSeconds(1),Instant.now().plusSeconds(60),List.of()),"TEST-current-scm");
     final List<String> events=new ArrayList<>();
     final List<RunResult> pending=new ArrayList<>(),reported=new ArrayList<>();
     RunResult terminal;
@@ -69,6 +69,8 @@ class WorkRunWorkerTest {
         // Answered for the same reason as the store's recordUnit.
         @Override public void recordUnit(String id,String unitId){events.add("lease-unit");}
     };
+    List<String> observationLines = List.of();
+    int probes;
     final class Runtime extends RunLauncherTest.FakeRuntime implements PublicationRuntime {
         @Override public List<RunHandle> discoverUnits(){
             List<RunHandle> units=new ArrayList<>();
@@ -91,6 +93,14 @@ class WorkRunWorkerTest {
             if(!allowed.getAsBoolean())lines.accept("{\"event\":\"failed\",\"cause\":\"PUBLICATION_CANCELLED\"}");else WorkRunWorkerTest.this.publisherLines.forEach(lines);
             if(lateCancel)WorkRunWorkerTest.this.cancelled=true;
             return WorkRunWorkerTest.this.finalization;
+        }
+        @Override public void reconcileHeld(RunHandle run, PublicationKey key, UUID attempt, RunUnitSpec spec, Consumer<String> lines) {
+            assertEquals(command.work().publicationKey(), key.value());
+            assertEquals(permit.permit().deliveryAttemptId(), attempt);
+            assertTrue(spec.publisher().environment().containsKey("SPIRE_OBSERVE_HEAD"));
+            assertFalse(spec.publisher().environment().containsKey("SPIRE_PERMITTED_HEAD"));
+            probes++;
+            observationLines.forEach(lines);
         }
         @Override public void destroyHeld(RunHandle run,PublicationKey key){events.add("destroy");assertNotNull(terminal,"Record final evidence before deleting the workspace");deletions++;present=false;}
     }
@@ -280,6 +290,42 @@ class WorkRunWorkerTest {
     @Test void anUnheldUnitCannotClaimPublication(){held=false;worker.publish(permit);assertEquals(0,publicationClaims);assertEquals(0,publications);}
     @Test void aRefusedPermitCannotReachThePublisher(){permitAllowed=false;worker.publish(permit);assertEquals(1,publicationClaims);assertEquals(0,publications);assertNull(terminal);}
     @Test void aSuccessfulPublicationPersistsBeforeDeletingAndReporting(){worker.publish(permit);assertEquals(1,publications);assertEquals(1,deletions);var finished=assertInstanceOf(RunResult.RunFinished.class,terminal);assertEquals(ready.tokenUsage(),finished.tokenUsage());assertEquals("refs/heads/spire/TEST-held",finished.pushedRef());assertTrue(events.indexOf("terminal")<events.indexOf("destroy"));assertTrue(events.contains("released"));assertTrue(events.contains("release-lease"));assertEquals(List.of(finished),reported);}
+    @Test void anUnresolvedRepairIsObservedReadOnlyUntilDeliveryIsKnown() throws Exception {
+        var fixture = new HeldRunUnitBuilderTest();
+        var original = fixture.landFix(command.runId());
+        var heldUnit = fixture.builder.builtHeld(original, new dev.codespire.harness.codex.CodexAdapter()).unit();
+        var existing = fixture.existingPermit(command.runId(), original.execution().baseCommit(), null);
+        var review = new RunCommand.PublishWorkRun(command.runId(), existing.permit().forReviewFix(), existing.scmCredential());
+        var spec = fixture.successors.publication(heldUnit, original, review);
+        worker.successors = new HeldUnitSuccessors() {
+            @Override public RunUnitSpec publication(RunUnitSpec unit, RunCommand.ExecuteWorkRun execution,
+                                                     RunCommand.PublishWorkRun request) { return spec; }
+        };
+        permit = new RunCommand.PublishWorkRun(command.runId(), permit.permit()
+                .onExistingBranch(command.execution().baseCommit(), null).forReviewFix(), permit.scmCredential());
+        publisherLines = List.of("""
+                {"event":"failed","cause":"REFUSAL_UNRESOLVED"}""", """
+                {"event":"failed","cause":"PERMITTED_HEAD_UNAVAILABLE"}""");
+        worker.publish(permit);
+        assertEquals("publishing", state);
+        assertNull(terminal);
+        worker.recover();
+        assertNull(terminal);
+        assertEquals(0, deletions);
+        observationLines = List.of("""
+                {"event":"pushed","ref":"refs/heads/spire/TEST-held"}""", """
+                {"event":"failed","cause":"PUBLISHER_FAILED"}""");
+        worker.recover();
+        worker.recover();
+        assertEquals(2, probes);
+        var finished = assertInstanceOf(RunResult.RunFinished.class, terminal);
+        assertEquals("refs/heads/spire/TEST-held", finished.pushedRef());
+        assertEquals(ready.tokenUsage(), finished.tokenUsage());
+        assertEquals(List.of(finished), reported);
+        assertEquals(1, deletions);
+        assertEquals(0, launches);
+    }
+
     @Test void anUnobservedPublisherRemainsRecoverable(){publisherLines=List.of();finalization=Finalization.faulted("TEST daemon unavailable");worker.publish(permit);assertEquals(1,publications);assertNull(terminal);assertEquals("publishing",state);assertEquals(0,deletions);assertTrue(reported.isEmpty());}
     @Test void aLateCancelCannotEraseAnObservedPush(){lateCancel=true;worker.publish(permit);assertEquals("refs/heads/spire/TEST-held",assertInstanceOf(RunResult.RunFinished.class,terminal).pushedRef());assertEquals(1,deletions);}
     @Test void aCancelledPermitRetainsTheWorkspaceAndUsage(){cancelled=true;worker.publish(permit);assertEquals("CANCELLED",assertInstanceOf(RunResult.RunFailed.class,terminal).cause());assertEquals(ready.tokenUsage(),((RunResult.RunFailed)terminal).tokenUsage());assertEquals(0,deletions);}

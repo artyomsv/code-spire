@@ -58,6 +58,12 @@ class PublicationPolicyTest {
                 "SPIRE_PERMIT_ISSUED_AT", NOW.toString(), "SPIRE_PERMIT_EXPIRES_AT", NOW.plusSeconds(1).toString(),
                 "SPIRE_EXPECTED_REMOTE_HEAD", expected, "SPIRE_MERGED_BASE_TIP", tip);
         PublicationPolicy permit = PublicationPolicy.fromEnv(PublicationPolicy.Mode.PERMITTED, env);
+        assertFalse(permit.reviewFix());
+        var repair = new java.util.HashMap<>(env);
+        repair.put("SPIRE_REVIEW_FIX", "1");
+        assertEquals(permit.forReviewFix(), PublicationPolicy.fromEnv(PublicationPolicy.Mode.PERMITTED, repair));
+        assertFalse(PublicationPolicy.fromEnv(PublicationPolicy.Mode.AUTOMATIC, repair).reviewFix());
+        assertThrows(IllegalStateException.class, () -> at(NOW).forReviewFix());
         assertEquals(expected, permit.expectedRemoteHead());
         assertEquals(tip, permit.mergedBaseTip());
         assertNull(at(NOW).expectedRemoteHead(), "a new-branch permit expects nothing");

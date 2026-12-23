@@ -259,6 +259,64 @@ class HeldPublicationTest {
         assertFalse(lines.contains("\"empty\""), lines);
     }
 
+    @Test void gatedRepairRetriesTheSameBundleAndReportsOnlyTheRealPush() throws Exception {
+        Fixture f = fixture();
+        git(f.work, "push", "origin", BRANCH);
+        Path bundle = f.bundle("work.txt", "TEST change");
+        String head = git(f.work, "rev-parse", "HEAD");
+        var clock = new MutableClock(NOW);
+        var policy = permit(head, clock).onExistingBranch(f.base, null).forReviewFix();
+        try (PublishRepo repo = f.publisher("repair")) {
+            var remote = new ReviewPush.Remote() {
+                int writes;
+                public java.util.Optional<String> read(String destination) throws org.eclipse.jgit.api.errors.GitAPIException {
+                    return repo.remoteHead(destination, null);
+                }
+                public void write(String sha, String destination, String expected) throws org.eclipse.jgit.api.errors.GitAPIException {
+                    assertEquals(head, sha);
+                    assertEquals(BRANCH, destination);
+                    assertEquals(f.base, expected);
+                    if (++writes == 1) throw new dev.codespire.workspace.PushRefusedException(
+                            dev.codespire.workspace.PushRefusedException.Category.INTERNAL);
+                    repo.pushRef(sha, destination, null, expected);
+                }
+            };
+            PublishCycle cycle = cycle(repo, f, policy, List.of()).withRemote(remote,
+                    millis -> clock.now = clock.now.plusMillis(millis));
+            assertTrue(cycle.handle(bundle));
+            assertTrue(cycle.handle(bundle));
+            assertTrue(cycle.finish());
+            assertEquals(2, remote.writes);
+            assertEquals(NOW.plusSeconds(1), clock.now);
+            assertEquals(head, ref(f.origin, BRANCH));
+            assertEquals(1, output.toString().lines().count());
+            assertTrue(output.toString().contains("pushed"));
+        }
+        output.reset();
+        PermittedPublisherMain.observe(config(f), head, f.base, outcomes);
+        assertTrue(output.toString().contains("pushed"));
+    }
+
+    @Test void evenAFastForwardIsRejectedIfTheLeaseChangedAfterReading() throws Exception {
+        Fixture f = fixture();
+        git(f.work, "push", "origin", BRANCH);
+        f.bundle("work.txt", "TEST intervening head");
+        String middle = git(f.work, "rev-parse", "HEAD");
+        Path bundle = f.bundle("work.txt", "TEST approved");
+        try (PublishRepo repo = f.publisher("race")) {
+            String head = repo.fetchBundle(bundle, 10_000_000L);
+            String expected = repo.remoteHead(BRANCH, null).orElseThrow();
+            git(f.work, "push", "origin", middle + ":refs/heads/" + BRANCH);
+            assertThrows(dev.codespire.workspace.PushRefusedException.class,
+                    () -> repo.pushRef(head, BRANCH, null, expected));
+            assertEquals(middle, ref(f.origin, BRANCH));
+            git(f.origin, "update-ref", "-d", "refs/heads/" + BRANCH);
+            assertThrows(dev.codespire.workspace.PushRefusedException.class,
+                    () -> repo.pushRef(head, BRANCH, null, expected));
+            assertEquals("", ref(f.origin, BRANCH));
+        }
+    }
+
     private PublisherConfig config(Fixture f) {
         return new PublisherConfig(f.origin.toUri().toString(), "main", f.base, BRANCH, List.of(), 10_000_000L, null, dir, null);
     }
