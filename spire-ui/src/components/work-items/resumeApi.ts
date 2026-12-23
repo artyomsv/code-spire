@@ -12,9 +12,18 @@ export interface ResumePreview {
   targets: {
     workBranch: Branch;
     configuredBase: Branch;
+    preparedBase: Branch;
+    preparedCommit: string | null;
     recordedHead: string | null;
     pullRequest: { number: number; url: string } | null;
   };
+  retry?: {
+    step: number;
+    total: number;
+    checkpointRun: string | null;
+    head: string | null;
+    refusal: string | null;
+  } | null;
   runs: { spent: number; maxRunsPerItem: number; remaining: number };
   costNote: string;
   choices: {

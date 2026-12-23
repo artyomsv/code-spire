@@ -3094,3 +3094,9 @@ leave its history and runs unchanged. Continue at delivered review is unverified
 and forge access must record generation, pull request, head, reviewer request and build count before
 and after Continue. Confirm a fresh review at the current head on the same generation and pull request
 with no new build. Keep this entry until that evidence is recorded.
+
+Pre-publication build recovery also needs live proof. Suspend during step two after a verified change
+in step one. Record the prepared base, parked run and commit, cursor, generation and runs spent.
+Confirm the worker reads that bundle for a new attempt, the run count increases by one and a passing
+verification advances the cursor once. Check cancellation of the interrupted worker and refusal
+after the required bundle disappears.

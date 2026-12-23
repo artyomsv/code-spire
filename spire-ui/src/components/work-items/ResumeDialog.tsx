@@ -34,7 +34,7 @@ export default function ResumeDialog({ id, revision, started, done, cancel }: Pr
   const stale = preview && preview.revision !== revision;
   const error = submit.error ?? query.error;
   const ready = preview !== undefined && !stale && !query.isFetching && !error;
-  // Only review continuation ships here. Restarts will also need a separate destructive confirmation.
+  // Restarts will need a separate destructive confirmation.
   const allowed = ready && choice === 'CONTINUE' && preview.choices.some(o => o.choice === choice && o.available);
   function resume() {
     if (allowed && preview && choice && note.trim() && !busy)
@@ -79,7 +79,9 @@ function Summary({ preview }: { preview: ResumePreview }) {
     </div>
     <div style={{ overflowWrap: 'anywhere' }}>
       {preview.targets.pullRequest && <p>Pull request #{preview.targets.pullRequest.number} · {preview.targets.pullRequest.url}</p>}
-      <p>Work branch {preview.targets.workBranch.name ?? 'unassigned'} · {preview.targets.workBranch.head ?? 'no verified head'}</p>
+      {preview.retry && <p>Prepared base {preview.targets.preparedBase.name} at {preview.targets.preparedCommit}
+        {' · '}Current tip {preview.targets.preparedBase.head ?? 'unavailable'}</p>}
+      {!preview.retry && <p>Work branch {preview.targets.workBranch.name ?? 'unassigned'} · {preview.targets.workBranch.head ?? 'no verified head'}</p>}
       {preview.targets.recordedHead && preview.targets.recordedHead !== preview.targets.workBranch.head &&
         <p>Previously delivered at {preview.targets.recordedHead}</p>}
       <p>Configured base {preview.targets.configuredBase.name ?? 'unset'} · {preview.targets.configuredBase.head ?? 'head unavailable'}</p>
@@ -104,6 +106,11 @@ function Options({ preview, title, busy, choice, select }: OptionsProps) {
         <strong>{option.label}</strong>
       </label>
       <p>Generation {option.generation} · {option.consequence}</p>
+      {option.choice === 'CONTINUE' && preview.retry && preview.retry.step <= preview.retry.total &&
+        <p>Retry step {preview.retry.step} of {preview.retry.total}.{' '}
+          {preview.retry.refusal ? 'No safe starting point confirmed.'
+            : preview.retry.checkpointRun ? `Reuse parked checkpoint ${preview.retry.checkpointRun}.`
+              : 'Start from the prepared base. No checkpoint is needed.'}</p>}
       <p className="prov-sub">Target {option.startHead ?? 'unavailable'}</p>
       <p>Builds now {option.builds.immediate} · {option.builds.minimum == null ? 'Total unknown until planning' : `Minimum total ${option.builds.minimum}`}
         {option.builds.shortfall && ' · Insufficient runs'}</p>

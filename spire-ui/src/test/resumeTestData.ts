@@ -8,6 +8,7 @@ export function reviewPreview(revision = 1): ResumePreview {
     targets: {
       pullRequest: { number: 901, url: 'https://forge.example.test/pulls/901' },
       recordedHead: 'b'.repeat(40), workBranch: { name: 'TEST-work', head }, configuredBase: { name: 'main', head: base },
+      preparedBase: { name: 'main', head: base }, preparedCommit: base,
     },
     runs: { spent: 4, maxRunsPerItem: 4, remaining: 0 },
     costNote: 'Each additional retry or fix uses another build run.',

@@ -4766,4 +4766,6 @@ It separates the prepared and configured bases from the delivered head, checks c
 estimates build costs from cumulative usage and the step cursor. Recheck and resume now requires a
 deliberate choice and a note bound to that preview. Continue at delivered review keeps the generation,
 drafts, completed steps, pull request and build count while asking for a fresh round on the verified
-branch head. The other choices and phases remain disabled.
+branch head. Before publication, Continue can also retry the interrupted build from its validated
+checkpoint or prepared base. A superseded build can still report usage once without completing the step.
+Both restarts and continuation of delivered fixes and land remain disabled.

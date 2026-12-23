@@ -1,7 +1,9 @@
 ---
-headline: Resume a suspended pull request at fresh review without rebuilding
+headline: Resume an interrupted build or request fresh review without repeating completed steps
 ---
 - Compare continuing, returning to plan approval and starting over in Recheck and resume.
   See the affected pull request, branch heads, remaining build runs and reasons a choice is unavailable.
   Choose Continue at review and enter a note to request a fresh review on the current head.
-  The generation, completed steps and pull request stay in place. Other phases and restarts remain disabled.
+  The generation, completed steps and pull request stay in place.
+- Before publication, check the step, starting commit and minimum remaining builds. Continue retries
+  the interrupted step if its starting point is still available and the remaining runs cover the plan.

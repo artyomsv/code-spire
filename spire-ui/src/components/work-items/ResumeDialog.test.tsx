@@ -13,9 +13,9 @@ import ResumeDialog from './ResumeDialog';
 
 afterEach(cleanup);
 
-function open(revision = 1) {
+function open(revision = 1, preview = reviewPreview(revision)) {
   const cancel = vi.fn(), done = vi.fn();
-  const fetch = vi.spyOn(auth, 'apiFetch').mockResolvedValueOnce(Response.json(reviewPreview(revision)));
+  const fetch = vi.spyOn(auth, 'apiFetch').mockResolvedValueOnce(Response.json(preview));
   renderWithQuery(<ResumeDialog id="TEST/item" revision={1} started={() => 2} done={done} cancel={cancel} />);
   return { cancel, done, fetch };
 }
@@ -95,4 +95,59 @@ it('drops a suspended decision when live data advances the revision', async () =
   FakeSocket.push({ changed: [suspended.id] });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(post).not.toHaveBeenCalled();
+});
+
+function buildPreview() {
+  const preview = reviewPreview();
+  preview.phase = 'build';
+  preview.targets.pullRequest = null;
+  preview.targets.recordedHead = null;
+  preview.targets.workBranch = { name: 'TEST-unpublished', head: null };
+  preview.runs = { spent: 2, maxRunsPerItem: 5, remaining: 3 };
+  preview.retry = { step: 2, total: 4, checkpointRun: 'TEST-first', head: '1'.repeat(40), refusal: null };
+  preview.choices[0] = { ...preview.choices[0], startHead: preview.retry.head,
+    consequence: 'Retry only the interrupted build.', builds: { immediate: 1, minimum: 3, shortfall: false } };
+  return preview;
+}
+
+it('identifies the parked run and counts only the retry and unfinished steps', async () => {
+  open(1, buildPreview());
+  const choice = await screen.findByRole('radio', { name: 'Continue' });
+  expect(choice).toBeEnabled();
+  expect(choice).not.toBeChecked();
+  const dialog = screen.getByRole('dialog');
+  for (const text of ['Retry step 2 of 4', 'Reuse parked checkpoint TEST-first', '1'.repeat(40),
+    'Prepared base main', '2 of 5', '3 remaining', 'Builds now 1 · Minimum total 3']) {
+    expect(dialog).toHaveTextContent(text);
+  }
+});
+
+it('shows a prepared base start after an empty step', async () => {
+  const preview = buildPreview();
+  preview.retry!.checkpointRun = null;
+  preview.retry!.head = preview.choices[0].startHead = preview.targets.preparedCommit;
+  open(1, preview);
+  expect(await screen.findByText(/No checkpoint is needed/)).toHaveTextContent('Retry step 2 of 4');
+});
+
+it.each([
+  ['checkpoint_unconfirmed', 'required checkpoint is missing'],
+  ['prepared_base_changed', 'prepared base branch moved'],
+  ['maxRunsPerItem', 'remaining build runs cannot cover'],
+])('explains %s and disables a refused build', async (reason, message) => {
+  const preview = buildPreview();
+  const option = preview.choices[0];
+  option.available = false;
+  option.refusals = [reason];
+  if (reason === 'maxRunsPerItem') {
+    preview.runs = { spent: 2, maxRunsPerItem: 4, remaining: 2 };
+    option.builds.shortfall = true;
+  } else if (reason === 'checkpoint_unconfirmed') {
+    preview.retry!.refusal = reason;
+    option.startHead = null;
+  }
+  open(1, preview);
+  expect(await screen.findByRole('radio', { name: 'Continue' })).toBeDisabled();
+  expect(screen.getByRole('dialog')).toHaveTextContent(message);
+  expect(screen.getByText('Resume work')).toBeDisabled();
 });

@@ -423,9 +423,16 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   resulting generation, consequence, candidate start head, builds, availability and refusal codes.
   `builds.immediate` counts builds on selection. `builds.minimum` includes subsequent steps and is
   null when unknown. `builds.shortfall` compares a known minimum to remaining runs.
-- Only `CONTINUE` at delivered review is supported. Other commands report `resume_choice_not_supported`.
+- `CONTINUE` is supported during delivered review and ordinary builds before publication.
+  Other commands report `resume_choice_not_supported`.
   A review fix that holds the pull request, a landed item or an uncertain merge still blocks recovery.
-  A candidate checkpoint still requires validation before use.
+- For an ordinary build, `retry` gives the one-based `step`, `total`, `checkpointRun`, starting `head` and
+  any checkpoint `refusal`. A null run with a confirmed head means the pinned prepared base.
+  A changed prepared base, mismatched step history, unavailable required checkpoint or insufficient
+  remaining runs blocks Continue. The command checks the checkpoint again under the item lock.
+  Admission marks a started build `superseded` (V164) so its late usage can be recorded once.
+  The replacement uses normal approval and slot rules. Claim checks the base and selected run again.
+  The worker must read the requested bundle before starting a checkpoint retry.
 
 Continue records `OPERATOR_RESUMED` with reason `resume_continue`, operator, trimmed note, head and
 generation. Its cause includes the choice and a decision UUID. Review starts in the existing generation,

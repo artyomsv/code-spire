@@ -341,13 +341,24 @@ pushes and merge, from the recorded or the current bot identity, belong to the l
 
 As an administrator, open **Recheck and resume** on a suspended item. Check the pull request number,
 current work branch head, configured base and remaining runs. The same information is available at
-`GET /api/work-items/{id}/resume-preview`. Only **Continue** during delivered review is enabled so far.
+`GET /api/work-items/{id}/resume-preview`. **Continue** is available during ordinary builds
+before publication and during delivered review.
 Other phases and both restarts remain unavailable.
 
 Select **Continue**, explain why work can continue in the resume note and choose **Resume work**.
 Cancel leaves the suspension in place. If the ticket, policy, revision or head changes, reopen the
 preview and check the new evidence before selecting again. Missing or conflicting evidence must be
 corrected first. A pending review fix or uncertain merge still holds the pull request.
+
+For a build, check the step number and the starting commit. The first step and a step following
+only empty builds can start from the prepared base. A later step needs the parked bundle from its
+predecessor, or its own checkpoint after a failed verification. A changed base or missing required
+bundle blocks continuation. Check the prepared branch and the listed run. The worker checks that
+it can read the bundle before starting. The interrupted attempt stays revoked.
+
+Allow one run for the retry and one for each later step. For example, retrying step two of four
+requires at least three runs. Continue keeps the generation, approvals and completed steps.
+A first build subject to approval opens a fresh decision. The retry waits in the normal queue.
 
 Review uses the current work branch tip, including a person's push. A review approval policy opens
 a fresh review decision. Once authorized, the reviewer gets a fresh request even for a previously

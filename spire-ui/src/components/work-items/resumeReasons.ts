@@ -14,5 +14,10 @@ export const RESUME_REASONS = {
   pull_request_unavailable: 'Check access to the pull request and try again.',
   pull_request_not_open: 'The pull request must be open.',
   configured_base_unavailable: 'Check the configured base branch and repository access.',
+  prepared_base_changed: 'The prepared base branch moved. The approved starting commit no longer matches its tip.',
+  prepared_base_unavailable: 'Check access to the prepared base branch and try again.',
+  step_chain_mismatch: 'A completed step does not match its recorded build. Check the step history.',
+  checkpoint_unconfirmed: 'The required checkpoint is missing or no longer parked. Check the run before retrying.',
+  no_interrupted_step: 'Every plan step has already completed.',
   maxRunsPerItem: 'The remaining build runs cannot cover this option.',
 };
