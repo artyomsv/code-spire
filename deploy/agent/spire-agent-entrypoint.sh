@@ -112,13 +112,14 @@ checkpoint() {
   last="$(cat "$SCRATCH/last-bundled" 2>/dev/null || true)"
   [ "$head" = "$last" ] && return 0
   n=$(( $(ls "$HANDOFF"/*.bundle 2>/dev/null | wc -l) + 1 ))
-  tmp="$HANDOFF/.$n.bundle.tmp"
-  if git bundle create "$tmp" "$BASE..HEAD" >/dev/null 2>&1; then
+  # Its own name: a function shares its variables with the ones it calls, and hand_over sets tmp.
+  bundle_tmp="$HANDOFF/.$n.bundle.tmp"
+  if git bundle create "$bundle_tmp" "$BASE..HEAD" >/dev/null 2>&1; then
     # Before the rename that shows the bundle, never after: see the header.
     hand_over_step_summary
-    mv "$tmp" "$HANDOFF/$n.bundle" && printf '%s' "$head" > "$SCRATCH/last-bundled"
+    mv "$bundle_tmp" "$HANDOFF/$n.bundle" && printf '%s' "$head" > "$SCRATCH/last-bundled"
   else
-    rm -f "$tmp"
+    rm -f "$bundle_tmp"
   fi
 }
 

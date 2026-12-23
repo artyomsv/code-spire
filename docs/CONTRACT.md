@@ -409,8 +409,8 @@ has said; an unknown answer keeps the last one), and the item sweep reads that r
 such an item gets one batch, kind `conflict`. The run's init merges the base branch's current commit before the agent
 starts (`SPIRE_MERGED_BASE_TIP`, `BaseMerge`; a land fix for a conflict or a branch behind does the same) and commits
 it with its conflict marks, so the agent only resolves the files listed in `.git/spire-conflicts` and the base's
-protected files stay as the base has them. A last bundle that still holds a mark fails the run `MERGE_UNRESOLVED`: an end mark of this merge, or more opening or
-separator lines in a file than both sides had. A protected file that both sides changed is refused as protected when it
+protected files stay as the base has them. A last bundle that still holds a mark fails the run `MERGE_UNRESOLVED`: an end mark of this merge, or, in a file that
+conflicted, more opening or separator lines than its own text has (`OwnMarkLines` makes the merge again to know). A protected file that both sides changed is refused as protected when it
 stays as the pull request had it, because that would undo the base's change: a person resolves it. While that commit is not known no batch starts. A review skipped for
 failed checks gets it too when its checks can no longer finish. Failed checks on the same head, those of a list that has
 not finished included, are repaired in the same batch, kind

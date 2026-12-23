@@ -1,8 +1,8 @@
 package dev.codespire.workspace;
 
-import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -25,29 +25,51 @@ record ConflictMarks(int openings, int separators, int ends) {
 
     /** Counts the marks of the merge of {@code baseTip}. The caller closes {@code content}. */
     static ConflictMarks in(InputStream content, String baseTip) throws IOException {
-        String end = END_PREFIX + BaseMerge.label(baseTip);
-        InputStream bytes = new BufferedInputStream(content);
-        // One byte more than the longest mark is enough to tell a longer line from a mark; the rest is not kept.
-        byte[] line = new byte[end.length() + 1];
-        int length = 0;
-        ConflictMarks marks = NONE;
-        for (int next = bytes.read(); next >= 0; next = bytes.read()) {
+        Counter counter = new Counter(baseTip);
+        content.transferTo(counter);
+        return counter.marks();
+    }
+
+    /** Counts what is written to it, keeping only the start of the current line. */
+    static final class Counter extends OutputStream {
+
+        private final String end;
+
+        private final byte[] line;
+
+        private int length;
+
+        private ConflictMarks marks = NONE;
+
+        Counter(String baseTip) {
+            end = END_PREFIX + BaseMerge.label(baseTip);
+            // One byte more than the longest mark is enough to tell a longer line from a mark; the rest is not kept.
+            line = new byte[end.length() + 1];
+        }
+
+        @Override
+        public void write(int next) {
             if (next == '\n') {
-                marks = marks.with(text(line, length), end);
+                marks = marks();
                 length = 0;
             } else if (length < line.length) {
                 line[length++] = (byte) next;
             }
         }
-        return marks.with(text(line, length), end);
+
+        /** The marks so far, a last line without a line ending included. */
+        ConflictMarks marks() {
+            return marks.with(text(line, length), end);
+        }
     }
 
     boolean any() {
         return openings > 0 || separators > 0 || ends > 0;
     }
 
-    ConflictMarks plus(ConflictMarks other) {
-        return new ConflictMarks(openings + other.openings, separators + other.separators, ends + other.ends);
+    /** Whether more opening or separator lines are here than in {@code own}. */
+    boolean exceeds(ConflictMarks own) {
+        return openings > own.openings || separators > own.separators;
     }
 
     private ConflictMarks with(String line, String end) {

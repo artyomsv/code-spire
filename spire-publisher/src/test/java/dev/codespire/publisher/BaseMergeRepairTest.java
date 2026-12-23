@@ -27,13 +27,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * A pull request that conflicts with its base, from init's merge to the held gate (artyomsv/code-spire#694). A review
  * repair and a land fix take this same path. The base adds, changes and deletes protected files, and both sides change
- * CODE.md, where the branch underlines a heading with the very line git separates a conflict with; {@code git} must be on
- * PATH.
+ * CODE.md, which has two headings underlined with the very line git separates a conflict with: one both sides share, and
+ * one of the branch; {@code git} must be on PATH.
  */
 class BaseMergeRepairTest {
     private static final String BRANCH = "spire/work-TEST";
     private static final String WORKFLOWS = ".github/workflows/";
-    private static final String BRANCH_SIDE = "TEST branch side\n=======";
+    private static final String SHARED = "TEST title\n=======\nTEST text\n";
+    private static final String BRANCH_SIDE = SHARED + "TEST branch side\n=======";
     private static final String CHECKPOINT = "\"event\":\"checkpoint\"";
 
     @TempDir Path dir;
@@ -50,7 +51,7 @@ class BaseMergeRepairTest {
         seed = git.root.resolve("seed");
         workspace = dir.resolve("workspace");
         Files.createDirectories(seed.resolve(WORKFLOWS));
-        write("CODE.md", "TEST start");
+        write("CODE.md", SHARED + "TEST start");
         write("GONE.md", "TEST start");
         write(WORKFLOWS + "changed.yml", "on: TEST-old");
         write(WORKFLOWS + "deleted.yml", "on: TEST-old");
@@ -60,7 +61,7 @@ class BaseMergeRepairTest {
         write("GONE.md", "TEST branch side");
         reviewed = commit(BRANCH);
         git.run(seed, "git", "checkout", "-q", "main");
-        write("CODE.md", "TEST base side");
+        write("CODE.md", SHARED + "TEST base side");
         Files.delete(seed.resolve("GONE.md"));
         write(WORKFLOWS + "added.yml", "on: TEST-new");
         write(WORKFLOWS + "changed.yml", "on: TEST-new");
@@ -115,7 +116,7 @@ class BaseMergeRepairTest {
         assertFalse(lines().contains(CHECKPOINT), lines());
     }
 
-    /** Half a resolution: the end mark is gone, and one more opening or separator line than both sides had is left. */
+    /** Half a resolution: the end mark is gone, and one more opening or separator line than the file has by itself is left. */
     @ParameterizedTest
     @ValueSource(strings = {"<<<<<<< HEAD\n", "=======\n", "=======\r\n"})
     void oneMarkThatIsLeftIsEnough(String mark) throws Exception {
@@ -129,6 +130,34 @@ class BaseMergeRepairTest {
 
         assertTrue(lines().contains("\"cause\":\"MERGE_UNRESOLVED\""), lines());
         assertFalse(lines().contains(CHECKPOINT), lines());
+    }
+
+    /** Nothing conflicted there, so the line can only be a heading the agent wrote. */
+    @Test
+    void aNewUnderlineInAFileThatMergedCleanlyIsNoMark() throws Exception {
+        init();
+        resolve();
+        Files.writeString(workspace.resolve("README.md"), "TEST Release\n=======\n<<<<<<< HEAD\n");
+        git.run(workspace, "git", "commit", "-am", "TEST release notes");
+        bundle(1);
+
+        assertEquals(0, gate(), lines());
+
+        assertTrue(lines().contains(CHECKPOINT), lines());
+    }
+
+    /** The agent can rewrite init's merge commit, so that commit is no proof of what conflicted. */
+    @Test
+    void aHalfResolutionAmendedIntoTheMergeIsStillFound() throws Exception {
+        init();
+        Files.writeString(workspace.resolve("CODE.md"), BRANCH_SIDE + "\n=======\nTEST base side\n");
+        Files.delete(workspace.resolve("GONE.md"));
+        git.run(workspace, "git", "commit", "-a", "--amend", "--no-edit");
+        bundle(1);
+
+        assertEquals(1, gate(), lines());
+
+        assertTrue(lines().contains("\"cause\":\"MERGE_UNRESOLVED\""), lines());
     }
 
     /** The conflict has no marks and the agent may not touch the file, so the branch's side would undo the base's deletion. */

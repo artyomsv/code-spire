@@ -24,7 +24,7 @@ class AgentSummaryPrecedesItsBundleTest {
         String checkpoint = script.substring(start, script.indexOf("\n}\n", start));
 
         int summary = checkpoint.indexOf("\n    hand_over_step_summary\n");
-        int bundle = checkpoint.indexOf("mv \"$tmp\"");
+        int bundle = checkpoint.indexOf("mv \"$bundle_tmp\"");
 
         assertTrue(summary >= 0 && summary < bundle, ENTRYPOINT + " shows a bundle before the step summary that explains it");
     }
