@@ -270,7 +270,7 @@ class BuildStoreResourceTest extends BuildStoreFixture {
     @Test
     void nothingIsPrintedWithItsKeys() {
         String printed = new BuildStoreResource.BuildStoreInput("S3", ENDPOINT, "", "test-bucket", "", true, ACCESS_KEY,
-                SECRET_KEY, 1).toString() + new BuildStoreSettings.ShownPlace(UUID.randomUUID(), null, ACCESS_KEY)
+                SECRET_KEY, 1).toString() + new BuildStoreSettings.ShownPlace(UUID.randomUUID(), null, ACCESS_KEY, BuildStoreUse.Use.NONE)
                 + new BuildStoreSettings.StoreRequest(1, null, new StoreKeys(ACCESS_KEY, SECRET_KEY));
         assertFalse(printed.contains("never-shown"), printed);
     }
