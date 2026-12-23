@@ -356,6 +356,11 @@ Wire changes, each through a wither or an enumerating constructor next to its re
   a person's method, and the repository's setting is no evidence of it.
 - `RepositoryActivity.mergedBy`, for kind `merged` only, is GitHub's `pull_request.merged_by.id`, not the
   sender. GitHub's `pull_request closed` maps to kind `merged` or `closed` instead of `push`.
+- `WorkPublicationPermit.reviewFix` is true only when delivery holds the item lock and identifies an
+  active review repair with an existing branch lease. Older permits default to false. Only that repair
+  can retry the gated commit after a temporary refusal. An uncertain write keeps delivery pending,
+  including after permit expiry, until the worker can report the branch observation. A confirmed push
+  follows the ordinary delivery path back to review on the same pull request.
 - `WorkPublicationPermit.expectedRemoteHead` and `mergedBaseTip` (set together by `onExistingBranch`): a land
   fix pushes to the item's existing branch only while the remote branch still points at the expected head,
   and paths the merged base brought are not blamed on the agent. `ExecuteWorkRun.mergedBaseTip` carries the

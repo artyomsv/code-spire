@@ -187,6 +187,24 @@ refusal. Evidence of branch movement, access restrictions or policy takes preced
 unknown responses are conservative refusals. Transport failures and local path checks stay separate.
 Only the category leaves the publisher on failure. Success still reports the pushed ref and changed paths.
 
+For review repairs only, the permitted publisher retries an internal refusal twice, after one second
+and two seconds. These three seconds of waiting leave most of the minimum 30-second permit for startup,
+cloning, gating and network calls. They share the original deadline. A pause that would reach expiry
+is skipped along with its retry. Interruption ends retries. Rules, missing access, branch movement,
+transport failures and local gate refusals get no retry.
+
+The publisher gates the selected head once with the original merged base tip and both path floors.
+Before each write it reads the destination and checks the permit again. The non-force Git update
+requires the original reviewed head as its old object ID, even if a different head would allow a
+fast-forward. The intended commit already on the branch counts as delivery. A missing or moved
+branch blocks the write. The publisher also reads after the final uncertain write, including when
+time runs out. Only the original head confirms an unchanged branch.
+
+If the read fails, the worker keeps the publishing claim. Recovery observes the original writer's
+log and can launch a separate branch read with no permitted head or validity window. This uses the
+existing forge credential and never runs the build or restarts the write budget. Delivery can still
+accept success after the permit expires. A failed observation leaves the claim pending.
+
 ### 4.3 Why this is safe, one line each
 
 | Property | Why it holds |
@@ -794,6 +812,11 @@ that exists. A pod that is gone with the permit on the anchor, or whose end cann
 again; a claim that is gone, lost, or whose pod no node can mount ends it as `HANDOFF_LOST`. A publication never reads the
 cancel mark, and when the anchor carries a permit a cancel leaves pod B, and its Secret only while pod B is at work: the watchdog cancels every abandoned
 held unit at each sweep. `destroy` refuses a held unit.
+
+For a review repair, explicit Stop or revocation terminates a running publisher even when the watchdog
+would spare it. If the writer's answer is unknown, recovery waits for the writer to end and uses a
+separate `-observe` pod for the branch read. The writer's permit mark stays in place. Recovery never
+creates another writer for this repair attempt.
 
 **A verify of a parked build (step 5, 2026-12-18).** One attempt is a claim of its own, `unit-<d>-verify-<a>` (`<a>` is
 8 hex digits of the attempt id's digest), and two pods that use it one after the other. Every object carries the unit's

@@ -2935,3 +2935,8 @@ account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-com
 Live verification is pending. The forge fault on artyomsv/code-spire#648 has not been reproduced.
 Leave the item for artyomsv/code-spire#641 untouched until deployment. An operator will then select
 Recheck and record the observed transition and round without manual cleanup or a forced push.
+
+The one- and two-second pauses, the lease race, and read-only recovery after a worker restart
+still need live verification on Docker and Kubernetes. Observe the permit deadline, push count,
+destination head and single return to review on a disposable repair. Also check explicit Stop
+during a pause and a failed branch read followed by recovery.

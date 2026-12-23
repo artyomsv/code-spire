@@ -4496,3 +4496,9 @@ The publisher classifies a refused push before discarding forge diagnostics. The
 error is a possible temporary fault. Its cause remains unconfirmed.
 Held publication preserves the cause and paid usage. Delivery hands a refused review repair to the
 operator on the reviewed execution. The item and round explain the refusal without recording a stop.
+
+Review-fix permits now identify the repair explicitly. The publisher can retry the same gated
+commit twice within that permit and checks the reviewed head again in the Git update. A refused
+write may already have landed. The worker keeps uncertain claims for read-only recovery, and
+delivery accepts confirmed pushes after expiry. Kubernetes distinguishes explicit revocation
+from the watchdog sweep that preserves a publisher for observation.
