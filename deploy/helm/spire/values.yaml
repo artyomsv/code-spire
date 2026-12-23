@@ -251,7 +251,7 @@ runWorker:
       # Extra blocks taken out of the public addresses a proxy may reach (pods or nodes on public addresses). A block
       # allowed above stays allowed.
       deniedCidrs: []
-      # The way to a build store (Settings, General, Where finished builds are kept) that is not on a public address on
+      # The way to a build store (Settings, General, Build storage) that is not on a public address on
       # port 443 or 80. For the trusted pods of a unit only, never for an agent or its checks. One of two shapes:
       #   store: {cidr: 192.0.2.10/32, port: 9000}
       #   store: {namespace: test-store, podLabels: {app: test-store}, port: 9000}
