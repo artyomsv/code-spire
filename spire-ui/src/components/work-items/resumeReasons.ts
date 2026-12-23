@@ -1,0 +1,18 @@
+export const RESUME_REASONS = {
+  resume_choice_not_supported: 'This recovery option is not available for this phase yet.',
+  resume_preview_changed: 'The ticket, policy or branch evidence changed.',
+  resume_authority_changed: 'The source account or allowed actors changed. Check source permissions.',
+  resume_continue: 'An administrator chose Continue on the current head.',
+  review_request_pending: 'Waiting to start a fresh review. Check the reviewer account and pull request state.',
+  pull_request_head_changed_during_read: 'The pull request moved during the check. Refresh the preview.',
+  pull_request_branch_changed: 'The source or target branch differs from this delivery.',
+  work_branch_unavailable: 'Check access to the work branch and try again.',
+  work_item_changed: 'The item changed. Reopen the decision from the latest revision.',
+  resume_requires_suspended_item: 'The item is no longer suspended.',
+  plan_steps_incomplete: 'Review needs a completed plan. Check the recorded step results.',
+  tracker_changed_during_read: 'The ticket changed while it was being checked. Refresh the preview.',
+  pull_request_unavailable: 'Check access to the pull request and try again.',
+  pull_request_not_open: 'The pull request must be open.',
+  configured_base_unavailable: 'Check the configured base branch and repository access.',
+  maxRunsPerItem: 'The remaining build runs cannot cover this option.',
+};

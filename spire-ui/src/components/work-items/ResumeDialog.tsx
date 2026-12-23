@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { resumePreview, resumeSuspended, type ResumeChoice } from './resumeApi';
+import { resumePreview, resumeSuspended, type ResumePreview, type ResumeChoice } from './resumeApi';
 import { workKeys } from './workQueries';
 import { workReason } from './workReasons';
 
@@ -33,9 +33,13 @@ export default function ResumeDialog({ id, revision, started, done, cancel }: Pr
   const busy = submit.isPending || submit.isSuccess;
   const stale = preview && preview.revision !== revision;
   const error = submit.error ?? query.error;
-  const ready = preview && !stale && !query.isFetching && !error;
+  const ready = preview !== undefined && !stale && !query.isFetching && !error;
   // Only review continuation ships here. Restarts will also need a separate destructive confirmation.
   const allowed = ready && choice === 'CONTINUE' && preview.choices.some(o => o.choice === choice && o.available);
+  function resume() {
+    if (allowed && preview && choice && note.trim() && !busy)
+      submit.mutate({ expectedRevision: preview.revision, binding: preview.binding, choice, note: note.trim() });
+  }
   function refresh() {
     select(null);
     submit.reset();
@@ -49,30 +53,8 @@ export default function ResumeDialog({ id, revision, started, done, cancel }: Pr
         {error && <p role="alert" className="prov-error">{error.message} Refresh the preview before trying again.</p>}
         {stale && <p role="alert">The work item changed. Close this dialog and reopen it from the latest revision.</p>}
         {ready && <>
-          <div>
-            <strong>Suspended during {preview.phase} · Generation {preview.generation}</strong>
-            <p>Build runs spent {preview.runs.spent} of {preview.runs.maxRunsPerItem} · {preview.runs.remaining} remaining</p>
-            <p className="prov-sub">{preview.costNote}</p>
-          </div>
-          <div style={{ overflowWrap: 'anywhere' }}>
-            {preview.targets.pullRequest && <p>Pull request #{preview.targets.pullRequest.number} · {preview.targets.pullRequest.url}</p>}
-            <p>Work branch {preview.targets.workBranch.name ?? 'unassigned'} · {preview.targets.workBranch.head ?? 'no verified head'}</p>
-            {preview.targets.recordedHead && preview.targets.recordedHead !== preview.targets.workBranch.head &&
-              <p>Previously delivered at {preview.targets.recordedHead}</p>}
-            <p>Configured base {preview.targets.configuredBase.name ?? 'unset'} · {preview.targets.configuredBase.head ?? 'head unavailable'}</p>
-          </div>
-          {preview.choices.map(option => <div key={option.choice} style={{ overflowWrap: 'anywhere' }}>
-            <label className="field-check">
-              <input type="radio" name={title} checked={choice === option.choice}
-                disabled={busy || !option.available || option.choice !== 'CONTINUE'} onChange={() => select(option.choice)} />
-              <strong>{option.label}</strong>
-            </label>
-            <p>Generation {option.generation} · {option.consequence}</p>
-            <p className="prov-sub">Target {option.startHead ?? 'unavailable'}</p>
-            <p>Builds now {option.builds.immediate} · {option.builds.minimum == null ? 'Total unknown until planning' : `Minimum total ${option.builds.minimum}`}
-              {option.builds.shortfall && ' · Insufficient runs'}</p>
-            {!option.available && <p className="prov-error">Unavailable. {option.refusals.map(reason => workReason(reason).replace(/_/g, ' ')).join(' ')}</p>}
-          </div>)}
+          <Summary preview={preview} />
+          <Options preview={preview} title={title} busy={busy} choice={choice} select={select} />
           <label>Resume note (required)
             <textarea aria-label="Resume note" required disabled={busy} value={note} onChange={e => write(e.target.value)} />
           </label>
@@ -81,11 +63,51 @@ export default function ResumeDialog({ id, revision, started, done, cancel }: Pr
           <button type="button" className="btn-ghost" disabled={busy} onClick={cancel}>Cancel</button>
           {error && <button type="button" className="btn" disabled={query.isFetching} onClick={refresh}>Refresh preview</button>}
           {!error && <button type="button" className="btn" disabled={!allowed || !note.trim() || busy}
-            onClick={() => {
-              if (allowed && preview && choice) submit.mutate({ expectedRevision: preview.revision, binding: preview.binding, choice, note: note.trim() });
-            }}>{busy ? 'Resuming…' : 'Resume work'}</button>}
+            onClick={resume}>{busy ? 'Resuming…' : 'Resume work'}</button>}
         </div>
       </div>
     </div>
   </div>;
+}
+
+function Summary({ preview }: { preview: ResumePreview }) {
+  return <>
+    <div>
+      <strong>Suspended during {preview.phase} · Generation {preview.generation}</strong>
+      <p>Build runs spent {preview.runs.spent} of {preview.runs.maxRunsPerItem} · {preview.runs.remaining} remaining</p>
+      <p className="prov-sub">{preview.costNote}</p>
+    </div>
+    <div style={{ overflowWrap: 'anywhere' }}>
+      {preview.targets.pullRequest && <p>Pull request #{preview.targets.pullRequest.number} · {preview.targets.pullRequest.url}</p>}
+      <p>Work branch {preview.targets.workBranch.name ?? 'unassigned'} · {preview.targets.workBranch.head ?? 'no verified head'}</p>
+      {preview.targets.recordedHead && preview.targets.recordedHead !== preview.targets.workBranch.head &&
+        <p>Previously delivered at {preview.targets.recordedHead}</p>}
+      <p>Configured base {preview.targets.configuredBase.name ?? 'unset'} · {preview.targets.configuredBase.head ?? 'head unavailable'}</p>
+    </div>
+  </>;
+}
+
+interface OptionsProps {
+  preview: ResumePreview;
+  title: string;
+  busy: boolean;
+  choice: ResumeChoice | null;
+  select: (choice: ResumeChoice) => void;
+}
+
+function Options({ preview, title, busy, choice, select }: OptionsProps) {
+  return <>
+    {preview.choices.map(option => <div key={option.choice} style={{ overflowWrap: 'anywhere' }}>
+      <label className="field-check">
+        <input type="radio" name={title} checked={choice === option.choice}
+          disabled={busy || !option.available || option.choice !== 'CONTINUE'} onChange={() => select(option.choice)} />
+        <strong>{option.label}</strong>
+      </label>
+      <p>Generation {option.generation} · {option.consequence}</p>
+      <p className="prov-sub">Target {option.startHead ?? 'unavailable'}</p>
+      <p>Builds now {option.builds.immediate} · {option.builds.minimum == null ? 'Total unknown until planning' : `Minimum total ${option.builds.minimum}`}
+        {option.builds.shortfall && ' · Insufficient runs'}</p>
+      {!option.available && <p className="prov-error">Unavailable. {option.refusals.map(reason => workReason(reason).replace(/_/g, ' ')).join(' ')}</p>}
+    </div>)}
+  </>;
 }

@@ -24,3 +24,8 @@ export function reviewPreview(revision = 1): ResumePreview {
     ],
   };
 }
+
+export function prepared(): NonNullable<import('../api').WorkItemDetail['preparation']> {
+  const artifact = (key: string) => ({ sha256: key.repeat(64).slice(0, 64), location: { ref: { type: 'GITHUB', origin: 'https://TEST.example', projectId: 'TEST-project', issueId: key }, issueKey: key, link: `https://TEST.example/${key}` } });
+  return { specification: artifact('71'), plan: artifact('72'), baseBranch: 'main', baseCommit: 'c'.repeat(40), harness: 'TEST-harness', model: 'TEST-model', registeredBy: 'TEST-operator' };
+}

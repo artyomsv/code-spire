@@ -1,7 +1,13 @@
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { FakeSocket } from '../../test/fakeSocket';
+import { item, SIGNED_IN } from '../../test/workItemsList';
+import * as api from '../../api';
+import * as recovery from './resumeApi';
+import WorkItemDetail from './WorkItemDetail';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithQuery } from '../../test/queryWrapper';
-import { reviewPreview } from '../../test/resumeTestData';
+import { prepared, reviewPreview } from '../../test/resumeTestData';
 import * as auth from '../../auth';
 import ResumeDialog from './ResumeDialog';
 
@@ -67,4 +73,26 @@ it('refuses a preview for another revision', async () => {
   open(2);
   expect(await screen.findByRole('alert')).toHaveTextContent('work item changed');
   expect(screen.getByText('Resume work')).toBeDisabled();
+});
+
+it('drops a suspended decision when live data advances the revision', async () => {
+  const suspended: api.WorkItemDetail = { ...item(), phase: 'review', workflowStatus: 'suspended',
+    effectiveModes: {}, admittedModes: {}, policyReason: 'policy_selected', ceiling: null,
+    appliedLabels: [], ignoredLabels: [], events: [], preparation: prepared() };
+  vi.spyOn(auth, 'fetchMe').mockResolvedValue(SIGNED_IN);
+  const read = vi.spyOn(api, 'getWorkItem').mockResolvedValue(suspended);
+  vi.spyOn(recovery, 'resumePreview').mockResolvedValue(reviewPreview());
+  const post = vi.spyOn(recovery, 'resumeSuspended');
+  vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-title', body: 'TEST-body', trackerStatus: 'open' });
+  FakeSocket.sockets = [];
+  vi.stubGlobal('WebSocket', FakeSocket);
+  renderWithQuery(<MemoryRouter initialEntries={['/work-items/TEST-item-0']}>
+    <Routes><Route path="/work-items/:id" element={<WorkItemDetail />} /></Routes>
+  </MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Recheck and resume' }));
+  fireEvent.click(await screen.findByRole('radio', { name: 'Continue' }));
+  read.mockResolvedValue({ ...suspended, revision: 2 });
+  FakeSocket.push({ changed: [suspended.id] });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(post).not.toHaveBeenCalled();
 });

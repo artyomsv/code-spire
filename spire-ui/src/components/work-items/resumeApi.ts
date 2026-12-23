@@ -3,7 +3,7 @@ import { workReason } from './workReasons';
 import type { WorkItemOutcome } from '../../api';
 
 export type ResumeChoice = 'CONTINUE' | 'BACK_TO_PLAN' | 'START_OVER';
-type Branch = { name: string | null; head: string | null };
+interface Branch { name: string | null; head: string | null }
 export interface ResumePreview {
   revision: number;
   binding: string;

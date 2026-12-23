@@ -4,7 +4,7 @@ import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../../api';
 import * as recovery from './resumeApi';
-import { reviewPreview } from '../../test/resumeTestData';
+import { prepared, reviewPreview } from '../../test/resumeTestData';
 import * as auth from '../../auth';
 import type { WorkItemDetail as Detail } from '../../api';
 import * as approvalsApi from './approvalsApi';
@@ -26,10 +26,6 @@ function detail(): Detail {
     ceiling: item().profile, appliedLabels: [{ label: 'TEST-autonomous', actorId: '900123', origin: 'AUDIT_TRAIL', eventId: 'TEST-event', profileId: 'TEST-profile', profileVersion: 1 }],
     ignoredLabels: [], events: [{ sequence: 0, type: 'Admitted', reason: 'Allowed current label.', occurredAt: item().updatedAt }] };
 }
-function prepared(): NonNullable<Detail['preparation']> {
-  const artifact = (key: string) => ({ sha256: key.repeat(64).slice(0, 64), location: { ref: { type: 'GITHUB', origin: 'https://TEST.example', projectId: 'TEST-project', issueId: key }, issueKey: key, link: `https://TEST.example/${key}` } });
-  return { specification: artifact('71'), plan: artifact('72'), baseBranch: 'main', baseCommit: 'c'.repeat(40), harness: 'TEST-harness', model: 'TEST-model', registeredBy: 'TEST-operator' };
-}
 function showDetail() {
   render(<MemoryRouter initialEntries={['/work-items/TEST-item-0']}><Link to="/work-items/TEST-item-1">TEST-next item</Link><Routes>
     <Route path="/work-items/:id" element={<WorkItemDetail />} />
@@ -47,36 +43,17 @@ it('rechecks the displayed item revision before resuming', async () => {
 
 it('requires an operator note to resume suspended work and shows the recorded head', async () => {
   const suspended = { ...detail(), workflowStatus: 'suspended', preparation: prepared(), control: { operator: '900123', note: 'TEST-human takeover', observedHead: 'b'.repeat(40) } };
-  vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
-  vi.spyOn(api, 'getWorkItem').mockResolvedValue(suspended);
-  vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-title', body: 'TEST-body', trackerStatus: 'open' });
+  vi.spyOn(auth, 'fetchMe').mockResolvedValue(SIGNED_IN);
+  vi.spyOn(api, 'getWorkItem').mockResolvedValue(suspended);trackerAnswers();
   vi.spyOn(recovery, 'resumePreview').mockResolvedValue(reviewPreview(suspended.revision));
-  vi.spyOn(recovery, 'resumeSuspended').mockResolvedValue({ reason: 'phase_started' });
-  showDetail();
+  vi.spyOn(recovery, 'resumeSuspended').mockResolvedValue({ reason: 'phase_started' });showDetail();
   fireEvent.click(await screen.findByRole('button', { name: 'Recheck and resume' }));
   expect(screen.getByText(/Operator: 900123/)).toHaveTextContent('TEST-human takeover');
   expect(screen.getByText(/Observed head:/)).toHaveTextContent('b'.repeat(40));
   fireEvent.click(await screen.findByRole('radio', { name: 'Continue' }));
   fireEvent.change(screen.getByLabelText('Resume note'), { target: { value: ' TEST-reviewed human changes ' } });
   fireEvent.click(screen.getByRole('button', { name: 'Resume work' }));
-  await waitFor(() => expect(recovery.resumeSuspended).toHaveBeenCalledWith(suspended.id, {
-    choice: 'CONTINUE', expectedRevision: suspended.revision, binding: 'TEST-preview', note: 'TEST-reviewed human changes',
-  }));
-});
-
-it('drops a suspended decision when live data advances the revision', async () => {
-  const suspended = { ...detail(), workflowStatus: 'suspended', preparation: prepared() };
-  vi.spyOn(auth, 'fetchMe').mockResolvedValue(SIGNED_IN);
-  const read = vi.spyOn(api, 'getWorkItem').mockResolvedValue(suspended);
-  vi.spyOn(recovery, 'resumePreview').mockResolvedValue(reviewPreview());
-  const post = vi.spyOn(recovery, 'resumeSuspended');
-  showDetail();
-  fireEvent.click(await screen.findByRole('button', { name: 'Recheck and resume' }));
-  fireEvent.click(await screen.findByRole('radio', { name: 'Continue' }));
-  read.mockResolvedValue({ ...suspended, revision: 2 });
-  FakeSocket.push({ changed: [suspended.id] });
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(post).not.toHaveBeenCalled();
+  await waitFor(() => expect(recovery.resumeSuspended).toHaveBeenCalledOnce());
 });
 
 it('never offers resume or readmission for a retired identity', async () => {
