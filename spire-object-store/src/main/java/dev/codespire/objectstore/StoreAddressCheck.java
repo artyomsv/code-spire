@@ -2,7 +2,9 @@ package dev.codespire.objectstore;
 
 import dev.codespire.secrets.NetworkAddresses;
 
+import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.URI;
 import java.net.UnknownHostException;
 
 /**
@@ -36,5 +38,33 @@ public final class StoreAddressCheck {
                         + " address.");
             }
         }
+    }
+
+    /**
+     * An address of the store that a signed link leads to, by the rules of every other call. It is for a container that
+     * can look up no name: it gets this one checked address.
+     *
+     * @return an IPv4 address when there is one, and nothing else for {@code http://}
+     * @throws ObjectStoreException when the name has no address that may be called; it names neither
+     */
+    public InetAddress addressFor(URI link) {
+        boolean isPlain = "http".equalsIgnoreCase(link.getScheme());
+        InetAddress[] allowed;
+        try {
+            allowed = new AddressGuard(isPlain, lookup).resolve(link.getHost());
+        } catch (ForbiddenAddressException refused) {
+            throw new ObjectStoreException(StoreFault.ADDRESS_REFUSED);
+        } catch (UnknownHostException unknown) {
+            throw new ObjectStoreException(StoreFault.UNREACHABLE);
+        }
+        for (InetAddress address : allowed) {
+            if (address instanceof Inet4Address) {
+                return address;
+            }
+        }
+        if (isPlain) {
+            throw new ObjectStoreException(StoreFault.ADDRESS_REFUSED);
+        }
+        return allowed[0];
     }
 }

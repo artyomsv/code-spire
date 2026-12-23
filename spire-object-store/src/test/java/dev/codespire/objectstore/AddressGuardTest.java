@@ -1,6 +1,8 @@
 package dev.codespire.objectstore;
 
 import dev.codespire.secrets.NetworkAddresses;
+import java.net.URI;
+import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -12,7 +14,9 @@ import java.util.HexFormat;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -92,6 +96,36 @@ class AddressGuardTest {
         assertDoesNotThrow(() -> check.requireAllowed(
                 new StoreLocation("http://s3.example.com", "", "test-bucket", "", false)));
         assertThrows(InvalidStoreException.class, () -> check.requireAllowed(location("http://s3.example.com")));
+    }
+
+    @Test
+    void aContainerGetsAnIpv4AddressWhenThereIsOne() throws UnknownHostException {
+        assertEquals(InetAddress.getByName(PRIVATE), addressFor("http", "fd00::1", PRIVATE));
+        assertEquals(InetAddress.getByName(PUBLIC), addressFor("https", "2001:db8::1", PUBLIC));
+        assertEquals(InetAddress.getByName("2001:db8::1"), addressFor("https", "2001:db8::1"));
+    }
+
+    @Test
+    void aContainerGetsNoAddressThatACallWouldRefuse() {
+        for (String[] refused : new String[][] {{"http", PUBLIC}, {"http", PRIVATE, PUBLIC}, {"http", "fd00::1"},
+                {"http", "127.0.0.1"}, {"https", "169.254.169.254"}, {"https", PUBLIC, "127.0.0.1"}}) {
+            ObjectStoreException failed = assertThrows(ObjectStoreException.class,
+                    () -> addressFor(refused[0], Arrays.copyOfRange(refused, 1, refused.length)));
+            assertEquals(StoreFault.ADDRESS_REFUSED, failed.fault(), String.join(" ", refused));
+        }
+    }
+
+    @Test
+    void anUnknownNameIsNotNamed() {
+        ObjectStoreException failed = assertThrows(ObjectStoreException.class, () ->
+                new StoreAddressCheck(AddressGuardTest::noAnswer).addressFor(URI.create("https://s3.example.com/TEST")));
+        assertEquals(StoreFault.UNREACHABLE, failed.fault());
+        assertFalse(failed.getMessage().contains("example"));
+        assertNull(failed.getCause());
+    }
+
+    private static InetAddress addressFor(String scheme, String... answers) {
+        return new StoreAddressCheck(host -> addresses(answers)).addressFor(URI.create(scheme + "://s3.example.com/TEST"));
     }
 
     private static InetAddress[] noAnswer(String host) throws UnknownHostException {
