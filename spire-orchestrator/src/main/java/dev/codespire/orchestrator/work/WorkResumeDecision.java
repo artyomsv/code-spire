@@ -21,6 +21,22 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
         if (subject == null || subject.isBlank()) throw new jakarta.ws.rs.ForbiddenException();
     }
 
+    Outcome apply(String id, WorkItemTransitions transitions) {
+        return transitions.resumeLocks.run(id, checked, (c, history, item) -> {
+            Outcome refused = refusal(c, history, transitions.store);
+            if (refused != null) return refused;
+            if (request.choice() != ResumeOptions.Choice.CONTINUE) {
+                String reason = WorkPlanRestart.validate(c, history, request.choice(), transitions);
+                if (reason != null) return new Outcome(409, reason, item);
+            }
+            Outcome reserved = transitions.closures.reserve(c, item, this);
+            if (reserved != null) return reserved;
+            Outcome result = append(c, history, transitions);
+            if (result.status() == 200) WorkRestartClosure.applied(c, item, this);
+            return result;
+        });
+    }
+
     Outcome refusal(Connection connection, List<EventEnvelope> history, WorkItemStore store) throws SQLException {
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         WorkResumePreview.Preview preview = checked.preview();

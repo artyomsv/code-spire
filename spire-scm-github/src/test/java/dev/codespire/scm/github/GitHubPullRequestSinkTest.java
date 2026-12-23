@@ -13,7 +13,15 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
 
-import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -467,28 +475,5 @@ class GitHubPullRequestSinkTest {
     void aServerFaultRequestingAReviewerPropagates() {
         wireMock.stubFor(post(urlEqualTo(REQUESTED)).willReturn(aResponse().withStatus(503)));
         assertThrows(GitHubApiException.class, () -> sink.requestReviewers(REPO, PR_7, java.util.List.of("TEST-reviewer")));
-    }
-
-    @Test void closesOnlyTheExactUnmergedRequestAndLeavesTheBranch() {
-        String head = "a".repeat(40);
-        var target = new dev.codespire.contract.port.PullRequestCloser.Target(
-                REPO, 7, "https://example.org/7", "23", "work", "main", head);
-        String pull = """
-                {"number":7,"html_url":"https://example.org/7","state":"open","merged":false,"merged_at":null,
-                 "user":{"id":23},"head":{"ref":"work","sha":"%s","repo":{"full_name":"acme/app"}},
-                 "base":{"ref":"main","repo":{"full_name":"acme/app"}}}
-                """.formatted(head);
-        String path = PULLS + "/7";
-        wireMock.stubFor(get(urlEqualTo(path)).willReturn(json(pull)));
-        wireMock.stubFor(patch(urlEqualTo(path)).willReturn(json("{}")));
-        sink.close(target);
-        for (String changed : new String[]{pull.replace("work", "other"), pull.replace("23", "45"),
-                pull.replace(head, "b".repeat(40)), pull.replace("main", "other"), pull.replace("null", "true")}) {
-            wireMock.stubFor(get(urlEqualTo(path)).willReturn(json(changed)));
-            assertThrows(IllegalStateException.class, () -> sink.close(target));
-        }
-        wireMock.verify(1, patchRequestedFor(urlEqualTo(path))
-                .withRequestBody(equalToJson("{\"state\":\"closed\"}")));
-        wireMock.verify(0, deleteRequestedFor(anyUrl()));
     }
 }

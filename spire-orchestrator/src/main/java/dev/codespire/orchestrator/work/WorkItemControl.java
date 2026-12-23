@@ -38,11 +38,11 @@ public class WorkItemControl {
             return new WorkItemTransitions.Outcome(409, "resume_requires_suspended_item", reference);
         if (store.history(id).size() != request.expectedRevision())
             return new WorkItemTransitions.Outcome(409, "work_item_changed", reference);
-        var before = previews.observe(id);
-        var result = transitions.resumeControlled(id, new WorkResumeDecision(subject, request, before));
+        WorkResumePreview.Checked before = previews.observe(id);
+        WorkItemTransitions.Outcome result = transitions.resumeControlled(id, new WorkResumeDecision(subject, request, before));
         if (result.status() != 202) return result;
-        closures.send(result.item(), before, transitions);
-        var after = previews.observe(id);
+        closures.send(result.item(), before);
+        WorkResumePreview.Checked after = previews.observe(id);
         if (!after.closure().confirmed()) return new WorkItemTransitions.Outcome(409, "restart_close_uncertain", result.item());
         if (!before.eventId().equals(after.eventId()) || before.setupRevision() != after.setupRevision()
                 || !before.preview().targets().configuredBase().equals(after.preview().targets().configuredBase())
@@ -53,7 +53,7 @@ public class WorkItemControl {
                 || !before.observation().evidence().equals(after.observation().evidence())
                 || !before.observation().artifacts().equals(after.observation().artifacts()))
             return new WorkItemTransitions.Outcome(409, "resume_preview_changed", result.item());
-        var confirmed = new ResumeRequest(request.choice(), request.expectedRevision(), after.preview().binding(), request.note());
+        ResumeRequest confirmed = new ResumeRequest(request.choice(), request.expectedRevision(), after.preview().binding(), request.note());
         return transitions.resumeControlled(id, new WorkResumeDecision(subject, confirmed, after));
     }
 

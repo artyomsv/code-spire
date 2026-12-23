@@ -163,6 +163,18 @@ public class WorkLandEffects {
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
+    static void closedByHuman(Connection c, dev.codespire.contract.work.WorkItemEvent item, long pullRequest) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                UPDATE work_land_effect SET state='closed',reason=NULL,next_check_at=NULL,updated_at=now()
+                 WHERE work_item_id=? AND generation=? AND pr_number=? AND state IN ('pending','checking','waiting_checks')
+                """)) {
+            ps.setString(1, item.workItemId());
+            ps.setLong(2, item.generation());
+            ps.setLong(3, pullRequest);
+            ps.executeUpdate();
+        }
+    }
+
     byte[] encode(UUID effect, Detail detail) {
         try { return encryption.encrypt(mapper.writeValueAsBytes(detail), "work-land-detail:" + effect); }
         catch (IOException failure) { throw new IllegalStateException("Cannot encode the land detail of " + effect, failure); }

@@ -126,7 +126,9 @@ function Summary({ preview }: { preview: ResumePreview }) {
         Reserved restart · {preview.choices.find(o => o.choice === preview.reservedRestart)?.label}.{' '}
         {preview.closeState === 'closed'
           ? 'Closure confirmed. Confirm the reserved choice to finish without another close.'
-          : 'Closure is unconfirmed. Check the pull request on the forge. If it is still open, verify the displayed branches and head before closing it manually without deleting the branch. Reopen this preview to reconcile.'}
+          : preview.closeState === 'uncertain'
+            ? 'Closure is unconfirmed. Wait for the original command to end. Verify the factory author, number, branches and head before closing it manually without deleting the branch. Reopen this preview to reconcile.'
+            : 'The original target or merge state could not be verified. Leave the request untouched and investigate before retrying.'}
       </p>}
       {preview.targets.pullRequest && <p>Pull request target · {preview.targets.preparedBase.name}</p>}
       {preview.retry && <p>Prepared base {preview.targets.preparedBase.name} at {preview.targets.preparedCommit}

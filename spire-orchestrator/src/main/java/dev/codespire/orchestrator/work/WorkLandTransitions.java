@@ -302,19 +302,13 @@ public class WorkLandTransitions {
     WorkItemTransitions.Outcome closedByHuman(String id,String delivery,long pullRequest) {
         return transitions.underLock(id,(c,history,item)->{
             if(Set.of("retired","completed").contains(item.workflowStatus()))return new WorkItemTransitions.Outcome(409,"item_not_active",item);
-            if (WorkRestartClosure.pending(c, id) != null && item.progress().execution() != null
-                    && item.progress().execution().pullRequest() != null
-                    && item.progress().execution().pullRequest().number() == pullRequest)
-                return new WorkItemTransitions.Outcome(200, "restart_close_pending", item);
             if("stopped".equals(item.workflowStatus()) && "pr_closed_by_human".equals(item.reason()))return new WorkItemTransitions.Outcome(200,"close_already_recorded",item);
             WorkExecution execution=item.progress().execution();
             if(execution==null || execution.pullRequest()==null || execution.pullRequest().number()!=pullRequest)return new WorkItemTransitions.Outcome(409,"work_item_changed",item);
+            if (WorkRestartClosure.pending(c, id) != null) return new WorkItemTransitions.Outcome(200, "restart_close_pending", item);
             WorkItemEvent next=WorkItemLifecycle.pullRequestClosed(item);
             store.appendDecision(c,history,next,"pr-closed:"+delivery);
-            try(PreparedStatement ps=c.prepareStatement(
-                    "UPDATE work_land_effect SET state='closed',reason=NULL,next_check_at=NULL,updated_at=now() WHERE work_item_id=? AND generation=? AND pr_number=? AND state IN ('pending','checking','waiting_checks')")) {
-                ps.setString(1,id);ps.setLong(2,item.generation());ps.setLong(3,pullRequest);ps.executeUpdate();
-            }
+            WorkLandEffects.closedByHuman(c, item, pullRequest);
             return new WorkItemTransitions.Outcome(200,next.reason(),next);
         });
     }

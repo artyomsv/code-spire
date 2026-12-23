@@ -127,7 +127,7 @@ public final class ResumeOptions {
 
     private Option restart(Choice choice) {
         List<String> reasons = common();
-        var closure = evidence.closure();
+        WorkRestartClosure.Evidence closure = evidence.closure();
         if (closure.pending() != null && closure.pending().choice() != choice) reasons.add("restart_close_pending");
         String targetFailure = evidence.targets().refusal();
         // Exact factory inspection is also available on forges without a land reader.

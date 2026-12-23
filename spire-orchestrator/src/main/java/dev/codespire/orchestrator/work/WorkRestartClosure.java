@@ -1,14 +1,16 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.ReviewIds;
-import dev.codespire.contract.port.PullRequestCloser;
 import dev.codespire.contract.port.PullRequestCloser.State;
 import dev.codespire.contract.port.PullRequestCloser.Target;
+import dev.codespire.contract.port.PullRequestCloser;
+import dev.codespire.contract.scm.PullRequestRef;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.orchestrator.provider.ProviderRole;
+import dev.codespire.orchestrator.provider.ScmProvider;
 import dev.codespire.orchestrator.repository.RepositoryAccounts;
 import dev.codespire.orchestrator.work.ResumeOptions.Choice;
 import dev.codespire.orchestrator.work.WorkItemTransitions.Outcome;
@@ -16,6 +18,8 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Objects;
 import javax.sql.DataSource;
@@ -24,6 +28,7 @@ import javax.sql.DataSource;
 @ApplicationScoped
 class WorkRestartClosure {
     @Inject RepositoryAccounts accounts;
+    @Inject WorkResumeLocks locks;
     @Inject ProviderClients clients;
     @Inject WorkPreparationSweep branches;
     @Inject EncryptionService encryption;
@@ -31,24 +36,31 @@ class WorkRestartClosure {
 
     record Pending(Choice choice, String target, String state) {}
     record Evidence(Target target, String digest, State state, Pending pending, String refusal) {
+        String closeState() {
+            if (pending == null) return null;
+            if (confirmed()) return "closed";
+            return state == State.OPEN && pending.target().equals(digest)
+                    && "restart_close_uncertain".equals(refusal) ? "uncertain" : "unverified";
+        }
+
         boolean confirmed() {
             return refusal == null && pending != null && state == State.CLOSED && pending.target().equals(digest);
         }
     }
 
     static Pending pending(Connection c, String id) throws SQLException {
-        try (var ps = c.prepareStatement("""
+        try (PreparedStatement ps = c.prepareStatement("""
                 SELECT choice,target_digest,state FROM work_restart_close WHERE work_item_id=? AND state <> 'applied'
                 """)) {
             ps.setString(1, id);
-            try (var rows = ps.executeQuery()) {
+            try (ResultSet rows = ps.executeQuery()) {
                 return rows.next() ? new Pending(Choice.valueOf(rows.getString(1)), rows.getString(2), rows.getString(3)) : null;
             }
         }
     }
 
     private PullRequestCloser client(WorkItemEvent item) {
-        var account = accounts.resolve(item.repositoryId(), ProviderRole.FACTORY).orElseThrow();
+        ScmProvider account = accounts.resolve(item.repositoryId(), ProviderRole.FACTORY).orElseThrow();
         if (!account.botAccountId().equals(item.control().factoryActor())
                 || !(clients.pullRequestSink(account) instanceof PullRequestCloser closer))
             throw new IllegalStateException("Factory ownership unavailable");
@@ -57,12 +69,12 @@ class WorkRestartClosure {
 
     Evidence inspect(WorkItemEvent item, WorkSourceRegistry.Source source, ResumeTargets.Targets targets) {
         Pending held;
-        try (var c = dataSource.getConnection()) {
+        try (Connection c = dataSource.getConnection()) {
             held = pending(c, item.workItemId());
         } catch (SQLException failure) {
             throw WorkSourceRegistry.database(failure);
         }
-        var pull = targets.pullRequest();
+        PullRequestRef pull = targets.pullRequest();
         if (pull == null) return new Evidence(null, null, null, held, null);
         if (!WorkLandReads.owned(item, source) || item.control().branch().equals(targets.configuredBase().name()))
             return new Evidence(null, null, null, held, "restart_ownership_unconfirmed");
@@ -91,7 +103,13 @@ class WorkRestartClosure {
         String review = ReviewIds.reviewId(target.repository(), target.number());
         if (WorkReviewFixRows.manualFixLive(c, review) || WorkReviewFixRows.fixHeld(c, review))
             return "competing_fix";
-        try (var ps = c.prepareStatement("""
+        if (!published(c, item, target)) return "restart_ownership_unconfirmed";
+        if (WorkLandReads.pendingMerge(c, item)) return "readmission_merge_unconfirmed";
+        return effects(c, item, target);
+    }
+
+    private static boolean published(Connection c, WorkItemEvent item, Target target) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
                 SELECT 1 FROM factory_run WHERE work_item_id=? AND run_id=? AND workspace=? AND slug=?
                   AND branch=? AND pushed_ref='refs/heads/' || branch AND status='succeeded'
                   AND EXISTS (SELECT 1 FROM factory_run original
@@ -110,12 +128,14 @@ class WorkRestartClosure {
             ps.setString(9, target.base());
             ps.setLong(10, target.number());
             ps.setString(11, target.url());
-            try (var rows = ps.executeQuery()) {
-                if (!rows.next()) return "restart_ownership_unconfirmed";
+            try (ResultSet rows = ps.executeQuery()) {
+                return rows.next();
             }
         }
-        if (WorkLandReads.pendingMerge(c, item)) return "readmission_merge_unconfirmed";
-        try (var ps = c.prepareStatement("""
+    }
+
+    private static String effects(Connection c, WorkItemEvent item, Target target) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
                 SELECT 1 FROM work_land_effect WHERE work_item_id=? AND generation=?
                   AND state IN ('pending','checking','waiting_checks','merging','uncertain','merged','cleaning','fixing')
                 UNION ALL SELECT 1 FROM work_restart_close WHERE repository_id=? AND pr_number=?
@@ -127,7 +147,7 @@ class WorkRestartClosure {
             ps.setLong(4, target.number());
             ps.setString(5, item.workItemId());
             ps.setLong(6, item.generation());
-            try (var rows = ps.executeQuery()) {
+            try (ResultSet rows = ps.executeQuery()) {
                 return rows.next() ? "restart_effect_pending" : null;
             }
         }
@@ -138,7 +158,7 @@ class WorkRestartClosure {
         Evidence evidence = command.checked().closure();
         Pending held = pending(c, item.workItemId());
         if (!Objects.equals(held, evidence.pending())) return new Outcome(409, "resume_preview_changed", item);
-        var request = command.request();
+        WorkItemControl.ResumeRequest request = command.request();
         if (request.choice() == Choice.CONTINUE || command.checked().preview().targets().pullRequest() == null)
             return held == null ? null : new Outcome(409, "restart_close_pending", item);
         Target target = evidence.target();
@@ -146,12 +166,12 @@ class WorkRestartClosure {
             return new Outcome(409, "restart_ownership_unconfirmed", item);
         String review = ReviewIds.reviewId(target.repository(), target.number());
         WorkReviewFixRows.lock(c, review);
-        try (var ps = c.prepareStatement("""
+        try (PreparedStatement ps = c.prepareStatement("""
                 SELECT p.bot_account_id FROM repository_account a JOIN scm_provider p ON p.id=a.account_id
                  WHERE a.repository_id=? AND a.role='FACTORY' AND p.enabled FOR SHARE OF p
                 """)) {
             ps.setObject(1, item.repositoryId());
-            try (var rs = ps.executeQuery()) {
+            try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next() || !target.author().equals(rs.getString(1)))
                     return new Outcome(409, "restart_ownership_unconfirmed", item);
             }
@@ -161,7 +181,15 @@ class WorkRestartClosure {
         if (held != null) return evidence.confirmed() && held.choice() == request.choice()
                 ? null : new Outcome(409, "restart_close_pending", item);
         if (evidence.state() != State.OPEN) return new Outcome(409, "pull_request_not_open", item);
-        try (var ps = c.prepareStatement("""
+        return insert(c, item, command);
+    }
+
+    private Outcome insert(Connection c, WorkItemEvent item, WorkResumeDecision command) throws SQLException {
+        Evidence evidence = command.checked().closure();
+        Target target = evidence.target();
+        WorkItemControl.ResumeRequest request = command.request();
+        String review = ReviewIds.reviewId(target.repository(), target.number());
+        try (PreparedStatement ps = c.prepareStatement("""
                 INSERT INTO work_restart_close(work_item_id,generation,revision,repository_id,review_id,pr_number,
                     target_digest,source_branch,target_branch,head,choice,binding,requested_by,note,state)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'sending') ON CONFLICT DO NOTHING
@@ -188,15 +216,15 @@ class WorkRestartClosure {
 
     /** A second delivery of the same intent cannot take the send, even if the first caller is paused.
      * Recheck the item after the branch read. Release the locks before the adapter inspects and closes. */
-    private boolean claim(WorkItemEvent reserved, WorkResumePreview.Checked before, WorkItemTransitions transitions) {
-        Outcome result = transitions.withResumeLocks(reserved.workItemId(), before, (c, history, item) -> {
-            var target = before.closure().target();
+    private boolean claim(WorkItemEvent reserved, WorkResumePreview.Checked before) {
+        Outcome result = locks.run(reserved.workItemId(), before, (c, history, item) -> {
+            Target target = before.closure().target();
             if (!history.getLast().eventId().equals(before.eventId()) || !item.equals(reserved))
                 return new Outcome(409, "resume_preview_changed", item);
             WorkReviewFixRows.lock(c, ReviewIds.reviewId(target.repository(), target.number()));
             if (competing(c, item, target) != null || WorkPlanRestart.publicationRefusal(c, history) != null)
                 return new Outcome(409, "restart_effect_pending", item);
-            try (var ps = c.prepareStatement("""
+            try (PreparedStatement ps = c.prepareStatement("""
                     UPDATE work_restart_close SET claimed_at=now()
                      WHERE work_item_id=? AND generation=? AND revision=? AND binding=? AND target_digest=?
                        AND state='sending' AND claimed_at IS NULL
@@ -214,10 +242,10 @@ class WorkRestartClosure {
     }
 
     /** Neither a success response nor a timeout proves closure. */
-    void send(WorkItemEvent item, WorkResumePreview.Checked before, WorkItemTransitions transitions) {
+    void send(WorkItemEvent item, WorkResumePreview.Checked before) {
         Target target = before.closure().target();
         try {
-            if (target.head().equals(branches.head(item, target.branch())) && claim(item, before, transitions))
+            if (target.head().equals(branches.head(item, target.branch())) && claim(item, before))
                 client(item).close(target);
         } catch (RuntimeException ambiguous) {
             // Reconcile below even if the response was lost.
@@ -228,7 +256,7 @@ class WorkRestartClosure {
         } catch (RuntimeException unknown) {
             closed = false;
         }
-        try (var c = dataSource.getConnection(); var ps = c.prepareStatement("""
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 UPDATE work_restart_close SET state=?,updated_at=now()
                  WHERE work_item_id=? AND generation=? AND state='sending'
                 """)) {
@@ -243,7 +271,7 @@ class WorkRestartClosure {
 
     static void applied(Connection c, WorkItemEvent item, WorkResumeDecision command) throws SQLException {
         if (!command.checked().closure().confirmed()) return;
-        try (var ps = c.prepareStatement("""
+        try (PreparedStatement ps = c.prepareStatement("""
                 UPDATE work_restart_close SET state='applied',updated_at=now()
                  WHERE work_item_id=? AND generation=? AND choice=? AND target_digest=? AND state <> 'applied'
                 """)) {

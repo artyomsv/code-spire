@@ -70,36 +70,10 @@ public class WorkItemTransitions {
     }
 
     @Inject WorkRestartClosure closures;
+    @Inject WorkResumeLocks resumeLocks;
 
     Outcome resumeControlled(String id, WorkResumeDecision command) {
-        return withResumeLocks(id, command.checked(), (c, history, item) -> {
-            Outcome refused = command.refusal(c, history, store);
-            if (refused != null) return refused;
-            if (command.request().choice() != ResumeOptions.Choice.CONTINUE) {
-                String reason = WorkPlanRestart.validate(c, history, command.request().choice(), this);
-                if (reason != null) return new Outcome(409, reason, item);
-            }
-            Outcome reserved = closures.reserve(c, item, command);
-            if (reserved != null) return reserved;
-            Outcome result = command.append(c, history, this);
-            if (result.status() == 200) WorkRestartClosure.applied(c, item, command);
-            return result;
-        });
-    }
-
-    Outcome withResumeLocks(String id, WorkResumePreview.Checked checked, Locked body) {
-        Observation observed = checked.observation();
-        return QuarkusTransaction.requiringNew().call(() -> {
-            try (Connection c = dataSource.getConnection()) {
-                if (!current(c, observed)) return new Outcome(503, "authority_changed_during_read", require(id));
-                if (defaults.get(c, observed.source().repositoryId(), true).revision() != checked.setupRevision())
-                    return new Outcome(409, "build_defaults_changed", require(id));
-                lockItem(c, id);
-                List<EventEnvelope> history = store.history(id);
-                return body.apply(c, history, (WorkItemEvent) history.getLast().payload());
-            } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-            catch (java.io.IOException failure) { throw new IllegalStateException("Cannot persist operator resume", failure); }
-        });
+        return command.apply(id, this);
     }
 
     /** Regenerate and Start over have distinct admission rules but both enter normal intake under lock. */

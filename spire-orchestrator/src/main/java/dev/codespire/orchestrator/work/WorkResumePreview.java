@@ -53,7 +53,7 @@ public class WorkResumePreview {
         BuildDefaults.Defaults setup = defaults.get(item.repositoryId());
         WorkItemLifecycle.EntryMode mode = WorkStepLifecycle.entryMode(facts);
         ResumeTargets.Targets target = targets.read(item, setup.baseBranch());
-        var closure = closures.inspect(item, observed.source(), target);
+        WorkRestartClosure.Evidence closure = closures.inspect(item, observed.source(), target);
         WorkStepAssembly.Retry retry = mode.fixesPullRequest() ? null : retry(checked);
         WorkFixResume.Evidence fix = "build".equals(item.phase()) && mode.fixesPullRequest()
                 ? fix(history, new WorkFixResume.Input(observed, target)) : null;
@@ -68,7 +68,7 @@ public class WorkResumePreview {
         return new Checked(new Preview(history.size(), binding, item.phase(), item.generation(), evidence.targets(), options.budget(), retry,
                 "Each additional retry or fix uses another build run. Usage carries across generations.", choices,
                 closure.pending() == null ? null : closure.pending().choice(),
-                closure.pending() == null ? null : closure.confirmed() ? "closed" : "uncertain"), observed, setup.revision(), history.getLast().eventId(), fix, closure);
+                closure.closeState()), observed, setup.revision(), history.getLast().eventId(), fix, closure);
     }
 
     private String publicationRefusal(List<EventEnvelope> history, WorkRestartClosure.Evidence closure) {

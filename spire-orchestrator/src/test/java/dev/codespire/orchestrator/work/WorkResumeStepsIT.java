@@ -248,7 +248,7 @@ class WorkResumeStepsIT extends WorkStepsFixture {
         var reservation = transitions.resumeControlled(id, new WorkResumeDecision("TEST-admin", request, checked));
         assertEquals(202, reservation.status());
         control.suspend(id, "tracker", "TEST-another", "900123", null);
-        closures.send(reservation.item(), checked, transitions);
+        closures.send(reservation.item(), checked);
         forge.verify(0, patchRequestedFor(anyUrl()));
         assertEquals("suspended", store.load(id).workflowStatus());
         assertEquals(0, milestones(id, "OPERATOR_RESUMED"));
