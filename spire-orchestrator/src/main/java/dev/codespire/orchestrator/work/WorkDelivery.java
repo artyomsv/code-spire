@@ -121,6 +121,7 @@ public class WorkDelivery {
                     :claim.sink().open(observed.source().repository(),claim.request());
             if(opened==null){state(before,"proposing","proposal_outcome_unknown");return;}
             if(!Objects.equals(claim.request().draft(),opened.draft())) {stop(before,"requested_pr_state_not_observed");return;}
+            if (replaced(before, opened)) {stop(before,"requested_pr_state_not_observed");return;}
             runs.pullRequestOpened(before.run(),opened.number(),opened.url());
             var current=store.load(before.item());
             var complete=transitions.complete(before.item(),new WorkItemTransitions.PhaseResult(before.attempt(),true,0,0,0,true,
@@ -132,6 +133,19 @@ public class WorkDelivery {
         }catch(RuntimeException failure) {
             // Never POST again after an ambiguous response. Recovery reads the forge by both branches.
             state(before,"proposing","proposal_outcome_unknown");
+        }
+    }
+
+    /** A replay or a stale branch lookup cannot turn the retired request into the new delivery. */
+    private boolean replaced(Effect effect, PullRequestRef pull) {
+        try (var c = dataSource.getConnection(); var ps = c.prepareStatement("""
+                SELECT 1 FROM work_restart_close WHERE work_item_id=? AND pr_number=? AND state='applied'
+                """)) {
+            ps.setString(1, effect.item());
+            ps.setLong(2, pull.number());
+            try (var rows = ps.executeQuery()) { return rows.next(); }
+        } catch (SQLException failure) {
+            throw WorkSourceRegistry.database(failure);
         }
     }
 
@@ -149,7 +163,9 @@ public class WorkDelivery {
                 // The write was already claimed before takeover. Recovery may only read its outcome.
                 var found=clients.pullRequestSink(account).findByHead(source.repository(),request.headBranch(),request.baseBranch());
                 if(found.isEmpty())return;
-                pr=found.orElseThrow();runs.pullRequestOpened(effect.run(),pr.number(),pr.url());
+                pr=found.orElseThrow();
+                if (replaced(effect, pr)) return;
+                runs.pullRequestOpened(effect.run(),pr.number(),pr.url());
             }
             QuarkusTransaction.requiringNew().run(()->{
                 try(var c=dataSource.getConnection()) {

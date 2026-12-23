@@ -156,6 +156,8 @@ public class BitbucketCloudPullRequestSink implements PullRequestSink, PullReque
     public State inspect(Target target) {
         String path = pullRequestsPath(target.repository()) + "/" + target.number();
         JsonNode pr = client.getIdentityJson(path);
+        if (!pr.path("id").isIntegralNumber() || !pr.path("id").canConvertToLong())
+            throw new IllegalStateException("Invalid pull request number");
         PullRequestRef actual = read(pr, "GET", path);
         if (actual.number() != target.number() || !actual.url().equals(target.url()))
             throw new IllegalStateException("Unexpected pull request");

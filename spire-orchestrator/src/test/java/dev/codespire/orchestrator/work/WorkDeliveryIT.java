@@ -58,6 +58,22 @@ class WorkDeliveryIT extends WorkPreparedFixture {
         saga.on(new RunResult.RunFinished(run.runId(),"refs/heads/"+run.branch(),List.of("TEST-result"),List.of(),Map.of("INPUT",7L),false, List.of()));
     }
     String proposed(boolean draft){return "{\"number\":901,\"html_url\":\"https://forge.example.test/TEST-pull/901\",\"draft\":"+draft+"}";}
+    @Test void aRebuildCannotAdoptTheClosedPullRequest() throws Exception {
+        String id = buildForVerification("autonomous");
+        UUID attempt = verify(id);
+        executeWith("""
+                INSERT INTO work_restart_close(work_item_id,generation,revision,repository_id,review_id,pr_number,
+                    target_digest,source_branch,target_branch,head,choice,binding,requested_by,note,state)
+                VALUES (?,0,1,?,?,901,'TEST-digest','TEST-work','main',?,'START_OVER','TEST-binding','TEST-admin','x','applied')
+                """, id, repository, "TEST-review-" + id, "b".repeat(40));
+        forge.stubFor(post(urlPathEqualTo(pulls())).willReturn(okJson(proposed(false))));
+        delivery.advance(attempt);
+        publisherFinished(id);
+        delivery.advance(attempt);
+        assertEquals("requested_pr_state_not_observed", store.load(id).reason());
+        assertNull(store.load(id).progress().execution().pullRequest());
+    }
+
     void deliveryProof(String profileName,boolean draft) throws Exception {
         String id=buildForVerification(profileName);UUID attempt=verify(id);var execution=store.load(id).progress().execution();
         forge.stubFor(post(urlPathEqualTo(pulls())).willReturn(okJson(proposed(draft))));

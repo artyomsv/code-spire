@@ -14,14 +14,6 @@ import org.junit.jupiter.api.Test;
 import java.util.Optional;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
-import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
-import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
-import static com.github.tomakehurst.wiremock.client.WireMock.get;
-import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.post;
-import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
-import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -366,7 +358,8 @@ class GitLabPullRequestSinkTest {
             wireMock.stubFor(get(urlEqualTo(path)).willReturn(json(changed)));
             assertThrows(IllegalStateException.class, () -> sink.close(target));
         }
-        wireMock.verify(1, putRequestedFor(urlEqualTo(path)));
+        wireMock.verify(1, putRequestedFor(urlEqualTo(path))
+                .withRequestBody(equalToJson("{\"state_event\":\"close\"}")));
         wireMock.verify(0, deleteRequestedFor(anyUrl()));
     }
 }

@@ -240,6 +240,24 @@ class WorkResumeStepsIT extends WorkStepsFixture {
         forge.verify(0, patchRequestedFor(anyUrl()));
     }
 
+    @Test void aCompetingFixAndAnUnconfirmedMergeRefuseBeforeSend() throws Exception {
+        String id = suspended();
+        var request = restart(id, ResumeOptions.Choice.START_OVER);
+        var checked = previews.observe(id);
+        String review = dev.codespire.contract.event.ReviewIds.reviewId(sources.get(source).orElseThrow().repository(), 901);
+        executeWith("UPDATE work_item SET resumed_fix_review_id=? WHERE id=?", review, id);
+        var command = new WorkResumeDecision("TEST-admin", request, checked);
+        assertEquals("competing_fix", transitions.resumeControlled(id, command).reason());
+        executeWith("UPDATE work_item SET resumed_fix_review_id=NULL WHERE id=?", id);
+        executeWith("""
+                INSERT INTO work_land_effect(effect_id,work_item_id,generation,item_revision,pr_number,approved_head,state)
+                VALUES (?,?,1,1,901,?,'uncertain')
+                """, store.load(id).progress().attemptId(), id, "5".repeat(40));
+        assertEquals("readmission_merge_unconfirmed", transitions.resumeControlled(id, command).reason());
+        assertEquals(0, count("SELECT count(*) FROM work_restart_close WHERE work_item_id=?", id));
+        forge.verify(0, patchRequestedFor(anyUrl()));
+    }
+
     @Test void wrongOwnerAndStaleBranchNeverSendAClose() throws Exception {
         String id = suspended();
         var request = restart(id, ResumeOptions.Choice.START_OVER);

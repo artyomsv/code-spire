@@ -172,6 +172,8 @@ public class GitLabPullRequestSink implements PullRequestSink, PullRequestCloser
     public State inspect(Target target) {
         String path = mergeRequestsPath(target.repository()) + "/" + target.number();
         JsonNode pr = client.getIdentityJson(path);
+        if (!pr.path("iid").isIntegralNumber() || !pr.path("iid").canConvertToLong())
+            throw new IllegalStateException("Invalid pull request number");
         PullRequestRef actual = read(pr, "GET", path);
         if (actual.number() != target.number() || !actual.url().equals(target.url()))
             throw new IllegalStateException("Unexpected pull request");

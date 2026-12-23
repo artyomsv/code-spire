@@ -37,12 +37,29 @@ final class WorkPlanRestart {
         }
         if (!WorkStepAssembly.ordinaryBuild(item) || WorkItemTransitions.entryMode(history).fixesPullRequest())
             return "resume_choice_not_supported";
-        if (WorkItemTransitions.facts(history).stream().anyMatch(event -> event.generation() == item.generation() && event.progress().execution() != null
-                && event.progress().execution().pullRequest() != null)) return "publication_unconfirmed";
-        // A refused proposal can still have reached the forge. Require no delivery attempt at all.
-        try (var statement = c.prepareStatement("SELECT 1 FROM work_delivery_effect WHERE work_item_id=? AND generation=?")) {
+        // Only an applied closure discharges an earlier generation's publication evidence.
+        var closed = new java.util.HashMap<Long, Long>();
+        try (var ps = c.prepareStatement("""
+                SELECT generation,pr_number FROM work_restart_close WHERE work_item_id=? AND state='applied'
+                """)) {
+            ps.setString(1, item.workItemId());
+            try (var rows = ps.executeQuery()) {
+                while (rows.next()) closed.put(rows.getLong(1), rows.getLong(2));
+            }
+        }
+        for (WorkItemEvent event : WorkItemTransitions.facts(history)) {
+            WorkExecution prior = event.progress().execution();
+            if (prior != null && prior.pullRequest() != null
+                    && !Long.valueOf(prior.pullRequest().number()).equals(closed.get(event.generation())))
+                return "publication_unconfirmed";
+        }
+        // A refused proposal can still have reached the forge.
+        try (var statement = c.prepareStatement("""
+                SELECT 1 FROM work_delivery_effect d WHERE d.work_item_id=? AND NOT EXISTS (
+                    SELECT 1 FROM work_restart_close r WHERE r.work_item_id=d.work_item_id
+                    AND r.generation=d.generation AND r.state='applied')
+                """)) {
             statement.setString(1, item.workItemId());
-            statement.setLong(2, item.generation());
             try (var rows = statement.executeQuery()) {
                 if (rows.next()) return "publication_unconfirmed";
             }

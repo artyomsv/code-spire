@@ -94,12 +94,22 @@ class WorkRestartClosure {
         try (var ps = c.prepareStatement("""
                 SELECT 1 FROM factory_run WHERE work_item_id=? AND run_id=? AND workspace=? AND slug=?
                   AND branch=? AND pushed_ref='refs/heads/' || branch AND status='succeeded'
+                  AND EXISTS (SELECT 1 FROM factory_run original
+                              JOIN work_delivery_effect d ON d.run_id=original.run_id
+                              WHERE d.work_item_id=? AND d.generation=? AND d.state='delivered'
+                                AND original.branch=? AND original.base_branch=? AND original.pr_number=? AND original.pr_url=?)
                 """)) {
             ps.setString(1, item.workItemId());
             ps.setString(2, item.progress().execution().runId());
             ps.setString(3, target.repository().workspace());
             ps.setString(4, target.repository().slug());
             ps.setString(5, target.branch());
+            ps.setString(6, item.workItemId());
+            ps.setLong(7, item.generation());
+            ps.setString(8, target.branch());
+            ps.setString(9, target.base());
+            ps.setLong(10, target.number());
+            ps.setString(11, target.url());
             try (var rows = ps.executeQuery()) {
                 if (!rows.next()) return "restart_ownership_unconfirmed";
             }
