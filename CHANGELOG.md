@@ -6,6 +6,105 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.4.0] - 2026-12-23
+
+### Added
+
+- **Set how many factory runs run at once in the Helm chart and Compose** (artyomsv/code-spire#669)
+  - `runWorker.buildConcurrency` in the chart, and `SPIRE_RUN_BUILD_CONCURRENCY` in `deploy/.env` for Compose, say how many
+    factory runs the run worker does at once. The default is 1. Compose passes `SPIRE_RUN_REVIEW_CONCURRENCY` through too.
+  - The chart refuses a run namespace quota that is too small for the review slots, the build slots and one seat sign-in. It
+    names each key that is too small and the smallest value that fits. It compares only values such as `14`, `500m`, `5Gi`
+    and `512Mi`. `deploy/README.md`, "Several builds at a time", says what to add for one more slot.
+  - Upgrading: a chart install with a higher `reviewConcurrency`, `runs.requests` or `runs.disk.size`, or with a lower quota,
+    may now fail to render until the quota is raised. `reviewConcurrency` must be a whole number of at least 1.
+  - The chart refuses the slot numbers and the worker's thread pool sizes (`SMALLRYE_MESSAGING_WORKER_..._MAX_CONCURRENCY`)
+    in `runWorker.extraEnv`. Do not put them in `extraEnvFrom`: the chart cannot see them there.
+- **One run worker can do several factory runs at the same time** (artyomsv/code-spire#668)
+  - `SPIRE_RUN_BUILD_CONCURRENCY` says how many specifications, plans, builds, `/fix` runs and checks one run worker has in
+    hand at once. The default is 1, as before. Reviews keep their own number and never wait behind a build. Give the
+    Docker host or the cluster's quota room for the extra builds first.
+  - A run worker that stops takes no new build and no new check. The next worker gets them. A stop still loses the running
+    builds, so update the worker when no build runs.
+  - Upgrading: with the shipped pool settings `SPIRE_RUN_SHUTDOWN_BUDGET` must now be below 53 seconds, or the run worker
+    refuses to start. Lower a higher value first.
+- **Enter an API key once for reviews and agent runs, and give it a monthly budget** (artyomsv/code-spire#681)
+  - **Settings → AI providers** replaces the two pages for models and build keys. Each provider lists its keys. Old links
+    still work. One key can pay for reviews and, at the vendor's own address, for agent runs. A review uses the keys of its
+    provider in turn, and an agent run uses the keys of its vendor in turn.
+  - You can replace a key in place. The app tests the new key before it saves it, and the key keeps its history.
+  - Reviews and agent runs use a key only at the address it was accepted at. If you change the address of a provider, its
+    keys wait, and its reviews are refused until a usable key passes **Check** at the new address or you enter a new one.
+    **Check** sends the stored key to the new address, so make sure that the address is right first. If you set the old
+    address back, the keys still accepted there work at once.
+  - A key can have a budget in USD and a reset day. The app stops using the key when it has spent the budget, and starts
+    again on the reset day or when you raise the budget. A review or run with no other usable key is then refused. Calls
+    that already run can go over the budget. The app does not count calls with no known price, or what the key spends
+    elsewhere.
+  - A subscription seat shows the usage and the reset time that its vendor last reported.
+  - **Before you upgrade:** back up the database and its encryption keyset, because you cannot go back without the backup. Stop
+    every orchestrator, start the new one, then update the review workers and the run workers.
+  - **After the upgrade** read the log of the orchestrator's first start and open Settings → AI providers. Enter a key again
+    that could not be read. If the log names a key that is switched off, switch it on to use it. Check or replace a refused
+    key. If one key is stored twice, each copy has a budget of its own: split it, or remove one copy.
+  - Your keys are shared at once: a review key at the vendor's own address can now pay for builds, and a build key for
+    reviews. A build key saved with another address no longer pays for builds.
+  - Switch off a key whose account has no credit left: it stays available, and each review that gets it fails.
+  - Spending from API reviews before the upgrade is not counted for a key, so a first budget can allow too much in that month.
+  - Scripts: add a key with `POST /api/llm-providers/{id}/keys` and replace one with `PUT /api/llm-providers/{id}/keys/{keyId}`,
+    both with the provider's address as `baseUrl`. Check one with `POST /api/llm-providers/{id}/keys/{keyId}/check`, with
+    `baseUrl` and `secretVersion`. The old calls for this no longer work.
+
+### Fixed
+
+- **The repair of a failed check finds errors that are far from the end of the job log** (artyomsv/code-spire#663)
+  - With Review on auto, the factory handed an item over although the failed job named its error, because it read only the
+    last 100 lines of the log. It now reads much further back, looks only at the failed steps when the log marks them, and
+    also uses the file and line of GitHub's error annotations on the check.
+  - When the failed checks give a repair nothing to work on, the reason now tells checks that could not all be read, or were
+    too many, from checks that name no file and line or test.
+  - An administrator can set how much of each log is read (Settings → General, "CI log limit", 256 KiB by default). The work
+    item warns when a log is longer, and shows the size of the largest one when it is known.
+  - Upgrading: roll the orchestrator (migration V157). Recheck an item that was handed over before this version.
+- **The factory repairs a pull request that conflicts with its base while its review waits** (artyomsv/code-spire#664)
+  - A pull request that conflicts with its base branch could wait for checks that never started. With Review on auto, in a
+    repository whose reviews wait for checks, the factory can now merge the base branch and resolve the conflict. The same
+    run also repairs the failed checks whose error it found.
+  - An item whose review still waits for checks is picked up without a Recheck. Recheck one that was handed over.
+  - When the repair run fails, or a limit keeps it from starting, the reason names the conflict.
+  - With another Review mode, and on a pull request the factory did not make, the wait now says that the pull request
+    conflicts, once GitHub has reported it.
+  - A conflicting pull request with no checks at all can wait about 5 minutes longer for its review.
+  - Upgrading: roll the orchestrator (migration V158).
+- **Retry build no longer runs beside a late check of the same build** (artyomsv/code-spire#667)
+  - A retried build, the next step of a plan and a delivery now end a check that still runs on the same kept work
+    before they start. A check that arrives late is not started, and it answers "could not run".
+  - Only one build at a time can start from the same kept work, and none can while that work is being pushed. A build that
+    is too late, or that cannot end the check within about 3 minutes, does not start. It fails with
+    `RUNTIME_UNAVAILABLE` and the detail `held_build_in_use`. A cleanup that has already begun is finished first, which on
+    Kubernetes can add a minute.
+  - A check that is stopped for another user of the kept work, or because the build was held or cancelled, says "could not
+    run" and not that it failed.
+  - On Kubernetes each check has its own credential Secret, so the cleanup of an old check cannot take the
+    credential of a new one.
+  - Upgrading: stop the old run worker before the new one starts, when you can. An old one does not follow these rules.
+
+### Security
+
+- **An API key is never inside the agent of a run, builds included** (artyomsv/code-spire#662)
+  - Every run now keeps its model credential in a separate proxy container by default. Before, on Docker,
+    a build had its API key in the container that runs the agent's code.
+  - A run on an API key that would have no such proxy is refused. A run on a subscription seat is not refused for this,
+    except a review of a fork.
+  - With the default egress mode a Docker build still downloads packages, and a repository's list of sites, or every site,
+    keeps working. Specification and plan runs on Docker that use the model
+    proxy now reach only the model.
+  - **Before you upgrade the run worker on Docker:** update the orchestrator first. Make sure that the worker's host has, or
+    can pull, the model proxy image, because builds need it now too. If you build the images yourself, build
+    `spire-model-proxy`. Remove `SPIRE_RUN_CREDENTIAL_PROXY_MODE` from your settings if it is `REVIEWS` or `OFF`.
+  - The compose files ignored `SPIRE_RUN_EGRESS_MODE` before and use it now, so check it in `.env`. `off` refuses each run on
+    an API key. `enforce` stops package downloads, unless the repository has its own internet setting.
+
 ## [0.3.6] - 2026-12-22
 
 ### Fixed
