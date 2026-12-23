@@ -164,7 +164,8 @@ class ContractSchemaSnapshotTest {
     }
 
     /** These nested types cross the bus too; the root renderer does not recurse. */
-    private static final List<Class<?>> NESTED = List.of(dev.codespire.contract.work.WorkRunBinding.class,
+    private static final List<Class<?>> NESTED = List.of(
+            dev.codespire.contract.event.ActivityAttribution.class, dev.codespire.contract.work.WorkRunBinding.class,
             dev.codespire.contract.work.WorkPublicationPermit.class, dev.codespire.contract.work.WorkProgress.class,
             dev.codespire.contract.work.WorkExecution.class, dev.codespire.contract.work.WorkAcceptance.class,
             dev.codespire.contract.scm.PullRequestRef.class,

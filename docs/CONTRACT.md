@@ -643,6 +643,10 @@ under the `spire-orchestrator-work-activity` group, rechecking registration and 
 It does not consume cs.repository-activity. ISSUE routes through the bound work-source ingress to
 cs.work-integration rather than the SCM review path.
 
+FACTORY `RepositoryActivity` carries optional `attribution` with `bot`, a nullable account `login` and a
+controlled `action` description. Missing attribution on older deliveries or other adapters supplies no
+bot evidence. Authorization and machine matching still use `actorId`. The routing `kind` is unchanged.
+
 New deliveries for unknown repositories produce Attention with their incoming registration and
 prefilled coordinates. Unknown origins remain repairable, never inferred from namespace equality.
 Old raw SCM messages on cs.integration fail with a provenance reason and enter cs.dlq; operators
