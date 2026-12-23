@@ -4,17 +4,15 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../../api';
 import * as auth from '../../auth';
 import { PAGE_SIZE } from '../../hooks/useListParams';
-import { FakeSocket } from '../../test/fakeSocket';
+import { mockListReads } from '../../test/workItemsList';
 import { renderWithQuery } from '../../test/queryWrapper';
 import WorkItems from './WorkItems';
 
 beforeEach(() => {
-  FakeSocket.sockets = [];
-  vi.stubGlobal('WebSocket', FakeSocket);
+  mockListReads();
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({
     authEnabled: true, authenticated: true, user: 'TEST-reader', roles: ['spire-viewer'],
   });
-  vi.spyOn(api, 'getWorkItemTracker').mockRejectedValue(new Error('TEST-no tracker'));
 });
 
 function LocationProbe() {
@@ -28,6 +26,11 @@ function mount(url: string) {
 
 function filtersGroup() {
   return within(screen.getByRole('group', { name: 'Filter work items' }));
+}
+
+// The count is in a nested span. Its accessible name may join the label without a space.
+function chipName(label: 'All' | 'Needs you' | 'Not eligible', count: number) {
+  return new RegExp(`^${label}\\s*${count}$`);
 }
 
 function show(page: api.WorkItemPage, url = '/work-items') {
@@ -49,22 +52,22 @@ it('uses the supplied All count and named buckets while the pager follows Runnin
     items: [row], offset: 50, limit: 50, total: 51,
     counts: { all: 83, not_eligible: 594, active: 51, completed: 3, awaiting_input: 2, suspended: 1 },
   }, '/work-items?filter=running&page=2');
-  expect(await filters.findByRole('button', { name: 'All 83' })).toBeInTheDocument();
-  expect(filters.getByRole('button', { name: 'Not eligible 594' })).toBeInTheDocument();
-  expect(filters.getByRole('button', { name: 'Needs you 3' })).toBeInTheDocument();
+  expect(await filters.findByRole('button', { name: chipName('All', 83) })).toBeInTheDocument();
+  expect(filters.getByRole('button', { name: chipName('Not eligible', 594) })).toBeInTheDocument();
+  expect(filters.getByRole('button', { name: chipName('Needs you', 3) })).toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'Needs you' })).toHaveTextContent('3 items need you');
   expect(screen.getByRole('group', { name: 'Pages' })).toHaveTextContent('51–51 of 51');
 });
 
 it('shows a zero aggregate when every item is ineligible', async () => {
   const filters = show({ items: [], offset: 0, limit: 50, total: 0, counts: { all: 0, not_eligible: 2 } });
-  expect(await filters.findByRole('button', { name: 'All 0' })).toBeInTheDocument();
-  expect(filters.getByRole('button', { name: 'Not eligible 2' })).toBeInTheDocument();
+  expect(await filters.findByRole('button', { name: chipName('All', 0) })).toBeInTheDocument();
+  expect(filters.getByRole('button', { name: chipName('Not eligible', 2) })).toBeInTheDocument();
 });
 
 it('leaves All unnumbered when an older server supplies only status buckets', async () => {
   const filters = show({ items: [], offset: 0, limit: 50, total: 0, counts: { not_eligible: 2 } });
-  await filters.findByRole('button', { name: 'Not eligible 2' });
+  await filters.findByRole('button', { name: chipName('Not eligible', 2) });
   expect(filters.getByRole('button', { name: 'All' })).toBeInTheDocument();
 });
 
@@ -96,8 +99,8 @@ async function expectPage(filter: 'all' | 'ignored', offset: number) {
 
   const filters = filtersGroup();
   expect(filters.getAllByRole('button', { name: /^Not eligible/ })).toHaveLength(1);
-  const all = filters.getByRole('button', { name: `All ${counts.all}`, pressed: !ignored });
-  const excluded = filters.getByRole('button', { name: `Not eligible ${counts.not_eligible}`, pressed: ignored });
+  const all = filters.getByRole('button', { name: chipName('All', counts.all), pressed: !ignored });
+  const excluded = filters.getByRole('button', { name: chipName('Not eligible', counts.not_eligible), pressed: ignored });
 
   const status = ignored ? '&status=not_eligible' : '';
   expect(auth.apiFetch).toHaveBeenCalledTimes(1);
