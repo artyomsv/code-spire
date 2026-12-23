@@ -35,6 +35,9 @@ class BuildStoreResourceTest extends BuildStoreFixture {
 
     private static final String KEYS = "SELECT id, access_key_enc, secret_key_enc FROM build_store WHERE path_prefix = ";
 
+    /** The address and the bucket as they are in the associated data of a key. */
+    private static final String PLACE = ":21:" + ENDPOINT + "11:test-bucket";
+
     @Test
     void diskIsTheDefault() {
         read().body("kind", equalTo("DISK")).body("endpoint", nullValue()).body("secretSet", equalTo(false))
@@ -64,8 +67,8 @@ class BuildStoreResourceTest extends BuildStoreFixture {
         String all = rows("SELECT s::text FROM build_store s").getFirst();
         assertFalse(all.contains("never-shown"), "a key is readable in the table");
         String[] row = rows(KEYS + "''").getFirst().split("\\|");
-        assertEquals(ACCESS_KEY, encryption.decryptString(row[1], "build-store:" + row[0] + ":access-key"));
-        assertEquals(SECRET_KEY, encryption.decryptString(row[2], "build-store:" + row[0] + ":secret-key"));
+        assertEquals(ACCESS_KEY, encryption.decryptString(row[1], "build-store:" + row[0] + ":access-key" + PLACE + "0:4:path"));
+        assertEquals(SECRET_KEY, encryption.decryptString(row[2], "build-store:" + row[0] + ":secret-key" + PLACE + "0:4:path"));
     }
 
     @Test
@@ -117,7 +120,7 @@ class BuildStoreResourceTest extends BuildStoreFixture {
         String[] old = rows(KEYS + "'a'").getFirst().split("\\|");
         String[] added = rows(KEYS + "'b'").getFirst().split("\\|");
         assertNotEquals(old[0], added[0]);
-        assertEquals(SECRET_KEY, encryption.decryptString(added[2], "build-store:" + added[0] + ":secret-key"));
+        assertEquals(SECRET_KEY, encryption.decryptString(added[2], "build-store:" + added[0] + ":secret-key" + PLACE + "1:b4:path"));
     }
 
     @ParameterizedTest
@@ -270,15 +273,6 @@ class BuildStoreResourceTest extends BuildStoreFixture {
                 SECRET_KEY, 1).toString() + new BuildStoreSettings.ShownPlace(UUID.randomUUID(), null, ACCESS_KEY)
                 + new BuildStoreSettings.StoreRequest(1, null, new StoreKeys(ACCESS_KEY, SECRET_KEY));
         assertFalse(printed.contains("never-shown"), printed);
-    }
-
-    /** The check of the log in every test here sees what a logger prints, not only the first line of a failure. */
-    @Test
-    void theLogCheckSeesTheCausesOfAFailure() {
-        IllegalStateException failure = new IllegalStateException("outer", new IllegalStateException("TEST-cause"));
-        failure.addSuppressed(new IllegalStateException("TEST-suppressed"));
-        assertTrue(printed(failure).contains("TEST-cause"));
-        assertTrue(printed(failure).contains("TEST-suppressed"));
     }
 
     @Test

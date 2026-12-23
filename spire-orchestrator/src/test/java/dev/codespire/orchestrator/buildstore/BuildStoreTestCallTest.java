@@ -26,9 +26,11 @@ import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The Test button: what it sends, and that only a named cause comes back. */
 @QuarkusTest
@@ -95,6 +97,38 @@ class BuildStoreTestCallTest extends BuildStoreFixture {
         server.verify(2, putRequestedFor(anyUrl()));
     }
 
+    /**
+     * Somebody who can write to the table moves the keys to a place of their own: here the store of this test, which would
+     * answer. The keys were saved for a place that differs in one part only.
+     */
+    @ParameterizedTest
+    @CsvSource({"endpoint, endpoint, https://store.invalid", "bucket, bucket, test-other", "pathStyle, path_style, false",
+            "path, path_prefix, other"})
+    void aPlaceThatWasChangedInTheTableHasNoReadableKeys(String field, String column, String saved) throws SQLException {
+        save(with(ours("a"), field, saved)).statusCode(200).body("secretSet", equalTo(true));
+        sql("UPDATE build_store SET " + column + " = ?", ours("a").get(field));
+
+        read().body(field, equalTo(ours("a").get(field))).body("secretSet", equalTo(false))
+                .body("accessKeyEnd", nullValue());
+        test(withoutKeys(ours("a"))).statusCode(400).body(containsString("cannot be read"));
+        save(withoutKeys(ours("a"))).statusCode(400).body(containsString("cannot be read"));
+        save(disk()).statusCode(200).body("earlier[0].secretSet", equalTo(false))
+                .body("earlier[0].accessKeyEnd", nullValue());
+        test(withoutKeys(ours("a"))).statusCode(400).body(containsString("cannot be read"));
+        server.verify(0, anyRequestedFor(anyUrl()));
+
+        save(ours("a")).statusCode(200).body("secretSet", equalTo(true));
+        test(withoutKeys(ours("a"))).statusCode(200).body("ok", equalTo(true));
+    }
+
+    /** It does not change where a request goes. */
+    @Test
+    void aRegionThatWasChangedInTheTableKeepsTheKeys() throws SQLException {
+        save(ours("")).statusCode(200);
+        sql("UPDATE build_store SET region = 'eu-north-1'");
+        read().body("region", equalTo("eu-north-1")).body("secretSet", equalTo(true));
+    }
+
     @Test
     void aKnownPathIsTestedWithItsOwnKeys() {
         save(with(ours("a"), "accessKey", "TEST-never-shown-AAAA")).statusCode(200);
@@ -113,6 +147,15 @@ class BuildStoreTestCallTest extends BuildStoreFixture {
         test(seenBefore).statusCode(409);
         server.verify(0, anyRequestedFor(anyUrl()));
         test(with(ours(""), "revision", null)).statusCode(200).body("ok", equalTo(true));
+    }
+
+    /** The check of the log in every test here sees what a logger prints, not only the first line of a failure. */
+    @Test
+    void theLogCheckSeesTheCausesOfAFailure() {
+        IllegalStateException failure = new IllegalStateException("outer", new IllegalStateException("TEST-cause"));
+        failure.addSuppressed(new IllegalStateException("TEST-suppressed"));
+        assertTrue(printed(failure).contains("TEST-cause"));
+        assertTrue(printed(failure).contains("TEST-suppressed"));
     }
 
     private Map<String, Object> ours(String path) {

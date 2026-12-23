@@ -182,7 +182,10 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   operator's Check of the secret version and the address on their screen, or a new secret, releases it. So who can change a provider's
   address cannot receive its stored keys by that change alone. An admin can still press Check there on purpose.
 - **The keys of the build storage** (ADR-053) are in `build_store` under one AAD for each key,
-  `build-store:<id>:access-key` and `build-store:<id>:secret-key` (V161), so a key in the other column is not read. They come from the
+  `build-store:<id>:<access-key or secret-key>:<place>` (V161). The place is the address, the bucket, the path and the path style. So a key
+  in the other column, and a key whose place was changed in the table, is not read: no part of it is shown and no request is
+  sent. Only `BuildStoreCipher` may open these keys, also in artyomsv/code-spire#674 and later tasks. What is left: the card shows
+  the changed address and asks for the keys again, so look at the address before you type them. They come from the
   form in Settings → General only: no environment variable, ConfigMap or Secret holds them. No API returns the secret key;
   of the access key an admin sees the last four characters. A saved key is used only for the address, the bucket
   and the path style it was saved for, so it goes to no other host; for another one both keys must be typed again. A path that

@@ -26,7 +26,9 @@ neither limit. Many installations have no such store, so it cannot be required.
 - **The address is checked at the connect, in the client's name lookup,** not only when it is typed. Both look at the host
   that is really called. Loopback, link-local and
   unspecified addresses are refused there. Private ones are allowed: that is where a store of your own is.
-- **Each key is encrypted for its own column,** so a key that was moved to the other column is not read.
+- **Each key is encrypted for its own column and its own place:** address, bucket, path and path style. A person who can write
+  to the table but has no keyset can neither read a key nor change where it is used. The region is left out, because it does
+  not change where a request goes. Only `BuildStoreCipher` opens the keys, also for artyomsv/code-spire#674 and later tasks.
 - **Failures have names.** The client gives one cause of a fixed list and never the text or the address of a call.
 - **Test asks for an object that does not exist.** A key that may not list the bucket gets "access denied" for it, and then a
   lost build and a refused key look the same. So such a key does not pass.

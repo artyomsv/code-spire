@@ -370,10 +370,15 @@ together), stored in one normal form: lower-case scheme and host, no default por
 
 - `region`, `path_style`: may change without making it another place. Another `path_style` needs new keys, because it changes
   the host that is called.
-- `access_key_enc`, `secret_key_enc`: encrypted with the AAD `build-store:<id>:access-key` and `build-store:<id>:secret-key`. The
-  issue names only `build-store:<id>`. With one AAD for both, a secret key that was moved to the other column would be read as
-  the access key, whose end is shown and which is sent as it is. Keys that go on to another path of the same
-  bucket are encrypted again for the new row.
+- `access_key_enc`, `secret_key_enc`: encrypted with the AAD `build-store:<id>:<access-key or secret-key>:<place>`. The place is `endpoint`,
+  `bucket`, `path_prefix` and `path` or `host` for `path_style`, each with its length in front (`11:test-bucket`), so two places
+  never give the same text. The issue names only `build-store:<id>`, which leaves two holes. A secret key that was moved to the
+  other column would be read as the access key, whose end is shown and which is sent as it is. And a person who can write to
+  the table could change the address, so that Test sends a signed request there. Now a change of any part outside the app makes
+  the keys unreadable. `path_prefix` does not change the host, but it says which builds the keys work on, and a row never
+  changes it. `region` is not in the AAD: it does not change where a request goes. Every save encrypts both keys again.
+  **Only `BuildStoreCipher` may open these keys,** also for the tasks that will use the store (artyomsv/code-spire#674 and
+  later). It takes the whole row, so the place cannot be left out.
 - `revision`: raised by each save of the row, so a reader can tell that its keys or its region changed.
 - `retired_at`: set when another place or disk is selected. The row and its keys stay. A save of the same place clears it.
 
@@ -715,7 +720,7 @@ includes the account platform separately from the source type.
 - **Cleartext (queryable):** read-model status/counts/ids/branch names, severities, timeline summaries.
 - **Encrypted credentials:** machine accounts in `scm_provider.auth_secret` (AAD
   `provider:<id>`); vendor API keys and seats in `harness_credential.api_key` (AAD `harness-credential:<id>`, V159);
-  the keys of a build store in `build_store.access_key_enc` and `secret_key_enc` (AAD `build-store:<id>:access-key` and `:secret-key`, V161).
+  the keys of a build store in `build_store.access_key_enc` and `secret_key_enc` (AAD `build-store:<id>:<access-key or secret-key>:<place>`, V161; opened only by `BuildStoreCipher`).
 - **Never stored:** diffs/source (re-fetched by commit). Bootstrap encryption and service secrets
   come from the deployment secret store; registered account tokens are encrypted in PostgreSQL.
 

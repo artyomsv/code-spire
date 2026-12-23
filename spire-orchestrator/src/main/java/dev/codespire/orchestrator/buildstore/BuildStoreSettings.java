@@ -99,7 +99,7 @@ class BuildStoreSettings {
         Optional<StoreRow> known = before.at(location);
         StoreKeys keys = keysFor(request, before);
         UUID id = known.map(StoreRow::id).orElseGet(UUID::randomUUID);
-        StoreRow saved = new StoreRow(id, location, cipher.seal(id, keys));
+        StoreRow saved = new StoreRow(id, location, cipher.seal(id, location, keys));
         if (known.isPresent()) {
             rows.update(saved);
         } else {
@@ -149,6 +149,6 @@ class BuildStoreSettings {
     }
 
     private Optional<StoreKeys> keysOf(StoreRow store) {
-        return cipher.open(store.id(), store.keys());
+        return cipher.open(store);
     }
 }

@@ -12,7 +12,8 @@ CREATE TABLE build_store (
     -- Empty, or with no slash at either end.
     path_prefix    TEXT NOT NULL,
     path_style     BOOLEAN NOT NULL,
-    -- EncryptionService ciphertext, associated data 'build-store:<id>:access-key' and 'build-store:<id>:secret-key'.
+    -- EncryptionService ciphertext, one associated data for each key (BuildStoreCipher). It holds the row, the key's name,
+    -- endpoint, bucket, path_prefix and path_style: a change of any of them here makes the keys unreadable.
     access_key_enc TEXT NOT NULL,
     secret_key_enc TEXT NOT NULL,
     -- Raised by each save of this row, so a reader can tell that its keys or its region changed.

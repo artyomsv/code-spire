@@ -562,7 +562,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   finished builds are to be kept: disk (default) or an S3-compatible bucket. **Nothing uses it yet.** Package `buildstore`, client
   `spire-object-store`. The keys come from the form only: never add an environment variable or a fallback for them. A saved key is
   used only for its address, bucket and path style, which decide the host that is called (`BuildStoreSettings.keysFor`; the
-  dashboard names the same key in `savedKeysFor`, so change both). Each key has its own AAD, `build-store:<id>:access-key` or `:secret-key`. Never put an address, a signed link or the store's text in
+  dashboard names the same key in `savedKeysFor`, so change both). Open the keys only through
+  `BuildStoreCipher`, in artyomsv/code-spire#674 and later tasks too: its AAD binds each key to its row, its column and its place. Never put an address, a signed link or the store's text in
   a log line or an exception: only a `StoreFault` leaves the module. The address check is `AddressGuard`, at each connect; it has no switch
   for loopback, so a test reaches its server at a private address (`TestAddresses`, `S3TestServer`). It is not the `BlobStore` port
   (docs/UNVERIFIED.md, "Build storage setting").
