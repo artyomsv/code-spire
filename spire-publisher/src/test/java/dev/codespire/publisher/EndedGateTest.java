@@ -114,6 +114,16 @@ class EndedGateTest {
     }
 
     @Test
+    void theGateBesideAnAgentNamesNoBundleForTheDisk() throws Exception {
+        git.commitAndBundle("one.txt", "TEST one");
+        Files.writeString(git.handoff.resolve(PublisherMain.DONE_SENTINEL), "");
+
+        assertEquals(0, PublisherMain.publish(config(git.handoff, List.of()), PublicationPolicy.held(), outcome()), lines());
+
+        assertFalse(lines().contains("store"), lines());
+    }
+
+    @Test
     void anEmptyBuildNamesNoBundle() throws Exception {
         assertEquals(0, gate(git.handoff, PublicationPolicy.held().allowingEmpty().forAStore(), List.of()), lines());
 
