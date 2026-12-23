@@ -66,9 +66,15 @@ public class WorkRunDispatcher {
     }
 
     private record Claim(WorkItemEvent read, WorkItemTransitions.Observation observed, String base, boolean available) {}
+    private record RetryCheck(WorkItemEvent current, WorkItemEvent admitted, Claim claim) {}
 
-    private String retryRefusal(Connection c, Claim check, WorkItemEvent admitted) throws SQLException {
-        WorkItemEvent item = check.read();
+    private String retryRefusal(Connection c, RetryCheck retry) throws SQLException {
+        WorkItemEvent item = retry.current();
+        WorkItemEvent admitted = retry.admitted();
+        Claim check = retry.claim();
+        // Admission counted this run. Late spend can still exhaust the other limits.
+        String limit = item.progress().limitReached(admitted.policy().limits(), "intake");
+        if (limit != null) return limit;
         if (!check.available()) return "checkpoint_unconfirmed";
         if (check.base() == null) return "prepared_base_unavailable";
         if (!item.preparation().baseCommit().equals(check.base())) return "prepared_base_changed";
@@ -105,11 +111,7 @@ public class WorkRunDispatcher {
                     .findFirst().orElseThrow(()->new IllegalStateException("Build attempt has no admission decision"));
             String refusal=observed.evidence().failure()!=null?observed.evidence().failure():observed.artifacts().failure();
             if(refusal==null && (!transitions.select(observed,item).equals(admitted.policy()) || observed.policy().revision()!=admitted.policyRevision()))refusal="policy_changed_before_dispatch";
-            if (refusal == null && retry(admitted)) {
-                // Admission counted this run. Late spend can still exhaust the other limits.
-                refusal = item.progress().limitReached(admitted.policy().limits(), "intake");
-                if (refusal == null) refusal = retryRefusal(c, new Claim(item, observed, check.base(), check.available()), admitted);
-            }
+            if (refusal == null && retry(admitted)) refusal = retryRefusal(c, new RetryCheck(item, admitted, check));
             if(refusal==null && !transport.available())refusal="publication_hold_unavailable";
             if(refusal!=null) { stop(c,history,item,attempt,refusal);return null; }
             WorkRunAssembly.Prepared prepared;

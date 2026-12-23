@@ -56,6 +56,10 @@ class WorkResumeBuildIT extends WorkStepsFixture {
         assertEquals(409, control.resume(id, "TEST-admin", request).status());
         WorkItemEvent queued = store.load(id);
         assertEquals(3, queued.progress().runs());
+        assertEquals("TEST-admin", queued.control().operator());
+        assertEquals("TEST-retry", queued.control().note());
+        assertEquals(first.runId(), queued.control().resumeCheckpointRun());
+        assertEquals("1".repeat(40), queued.control().observedHead());
         assertEquals(1, milestones(id, "OPERATOR_RESUMED"));
         assertEquals(1, count("SELECT count(*) FROM work_run_effect WHERE work_item_id=? AND state='pending'", id));
         return queued;

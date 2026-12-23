@@ -432,7 +432,8 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   remaining runs blocks Continue. The command checks the checkpoint again under the item lock.
   Admission marks a started build `superseded` (V164) so its late usage can be recorded once.
   The replacement uses normal approval and slot rules. Claim checks the base and selected run again.
-  The worker must read the requested bundle before starting a checkpoint retry.
+  The preview, command and dispatch probe the specific object for a checkpoint in a build store.
+  Only the worker can check its local disk. It must read the requested bundle before starting a retry.
 
 Continue records `OPERATOR_RESUMED` with reason `resume_continue`, operator, trimmed note, head and
 generation. Its cause includes the choice and a decision UUID. Review starts in the existing generation,

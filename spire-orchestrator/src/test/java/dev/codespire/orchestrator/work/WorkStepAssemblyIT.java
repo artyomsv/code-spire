@@ -150,6 +150,22 @@ class WorkStepAssemblyIT extends WorkStepsFixture {
         refused(id, preview, "checkpoint_unconfirmed");
     }
 
+    @Test void lateSpendCanStopAQueuedRetryWithoutChargingAnotherAttempt() throws Exception {
+        String id = building("autonomous", 233, 2);
+        passStep(id, "1".repeat(40), "TEST-first");
+        RunCommand.ExecuteWorkRun interrupted = last();
+        WorkResumePreview.Preview preview = suspend(id);
+        assertEquals(200, resume(id, preview).status());
+        WorkItemTransitions.PhaseResult late = new WorkItemTransitions.PhaseResult(
+                interrupted.work().buildAttemptId(), false, 7200, 0, 0);
+        assertEquals("late_result_accounted", transitions.recordLateResult(id, late).reason());
+        assertEquals("late_result_already_accounted", transitions.recordLateResult(id, late).reason());
+        dispatcher.drain();
+        assertState(store.load(id), "build", "stopped", "maxWallClockSeconds");
+        assertEquals(3, store.load(id).progress().runs());
+        assertEquals(2, heldCommands.size());
+    }
+
     @Test void aCheckpointLostInTheQueueStopsBeforeDispatch() throws Exception {
         String id = building("autonomous", 230, 2);
         passStep(id, "1".repeat(40), "TEST-first");
