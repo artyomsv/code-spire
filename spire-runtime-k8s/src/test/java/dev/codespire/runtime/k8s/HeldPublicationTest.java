@@ -90,6 +90,27 @@ class HeldPublicationTest {
         assertFalse(units.runtime().publicationRetained(handle, HeldMocks.BINDING));
     }
 
+    @Test void aFreshAttemptCanReplaceOnlyItsSpentMark() throws Exception {
+        var anchors = new UnitAnchor(client, NAMESPACE);
+        anchors.markPermit(RUN, PERMIT);
+        var original = TestUnits.permitted(RUN);
+        var publisher = original.publisher();
+        var env = new java.util.HashMap<>(publisher.environment());
+        env.put("SPIRE_REVIEW_FIX", "1");
+        env.put("SPIRE_PARKED_ATTEMPT", PERMIT.toString());
+        var retry = original.withPublisher(new dev.codespire.runtime.ContainerSpec(publisher.image(), publisher.argv(),
+                env, publisher.mounts()));
+        UUID next = UUID.randomUUID();
+        publisherPrints(PUSHED + "\n");
+        var end = CompletableFuture.supplyAsync(() -> units.runtime().publishHeld(MockUnits.handle(RUN),
+                HeldMocks.BINDING, next, retry, lines::add));
+        units.awaitPod(UnitNames.publisherPod(RUN));
+        assertEquals(next.toString(), permitOnTheAnchor());
+        markEnded(0, "Succeeded");
+        assertTrue(end.get(30, TimeUnit.SECONDS).salvaged());
+        assertThrows(IllegalStateException.class, () -> publish(() -> true));
+    }
+
     private Finalization publish(BooleanSupplier mayStart) {
         return units.runtime().publishHeld(MockUnits.handle(RUN), HeldMocks.BINDING, PERMIT, TestUnits.permitted(RUN),
                 lines::add, mayStart);

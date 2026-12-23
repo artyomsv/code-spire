@@ -107,6 +107,8 @@ public class WorkRunWorker {
         if(unit.isEmpty() || !publication.publicationHeld(unit.orElseThrow()))return;
         if(!active.enterAlone(request.runId()))return;
         try {
+            if (request.permit().parkedAttemptId() != null && !publication.publicationRetained(unit.orElseThrow(),
+                    new PublicationKey(request.permit().work().publicationKey()))) return;
             if(!publications.claim(request)) {
                 LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
                 return;

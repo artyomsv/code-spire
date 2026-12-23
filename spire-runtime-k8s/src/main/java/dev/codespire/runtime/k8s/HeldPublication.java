@@ -36,6 +36,11 @@ final class HeldPublication {
 
     /** One permit for one parked unit: its anchor as read, the permit, and the unit to publish with the permit's credential. */
     record Permit(ConfigMap anchor, UUID id, RunUnitSpec publication) {
+        boolean replaces(String mark) {
+            var env = publication.publisher().environment();
+            return "1".equals(env.get("SPIRE_REVIEW_FIX")) && mark.equals(env.get("SPIRE_PARKED_ATTEMPT"));
+        }
+
         String runId() {
             return publication.runId();
         }
@@ -63,7 +68,11 @@ final class HeldPublication {
         Call call = new Call(lines, mayStart, System.nanoTime() + config.publishWindow().toNanos());
         LatePod.Target target = new LatePod.Target(permit.runId(), LatePublisher.PERMITTED);
         Optional<String> marked = UnitAnchor.permitOf(permit.anchor());
-        if (marked.isPresent() && !marked.orElseThrow().equals(permit.id().toString())) {
+        if (marked.filter(permit::replaces).isPresent()) {
+            // Parking removes the old writer before advertising the checkpoint.
+            if (pods.podOf(target.podName(), call.deadline()) != null) throw new IllegalStateException(ANOTHER_PERMIT);
+            marked = Optional.empty();
+        } else if (marked.isPresent() && !marked.orElseThrow().equals(permit.id().toString())) {
             throw new IllegalStateException(ANOTHER_PERMIT);
         }
         try {
@@ -84,7 +93,7 @@ final class HeldPublication {
     void reconcile(Permit permit, Consumer<String> lines) {
         var env = permit.publication().publisher().environment();
         if (!env.containsKey("SPIRE_OBSERVE_HEAD") || env.containsKey("SPIRE_PERMITTED_HEAD")
-                || UnitAnchor.permitOf(permit.anchor()).filter(id -> !id.equals(permit.id().toString())).isPresent()) {
+                || UnitAnchor.permitOf(permit.anchor()).filter(id -> !id.equals(permit.id().toString()) && !permit.replaces(id)).isPresent()) {
             throw new IllegalArgumentException(ANOTHER_PERMIT);
         }
         long deadline = System.nanoTime() + config.publishWindow().toNanos();
@@ -121,7 +130,7 @@ final class HeldPublication {
             return refused;
         }
         try {
-            anchors.markPermit(runId, permit.id());
+            anchors.markPermit(runId, permit.id(), UnitAnchor.permitOf(permit.anchor()));
             pods.create(new UnitContext(permit.publication(), config, UnitAnchor.ownerOf(permit.anchor())),
                     LatePublisher.PERMITTED);
         } catch (KubernetesClientException notMade) {

@@ -143,14 +143,19 @@ public class WorkRunStore {
     }
 
     public void terminal(RunResult result) {
+        finish(result, null);
+    }
+
+    boolean finish(RunResult result, UUID attempt) {
         if (!(result instanceof RunResult.RunFinished || result instanceof RunResult.RunFailed))
             throw new IllegalArgumentException("A terminal result is required");
-        update("""
+        return update("""
                 UPDATE runworker.work_run SET final_result=?,state='finished',release_pending=?,updated_at=now()
                 WHERE run_id=? AND final_result IS NULL AND state<>'parked'
+                  AND (?::uuid IS NULL OR (state='publishing' AND permit_id=?))
                 """, encode(result.runId(), "final", result),
                 result instanceof RunResult.RunFinished finished && finished.pushedRef()!=null
-                        && !finished.agentUnobserved(), result.runId());
+                        && !finished.agentUnobserved(), result.runId(), attempt, attempt) == 1;
     }
 
     /** A single commit spends the permit and queues the refusal. Even a stale observer cannot finish a parked run. */

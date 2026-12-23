@@ -138,9 +138,15 @@ public class WorkPublicationClaims {
     }
 
     private static boolean isFor(WorkRunStore.Held held, WorkPublicationPermit permit) {
-        return "ready".equals(held.state()) && held.permit() == null && held.ready() != null
-                && held.execution().work().equals(permit.work())
-                && held.ready().head().equals(permit.head());
+        if (held.ready() == null || !held.execution().work().equals(permit.work())
+                || !held.ready().head().equals(permit.head())) return false;
+        if (permit.parkedAttemptId() == null) return "ready".equals(held.state()) && held.permit() == null;
+        if (!"parked".equals(held.state()) || held.permit() == null || !held.parkedChecked()) return false;
+        var spent = held.permit().permit();
+        return spent.reviewFix() && permit.parkedAttemptId().equals(spent.deliveryAttemptId())
+                && spent.work().equals(permit.work()) && spent.head().equals(permit.head())
+                && spent.expectedRemoteHead().equals(permit.expectedRemoteHead())
+                && java.util.Objects.equals(spent.mergedBaseTip(), permit.mergedBaseTip());
     }
 
     /** Asked after the locks and before a check is named: a permit that is not good must end none. */
@@ -165,13 +171,16 @@ public class WorkPublicationClaims {
     /** @return false when the permit ended, or was cancelled or revoked, since {@link #isAllowedNow} was asked */
     private boolean publishing(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-                UPDATE runworker.work_run SET state='publishing',permit=?,permit_id=?,updated_at=now() WHERE run_id=?
-                  AND state='ready' AND permit_id IS NULL AND
+                UPDATE runworker.work_run SET state='publishing',permit=?,permit_id=?,updated_at=now(),
+                    parked_result=NULL, parked_sent_at=NULL, parked_checked_at=NULL
+                WHERE run_id=? AND permit_id IS NOT DISTINCT FROM ? AND NOT checkpoint_lost
+                  AND state IN ('ready','parked') AND final_result IS NULL AND
                 """ + ALLOWED_NOW)) {
             ps.setBytes(1, store.encode(request.runId(), "permit", request));
             ps.setObject(2, request.permit().deliveryAttemptId());
             ps.setString(3, request.runId());
-            bindAllowedNow(ps, 4, request);
+            ps.setObject(4, request.permit().parkedAttemptId());
+            bindAllowedNow(ps, 5, request);
             return ps.executeUpdate() == 1;
         }
     }

@@ -73,7 +73,7 @@ final class HeldPublication {
             return;
         }
         RunResult result = isStopped ? worker.cancelledResult(held.execution(), observed) : observed;
-        worker.store.terminal(result.withPayer(held.execution().execution().payer()));
+        if (!worker.store.finish(result.withPayer(held.execution().execution().payer()), held.permit().permit().deliveryAttemptId())) return;
         worker.releasePublished(worker.store.find(id).orElseThrow(), publication);
     }
 

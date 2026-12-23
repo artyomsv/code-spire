@@ -46,6 +46,7 @@ class WorkRunWorkerTest {
         @Override public Optional<Held> find(String id){return Optional.of(new Held(stored,retained,"TEST-unit",state,ready,terminal,permit,Instant.now().minusSeconds(120)));}
         @Override public void buildResult(RunResult result){events.add("build-result");pending.add(result);if(!(result instanceof RunResult.RunWorkReady))terminal=result;}
         @Override public void cancelReady(RunResult cancellation) { terminal(cancellation); }
+        @Override boolean finish(RunResult result, UUID attempt) { terminal(result); return true; }
         @Override public void terminal(RunResult result){events.add("terminal");terminal=result;state="finished";pending.add(result);}
         @Override public boolean park(Held row) {
             assertEquals("publishing", state);

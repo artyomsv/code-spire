@@ -136,6 +136,39 @@ class WorkRunStoreTest {
         assertTrue(pending(command.runId()).isEmpty());
     }
 
+    @Test void aNewPermitMustConsumeTheExactParkedAttemptOnce() {
+        var command = prepared();
+        var ready = ready(command);
+        String id = command.runId();
+        store.recordUnit(id, "TEST-unit");
+        store.buildResult(ready);
+        Instant now = Instant.now();
+        var first = permit(command, command.work(), ready.head(), now.minusSeconds(1), now.plusSeconds(60))
+                .permit().onExistingBranch("a".repeat(40), null).forReviewFix();
+        var original = new RunCommand.PublishWorkRun(id, first, "TEST-old");
+        assertTrue(publications.claim(original));
+        var held = store.find(id).orElseThrow();
+        assertTrue(store.park(held));
+        store.checked(held, true);
+        var next = permit(command, command.work(), ready.head(), now.minusSeconds(1), now.plusSeconds(60))
+                .permit().onExistingBranch(first.expectedRemoteHead(), null).forReviewFix();
+        assertFalse(publications.claim(new RunCommand.PublishWorkRun(id, next.afterParking(UUID.randomUUID()), "TEST")));
+        var expired = permit(command, command.work(), ready.head(), now.minusSeconds(60), now.minusSeconds(1))
+                .permit().onExistingBranch(first.expectedRemoteHead(), null).forReviewFix().afterParking(first.deliveryAttemptId());
+        assertFalse(publications.claim(new RunCommand.PublishWorkRun(id, expired, "TEST")));
+        var retry = new RunCommand.PublishWorkRun(id, next.afterParking(first.deliveryAttemptId()), "TEST-new");
+        assertTrue(publications.claim(retry));
+        assertFalse(store.park(held));
+        assertFalse(store.finish(new RunResult.RunFailed(id, "CANCELLED", "TEST", false, null, List.of()), first.deliveryAttemptId()));
+        var current = store.find(id).orElseThrow();
+        assertEquals(retry, current.permit());
+        assertTrue(store.park(current));
+        store.checked(current, true);
+        assertFalse(publications.claim(original));
+        assertFalse(publications.claim(retry));
+        assertEquals(ready, store.find(id).orElseThrow().ready());
+    }
+
     @Test void aSpentPermitAndItsOutboxSurviveBothCrashWindows() {
         var command = prepared();
         String id = command.runId();
