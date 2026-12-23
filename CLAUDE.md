@@ -415,6 +415,11 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   those threads, so after every new blocking wait of a build, a `/fix` or a check ask `isAbandoned` (`WorkerStopped`)
   before you remove, record or report anything: an interrupted wait looks like a failed run. `RunSlotPools` makes both run
   pools before the library does, so a busy slot logs no blocked-thread warning; a new run lane needs its pool there too.
+  **Work waits for a slot** (artyomsv/code-spire#671, V160, ADR-050 amended 2026-12-23; in CI, not live-proven): a run worker
+  reports its slots on `cs.run-worker-status`; `FactoryQueue` sends the waiting drafts, builds and checks in `FactoryOrder`, and the
+  claim asks `FactorySlots`. A new state that counts as in use needs something that always ends it, and a test of that. Never
+  wait for the `factory-queue` lock, and write nothing about the wait into the row. A claim with no slot throws `NoFreeSlot`, which
+  ends the pass: never send a row after it, it would go out of order. No `run_worker` row means no limit.
   **Step 7, production** (branch `feat/k8s-production`, 2026-12-19; live-proven the same day with a stand-in agent
   on a local kind cluster with the run worker from the chart, and with a host-run worker on the home cluster (Longhorn)
   and on DOKS staging, in docs/factory/M5-K8S-FACTORY-ACCEPTANCE.md): a new block volume holds `lost+found`, so the

@@ -141,6 +141,7 @@ class WorkItemChangeCoverageTest {
         exempt.put("operator_seen", "accepted staleness: only the display name beside a past decision");
         exempt.put("llm_catalog_state", "not a work-item read: the model catalog is held in memory and swapped on"
                 + " llm_catalog_changed; no work-item screen shows the row");
+        exempt.put("run_worker", "not a work-item read: the factory queue and the bell read the run workers' slots");
         exempt.put("review_restart", "not a work-item read: the bell and the review page read a failed review's restart");
         for (String table : List.of("forge_api_usage", "forge_api_limit", "forge_api_refusal")) {
             exempt.put(table, "not a work-item read: the bell's forge API limit rows and the usage read; no work-item"

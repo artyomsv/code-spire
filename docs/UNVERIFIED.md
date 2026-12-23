@@ -33,6 +33,32 @@ evidence would settle it**.
 
 ---
 
+## Factory work waits for a free slot (2026-12-23, artyomsv/code-spire#671)
+
+**The claim.** The orchestrator sends no more drafts, builds and checks than the run workers have free build slots, in a
+fair order, and every slot comes back. Proven in CI against a real database, with written worker rows, a fake broker
+send and no run worker.
+
+**What is open.**
+- **Nothing is live-proven.** No run worker has reported to an orchestrator outside a test, and no test runs the two
+  together. The proof to make: two slots, and two repositories with three tickets each that take turns.
+- **An outage of the orchestrator.** A status is stored with the time of the database when it is read. Statuses
+  that nobody stored before an outage get a new time after it, so a worker that has gone can count for up to 90 seconds more.
+- **A worker that dies.** It counts for up to 90 seconds. Work that is sent in that time waits in Kafka for the next worker.
+- **A run that is sent again.** A run that is proven never to have started keeps its first start time when it is sent
+  again. So its slot can come back before the limit has passed since the second send, and one run too many is sent.
+- **More than the slots.** A `/fix` and a manual run do not wait, so with them more can be sent than there are slots. The
+  rest waits in Kafka.
+- **A slot that comes back is not a run that ended.** After `SPIRE_FACTORY_SLOT_HOLD_LIMIT` a run no longer counts, also when
+  its agent still runs. The next run then waits in Kafka.
+- **A policy that is saved while a build waits** stops that build with `policy_changed_before_dispatch`, as before. Work now
+  waits longer, so this can happen more often. Re-admit the item.
+- **Two orchestrators** were two threads on one database in the tests, never two processes.
+
+**What would settle it.** The live proof above, with a restart of the run worker while work waits.
+
+---
+
 ## AI providers: shared keys, budgets and the page (2026-12-22)
 
 **The claim.** One pool of keys pays for reviews and agent runs. A key can be replaced in place, stops at its budget, and

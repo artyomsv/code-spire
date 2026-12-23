@@ -288,6 +288,20 @@ check each take one build slot until they end. Reviews have slots of their own a
 
 Each is a whole number of at least 1. The run worker logs both numbers when it starts ("run slots of this worker").
 
+**Work waits for a free slot in the database.** The run worker tells the orchestrator its build slots every 30 seconds, and
+the orchestrator sends no more work than that. What goes first: a check, then a build that continues an item (a later
+step, a retry, a fix), then a first build, then a specification or a plan. Inside each kind the repository with the fewest
+runs in hand goes first. Work that waits moves up one kind every 30 minutes. A `/fix` and a run that you start by hand do
+not wait here, but they count.
+
+- When work waits and no run worker with a build slot has reported for 90 seconds, the bell says so. Start the run worker,
+  or switch its build lane on.
+- A run that has not ended after `SPIRE_FACTORY_SLOT_HOLD_LIMIT` (90m; chart value `factory.slotHoldLimit`) no longer
+  counts, and the bell names it. Keep this above `SPIRE_FACTORY_WALL_CLOCK_SECONDS`, or the orchestrator logs a warning.
+- An older run worker does not report. While no worker has ever reported, all work is sent at once, as before.
+- To go back to an older run worker, stop the new one and empty the table: `DELETE FROM orchestrator.run_worker;`. Without
+  that, work waits for ever.
+
 **On Docker**, one slot needs up to 2 CPUs and 4 GiB for its agent, plus its helper containers. Nothing checks the host:
 make sure it has that much free for every slot, reviews included. Then set the variable and run `docker compose up -d`
 again with the same files and profile. A build slot number that is not a number stops the worker, with a message that

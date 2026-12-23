@@ -8,7 +8,6 @@ import dev.codespire.contract.work.WorkVerification;
 import dev.codespire.orchestrator.factory.BuildDefaults;
 import dev.codespire.orchestrator.factory.RunLaunch;
 import io.quarkus.narayana.jta.QuarkusTransaction;
-import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
@@ -17,13 +16,12 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Sends the verify for a started verify attempt (M4). The claim commits before the command goes on the bus,
+ * Sends the verify for a started verify attempt (M4) when {@link FactoryQueue} says so. The claim commits before the command goes on the bus,
  * and an uncertain send is never resent automatically: the worker's own claim makes a duplicate harmless,
  * but nothing here should rely on that to decide what happened.
  */
@@ -33,27 +31,17 @@ public class WorkVerifyDispatcher {
     @Inject WorkItemStore store;
     @Inject WorkVerifyTransport transport;
     @Inject WorkVerifyResults results;
+    @Inject FactorySlots slots;
 
-    @Scheduled(every = "${spire.work-run-interval:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
-    public void drain() {
-        List<UUID> pending = new ArrayList<>();
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("SELECT attempt_id FROM work_verify_effect WHERE state='pending' ORDER BY created_at LIMIT 20");
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) pending.add(rs.getObject(1, UUID.class));
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-        for (UUID attempt : pending) dispatch(attempt);
-    }
-
-    public void dispatch(UUID attempt) {
-        RunCommand.VerifyWork command = QuarkusTransaction.requiringNew().call(() -> claim(attempt));
-        if (command == null) return;
+    /** @return whether the check holds a slot now: it was sent, or nobody can say that it was not
+     *  @throws NoFreeSlot when the check may go and no slot is free for it */
+    public boolean dispatch(FactoryTurn turn) {
+        UUID attempt = turn.attemptId();
+        RunCommand.VerifyWork command = QuarkusTransaction.requiringNew().call(() -> claim(turn));
+        if (command == null) return false;
         if (command.commands().isEmpty()) {
-            // Nothing to run: the answer is known here, so no run worker is asked. The row is still pending until the
-            // result is stored, so a crash in between only repeats this.
-            results.apply(new RunVerification.RunWorkVerified(command.runId(), command.work(), new WorkVerification(attempt, command.head(),
-                    WorkVerification.Outcome.UNVERIFIED, WorkVerification.NO_CHECKS, List.of())));
-            return;
+            answerWithoutCommands(command);
+            return false;
         }
         RunLaunch.Outcome outcome;
         try { outcome = transport.dispatch(command); }
@@ -70,9 +58,41 @@ public class WorkVerifyDispatcher {
             ps.setObject(3, attempt);
             ps.executeUpdate();
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+        return !"pending".equals(state);
     }
 
-    private RunCommand.VerifyWork claim(UUID attempt) {
+    /** Ends a check that needs no run worker: a stale one is refused, one with no commands is answered. Never sends. */
+    void settle(UUID attempt) {
+        RunCommand.VerifyWork command = QuarkusTransaction.requiringNew().call(() -> stillWaiting(attempt));
+        if (command != null && command.commands().isEmpty()) answerWithoutCommands(command);
+    }
+
+    /**
+     * Nothing to run: the answer is known here, so no run worker is asked. The row is still pending until the result is
+     * stored, so a crash in between only repeats this.
+     */
+    private void answerWithoutCommands(RunCommand.VerifyWork command) {
+        results.apply(new RunVerification.RunWorkVerified(command.runId(), command.work(), new WorkVerification(command.attemptId(),
+                command.head(), WorkVerification.Outcome.UNVERIFIED, WorkVerification.NO_CHECKS, List.of())));
+    }
+
+    /** @return the check, claimed when it has commands to run; null when there is nothing to do */
+    private RunCommand.VerifyWork claim(FactoryTurn turn) {
+        RunCommand.VerifyWork command = stillWaiting(turn.attemptId());
+        if (command == null || command.commands().isEmpty()) return command;
+        try (Connection c = dataSource.getConnection()) {
+            slots.requireFree(c, turn);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='dispatch_claimed',sent_at=now(),sent_limit_seconds=? WHERE attempt_id=?")) {
+                ps.setLong(1, command.timeoutSeconds());
+                ps.setObject(2, turn.attemptId());
+                ps.executeUpdate();
+            }
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+        return command;
+    }
+
+    /** Locks the item and the row to the end of the transaction. @return the check if it still waits; a stale one is refused */
+    private RunCommand.VerifyWork stillWaiting(UUID attempt) {
         try (Connection c = dataSource.getConnection()) {
             String id;
             try (PreparedStatement ps = c.prepareStatement("SELECT work_item_id FROM work_verify_effect WHERE attempt_id=?")) {
@@ -94,11 +114,6 @@ public class WorkVerifyDispatcher {
             if (!isStillVerifying(item, attempt, generation, head)) {
                 refuse(c, attempt);
                 return null;
-            }
-            if (item.preparation().verifyCommands().isEmpty()) return commandFor(item, attempt);
-            try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='dispatch_claimed' WHERE attempt_id=?")) {
-                ps.setObject(1, attempt);
-                ps.executeUpdate();
             }
             return commandFor(item, attempt);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }

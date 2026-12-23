@@ -335,6 +335,18 @@ Claude Code reviews on an API key (the "Step 3b" part below), is on PR #404; its
 (docs/factory/HARNESS-REVIEWS-3B-ACCEPTANCE.md). Supersedes ADR-018's rule for a review that runs on a harness: such a review's call is not
 brokered to the review worker as an `LlmCredential`; it runs as a factory run.
 
+**Amended 2026-12-23 (artyomsv/code-spire#671, work waits for a free slot).** The orchestrator sends a draft, a build of a
+work item or a check only while the run workers have a free build slot, so the queue is the database and not Kafka.
+Each run worker reports its slots every 30 s; a worker that is silent for 90 s has none. In use are the runs with no end
+yet and the checks with no answer yet, each for a limited time, because a slot that never comes back is worse than one run
+too many. The order is: a check, a build that continues an item, a first build, a draft; the repository with the fewest in
+use; the oldest. A row moves up one rank every 30 minutes with no upper end, so nothing waits for ever. The claim tries
+an advisory lock and never waits for it: the next pass comes in seconds, and a wait inside a claim could deadlock with
+the row locks it holds. A `/fix` and a manual run are sent at once, because a person waits for them, and they count.
+A pass ends at the first claim that finds no slot, because a slot that becomes free a moment later belongs to the row that
+missed it. While no worker has ever reported there is no limit, which is what an install with an older worker needs. Rejected: a number of
+slots in the orchestrator's own settings, because it would drift from the workers'; and priorities in Kafka, which has none.
+
 **Amended 2026-12-22 (artyomsv/code-spire#668, several factory runs at a time).** The build lane has a named pool too,
 `build-runs`, with `SPIRE_RUN_BUILD_CONCURRENCY` slots for each run worker (default 1). A specification, a plan, a build,
 a `/fix` and a check each take one slot, whatever their kind. The lane is unordered: each run has one execute command, and

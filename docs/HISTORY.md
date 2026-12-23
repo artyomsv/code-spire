@@ -4516,3 +4516,18 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     in the item's events, and an older orchestrator cannot load the item. An older run worker cannot read such a result that
     was not sent yet, and then sends no later one. To retry or stop the item does not remove it. Then go back only with a
     backup of the database from before the upgrade, or to a version that knows the reason.
+- **Factory work waits for a free slot, in a fair order (2026-12-23, artyomsv/code-spire#671).** Part 2 of
+  artyomsv/code-spire#666. Tested in CI, not live-proven. A run worker reports its build slots on `cs.run-worker-status`
+  every 30 s (V160 `run_worker`). `FactoryQueue` replaces the three schedules that sent every waiting row at once: one pass
+  orders the drafts, builds and checks together (`FactoryOrder`) and the claim of each asks `FactorySlots` for a free slot
+  under a lock that is tried and never waited for. Before, the first repository with ten tickets filled Kafka, and
+  the next repository waited behind all of them.
+  - **Found on the way.** A check whose item has no execution any more was never closed by `WorkVerifyDeadline`: it skipped
+    the row for ever. With slots that would hold one for ever, so the deadline now closes the row.
+
+  Upgrading (V160 runs at start, nothing to set):
+  - Roll the orchestrator before the run worker. While no worker has reported, all work is sent at once, as before.
+  - Upgrade every run worker. An older one beside a new one does not report, so its slots are not counted.
+  - To go back to an older run worker, stop the new one and run `DELETE FROM orchestrator.run_worker;`. Without that no
+    work is sent: the orchestrator knows of a worker and sees none.
+  - While the orchestrator itself is replaced, the old one still sends without a limit. That work waits in Kafka, as before.

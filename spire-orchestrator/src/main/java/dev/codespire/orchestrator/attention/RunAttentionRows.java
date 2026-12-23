@@ -5,7 +5,9 @@ import dev.codespire.contract.attention.AttentionView.Severity;
 import dev.codespire.orchestrator.factory.BlockedChanges;
 import dev.codespire.orchestrator.factory.PoolHealth;
 import dev.codespire.orchestrator.factory.SeatSentences;
+import dev.codespire.orchestrator.work.FactoryQueueAttentionRows;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -70,7 +72,11 @@ public class RunAttentionRows {
 
     static final String SEATS_CODE = "SEATS_RESTING";
 
+    @Inject
+    FactoryQueueAttentionRows queueRows;
+
     void collect(Connection c, List<AttentionView> rows) throws SQLException {
+        queueRows.collect(c, rows);
         collectPushGateRefusals(c, rows);
         collectUncertainDispatches(c, rows);
         collectPoolExhaustion(c, rows);
@@ -197,7 +203,7 @@ public class RunAttentionRows {
                                 + ". That change was not pushed; checkpoints this run pushed earlier may "
                                 + "already be on its branch. Read the paths, then acknowledge this.",
                         "/",
-                        "/api/runs/" + runId + "/attention-ack")
+                        RunAttentionLinks.dismissRefusedPush(runId))
                         .withSince(StoredTime.of(rs, "ended_at")));
             }
         }

@@ -85,6 +85,17 @@ that hands over no artifact, an empty one, or one the publisher refused fails as
 retryable, usage charged; orchestrator V97 widens the `failure_cause` CHECK). The unit is destroyed once the result
 is decided and never enters the held store. The orchestrator projects `RunWorkArtifact` as `succeeded` with no
 pushed ref, charges it under the run's kind, and neither proposes it nor hands it to the work-run inbox.
+**What may be sent** (artyomsv/code-spire#671). `FactoryQueue` looks at every waiting draft, build and check each
+`spire.work-run-interval`, in the order of `FactoryOrder`: a check, a build that continues an item (a later step, a retry,
+a land fix, a review fix), a first build, a draft; then the repository with the fewest in use; then the oldest. A row
+moves up one rank for each 30 minutes it has waited. A row counts for its repository only when it took a slot. The claim
+counts again under a lock, so a row that another orchestrator's work moved back takes no slot. The first claim that finds
+no slot for its row ends the sending of that pass, so nothing goes out of order; the checks that are left are then
+only refused when stale, or answered when they have no commands. The claim of each row asks `FactorySlots` for a free slot after its own
+row and item checks. Capacity is the sum of the slots of the workers seen in the last 90 s. In use are the runs that are
+`queued`, `running` or `dispatch_uncertain` and not reviews, each for at most `spire.factory-slot-hold-limit` (90 min) from its
+agent's start or else its own, and the checks that are `sent` or `uncertain`, which their deadline ends. No worker ever seen: no limit.
+A check with no commands needs no slot. A waiting row stays `pending` and nothing about the wait is written to it.
 `WorkPrepareDispatcher` dispatches a specification run from its `work_prepare_effect` row (slice 6): it reads the
 ticket and the head of the setup's base branch, claims the row `pending → uncertain` under the item lock, and sends;
 an uncertain send is never repeated, only M2's dispatch resolution re-arms it. A read that did not answer (a tracker
@@ -875,6 +886,7 @@ active `LlmProvider`/`DiffSource`. Adding a plugin = new bean, no core edit.
 | `cs.agent-reviews` | `GenerateAgentReview`, keyed by reviewId: the review worker's agent lane, read unordered on its own pool (`SPIRE_REVIEW_AGENT_CONCURRENCY`, default 4) and acked only once the record's work is done: its answer or failure announced, or a live claim of another delivery answering it. A failed read, call or announcement nacks it (`cs.dlq`), and the orchestrator's next replay or re-send asks again; a worker that dies leaves its record for Kafka to deliver again. AgentLaneBudget requires the ack threshold to exceed two calls (a thread's, then its own) plus 300 s. So one review's agents run side by side instead of holding its `cs.commands` partition in turn |
 | `cs.run-control` | CancelRun, SteerRun, PublishWorkRun and HoldWorkRun; each worker consumes control independently |
 | `cs.run-results` | RunStarted, RunWorkReady, RunCredentialObserved and terminal RunFinished/RunWorkArtifact/RunReviewArtifact/RunFailed facts |
+| `cs.run-worker-status` | `RunWorkerStatus(workerId, arm, buildSlots, sequence, at)`, keyed by worker ID: how many factory runs one run worker takes at a time. Sent after its startup checks, every 30 s, and with 0 slots when it stops; a worker whose build lane is off always says 0. The orchestrator stores the last one of each worker with its own database's time (V160 `run_worker`), and only when its `sequence` is higher than the stored one: the worker counts its statuses from 1 and has a new ID after each start, so a record read twice changes nothing. A worker not seen for 90 s has no slots; one not seen for 24 h is forgotten when another one reports. The consumer ignores a failure and never dead-letters: the next status is 30 s away |
 | `cs.run-events` | Bounded run transcript facts, independent of workflow decisions |
 | `cs.integration` | Retained legacy SCM ingress; new consumers dead-letter it with a provenance repair reason |
 | `cs.commands` | action + record commands |
