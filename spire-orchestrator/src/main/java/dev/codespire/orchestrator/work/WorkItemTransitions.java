@@ -28,6 +28,7 @@ public class WorkItemTransitions {
     @Inject WorkGateAnswers answers;
     @Inject dev.codespire.orchestrator.factory.FixPermissionService permissions;
     @Inject WorkVerifyNotPassed notPassed;
+    @Inject WorkStepAssembly stepAssembly;
     public record Observation(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence, WorkArtifacts.Evidence artifacts,WorkPreparation preparation) {
         public Observation(WorkSourceRegistry.Source source,WorkPolicyRegistry.Policy policy,WorkEvidence evidence) {
             this(source,policy,evidence,WorkArtifacts.Evidence.absent(),null);
@@ -77,14 +78,16 @@ public class WorkItemTransitions {
                 WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
                 Outcome refused = command.refusal(c, history, item);
                 if (refused != null) return refused;
+                if ("build".equals(item.phase()) && !stepAssembly.retry(c, item).equals(command.checked().preview().retry()))
+                    return new Outcome(409, "resume_preview_changed", item);
                 WorkItemEvent resumed = command.continued(item, this);
-                if (!capability.available(resumed, "review")) return new Outcome(409, "review_capability_unavailable", item);
+                if (!capability.available(resumed, resumed.phase())) return new Outcome(409, resumed.phase() + "_capability_unavailable", item);
                 UUID decision = UUID.randomUUID();
                 String cause = "operator-resume:" + command.request().choice() + ":" + decision;
                 store.appendDecision(c, history, resumed, cause);
                 history = store.history(id);
                 WorkItemEvent next = WorkItemLifecycle.enter(resumed, resumed, history.size(), false, clock.now(), true, decision, entryMode(history));
-                store.appendDecision(c, history, next, cause + ":review");
+                store.appendDecision(c, history, next, cause + ":" + resumed.phase());
                 return new Outcome(200, next.reason(), next);
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
             catch (java.io.IOException failure) { throw new IllegalStateException("Cannot persist operator resume", failure); }

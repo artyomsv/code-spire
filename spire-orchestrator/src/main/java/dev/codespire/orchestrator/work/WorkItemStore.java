@@ -27,6 +27,7 @@ public class WorkItemStore {
     @Inject EncryptionService encryption;
     @Inject dev.codespire.orchestrator.factory.BuildDefaults buildDefaults;
     @Inject WorkDraftProjection drafts;
+    @Inject WorkStepAssembly steps;
 
     private static void validateId(String id) {
         if (!id.matches("work-v1-[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid work item id");
@@ -181,7 +182,10 @@ public class WorkItemStore {
             }
         }
         // Apart from the block above: an item that stopped by itself refuses no delivery and no land row twice.
-        if(prEnded || takenOver)WorkRunHoldOutbox.holdRunsAgainOf(c,item.workItemId());
+        if ("HUMAN_TAKEOVER".equals(item.milestone()) && WorkStepAssembly.ordinaryBuild(item)) {
+            // No delivery permit exists for a parked predecessor. Revoke the interrupted worker as usual.
+            WorkRunHoldOutbox.holdExcept(c, item.workItemId(), steps.retry(c, item).checkpointRun());
+        } else if(prEnded || takenOver)WorkRunHoldOutbox.holdRunsAgainOf(c,item.workItemId());
         else if(WorkRunHoldOutbox.dropsItsBuilds(item))WorkRunHoldOutbox.holdRunsOf(c,item.workItemId());
         try(PreparedStatement ps=c.prepareStatement("UPDATE work_item SET slot_reserved=? WHERE id=?")) {
             ps.setBoolean(1,item.progress().reserved());ps.setString(2,item.workItemId());ps.executeUpdate();

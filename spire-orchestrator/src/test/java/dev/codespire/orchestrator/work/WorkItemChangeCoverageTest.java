@@ -140,6 +140,9 @@ class WorkItemChangeCoverageTest {
         exempt.put("event_log", "covered: WorkItemStore.append upserts work_item in the same transaction as every work-item event");
         exempt.put("build_store", ACTION_ONLY);
         exempt.put("build_store_selection", ACTION_ONLY);
+        // The uncached resume preview is a snapshot. The command and queue claim reread parked evidence.
+        exempt.put("work_phase_attempt", "attempt changes accompany a work_item event");
+        exempt.put("work_run_hold_outbox", "takeover and release decisions accompany a work_item event");
         exempt.put("factory_run", "step_index is set once when a run is dispatched and never updated; a run in a build slot is " + QUEUE);
         exempt.put("work_verify_effect", QUEUE);
         exempt.put("work_prepare_effect", QUEUE);
@@ -154,9 +157,6 @@ class WorkItemChangeCoverageTest {
         }
         for (String table : List.of("harness_credential", "context_provider",
                 "provider_author", "repository_fix_actor", "work_activity_interval", "work_activity_receipt", "work_land_observation",
-                "work_phase_attempt",
-                // A gate answer reads it to confirm a held build before it opens a replacement verify gate.
-                "work_run_hold_outbox",
                 // Deleting a key asks whether a review round recorded it.
                 "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.

@@ -25,6 +25,32 @@ import org.junit.jupiter.api.Test;
 class FactoryQueueKindsIT extends WorkStepsFixture {
 
     @Inject FactoryQueueView view;
+    @Inject WorkItemControl control;
+    @Inject WorkResumePreview previews;
+
+    @Test
+    void resumedStepWaitsForCapacityAndClaimsOnce() throws Exception {
+        String id = building("autonomous", 95, 2);
+        var parked = last();
+        passStep(id, "1".repeat(40), "TEST-first");
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        var preview = previews.preview(id);
+        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, preview.revision(),
+                preview.binding(), "TEST-retry");
+        assertEquals(200, control.resume(id, "TEST-admin", request).status());
+        assertEquals(List.of(Kind.CONTINUATION), queueKinds());
+        var turn = EffectDrain.turn(store.load(id).progress().attemptId());
+        workerWithSlots(0);
+        assertThrows(NoFreeSlot.class, () -> builds.dispatch(turn));
+        assertEquals(2, heldCommands.size());
+        // The revoked build may still occupy a worker slot.
+        workerWithSlots(2);
+        assertTrue(builds.dispatch(turn));
+        assertFalse(builds.dispatch(turn));
+        assertEquals(3, heldCommands.size());
+        assertEquals(parked.runId(), last().execution().startFromRunId());
+        assertEquals(3, store.load(id).progress().runs());
+    }
 
     /** The build of an item is in {@link FactoryQueueViewIT}. */
     @Test

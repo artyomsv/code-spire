@@ -38,6 +38,48 @@ public class WorkStepAssembly {
      */
     public record Start(String fromRunId, String fromHead, boolean required, String failure) {}
 
+    /** A one-based position and its only safe start. No verify output leaves the assembly. */
+    public record Retry(int step, int total, String checkpointRun, String head, String refusal) {}
+
+    static boolean ordinaryBuild(WorkItemEvent item) {
+        return "build".equals(item.phase()) && item.preparation() != null
+                && (item.progress().execution() == null || item.progress().execution().pullRequest() == null);
+    }
+
+    Retry retry(Connection c, WorkItemEvent item) throws SQLException {
+        WorkSteps steps = item.steps();
+        int step = steps == null ? 1 : steps.index() + 1;
+        int total = steps == null ? 1 : steps.total();
+        if (step > total) return new Retry(step, total, null, null, "no_interrupted_step");
+        if (!WorkStepTransitions.validPrefix(c, item))
+            return new Retry(step, total, null, null, "step_chain_mismatch");
+        Start selected;
+        try {
+            selected = candidate(c, item);
+        } catch (IllegalStateException unreadable) {
+            return new Retry(step, total, null, null, "checkpoint_unconfirmed");
+        }
+        if (selected == null) return new Retry(step, total, null, null, CHECKPOINT_LOST);
+        String run = selected.fromRunId();
+        if (run == null) return new Retry(step, total, null, item.preparation().baseCommit(), null);
+        Integer index = null;
+        if (steps != null) {
+            index = steps.chainRun().filter(s -> run.equals(s.execution().runId()))
+                    .map(WorkSteps.StepResult::index).orElse(steps.index());
+        }
+        if (!WorkStepTransitions.dispatchMatches(c, item, run, selected.fromHead(), index, null))
+            return new Retry(step, total, null, null, "checkpoint_unconfirmed");
+        return new Retry(step, total, run, selected.fromHead(), null);
+    }
+
+    private Start candidate(Connection c, WorkItemEvent item) throws SQLException {
+        if (item.steps() != null) return start(c, item).orElse(null);
+        return verifyHistory.lastNotPassed(c, item.workItemId(), item.generation())
+                .filter(p -> WorkVerifyHistory.checkpointReadable(p.verification()))
+                .map(p -> new Start(p.runId(), p.head(), true, ""))
+                .orElse(new Start(null, null, false, ""));
+    }
+
     /** The current step's build: its index, prompt and start. */
     public record Step(int index, String prompt, Start start) {}
 

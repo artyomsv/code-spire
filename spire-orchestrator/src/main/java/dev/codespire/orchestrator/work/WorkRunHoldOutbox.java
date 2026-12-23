@@ -57,7 +57,16 @@ final class WorkRunHoldOutbox {
      * ticket of a build whose hold was missed gets it sent again.
      */
     static void holdRunsAgainOf(Connection connection, String workItemId) throws SQLException {
-        insert(connection, HOLD_EACH_RUN + " ON CONFLICT (run_id) DO UPDATE SET created_at=now()", workItemId);
+        holdExcept(connection, workItemId, null);
+    }
+
+    static void holdExcept(Connection connection, String workItemId, String parked) throws SQLException {
+        try (var ps = connection.prepareStatement(HOLD_EACH_RUN
+                + " AND run_id IS DISTINCT FROM ? ON CONFLICT (run_id) DO UPDATE SET created_at=now()")) {
+            ps.setString(1, workItemId);
+            ps.setString(2, parked);
+            ps.executeUpdate();
+        }
     }
 
     private static void insert(Connection connection, String sql, String workItemId) throws SQLException {

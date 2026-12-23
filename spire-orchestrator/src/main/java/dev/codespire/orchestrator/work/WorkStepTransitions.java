@@ -150,7 +150,59 @@ public class WorkStepTransitions {
         }
     }
 
-    private static boolean completed(Connection c, UUID attempt) throws SQLException {
+    /** Replay the completed prefix against its original dispatches. Only the selected bundle must still be parked. */
+    static boolean validPrefix(Connection c, WorkItemEvent item) throws SQLException {
+        var steps = item.steps();
+        if (steps == null) return true;
+        if (item.progress().steps() != steps.index()) return false;
+        String head = item.preparation().baseCommit();
+        boolean bundle = false;
+        for (var step : steps.completed()) {
+            var execution = step.execution();
+            var binding = execution.build();
+            if (!binding.workItemId().equals(item.workItemId()) || binding.generation() != item.generation()
+                    || !binding.preparationBinding().equals(item.preparation().binding()) || execution.pullRequest() != null
+                    || step.empty() != head.equals(execution.head()) || step.holdsBundle() != (bundle || !step.empty())
+                    || !dispatchMatches(c, item, execution.runId(), execution.head(), step.index(), binding.buildAttemptId()))
+                return false;
+            head = execution.head();
+            bundle = step.holdsBundle();
+        }
+        return true;
+    }
+
+    /** A null attempt checks the live start. Historical dispatches can already have been released. */
+    static boolean dispatchMatches(Connection c, WorkItemEvent item, String run, String head, Integer index,
+                                   UUID historicalAttempt) throws SQLException {
+        try (var ps = c.prepareStatement("""
+                SELECT b.attempt_id, r.status, b.result_payload IS NULL,
+                       NOT EXISTS (SELECT 1 FROM work_run_hold_outbox h WHERE h.run_id=r.run_id),
+                       NOT EXISTS (SELECT 1 FROM work_run_effect s WHERE s.required_start_run_id=r.run_id
+                                   AND s.ready_payload IS NOT NULL)
+                FROM factory_run r JOIN work_run_effect b ON b.run_id=r.run_id
+                    AND b.attempt_id=r.work_phase_attempt_id AND b.work_item_id=r.work_item_id
+                JOIN work_phase_attempt a ON a.id=b.attempt_id AND a.state='completed'
+                WHERE r.run_id=? AND r.work_item_id=? AND r.kind='BUILD' AND r.checkpoint_head=?
+                  AND r.step_index IS NOT DISTINCT FROM ? AND b.generation=? AND b.preparation_binding=?
+                  AND b.ready_processed AND b.ready_payload IS NOT NULL
+                FOR SHARE OF r,b
+                """)) {
+            ps.setString(1, run);
+            ps.setString(2, item.workItemId());
+            ps.setString(3, head);
+            ps.setObject(4, index, java.sql.Types.INTEGER);
+            ps.setLong(5, item.generation());
+            ps.setString(6, item.preparation().binding());
+            try (var rs = ps.executeQuery()) {
+                if (!rs.next()) return false;
+                if (historicalAttempt != null) return historicalAttempt.equals(rs.getObject(1));
+                return "awaiting_delivery".equals(rs.getString(2)) && rs.getBoolean(3)
+                        && rs.getBoolean(4) && rs.getBoolean(5);
+            }
+        }
+    }
+
+    static boolean completed(Connection c, UUID attempt) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT state FROM work_phase_attempt WHERE id=?")) {
             ps.setObject(1, attempt);
             try (ResultSet rs = ps.executeQuery()) {

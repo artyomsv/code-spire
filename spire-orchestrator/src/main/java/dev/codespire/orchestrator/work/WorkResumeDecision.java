@@ -30,13 +30,19 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
                 .filter(o -> o.choice() == request.choice()).findFirst().orElseThrow();
         if (!option.isAvailable()) return new Outcome(409, option.refusals().getFirst(), item);
         if (!request.binding().equals(preview.binding())) return new Outcome(409, "resume_preview_changed", item);
-        if (request.choice() != ResumeOptions.Choice.CONTINUE || !"review".equals(item.phase()))
+        if (request.choice() != ResumeOptions.Choice.CONTINUE || (!"review".equals(item.phase()) && preview.retry() == null))
             return new Outcome(409, "resume_choice_not_supported", item);
         return null;
     }
 
     WorkItemEvent continued(WorkItemEvent item, WorkItemTransitions transitions) {
         Observation observed = checked.observation();
+        if ("build".equals(item.phase())) {
+            return item.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
+                    transitions.select(observed, item), "build", "awaiting_input", "resume_continue", "OPERATOR_RESUMED",
+                    null, item.progress().supersedeBuild()).controlled(item.control().action(subject, request.note(),
+                            checked.preview().retry().head()).withBuildStart(item.generation(), checked.preview().retry().checkpointRun()));
+        }
         String head = checked.preview().targets().workBranch().head();
         WorkExecution prior = item.progress().execution();
         boolean same = head.equals(prior.head());

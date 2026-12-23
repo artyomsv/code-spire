@@ -39,6 +39,13 @@ public record WorkProgress(UUID attemptId, String attemptPhase, String attemptSt
         if(calls>=limits.maxCallsPerItem())return "maxCallsPerItem";
         return null;
     }
+    /** Release the interrupted attempt without claiming its result or charging another run. */
+    public WorkProgress supersedeBuild() {
+        if (!"build".equals(attemptPhase) || !"started".equals(attemptState)) return this;
+        return new WorkProgress(attemptId, attemptPhase, "superseded", false, startedAt, runs, steps,
+                wallSeconds, costMillicents, calls, usageUnknown, execution);
+    }
+
     public WorkProgress finish(long wall,long cost,long callCount) {
         if(wall<0 || cost<0 || callCount<0)throw new IllegalArgumentException("Usage cannot be negative");
         return new WorkProgress(attemptId,attemptPhase,"completed",false,startedAt,runs,steps,

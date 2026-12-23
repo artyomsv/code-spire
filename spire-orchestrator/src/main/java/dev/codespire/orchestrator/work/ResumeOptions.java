@@ -19,7 +19,7 @@ public final class ResumeOptions {
         }
     }
 
-    record Evidence(Targets targets, WorkArtifacts.Evidence artifacts, String setupFailure,
+    record Evidence(Targets targets, WorkArtifacts.Evidence artifacts, WorkStepAssembly.Retry retry, String setupFailure,
                     Set<String> capabilities, List<String> common, String restartHold) {}
 
     private final WorkItemEvent item;
@@ -55,7 +55,11 @@ public final class ResumeOptions {
     private Option continuation() {
         List<String> reasons = common();
         String phase = item.phase();
-        if (!"review".equals(phase)) reasons.add("resume_choice_not_supported");
+        if (!"review".equals(phase) && evidence.retry() == null) reasons.add("resume_choice_not_supported");
+        if (evidence.retry() != null) {
+            add(reasons, evidence.restartHold());
+            add(reasons, evidence.retry().refusal());
+        }
         if ("review".equals(phase)) {
             add(reasons, evidence.restartHold());
             if (item.steps() != null && !item.steps().done()) reasons.add("plan_steps_incomplete");
@@ -84,7 +88,7 @@ public final class ResumeOptions {
             default -> "Continuation is unavailable for this phase.";
         };
         String target = evidence.targets().pullRequest() == null
-                ? "Keep usable checkpoints and the planned branch."
+                ? "The new attempt gets its own unpublished branch."
                 : "Keep the branch and pull request open. Retain usable checkpoints and use the current branch head.";
         return "Keep this generation, approved drafts and completed steps. " + target + " " + action;
     }
@@ -101,14 +105,7 @@ public final class ResumeOptions {
         }
         if (targets.preparedBase().head() == null) reasons.add("prepared_base_unavailable");
         else if (!targets.preparedBase().head().equals(targets.preparedCommit())) reasons.add("prepared_base_changed");
-        WorkSteps steps = item.steps();
-        if (steps == null) return targets.preparedCommit();
-        if (steps.done()) reasons.add("no_interrupted_step");
-        if (steps.chainRun().filter(step -> steps.lost().contains(step.execution().runId())).isPresent()) {
-            reasons.add("checkpoint_missing");
-            return null;
-        }
-        return steps.startHead(targets.preparedCommit());
+        return evidence.retry() == null ? null : evidence.retry().head();
     }
 
     private Option restart(Choice choice) {

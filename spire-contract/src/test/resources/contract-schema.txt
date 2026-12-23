@@ -127,7 +127,7 @@ WorkAcceptance(gateId: java.util.UUID, resolver: java.lang.String, note: java.la
 PullRequestRef(number: long, url: java.lang.String, draft: java.lang.Boolean)
 
 # WorkControl
-WorkControl(runId: java.lang.String, build: dev.codespire.contract.work.WorkRunBinding, branch: java.lang.String, factoryActor: java.lang.String, reviewerActor: java.lang.String, operator: java.lang.String, note: java.lang.String, observedHead: java.lang.String, trackerActor: java.lang.String)
+WorkControl(runId: java.lang.String, build: dev.codespire.contract.work.WorkRunBinding, branch: java.lang.String, factoryActor: java.lang.String, reviewerActor: java.lang.String, operator: java.lang.String, note: java.lang.String, observedHead: java.lang.String, trackerActor: java.lang.String, resumeBuildGeneration: java.lang.Long, resumeCheckpointRun: java.lang.String)
 
 # WorkVerification
 WorkVerification(attemptId: java.util.UUID, head: java.lang.String, outcome: dev.codespire.contract.work.WorkVerification$Outcome, reason: java.lang.String, checks: java.util.List<dev.codespire.contract.work.WorkVerification$CheckResult>)
