@@ -167,22 +167,12 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         return config.publishWindow();
     }
 
-    /**
-     * Every pod and every Secret go; the anchor stays, marked first, so the unit is still discoverable
-     * ({@link UnitTeardown#cancel}). The publisher pod of a permit is left to its own deadline.
-     */
-    @Override
-    public void cancelRequested(RunHandle handle) {
-        String runId = handle.runId();
-        publishing.forget(runId);
-        teardown.cancel(runId, () -> attachments.closeAll(runId), true);
+    @Override public void cancelRequested(RunHandle handle) {
+        teardown.cancel(handle.runId(), new UnitTeardown.Sessions(publishing, attachments), PermitSparing.Reason.EXPLICIT);
     }
 
-    @Override
-    public void cancel(RunHandle handle) {
-        String runId = handle.runId();
-        publishing.forget(runId);
-        teardown.cancel(runId, () -> attachments.closeAll(runId));
+    @Override public void cancel(RunHandle handle) {
+        teardown.cancel(handle.runId(), new UnitTeardown.Sessions(publishing, attachments), PermitSparing.Reason.WATCHDOG);
     }
 
     /** Its create reads the unit's cancel mark between its steps, so a cancel must set it for any unit. */
@@ -232,14 +222,12 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         return held.isHeld(handle.runId());
     }
 
-    @Override
-    public boolean publicationRetained(RunHandle handle, PublicationKey binding) {
+    @Override public boolean publicationRetained(RunHandle handle, PublicationKey binding) {
         return anchors.read(handle.runId()).flatMap(UnitAnchor::holdOf).filter(binding.value()::equals).isPresent()
                 && checkpointReadable(handle);
     }
 
-    @Override
-    public void park(RunHandle handle) {
+    @Override public void park(RunHandle handle) {
         attachments.closeAll(handle.runId());
         publishing.forget(handle.runId());
         held.park(handle.runId());
@@ -252,14 +240,11 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         return held.publish(new HeldUnits.Request(handle, binding, permitId, publication), lines, mayStart);
     }
 
-    @Override
-    public void reconcileHeld(RunHandle handle, PublicationKey binding, UUID permitId, RunUnitSpec observation,
-                              Consumer<String> lines) {
-        held.reconcile(new HeldUnits.Request(handle, binding, permitId, observation), lines);
+    @Override public void reconcileHeld(Observation request, Consumer<String> lines) {
+        held.reconcile(new HeldUnits.Request(request.handle(), request.binding(), request.permitId(), request.spec()), lines);
     }
 
-    @Override
-    public void destroyHeld(RunHandle handle, PublicationKey binding) {
+    @Override public void destroyHeld(RunHandle handle, PublicationKey binding) {
         held.release(handle, binding);
     }
 

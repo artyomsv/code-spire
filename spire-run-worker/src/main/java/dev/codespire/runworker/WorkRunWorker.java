@@ -103,6 +103,10 @@ public class WorkRunWorker {
 
     public void publish(RunCommand.PublishWorkRun request) {
         if(!(runtime instanceof PublicationRuntime publication))return;
+        if (request.permit().reviewFix() && !Instant.now().isBefore(request.permit().expiresAt())) {
+            if (publications.expireUnclaimed(request)) flushResults();
+            return;
+        }
         Optional<RunHandle> unit=localUnit(request.runId());
         if(unit.isEmpty() || !publication.publicationHeld(unit.orElseThrow()))return;
         if(!active.enterAlone(request.runId()))return;

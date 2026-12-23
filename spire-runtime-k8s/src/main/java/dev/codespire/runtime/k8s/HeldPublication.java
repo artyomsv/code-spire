@@ -89,6 +89,28 @@ final class HeldPublication {
         }
     }
 
+    Finalization replay(String run, Consumer<String> lines) {
+        var call = new Call(lines, () -> false, System.nanoTime() + config.publishWindow().toNanos());
+        return observed(new LatePod.Target(run, LatePublisher.PERMITTED), call);
+    }
+
+    /** A lost anchor cannot own the probe. Give the read its own short-lived owner. */
+    void standalone(RunUnitSpec spec, Consumer<String> lines) {
+        long deadline = System.nanoTime() + config.publishWindow().toNanos();
+        Pod writer = pods.podOf(LatePublisher.PERMITTED.podName(spec.runId()), deadline);
+        if (writer != null && !UnitOutcome.hasEnded(writer)) return;
+        String id = "observe-" + UUID.randomUUID();
+        var probe = new RunUnitSpec(id, spec.init(), spec.agent(), spec.publisher(), spec.enterprise(), spec.egress(),
+                spec.modelProxy(), spec.memoryBytes(), spec.nanoCpus(), spec.diskBytes(), spec.wallClock(),
+                spec.inputs(), spec.fetchHosts(), spec.web());
+        var owner = anchors.create(probe);
+        try {
+            observe(new UnitContext(probe, config, owner), deadline, lines);
+        } finally {
+            new UnitTeardown(client, config.namespace()).destroy(id);
+        }
+    }
+
     /** Keep the writer's mark and log. A separate pod can only read, even on an older image. */
     void reconcile(Permit permit, Consumer<String> lines) {
         var env = permit.publication().publisher().environment();
@@ -99,11 +121,14 @@ final class HeldPublication {
         long deadline = System.nanoTime() + config.publishWindow().toNanos();
         Pod writer = pods.podOf(LatePublisher.PERMITTED.podName(permit.runId()), deadline);
         if (writer != null && !UnitOutcome.hasEnded(writer)) return;
-        var target = new LatePod.Target(permit.runId(), LatePublisher.OBSERVE);
+        observe(new UnitContext(permit.publication(), config, UnitAnchor.ownerOf(permit.anchor())), deadline, lines);
+    }
+
+    private void observe(UnitContext unit, long deadline, Consumer<String> lines) {
+        var target = new LatePod.Target(unit.runId(), LatePublisher.OBSERVE);
         try {
             if (pods.podOf(target.podName(), deadline) == null) {
-                pods.create(new UnitContext(permit.publication(), config, UnitAnchor.ownerOf(permit.anchor())),
-                        LatePublisher.OBSERVE);
+                pods.create(unit, LatePublisher.OBSERVE);
             }
             if (pods.started(target).isEmpty()) pods.ended(target, deadline, lines);
         } finally {
@@ -130,7 +155,8 @@ final class HeldPublication {
             return refused;
         }
         try {
-            anchors.markPermit(runId, permit.id(), UnitAnchor.permitOf(permit.anchor()));
+            anchors.markPermit(runId, permit.id(), UnitAnchor.permitOf(permit.anchor())
+                    .map(UnitAnchor.ExpectedMark::spent).orElseGet(UnitAnchor.ExpectedMark::unmarked));
             pods.create(new UnitContext(permit.publication(), config, UnitAnchor.ownerOf(permit.anchor())),
                     LatePublisher.PERMITTED);
         } catch (KubernetesClientException notMade) {

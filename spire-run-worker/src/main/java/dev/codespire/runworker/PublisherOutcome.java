@@ -126,14 +126,7 @@ public final class PublisherOutcome {
         report(node);
     }
 
-    /** A permitted repair has only one selected head. Ignore trailing close errors and repeated log pages. */
-    void acceptRepair(String line) {
-        if (publicationReported()) return;
-        accept(line);
-        // An older publisher may report a rejection without reconciling its last write.
-        if ("PUSH_REJECTED".equals(failureCause) && "INTERNAL".equals(failureDetail) && !unchanged)
-            failureCause = "REFUSAL_UNRESOLVED";
-    }
+    boolean unchanged() { return unchanged; }
 
     private void checkpoint(JsonNode node) {
         String head = node.path("head").asText("");
@@ -182,7 +175,7 @@ public final class PublisherOutcome {
                     "PUSH_REJECTED", "PUSH_TRANSPORT_FAILED", "PUSH_FAILED", "NON_FAST_FORWARD", "REMOTE_HEAD_MOVED",
                     "PUBLICATION_CANCELLED", "PUBLICATION_PERMIT_EXPIRED", "PERMITTED_HEAD_UNAVAILABLE",
                     "BASE_TIP_UNAVAILABLE", "BUNDLE_UNREADABLE", "START_NOT_DESCENDED", "PUBLISHER_MISCONFIGURED",
-                    "CHECKPOINT_MISSING", "CLONE_FAILED", "VERIFY_PREPARE_FAILED" -> cause;
+                    "HANDOFF_LOST", "CHECKPOINT_MISSING", "CLONE_FAILED", "VERIFY_PREPARE_FAILED" -> cause;
             default -> "PUBLISHER_FAILED";
         };
         unchanged = node.path("unchanged").isBoolean() && node.path("unchanged").booleanValue();

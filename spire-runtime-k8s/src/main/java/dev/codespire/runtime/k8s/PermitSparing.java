@@ -11,18 +11,12 @@ import java.util.Set;
  * pod that has ended, or that was never made by a worker that died first, needs no credential, and nothing else would
  * delete it before the build is released.
  */
-final class PermitSparing {
+record PermitSparing(KubernetesClient client, String namespace) {
+    enum Reason { EXPLICIT, WATCHDOG }
     static final String REVIEW_REPAIR = "dev.codespire/review-repair";
 
-    private PermitSparing() {
-    }
-
-    /** A read that fails spares both: the pod may be at work. */
-    static Set<String> of(KubernetesClient client, String namespace, String runId) {
-        return of(client, namespace, runId, false);
-    }
-
-    static Set<String> of(KubernetesClient client, String namespace, String runId, boolean explicit) {
+    Set<String> of(String runId, Reason reason, io.fabric8.kubernetes.api.model.ConfigMap anchor) {
+        if (anchor == null || UnitAnchor.permitOf(anchor).isEmpty()) return Set.of();
         String pod = UnitNames.publisherPod(runId);
         String secret = UnitNames.environmentSecret(runId, "publisher");
         try {
@@ -30,7 +24,7 @@ final class PermitSparing {
             boolean atWork = publisher != null && !UnitOutcome.hasEnded(publisher);
             // A retrying publisher could write again. Explicit cancellation terminates it.
             // Its result can be recovered by a read-only probe if the log disappears.
-            if (explicit && atWork && "1".equals(publisher.getMetadata().getAnnotations().get(REVIEW_REPAIR))) {
+            if (reason == Reason.EXPLICIT && atWork && "1".equals(publisher.getMetadata().getAnnotations().get(REVIEW_REPAIR))) {
                 return Set.of();
             }
             return atWork ? Set.of(pod, secret) : Set.of(pod);

@@ -131,12 +131,17 @@ final class UnitAnchor {
 
     /** Written before the permit's publisher pod is made, so a pod that is gone later is known to have been. */
     void markPermit(String runId, UUID permitId) {
-        markPermit(runId, permitId, Optional.empty());
+        markPermit(runId, permitId, ExpectedMark.unmarked());
     }
 
-    void markPermit(String runId, UUID permitId, Optional<String> previous) {
+    record ExpectedMark(String id) {
+        static ExpectedMark unmarked() { return new ExpectedMark(null); }
+        static ExpectedMark spent(String id) { return new ExpectedMark(UUID.fromString(id).toString()); }
+    }
+
+    void markPermit(String runId, UUID permitId, ExpectedMark previous) {
         client.configMaps().inNamespace(namespace).withName(UnitNames.anchor(runId)).edit(current -> {
-            if (!permitOf(current).equals(previous)) throw new IllegalStateException(HeldPublication.ANOTHER_PERMIT);
+            if (!permitOf(current).equals(Optional.ofNullable(previous.id()))) throw new IllegalStateException(HeldPublication.ANOTHER_PERMIT);
             return new ConfigMapBuilder(current).editMetadata()
                     .addToAnnotations(UnitNames.PERMIT_ANNOTATION, permitId.toString()).endMetadata().build();
         });

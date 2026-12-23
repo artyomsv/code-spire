@@ -107,7 +107,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
 
     private static final String PUBLISHER = "publisher";
 
-    private static final String DELIVERY = "delivery-publisher";
+    static final String DELIVERY = "delivery-publisher";
     /** A verify unit's containers (M4): discovered with their run, killed by cancel, never a unit handle. */
     static final String VERIFY = "verify";
     static final String VERIFY_ATTEMPT_LABEL = "dev.codespire.verifyAttempt";
@@ -118,7 +118,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
      * bundle: fetch (up to the size cap), diff, gate, and a push to a forge that may be slow. Thirty
      * seconds cut a large last checkpoint off mid-push and reported the previous one as the result.
      */
-    private static final int PUBLISHER_DRAIN_SECONDS = 300;
+    static final int PUBLISHER_DRAIN_SECONDS = 300;
 
     /** The same window as a {@link Duration}, answered through {@link #drainWindow()}. */
     private static final Duration PUBLISHER_DRAIN = Duration.ofSeconds(PUBLISHER_DRAIN_SECONDS);
@@ -606,7 +606,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
                 .exec();
     }
 
-    private String createContainer(RunUnitSpec spec, ContainerSpec container, String role,
+    String createContainer(RunUnitSpec spec, ContainerSpec container, String role,
                                    PublicationKey binding, UUID permit) {
         HostConfig host = hostConfigFor(spec, container);
 
@@ -1035,6 +1035,8 @@ public final class DockerRunRuntime implements PublicationRuntime {
         if (!handle.runId().equals(publication.runId())) {
             throw new IllegalArgumentException("A publication must name its retained run");
         }
+        if (publication.publisher().environment().containsKey("SPIRE_OBSERVE_HEAD"))
+            return new DockerPublication(this).replay(new Observation(handle, binding, permitId, publication), lines);
         requireHeld(handle, binding);
         // This operation only resumes a publisher. Both original processes must have stopped,
         // and its mounts must still be those of the trusted publisher, never the agent workspace.
@@ -1054,10 +1056,6 @@ public final class DockerRunRuntime implements PublicationRuntime {
         try {
             id = client.inspectContainerCmd(name).exec().getId();
         } catch (NotFoundException absent) {
-            if (publication.publisher().environment().containsKey("SPIRE_OBSERVE_HEAD")
-                    && !publication.publisher().environment().containsKey("SPIRE_PROBE")) {
-                return Finalization.salvaged(1, "The original publisher is gone");
-            }
             if (!mayStart.getAsBoolean()) return publicationCancelledBeforeStart(lines);
             try {
                 id = createContainer(publication, publication.publisher(), DELIVERY, binding, permitId);
@@ -1073,10 +1071,6 @@ public final class DockerRunRuntime implements PublicationRuntime {
             throw new IllegalStateException("The publisher instance does not match its permit");
         }
         if ("created".equals(publisher.getState().getStatus())) {
-            if (publication.publisher().environment().containsKey("SPIRE_OBSERVE_HEAD")
-                    && !publication.publisher().environment().containsKey("SPIRE_PROBE")) {
-                return Finalization.salvaged(1, "The original publisher never started");
-            }
             if (!mayStart.getAsBoolean()) return publicationCancelledBeforeStart(lines);
             try {
                 client.startContainerCmd(id).exec();
@@ -1100,23 +1094,8 @@ public final class DockerRunRuntime implements PublicationRuntime {
     }
 
     @Override
-    public void reconcileHeld(RunHandle handle, PublicationKey binding, UUID permitId, RunUnitSpec observation,
-                              Consumer<String> lines) {
-        var publisher = observation.publisher();
-        Map<String, String> env = new LinkedHashMap<>(publisher.environment());
-        if (!env.containsKey("SPIRE_OBSERVE_HEAD") || env.containsKey("SPIRE_PERMITTED_HEAD")) {
-            throw new IllegalArgumentException("Reconciliation requires a read-only publisher");
-        }
-        env.put("SPIRE_PROBE", "1");
-        UUID probe = UUID.randomUUID();
-        var spec = observation.withPublisher(new ContainerSpec(publisher.image(), publisher.argv(), env, publisher.mounts()));
-        try {
-            publishHeld(handle, binding, probe, spec, lines, () -> true);
-        } finally {
-            try {
-                client.removeContainerCmd(volumeName(handle.runId(), "publish-" + probe)).withForce(true).exec();
-            } catch (NotFoundException gone) { /* already removed */ }
-        }
+    public void reconcileHeld(Observation request, Consumer<String> lines) {
+        new DockerPublication(this).probe(request, lines);
     }
 
     private static Finalization publicationCancelledBeforeStart(Consumer<String> lines) {

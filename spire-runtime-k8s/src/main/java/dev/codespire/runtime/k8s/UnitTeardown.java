@@ -83,22 +83,18 @@ final class UnitTeardown {
      * pod's Secret while the pod is at work ({@link PermitSparing}). The watchdog cancels every abandoned held unit at
      * each sweep, and that pod's log is the one record of whether a worker that died meanwhile had pushed.
      */
-    void cancel(String runId, Runnable afterMark) {
-        cancel(runId, afterMark, false);
-    }
+    record Sessions(PublishStep publishing, Attachments attachments) {}
 
-    void cancel(String runId, Runnable afterMark, boolean explicit) {
+    void cancel(String runId, Sessions sessions, PermitSparing.Reason reason) {
+        sessions.publishing().forget(runId);
         List<String> faults = new ArrayList<>();
         Set<String> spared = Set.of();
         try {
-            ConfigMap anchor = markCancelled(runId);
-            if (anchor != null && UnitAnchor.permitOf(anchor).isPresent()) {
-                spared = PermitSparing.of(client, namespace, runId, explicit);
-            }
+            spared = new PermitSparing(client, namespace).of(runId, reason, markCancelled(runId));
         } catch (KubernetesClientException unmarked) {
             faults.add("the anchor " + UnitNames.anchor(runId) + ": " + ApiServerFault.describe(unmarked));
         }
-        afterMark.run();
+        sessions.attachments().closeAll(runId);
         deleteEvery(runId, spared, faults::add);
         if (!faults.isEmpty()) {
             throw new RuntimeCallFailedException("cancel of run " + runId + ": " + faults.size()
