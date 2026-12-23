@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -179,7 +180,8 @@ class EndedGateTest {
     }
 
     private int gate(Path handoff, PublicationPolicy policy, List<String> protectedPaths) {
-        return PublisherMain.gateEnded(config(handoff, protectedPaths), policy, outcome());
+        return PublisherMain.gateEnded(new PublisherMain.Gated(config(handoff, protectedPaths), policy,
+                GateUpload.startedNow(Map.of())), outcome());
     }
 
     private PublisherConfig config(Path handoff, List<String> protectedPaths) {

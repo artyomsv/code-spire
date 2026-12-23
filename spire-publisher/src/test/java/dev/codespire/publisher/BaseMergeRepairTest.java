@@ -268,7 +268,8 @@ class BaseMergeRepairTest {
     }
 
     private int gate() {
-        return PublisherMain.gateEnded(config(), held(), outcome());
+        return PublisherMain.gateEnded(
+                new PublisherMain.Gated(config(), held(), GateUpload.startedNow(Map.of())), outcome());
     }
 
     private PublisherConfig config() {
