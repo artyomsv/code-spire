@@ -97,12 +97,14 @@ final class LatePublish {
 
     /**
      * A held build whose gate did not end cleanly is no ready build, whatever checkpoint line was read: a gate that was
-     * killed may not have reached the last bundle. It is PUBLISHER_FAILED and never SALVAGE_FAILED, because a gate cannot
-     * have pushed. A build that failed already keeps its own cause, unless that is only the missing checkpoint: the gate
-     * says why there is none.
+     * killed may not have reached the last bundle. The exception is a gate that said that it had checked them all: it was
+     * killed while it sent the build to a build store, and the build is on its disk. Any other is PUBLISHER_FAILED, and
+     * never SALVAGE_FAILED, because a gate cannot have pushed. A build that failed already keeps its own cause, unless
+     * that is only the missing checkpoint: the gate says why there is none.
      */
     private RunResult shapedHeld(RunResult result, RunFailures failures, RunLauncher.Launch launch) {
-        boolean clean = !late || end.state() == PublishEnd.State.ENDED;
+        boolean wasDone = end.state() == PublishEnd.State.UNREAD && outcome.gateDone();
+        boolean clean = !late || end.state() == PublishEnd.State.ENDED || wasDone;
         boolean hasOwnFailure = result instanceof RunResult.RunFailed failed
                 && !HeldResults.NO_CHECKPOINT.equals(failed.detail());
         if (clean || hasOwnFailure) {

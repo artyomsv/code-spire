@@ -28,11 +28,17 @@ final class PublisherPod {
 
     private static final long TERMINATION_GRACE_SECONDS = 30;
 
+    /** The run worker gives this cap to every container that reads a bundle. */
+    private static final long LARGEST_BUNDLE_BYTES = 256L << 20;
+
     /**
-     * What a gate needs beside its clone to send the build to a build store: a copy of the largest bundle, and the
-     * encrypted copy of that. A pod over its limit is evicted, and then a build would be lost for the store's sake.
+     * What a gate needs beside its clone to send the build to a build store. It works in two phases, and the first removes
+     * its files before the second starts. The proof has a copy of the bundle and the repository that it rebuilds from it.
+     * The upload has a copy of the bundle and the encrypted copy. So each phase needs about two bundles. The other two are
+     * for the proof: git adds objects of the base to a rebuilt pack. A pod over its limit is evicted, so this limit is
+     * generous; it reserves nothing on the node.
      */
-    static final long STORE_SCRATCH_BYTES = 2 * (256L << 20) + (16L << 20);
+    static final long STORE_SCRATCH_BYTES = 4 * LARGEST_BUNDLE_BYTES + (16L << 20);
 
     private PublisherPod() {
     }

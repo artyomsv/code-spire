@@ -76,16 +76,16 @@ class BuildStoreOnKindIT {
         };
     }
 
+    /** The two containers go also when the cluster does not answer. Either is null when the setup stopped before it. */
     @AfterEach
     void removeThem() {
-        launcher.stopStreams();
-        LiveSecrets.forget(ModelProxyUnitFixture.RUN_ID);
-        KindRuntime.deleteNamespace(namespace);
-        if (server != null) {
-            server.close();
-        }
-        if (origin != null) {
-            origin.close();
+        try (TestOrigin forge = origin; S3TestServer store = server) {
+            try {
+                launcher.stopStreams();
+            } finally {
+                LiveSecrets.forget(ModelProxyUnitFixture.RUN_ID);
+                KindRuntime.deleteNamespace(namespace);
+            }
         }
     }
 

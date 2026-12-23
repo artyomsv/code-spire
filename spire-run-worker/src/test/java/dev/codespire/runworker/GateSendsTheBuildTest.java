@@ -25,13 +25,19 @@ class GateSendsTheBuildTest extends KeptWorkUploadsCase {
 
     /** The checkpoint first, then what the gate said about the store. */
     private final class GateArm extends HeldRunLauncherTest.HeldRuntime {
-        private final String says;
+        private final List<String> prints;
+        private PublishEnd end = PublishEnd.ended();
+        private long began;
         private Map<String, String> given;
         private boolean wereScrubbed;
         private Runnable duringTheGate = () -> { };
 
         private GateArm(String says) {
-            this.says = says;
+            this(List.of(HeldRunLauncherTest.CHECKPOINT, PROVED.replace(HeldBuildFixture.HEAD, HeldRunLauncherTest.HEAD), says));
+        }
+
+        private GateArm(List<String> prints) {
+            this.prints = prints;
         }
 
         @Override public Duration publishWindow() {
@@ -41,14 +47,13 @@ class GateSendsTheBuildTest extends KeptWorkUploadsCase {
         @Override public void attach(RunHandle handle, LogChannel channel, Consumer<String> lines) { }
 
         @Override public PublishEnd publish(RunHandle handle, Map<String, String> store, Consumer<String> lines) {
+            began = System.nanoTime();
             lifecycle.add("gate");
             given = store;
             wereScrubbed = LiveSecrets.holds(RUN + LiveSecrets.STORE);
-            lines.accept(HeldRunLauncherTest.CHECKPOINT);
-            lines.accept(PROVED.replace(HeldBuildFixture.HEAD, HeldRunLauncherTest.HEAD));
-            lines.accept(says);
+            prints.forEach(lines);
             duringTheGate.run();
-            return PublishEnd.ended();
+            return end;
         }
 
         @Override public boolean storeKeptWork(RunHandle handle, Map<String, String> environment, Consumer<String> lines) {
@@ -98,6 +103,72 @@ class GateSendsTheBuildTest extends KeptWorkUploadsCase {
         assertEquals(HeldIn.disk(why), ready(arm, FOR_THE_STORE).heldIn());
 
         assertEquals("park", arm.lifecycle.getLast());
+    }
+
+    private static String done(String head) {
+        return "{\"event\":\"gate_done\",\"head\":\"" + head + "\"}";
+    }
+
+    /** What a gate said, and how its container ended after that. */
+    private static GateArm killed(GateArm arm, PublishEnd end) {
+        arm.end = end;
+        return arm;
+    }
+
+    /** Every bundle had passed, so a node that was drained during the upload costs the copy and not the build. */
+    @Test
+    void aGateThatIsKilledWhileItSendsLeavesTheBuildReadyOnTheDisk() {
+        GateArm arm = killed(new GateArm(List.of(HeldRunLauncherTest.CHECKPOINT, done(HeldRunLauncherTest.HEAD))),
+                PublishEnd.unread("TEST-killed"));
+
+        RunResult.RunWorkReady ready = ready(arm, FOR_THE_STORE);
+
+        assertEquals(HeldRunLauncherTest.HEAD, ready.head());
+        assertEquals(HeldIn.disk(HeldIn.NO_REPORT), ready.heldIn());
+        assertEquals(0, asked);
+        assertTrue(recorded.isEmpty());
+        assertEquals("park", arm.lifecycle.getLast());
+    }
+
+    /** Its last word is missing, is about another commit, or came before a failure or from no gate at all. */
+    @Test
+    void aGateThatDidNotSayThatItsCheckpointIsTheBuildIsAFailure() {
+        PublishEnd unread = PublishEnd.unread("TEST-killed");
+        String isDone = done(HeldRunLauncherTest.HEAD);
+
+        assertNotReady(killed(new GateArm("plain text"), unread));
+        assertNotReady(killed(new GateArm(done("d".repeat(40))), unread));
+        assertNotReady(killed(new GateArm(List.of(isDone)), unread));
+        assertNotReady(killed(new GateArm(List.of(HeldRunLauncherTest.CHECKPOINT, isDone,
+                "{\"event\":\"failed\",\"cause\":\"PUBLISHER_FAILED\",\"detail\":\"TEST\"}")), unread));
+        assertNotReady(killed(new GateArm(isDone), PublishEnd.notStarted("TEST-quota")));
+    }
+
+    private void assertNotReady(GateArm arm) {
+        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class,
+                launched(FOR_THE_STORE, arm, HeldRunLauncherTest.CHECKPOINT));
+        assertEquals("PUBLISHER_FAILED", failed.cause(), failed.detail());
+    }
+
+    /** An item has a limit of time for its agents, and a slow store must not use it up. */
+    @Test
+    void theTimeOfTheGateAndItsUploadIsNotTheAgents() {
+        GateArm arm = new GateArm(STORED);
+        arm.duringTheGate = GateSendsTheBuildTest::twoSeconds;
+        long launched = System.nanoTime();
+
+        long active = ready(arm, FOR_THE_STORE).activeWallSeconds();
+
+        long untilTheGate = (arm.began - launched) / 1_000_000_000L + 1;
+        assertTrue(active <= untilTheGate, active + " s, and the gate began within " + untilTheGate);
+    }
+
+    private static void twoSeconds() {
+        try {
+            Thread.sleep(2_000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     @Test

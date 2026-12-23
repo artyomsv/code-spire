@@ -136,6 +136,22 @@ class HeldRunUnitBuilderTest {
             }
         }
     }
+    /** The permitted publisher gets an environment made for it. Nothing that a gate was given is passed on. */
+    @Test void thePermittedPublisherGetsNothingThatTheGateWasGiven() throws Exception {
+        RunCommand.ExecuteWorkRun original=command("TEST-run",null).withStore(new dev.codespire.contract.store.SealedBuildStore(FakeStoredBuilds.STORE,1,"TEST-ciphertext"));
+        RunUnitSpec held=builder.builtHeld(original,new CodexAdapter()).unit();
+        Map<String,String> given=new HashMap<>(held.publisher().environment());
+        given.put("SPIRE_STORE_PUT_URL","https://store.example.test/TEST-object?TEST-signature");
+        given.put("SPIRE_STORE_KEY","TEST-data-key");
+        dev.codespire.runtime.ContainerSpec gate=new dev.codespire.runtime.ContainerSpec(held.publisher().image(),held.publisher().argv(),given,held.publisher().mounts());
+        Map<String,String> permitted=successors.publication(held.withPublisher(gate),original,permit(original.runId(),binding)).publisher().environment();
+        for (String name:List.of("SPIRE_STORE_PUT_URL","SPIRE_STORE_KEY","SPIRE_STORE_WANTED")) {
+            assertTrue(given.containsKey(name),name);
+            assertFalse(permitted.containsKey(name),name);
+        }
+        assertFalse(permitted.containsValue(given.get("SPIRE_STORE_PUT_URL")));
+        assertFalse(permitted.containsValue("TEST-data-key"));
+    }
     /** Only a plan step may finish empty (M4 slice 3, decision 14): its held publisher alone is told so. */
     @Test void onlyAnEmptyAllowedRunTellsThePublisher() throws Exception {
         RunUnitSpec step=builder.builtHeld(command("TEST-run",null).allowingEmpty(),new CodexAdapter()).unit();

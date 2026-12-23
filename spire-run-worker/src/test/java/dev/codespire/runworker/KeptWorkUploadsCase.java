@@ -79,7 +79,14 @@ abstract class KeptWorkUploadsCase {
 
     @BeforeEach
     void wire() {
-        uploads.objects = new HeldObjects() {
+        uploads.objects = rows();
+        uploads.calls = store();
+        uploads.pause = Duration.ZERO;
+    }
+
+    /** The row of the build, and what is recorded there. */
+    private HeldObjects rows() {
+        return new HeldObjects() {
             @Override Optional<HeldObject> find(String runId) {
                 return isNamed ? Optional.of(new HeldObject(runId, FakeStoredBuilds.STORE, "TEST-object", DATA_KEY))
                         : Optional.empty();
@@ -90,8 +97,10 @@ abstract class KeptWorkUploadsCase {
                 return isRowWaiting;
             }
         };
-        uploads.pause = Duration.ZERO;
-        uploads.calls = new BuildStoreCalls() {
+    }
+
+    private BuildStoreCalls store() {
+        return new BuildStoreCalls() {
             @Override SignedLink writeLink(UUID storeId, String name, Duration life) {
                 if (linkFails) {
                     throw new IllegalStateException("TEST no such store");
@@ -144,6 +153,15 @@ abstract class KeptWorkUploadsCase {
         build.fixture();
         arm.publisherLines = List.of(checkpoint, PROVED.replace(HeldBuildFixture.HEAD, HeldRunLauncherTest.HEAD));
         build.launcher.runtime = arm;
+        try {
+            return build.launcher.launchHeld(command, new HeldBuildObserver(worker(arm), command), unit -> { });
+        } finally {
+            build.threads();
+        }
+    }
+
+    /** A worker whose database and broker take everything. */
+    private WorkRunWorker worker(HeldRunLauncherTest.HeldRuntime arm) {
         WorkRunWorker worker = new WorkRunWorker();
         worker.runtime = arm;
         worker.uploads = uploads;
@@ -153,13 +171,7 @@ abstract class KeptWorkUploadsCase {
                 return false;
             }
         };
-        worker.store = new WorkRunStore() {
-            @Override public boolean revoked(RunCommand.ExecuteWorkRun execution) {
-                return isRevoked && timesAsked++ > 0;
-            }
-
-            @Override public void recordUnit(String id, String unitId) { }
-        };
+        worker.store = revocations();
         worker.leases = new WorkspaceLeases() {
             @Override public void recordUnit(String id, String unitId) { }
         };
@@ -168,10 +180,16 @@ abstract class KeptWorkUploadsCase {
                 return true;
             }
         };
-        try {
-            return build.launcher.launchHeld(command, new HeldBuildObserver(worker, command), unit -> { });
-        } finally {
-            build.threads();
-        }
+        return worker;
+    }
+
+    private WorkRunStore revocations() {
+        return new WorkRunStore() {
+            @Override public boolean revoked(RunCommand.ExecuteWorkRun execution) {
+                return isRevoked && timesAsked++ > 0;
+            }
+
+            @Override public void recordUnit(String id, String unitId) { }
+        };
     }
 }

@@ -32,10 +32,15 @@ final class StoreBundle implements AutoCloseable {
         this.proof = proof;
     }
 
+    /** Names nothing: the build does not go to a store. */
+    static StoreBundle none(PublisherConfig config) {
+        return new StoreBundle(config, false, null);
+    }
+
     /** @param clone fresh from the forge: no bundle was read into it yet */
     static StoreBundle of(PublisherConfig config, PublicationPolicy policy, PublishRepo clone) {
         if (!policy.forStore()) {
-            return new StoreBundle(config, false, null);
+            return none(config);
         }
         try {
             return new StoreBundle(config, true, BundleProof.beforeAnyBundle(clone, config.baseCommit()));
@@ -79,6 +84,7 @@ final class StoreBundle implements AutoCloseable {
         return digest;
     }
 
+    /** Removes the files of the proof. It may be called again. */
     @Override
     public void close() {
         if (proof != null) {

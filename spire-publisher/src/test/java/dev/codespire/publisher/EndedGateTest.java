@@ -25,6 +25,7 @@ class EndedGateTest {
     private static final String BRANCH = "spire/TEST-gate";
     private static final String PUSHED = "\"event\":\"pushed\"";
     private static final String CHECKPOINT = "\"event\":\"checkpoint\"";
+    private static final String DONE = "{\"event\":\"gate_done\"";
 
     @TempDir
     Path dir;
@@ -54,13 +55,13 @@ class EndedGateTest {
         assertEquals("", remoteHead());
     }
 
-    /** For the uploader, which has no clone to find it out with. */
+    /** For the uploader that runs later, which has no clone to find it out with. */
     @Test
     void aBuildForTheStoreAlsoNamesTheBundleThatIsEnough() throws Exception {
         git.commitAndBundle("one.txt", "TEST one");
         git.commitAndBundle("two.txt", "TEST two");
 
-        assertEquals(0, gate(git.handoff, PublicationPolicy.held().forAStore(), List.of()), lines());
+        assertEquals(0, gateBesideAnAgent(), lines());
 
         assertTrue(lines().contains(named(git.handoff.resolve("2.bundle"))), lines());
     }
@@ -73,7 +74,7 @@ class EndedGateTest {
         byte[] whole = Files.readAllBytes(first);
         Files.write(git.handoff.resolve("2.bundle"), Arrays.copyOf(whole, whole.length - 30));
 
-        assertEquals(0, gate(git.handoff, PublicationPolicy.held().forAStore(), List.of()), lines());
+        assertEquals(0, gateBesideAnAgent(), lines());
 
         assertTrue(lines().contains(named(first)), lines());
     }
@@ -93,15 +94,34 @@ class EndedGateTest {
                 + "{\"event\":\"store_failed\",\"cause\":\"no_time\"}", lines().strip().replace("\r", ""));
     }
 
+    /** It got no link, so it can send nothing, and nothing reads this handoff later to send it. */
     @Test
-    void theGateBesideAnAgentNamesTheBundleToo() throws Exception {
+    void aGateAfterTheAgentThatGotNoLinkProvesNothing() throws Exception {
         git.commitAndBundle("one.txt", "TEST one");
+
+        assertEquals(0, gate(git.handoff, PublicationPolicy.held().forAStore(), List.of()), lines());
+
+        assertEquals(git.agentHead(), lastCheckpointHead());
+        assertTrue(lines().strip().endsWith(DONE + ",\"head\":\"" + git.agentHead() + "\"}"), lines());
+        assertFalse(lines().contains("store"), lines());
+    }
+
+    /** The run worker takes that line for "every bundle passed". */
+    @Test
+    void aGateThatRefusesABundleNeverSaysThatItIsDone() throws Exception {
+        git.commitAndBundle("one.txt", "TEST one");
+        git.commitAndBundle("guarded.txt", "TEST protected");
+
+        assertEquals(1, gate(git.handoff, PublicationPolicy.held(), List.of("guarded.txt")), lines());
+
+        assertTrue(lines().contains(CHECKPOINT), lines());
+        assertFalse(lines().contains(DONE), lines());
+    }
+
+    /** As on an arm that gates beside the agent. */
+    private int gateBesideAnAgent() throws Exception {
         Files.writeString(git.handoff.resolve(PublisherMain.DONE_SENTINEL), "");
-
-        assertEquals(0, PublisherMain.publish(config(git.handoff, List.of()), PublicationPolicy.held().forAStore(),
-                outcome()), lines());
-
-        assertTrue(lines().contains(named(git.handoff.resolve("1.bundle"))), lines());
+        return PublisherMain.publish(config(git.handoff, List.of()), PublicationPolicy.held().forAStore(), outcome());
     }
 
     @Test

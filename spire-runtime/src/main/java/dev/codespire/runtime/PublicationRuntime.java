@@ -59,7 +59,9 @@ public interface PublicationRuntime extends RunRuntime {
 
     /**
      * Whether {@link #dropKeptWork} of this arm can remove anything. While it cannot, nobody asks a build store about the
-     * builds it has only to keep their disks. The default cannot.
+     * builds it has only to keep their disks, and nobody asks one before a build starts from a checkpoint or is published:
+     * such an arm reads its disk and nothing else. So an arm must be able to read a build from a store before it answers
+     * true here. The default cannot.
      */
     default boolean dropsKeptWork() {
         return false;

@@ -15,6 +15,7 @@ import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
 import io.fabric8.kubernetes.client.utils.Serialization;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -115,6 +116,18 @@ class GateStepTest {
         assertEquals("0", step.withBudget(store, Duration.ofSeconds(timeout)).get(PublishStep.STORE_BUDGET_SECONDS));
         assertEquals("TEST", step.withBudget(store, Duration.ZERO).get("TEST_STORE"));
         assertEquals(Map.of(), step.withBudget(Map.of(), Duration.ZERO), "a gate that sends nothing");
+    }
+
+    /** The pod may be made and started late, so the gate also gets the moment that this step itself gives up at. */
+    @Test
+    void theStoresWorkEndsBeforeThisStepGivesUpHoweverLateTheGateStarts() {
+        Duration untilTheEnd = MockUnits.shortConfig().publishWindow().minusSeconds(60 + 5);
+        long earliest = Instant.now().plus(untilTheEnd).getEpochSecond();
+
+        long until = Long.parseLong(step.withBudget(Map.of("TEST_STORE", "TEST"), Duration.ofSeconds(5))
+                .get(PublishStep.STORE_UNTIL));
+
+        assertTrue(until >= earliest && until <= Instant.now().plus(untilTheEnd).getEpochSecond(), "until " + until);
     }
 
     /** A permitted publisher starts days later: a link that writes the object is no business of its. */

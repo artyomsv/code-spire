@@ -7,6 +7,7 @@ import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -27,6 +28,8 @@ final class PublishStep {
     private static final Duration SECOND_CANCEL_READ = Duration.ofSeconds(5);
     /** What the gate's container reads: the seconds that it may use for the build store. */
     static final String STORE_BUDGET_SECONDS = "SPIRE_STORE_BUDGET_SECONDS";
+    /** What it also reads: the moment when that work must have ended, however late the gate started. */
+    static final String STORE_UNTIL = "SPIRE_STORE_UNTIL_EPOCH_SECONDS";
     private static final Duration GATE_RESERVE = Duration.ofSeconds(60);
     /** What a publisher itself exits with; any other code is the cluster's or the JVM's doing. */
     private static final int LAST_OWN_EXIT = 2;
@@ -76,13 +79,19 @@ final class PublishStep {
         } catch (RuntimeCallFailedException unreadable) {
             return pods.withdrawn(target, unreadable.getMessage());
         }
-        return pods.started(target).orElseGet(() -> pods.ended(target, deadline, lines));
+        return pods.started(target).orElseGet(() -> store.isEmpty() ? pods.ended(target, deadline, lines)
+                : pods.endedAfterUpload(target, deadline, lines));
     }
 
     /**
-     * How long the gate may use for the upload, counted by the gate from its own start. The gate may work for the publish
-     * timeout, less what this step already used, because both pods' limits count from here; the reserve is for its last
-     * lines and its end. So an upload can never be the reason that a gate is stopped.
+     * How long the gate may use for the upload, in two forms, and the gate takes the one that ends first. The seconds count
+     * from the gate's own start: the publish timeout, less what this step already used. They are too many when the pod is
+     * made or starts late. The moment is this step's own deadline, whatever happened before the gate started; the pod's
+     * deadline is later, because it counts from the pod. The reserve is for the gate's last lines and its end.
+     *
+     * <p>The moment is by this worker's clock, and the gate compares it with its node's. A node that is ahead ends the
+     * upload too early, and the build stays on its disk. A node that is behind leaves the seconds. An upload that still
+     * passes the deadline costs no build, because the gate said before it that it was done ({@link GateCopy}).
      */
     Map<String, String> withBudget(Map<String, String> store, Duration used) {
         if (store.isEmpty()) {
@@ -91,6 +100,8 @@ final class PublishStep {
         long left = config.publish().timeout().minus(GATE_RESERVE).minus(used).toSeconds();
         Map<String, String> environment = new HashMap<>(store);
         environment.put(STORE_BUDGET_SECONDS, String.valueOf(Math.max(0, left)));
+        Instant until = Instant.now().plus(config.publishWindow()).minus(used).minus(GATE_RESERVE);
+        environment.put(STORE_UNTIL, String.valueOf(until.getEpochSecond()));
         return environment;
     }
 

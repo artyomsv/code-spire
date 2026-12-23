@@ -157,6 +157,10 @@ public interface RunRuntime {
      *
      * <p>An arm that published beside the agent (the default) does nothing.
      *
+     * <p>A gate that sends the build to a build store does that after its own work, and prints {@code gate_done} before
+     * it. An arm hands over the lines up to there also when that container is killed or lost during the upload, as far as
+     * it could read them; the end is then {@link PublishEnd.State#UNREAD}.
+     *
      * @param lateEnvironment what a held build's gate gets beside its own environment, so that it can send the build to a
      *                        build store; empty when it sends nothing. It holds secrets that are not part of the unit: give
      *                        them to that one container only, keep none, and log none

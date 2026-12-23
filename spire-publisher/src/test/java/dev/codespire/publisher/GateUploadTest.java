@@ -1,18 +1,23 @@
 package dev.codespire.publisher;
 
+import dev.codespire.workspace.PublishRepo;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTimeout;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The gate sends a finished build to the store, and its own answer is the same whatever the store does. */
@@ -23,21 +28,74 @@ class GateUploadTest extends StoredHandoffCase {
 
     private static final PublicationPolicy FOR_THE_STORE = PublicationPolicy.held().forAStore();
 
+    private static final String STORE_FAILED = "{\"event\":\"store_failed\",\"cause\":\"";
+
     @Test
     void theProvedBundleIsSentAfterTheCheckpointIsPrinted() throws Exception {
         git.commitAndBundle("two.txt", "TEST two");
 
         assertEquals(0, gate(FOR_THE_STORE, upload()), output());
 
+        assertEquals(List.of("checkpoint", "checkpoint", "gate_done", "store_bundle", "stored", "checkpoint", "gate_done"),
+                events());
         List<String> lines = output().lines().toList();
-        assertTrue(lines.get(lines.size() - 3).contains("\"event\":\"checkpoint\",\"head\":\"" + git.agentHead()), output());
-        assertTrue(lines.get(lines.size() - 2).contains("\"event\":\"store_bundle\""), output());
-        assertEquals("{\"event\":\"stored\",\"bytes\":" + store.objects.get(OBJECT).length + "}", lines.getLast());
+        assertTrue(lines.get(1).contains("\"head\":\"" + git.agentHead()), output());
+        assertEquals("{\"event\":\"gate_done\",\"head\":\"" + git.agentHead() + "\"}", lines.get(2));
+        assertEquals("{\"event\":\"stored\",\"bytes\":" + store.objects.get(OBJECT).length + "}", lines.get(4));
         Path read = dir.resolve("read");
         StoredHandoff.fetch(download(), new StoredHandoff.Wanted(git.agentHead(), read));
         assertArrayEquals(Files.readAllBytes(git.handoff.resolve("2.bundle")),
                 Files.readAllBytes(read.resolve(StoredHandoff.BUNDLE)));
         assertNoSecretInOutput();
+    }
+
+    /** The kubelet can begin a new log while the upload runs, and then only what follows the upload is read. */
+    @Test
+    void theAnswerIsThereAgainAfterTheUpload() throws Exception {
+        Files.writeString(git.handoff.resolve(HandoffFiles.STEP_SUMMARY), "{\"decisions\":[\"TEST decision\"]}");
+
+        assertEquals(0, gate(FOR_THE_STORE, upload()), output());
+
+        List<String> lines = output().lines().toList();
+        int stored = events().indexOf("stored");
+        assertEquals(List.of("step_summary", "checkpoint", "gate_done"), events().subList(0, 3));
+        assertEquals(lines.subList(0, 3), lines.subList(stored + 1, lines.size()));
+    }
+
+    /** The pod's disk has room for one of the two phases. */
+    @Test
+    void theFilesOfTheProofAreGoneWhenTheUploadStarts() throws Exception {
+        PublisherConfig config = config(List.of());
+        try (PublishRepo clone = PublishRepo.cloneBranch(git.originUri(), "main", dir.resolve("clone"), null);
+             StoreBundle bundle = StoreBundle.of(config, FOR_THE_STORE, clone)) {
+            bundle.report(git.agentHead(), new OutcomeWriter(stdout));
+            assertEquals(1, copiesOfTheProof(), "this test looks in the wrong place");
+        }
+        List<Long> duringTheUpload = new CopyOnWriteArrayList<>();
+        store.onRequest = () -> duringTheUpload.add(copiesOfTheProof());
+
+        assertEquals(0, gate(FOR_THE_STORE, upload()), output());
+
+        assertEquals(List.of(0L), duringTheUpload);
+    }
+
+    /** The copies of this test's own bundle: other tests may prove theirs meanwhile. */
+    private long copiesOfTheProof() {
+        try (Stream<Path> files = Files.list(Path.of(System.getProperty("java.io.tmpdir")))) {
+            byte[] ours = Files.readAllBytes(git.handoff.resolve("1.bundle"));
+            return files.filter(file -> file.getFileName().toString().startsWith("spire-proof-"))
+                    .filter(proof -> holds(proof, ours)).count();
+        } catch (IOException unreadable) {
+            throw new UncheckedIOException(unreadable);
+        }
+    }
+
+    private static boolean holds(Path proof, byte[] bundle) {
+        try {
+            return Arrays.equals(bundle, Files.readAllBytes(proof.resolve("incoming.bundle")));
+        } catch (IOException none) {
+            return false;
+        }
     }
 
     @Test
@@ -54,13 +112,25 @@ class GateUploadTest extends StoredHandoffCase {
         Map<String, String> env = upload();
         env.put(StoreBudget.VARIABLE, "3");
 
-        assertTimeout(A_HANG_ENDS_WITHIN, () -> assertReadyWithout(env, StoreUnavailableException.NO_TIME));
+        assertTimeoutPreemptively(A_HANG_ENDS_WITHIN, () -> assertReadyWithout(env, StoreUnavailableException.NO_TIME));
     }
 
     @Test
     void aGateWithNoTimeLeftSendsNothing() throws Exception {
         Map<String, String> env = upload();
         env.put(StoreBudget.VARIABLE, "0");
+
+        assertReadyWithout(env, StoreUnavailableException.NO_TIME);
+
+        assertEquals(0, store.requests);
+    }
+
+    /** The pod was made late, or started late: its seconds are left, and the worker's time is not. */
+    @Test
+    void aGateThatStartedAfterTheCutoffSendsNothing() throws Exception {
+        Map<String, String> env = upload();
+        env.put(StoreBudget.VARIABLE, "540");
+        env.put(StoreBudget.UNTIL, "0");
 
         assertReadyWithout(env, StoreUnavailableException.NO_TIME);
 
@@ -77,15 +147,15 @@ class GateUploadTest extends StoredHandoffCase {
         assertEquals(0, store.requests);
     }
 
+    /** The run worker could not sign one, and no time is spent on a bundle that nobody sends. */
     @Test
-    void aGateWithoutALinkOnlyNamesTheBundle() throws Exception {
+    void aGateWithoutALinkIsReadyAndSaysNothingAboutAStore() throws Exception {
         Map<String, String> env = upload();
         env.remove(StoreSettings.PUT_URL);
 
         assertEquals(0, gate(FOR_THE_STORE, env), output());
 
-        assertTrue(output().contains("store_bundle"), output());
-        assertFalse(output().contains("store_failed"), output());
+        assertEquals(List.of("checkpoint", "gate_done"), events());
         assertEquals(0, store.requests);
     }
 
@@ -93,55 +163,28 @@ class GateUploadTest extends StoredHandoffCase {
     void aRefusedBuildAndABuildForTheDiskAreNotSent() throws Exception {
         assertEquals(1, PublisherMain.gateEnded(new PublisherMain.Gated(config(List.of("one.txt")), FOR_THE_STORE,
                 GateUpload.startedNow(upload())), new OutcomeWriter(stdout)));
+        assertFalse(output().contains("gate_done"), output());
         assertEquals(0, gate(PublicationPolicy.held(), upload()), output());
 
         assertEquals(0, store.requests);
     }
 
-    /** A name lookup, or a disk that stopped: nothing there asks the budget. What it says later is not the gate's word. */
-    @Test
-    void workThatHangsIsLeftAndSaysNothingLater() {
-        CountDownLatch never = new CountDownLatch(1);
-
-        assertTimeout(A_HANG_ENDS_WITHIN, () -> GateUpload.guarded(budget(Duration.ofMillis(50)), new OutcomeWriter(stdout),
-                (limit, lines) -> {
-                    lines.stored(1);
-                    waitFor(never);
-                }));
-
-        assertEquals("{\"event\":\"store_failed\",\"cause\":\"no_time\"}", output().strip());
-        never.countDown();
+    /** The name of each line, in order. */
+    private List<String> events() {
+        return output().lines().map(line -> line.split("\"")[3]).toList();
     }
 
-    @Test
-    void workThatRunsOutOfMemoryCostsOnlyTheStore() {
-        GateUpload.guarded(budget(Duration.ofMinutes(1)), new OutcomeWriter(stdout), (limit, lines) -> {
-            lines.stored(1);
-            throw new OutOfMemoryError("TEST");
-        });
-
-        assertEquals("{\"event\":\"store_failed\",\"cause\":\"other\"}", output().strip());
-    }
-
-    private static StoreBudget budget(Duration whole) {
-        return StoreBudget.of(whole, System::nanoTime);
-    }
-
-    private static void waitFor(CountDownLatch latch) {
-        try {
-            latch.await();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-    }
-
-    /** Exit 0 and the checkpoint: what the run worker calls ready. */
+    /** Exit 0, the checkpoint and its last word: what the run worker calls ready. */
     private void assertReadyWithout(Map<String, String> env, String cause) throws Exception {
         captured.reset();
         assertEquals(0, gate(FOR_THE_STORE, env), output());
 
-        assertTrue(output().contains("\"event\":\"checkpoint\",\"head\":\"" + git.agentHead()), output());
-        assertTrue(output().strip().endsWith("{\"event\":\"store_failed\",\"cause\":\"" + cause + "\"}"), output());
+        List<String> lines = output().lines().toList();
+        int end = lines.size();
+        assertTrue(lines.getFirst().contains("\"event\":\"checkpoint\",\"head\":\"" + git.agentHead()), output());
+        assertEquals("gate_done", events().get(1), "it is done before it tries: " + output());
+        assertEquals(STORE_FAILED + cause + "\"}", lines.get(end - 3), output());
+        assertEquals(lines.subList(0, 2), lines.subList(end - 2, end));
         assertNoSecretInOutput();
     }
 

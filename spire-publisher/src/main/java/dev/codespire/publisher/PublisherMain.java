@@ -197,7 +197,7 @@ public final class PublisherMain {
         }
         try (PublishRepo repo = PublishRepo.cloneBranch(config.remoteUri(), config.baseBranch(),
                 Files.createTempDirectory("spire-publish-clone-"), config.credential());
-             StoreBundle bundle = StoreBundle.of(config, held, repo)) {
+             StoreBundle bundle = build.upload().bundleOf(config, held, repo)) {
             PublishCycle cycle = new PublishCycle(repo, config.baseCommit(), config.branch(),
                     config.protectedPaths(), config.bundleMaxBytes(), config.credential(), outcome, held,
                     config.landingBranch());

@@ -93,6 +93,9 @@ public final class PublisherOutcome {
 
     private boolean failedAfterCheckpoint;
 
+    /** The head that the gate named when it had checked every bundle; null until then. */
+    private String gateDoneHead;
+
     /** Whether the last checkpoint said the build committed nothing (M4 slice 3, §6.7). */
     private boolean checkpointEmpty;
 
@@ -151,6 +154,7 @@ public final class PublisherOutcome {
                 failedAfterPush = pushedRef != null && !NON_TERMINAL_CAUSES.contains(failureCause);
                 failedAfterCheckpoint = checkpointHead != null && !NON_TERMINAL_CAUSES.contains(failureCause);
             }
+            case "gate_done" -> gateDoneHead = node.path("head").asText("");
             case "nothing_to_publish" -> nothingToPublish = true;
             case "artifact" -> artifact.single(node);
             case "artifact_part" -> artifact.part(node);
@@ -177,6 +181,11 @@ public final class PublisherOutcome {
     boolean gateAnswered() {
         return checkpointHead != null || refused()
                 || (failureCause != null && !NON_TERMINAL_CAUSES.contains(failureCause));
+    }
+
+    /** Whether a held build's gate said that every bundle passed and that its checkpoint is the build. */
+    boolean gateDone() {
+        return checkpointHead().filter(head -> head.equals(gateDoneHead)).isPresent();
     }
 
     /** What the unit said about sending its work to a build store. */

@@ -1,25 +1,23 @@
 package dev.codespire.publisher;
 
-import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
+import dev.codespire.workspace.PublishRepo;
+
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.Optional;
 
 /**
- * What the gate of a held build does for the build store, after it printed its checkpoint: it proves the one bundle that
- * may go there, and with a signed link it sends it. The build is finished by then, so nothing here may cost it: this work
- * runs on a thread of its own and is left when its time is over, and the gate ends with its own answer whatever happened.
+ * What the gate of a held build does for the build store, after it printed its checkpoint: with a signed link it proves the
+ * one bundle that may go there, and sends it. The build is finished by then, so nothing here may cost it: this work has a
+ * thread and a time limit of its own ({@link StoreWork}), and the gate ends with its own answer whatever happened.
+ *
+ * <p>The gate says that it is done before this work starts. So a gate that is killed while it sends the build has given its
+ * answer already.
  */
 final class GateUpload {
 
-    /** The work asks its budget itself. This is for work that hangs where it cannot ask, and it is inside the arm's reserve. */
-    private static final Duration GRACE = Duration.ofSeconds(5);
-
     private final Map<String, String> env;
 
-    /** Null when the variable is no number. */
+    /** Null when there is no link, or when a limit is no number. */
     private final StoreBudget budget;
 
     private GateUpload(Map<String, String> env, StoreBudget budget) {
@@ -44,56 +42,38 @@ final class GateUpload {
         return link != null && !link.isBlank();
     }
 
-    /** Proves and sends, and says how it ended. Never throws, and never holds the gate longer than its budget and a grace. */
-    void run(StoreBundle bundle, String head, OutcomeWriter outcome) {
-        if (!bundle.isAskedFor(head)) {
-            return;
-        }
-        if (!isAsked(env)) {
-            guarded(StoreBudget.of(StoreBundle.LIMIT, System::nanoTime), outcome, (limit, lines) -> bundle.report(head, limit, lines));
-        } else if (budget == null) {
-            outcome.storeFailed(HandoffUpload.MISCONFIGURED);
-        } else {
-            guarded(budget, outcome, (limit, lines) -> bundle.report(head, limit, lines)
-                    .ifPresent(sha256 -> new HandoffUpload(env, limit).run(sha256, lines)));
-        }
-    }
-
-    /** What is done for the store, which writes its lines to {@code lines}. */
-    @FunctionalInterface
-    interface Work {
-        void run(StoreBudget limit, OutcomeWriter lines);
+    /**
+     * What proves the bundle to send. Without a link this gate can send nothing, and nobody else reads its handoff to send
+     * it later, so there is nothing to prove.
+     */
+    StoreBundle bundleOf(PublisherConfig config, PublicationPolicy policy, PublishRepo clone) {
+        return isAsked(env) ? StoreBundle.of(config, policy, clone) : StoreBundle.none(config);
     }
 
     /**
-     * The lines are written only once the work has ended, so work that was left cannot write beside the gate's last line.
-     * Whatever it throws, an {@link OutOfMemoryError} too, ends its thread alone; its text is not printed, because it may
-     * hold the link.
+     * Called once every bundle passed the gate. Never throws, and never holds the gate longer than its budget and a grace.
+     *
+     * @param head the last checkpoint that was printed, or null when none was
      */
-    static void guarded(StoreBudget limit, OutcomeWriter outcome, Work work) {
-        ByteArrayOutputStream written = new ByteArrayOutputStream();
-        OutcomeWriter lines = outcome.to(new PrintStream(written, true, StandardCharsets.UTF_8));
-        AtomicBoolean isDone = new AtomicBoolean();
-        Thread worker = Thread.ofPlatform().daemon().name("build-store").uncaughtExceptionHandler((thread, thrown) -> { })
-                .unstarted(() -> {
-                    work.run(limit, lines);
-                    isDone.set(true);
-                });
-        try {
-            Duration left = limit.left();
-            worker.start();
-            if (!worker.join(left.plus(GRACE))) {
-                outcome.storeFailed(StoreUnavailableException.NO_TIME);
-            } else if (isDone.get()) {
-                outcome.copy(written.toString(StandardCharsets.UTF_8));
-            } else {
-                outcome.storeFailed(StoreUnavailableException.OTHER);
-            }
-        } catch (StoreUnavailableException noTime) {
-            outcome.storeFailed(noTime.why());
-        } catch (InterruptedException stopping) {
-            Thread.currentThread().interrupt();
-            outcome.storeFailed(StoreUnavailableException.OTHER);
+    void run(StoreBundle bundle, String head, OutcomeWriter outcome) {
+        if (head == null) {
+            return;
         }
+        outcome.gateDone(head);
+        if (!bundle.isAskedFor(head)) {
+            return;
+        }
+        if (budget == null) {
+            outcome.storeFailed(HandoffUpload.MISCONFIGURED);
+        } else {
+            new StoreWork(budget).run(outcome, (limit, lines) -> {
+                Optional<String> proved = bundle.report(head, limit, lines);
+                bundle.close(); // Its files are as large as those of the upload, and the disk need not hold both.
+                proved.ifPresent(sha256 -> new HandoffUpload(env, limit).run(sha256, lines));
+            });
+        }
+        // The upload may take minutes, and then a log that is full loses its first part. So the answer is in both parts.
+        outcome.repeatAnswer();
+        outcome.gateDone(head);
     }
 }

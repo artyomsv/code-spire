@@ -81,10 +81,20 @@ class HeldUnitTest {
         assertEquals(PodFixtures.CONFIG.publishWindow().toSeconds(), gate.getSpec().getActiveDeadlineSeconds());
     }
 
-    /** It writes a copy of the bundle and an encrypted copy, and a pod over its disk limit is evicted with its answer. */
+    /**
+     * A pod over its disk limit is evicted with its answer. The need is counted here from the largest bundle, 256 MiB, and
+     * not read from the production constant. The proof: its copy, the rebuilt pack, and as much again for what git adds to
+     * a pack. The upload: its copy and the encrypted one, which is a little longer.
+     */
     @Test
-    void theGateHasRoomForTheTwoCopiesThatAStoreNeedsAndNoOtherPublisherGetsMore() {
-        assertEquals(UNIT.spec().diskBytes() + PublisherPod.STORE_SCRATCH_BYTES, scratchOf(gate));
+    void theGateHasRoomForWhatAStoreNeedsAndNoOtherPublisherGetsMore() {
+        long bundle = 256L * 1024 * 1024;
+        long proof = 4 * bundle;
+        long upload = bundle + bundle + 257 * 16 + 40;
+        long room = scratchOf(gate) - UNIT.spec().diskBytes();
+
+        assertTrue(room >= proof, "the proof has " + room);
+        assertTrue(room >= upload, "the upload has " + room);
         assertEquals(UNIT.spec().diskBytes(), scratchOf(PublisherPod.of(UNIT, DISK, LatePublisher.PERMITTED)));
     }
 

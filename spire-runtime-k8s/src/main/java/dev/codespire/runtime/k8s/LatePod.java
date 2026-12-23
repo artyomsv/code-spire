@@ -15,7 +15,8 @@ import java.util.function.Consumer;
 /**
  * One publisher pod that runs after the agent ({@link LatePublisher}): its policy, its Secret with the write credential
  * and the pod are made together, and never with the unit. Its log is read whole once the pod has ended, not followed:
- * nothing has to react to a line, and a stream that breaks can then lose none.
+ * nothing has to react to a line, and a stream that breaks can then lose none. A gate that also sends the build to a build
+ * store is read once before that too ({@link GateCopy}).
  */
 final class LatePod {
     private static final Duration POLL = Duration.ofSeconds(1);
@@ -123,16 +124,34 @@ final class LatePod {
         }
     }
 
+    /** How a pod is waited for: until when, who gets its lines, and what is kept of its log meanwhile. */
+    private record Wait(long deadline, Consumer<String> lines, GateCopy copy) {
+    }
+
     /** Waits for the pod's end and hands its lines over. The Secret goes with the end, whatever was read. */
     PublishEnd ended(Target target, long deadline, Consumer<String> lines) {
+        return ended(target, new Wait(deadline, lines, GateCopy.none()));
+    }
+
+    /**
+     * The same for a gate that sends the build to a build store when its own work is done. Its lines up to there are handed
+     * over even when its pod is gone, or is still at work at the deadline; the end is unread then.
+     */
+    PublishEnd endedAfterUpload(Target target, long deadline, Consumer<String> lines) {
+        FinishedLog log = new FinishedLog(client, config.namespace());
+        return ended(target, new Wait(deadline, lines, new GateCopy(() -> log.readLate(target))));
+    }
+
+    private PublishEnd ended(Target target, Wait wait) {
         try {
-            Pod pod = awaitEnd(target.podName(), deadline);
-            if (pod == null) {
-                return PublishEnd.unread(PublishStep.POD_GONE);
+            Pod pod = awaitEnd(target.podName(), wait);
+            Optional<String> log = pod == null ? Optional.empty() : logOf(target, wait.deadline());
+            if (log.isEmpty()) {
+                return wait.copy().unread(PublishStep.POD_GONE, wait.lines());
             }
-            return PublishStep.outcome(pod, logOf(target, deadline), lines);
+            return PublishStep.outcome(pod, log.map(wait.copy()::orThis), wait.lines());
         } catch (RuntimeCallFailedException | CutLogException unreadable) {
-            return PublishEnd.unread(unreadable.getMessage());
+            return wait.copy().unread(unreadable.getMessage(), wait.lines());
         } finally {
             dropSecret(target);
         }
@@ -144,16 +163,17 @@ final class LatePod {
     }
 
     /** The ended pod, or null when it is gone. */
-    private Pod awaitEnd(String name, long deadline) {
+    private Pod awaitEnd(String name, Wait wait) {
         while (true) {
-            Pod pod = podOf(name, deadline);
+            Pod pod = podOf(name, wait.deadline());
             if (pod == null || UnitOutcome.hasEnded(pod)) {
                 return pod;
             }
-            if (System.nanoTime() > deadline) {
+            if (System.nanoTime() > wait.deadline()) {
                 throw new RuntimeCallFailedException("the publisher pod " + name + " did not end within "
                         + config.publishWindow());
             }
+            wait.copy().look();
             try {
                 Thread.sleep(POLL);
             } catch (InterruptedException e) {

@@ -231,13 +231,14 @@ public class RunLauncher {
         // After salvage, when the proxy has seen everything the agent asked for, and before destroy removes it.
         SidecarRecords sidecars = live.launch().built().sourced(SidecarRecords.read(runtime, live.handle(), failures.scrubFor(live.command())));
         sidecars.publishObservation(live.command().runId(), live.watchers().observer());
+        long activeSeconds = wallSecondsSince(live.activeStarted()); // Without the late publisher: an upload can take minutes.
         readers.late().publish(live.watchers().observer());
         PublisherOutcome outcome = new PublisherReread(runtime, live.handle())
                 .of(readers.outcome(), live.launch().wrapper());
         finalization = ReadOnlyShaping.keptAnswer(live.launch(), outcome, finalization);
         RunOutcomes.Observed observed = new RunOutcomes.Observed(readers.seen(), outcome, finalization,
                 sidecars.egress(), sidecars.modelProxy());
-        RunResult decided = readers.late().shaped(decide(live, observed), failures, live.launch());
+        RunResult decided = readers.late().shaped(decide(live, observed, activeSeconds), failures, live.launch());
         RunResult result = EgressResults.attach(decided, sidecars.egress());
         RunResult settled = new UnitRelease(runtime, live.command().runId()).settle(new UnitRelease.Ending(live.handle(),
                 live.watchers().observer(), finalization, live.launch(), outcome.stored()), result, failures);
@@ -282,15 +283,13 @@ public class RunLauncher {
     }
 
     /** The result of a salvaged or unobserved unit: interpreted, then shaped for a held build or a read-only unit. */
-    private RunResult decide(Live live, RunOutcomes.Observed observed) {
+    private RunResult decide(Live live, RunOutcomes.Observed observed, long activeSeconds) {
         RunResult result = new RunOutcomes(failures).interpret(live.launch(), observed);
         if (live.launch().work() != null && result instanceof RunResult.RunFinished finished && !finished.refused()
                 && !finished.agentUnobserved()) {
-            result = new HeldResults(failures, live.launch().work())
-                    .of(finished, observed.outcome(), live.activeStarted());
+            result = new HeldResults(failures, live.launch().work()).of(finished, observed.outcome(), activeSeconds);
         }
-        return ReadOnlyShaping.of(failures, live.launch(), new ReadOnlyShaping.Interpreted(result, observed,
-                live.activeStarted()));
+        return ReadOnlyShaping.of(failures, live.launch(), new ReadOnlyShaping.Interpreted(result, observed, activeSeconds));
     }
 
     /** Delegated so the dispatcher's failures get the same scrub and the same retry answer. */
