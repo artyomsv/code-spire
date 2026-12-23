@@ -1141,7 +1141,7 @@ accepts a result that is not passed" was written, and no answer accepted one.
   command, not a pull request review, not a profile: `autonomous` never accepts by itself. No profile or repository
   setting switches it off; the administrator role is the control.
 - **What may be accepted.** `WorkVerification.ACCEPTABLE_REASONS`: `no_checks_declared`, `tool_missing`,
-  `timed_out`, `verify_could_not_run`. Not `FAILED` (a check ran and said no), not `checkpoint_missing` (nothing
+  `timed_out`, `verify_could_not_run`, `runtime_quota_full` (since 2026-12-23). Not `FAILED` (a check ran and said no), not `checkpoint_missing` (nothing
   to deliver), not `step_run_failed` (the result names the step before it).
 - **What it records.** The result stays `UNVERIFIED`. `WorkExecution.acceptance` (`WorkAcceptance`: gate, operator,
   note, time) rides beside it. `WorkExecution.deliverable()`, a pass or an accepted unverified result, replaces "passed"

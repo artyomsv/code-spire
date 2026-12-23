@@ -4489,3 +4489,20 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     Check, so each review that gets it fails. Switch such a key off, or add credit.
   - No key has a budget until you set one. An API review from before the upgrade names no key, so "Spent by this app" starts
     too low: set the first budget lower, or count on it from the next reset.
+- **Four faults that the proof of parallel builds found (2026-12-23, artyomsv/code-spire#690).** Fixed and tested in CI, not
+  live-proven.
+  - **The blocked-thread warning.** The messaging library makes a named pool with the limit of the whole process (60 s) and
+    has no setting for another. Vert.x keeps named pools by name and never changes one that exists, so `RunSlotPools` makes
+    both run pools first, each with its lane's `unprocessed-record-max-age.ms`. Every other thread keeps the 60 s.
+  - **The watchdog and a kept build.** It still asks the runtime to stop a kept build at every sweep. It now looks before and
+    after (`PublicationRuntime.hasLiveProcess`), and the look decides only what is logged (`HeldStop`). On Docker a refused
+    kill of a container that has ended is no warning.
+  - **A full quota.** The checks of a build report `runtime_quota_full`, which can be accepted or retried like
+    `verify_could_not_run`. The run page reads the quota from the failure detail that was there before.
+  - **The Docker socket.** `deploy/README.md`, "Give the container the socket's group". It is text only: no file sets a group.
+
+  Upgrading (no migration and nothing to set):
+  - Roll the orchestrator with its dashboard before the run worker. An older orchestrator cannot read `runtime_quota_full`:
+    it drops that result, and the item waits until its check limit and 15 minutes are over, then says `verify_could_not_run`.
+  - Going back to an older orchestrator: it cannot read an item whose last check says `runtime_quota_full`. Retry or stop
+    such items first.
