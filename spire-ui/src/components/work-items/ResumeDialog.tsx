@@ -145,6 +145,14 @@ interface OptionsProps {
   select: (choice: ResumeChoice) => void;
 }
 
+function refusalText(choice: ResumeChoice, reason: string) {
+  if (choice === 'BACK_TO_PLAN') {
+    if (reason === 'artifacts_changed') return 'The stored specification or plan no longer matches the approved content. Reuse is blocked.';
+    if (reason === 'artifacts_unavailable') return 'The approved texts could not be read. Check artifact storage before trying again.';
+  }
+  return workReason(reason).replace(/_/g, ' ');
+}
+
 function Options({ preview, title, busy, choice, select }: OptionsProps) {
   return <>
     {preview.choices.map(option => <div key={option.choice} style={{ overflowWrap: 'anywhere' }}>
@@ -166,7 +174,7 @@ function Options({ preview, title, busy, choice, select }: OptionsProps) {
               : 'Start from the prepared base. No checkpoint is needed.'}</p>}
       <p className="prov-sub">Target {option.startHead ?? 'unavailable'}</p>
       <Cost builds={option.builds} />
-      {!option.available && <p className="prov-error">Unavailable. {option.refusals.map(reason => workReason(reason).replace(/_/g, ' ')).join(' ')}</p>}
+      {!option.available && <p className="prov-error">Unavailable. {option.refusals.map(reason => refusalText(option.choice, reason)).join(' ')}</p>}
     </div>)}
   </>;
 }

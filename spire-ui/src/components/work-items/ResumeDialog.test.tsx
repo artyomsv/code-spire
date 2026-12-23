@@ -166,6 +166,14 @@ it.each([
   expect(screen.getByText('Resume work')).toBeDisabled();
 });
 
+it('explains why changed stored content cannot be reused', async () => {
+  const preview = buildPreview();
+  preview.choices[1].refusals = ['artifacts_changed'];
+  open(1, preview);
+  expect(await screen.findByRole('radio', { name: preview.choices[1].label })).toBeDisabled();
+  expect(screen.getByRole('dialog')).toHaveTextContent('no longer matches the approved content');
+});
+
 async function choosePlan() {
   const preview = buildPreview();
   preview.runs = { spent: 2, maxRunsPerItem: 6, remaining: 4 };
