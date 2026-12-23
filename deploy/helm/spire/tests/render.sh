@@ -635,13 +635,14 @@ check_run_store_egress() {   # check_run_store_egress <default render>
     fi
     block="$(run_on --set "$shape.cidr=10.20.30.40/32" --set "$shape.port=9000")"
     pods="$(run_on --set "$shape.namespace=test-store" --set "$shape.podLabels.app=test-s3" \
+        --set "$shape.podLabels.app\.kubernetes\.io/name=test-name" \
         --set "$shape.podLabels.part=test-main" --set "$shape.port=8333")"
     if [ "$(store_egress "$block")" = "10.20.30.40/32|||9000" ]; then
         pass "a build store's block reaches the run worker"
     else
         fail "a build store's block does not reach the run worker: $(store_egress "$block")"
     fi
-    if [ "$(store_egress "$pods")" = "|test-store|app=test-s3,part=test-main|8333" ]; then
+    if [ "$(store_egress "$pods")" = "|test-store|app=test-s3,app.kubernetes.io/name=test-name,part=test-main|8333" ]; then
         pass "a build store's pods reach the run worker"
     else
         fail "a build store's pods do not reach the run worker: $(store_egress "$pods")"
@@ -1535,6 +1536,8 @@ self_test() {
             --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
             --set "$store.cidr=$wide" --set "$store.port=9000" || broken=1
     done
+    refuses_bad_store_blocks || broken=1
+    refuses_bad_store_pods || broken=1
     refuses "a startup time of zero" \
         'runWorker.startupSeconds is 0' \
         --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
@@ -1723,6 +1726,49 @@ self_test() {
         --set runWorker.extraEnv[0].valueFrom.configMapKeyRef.key=TEST || broken=1
 
     FAILED=0
+    return "$broken"
+}
+
+# What the run worker refuses at its start as a build store, the chart refuses before it installs anything.
+# KubernetesStoreSettingsTest holds the same input for the run worker.
+refuses_bad_store_blocks() {
+    local store=runWorker.runs.egress.store bad broken=0
+    local on=(--set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS")
+    # int reads true as 1, so a port is checked as text first.
+    for bad in true 9000.5 09000 65536; do
+        refuses "a build store on port $bad" "store.port is $bad; give a whole number" \
+            "${on[@]}" --set "$store.cidr=10.20.30.40/32" --set "$store.port=$bad" || broken=1
+    done
+    for bad in 10.20.30.400/32 10.20.30.256/32 010.20.30.40/32 10.20.30.40/33; do
+        refuses "a build store's malformed block $bad" "store.cidr is \"$bad\"; give one IPv4 block" \
+            "${on[@]}" --set "$store.cidr=$bad" --set "$store.port=9000" || broken=1
+    done
+    for bad in 169.254.169.254/32 127.0.0.1/32 127.20.0.0/16; do
+        refuses "a build store's block $bad" "store.cidr is $bad, which is inside loopback or link-local" \
+            "${on[@]}" --set "$store.cidr=$bad" --set "$store.port=9000" || broken=1
+    done
+    return "$broken"
+}
+
+refuses_bad_store_pods() {
+    local store=runWorker.runs.egress.store bad broken=0 a63 a253
+    local on=(--set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" --set "$store.port=9000")
+    a63="$(printf '%063d' 0 | tr 0 a)"
+    a253="$(printf '%0253d' 0 | tr 0 a)"
+    refuses "a build store whose podLabels are a list" "store needs a namespace and at least one of its podLabels" \
+        "${on[@]}" --set "$store.namespace=test-store" --set "$store.podLabels={app}" || broken=1
+    for bad in Test-store test.store test-store- "a$a63"; do
+        refuses "a build store in the namespace $bad" "store.namespace is \"$bad\"" \
+            "${on[@]}" --set "$store.namespace=$bad" --set "$store.podLabels.app=test-s3" || broken=1
+    done
+    for bad in "" store/main -store "a$a63"; do
+        refuses "a build store's label value '$bad'" "store.podLabels has the value \"$bad\" for the key \"app\"" \
+            "${on[@]}" --set "$store.namespace=test-store" --set "$store.podLabels.app=$bad" || broken=1
+    done
+    for bad in -app app/ TEST/app a/b/c "a$a63" "a$a253/app"; do
+        refuses "a build store's label key $bad" "store.podLabels has the key \"$bad\"" \
+            "${on[@]}" --set "$store.namespace=test-store" --set "$store.podLabels.$bad=test-s3" || broken=1
+    done
     return "$broken"
 }
 
