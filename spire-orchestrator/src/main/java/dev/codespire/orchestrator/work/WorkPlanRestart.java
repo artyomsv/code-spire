@@ -29,6 +29,10 @@ final class WorkPlanRestart {
         }
         WorkDraft draft = item.draft();
         WorkPreparation prepared = item.preparation();
+        if (item.control() != null && item.control().build() != null
+                && item.control().build().generation() == item.generation()
+                && !prepared.binding().equals(item.control().build().preparationBinding()))
+            return "approved_draft_missing";
         if (draft == null || !draft.specificationApproved() || !draft.planApproved()
                 || !draft.specification().equals(prepared.specification()) || !draft.plan().equals(prepared.plan())
                 || !draft.specification().location().ref().equals(item.issue().ref())

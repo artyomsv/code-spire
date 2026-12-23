@@ -147,7 +147,7 @@ public final class ResumeOptions {
         ResumeBudget.Cost cost = budget.rebuilding(total);
         add(reasons, cost.refusal());
         return new Option(choice, "Go back to the plan decision", item.generation() + 1, consequences
-                + " Reuse the approved specification and plan. Start step one only after approval.",
+                + " Reuse the approved specification and plan without redrafting. The old approval expires. Start step one only after fresh plan approval.",
                 head, cost, List.copyOf(reasons));
     }
 

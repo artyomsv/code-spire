@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.work.WorkSteps;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.factory.BuildDefaults;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -85,6 +86,35 @@ class WorkPlanRestartIT extends WorkStepsFixture {
         assertEquals(0, store.load(id).steps().index());
         assertFalse(last().execution().prompt().contains("TEST-old-step"));
         forge.verify(0, patchRequestedFor(urlPathMatching(".*/pulls/.*")));
+    }
+
+    @Test void supersededBuildApprovalCannotAuthorizeTheNewBase() throws Exception {
+        String id = started("build-approve", 295);
+        saga.on(artifact(dispatched(), SPEC));
+        draftSweep.sweep();
+        saga.on(artifact(dispatched(), plan(2)));
+        var old = store.load(id).gate();
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        defaults.save(repository, new BuildDefaults.Input(defaults.get(repository).revision(), "release", "codex", model,
+                null, null, CHECKS, null, BuildDefaults.GENERATED), "TEST-spec-admin");
+        String head = "e".repeat(40);
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/branches/release")).willReturn(okJson(
+                "{\"name\":\"release\",\"commit\":{\"sha\":\"" + head + "\"}}")));
+        var outcome = control.resume(id, "TEST-admin", request(id));
+        assertEquals(200, outcome.status(), outcome.reason());
+        var waiting = store.load(id);
+        assertEquals("release", waiting.preparation().baseBranch());
+        assertNotEquals(old.id(), waiting.gate().id());
+        assertEquals(409, transitions.answer(old.id(), old.version(), "TEST-obsolete", true, null, "TEST-admin").status());
+        assertEquals(waiting, store.load(id));
+        assertEquals(200, answer(id, true).status());
+        assertState(store.load(id), "build", "waiting_approval", "approval_required");
+        dispatcher.drain();
+        assertTrue(heldCommands.isEmpty());
+        assertEquals(200, answer(id, true).status());
+        dispatcher.drain();
+        assertEquals(head, last().execution().baseCommit());
+        assertNull(last().execution().startFromRunId());
     }
 
     @Test void insufficientRunsRefuseBeforeDiscardingProgress() throws Exception {
