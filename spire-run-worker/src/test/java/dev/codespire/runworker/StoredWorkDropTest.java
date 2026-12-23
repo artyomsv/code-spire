@@ -1,0 +1,117 @@
+package dev.codespire.runworker;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.runtime.RuntimeCallFailedException;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** When the worker frees the disk of a build that a build store has, with the fakes of {@link WorkRunWorkerTest}. */
+class StoredWorkDropTest {
+    private final WorkRunWorkerTest base = new WorkRunWorkerTest();
+    private final String run = base.command.runId();
+
+    @BeforeEach
+    void wire() {
+        base.noHeldSecrets();
+        base.wire();
+    }
+
+    @AfterEach
+    void close() {
+        base.close();
+    }
+
+    @Test
+    void recoveryFreesTheDiskOfABuildThatTheStoreHas() {
+        base.builds.owedDrops = List.of(run);
+        base.builds.answer = StoreAnswer.THERE;
+
+        base.worker.recover();
+
+        assertTrue(base.events.contains("drop"));
+        assertEquals(List.of(run), base.builds.dropped);
+    }
+
+    /** Not before the ready is stored, and not after another slot may use the build. */
+    @Test
+    void theDiskOfAReadyBuildIsFreedAtOnce() {
+        base.builds.isConfirmed = true;
+        base.builds.answer = StoreAnswer.THERE;
+
+        base.execute();
+
+        int freed = base.events.indexOf("drop");
+        assertTrue(base.events.indexOf("build-result") < freed, base.events.toString());
+        assertTrue(freed < base.events.indexOf("preserve"), base.events.toString());
+        assertInstanceOf(RunResult.RunWorkReady.class, base.reported.getLast());
+    }
+
+    @Test
+    void aDiskThatCannotBeFreedNowChangesNothingAboutTheReady() {
+        base.builds.isConfirmed = true;
+        base.builds.answer = StoreAnswer.THERE;
+        base.runtime.dropFails = new RuntimeCallFailedException("TEST cluster refused");
+
+        base.execute();
+
+        assertInstanceOf(RunResult.RunWorkReady.class, base.reported.getLast());
+        assertNull(base.terminal);
+        assertTrue(base.builds.dropped.isEmpty());
+    }
+
+    @Test
+    void aBuildThatIsOnlyOnItsDiskKeepsIt() {
+        base.builds.answer = StoreAnswer.THERE;
+
+        base.execute();
+
+        assertFalse(base.events.contains("drop"));
+        assertEquals(0, base.builds.asked);
+    }
+
+    /** The disk is the last other copy, so a store that lost the object, or says nothing, must not cost it. */
+    @Test
+    void theDiskStaysUnlessTheStoreSaysNowThatItHasTheBuild() {
+        base.builds.owedDrops = List.of(run);
+        for (StoreAnswer answer : List.of(StoreAnswer.MISSING, StoreAnswer.NO_ANSWER)) {
+            base.builds.answer = answer;
+
+            base.worker.recover();
+
+            assertFalse(base.events.contains("drop"), answer.name());
+        }
+    }
+
+    /** Each pass comes after five seconds, and an arm that removes nothing has nothing to ask for. */
+    @Test
+    void anArmThatRemovesNoDiskAsksNoStore() {
+        base.builds.owedDrops = List.of(run);
+        base.builds.answer = StoreAnswer.THERE;
+        base.runtime.canDrop = false;
+
+        base.worker.recover();
+
+        assertEquals(0, base.builds.asked);
+        assertFalse(base.events.contains("drop"));
+    }
+
+    @Test
+    void aDiskThatWasNotFreedStaysOwed() {
+        base.builds.owedDrops = List.of(run);
+        base.builds.answer = StoreAnswer.THERE;
+        base.runtime.drops = false;
+
+        base.worker.recover();
+
+        assertTrue(base.events.contains("drop"));
+        assertTrue(base.builds.dropped.isEmpty());
+    }
+}

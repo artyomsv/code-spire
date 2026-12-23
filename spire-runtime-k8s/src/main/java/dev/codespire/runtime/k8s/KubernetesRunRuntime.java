@@ -224,6 +224,16 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     }
 
     @Override
+    public boolean dropsKeptWork() {
+        return true;
+    }
+
+    @Override
+    public boolean dropKeptWork(RunHandle handle, PublicationKey binding) {
+        return held.dropWork(handle, binding);
+    }
+
+    @Override
     public boolean takesBackPermits() {
         return true;
     }

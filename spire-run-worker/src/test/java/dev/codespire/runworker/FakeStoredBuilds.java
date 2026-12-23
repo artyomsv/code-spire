@@ -32,6 +32,10 @@ class FakeStoredBuilds extends StoredBuilds {
         return answer;
     }
 
+    @Override boolean isWhole(String runId) {
+        return ask(runId) == StoreAnswer.THERE;
+    }
+
     @Override List<String> owedDrops() {
         return owedDrops;
     }

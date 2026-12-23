@@ -74,19 +74,35 @@ final class StoredWork {
             return; // Else each pass would ask the store about builds whose disk stays whatever it says.
         }
         for (String id : worker.stored.owedDrops()) {
-            try {
-                Optional<WorkRunStore.Held> held = worker.store.find(id);
-                if (held.isEmpty() || worker.stored.ask(id) != StoreAnswer.THERE) {
-                    LOG.warnf("run %s: the build store does not say that it has this build, so the disk stays", id);
-                    continue;
-                }
-                PublicationKey key = new PublicationKey(held.orElseThrow().execution().work().publicationKey());
-                RunHandle unit = worker.unitOf(id);
-                worker.stored.drop(id, () -> publication.dropKeptWork(unit, key));
-            } catch (RuntimeException failure) {
-                LOG.warnf(WithoutText.of(failure), "run %s: its work is in the build store and still on the disk; the next"
-                        + " pass tries again", id);
+            dropOne(publication, id);
+        }
+    }
+
+    /**
+     * The same at once for a build whose ready is stored, so that a disk is not kept for the next pass. A disk that cannot
+     * go now changes nothing about the build.
+     */
+    void dropNow(RunResult.RunWorkReady ready) {
+        boolean isInStore = ready.heldIn() != null && ready.heldIn().kind() == HeldIn.Kind.STORE;
+        if (isInStore && !worker.registry.isStopping() && worker.runtime instanceof PublicationRuntime publication
+                && publication.dropsKeptWork()) {
+            dropOne(publication, ready.runId());
+        }
+    }
+
+    private void dropOne(PublicationRuntime publication, String id) {
+        try {
+            Optional<WorkRunStore.Held> held = worker.store.find(id);
+            if (held.isEmpty() || !worker.stored.isWhole(id)) {
+                LOG.warnf("run %s: the build store does not say that it has this whole build, so the disk stays", id);
+                return;
             }
+            PublicationKey key = new PublicationKey(held.orElseThrow().execution().work().publicationKey());
+            RunHandle unit = worker.unitOf(id);
+            worker.stored.drop(id, () -> publication.dropKeptWork(unit, key));
+        } catch (RuntimeException failure) {
+            LOG.warnf(WithoutText.of(failure), "run %s: its work is in the build store and still on the disk; the next"
+                    + " pass tries again", id);
         }
     }
 }

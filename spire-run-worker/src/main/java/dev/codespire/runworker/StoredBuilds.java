@@ -6,11 +6,15 @@ import jakarta.inject.Inject;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.function.BooleanSupplier;
+import org.jboss.logging.Logger;
 
 /** What {@link WorkRunWorker} and {@link WorkVerifyWorker} need to know about finished builds in a build store. */
 @ApplicationScoped
 public class StoredBuilds {
+
+    private static final Logger LOG = Logger.getLogger(StoredBuilds.class);
 
     static final int TRIES = 3;
 
@@ -46,6 +50,25 @@ public class StoredBuilds {
     /** Asks the store that has the build of this run, once. */
     StoreAnswer ask(String runId) {
         return confirmed(runId).map(stored -> calls.ask(stored.storeId(), stored.name())).orElse(StoreAnswer.ON_DISK);
+    }
+
+    /**
+     * Whether the store says now that it has the whole object: with the size that it confirmed before. Asked before the
+     * last other copy goes, so a store that gives no answer has not said it.
+     */
+    boolean isWhole(String runId) {
+        Optional<HeldObject.Place> stored = confirmed(runId);
+        if (stored.isEmpty()) {
+            return false;
+        }
+        OptionalLong expected = objects.storedBytes(runId);
+        try {
+            return expected.isPresent()
+                    && expected.equals(calls.size(stored.orElseThrow().storeId(), stored.orElseThrow().name()));
+        } catch (RuntimeException unanswered) {
+            LOG.warnf("run %s: the build store gave no answer (%s)", runId, BuildStoreCalls.nameOf(unanswered));
+            return false;
+        }
     }
 
     /** Asks until the store answers, at most three times: a build that would start from this one fails without it. */

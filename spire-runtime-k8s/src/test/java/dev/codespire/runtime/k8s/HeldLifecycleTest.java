@@ -10,6 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RuntimeCallFailedException;
+import io.fabric8.kubernetes.api.model.PersistentVolumeClaim;
+import io.fabric8.kubernetes.api.model.PersistentVolumeClaimBuilder;
 import io.fabric8.kubernetes.api.model.StatusBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
@@ -117,6 +119,64 @@ class HeldLifecycleTest {
 
         assertEquals(List.of(), held.left(RUN));
         assertFalse(runtime.publicationHeld(HANDLE));
+    }
+
+    // ---- the disk of a build that a build store has
+
+    private void seedTheClaimOfACheck() {
+        client.persistentVolumeClaims().inNamespace(NAMESPACE).resource(new PersistentVolumeClaimBuilder(
+                held.disk().claim(RUN, MockUnits.owner(RUN))).editMetadata().withName("test-claim-of-a-check")
+                .withLabels(UnitNames.labels(RUN, VerifyNames.CLAIM_ROLE)).endMetadata().build()).create();
+    }
+
+    /** The credential of a check is found through the check's own claim, so that one stays. */
+    @Test
+    void onlyTheBuildsOwnDiskIsFreedAndTheUnitIsStillHeld() {
+        held.seedParked(RUN);
+        seedTheClaimOfACheck();
+        assertTrue(runtime.dropsKeptWork());
+
+        assertTrue(runtime.dropKeptWork(HANDLE, HeldMocks.BINDING));
+
+        assertEquals(List.of("ConfigMap/" + UnitNames.anchor(RUN), "PersistentVolumeClaim/test-claim-of-a-check"),
+                held.left(RUN));
+        assertTrue(runtime.publicationHeld(HANDLE));
+        assertFalse(runtime.checkpointReadable(HANDLE));
+        assertTrue(runtime.dropKeptWork(HANDLE, HeldMocks.BINDING), "a caller that died asks again");
+    }
+
+    @Test
+    void anotherBindingFreesNoDisk() {
+        held.seedParked(RUN);
+
+        assertThrows(IllegalStateException.class, () -> runtime.dropKeptWork(HANDLE, new PublicationKey("d".repeat(64))));
+
+        assertEquals(HeldMocks.anchorAndClaim(RUN), held.left(RUN));
+    }
+
+    /** The cluster removes it when it can. A claim that nobody deletes is not gone. */
+    @Test
+    void aClaimThatIsGoingCountsAsGone() {
+        held.seedAnchor(RUN, Map.of());
+        PersistentVolumeClaim claim = held.disk().heldClaim(RUN, MockUnits.owner(RUN));
+        claim.getMetadata().setFinalizers(List.of("kubernetes.io/pvc-protection"));
+        client.persistentVolumeClaims().inNamespace(NAMESPACE).resource(claim).create();
+
+        assertTrue(runtime.dropKeptWork(HANDLE, HeldMocks.BINDING));
+
+        assertEquals(HeldMocks.anchorAndClaim(RUN), held.left(RUN), "it is still listed");
+    }
+
+    @Test
+    void aDiskThatTheClusterDoesNotRemoveIsNotCalledGone() {
+        held.seedParked(RUN);
+        server.expect().delete().withPath("/api/v1/namespaces/" + NAMESPACE + "/persistentvolumeclaims/"
+                + UnitNames.handoffClaim(RUN))
+                .andReturn(403, new StatusBuilder().withCode(403).withReason("Forbidden").build()).always();
+
+        assertThrows(RuntimeCallFailedException.class, () -> runtime.dropKeptWork(HANDLE, HeldMocks.BINDING));
+
+        assertTrue(runtime.checkpointReadable(HANDLE));
     }
 
     /** A cancel stops a build: the agent's pod, the proxy's, the gate's and every credential. The work stays. */

@@ -118,6 +118,19 @@ class HeldObjectsTest extends HeldObjectCase {
         assertEquals(List.of(), ofThisTest(disks.owed()));
     }
 
+    /** Its object is the only copy from here, so it lives exactly as long as the build. */
+    @Test
+    void theObjectOfABuildWithoutADiskIsDeletedAfterTheRelease() throws SQLException {
+        String build = stored(knownStore()).runId();
+        assertTrue(disks.drop(build, () -> true));
+        runs.terminal(new RunResult.RunFailed(build, "CANCELLED", "TEST", false, null, List.of()));
+        assertEquals(List.of(), owedDeletes());
+
+        runs.released(build);
+
+        assertEquals(List.of(build), owedDeletes());
+    }
+
     /** The one copy of a build: neither the sweep's list nor the time of the call may be what protects it. */
     @Test
     void theDiskOfABuildThatNoStoreConfirmedIsNeverRemoved() {

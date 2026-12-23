@@ -119,6 +119,16 @@ final class HeldUnits {
                 lines, mayStart);
     }
 
+    /** Frees the disk of a parked unit. The anchor with its hold stays, so the unit is still found and still held. */
+    boolean dropWork(RunHandle handle, PublicationKey binding) {
+        requireHeld(handle, binding);
+        try {
+            return handoff.remove(handle.runId());
+        } catch (KubernetesClientException refused) {
+            throw ApiServerFault.failed("removal of the kept work of run " + handle.runId(), refused);
+        }
+    }
+
     void takeBack(RunHandle handle, PublicationKey binding, UUID permitId) {
         ConfigMap anchor = requireHeld(handle, binding);
         try {

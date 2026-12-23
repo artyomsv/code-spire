@@ -12,6 +12,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -23,8 +24,10 @@ class HeldObjectConfirmationTest extends HeldObjectCase {
     void aConfirmedObjectIsRecordedOnceWithItsSize() throws SQLException {
         UUID store = knownStore();
         String build = ready(store).runId();
+        assertEquals(OptionalLong.empty(), objects.storedBytes(build));
 
         assertTrue(objects.stored(build, 4096));
+        assertEquals(OptionalLong.of(4096), objects.storedBytes(build));
 
         assertEquals(store, objects.confirmed(build).orElseThrow().storeId());
         assertEquals(4096, storedBytes(build));

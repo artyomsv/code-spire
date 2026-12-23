@@ -1,12 +1,17 @@
 package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.objectstore.ObjectStoreException;
+import dev.codespire.objectstore.StoreFault;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,6 +23,8 @@ class StoredBuildsTest {
     private boolean isConfirmed = true;
     private final Deque<StoreAnswer> answers = new ArrayDeque<>();
     private int asked;
+    private OptionalLong size = OptionalLong.of(4096);
+    private RuntimeException sizeFailure;
     private final StoredBuilds stored = new StoredBuilds();
 
     @BeforeEach
@@ -27,11 +34,23 @@ class StoredBuildsTest {
             @Override Optional<HeldObject.Place> confirmed(String runId) {
                 return isConfirmed ? Optional.of(new HeldObject.Place(FakeStoredBuilds.STORE, "TEST-object")) : Optional.empty();
             }
+
+            @Override OptionalLong storedBytes(String runId) {
+                return OptionalLong.of(4096);
+            }
         };
         stored.calls = new BuildStoreCalls() {
             @Override StoreAnswer ask(UUID storeId, String name) {
                 asked++;
                 return answers.removeFirst();
+            }
+
+            @Override OptionalLong size(UUID storeId, String name) {
+                asked++;
+                if (sizeFailure != null) {
+                    throw sizeFailure;
+                }
+                return size;
             }
         };
     }
@@ -42,6 +61,27 @@ class StoredBuildsTest {
         isConfirmed = false;
 
         assertEquals(StoreAnswer.ON_DISK, stored.ask(RUN));
+        assertEquals(0, asked);
+    }
+
+    /** The last other copy goes on this answer, so a part of the object is not enough. */
+    @Test
+    void onlyAnObjectOfTheSameSizeIsWhole() {
+        assertTrue(stored.isWhole(RUN));
+        for (OptionalLong other : List.of(OptionalLong.of(4095), OptionalLong.of(0), OptionalLong.empty())) {
+            size = other;
+            assertFalse(stored.isWhole(RUN), other.toString());
+        }
+        size = OptionalLong.of(4096);
+        sizeFailure = new ObjectStoreException(StoreFault.UNREACHABLE);
+        assertFalse(stored.isWhole(RUN));
+    }
+
+    @Test
+    void anObjectThatWasNeverConfirmedIsNotWhole() {
+        isConfirmed = false;
+
+        assertFalse(stored.isWhole(RUN));
         assertEquals(0, asked);
     }
 

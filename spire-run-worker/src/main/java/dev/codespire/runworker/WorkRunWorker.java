@@ -74,7 +74,10 @@ public class WorkRunWorker {
             store.buildResult(result);
             isStored=true;
             // An empty ready holds no bundle (amendment 3): it supersedes nothing, and nothing can start from it or publish it.
-            if(result instanceof RunResult.RunWorkReady ready){if(ready.empty())retireEmpty(command);else retireSuperseded(command);}
+            if(result instanceof RunResult.RunWorkReady ready){
+                if(ready.empty())retireEmpty(command);
+                else {retireSuperseded(command);new StoredWork(this).dropNow(ready);} // Its gate ended and its ready is stored.
+            }
         } catch(WorkerStopped stopped) {
             LOG.infof("run %s: the worker stops; this build is left to the next worker's recovery",id);
         } catch(RuntimeException failure) {
