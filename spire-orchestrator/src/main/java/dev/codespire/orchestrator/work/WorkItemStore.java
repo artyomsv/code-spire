@@ -202,9 +202,11 @@ public class WorkItemStore {
                 ps.setObject(1,progress.attemptId());ps.setString(2,item.workItemId());ps.setLong(3,item.generation());ps.executeUpdate();
             }
         if("verify".equals(item.phase()) && "PHASE_STARTED".equals(item.milestone()) && progress.execution()!=null)
-            try(PreparedStatement ps=c.prepareStatement("INSERT INTO work_verify_effect(attempt_id,work_item_id,generation,run_id,head,state) VALUES (?,?,?,?,?,'pending') ON CONFLICT DO NOTHING")) {
+            try(PreparedStatement ps=c.prepareStatement("INSERT INTO work_verify_effect(attempt_id,work_item_id,generation,run_id,head,needs_slot,state) VALUES (?,?,?,?,?,?,'pending') ON CONFLICT DO NOTHING")) {
                 ps.setObject(1,progress.attemptId());ps.setString(2,item.workItemId());ps.setLong(3,item.generation());
-                ps.setString(4,progress.execution().runId());ps.setString(5,progress.execution().head());ps.executeUpdate();
+                ps.setString(4,progress.execution().runId());ps.setString(5,progress.execution().head());
+                // A check with no commands is answered without a run worker, so it takes no slot.
+                ps.setBoolean(6,item.preparation()==null || !item.preparation().verifyCommands().isEmpty());ps.executeUpdate();
             }
         // Only an approval of this execution's head starts a land: a PHASE_STARTED alone is not one (M4 land, spec §7.3).
         if("land".equals(item.phase()) && "PHASE_STARTED".equals(item.milestone()) && progress.execution()!=null && progress.execution().pullRequest()!=null

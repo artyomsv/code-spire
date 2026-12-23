@@ -39,6 +39,12 @@ class BuildSlotsTest {
     }
 
     @Test
+    void theSlotsOfAWorkerWithoutTheBuildLaneAreNotOffered() {
+        assertEquals(2, slots("2", "on").offered());
+        assertEquals(0, slots("2", "off").offered());
+    }
+
+    @Test
     void aWorkerWithoutTheBuildLaneSaysThatItHasNoSlotForIt() {
         assertTrue(slots("2", "off").announcement().endsWith("none for factory runs (SPIRE_RUN_BUILD_LANE is off)"));
     }

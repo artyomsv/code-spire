@@ -8,7 +8,6 @@ import dev.codespire.contract.work.WorkVerification;
 import dev.codespire.orchestrator.factory.BuildDefaults;
 import dev.codespire.orchestrator.factory.RunLaunch;
 import io.quarkus.narayana.jta.QuarkusTransaction;
-import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
@@ -17,13 +16,12 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Sends the verify for a started verify attempt (M4). The claim commits before the command goes on the bus,
+ * Sends the verify for a started verify attempt (M4) when {@link FactoryQueue} says so. The claim commits before the command goes on the bus,
  * and an uncertain send is never resent automatically: the worker's own claim makes a duplicate harmless,
  * but nothing here should rely on that to decide what happened.
  */
@@ -33,27 +31,18 @@ public class WorkVerifyDispatcher {
     @Inject WorkItemStore store;
     @Inject WorkVerifyTransport transport;
     @Inject WorkVerifyResults results;
+    @Inject FactorySlots slots;
 
-    @Scheduled(every = "${spire.work-run-interval:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
-    public void drain() {
-        List<UUID> pending = new ArrayList<>();
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("SELECT attempt_id FROM work_verify_effect WHERE state='pending' ORDER BY created_at LIMIT 20");
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) pending.add(rs.getObject(1, UUID.class));
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-        for (UUID attempt : pending) dispatch(attempt);
-    }
-
-    public void dispatch(UUID attempt) {
+    /** @return whether the check holds a slot now: it was sent, or nobody can say that it was not */
+    public boolean dispatch(UUID attempt) {
         RunCommand.VerifyWork command = QuarkusTransaction.requiringNew().call(() -> claim(attempt));
-        if (command == null) return;
+        if (command == null) return false;
         if (command.commands().isEmpty()) {
             // Nothing to run: the answer is known here, so no run worker is asked. The row is still pending until the
             // result is stored, so a crash in between only repeats this.
             results.apply(new RunVerification.RunWorkVerified(command.runId(), command.work(), new WorkVerification(attempt, command.head(),
                     WorkVerification.Outcome.UNVERIFIED, WorkVerification.NO_CHECKS, List.of())));
-            return;
+            return false;
         }
         RunLaunch.Outcome outcome;
         try { outcome = transport.dispatch(command); }
@@ -70,6 +59,7 @@ public class WorkVerifyDispatcher {
             ps.setObject(3, attempt);
             ps.executeUpdate();
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+        return !"pending".equals(state);
     }
 
     private RunCommand.VerifyWork claim(UUID attempt) {
@@ -96,7 +86,8 @@ public class WorkVerifyDispatcher {
                 return null;
             }
             if (item.preparation().verifyCommands().isEmpty()) return commandFor(item, attempt);
-            try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='dispatch_claimed' WHERE attempt_id=?")) {
+            if (!slots.hasFree(c)) return null;
+            try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='dispatch_claimed',sent_at=now() WHERE attempt_id=?")) {
                 ps.setObject(1, attempt);
                 ps.executeUpdate();
             }

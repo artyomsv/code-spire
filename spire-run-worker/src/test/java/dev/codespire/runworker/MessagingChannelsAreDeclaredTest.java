@@ -75,6 +75,15 @@ class MessagingChannelsAreDeclaredTest {
     }
 
     @Test
+    void theWorkersSlotsHaveTheirOwnTopic() {
+        String yaml = applicationYaml();
+        int channel = yaml.indexOf("run-worker-status-out:");
+        assertTrue(channel > 0, "without it the orchestrator never hears of this worker");
+        assertTrue(yaml.substring(channel, yaml.indexOf("run-verifications-out:", channel)).contains("topic: cs.run-worker-status"));
+        assertTrue(yaml.contains("status-interval: 30s"), "the orchestrator forgets a worker after 90 s of silence");
+    }
+
+    @Test
     void theTwoChannelsResolveToDifferentTopicsAndDifferentGroups() {
         String yaml = applicationYaml();
 

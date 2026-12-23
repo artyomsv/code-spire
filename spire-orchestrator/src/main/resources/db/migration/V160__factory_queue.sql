@@ -1,0 +1,21 @@
+-- Factory work waits in the database until a run worker has a free slot (artyomsv/code-spire#671).
+
+-- The last status of each run worker process (cs.run-worker-status). seen_at is this database's clock. An empty table
+-- means that no worker ever reported: then nothing is held back, so an older run worker goes on as before.
+CREATE TABLE run_worker (
+    worker_id   TEXT        PRIMARY KEY,
+    arm         TEXT        NOT NULL,
+    build_slots INT         NOT NULL CHECK (build_slots >= 0),
+    seen_at     TIMESTAMPTZ NOT NULL
+);
+
+-- When the check was claimed for its send. Its time limit counts from here, never from the wait before it. Null on a
+-- row that was never claimed, and on one claimed before this migration, which counts from created_at.
+ALTER TABLE work_verify_effect ADD COLUMN sent_at TIMESTAMPTZ;
+
+-- False for a check with no commands: it is answered without a run worker, so it takes no slot and has no place in the
+-- order. A row from before this migration says true and is answered all the same.
+ALTER TABLE work_verify_effect ADD COLUMN needs_slot BOOLEAN NOT NULL DEFAULT true;
+
+-- The checks that hold a slot, read by every claim.
+CREATE INDEX work_verify_in_use ON work_verify_effect (work_item_id) WHERE state IN ('sent', 'uncertain');

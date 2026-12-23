@@ -47,6 +47,11 @@ public class BuildSlots {
                         : "none for factory runs (" + BuildLane.VARIABLE + " is off)");
     }
 
+    /** How many factory runs this worker takes at once: none with its build lane off. */
+    int offered() {
+        return buildLane.isOn() ? slotsOf(setting) : 0;
+    }
+
     /** @throws IllegalStateException for anything but a whole number of at least 1, which refuses startup */
     static int slotsOf(String setting) {
         String value = setting == null ? "" : setting.strip();

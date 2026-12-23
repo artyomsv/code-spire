@@ -181,3 +181,6 @@ Limit(source: java.lang.String, resource: java.lang.String, limit: long, remaini
 
 # Refusal
 Refusal(source: java.lang.String, resource: java.lang.String, refusedAt: java.time.Instant, retryAfterSeconds: java.lang.Integer, resetAt: java.time.Instant)
+
+# RunWorkerStatus
+RunWorkerStatus(workerId: java.lang.String, arm: dev.codespire.contract.event.RunWorkerStatus$Arm, buildSlots: int, at: java.time.Instant)

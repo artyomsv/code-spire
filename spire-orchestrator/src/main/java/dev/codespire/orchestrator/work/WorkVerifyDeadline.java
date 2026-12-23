@@ -26,6 +26,9 @@ import java.util.UUID;
  * an orphan watchdog, verify had nothing. Past its own time limit plus a grace, the attempt is reported
  * unverified, {@code verify_could_not_run}, through the normal result path, so a person sees a gate and can
  * retry or stop. A real result that arrives later matches no open row and changes nothing.
+ *
+ * <p>This is also what gives a silent check's slot back ({@link FactorySlots}), so no open row may be left behind. The
+ * limit counts from the claim: the wait for a slot is not the check's.
  */
 @ApplicationScoped
 public class WorkVerifyDeadline {
@@ -63,17 +66,27 @@ public class WorkVerifyDeadline {
         long limit = item.preparation() != null && item.preparation().verifyTimeoutSeconds() > 0
                 ? item.preparation().verifyTimeoutSeconds() : BuildDefaults.DEFAULT_VERIFY_SECONDS;
         if (silent.claimed().plusSeconds(limit).plus(GRACE).isAfter(now)) return false;
-        if (item.progress().execution() == null) return false;
+        // The item began a new generation and has no build yet, so no result can name one. Nobody waits for this answer.
+        if (item.progress().execution() == null) return close(silent.attempt());
         LOG.warnf("verify %s for %s sent no result within its limit; reported as could not run", silent.attempt(), silent.run());
         results.apply(new RunVerification.RunWorkVerified(silent.run(), item.progress().execution().build(),
                 new WorkVerification(silent.attempt(), silent.head(), WorkVerification.Outcome.UNVERIFIED, "verify_could_not_run", List.of())));
         return true;
     }
 
+    private boolean close(UUID attempt) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "UPDATE work_verify_effect SET state='refused',reason='work_item_changed' WHERE attempt_id=? AND state IN ('sent','uncertain')")) {
+            ps.setObject(1, attempt);
+            return ps.executeUpdate() == 1;
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    }
+
     private List<Silent> silentAttempts() {
         List<Silent> silent = new ArrayList<>();
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT attempt_id,work_item_id,run_id,head,created_at FROM work_verify_effect WHERE state IN ('sent','uncertain') ORDER BY created_at LIMIT 50");
+                "SELECT attempt_id,work_item_id,run_id,head,COALESCE(sent_at,created_at) AS claimed_at FROM work_verify_effect"
+                        + " WHERE state IN ('sent','uncertain') ORDER BY claimed_at LIMIT 50");
              ResultSet rs = ps.executeQuery()) {
             while (rs.next()) silent.add(new Silent(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4),
                     rs.getTimestamp(5).toInstant()));

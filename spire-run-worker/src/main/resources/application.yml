@@ -113,6 +113,9 @@ spire:
     # checks, each one slot for its whole time. Per instance, like the review slots. Under 1 refuses startup. Each
     # build is a full run unit, so the host or the cluster must have room for this many beside the reviews.
     build-concurrency: ${SPIRE_RUN_BUILD_CONCURRENCY:1}
+    # How often this worker tells the orchestrator its slots (RunWorkerStatusReporter). The orchestrator stops counting
+    # a worker after 90 s of silence, so this is not a setting.
+    status-interval: 30s
     # The Kubernetes arm, read only when runtime is kubernetes (KubernetesRuntimeSettings). It runs reviews,
     # specifications, plans, /fix and manual runs, held builds and their verifies. A unit whose publisher it does
     # not know is refused kubernetes_cannot_build before any object. Each unit image above must name a version or
@@ -447,6 +450,15 @@ mp:
         dead-letter-queue:
           topic: cs.dlq
     outgoing:
+      # How many factory runs this worker takes at once, at start, every 30 s, and 0 when it stops.
+      run-worker-status-out:
+        connector: smallrye-kafka
+        topic: cs.run-worker-status
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          serializer: dev.codespire.runworker.RunWorkerStatusSerializer
+        waitForWriteCompletion: true
       # What a verify unit found (M4). Its own topic, never cs.run-results: the orchestrator's item bridge
       # stores any non-ready result there as the build's terminal payload.
       run-verifications-out:

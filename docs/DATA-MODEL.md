@@ -343,6 +343,18 @@ nullable): a rate-limited run's claim on its seat rest, written in the same tran
 A replayed `CREDENTIAL_RATE_LIMITED` finds it and rests nothing; a failed rest write rolls it back, so a redelivery
 rests the seat once.
 
+## The factory queue (orchestrator V160)
+
+V160 adds `run_worker`: `worker_id` (key), `arm` (`DOCKER`, `KUBERNETES`), `build_slots` (0 and up) and `seen_at`, the
+database's time when the worker's last `RunWorkerStatus` was stored. An empty table means that no worker ever reported,
+and then nothing waits for a slot. Rows not seen for 24 hours are deleted when another status is stored, so the table never
+becomes empty by itself. It also adds to `work_verify_effect`:
+
+- `sent_at` (nullable): when the check was claimed for its send. Its deadline counts from it, or from `created_at` for a row from
+  before V160.
+- `needs_slot`: false for a check with no commands, which is answered without a run worker. True for every row from before V160;
+  the claim of such a row still answers it without a slot.
+
 ## Provider keys and budgets (orchestrator V159)
 
 `harness_credential` is now the one table of vendor keys, for reviews and runs. V159 adds:

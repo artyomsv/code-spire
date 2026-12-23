@@ -1,0 +1,78 @@
+package dev.codespire.orchestrator.work;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.codespire.orchestrator.work.FactoryOrder.Kind;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Which kind each waiting row of a generated item is, and the gate of a specification. The kinds of a land fix and of
+ * a review fix are asserted where those tests dispatch one.
+ */
+@QuarkusTest
+@TestSecurity(user = "TEST-spec-admin", roles = "spire-admin")
+class FactoryQueueKindsIT extends WorkStepsFixture {
+
+    @Test
+    void aFirstStepIsAFirstBuildAndTheLaterOnesAndARetryContinueTheItem() throws Exception {
+        String id = started("autonomous", 91);
+        assertEquals(List.of(Kind.DRAFT), waiting());
+        saga.on(artifact(dispatched(), SPEC));
+        draftSweep.sweep();
+        assertEquals(List.of(Kind.DRAFT), waiting(), "a plan is a draft too");
+        saga.on(artifact(dispatched(), plan(2)));
+        assertEquals(List.of(Kind.FIRST_BUILD), waiting());
+        dispatcher.drain();
+
+        saga.on(ready(last(), "1".repeat(40), "TEST-decision"));
+        assertEquals(List.of(Kind.CHECK), waiting());
+        verifier.drain();
+        verifyResults.apply(passed(verifies.getLast()));
+        assertEquals(List.of(Kind.CONTINUATION), waiting(), "the second step");
+        dispatcher.drain();
+
+        failVerify(id, "2".repeat(40), "TEST-decision");
+        assertEquals(200, retry(id).status());
+        assertEquals(List.of(Kind.CONTINUATION), waiting(), "a retry");
+    }
+
+    @Test
+    void aSpecificationWaitsForASlotAndWritesNothingAboutIt() throws Exception {
+        String id = started("autonomous", 92);
+        UUID attempt = store.load(id).progress().attemptId();
+        workerWithSlots(0);
+
+        assertFalse(drafts.dispatch(attempt));
+
+        assertEquals("pending", effectState(attempt));
+        assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE attempt_id=? AND reason IS NULL AND deferrals=0", attempt));
+        workerWithSlots(1);
+        assertTrue(drafts.dispatch(attempt));
+        assertEquals(1, slotsInUse());
+    }
+
+    /** A forge that does not answer is counted with no slot free too, so it still ends the item in time. */
+    @Test
+    void aDeferredSpecificationIsNotInTheOrderUntilItsTime() throws Exception {
+        String id = started("autonomous", 93);
+        UUID attempt = store.load(id).progress().attemptId();
+        workerWithSlots(0);
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/branches/main")).willReturn(aResponse().withStatus(503)));
+
+        assertFalse(drafts.dispatch(attempt));
+
+        assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE attempt_id=? AND deferrals=1 AND retry_after>now()", attempt));
+        assertEquals(List.of(), waiting());
+        executeWith("UPDATE work_prepare_effect SET retry_after=now()-interval '1 second' WHERE attempt_id=?", attempt);
+        assertEquals(List.of(Kind.DRAFT), waiting());
+    }
+}
