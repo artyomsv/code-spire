@@ -14,6 +14,76 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user = "TEST-review-fix-admin", roles = "spire-admin")
 class ReviewPublicationIT extends WorkReviewFixFixture {
+    private RunResult.RunPublicationParked exhausted(String id) {
+        var fix = firstBatch(id);
+        var attempt = built(id, fix, FIXED);
+        delivery.advance(attempt);
+        return new RunResult.RunPublicationParked(fix.runId(), fix.work(), attempt, FIXED, HEAD, true);
+    }
+
+    @Test void repeatedRefusalSpendsOnlyTheDeliveryAndStopWithdrawsTheBuild() throws Exception {
+        String id = delivered(61);
+        var parked = exhausted(id);
+        int sent = publications.size();
+        var paid = store.load(id).progress();
+        saga.on(new RunResult.RunPublicationParked(parked.runId(), parked.work(), parked.deliveryAttemptId(),
+                SECOND, HEAD, true));
+        assertEquals("deliver", store.load(id).phase());
+        saga.on(parked);
+        handedAtReview(id, "review_fix_forge_refused", HEAD);
+        int events = store.history(id).size();
+        saga.on(parked);
+        delivery.advance(parked.deliveryAttemptId());
+        assertEquals(events, store.history(id).size());
+        assertEquals(sent, publications.size());
+        var handed = store.load(id).progress();
+        assertEquals("completed", handed.attemptState());
+        assertEquals(paid.runs(), handed.runs());
+        assertEquals(paid.costMillicents(), handed.costMillicents());
+        assertEquals(paid.wallSeconds(), handed.wallSeconds());
+        assertEquals(paid.calls(), handed.calls());
+        assertEquals("INTERNAL", batchColumn(id, 1, "note"));
+        assertEquals("awaiting_delivery", runs.find(parked.runId()).orElseThrow().status());
+        assertTrue(reviewFixes.fixingUnderLock(review));
+        assertEquals(1, count("""
+                SELECT count(*) FROM work_delivery_effect d JOIN work_review_fix f ON f.fix_id=d.parked_fix_id
+                WHERE d.attempt_id=? AND d.state='refused' AND d.parked_available AND f.state='handed'
+                """, parked.deliveryAttemptId()));
+        assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", parked.runId()));
+        assertEquals(200, stop(id).status());
+        saga.on(parked);
+        stoppedByTheOperator(id);
+        assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", parked.runId()));
+        assertEquals(0, count("SELECT count(*) FROM work_delivery_effect WHERE run_id=? AND parked_available", parked.runId()));
+    }
+
+    @Test void lostWorkspaceCannotBeRestoredByAnEarlierMessage() throws Exception {
+        String id = delivered(61);
+        var parked = exhausted(id);
+        saga.on(parked);
+        int events = store.history(id).size();
+        saga.on(new RunResult.RunPublicationParked(parked.runId(), parked.work(), parked.deliveryAttemptId(),
+                FIXED, HEAD, false));
+        saga.on(parked);
+        assertEquals(events, store.history(id).size());
+        assertEquals(0, count("SELECT count(*) FROM work_delivery_effect WHERE run_id=? AND parked_available", parked.runId()));
+        assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", parked.runId()));
+    }
+
+    @Test void noticeForAnEarlierGenerationCannotHandOverItsSuccessor() throws Exception {
+        String id = delivered(61);
+        var parked = exhausted(id);
+        transitions.underLock(id, (c, history, item) -> {
+            store.appendDecision(c, history, item.readmit(), "TEST-next-generation");
+            return null;
+        });
+        var current = store.load(id);
+        saga.on(parked);
+        assertEquals(current, store.load(id));
+        assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", parked.runId()));
+        assertEquals(0, count("SELECT count(*) FROM work_delivery_effect WHERE run_id=? AND parked_available", parked.runId()));
+    }
+
     @Test
     void aForgeRefusalHandsOverOnceWithoutRecordingAStop() throws Exception {
         String id = delivered(61);

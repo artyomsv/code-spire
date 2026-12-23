@@ -213,6 +213,25 @@ class RunResultSagaTest {
     }
 
     @Test
+    void onlyReadinessPaysWhenAParkedDeliveryRepeats() {
+        var projection = new RecordingProjection();
+        var charges = new RecordingCharges();
+        var saga = saga(projection, charges);
+        var notices = new ArrayList<RunResult>();
+        saga.delivery = new dev.codespire.orchestrator.work.WorkDelivery() {
+            @Override public void parked(RunResult.RunPublicationParked result) { notices.add(result); }
+        };
+        var work = new dev.codespire.contract.work.WorkRunBinding("TEST-item", 1, java.util.UUID.randomUUID(), "a".repeat(64));
+        var result = new RunResult.RunPublicationParked(RUN_ID, work, java.util.UUID.randomUUID(),
+                "b".repeat(40), "c".repeat(40), true);
+        saga.on(result);
+        saga.on(result);
+        assertEquals(List.of(result, result), notices);
+        assertTrue(projection.applied.isEmpty());
+        assertTrue(charges.charged.isEmpty());
+    }
+
+    @Test
     void aPoisonRecordIsNotCharged() {
         // Null reaches here from the never-throw deserializer. Charging it would be an NPE that
         // dead-letters a second copy of a record already on cs.dlq.
