@@ -8,6 +8,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
+import dev.codespire.orchestrator.factory.RunCharges;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.Test;
 class FactoryQueueHandoverIT extends FactoryQueueFixture {
 
     @Inject FactoryRunProjection runs;
+    @Inject RunCharges charges;
     @Inject WorkItemRunBridge bridge;
     @Inject FactoryQueueView view;
 
@@ -57,6 +59,8 @@ class FactoryQueueHandoverIT extends FactoryQueueFixture {
 
         runs.apply(ready);
         theSecondBuildWaits();
+        // The saga records the cost here. An item whose spending is unknown stops, and then no check comes.
+        charges.record(ready);
         assertTrue(bridge.record(ready));
         theSecondBuildWaits();
         bridge.apply(ready.runId());
