@@ -4768,4 +4768,6 @@ deliberate choice and a note bound to that preview. Continue at delivered review
 drafts, completed steps, pull request and build count while asking for a fresh round on the verified
 branch head. Before publication, Continue can also retry the interrupted build from its validated
 checkpoint or prepared base. A superseded build can still report usage once without completing the step.
-Both restarts and continuation of delivered fixes and land remain disabled.
+Continue during a delivered review or land fix now reuses the original request and targets. It queues
+one retry at the observed branch tip and requires the same tip for publication on the existing pull
+request. Both restarts and continuation at the land decision remain disabled.

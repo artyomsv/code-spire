@@ -3100,3 +3100,8 @@ in step one. Record the prepared base, parked run and commit, cursor, generation
 Confirm the worker reads that bundle for a new attempt, the run count increases by one and a passing
 verification advances the cursor once. Check cancellation of the interrupted worker and refusal
 after the required bundle disappears.
+
+Delivered fix recovery needs live proof for both a review finding and a failed check at land. Record
+the pull request, generation, targets, step cursor and run count. Repeat with a human commit before
+Continue. Confirm one retry starts at the displayed tip, verifies and pushes to the original pull
+request, then returns to review. Push again after dispatch and confirm the lease protects that commit.

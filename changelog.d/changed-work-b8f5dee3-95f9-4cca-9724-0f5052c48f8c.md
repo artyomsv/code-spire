@@ -7,3 +7,5 @@ headline: Resume an interrupted build or request fresh review without repeating 
   The generation, completed steps and pull request stay in place.
 - Before publication, check the step, starting commit and minimum remaining builds. Continue retries
   the interrupted step if its starting point is still available and the remaining runs cover the plan.
+- Continue an interrupted review or land fix on the same pull request for one build run.
+  The retry keeps the repair targets, starts at the current branch tip and cannot overwrite a later push.

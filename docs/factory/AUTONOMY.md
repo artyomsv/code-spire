@@ -342,7 +342,7 @@ pushes and merge, from the recorded or the current bot identity, belong to the l
 As an administrator, open **Recheck and resume** on a suspended item. Check the pull request number,
 current work branch head, configured base and remaining runs. The same information is available at
 `GET /api/work-items/{id}/resume-preview`. **Continue** is available during ordinary builds
-before publication and during delivered review.
+before publication, delivered review and interrupted review or land fix builds.
 Other phases and both restarts remain unavailable.
 
 Select **Continue**, explain why work can continue in the resume note and choose **Resume work**.
@@ -350,7 +350,14 @@ Cancel leaves the suspension in place. If the ticket, policy, revision or head c
 preview and check the new evidence before selecting again. Missing or conflicting evidence must be
 corrected first. A pending review fix or uncertain merge still holds the pull request.
 
-For a build, check the step number and the starting commit. The first step and a step following
+For an interrupted review or land fix, check the current pull request head and the original repair
+targets. Continue spends one run and keeps the same generation, repair history and completed steps.
+The worker starts from the current branch tip, including any human commits. Takeover revoked the old
+worker, so its unpublished checkpoint cannot be reused. Verification runs again. A push can succeed
+only while the branch still points to the displayed head. The same pull request then returns to review.
+Wait for any competing repair to finish before refreshing the preview.
+
+For a build before publication, check the step number and the starting commit. The first step and a step following
 only empty builds can start from the prepared base. A later step needs the parked bundle from its
 predecessor, or its own checkpoint after a failed verification. A changed base or missing required
 bundle blocks continuation. Check the prepared branch and the listed run. The worker checks that
@@ -475,9 +482,9 @@ pushes nothing (option A): a fix that skips one would only meet it again in the 
 finding is skipped and the rest is pushed. When the fix and
 the review run on the same model, the batch records it and the work item page warns: the rule above still applies.
 Review `approve` keeps the old behaviour. The bot's own pushes and reviews are machine activity; a person's push takes
-the item over, and their `/fix` is refused only while a batch is fixing. A `/fix` queued first is waited for; if it
-pushes, the item is handed over. An item handed over, or taken over, keeps its pull request open, so it cannot be
-re-admitted or resumed: the operator fixes the findings by hand, or stops it.
+the item over. A person's `/fix` must wait while the factory owns the repair. If it was queued first
+and pushes while the factory waits, the item is handed over. Readmission stays blocked while the
+repair holds the pull request. An interrupted fix build offers Continue. Stop leaves the pull request open.
 
 ## 8. The measurement loop
 

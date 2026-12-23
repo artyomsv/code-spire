@@ -423,9 +423,15 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   resulting generation, consequence, candidate start head, builds, availability and refusal codes.
   `builds.immediate` counts builds on selection. `builds.minimum` includes subsequent steps and is
   null when unknown. `builds.shortfall` compares a known minimum to remaining runs.
-- `CONTINUE` is supported during delivered review and ordinary builds before publication.
-  Other commands report `resume_choice_not_supported`.
-  A review fix that holds the pull request, a landed item or an uncertain merge still blocks recovery.
+- `CONTINUE` supports delivered review, ordinary builds before publication and interrupted review
+  or land fix builds. Other commands report `resume_choice_not_supported`. Landed items and
+  uncertain merges still block recovery.
+- For a fix build, `retry` is null. The work branch tip is the checkout and publication lease.
+  The command rechecks the original request and targets under the item and review locks. It reopens
+  only the batch handed over by takeover or keeps the fixing land effect. V165 records a resumed
+  land fix's review ID on the item to exclude manual fixes through delivery. A live manual repair,
+  competing fix or missing context blocks the retry. The original reviewed or approved head stays
+  historical. The new attempt keeps the execution, costs one run and leaves the plan cursor alone.
 - For an ordinary build, `retry` gives the one-based `step`, `total`, `checkpointRun`, starting `head` and
   any checkpoint `refusal`. A null run with a confirmed head means the pinned prepared base.
   A changed prepared base, mismatched step history, unavailable required checkpoint or insufficient
@@ -522,7 +528,7 @@ fixing or a build of its item started after it is still live. A human takeover o
 `handed`; any other fact that ends a batch marks it `ended` (`WorkReviewFixRows.endedBy`, in the appending transaction).
 A batch holds its pull request (`WorkReviewFixLifecycle.holdsPullRequest`) from its request, through a hand-off and a
 takeover after it, until a later head's review clears it, land, a close, a merge, Stop or a readmission. Command refusal:
-`readmission_review_fix_pending` (readmit or resume while it holds); Stop ends such an item while it waits at review or
+`readmission_review_fix_pending` (readmission while held or resume outside the interrupted fix build); Stop ends such an item while it waits at review or
 is suspended. A stop whose fix push delivery confirmed keeps the pushed head. `GET /api/work-items/{id}/review-fixes` returns `inProgress`, `handedOver`, `stoppable` and the
 current generation's batches with their run and verify outcome.
 **A conflict (artyomsv/code-spire#664, V158).** GitHub starts no `pull_request` workflow on a pull request that conflicts
