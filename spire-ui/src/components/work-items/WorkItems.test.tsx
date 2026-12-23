@@ -223,63 +223,6 @@ it('adds no notice when a recheck names no rule', async () => {
   expect(screen.queryByText(/changed after it was checked/)).toBeNull();
 });
 
-<<<<<<< HEAD
-// The band says how many items wait on a person across every page, and takes the reader to them.
-it('counts the items that need a person and shows them on request', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 4, offset: 0, limit: 50, counts: { all: 4, waiting_approval: 1, awaiting_input: 2, active: 1 } });
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByRole('region', { name: 'Needs you' })).toHaveTextContent('3 items need you');
-  expect(screen.getByRole('button', { name: /^Needs you/ })).toHaveTextContent('3');
-  expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent('4');
-  fireEvent.click(screen.getByRole('button', { name: 'Show them' }));
-  await waitFor(() => expect(api.getWorkItems).toHaveBeenLastCalledWith(0, 50, ['waiting_approval', 'awaiting_input', 'suspended']));
-});
-it('shows no band when nobody is needed', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 1, offset: 0, limit: 50, counts: { all: 1, active: 1 } });
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  await screen.findByText('TEST-0');
-  expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
-});
-// A decision opens beside the list, from the row that needs it; approving never needs a second page.
-it('opens an open decision from its row in a side panel', async () => {
-  const waiting = { ...item(), workflowStatus: 'waiting_approval', phase: 'plan', gate: { id: 'TEST-gate', version: 1, state: 'OPEN' as const, phase: 'plan', generation: 1,
-    itemRevision: 1, policyRevision: 1, artifact: null, openedAt: '2026-09-13T12:00:00Z', expiresAt: '2999-01-01T00:00:00Z', resolver: null, channel: null, note: null } };
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [waiting], total: 1, offset: 0, limit: 50 });
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByRole('link', { name: 'Review the plan decision' })).toHaveAttribute('href', '/work-items?filter=needs-you&decide=TEST-item-0');
-});
-it('renders the decision panel named by the address', async () => {
-  vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 1, offset: 0, limit: 50 });
-  vi.spyOn(api, 'getWorkItem').mockResolvedValue(detail());
-  vi.spyOn(approvalsApi, 'approvals').mockResolvedValue([]);
-  render(<MemoryRouter initialEntries={['/work-items?filter=needs-you&decide=TEST-item-0']}><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByRole('dialog', { name: 'Decision' })).toHaveTextContent('This item has no open decision.');
-});
-it('says the list is stale when a re-read fails, and keeps the rows', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValueOnce({ items: [item()], total: 1, offset: 0, limit: 50 }).mockRejectedValueOnce(new Error('TEST-list outage'));
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  fireEvent.click(await screen.findByRole('button', { name: 'Refresh work items' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('TEST-list outage');
-  expect(screen.getByText('TEST-0')).toBeInTheDocument();
-  expect(screen.getByText(/^Not updated since /)).toBeInTheDocument();
-});
-it('heads a row with its ticket title once the tracker answers', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [item()], total: 1, offset: 0, limit: 50 });
-  vi.mocked(api.getWorkItemTracker).mockResolvedValue({ title: 'TEST-row title', body: 'TEST-body', trackerStatus: 'open' });
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByRole('link', { name: 'TEST-row title' })).toHaveAttribute('href', '/work-items/TEST-item-0');
-  expect(screen.getByText('TEST-0 · TEST-owner/TEST-repo')).toBeInTheDocument();
-});
-it('says a cost is unknown rather than showing the priced part as the total', async () => {
-  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [{ ...item(), progress: { costMillicents: 9521, usageUnknown: true } }], total: 1, offset: 0, limit: 50 });
-  render(<MemoryRouter><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
-  expect(await screen.findByText('unknown')).toBeInTheDocument();
-  expect(screen.queryByText('$0.095')).toBeNull();
-});
-
-=======
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
 // Review finding: a rule from an earlier recheck stayed beside later, different outcomes.
 it('clears the rule notice when the page is refreshed or a later action starts', async () => {
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });

@@ -26,19 +26,6 @@ export interface WorkItemSummary {
   updatedAt: string;
 }
 
-<<<<<<< HEAD
-export interface WorkItemPage {
-  /** The list endpoint returns each row's detail view, so a row can draw its journey and next action. */
-  items: (WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth'>>)[];
-  total: number;
-  offset: number;
-  limit: number;
-  /** Global workflow counts across all pages. Older servers may omit all, which excludes not_eligible. */
-  counts?: Record<string, number>;
-}
-
-=======
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
 export interface WorkItemDetail extends WorkItemSummary {
   control?: { operator: string | null; note: string | null; observedHead: string | null } | null;
   preparation?: Preparation | null;
@@ -170,17 +157,7 @@ export interface WorkItemTracker {
   trackerStatus: string;
 }
 
-<<<<<<< HEAD
-/** Explicit statuses match any named workflow status. An empty list selects All, excluding not_eligible. */
-export async function getWorkItems(offset = 0, limit = 50, statuses: readonly string[] = []): Promise<WorkItemPage> {
-  const filter = statuses.length ? `&status=${encodeURIComponent(statuses.join(','))}` : '';
-  const response = await apiFetch(`/api/work-items?offset=${offset}&limit=${limit}${filter}`);
-  if (!response.ok) return throwResponse(response, 'Failed to load work items');
-  return response.json();
-}
-=======
 export { getWorkItemRepositories, getWorkItems, type WorkItemListOptions, type WorkItemPage } from './components/work-items/workItemListApi';
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
 
 export async function getWorkItem(id: string): Promise<WorkItemDetail> {
   const response = await apiFetch(`/api/work-items/${encodeURIComponent(id)}`);

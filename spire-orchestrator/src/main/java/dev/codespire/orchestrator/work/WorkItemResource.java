@@ -22,7 +22,6 @@ public class WorkItemResource {
     @Inject DataSource dataSource;
     @Inject WorkItemSnapshot snapshot;
     @Inject WorkItemStore store;
-    @Inject WorkItemListQuery listQuery;
     @Inject WorkRefusalAnswers refusals;
     @Inject WorkSourceRegistry sources;
     @Inject WorkItemTransitions transitions;
@@ -172,20 +171,12 @@ public class WorkItemResource {
     }
 
     @GET
-<<<<<<< HEAD
-    public ListPage<View> list(@QueryParam("offset") String offset, @QueryParam("limit") String limit,
-                               @QueryParam("status") String status) {
-        ListPage<String> ids = listQuery.list(PageParams.parse(offset, limit), status);
-        List<View> items = ids.items().stream().map(this::get).toList();
-        return new ListPage<>(items, ids.total(), ids.offset(), ids.limit(), ids.counts());
-=======
     public ListPage<View> list(@BeanParam WorkItemListParams params) {
         PageParams page = PageParams.parse(params.offset, params.limit);
         var moment = snapshot.page(new WorkItemSnapshot.Query(page, params.statuses(), params.repo));
         ListPage<WorkItemSnapshot.Facts> items = moment.read();
         return new ListPage<>(items.items().stream().map(item -> view(item, moment.places())).toList(), items.total(),
                 items.offset(), items.limit(), items.counts());
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
     }
 
     @GET @Path("/{id}")

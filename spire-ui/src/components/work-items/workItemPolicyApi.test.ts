@@ -15,13 +15,8 @@ it('sends every status of a grouped filter in one request', async () => {
   await getWorkItems({ statuses: ['waiting_approval', 'awaiting_input', 'suspended'] });
   expect(auth.apiFetch).toHaveBeenCalledWith('/api/work-items?offset=0&limit=50&status=waiting_approval%2Cawaiting_input%2Csuspended');
 });
-<<<<<<< HEAD
 it('omits status for All so the server excludes ineligible items', async () => {
-  await getWorkItems(0, 50, []);
-=======
-it('sends no status when the filter is every status', async () => {
   await getWorkItems({ repo: '' });
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
   expect(auth.apiFetch).toHaveBeenCalledWith('/api/work-items?offset=0&limit=50');
 });
 it('encodes the repository as a single parameter alongside the status', async () => {
