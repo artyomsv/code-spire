@@ -55,13 +55,14 @@ public final class ResumeOptions {
     private Option continuation() {
         List<String> reasons = common();
         String phase = item.phase();
-        if (!"review".equals(phase) && evidence.retry() == null && evidence.fix() == null) reasons.add("resume_choice_not_supported");
+        if (!"review".equals(phase) && !"land".equals(phase) && evidence.retry() == null && evidence.fix() == null) reasons.add("resume_choice_not_supported");
         if (evidence.fix() != null) add(reasons, evidence.fix().refusal());
         if (evidence.retry() != null) {
             add(reasons, evidence.restartHold());
             add(reasons, evidence.retry().refusal());
         }
-        if ("review".equals(phase)) {
+        if ("land".equals(phase) && needsReview()) requirePhase(reasons, "review");
+        if ("review".equals(phase) || "land".equals(phase)) {
             add(reasons, evidence.restartHold());
             if (item.steps() != null && !item.steps().done()) reasons.add("plan_steps_incomplete");
         }
@@ -80,6 +81,12 @@ public final class ResumeOptions {
                 List.copyOf(reasons));
     }
 
+    private boolean needsReview() {
+        WorkExecution execution = item.progress().execution();
+        return execution == null || execution.reviewId() == null
+                || !execution.head().equals(evidence.targets().workBranch().head());
+    }
+
     private String description() {
         if (evidence.fix() != null) {
             String kind = mode == WorkItemLifecycle.EntryMode.REVIEW_FIX ? "review" : "land";
@@ -90,7 +97,8 @@ public final class ResumeOptions {
         String action = switch (item.phase()) {
             case "review" -> "approve".equals(item.policy().effective().get(WorkPolicy.Phase.REVIEW))
                     ? "Open a new review decision before requesting fresh review." : "Request fresh review of the current head.";
-            case "land" -> "Recheck the head and request a new land decision without merging.";
+            case "land" -> (needsReview() ? "Request fresh review first. " : "Keep the review of this head. ")
+                    + "Open a new land decision. Continue does not merge.";
             case "build" -> "Retry only the interrupted build, then finish any remaining steps.";
             default -> "Continuation is unavailable for this phase.";
         };

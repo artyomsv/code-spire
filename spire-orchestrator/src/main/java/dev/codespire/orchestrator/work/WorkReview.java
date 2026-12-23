@@ -29,10 +29,6 @@ public class WorkReview {
     @Inject dev.codespire.orchestrator.provider.ProviderClients clients;
     /** The REVIEWER registration, for the login the factory asks the forge to request (ADR-047 D9). */
     @Inject dev.codespire.orchestrator.repository.RepositoryAccounts repositoryAccounts;
-    /** The repository's "Block approval at" (V115): the level the land gate counts open findings at. */
-    @Inject dev.codespire.orchestrator.repository.RepositoryRegistry repositories;
-    /** The posted reviews of a pull request: which step of the severity ladder the round is on (V134, V146). */
-    @Inject dev.codespire.orchestrator.llm.ReviewRuns runs;
     /** The factory's own fix of a blocking review when Review mode is auto (artyomsv/code-spire#623). */
     @Inject WorkReviewFixes reviewFixes;
     @Inject dev.codespire.orchestrator.readmodel.ReviewFixFindings fixFindings;
@@ -150,7 +146,7 @@ public class WorkReview {
         var detail=reviews.loadDetail(observed.workspace(),observed.slug(),execution.pullRequest().number()).orElse(null);
         if(detail==null || !detail.id().equals(observed.review()) || !detail.sha().equals(execution.head())
                 || !"completed".equals(detail.status()) || detail.degraded()) {waiting(item,"review_result_pending");return;}
-        BlockingRule rule=ruleOf(item,detail.id());
+        BlockingRule rule=statuses.ruleOf(item,detail.id());
         // One read of the review: what blocks and what is open come from the same result, the posted run observed above.
         var open=fixFindings.read(detail.id(),rule);
         if(!open.postedAt(execution.head(),observed.runToken())){waiting(item,"review_result_pending");return;}
@@ -197,17 +193,7 @@ public class WorkReview {
                 && seen.progress().execution().equals(item.progress().execution());
     }
 
-    /**
-     * The rule the open findings that hold the item's pull request are counted with: the one the last posted verdict was
-     * decided with (V115, severity ladder); an unknown repository counts at BLOCKER, the rule before the setting.
-     */
-    private BlockingRule ruleOf(WorkItemEvent item,String reviewId) {
-        dev.codespire.orchestrator.repository.BlockApprovalAt level=repositories.blockApprovalAt(item.repositoryId())
-                .orElse(dev.codespire.orchestrator.repository.BlockApprovalAt.DEFAULT);
-        // At every level, not only Minor: a finding in a document does not hold a repository at Major either.
-        return BlockingRule.of(level,
-                new dev.codespire.orchestrator.pipeline.ReviewRounds(runs,reviews,repositories).lastPosted(reviewId).orElse(null));
-    }
+
     /** Whether the item's admitted profile reviews in {@code auto}: the only mode in which the factory fixes its findings. */
     static boolean reviewAuto(WorkItemEvent item) {
         return "auto".equals(item.policy().effective().get(WorkPolicy.Phase.REVIEW));

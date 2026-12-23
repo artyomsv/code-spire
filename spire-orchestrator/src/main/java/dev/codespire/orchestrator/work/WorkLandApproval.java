@@ -22,6 +22,7 @@ public class WorkLandApproval {
 
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
+    @Inject WorkLandReads reads;
     @Inject WorkItemTransitions transitions;
 
     /**
@@ -41,21 +42,32 @@ public class WorkLandApproval {
                 WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
                 if (!WorkLandSweep.atAttempt(item, effect)) return WorkLandSweep.WORK_ITEM_CHANGED;
                 if (!stands(history, effect, observed)) return WorkLandSweep.LAND_POLICY_CHANGED;
+                if (WorkLandTransitions.continued(history) && (!WorkLandReads.owned(item, observed.source())
+                        || !reads.reviewed(c, item) || WorkReadmission.mergeUnconfirmed(c, item)
+                        || WorkLandReads.pendingMerge(c, item)))
+                    return WorkLandSweep.LAND_POLICY_CHANGED;
                 return WorkLandEffects.claimMerge(c, effect, method) ? null : WorkLandSweep.WORK_ITEM_CHANGED;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
     }
 
-    /** The selection, the policy revision and the source the land attempt started under, with land still {@code approve}. */
+    /** The selection, the policy revision and the source the land attempt started under, with an explicit approval of this exact head. */
     private boolean stands(List<EventEnvelope> history, Effect effect, WorkItemTransitions.Observation observed) {
         if (!observed.source().enabled()) return false;
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         WorkItemEvent admitted = WorkItemTransitions.facts(history).stream()
                 .filter(event -> "PHASE_STARTED".equals(event.milestone()) && effect.id().equals(event.progress().attemptId()))
                 .findFirst().orElse(null);
-        if (admitted == null) return false;
+        if (admitted == null || item.gate() == null || !item.gate().equals(admitted.gate())
+                || !"APPROVED".equals(item.gate().state()) || !"land".equals(item.gate().phase())
+                || item.gate().generation() != effect.generation() || !effect.approvedHead().equals(item.gate().artifact())
+                || !effect.approvedHead().equals(item.progress().execution().head())
+                || effect.pullRequest() != item.progress().execution().pullRequest().number()
+                || !item.gate().authority().sameDecisionAuthority(WorkItemTransitions.authority(observed.source()))) return false;
         WorkPolicy.Selection selection = transitions.select(observed, item);
         return selection.equals(admitted.policy()) && observed.policy().revision() == admitted.policyRevision()
-                && "approve".equals(selection.effective().get(WorkPolicy.Phase.LAND));
+                && ("approve".equals(selection.effective().get(WorkPolicy.Phase.LAND))
+                    || "auto_if_green".equals(selection.effective().get(WorkPolicy.Phase.LAND))
+                        && WorkLandTransitions.continued(history));
     }
 }

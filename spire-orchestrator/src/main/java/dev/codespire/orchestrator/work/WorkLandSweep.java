@@ -110,6 +110,13 @@ public class WorkLandSweep {
             return;
         }
         Next next = WorkLandDecision.checking(pr, effect.approvedHead(), new WorkLandDecision.Methods(allowed, target.method()));
+        if (next instanceof Next.Merge && WorkLandTransitions.continued(store.history(effect.item()))
+                && WorkLandReads.approvalFailure(item, pr) != null) {
+            if (!item.control().branch().equals(pr.headBranch()) || !item.preparation().baseBranch().equals(pr.baseBranch())
+                    || !"open".equals(pr.state())) hand(effect, "land_head_moved", new Detail(null, pr.checks()));
+            else waitForChecks(effect, pr);
+            return;
+        }
         if (next instanceof Next.Merge) merge(effect, item, target);
         else if (next instanceof Next.Wait) waitForChecks(effect, pr);
         else settle(effect, next, new Seen(pr, null));

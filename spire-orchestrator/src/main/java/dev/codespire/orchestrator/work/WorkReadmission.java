@@ -45,7 +45,8 @@ final class WorkReadmission {
         if (landed(history, item)) return refused("readmission_landed", item);
         if (reviewFixOpen(history, item) && !WorkReviewFixLifecycle.interruptedBuild(WorkItemTransitions.facts(history)))
             return refused("readmission_review_fix_pending", item);
-        if (mergeUnconfirmed(c, item)) return refused("readmission_merge_unconfirmed", item);
+        if (mergeUnconfirmed(c, item) || "land".equals(item.phase()) && WorkLandReads.pendingMerge(c, item))
+            return refused("readmission_merge_unconfirmed", item);
         return null;
     }
 

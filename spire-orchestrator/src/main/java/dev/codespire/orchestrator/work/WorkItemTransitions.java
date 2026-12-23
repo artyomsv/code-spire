@@ -27,6 +27,7 @@ public class WorkItemTransitions {
     @Inject WorkArtifacts artifacts;
     @Inject dev.codespire.orchestrator.factory.WorkRunAssembly runAssembly;
     @Inject WorkGateAnswers answers;
+    @Inject WorkLandReads landReads;
     @Inject dev.codespire.orchestrator.factory.FixPermissionService permissions;
     @Inject WorkVerifyNotPassed notPassed;
     public record Observation(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence, WorkArtifacts.Evidence artifacts,WorkPreparation preparation) {
@@ -346,6 +347,8 @@ public class WorkItemTransitions {
     WorkItemEvent enterPrepared(Connection c,List<dev.codespire.contract.event.EventEnvelope> history,
                                         WorkItemEvent item,boolean approved,Instant now,WorkItemLifecycle.EntryMode mode,
                                         WorkArtifacts.Evidence evidence) throws SQLException,java.io.IOException {
+        if ("land".equals(item.phase()) && WorkLandTransitions.continued(history))
+            return WorkLandTransitions.enterContinued(item, history, approved, now, capability.explicitLand(item));
         boolean planApproved=approved && "plan".equals(item.phase());
         WorkItemEvent next=enter(item,history.size(),approved,now,mode);
         while("ARTIFACT_ACCEPTED".equals(next.milestone())) {
@@ -382,7 +385,12 @@ public class WorkItemTransitions {
 
     Outcome answer(ResolveGate command, Measured measured, WorkActivityPoller.Interval interval) {
         String id = gateItem(command.gateId());
-        Observation observed = observe(require(id));
+        WorkItemEvent reference = require(id);
+        Observation observed = observe(reference);
+        var pull = command.approve() && "land".equals(reference.phase()) && reference.gate() != null
+                && command.gateId().equals(reference.gate().id()) && "OPEN".equals(reference.gate().state())
+                && WorkLandTransitions.continued(store.history(id)) && WorkLandReads.owned(reference, observed.source())
+                ? landReads.readPullRequest(reference, reference.progress().execution().pullRequest().number()) : null;
         if (measured != null && !authority(measured.source()).equals(authority(observed.source())))
             return new Outcome(503, "authority_changed_during_read", require(id));
         return QuarkusTransaction.requiringNew().call(() -> {
@@ -393,7 +401,7 @@ public class WorkItemTransitions {
                         != measured.overrideRevision()) return new Outcome(503, "authority_changed_during_read", require(id));
                 lockItem(c, id);
                 if (interval != null && !interval.current(c, id)) return new Outcome(409, "activity_interval_ended", require(id));
-                return answers.apply(c, new WorkGateAnswers.Locked(store.history(id), command, observed));
+                return answers.apply(c, new WorkGateAnswers.Locked(store.history(id), command, observed, pull));
             } catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
             catch(java.io.IOException failure){throw new IllegalStateException("Cannot encode gate decision",failure);}
         });

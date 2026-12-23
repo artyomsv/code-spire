@@ -137,6 +137,34 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
         checks(head, "success");
     }
 
+    WorkItemEvent continueLand(String id, String head) {
+        WorkItemEvent before = store.load(id);
+        assertEquals("land", before.phase());
+        control.suspend(id, "scm", "TEST-land-takeover", "900123", head);
+        tip(id, head);
+        var preview = previews.preview(id);
+        var option = preview.choices().getFirst();
+        assertTrue(option.isAvailable(), option.refusals().toString());
+        assertEquals(new ResumeBudget.Cost(0, 0, false), option.builds());
+        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
+                preview.revision(), preview.binding(), "TEST-continue land");
+        var result = control.resume(id, "TEST-admin", request);
+        assertEquals(200, result.status(), result.reason());
+        var history = store.history(id);
+        assertEquals(409, control.resume(id, "TEST-admin", request).status());
+        assertEquals(history, store.history(id));
+        var after = store.load(id);
+        assertEquals(before.generation(), after.generation());
+        assertEquals(before.preparation(), after.preparation());
+        assertEquals(before.steps(), after.steps());
+        assertEquals(before.progress().runs(), after.progress().runs());
+        assertEquals(before.progress().execution().pullRequest(), after.progress().execution().pullRequest());
+        assertEquals(head, after.progress().execution().head());
+        land.drain();
+        assertEquals(0, merges());
+        return after;
+    }
+
     void resumeFix(String id, String head, RunCommand.ExecuteWorkRun interrupted) throws Exception {
         WorkItemEvent before = store.load(id);
         control.suspend(id, "scm", "TEST-takeover", "900123", head);

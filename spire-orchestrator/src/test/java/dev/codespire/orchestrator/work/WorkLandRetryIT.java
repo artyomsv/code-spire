@@ -45,6 +45,39 @@ class WorkLandRetryIT extends WorkLandFixture {
                 .filter(gate->gate!=null && "land".equals(gate.phase()) && "APPROVED".equals(gate.state())).reduce((first,second)->second).orElseThrow();
     }
 
+    @Test void unconfirmedHandMergeBlocksContinuation() throws Exception {
+        String id = atLandGate();
+        control.suspend(id, "scm", "TEST-takeover", "900123", HEAD);
+        tip(id, HEAD);
+        var preview = previews.preview(id);
+        assertTrue(preview.choices().getFirst().isAvailable());
+        executeWith("INSERT INTO work_land_observation(work_item_id,generation,pr_number,delivery_id,reason) VALUES (?,?,901,?,?)",
+                id, preview.generation(), "TEST-merge", "merge_not_confirmed");
+        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
+                preview.revision(), preview.binding(), "TEST-note");
+        assertEquals("readmission_merge_unconfirmed", control.resume(id, "TEST-admin", request).reason());
+        assertEquals("suspended", store.load(id).workflowStatus());
+    }
+
+    @Test void continuedGateAtTheRunLimitRejectsOldAnswersAndAnInterveningPush() throws Exception {
+        String id = atLandGate("autonomous-one-run");
+        WorkGate old = store.load(id).gate();
+        var resumed = continueLand(id, HEAD);
+        assertEquals(resumed.policy().limits().maxRunsPerItem(), resumed.progress().runs());
+        WorkGate fresh = resumed.gate();
+        assertNotEquals(old.id(), fresh.id());
+        assertEquals("OPEN", fresh.state());
+        assertEquals(HEAD, fresh.artifact());
+        assertEquals(409, transitions.answer(old.id(), old.version(), "TEST-stale", true, null, "TEST-admin").status());
+        var delayed = new ResolveGate(fresh.id(), fresh.version(), "TEST-delayed", true, null, "900123",
+                ResolveGate.Channel.PR_REVIEW, fresh.generation(), HEAD);
+        assertEquals("explicit_land_answer_required", transitions.answer(delayed).reason());
+        tip(id, MOVED);
+        assertEquals("land_head_moved", transitions.answer(fresh.id(), fresh.version(), "TEST-race", true, null, "TEST-admin").reason());
+        assertEquals(0, effects(id, "pending"));
+        assertEquals(0, merges());
+    }
+
     @Test void retryLandNeedsANoteAndTheRevision() throws Exception {
         String id=handedBlocked();long revision=store.history(id).size();
         retry(id," ").statusCode(400);

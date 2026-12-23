@@ -33,7 +33,7 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
                 .filter(o -> o.choice() == request.choice()).findFirst().orElseThrow();
         if (!option.isAvailable()) return new Outcome(409, option.refusals().getFirst(), item);
         if (!request.binding().equals(preview.binding())) return new Outcome(409, "resume_preview_changed", item);
-        if (request.choice() != ResumeOptions.Choice.CONTINUE || (!"review".equals(item.phase()) && preview.retry() == null && checked.fix() == null))
+        if (request.choice() != ResumeOptions.Choice.CONTINUE || (!"review".equals(item.phase()) && !"land".equals(item.phase()) && preview.retry() == null && checked.fix() == null))
             return new Outcome(409, "resume_choice_not_supported", item);
         if (preview.retry() != null && !store.retry(connection, item).equals(preview.retry()))
             return new Outcome(409, "resume_preview_changed", item);
@@ -44,7 +44,9 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
             throws SQLException, java.io.IOException {
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         WorkItemEvent resumed = continued(item, transitions);
-        if (!transitions.capability.available(resumed, resumed.phase()))
+        if ("land".equals(item.phase()) && !transitions.capability.explicitLand(resumed))
+            return new Outcome(409, "land_capability_unavailable", item);
+        if (!"land".equals(resumed.phase()) && !transitions.capability.available(resumed, resumed.phase()))
             return new Outcome(409, resumed.phase() + "_capability_unavailable", item);
         if (checked.fix() != null) {
             String reason = transitions.fixResume.claim(c, history, checked);
@@ -54,7 +56,10 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
         String cause = "operator-resume:" + request.choice() + ":" + decision;
         transitions.store.appendDecision(c, history, resumed, cause);
         history = transitions.store.history(resumed.workItemId());
-        WorkItemEvent next = WorkItemLifecycle.enter(resumed, resumed, history.size(), false, transitions.clock.now(), true, decision, WorkItemTransitions.entryMode(history));
+        WorkItemEvent next = "land".equals(resumed.phase())
+                ? WorkLandTransitions.enterContinued(resumed, history, false, transitions.clock.now(), true)
+                : WorkItemLifecycle.enter(resumed, resumed, history.size(), false, transitions.clock.now(), true,
+                        decision, WorkItemTransitions.entryMode(history));
         transitions.store.appendDecision(c, history, next, cause + ":" + resumed.phase());
         return new Outcome(200, next.reason(), next);
     }
@@ -72,16 +77,17 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
         String head = checked.preview().targets().workBranch().head();
         WorkExecution prior = item.progress().execution();
         boolean same = head.equals(prior.head());
-        WorkExecution execution = new WorkExecution(prior.runId(), prior.build(), head,
+        boolean land = "land".equals(item.phase()) && same && prior.reviewId() != null;
+        WorkExecution execution = land ? prior : new WorkExecution(prior.runId(), prior.build(), head,
                 same ? prior.verificationAttempt() : null, same ? prior.verification() : null,
                 prior.pullRequest(), null, null, same ? prior.acceptance() : null);
-        // V87 permits one started attempt per phase and generation. Retire the interrupted review
+        // V87 permits one started attempt per phase and generation. Retire the interrupted review or land
         // in the audit event before starting its replacement, without recording another charge.
         WorkProgress progress = item.progress();
-        if ("review".equals(progress.attemptPhase()) && "started".equals(progress.attemptState()))
+        if (item.phase().equals(progress.attemptPhase()) && "started".equals(progress.attemptState()))
             progress = progress.finish(0, 0, 0);
         return item.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
-                transitions.select(observed, item), "review", "awaiting_input", "resume_continue", "OPERATOR_RESUMED",
+                transitions.select(observed, item), land ? "land" : "review", "awaiting_input", "resume_continue", "OPERATOR_RESUMED",
                 null, progress.withExecution(execution)).controlled(item.control().action(subject, request.note(), head));
     }
 }

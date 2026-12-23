@@ -183,6 +183,43 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
     private void continueReview(String head) throws Exception {
         String id = postContinue(head);
         boolean blocked = MOVED.equals(head);
+        finishFreshReview(id, head, blocked);
+    }
+
+    @Test void continuedLandAtAHumanHeadRequiresNewReviewAndPassingChecks() throws Exception {
+        String id = delivered(61);
+        reviewedAt(id, HEAD);
+        observer.advance(id);
+        var oldGate = store.load(id).gate();
+        var resumed = continueLand(id, MOVED);
+        assertEquals("review", resumed.phase());
+        assertNull(resumed.progress().execution().verification());
+        assertNull(resumed.progress().execution().acceptance());
+        assertNull(resumed.progress().execution().reviewId());
+        finishFreshReview(id, MOVED, false);
+        var gate = store.load(id).gate();
+        assertNotEquals(oldGate.id(), gate.id());
+        assertEquals(MOVED, gate.artifact());
+        assertEquals(409, transitions.answer(oldGate.id(), oldGate.version(), "TEST-old", true, null, "TEST-admin").status());
+        for (String status : new String[]{null, "pending", "failure"}) {
+            checks(MOVED, status);
+            assertEquals("land_checks_required",
+                    transitions.answer(gate.id(), gate.version(), "TEST-checks", true, null, "TEST-admin").reason());
+            assertEquals(gate, store.load(id).gate());
+        }
+        assertEquals(0, merges());
+        checks(MOVED, "success");
+        merge(merged());
+        branchAt(MOVED, 204);
+        approve(id);
+        land.drain();
+        landed(id);
+        forge.verify(1, putRequestedFor(urlPathEqualTo(pulls() + "/merge"))
+                .withRequestBody(matchingJsonPath("$.sha", equalTo(MOVED))));
+        assertEquals(1, store.load(id).progress().runs());
+    }
+
+    private void finishFreshReview(String id, String head, boolean blocked) throws Exception {
         var old = events.load(review).getLast();
         String token = runToken();
         var broker = new dev.codespire.orchestrator.lifecycle.InMemoryReviewLifecycle(state -> {});

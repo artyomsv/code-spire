@@ -21,12 +21,15 @@ public class WorkGateAnswers {
     @Inject WorkItemTransitions transitions;
     @Inject WorkItemStore store;
     @Inject WorkClock clock;
+    @Inject WorkLandReads landReads;
+    @Inject WorkPhaseCapability capability;
     @Inject WorkDraftRegistration registration;
     @Inject WorkStepAssembly stepAssembly;
     @Inject WorkVerifyAcceptances acceptances;
     @Inject WorkVerifyHistory verifyHistory;
 
-    record Locked(List<EventEnvelope> history, ResolveGate command, WorkItemTransitions.Observation observed) {
+    record Locked(List<EventEnvelope> history, ResolveGate command, WorkItemTransitions.Observation observed,
+                  dev.codespire.contract.port.PullRequestLander.LandState pull) {
         WorkItemEvent current() {
             return (WorkItemEvent) history.getLast().payload();
         }
@@ -57,6 +60,18 @@ public class WorkGateAnswers {
             if (evidence.canReauthorizeVerify(conflict) && verifyHistory.stillHeld(c, checked))
                 return reopen(c, answer, new Reopen(new Checked(checked, now, observed.artifacts()), conflict));
             return supersede(c, answer, conflict);
+        }
+        if (answer.command().approve() && "land".equals(gate.phase()) && WorkLandTransitions.continued(answer.history())) {
+            // A delayed forge approval names a commit but cannot identify the new gate at that same commit.
+            if (answer.command().channel() == ResolveGate.Channel.PR_REVIEW)
+                return new Outcome(409, "explicit_land_answer_required", current);
+            if (!WorkLandReads.owned(current, observed.source())) return new Outcome(409, "land_ownership_unconfirmed", current);
+            String failure = WorkLandReads.approvalFailure(current, answer.pull());
+            if (failure != null) return new Outcome(answer.pull() == null ? 503 : 409, failure, current);
+            if (WorkReadmission.mergeUnconfirmed(c, current) || WorkLandReads.pendingMerge(c, current))
+                return new Outcome(409, "readmission_merge_unconfirmed", current);
+            if (!landReads.reviewed(c, current)) return new Outcome(409, "land_review_required", current);
+            if (!capability.explicitLand(checked)) return new Outcome(409, "land_capability_unavailable", current);
         }
         if (answer.command().acceptUnverified())
             return acceptances.apply(c, answer.history(), new WorkVerifyAcceptances.Answered(checked, answer.command(), now));

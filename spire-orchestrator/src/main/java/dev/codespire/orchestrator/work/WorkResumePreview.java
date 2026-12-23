@@ -102,7 +102,11 @@ public class WorkResumePreview {
             reasons.add("resume_authority_changed");
         if (WorkReadmission.landed(history, item)) reasons.add("readmission_landed");
         try (Connection connection = dataSource.getConnection()) {
-            if (WorkReadmission.mergeUnconfirmed(connection, item)) reasons.add("readmission_merge_unconfirmed");
+            if ("land".equals(item.phase()) && !WorkLandReads.owned(item, observed.source()))
+                reasons.add("land_ownership_unconfirmed");
+            if (WorkReadmission.mergeUnconfirmed(connection, item)
+                    || "land".equals(item.phase()) && WorkLandReads.pendingMerge(connection, item))
+                reasons.add("readmission_merge_unconfirmed");
         } catch (SQLException failure) {
             throw WorkSourceRegistry.database(failure);
         }
@@ -119,6 +123,7 @@ public class WorkResumePreview {
 
     private boolean available(WorkItemEvent item, String phase) {
         try {
+            if ("land".equals(phase) && "land".equals(item.phase())) return capability.explicitLand(item);
             return capability.available(item, phase);
         } catch (RuntimeException unavailable) {
             return false;

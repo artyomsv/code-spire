@@ -141,6 +141,7 @@ class WorkItemChangeCoverageTest {
         exempt.put("build_store", "uncached checkpoint probe repeated on resume and before dispatch");
         exempt.put("build_store_selection", ACTION_ONLY);
         // The uncached resume preview is a snapshot. The command and queue claim reread parked evidence.
+        exempt.put("work_land_observation", "uncached resume preview rechecks pending merge observations on submit");
         exempt.put("work_delivery_effect", "resume preview excludes previously authorized checkpoints and rechecks on submit");
         exempt.put("work_phase_attempt", "attempt changes accompany a work_item event");
         exempt.put("work_run_hold_outbox", "takeover and release decisions accompany a work_item event");
@@ -157,7 +158,8 @@ class WorkItemChangeCoverageTest {
                     + " screen shows an account's requests");
         }
         for (String table : List.of("harness_credential", "context_provider",
-                "provider_author", "repository_fix_actor", "work_activity_interval", "work_activity_receipt", "work_land_observation",
+                "provider_author", "repository_fix_actor", "work_activity_interval", "work_activity_receipt",
+                "review_checks_wait", "review_thread", "review_event", "review_deferred_finding",
                 // Deleting a key asks whether a review round recorded it.
                 "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.

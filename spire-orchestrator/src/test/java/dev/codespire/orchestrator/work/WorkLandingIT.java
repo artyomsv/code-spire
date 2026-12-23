@@ -35,6 +35,35 @@ import static org.junit.jupiter.api.Assertions.*;
 @TestSecurity(user="TEST-land-admin",roles="spire-admin")
 class WorkLandingIT extends WorkLandFixture {
 
+    @Test void continuedAutomaticLandWaitsForExplicitApproval() throws Exception {
+        String id = delivered(61, "autonomous");
+        reviewResult(id);
+        observer.advance(id);
+        WorkItemEvent resumed = continueLand(id, HEAD);
+        assertEquals("waiting_approval", resumed.workflowStatus());
+        assertEquals(HEAD, resumed.gate().artifact());
+        assertEquals(0, count("SELECT count(*) FROM work_land_effect WHERE work_item_id=?", id));
+        merge(merged());
+        branchAt(HEAD, 204);
+        approve(id);
+        land.drain();
+        landed(id);
+        assertEquals(1, merges());
+    }
+
+    @Test void pushAfterNewApprovalPreventsDispatch() throws Exception {
+        String id = approved();
+        var old = store.load(id);
+        var resumed = continueLand(id, HEAD);
+        assertNotEquals(old.gate().id(), resumed.gate().id());
+        assertEquals("refused", effect(id, "state"));
+        approve(id);
+        tip(id, MOVED);
+        land.drain();
+        assertEquals(0, merges());
+        assertEquals("land_head_moved", store.load(id).reason());
+    }
+
     @Test void anApprovedLandMergesDeletesAndCompletes() throws Exception {
         landSettings.save(repository,new LandSettings.Input(0,"squash","comment",3),"TEST-land-admin");
         String id=approved();

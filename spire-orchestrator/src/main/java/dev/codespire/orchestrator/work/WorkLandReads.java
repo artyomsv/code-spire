@@ -23,9 +23,54 @@ import org.jboss.logging.Logger;
 public class WorkLandReads {
     private static final Logger LOG = Logger.getLogger(WorkLandReads.class);
 
+    @Inject WorkReviewStatusReader statuses;
+    @Inject dev.codespire.orchestrator.readmodel.ReviewFixFindings findings;
     @Inject WorkSourceRegistry sources;
     @Inject RepositoryAccounts accounts;
     @Inject ProviderClients clients;
+
+    static boolean pendingMerge(java.sql.Connection c, WorkItemEvent item) throws java.sql.SQLException {
+        try (var ps = c.prepareStatement("SELECT 1 FROM work_land_observation WHERE work_item_id=? AND generation=?")) {
+            ps.setString(1, item.workItemId());
+            ps.setLong(2, item.generation());
+            try (var rows = ps.executeQuery()) { return rows.next(); }
+        }
+    }
+
+    static boolean owned(WorkItemEvent item, WorkSourceRegistry.Source source) {
+        var execution = item.progress().execution();
+        if (execution == null || execution.pullRequest() == null || execution.landing() != null
+                || item.control() == null || item.preparation() == null || item.control().branch() == null
+                || item.control().branch().equals(item.preparation().baseBranch())) return false;
+        var build = execution.build();
+        String review = dev.codespire.contract.event.ReviewIds.reviewId(source.repository(), execution.pullRequest().number());
+        return item.repositoryId().equals(source.repositoryId()) && item.workItemId().equals(build.workItemId())
+                && build.generation() == item.generation() && item.preparation().binding().equals(build.preparationBinding())
+                && build.equals(item.control().build()) && execution.runId().equals(item.control().runId())
+                && (execution.reviewId() == null || review.equals(execution.reviewId()));
+    }
+
+    /** A published human head has no held workspace. An empty check list cannot replace its missing verification. */
+    static String approvalFailure(WorkItemEvent item, PullRequestLander.LandState pr) {
+        var execution = item.progress().execution();
+        if (pr == null) return "land_read_failed";
+        if (!execution.head().equals(pr.headSha())) return "land_head_moved";
+        String refusal = ResumeTargets.refusal(new ResumeTargets.Branch(item.control().branch(), execution.head()),
+                pr, item.preparation().baseBranch());
+        if (refusal != null) return refusal;
+        var checks = pr.checks();
+        if (checks == null || checks.state() != PullRequestLander.Checks.PASSED || checks.done() != checks.total()
+                || (!execution.deliverable() && checks.total() == 0)) return "land_checks_required";
+        return null;
+    }
+
+    boolean reviewed(java.sql.Connection c, WorkItemEvent item) throws java.sql.SQLException {
+        var execution = item.progress().execution();
+        var posted = statuses.locked(c, item);
+        if (posted.reason() != null || !posted.review().equals(execution.reviewId())) return false;
+        var open = findings.read(c, posted.review(), statuses.ruleOf(item, posted.review()));
+        return open.postedAt(execution.head(), posted.runToken()) && open.blocking().isEmpty();
+    }
 
     /**
      * The pull request as GitHub reports it now; null when it cannot be read. The reader only reads, so the reviewer's
