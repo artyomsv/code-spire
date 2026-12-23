@@ -112,6 +112,24 @@ class PushAgainIT extends WorkReviewFixFixture {
         }
     }
 
+    @Test void aFailureAfterPushKeepsTheDeliveredHead() throws Exception {
+        String id = delivered(61);
+        var parked = exhausted(id);
+        saga.on(parked);
+        assertEquals(202, fixResource.pushAgain(id, fixResource.get(id).pushAgain()).getStatus());
+        var attempt = store.load(id).progress().attemptId();
+        delivery.advance(attempt);
+        var branch = heldCommands.getLast().execution().branch();
+        saga.on(new RunResult.RunFinished(parked.runId(), "refs/heads/" + branch, List.of("TEST-file"),
+                List.of(), Map.of("INPUT", 7L), false, List.of()));
+        transitions.underLock(id, (c, history, item) -> {
+            delivery.stopLocked(c, history, item, delivery.read(c, attempt, true), "policy_changed_before_delivery");
+            return null;
+        });
+        handedAtReview(id, "review_fix_publication_failed", FIXED);
+        assertNull(batchColumn(id, 1, "note"));
+    }
+
     @Test void aChangedGateCannotLeaveAnotherOpportunity() throws Exception {
         String id = delivered(61);
         var parked = exhausted(id);

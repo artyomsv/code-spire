@@ -32,7 +32,7 @@ public class WorkPushAgain {
                 || !WorkReview.reviewAuto(item) || !item.progress().withinKeepingExecution(item.policy().limits(), "deliver")
                 || !delivery.available(item, "deliver")) return null;
         try (var c = dataSource.getConnection()) {
-            var candidate = candidate(c, facts, source, false);
+            var candidate = preview(c, facts, source);
             return candidate == null ? null : candidate.offer();
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
@@ -43,8 +43,22 @@ public class WorkPushAgain {
                 && item.gate() == null && item.control() != null && item.preparation() != null;
     }
 
-    private Candidate candidate(Connection c, List<WorkItemEvent> facts, WorkSourceRegistry.Source source, boolean lock)
-            throws SQLException {
+    private record Selection(WorkItemEvent item, WorkItemEvent request, String review, Candidate candidate) {}
+
+    private Candidate preview(Connection c, List<WorkItemEvent> facts, WorkSourceRegistry.Source source) throws SQLException {
+        var selection = selection(facts, source);
+        return selection == null ? null : candidate(c, selection, QUERY);
+    }
+
+    private Candidate locked(Connection c, List<WorkItemEvent> facts, WorkSourceRegistry.Source source) throws SQLException {
+        var selection = selection(facts, source);
+        if (selection == null) return null;
+        WorkReviewFixRows.lock(c, selection.review());
+        WorkReviewFixRows.withdrawStale(c, selection.review());
+        return candidate(c, selection, QUERY + " FOR UPDATE OF d,f FOR SHARE OF r,s");
+    }
+
+    private Selection selection(List<WorkItemEvent> facts, WorkSourceRegistry.Source source) {
         var item = facts.getLast();
         var request = WorkReviewFixLifecycle.request(facts);
         if (!waiting(item) || request == null || !source.repositoryId().equals(item.repositoryId())
@@ -58,12 +72,10 @@ public class WorkPushAgain {
         if (checkpoint == null || !checkpoint.deliverable() || !reviewed.pullRequest().equals(checkpoint.pullRequest())
                 || !checkpoint.build().preparationBinding().equals(item.preparation().binding())) return null;
         String review = ReviewIds.reviewId(source.repository(), reviewed.pullRequest().number());
-        if (lock) {
-            WorkReviewFixRows.lock(c, review);
-            WorkReviewFixRows.withdrawStale(c, review);
-        }
-        if (WorkReviewFixRows.manualFixLive(c, review)) return null;
-        try (var ps = c.prepareStatement("""
+        return new Selection(item, request, review, new Candidate(offer, checkpoint));
+    }
+
+    private static final String QUERY = """
                 SELECT 1 FROM work_delivery_effect d
                 JOIN work_review_fix f ON f.fix_id=d.parked_fix_id AND f.work_item_id=d.work_item_id AND f.generation=d.generation
                 JOIN factory_run r ON r.run_id=d.run_id AND r.work_item_id=d.work_item_id
@@ -79,7 +91,17 @@ public class WorkPushAgain {
                           OR other.run_id=d.run_id AND (other.parked_fix_id IS DISTINCT FROM f.fix_id
                               OR other.request IS NOT NULL)))
                   AND NOT EXISTS (SELECT 1 FROM work_review_fix other WHERE other.review_id=f.review_id AND other.state='fixing')
-                """ + (lock ? " FOR UPDATE OF d,f FOR SHARE OF r,s" : ""))) {
+                """;
+
+    private Candidate candidate(Connection c, Selection selection, String sql) throws SQLException {
+        var item = selection.item();
+        var request = selection.request();
+        var review = selection.review();
+        var reviewed = item.progress().execution();
+        var offer = selection.candidate().offer();
+        var checkpoint = selection.candidate().checkpoint();
+        if (WorkReviewFixRows.manualFixLive(c, review)) return null;
+        try (var ps = c.prepareStatement(sql)) {
             ps.setObject(1, offer.parkedAttemptId());
             ps.setString(2, item.workItemId());
             ps.setLong(3, item.generation());
@@ -105,14 +127,10 @@ public class WorkPushAgain {
             if (!seen.equals(item) || expected.revision() != history.size() || !transitions.current(c, observed) || observed.evidence().failure() != null
                     || observed.artifacts().failure() != null || !Objects.equals(observed.preparation(), item.preparation())
                     || !item.authority().sameDecisionAuthority(WorkItemTransitions.authority(observed.source()))) return stale(item);
-            var candidate = candidate(c, WorkItemTransitions.facts(history), observed.source(), true);
+            var candidate = locked(c, WorkItemTransitions.facts(history), observed.source());
             if (candidate == null || !candidate.offer().equals(expected)) return stale(item);
             var spent = delivery.storedCommand(c, expected.parkedAttemptId());
-            var checkpoint = candidate.checkpoint();
-            if (spent == null || !spent.permit().reviewFix() || !spent.runId().equals(checkpoint.runId())
-                    || !spent.permit().deliveryAttemptId().equals(expected.parkedAttemptId())
-                    || !spent.permit().head().equals(checkpoint.head()) || !spent.permit().work().equals(checkpoint.build())
-                    || !spent.permit().expectedRemoteHead().equals(item.progress().execution().head())) return stale(item);
+            if (!matches(spent, candidate, item)) return stale(item);
             var selection = transitions.select(observed, item);
             var resume = item.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
                     selection, "deliver", "awaiting_input", item.reason(), item.milestone(), null,
@@ -123,18 +141,32 @@ public class WorkPushAgain {
             if (!"PHASE_STARTED".equals(started.milestone())) return stale(item);
             var next = WorkItemLifecycle.state(started, "active", WorkReviewFixLifecycle.PUSH_AGAIN, "PHASE_STARTED",
                     null, started.progress()).controlled(item.control().action(operator, "Push again", item.progress().execution().head()));
-            try (var ps = c.prepareStatement("UPDATE work_delivery_effect SET parked_available=false WHERE attempt_id=? AND parked_available")) {
-                ps.setObject(1, expected.parkedAttemptId());
-                if (ps.executeUpdate() != 1) return stale(item);
-            }
-            try (var ps = c.prepareStatement("UPDATE work_review_fix SET state='fixing',reason=NULL,note=NULL,updated_at=now() WHERE fix_id=? AND state='handed'")) {
-                ps.setObject(1, expected.fixId());
-                if (ps.executeUpdate() != 1) throw new SQLException("Lost locked repair round");
-            }
+            if (!consume(c, expected)) return stale(item);
             transitions.decide(c, new WorkItemTransitions.Decision(history, next, "push-again:" + expected.parkedAttemptId()));
-            delivery.issueRetry(c, next, spent.permit(), observed);
+            delivery.issueRetry(c, new WorkDelivery.Retry(next, spent.permit(), observed));
             return new WorkItemTransitions.Outcome(202, next.reason(), next);
         });
+    }
+
+    private boolean matches(dev.codespire.contract.command.RunCommand.PublishWorkRun spent, Candidate candidate,
+                            WorkItemEvent item) {
+        var checkpoint = candidate.checkpoint();
+        return spent != null && spent.permit().reviewFix() && spent.runId().equals(checkpoint.runId())
+                && spent.permit().deliveryAttemptId().equals(candidate.offer().parkedAttemptId())
+                && spent.permit().head().equals(checkpoint.head()) && spent.permit().work().equals(checkpoint.build())
+                && spent.permit().expectedRemoteHead().equals(item.progress().execution().head());
+    }
+
+    private boolean consume(Connection c, Opportunity expected) throws SQLException {
+        try (var ps = c.prepareStatement("UPDATE work_delivery_effect SET parked_available=false WHERE attempt_id=? AND parked_available")) {
+            ps.setObject(1, expected.parkedAttemptId());
+            if (ps.executeUpdate() != 1) return false;
+        }
+        try (var ps = c.prepareStatement("UPDATE work_review_fix SET state='fixing',reason=NULL,note=NULL,updated_at=now() WHERE fix_id=? AND state='handed'")) {
+            ps.setObject(1, expected.fixId());
+            if (ps.executeUpdate() != 1) throw new SQLException("Lost locked repair round");
+        }
+        return true;
     }
 
     private static WorkItemTransitions.Outcome stale(WorkItemEvent item) {

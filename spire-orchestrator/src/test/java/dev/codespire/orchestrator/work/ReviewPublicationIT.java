@@ -117,6 +117,34 @@ class ReviewPublicationIT extends WorkReviewFixFixture {
         assertEquals(0, count("SELECT count(*) FROM work_delivery_effect WHERE run_id=? AND parked_available", parked.runId()));
     }
 
+    @Test void permanentRefusalNeedsUnchangedEvidenceToFreeTheHead() throws Exception {
+        String id = delivered(61);
+        var fix = firstBatch(id);
+        var attempt = built(id, fix, FIXED);
+        delivery.advance(attempt);
+        saga.on(new RunResult.RunFailed(fix.runId(), "PUSH_REJECTED", "POLICY", false,
+                Map.of("INPUT", 7L), List.of()).unpublished(attempt));
+        delivery.advance(attempt);
+        handedAtReview(id, "review_fix_forge_refused", HEAD);
+        assertNull(fixResource.get(id).pushAgain());
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        observer.advance(id);
+        assertNotEquals(fix.runId(), dispatchedFix().runId());
+    }
+
+    @Test void initialPreDispatchFailureHandsBackWithoutInventingAGate() throws Exception {
+        String id = delivered(61);
+        var fix = firstBatch(id);
+        var attempt = built(id, fix, FIXED);
+        transitions.underLock(id, (c, history, item) -> {
+            var effect = delivery.read(c, attempt, true);
+            delivery.stopLocked(c, history, item, effect, "factory_account_unavailable");
+            return null;
+        });
+        handedAtReview(id, "review_fix_publication_failed", HEAD);
+        assertNull(batchColumn(id, 1, "note"));
+    }
+
     @Test
     void aForgeRefusalHandsOverOnceWithoutRecordingAStop() throws Exception {
         String id = delivered(61);

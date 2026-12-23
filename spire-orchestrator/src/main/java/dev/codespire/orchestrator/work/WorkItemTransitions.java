@@ -242,13 +242,10 @@ public class WorkItemTransitions {
                     next=enterPrepared(c,history,next,false,clock.now(),mode,observed.artifacts());
                     history=store.history(id);
                 }
-                if(seen!=null && !readmit && expected>0 && WorkReviewFixLifecycle.handedOver(item)
-                        && WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(item.milestone())) {
-                    var outcome=recheck.prepare(c, new WorkReviewRecheck.Evidence(facts(history), observed, next, unchanged));
-                    if(outcome!=null) {
-                        if(outcome.status()==200)store.appendDecision(c,history,outcome.item(),"review-recheck-limit:"+expected);
-                        return outcome;
-                    }
+                if (seen != null && !readmit && expected > 0) {
+                    var outcome = recheck.transition(c, new WorkReviewRecheck.Transition(history, store, expected),
+                            new WorkReviewRecheck.Evidence(facts(history), observed, next, unchanged));
+                    if (outcome != null) return outcome;
                 }
                 next=decide(c,new Decision(history,next,"transition:"+UUID.randomUUID()));
                 // The rule travels only when the artifacts are what stopped the item; an authority

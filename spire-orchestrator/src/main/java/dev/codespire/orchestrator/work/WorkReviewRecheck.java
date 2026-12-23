@@ -40,7 +40,20 @@ class WorkReviewRecheck {
                 && forge.reviewedHeadUnchanged(seen, observed.source());
     }
 
-    WorkItemTransitions.Outcome prepare(Connection c, Evidence evidence) throws SQLException {
+    record Transition(List<dev.codespire.contract.event.EventEnvelope> history, WorkItemStore store, long revision) {}
+
+    WorkItemTransitions.Outcome transition(Connection c, Transition transition, Evidence evidence)
+            throws SQLException, java.io.IOException {
+        var item = evidence.facts().getLast();
+        if (!WorkReviewFixLifecycle.handedOver(item)
+                || !WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(item.milestone())) return null;
+        var outcome = prepare(c, evidence);
+        if (outcome != null && outcome.status() == 200)
+            transition.store().appendDecision(c, transition.history(), outcome.item(), "review-recheck-limit:" + transition.revision());
+        return outcome;
+    }
+
+    private WorkItemTransitions.Outcome prepare(Connection c, Evidence evidence) throws SQLException {
         var facts = evidence.facts();
         var observed = evidence.observed();
         var next = evidence.next();
@@ -80,7 +93,6 @@ class WorkReviewRecheck {
                 || !dispatch.progress().attemptId().equals(dispatch.control().build().buildAttemptId())) return null;
         if (legacy(item)) {
             if (!refusals.matches(c, new LegacyReviewRefusal.Evidence(span, request, dispatch.control()))) return null;
-            
         } else if (!unpublished(c, new Dispatch(item, dispatch.control(), fix))) return null;
         String run = dispatch.control().runId();
         for (var previous : claims.subList(1, claims.size())) {
