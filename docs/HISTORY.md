@@ -4758,3 +4758,10 @@ artyomsv/code-spire#682 there is none.
 
 **To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
 an older one cannot read. A deleted place has no keys, and the older setting page cannot read it. Then use the backup.
+
+## 2026-12-23 — Suspended work preview
+
+Added an administrator read for suspended items after the four-step delivery of artyomsv/code-spire#645.
+It separates the prepared and configured bases from the delivered head, checks current evidence and
+estimates build costs from cumulative usage and the step cursor. All three choices remain disabled.
+The dashboard and resume command retain their existing behavior.

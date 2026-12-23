@@ -402,6 +402,27 @@ requires the server-derived operator subject, expected revision and note, fresh 
 head/policy evidence, and a new generation. Retired items cannot resume. See the
 [acceptance record](factory/M3-ACCEPTANCE.md) for measured journeys and remaining live limits.
 
+### Suspended work preview
+
+A verified administrator can read `GET /api/work-items/{id}/resume-preview`. A viewer receives 403,
+an unknown item 404 and an item outside suspension or changed during the read 409. The response is
+uncached. Reading it neither appends an event nor authorizes work. The existing resume POST is unchanged.
+
+- `revision`, `phase` and `generation` identify the suspended item. Treat `binding` as opaque. It binds the
+  last event, source authority, policy and setup revisions, current ticket evidence, observed targets
+  and choices. A command must reobserve and validate the evidence under the usual concurrency rules.
+- `targets` distinguishes the configured base and prepared base (each with name and observed head)
+  from the pinned `preparedCommit`. A delivered item also identifies the pull request, recorded head,
+  current work branch head and forge-reported pull request head and state.
+- `runs` reports cumulative `spent`, effective `maxRunsPerItem` and `remaining` floored at zero.
+  Each entry in `choices` has a choice code (`CONTINUE`, `BACK_TO_PLAN`, `START_OVER`), label,
+  resulting generation, consequence, candidate start head, builds, availability and refusal codes.
+  `builds.immediate` counts builds on selection. `builds.minimum` includes subsequent steps and is
+  null when unknown. `builds.shortfall` compares a known minimum to remaining runs.
+- All choices currently return `available: false` and `resume_choice_not_supported`. Additional
+  refusals describe missing or inconsistent evidence, policy, spending or capability constraints.
+  A candidate checkpoint still requires validation before use.
+
 ## Land (M4 slice 2, ADR-048)
 
 `WorkItemLifecycle` gains six milestones. Each is decided there and appended under

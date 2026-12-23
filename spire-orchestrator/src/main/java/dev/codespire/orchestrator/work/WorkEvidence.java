@@ -6,7 +6,10 @@ import java.util.concurrent.*;
 import java.util.function.Supplier;
 
 /** Complete audit and two matching current-label reads, bounded as one remote observation. */
-public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, String failure) {
+public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, String failure, String ticketDigest) {
+    public WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, String failure) {
+        this(issue, labels, failure, null);
+    }
     private static final int MAX_AUDIT_PAGES = 20;
     private static final int MAX_AUDIT_EVENTS = 2000;
     public WorkEvidence { labels = List.copyOf(labels); }
@@ -48,6 +51,16 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
         // A verified hint can explain an unknown label, but cannot complete a missing audit page.
         if (!complete && hint != null) history.addFirst(hint);
         return new WorkEvidence(after.ticket().location(), LabelReconciler.reconcile(
-                requested.ref(), after.ticket().currentLabels(), history, complete), null);
+                requested.ref(), after.ticket().currentLabels(), history, complete), null,
+                before.ticket().equals(after.ticket()) ? digest(after.ticket()) : null);
+    }
+
+    /** A changed body invalidates a resume preview without changing ordinary label reconciliation. */
+    private static String digest(WorkTicket ticket) {
+        StringBuilder text = new StringBuilder();
+        for (String value : Arrays.asList(ticket.title(), ticket.body(), ticket.trackerStatus())) {
+            text.append(value == null ? -1 : value.length()).append(':').append(value);
+        }
+        return dev.codespire.contract.work.WorkPreparation.digest(text.toString());
     }
 }

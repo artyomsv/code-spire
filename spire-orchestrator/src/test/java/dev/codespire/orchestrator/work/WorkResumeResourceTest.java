@@ -1,0 +1,88 @@
+package dev.codespire.orchestrator.work;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.codespire.contract.event.EventEnvelope;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
+import jakarta.inject.Inject;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+import static io.restassured.RestAssured.given;
+import static org.junit.jupiter.api.Assertions.*;
+
+@QuarkusTest
+class WorkResumeResourceTest extends WorkStepsFixture {
+    private static final String PATH = "/api/work-items/{id}/resume-preview";
+    @Inject WorkItemControl control;
+
+    @Test @TestSecurity(user = "TEST-viewer", roles = "spire-viewer")
+    void viewerIsRefusedBeforeLookup() {
+        given().get(PATH, "TEST-item").then().statusCode(403);
+    }
+
+    @Test @TestSecurity(user = "TEST-admin", roles = "spire-admin")
+    void activeItemIsNotPreviewed() throws Exception {
+        String id = building("autonomous", 281, 2);
+        given().get(PATH, id).then().statusCode(409);
+    }
+
+    @Test @TestSecurity(user = "TEST-admin", roles = "spire-admin")
+    void previewLeavesSuspensionAndRunCountAlone() throws Exception {
+        String id = building("autonomous", 282, 4);
+        passStep(id, "1".repeat(40), "TEST-first");
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        List<EventEnvelope> before = store.history(id);
+        long runs = runCount(id);
+        JsonNode result = readPreview(id);
+        assertEquals(before.size(), result.path("revision").asLong());
+        assertEquals(2, result.at("/runs/spent").asInt());
+        assertEquals(5, result.at("/runs/maxRunsPerItem").asInt());
+        assertEquals(3, result.at("/runs/remaining").asInt());
+        assertEquals(HEAD, result.at("/targets/configuredBase/head").asText());
+        assertEquals("1".repeat(40), result.at("/choices/0/startHead").asText());
+        assertChoices(result.path("choices"));
+        assertEquals(result, readPreview(id));
+        assertEquals(64, result.path("binding").asText().length());
+        stubTicket("autonomous", 282, "TEST-edited ticket");
+        assertNotEquals(result.path("binding"), readPreview(id).path("binding"));
+        assertEquals(before, store.history(id));
+        assertEquals(runs, runCount(id));
+        assertEquals("suspended", store.load(id).workflowStatus());
+    }
+
+    private void assertChoices(JsonNode choices) {
+        assertEquals(3, choices.size());
+        for (JsonNode option : choices) {
+            assertFalse(option.path("available").asBoolean(true));
+            assertTrue(option.path("refusals").toString().contains("resume_choice_not_supported"));
+        }
+        assertEquals("CONTINUE", choices.at("/0/choice").asText());
+        assertEquals(3, choices.at("/0/builds/minimum").asInt());
+        assertFalse(choices.at("/0/builds/shortfall").asBoolean(true));
+        assertEquals(4, choices.at("/1/builds/minimum").asInt());
+        assertTrue(choices.at("/1/builds/shortfall").asBoolean());
+        assertEquals(HEAD, choices.at("/1/startHead").asText());
+        assertEquals(0, choices.at("/2/builds/immediate").asInt(-1));
+        assertNull(choices.at("/2/builds/minimum").numberValue());
+        assertEquals(choices.at("/0/generation").asLong() + 1, choices.at("/2/generation").asLong());
+    }
+
+    @Test @TestSecurity(user = "TEST-admin", roles = "spire-admin")
+    void capabilitiesAreObservedOnEveryPreview() throws Exception {
+        String id = building("autonomous", 283, 1);
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        JsonNode before = readPreview(id);
+        assertFalse(before.at("/choices/2/refusals").toString().contains("spec_capability_unavailable"));
+        publicationSupported = false;
+        JsonNode after = readPreview(id);
+        assertTrue(after.at("/choices/2/refusals").toString().contains("spec_capability_unavailable"));
+        assertTrue(after.at("/choices/0/refusals").toString().contains("build_capability_unavailable"));
+        assertNotEquals(before.path("binding"), after.path("binding"));
+    }
+
+    private JsonNode readPreview(String id) throws Exception {
+        return mapper.readTree(given().get(PATH, id).then().statusCode(200)
+                .header("Cache-Control", "no-store").extract().asString());
+    }
+}

@@ -58,7 +58,7 @@ final class WorkReadmission {
         return new WorkItemTransitions.Outcome(409, reason, item);
     }
 
-    private static boolean landed(List<EventEnvelope> history, WorkItemEvent item) {
+    static boolean landed(List<EventEnvelope> history, WorkItemEvent item) {
         WorkExecution execution = item.progress().execution();
         return execution != null && execution.pullRequest() != null
                 && WorkItemLifecycle.landedIn(WorkItemTransitions.facts(history), item.generation(), execution.pullRequest().number());
@@ -70,7 +70,7 @@ final class WorkReadmission {
      * unrecorded and build the merged work again beside it (spec §7.9). It clears once the effect records the merge
      * (then readmission_landed refuses) or proves none happened.
      */
-    private static boolean mergeUnconfirmed(Connection c, WorkItemEvent item) throws SQLException {
+    static boolean mergeUnconfirmed(Connection c, WorkItemEvent item) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT 1 FROM work_land_effect WHERE work_item_id=? AND generation=? AND state IN ('merging','uncertain','merged','cleaning')")) {
             ps.setString(1, item.workItemId());

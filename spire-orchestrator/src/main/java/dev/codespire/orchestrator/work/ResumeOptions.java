@@ -1,0 +1,171 @@
+package dev.codespire.orchestrator.work;
+
+import dev.codespire.contract.work.*;
+import dev.codespire.orchestrator.work.ResumeTargets.Targets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/** Pure decision inputs. A command must recompute these from fresh observations before acting. */
+public final class ResumeOptions {
+    public enum Choice { CONTINUE, BACK_TO_PLAN, START_OVER }
+
+    public record Option(Choice choice, String label, long generation, String consequence, String startHead,
+                  ResumeBudget.Cost builds, List<String> refusals) {
+        public boolean isAvailable() {
+            return refusals.isEmpty();
+        }
+    }
+
+    record Evidence(Targets targets, WorkArtifacts.Evidence artifacts, String setupFailure,
+                    Set<String> capabilities, List<String> common, String restartHold) {}
+
+    private final WorkItemEvent item;
+    private final WorkItemLifecycle.EntryMode mode;
+    private final Evidence evidence;
+    private final ResumeBudget budget;
+    private final int total;
+
+    ResumeOptions(WorkItemEvent item, WorkItemLifecycle.EntryMode mode, Evidence evidence) {
+        this.item = item;
+        this.mode = mode;
+        this.evidence = evidence;
+        budget = ResumeBudget.of(item.progress(), item.policy().limits());
+        total = item.steps() == null ? evidence.artifacts().steps().size() : item.steps().total();
+    }
+
+    ResumeBudget budget() {
+        return budget;
+    }
+
+    List<Option> choices() {
+        return List.of(continuation(), restart(Choice.BACK_TO_PLAN), restart(Choice.START_OVER));
+    }
+
+    private Option continuation() {
+        List<String> reasons = common();
+        String phase = item.phase();
+        ResumeBudget.Cost cost = budget.continuing(phase, item.steps(), mode);
+        if (!Set.of("build", "land", "review").contains(phase)) reasons.add("unsupported_resume_phase");
+        else requirePhase(reasons, phase);
+        WorkProgress progress = item.progress();
+        add(reasons, mode.fixesPullRequest() && "build".equals(phase)
+                ? progress.limitReachedKeepingExecution(item.policy().limits())
+                : progress.limitReached(item.policy().limits(), phase));
+        requireArtifacts(reasons);
+        if ("build".equals(phase) && !mode.fixesPullRequest()) requireStepLimit(reasons);
+        add(reasons, cost.refusal());
+        String head = continuationHead(reasons);
+        return new Option(Choice.CONTINUE, "Continue", item.generation(), description(), head, cost,
+                List.copyOf(reasons));
+    }
+
+    private String description() {
+        String action = switch (item.phase()) {
+            case "review" -> "Request fresh review of the current head.";
+            case "land" -> "Recheck the head and request a new land decision without merging.";
+            case "build" -> "Retry only the interrupted build, then finish any remaining steps.";
+            default -> "Continuation is unavailable for this phase.";
+        };
+        String target = evidence.targets().pullRequest() == null
+                ? "Keep usable checkpoints and the planned branch."
+                : "Keep the branch and pull request open. Use its current head instead of an old checkpoint.";
+        return "Keep this generation, approved drafts and completed steps. " + target + " " + action;
+    }
+
+    private String continuationHead(List<String> reasons) {
+        Targets targets = evidence.targets();
+        if (targets.pullRequest() != null) {
+            if ("build".equals(item.phase()) && !mode.fixesPullRequest()) reasons.add("fix_context_missing");
+            return targets.workBranch().head();
+        }
+        if (!"build".equals(item.phase()) || mode.fixesPullRequest()) {
+            reasons.add("pull_request_missing");
+            return null;
+        }
+        if (targets.preparedBase().head() == null) reasons.add("prepared_base_unavailable");
+        else if (!targets.preparedBase().head().equals(targets.preparedCommit())) reasons.add("prepared_base_changed");
+        WorkSteps steps = item.steps();
+        if (steps == null) return targets.preparedCommit();
+        if (steps.done()) reasons.add("no_interrupted_step");
+        if (steps.chainRun().filter(step -> steps.lost().contains(step.execution().runId())).isPresent()) {
+            reasons.add("checkpoint_missing");
+            return null;
+        }
+        return steps.startHead(targets.preparedCommit());
+    }
+
+    private Option restart(Choice choice) {
+        List<String> reasons = common();
+        add(reasons, evidence.restartHold());
+        add(reasons, evidence.setupFailure());
+        requireMode(reasons, "intake");
+        String head = evidence.targets().configuredBase().head();
+        if (head == null) reasons.add("configured_base_unavailable");
+        String disposition = evidence.targets().pullRequest() == null ? "No pull request to close."
+                : "Close the old pull request and leave its branch intact.";
+        String consequences = "Advance one generation. Clear execution, steps and checkpoints. " + disposition
+                + " Build from the configured base on a new branch and deliver a new pull request on success.";
+        if (choice == Choice.START_OVER) {
+            if (item.draft() == null) reasons.add("regenerate_unavailable");
+            requirePhase(reasons, "spec");
+            requirePhase(reasons, "plan");
+            return new Option(choice, "Start over", item.generation() + 1, consequences
+                    + " Discard approvals and draft a new specification and plan from the ticket under current policy."
+                    + " Drafting uses no builds. The total depends on the new plan.", head, budget.unknown(), List.copyOf(reasons));
+        }
+        requireArtifacts(reasons);
+        requireMode(reasons, "plan");
+        requireStepLimit(reasons);
+        requirePhase(reasons, "build");
+        ResumeBudget.Cost cost = budget.rebuilding(total);
+        add(reasons, cost.refusal());
+        return new Option(choice, "Go back to the plan decision", item.generation() + 1, consequences
+                + " Reuse the approved specification and plan. Start step one only after approval.",
+                head, cost, List.copyOf(reasons));
+    }
+
+    private List<String> common() {
+        List<String> reasons = new ArrayList<>(evidence.common());
+        add(reasons, evidence.targets().refusal());
+        if (item.policy().selected() == null) add(reasons, item.policy().reason());
+        add(reasons, item.progress().limitReached(item.policy().limits(), "intake"));
+        reasons.add("resume_choice_not_supported");
+        return reasons;
+    }
+
+    private void requirePhase(List<String> reasons, String phase) {
+        requireMode(reasons, phase);
+        if (!evidence.capabilities().contains(phase)) reasons.add(phase + "_capability_unavailable");
+    }
+
+    private void requireMode(List<String> reasons, String phase) {
+        WorkPolicy.Phase key = WorkPolicy.Phase.valueOf(phase.toUpperCase(Locale.ROOT));
+        if ("off".equals(item.policy().effective().getOrDefault(key, "off"))) add(reasons, phase + "_off");
+    }
+
+    private void requireArtifacts(List<String> reasons) {
+        WorkPreparation prepared = item.preparation();
+        WorkDraft draft = item.draft();
+        if (prepared == null) {
+            reasons.add("preparation_missing");
+            return;
+        }
+        if (draft != null && (!draft.specificationApproved() || !draft.planApproved()
+                || !prepared.specification().equals(draft.specification()) || !prepared.plan().equals(draft.plan())))
+            reasons.add("approved_draft_missing");
+        if (evidence.artifacts().failure() != null) add(reasons, evidence.artifacts().failure());
+        else if (total == 0 || total != evidence.artifacts().steps().size()) reasons.add("plan_steps_unconfirmed");
+        if (prepared.bindingVersion() == WorkPreparation.STEPS_BINDING && item.steps() == null)
+            reasons.add("step_cursor_missing");
+    }
+
+    private void requireStepLimit(List<String> reasons) {
+        if (total > item.policy().limits().maxStepsPerPlan()) add(reasons, "maxStepsPerPlan");
+    }
+
+    private static void add(List<String> reasons, String reason) {
+        if (reason != null && !reasons.contains(reason)) reasons.add(reason);
+    }
+}

@@ -1,0 +1,117 @@
+package dev.codespire.orchestrator.work;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.work.*;
+import dev.codespire.orchestrator.factory.BuildDefaults;
+import dev.codespire.orchestrator.work.WorkItemTransitions.Observation;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import jakarta.ws.rs.NotFoundException;
+import jakarta.ws.rs.WebApplicationException;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import javax.sql.DataSource;
+
+/** No decisions, claims or locks. The binding describes a snapshot, never authority to execute. */
+@ApplicationScoped
+public class WorkResumePreview {
+    @Inject WorkItemStore store;
+    @Inject WorkItemTransitions transitions;
+    @Inject WorkPhaseCapability capability;
+    @Inject WorkPreparationSweep preparation;
+    @Inject BuildDefaults defaults;
+    @Inject ResumeTargets targets;
+    @Inject DataSource dataSource;
+    @Inject ObjectMapper mapper;
+
+    public record Preview(long revision, String binding, String phase, long generation, ResumeTargets.Targets targets,
+                          ResumeBudget runs, String costNote, List<ResumeOptions.Option> choices) {}
+
+    public Preview preview(String id) {
+        List<EventEnvelope> history = history(id);
+        if (history.isEmpty()) throw new NotFoundException();
+        List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
+        WorkItemEvent item = facts.getLast();
+        if (!"suspended".equals(item.workflowStatus())) throw conflict("resume_requires_suspended_item");
+        Observation observed = transitions.observe(item);
+        WorkItemEvent checked = checked(item, observed);
+        BuildDefaults.Defaults setup = defaults.get(item.repositoryId());
+        ResumeOptions.Evidence evidence = new ResumeOptions.Evidence(targets.read(item, setup.baseBranch()),
+                observed.artifacts(), preparation.localRefusal(setup), capabilities(checked),
+                refusals(history, observed), WorkReviewFixLifecycle.holdsPullRequest(facts) ? "readmission_review_fix_pending" : null);
+        ResumeOptions options = new ResumeOptions(checked, WorkStepLifecycle.entryMode(facts), evidence);
+        List<ResumeOptions.Option> choices = options.choices();
+        String binding = binding(history.getLast(), observed, new Snapshot(setup.revision(), evidence.targets(), choices));
+        if (history(id).size() != history.size()) throw conflict("work_item_changed");
+        return new Preview(history.size(), binding, item.phase(), item.generation(), evidence.targets(), options.budget(),
+                "Each additional retry or fix uses another build run. Usage carries across generations.", choices);
+    }
+
+    private WorkItemEvent checked(WorkItemEvent item, Observation observed) {
+        WorkPolicy.Selection policy = transitions.select(observed, item);
+        return item.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()), policy,
+                item.phase(), item.workflowStatus(), item.reason(), item.milestone(), item.gate(), item.progress());
+    }
+
+    private List<String> refusals(List<EventEnvelope> history, Observation observed) {
+        WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
+        List<String> reasons = new ArrayList<>();
+        if (observed.evidence().failure() != null) reasons.add(observed.evidence().failure());
+        else if (observed.evidence().ticketDigest() == null) reasons.add("tracker_changed_during_read");
+        if (!item.repositoryId().equals(observed.source().repositoryId())) reasons.add("repository_changed");
+        if (WorkReadmission.landed(history, item)) reasons.add("readmission_landed");
+        try (Connection connection = dataSource.getConnection()) {
+            if (WorkReadmission.mergeUnconfirmed(connection, item)) reasons.add("readmission_merge_unconfirmed");
+        } catch (SQLException failure) {
+            throw WorkSourceRegistry.database(failure);
+        }
+        return List.copyOf(reasons);
+    }
+
+    private Set<String> capabilities(WorkItemEvent item) {
+        Set<String> available = new TreeSet<>();
+        for (String phase : List.of("spec", "plan", "build", "review", "land")) {
+            if (available(item, phase)) available.add(phase);
+        }
+        return Set.copyOf(available);
+    }
+
+    private boolean available(WorkItemEvent item, String phase) {
+        try {
+            return capability.available(item, phase);
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    private record Snapshot(long setupRevision, ResumeTargets.Targets targets, List<ResumeOptions.Option> choices) {}
+
+    /** The immutable event binds the preparation, cursor, attempts and spend. Only digests leave this service. */
+    private String binding(EventEnvelope event, Observation observed, Snapshot snapshot) {
+        try {
+            return WorkPreparation.digest(mapper.writeValueAsString(List.of("resume-v1", event.streamId(), event.eventId(),
+                    WorkItemTransitions.authority(observed.source()), observed.policy().revision(), observed.evidence(), snapshot)));
+        } catch (JsonProcessingException failure) {
+            throw new IllegalStateException("Cannot bind resume evidence", failure);
+        }
+    }
+
+    private List<EventEnvelope> history(String id) {
+        try {
+            return store.history(id);
+        } catch (IllegalArgumentException invalid) {
+            throw new NotFoundException();
+        }
+    }
+
+    private static WebApplicationException conflict(String reason) {
+        return new WebApplicationException(jakarta.ws.rs.core.Response.status(409)
+                .entity(java.util.Map.of("reason", reason)).build());
+    }
+}

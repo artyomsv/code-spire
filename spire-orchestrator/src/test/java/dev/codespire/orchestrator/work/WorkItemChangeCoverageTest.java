@@ -40,7 +40,7 @@ class WorkItemChangeCoverageTest {
 
     private static final Path SOURCES = Path.of("src/main/java/dev/codespire/orchestrator");
     private static final List<String> RESOURCES = List.of("WorkItemResource", "WorkItemRepositoryResource",
-            "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource");
+            "WorkResumeResource", "WorkDraftResource", "WorkStepsResource", "WorkGateResource", "FactoryQueueResource");
     private static final Pattern INJECTED = Pattern.compile(
             "@Inject\\s+(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected|private|final)\\s+)*(?:[\\w.]+\\.)?([A-Z]\\w*)(?:<[^>]*>)?\\s+\\w+\\s*;");
     private static final Pattern READ = Pattern.compile("(?i)\\b(?:from|join)\\s+([a-z_]+)");
@@ -152,9 +152,8 @@ class WorkItemChangeCoverageTest {
             exempt.put(table, "not a work-item read: the bell's forge API limit rows and the usage read; no work-item"
                     + " screen shows an account's requests");
         }
-        for (String table : List.of("autonomy_profile", "autonomy_profile_version", "work_label_mapping", "work_repository_policy",
-                "harness_catalogue", "harness_credential", "llm_model", "llm_model_rate", "llm_provider", "context_provider",
-                "provider_author", "repository_fix_actor", "repository_build_defaults", "work_activity_interval", "work_activity_receipt", "work_land_observation",
+        for (String table : List.of("harness_credential", "context_provider",
+                "provider_author", "repository_fix_actor", "work_activity_interval", "work_activity_receipt", "work_land_observation",
                 "work_phase_attempt",
                 // A gate answer reads it to confirm a held build before it opens a replacement verify gate.
                 "work_run_hold_outbox",
@@ -163,6 +162,10 @@ class WorkItemChangeCoverageTest {
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.
                 "app_setting", "dlq_entry", "llm_charge", "review_status", "work_delivery_effect")) {
             exempt.put(table, ACTION_ONLY);
+        }
+        for (String table : List.of("autonomy_profile", "autonomy_profile_version", "work_label_mapping",
+                "work_repository_policy", "repository_build_defaults", "harness_catalogue", "llm_model", "llm_model_rate", "llm_provider")) {
+            exempt.put(table, "Resume preview is an uncached snapshot. Recheck policy and setup on every decision.");
         }
         return Map.copyOf(exempt);
     }

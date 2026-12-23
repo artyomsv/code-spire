@@ -337,6 +337,23 @@ Two things are not takeover (ADR-048). A person merging or closing the pull requ
 about the item: a merge completes it with that person as merger, a close stops it. And the factory's own
 pushes and merge, from the recorded or the current bot identity, belong to the land effect.
 
+### Preview recovery after takeover
+
+As an administrator, use `GET /api/work-items/{id}/resume-preview` to inspect a suspended item.
+The three choices are preview only. The existing Recheck and resume command still starts a generation.
+Read the refusal codes before acting. Repeat the preview after a ticket edit, branch push or policy change.
+
+| Choice | What would happen | Minimum build runs |
+|---|---|---|
+| Continue | Keep this generation, approved work, completed steps and usable checkpoints. Keep the pull request open on its current head. | Zero for fresh review or a land decision. One retry for a build plus one per later step. A standalone fix costs one. |
+| Go back to the plan decision | Keep the approved drafts in a new generation. Clear execution and checkpoints. Await approval before rebuilding from the configured base. | One per plan step after approval. |
+| Start over | Start a generation from the current ticket with fresh drafts and approvals. Discard old progress and checkpoints. | Zero for drafting. The new plan determines the total. |
+
+Either restart would close the old open pull request, preserve its branch and deliver a new pull request
+on success. Compare the prepared commit with the prepared base's current head to spot base changes.
+Compare the recorded delivered head with the work branch to spot a push. A completed empty step
+still counts as completed. Runs spent carry across generations. Extra retries and fixes use more runs.
+
 ## 5. The push gate
 
 A pushed branch is not inert. On every forge this project supports, pushing triggers the repository's

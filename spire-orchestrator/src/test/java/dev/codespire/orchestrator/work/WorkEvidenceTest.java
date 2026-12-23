@@ -23,6 +23,17 @@ class WorkEvidenceTest {
         public String comment(WorkIssueLocation ignored,String text,String effect){throw new UnsupportedOperationException();}
         public void transition(WorkIssueLocation ignored,String transition,String effect){throw new UnsupportedOperationException();}
     }
+    @Test
+    void changingTicketTextCannotBindAResumeEvenWhenLabelsAgree() {
+        Source source = new Source();
+        source.fetch = n -> new WorkSource.Fetch.Found(
+                new WorkTicket(issue, "TEST-title", "TEST-body-" + n, "open", Set.of("TEST-label")));
+        WorkEvidence evidence = WorkEvidence.read(source, issue, null);
+        assertNull(evidence.failure());
+        assertNull(evidence.ticketDigest());
+        assertNotNull(WorkEvidence.read(new Source(), issue, null).ticketDigest());
+    }
+
     @Test void completeEvidenceCanAttribute(){Source source=new Source();WorkEvidence evidence=WorkEvidence.read(source,issue,null);assertNull(evidence.failure());assertEquals(LabelEvent.Origin.AUDIT_TRAIL,evidence.labels().getFirst().origin());assertEquals(2,source.reads);}
     @Test void missingFirstReadIsUnavailable(){Source source=new Source();source.fetch=n->new WorkSource.Fetch.Unavailable("TEST-outage");assertEquals("tracker_unavailable",WorkEvidence.read(source,issue,null).failure());}
     @Test void firstReadMustNameTheRequestedIdentity(){Source source=new Source();source.fetch=n->new WorkSource.Fetch.Found(ticket(otherIssue(),Set.of("TEST-label")));assertEquals("issue_identity_changed",WorkEvidence.read(source,issue,null).failure());}
