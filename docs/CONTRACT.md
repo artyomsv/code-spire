@@ -423,9 +423,17 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   resulting generation, consequence, candidate start head, builds, availability and refusal codes.
   `builds.immediate` counts builds on selection. `builds.minimum` includes subsequent steps and is
   null when unknown. `builds.shortfall` compares a known minimum to remaining runs.
-- `CONTINUE` supports delivered review, ordinary builds before publication and interrupted review
+- `CONTINUE` supports delivered review and land, ordinary builds before publication and interrupted review
   or land fix builds. Other commands report `resume_choice_not_supported`. Landed items and
   uncertain merges still block recovery.
+- Continuing land requires a matching delivery, open pull request, work branch, prepared target and
+  current authority. Pending merge observations or uncertain merge effects block it. The generation
+  and build count stay fixed. Even under `auto_if_green`, a new land gate binds the current head.
+  A changed head clears review, verification and acceptance and enters fresh review before that gate.
+  The answer must name this gate on the dashboard or tracker. A forge review cannot identify it.
+  Approval and merge dispatch recheck the open pull request, head, policy, posted review and blocking
+  findings. All reported checks must pass. Without retained verification for the head, at least one
+  forge check must have completed successfully. The merge request pins the approved commit.
 - For a fix build, `retry` is null. The work branch tip is the checkout and publication lease.
   The command rechecks the original request and targets under the item and review locks. It reopens
   only the batch handed over by takeover or keeps the fixing land effect. V165 records a resumed
@@ -466,7 +474,7 @@ Hand-off reasons: `land_head_moved`, `land_checks_timeout`, `land_checks_not_cod
 `land_pr_draft`, `land_merge_refused`, `land_merge_method_not_allowed`, `land_fix_attempts_exhausted`,
 `land_item_limit_reached`, `land_fix_review_blocked`, `land_fix_run_failed`, `land_fix_stopped`,
 `land_account_unavailable`, `land_read_failed`, `land_policy_changed` (the labels, the policy revision or the
-source changed after approval, or land is no longer `approve`; re-observed under the item lock before the merge is
+source changed after approval, or the land authorization no longer holds; re-observed under the item lock before the merge is
 claimed, as delivery re-observes before its permit). While a land fix is in progress (derived from history
 under the lock, never by the decider), the build and deliver `approve` gates are skipped; verify and land
 keep theirs. Command refusals: `readmission_landed`, `readmission_land_pending`, `retry_land_required`

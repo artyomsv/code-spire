@@ -3105,3 +3105,9 @@ Delivered fix recovery needs live proof for both a review finding and a failed c
 the pull request, generation, targets, step cursor and run count. Repeat with a human commit before
 Continue. Confirm one retry starts at the displayed tip, verifies and pushes to the original pull
 request, then returns to review. Push again after dispatch and confirm the lease protects that commit.
+
+Land continuation still needs live proof. Record the generation, pull request, head, gate ID and
+build count before and after Continue under approval and automatic policy. Check that no merge occurs
+and the new gate has a different ID even with zero builds remaining. Repeat after a human push.
+Confirm fresh review and passing checks on that commit are required, then push again before answering
+and verify the stale answer cannot merge.

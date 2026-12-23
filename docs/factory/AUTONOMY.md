@@ -51,7 +51,8 @@ new land gate, within the repository's fix attempts; the build and deliver gates
 because the new land approval is the human check. Anything else is handed to the operator with GitHub's
 reason, and the operator retries land or stops the item. The ticket gets a comment and keeps its status
 unless the repository chose to close it. Other forges, and a GitHub repository with no FACTORY account or
-with `auto_if_green`, end at `land / capability_unavailable`; the operator stops the item there, and a
+with `auto_if_green`, normally end at `land / capability_unavailable`. Continue after suspension can
+open an explicit decision under automatic policy with a working FACTORY account. An operator can also stop there. A
 readmit after that builds beside the pull request that is still open.
 
 ### Why steps are vertical slices
@@ -342,13 +343,20 @@ pushes and merge, from the recorded or the current bot identity, belong to the l
 As an administrator, open **Recheck and resume** on a suspended item. Check the pull request number,
 current work branch head, configured base and remaining runs. The same information is available at
 `GET /api/work-items/{id}/resume-preview`. **Continue** is available during ordinary builds
-before publication, delivered review and interrupted review or land fix builds.
+before publication, delivered review and land, and interrupted review or land fix builds.
 Other phases and both restarts remain unavailable.
 
 Select **Continue**, explain why work can continue in the resume note and choose **Resume work**.
 Cancel leaves the suspension in place. If the ticket, policy, revision or head changes, reopen the
 preview and check the new evidence before selecting again. Missing or conflicting evidence must be
 corrected first. A pending review fix or uncertain merge still holds the pull request.
+
+At land, Continue keeps the generation, completed steps and open pull request. It spends zero builds
+and never merges. Check the pull request and displayed commit. A new commit needs fresh review and
+at least one passing forge check because the earlier build verified a different commit. Wait for all
+checks to pass and clear any blocking findings. Even under automatic policy, approve the new land
+decision on the dashboard or use its exact tracker command. Earlier answers and pull request reviews
+cannot approve it. If the head moves again, approval or merge will fail. Recheck the latest head.
 
 For an interrupted review or land fix, check the current pull request head and the original repair
 targets. Continue spends one run and keeps the same generation, repair history and completed steps.

@@ -9,3 +9,5 @@ headline: Resume an interrupted build or request fresh review without repeating 
   the interrupted step if its starting point is still available and the remaining runs cover the plan.
 - Continue an interrupted review or land fix on the same pull request for one build run.
   The retry keeps the repair targets, starts at the current branch tip and cannot overwrite a later push.
+- Continue at land asks for a new approval on the current commit without spending a build or merging.
+  A changed head needs fresh review and passing forge checks before approval.
