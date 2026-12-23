@@ -95,11 +95,10 @@ class FactoryQueueTest {
                 }
                 isRearmed = true;
             }
-            @Override public List<Pending> pending() { return pending; }
             @Override List<UUID> checksWithoutCommands() { return withoutCommands; }
         };
-        queue.slots = new FactorySlots() {
-            @Override public Usage usage() { return new Usage(true, capacity, 0, Map.of(), NOW); }
+        queue.view = new FactoryQueueView() {
+            @Override public Found find() { return new Found(new FactorySlots.Usage(true, capacity, 0, Map.of(), NOW), pending); }
         };
         queue.checks = new WorkVerifyDispatcher() {
             @Override public boolean dispatch(FactoryTurn turn) { return send(turn); }
@@ -155,6 +154,7 @@ class FactoryQueueTest {
             sent.clear();
             countsOfTheClaim.clear();
             pass();
+            assertEquals(1, sent.size(), "one slot is free in each pass");
             order.addAll(sent);
             pending.removeIf(row -> sent.contains(row.attemptId()));
         }

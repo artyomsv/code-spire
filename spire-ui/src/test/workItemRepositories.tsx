@@ -3,18 +3,15 @@ import { Link, MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { expect, vi } from 'vitest';
 import * as api from '../api';
 import * as auth from '../auth';
-import * as queueApi from '../components/work-items/factoryQueueApi';
 import WorkItems from '../components/work-items/WorkItems';
 import * as sources from '../components/work-items/workSourcesApi';
-import { FakeSocket } from './fakeSocket';
 import { queryWrapper } from './queryWrapper';
+import { mockFeedAndQueue } from './workItemFeed';
 
 /** A signed-in viewer, a fake change feed and no ticket titles, work sources or run worker. */
 export function mockRepositoryReads() {
   vi.spyOn(auth, 'apiFetch').mockImplementation(async () => Response.json([]));
-  vi.spyOn(queueApi, 'getFactoryQueue').mockResolvedValue({ slots: null, inUse: 0, waiting: 0, workers: [] });
-  FakeSocket.sockets = [];
-  vi.stubGlobal('WebSocket', FakeSocket);
+  mockFeedAndQueue();
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({
     authEnabled: true, authenticated: true, user: 'TEST-viewer', roles: ['spire-viewer'],
   });

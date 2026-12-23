@@ -4,18 +4,16 @@ import { vi } from 'vitest';
 import * as api from '../api';
 import type { WorkItemSummary } from '../api';
 import * as auth from '../auth';
-import * as queueApi from '../components/work-items/factoryQueueApi';
 import WorkItems from '../components/work-items/WorkItems';
 import { FakeSocket } from './fakeSocket';
 import { queryWrapper } from './queryWrapper';
+import { mockFeedAndQueue } from './workItemFeed';
 
 /** What every Work items list test starts from: no repository choices, no ticket titles, no run worker and a fake change feed. */
 export function mockListReads() {
   vi.spyOn(api, 'getWorkItemRepositories').mockResolvedValue([]);
   vi.spyOn(api, 'getWorkItemTracker').mockRejectedValue(new Error('TEST-no tracker in list tests'));
-  vi.spyOn(queueApi, 'getFactoryQueue').mockResolvedValue({ slots: null, inUse: 0, waiting: 0, workers: [] });
-  FakeSocket.sockets = [];
-  vi.stubGlobal('WebSocket', FakeSocket);
+  mockFeedAndQueue();
 }
 
 export function showList(address = '/') {

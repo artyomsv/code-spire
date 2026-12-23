@@ -62,10 +62,10 @@ public class RunWorkers {
         }
     }
 
-    /** The workers whose slots {@link FactorySlots} counts, in a fixed order. */
-    List<Seen> seenLately() {
+    /** The workers whose slots {@link FactorySlots#usage(Connection)} counts on the same snapshot, in a fixed order. */
+    static List<Seen> seenLately(Connection c) throws SQLException {
         List<Seen> seen = new ArrayList<>();
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+        try (PreparedStatement ps = c.prepareStatement(
                 "SELECT arm, build_slots, seen_at FROM run_worker WHERE seen_at > now() - make_interval(secs => ?)"
                         + " ORDER BY arm, worker_id")) {
             ps.setLong(1, FactorySlots.WORKER_SILENCE.toSeconds());
@@ -74,8 +74,6 @@ public class RunWorkers {
                     seen.add(new Seen(rs.getString(1), rs.getInt(2), rs.getTimestamp(3).toInstant()));
                 }
             }
-        } catch (SQLException failure) {
-            throw WorkSourceRegistry.database(failure);
         }
         return seen;
     }

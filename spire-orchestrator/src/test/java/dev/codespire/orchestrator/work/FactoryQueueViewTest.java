@@ -23,8 +23,12 @@ class FactoryQueueViewTest {
 
     private int made;
 
-    private Pending row(Kind kind, String item, UUID repository, int minutes) {
-        return new Pending(kind, new UUID(1, ++made), item, repository, NOW.minus(Duration.ofMinutes(minutes)));
+    /** The item that a row belongs to. */
+    private record Owner(String item, UUID repository) {
+    }
+
+    private Pending row(Kind kind, Owner owner, int minutes) {
+        return new Pending(kind, new UUID(1, ++made), owner.item(), owner.repository(), NOW.minus(Duration.ofMinutes(minutes)));
     }
 
     private static FactorySlots.Usage usage(long capacity, Map<UUID, Integer> inUse) {
@@ -38,8 +42,8 @@ class FactoryQueueViewTest {
     /** The place counts over every kind and every repository. */
     @Test
     void anItemHasThePlaceThatTheSendingOrderGivesIt() {
-        List<Pending> rows = List.of(row(Kind.DRAFT, "TEST-draft", A, 20), row(Kind.FIRST_BUILD, "TEST-build-a", A, 9),
-                row(Kind.FIRST_BUILD, "TEST-build-b", B, 1), row(Kind.CHECK, "TEST-check", A, 0));
+        List<Pending> rows = List.of(row(Kind.DRAFT, new Owner("TEST-draft", A), 20), row(Kind.FIRST_BUILD, new Owner("TEST-build-a", A), 9),
+                row(Kind.FIRST_BUILD, new Owner("TEST-build-b", B), 1), row(Kind.CHECK, new Owner("TEST-check", A), 0));
 
         Shown shown = Shown.of(usage(1, Map.of(A, 1)), rows);
 
@@ -50,15 +54,15 @@ class FactoryQueueViewTest {
     /** The older row goes second only because its repository has a run at work. */
     @Test
     void aRepositoryWithARunAtWorkGoesBehindTheOther() {
-        List<Pending> rows = List.of(row(Kind.FIRST_BUILD, "TEST-a", A, 9), row(Kind.FIRST_BUILD, "TEST-b", B, 1));
+        List<Pending> rows = List.of(row(Kind.FIRST_BUILD, new Owner("TEST-a", A), 9), row(Kind.FIRST_BUILD, new Owner("TEST-b", B), 1));
 
         assertEquals(Map.of("TEST-b", slot(1, 2), "TEST-a", slot(2, 2)), Shown.of(usage(1, Map.of(A, 1)), rows).places());
     }
 
     @Test
     void aRowThatFindsAFreeSlotDoesNotWait() {
-        List<Pending> rows = List.of(row(Kind.FIRST_BUILD, "TEST-1", A, 9), row(Kind.FIRST_BUILD, "TEST-2", A, 8),
-                row(Kind.FIRST_BUILD, "TEST-3", A, 7));
+        List<Pending> rows = List.of(row(Kind.FIRST_BUILD, new Owner("TEST-1", A), 9), row(Kind.FIRST_BUILD, new Owner("TEST-2", A), 8),
+                row(Kind.FIRST_BUILD, new Owner("TEST-3", A), 7));
 
         assertEquals(Map.of("TEST-3", slot(3, 3)), Shown.of(usage(3, Map.of(B, 1)), rows).places());
         assertEquals(Map.of(), Shown.of(usage(9, Map.of()), rows).places(), "more slots than rows");
@@ -68,14 +72,14 @@ class FactoryQueueViewTest {
     /** A {@code /fix} takes no turn, so more can be in use than there are slots. */
     @Test
     void withMoreInUseThanSlotsEveryRowWaits() {
-        Shown shown = Shown.of(usage(1, Map.of(A, 3)), List.of(row(Kind.CHECK, "TEST-1", A, 0)));
+        Shown shown = Shown.of(usage(1, Map.of(A, 3)), List.of(row(Kind.CHECK, new Owner("TEST-1", A), 0)));
 
         assertEquals(new Shown(1L, 3, 1, Map.of("TEST-1", slot(1, 1))), shown);
     }
 
     @Test
     void withKnownWorkersAndNoSlotTheReasonIsTheWorker() {
-        Shown shown = Shown.of(usage(0, Map.of()), List.of(row(Kind.CHECK, "TEST-1", A, 0)));
+        Shown shown = Shown.of(usage(0, Map.of()), List.of(row(Kind.CHECK, new Owner("TEST-1", A), 0)));
 
         assertEquals(new Shown(0L, 0, 1, Map.of("TEST-1", new Place(1, 1, "no_run_worker"))), shown);
     }
@@ -84,16 +88,18 @@ class FactoryQueueViewTest {
     void whenNoWorkerEverReportedNothingWaitsForASlot() {
         FactorySlots.Usage unknown = new FactorySlots.Usage(false, 0, 2, Map.of(A, 2), NOW);
 
-        Shown shown = Shown.of(unknown, List.of(row(Kind.CHECK, "TEST-1", A, 0)));
+        Shown shown = Shown.of(unknown, List.of(row(Kind.CHECK, new Owner("TEST-1", A), 0)));
 
         assertNull(shown.slots());
         assertEquals(new Shown(null, 2, 1, Map.of()), shown);
     }
 
+    /** With one slot free the first row does not wait, so the item does not either, whatever its other row does. */
     @Test
     void anItemWithTwoRowsHasThePlaceOfTheFirst() {
-        List<Pending> rows = List.of(row(Kind.FIRST_BUILD, "TEST-1", A, 9), row(Kind.CHECK, "TEST-1", A, 0));
+        List<Pending> rows = List.of(row(Kind.FIRST_BUILD, new Owner("TEST-1", A), 9), row(Kind.CHECK, new Owner("TEST-1", A), 0));
 
         assertEquals(Map.of("TEST-1", slot(1, 2)), Shown.of(usage(1, Map.of(A, 1)), rows).places());
+        assertEquals(Map.of(), Shown.of(usage(1, Map.of()), rows).places());
     }
 }

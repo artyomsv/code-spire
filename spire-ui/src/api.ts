@@ -25,23 +25,6 @@ export interface WorkItemSummary {
   updatedAt: string;
 }
 
-/** An item's place in the line for a build slot. `reason` is `waiting_for_slot` or `no_run_worker`; a newer server may send another. */
-export interface QueuePlace {
-  position: number;
-  waiting: number;
-  reason: string;
-}
-
-export interface WorkItemPage {
-  /** The list endpoint returns each row's detail view, so a row can draw its journey and next action. */
-  items: (WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth' | 'queue'>>)[];
-  total: number;
-  offset: number;
-  limit: number;
-  /** Items per workflow status across every page. Absent from an older server. */
-  counts?: Record<string, number>;
-}
-
 export interface WorkItemDetail extends WorkItemSummary {
   control?: { operator: string | null; note: string | null; observedHead: string | null } | null;
   preparation?: Preparation | null;
@@ -49,7 +32,7 @@ export interface WorkItemDetail extends WorkItemSummary {
   generated?: boolean;
   builds?: WorkBuild[];
   /** Null when the item does not wait for a build slot; absent from an older server. */
-  queue?: QueuePlace | null;
+  queue?: import('./components/work-items/factoryQueueApi').QueuePlace | null;
   progress?: { execution?: WorkExecution | null; runs?: number; wallSeconds?: number; costMillicents?: number; calls?: number; usageUnknown?: boolean };
   effectiveLimits?: import('./components/work-items/workPolicyApi').Limits;
   admittedLimits?: import('./components/work-items/workPolicyApi').Limits;
@@ -173,7 +156,7 @@ export interface WorkItemTracker {
   trackerStatus: string;
 }
 
-export { getWorkItemRepositories, getWorkItems, type WorkItemListOptions } from './components/work-items/workItemListApi';
+export { getWorkItemRepositories, getWorkItems, type WorkItemListOptions, type WorkItemPage } from './components/work-items/workItemListApi';
 
 export async function getWorkItem(id: string): Promise<WorkItemDetail> {
   const response = await apiFetch(`/api/work-items/${encodeURIComponent(id)}`);

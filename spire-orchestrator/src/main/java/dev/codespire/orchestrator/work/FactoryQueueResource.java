@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.orchestrator.readmodel.ReadSnapshot;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
@@ -15,10 +16,10 @@ import java.util.List;
 public class FactoryQueueResource {
 
     @Inject
-    FactoryQueueView queue;
+    ReadSnapshot snapshots;
 
     @Inject
-    RunWorkers workers;
+    FactoryQueueView queue;
 
     /**
      * @param slots   null when no run worker ever reported; {@code waiting} is then the work that the next pass sends
@@ -27,9 +28,13 @@ public class FactoryQueueResource {
     public record View(Long slots, int inUse, int waiting, List<RunWorkers.Seen> workers) {
     }
 
+    private record Raw(FactoryQueueView.Found queue, List<RunWorkers.Seen> workers) {
+    }
+
     @GET
     public View get() {
-        FactoryQueueView.Shown shown = queue.read();
-        return new View(shown.slots(), shown.inUse(), shown.waiting(), workers.seenLately());
+        Raw raw = snapshots.read(c -> new Raw(queue.findIn(c), RunWorkers.seenLately(c)));
+        FactoryQueueView.Shown shown = raw.queue().shown();
+        return new View(shown.slots(), shown.inUse(), shown.waiting(), raw.workers());
     }
 }

@@ -1,6 +1,13 @@
 import { throwResponse } from '../../api';
 import { apiFetch } from '../../auth';
 
+/** An item's place in the line for a build slot. `reason` is `waiting_for_slot` or `no_run_worker`; a newer server may send another. */
+export interface QueuePlace {
+  position: number;
+  waiting: number;
+  reason: string;
+}
+
 /** One run worker that reported in the last 90 seconds. */
 export interface QueueWorker {
   readonly arm: string;

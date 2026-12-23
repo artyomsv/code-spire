@@ -2,11 +2,12 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../../api';
-import type { QueuePlace, WorkItemDetail as Detail } from '../../api';
+import type { WorkItemDetail as Detail } from '../../api';
 import { FakeSocket } from '../../test/fakeSocket';
 import { queryWrapper } from '../../test/queryWrapper';
 import { item, listOf, mockListReads, showList } from '../../test/workItemsList';
 import * as queueApi from './factoryQueueApi';
+import type { QueuePlace } from './factoryQueueApi';
 import WorkItemDetail from './WorkItemDetail';
 
 // What waits for a build slot: the list's row and head, and the item's own page.
@@ -31,7 +32,7 @@ it('says in the row that the item waits and where it stands', async () => {
   expect(await screen.findByText('Waiting for a slot, 3rd of 5')).toHaveClass('pill', 'cancelled');
   expect(screen.queryByText('Active', { selector: '.pill' })).toBeNull();
   expect(screen.getByText(/^It starts by itself when a build slot is free/)).toBeInTheDocument();
-  expect(screen.getByRole('img', { name: 'Phase 4 of 8: build, waiting for a build slot' })).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: 'Phase 4 of 8: build. Waiting for a slot, 3rd of 5' })).toBeInTheDocument();
 });
 
 it.each([['no_run_worker', 'Waiting for a run worker, 1st of 5'], ['TEST-future', 'Waiting (TEST-future), 1st of 5']])(
@@ -39,6 +40,7 @@ it.each([['no_run_worker', 'Waiting for a run worker, 1st of 5'], ['TEST-future'
     vi.spyOn(api, 'getWorkItems').mockResolvedValue(listOf(building(place(1, reason))));
     showList();
     expect(await screen.findByText(text)).toHaveClass('pill', 'refused');
+    expect(screen.getByRole('img', { name: `Phase 4 of 8: build. ${text}` })).toBeInTheDocument();
   });
 
 // An older server sends no place at all.
@@ -87,7 +89,9 @@ it.each([['*'], [['TEST-item-0']]])('moves the row and the numbers on the notice
 
 it('says the same on the current step of the item, with what to check', async () => {
   showDetail(place(2, 'no_run_worker'));
-  const step = within(await screen.findByRole('listitem', { name: 'Step 4: Build' }));
+  const build = await screen.findByRole('listitem', { name: 'Step 4: Build' });
+  expect(build).toHaveClass('editing');
+  const step = within(build);
   expect(step.getByText('Waiting for a run worker, 2nd of 5')).toBeInTheDocument();
   expect(step.getByText(/Check that a run worker is running/)).toBeInTheDocument();
   expect(step.queryByText('This phase has started.')).toBeNull();

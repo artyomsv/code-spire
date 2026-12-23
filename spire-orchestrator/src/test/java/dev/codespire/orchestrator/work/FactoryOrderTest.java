@@ -161,6 +161,33 @@ class FactoryOrderTest {
         assertEquals(rows.size(), order.size());
     }
 
+    /** Comparing the first rows of every repository for each place takes minutes here. */
+    @Test
+    void aBacklogOfManyRepositoriesIsOrderedInAMoment() {
+        List<Pending> rows = new ArrayList<>();
+        for (int n = 0; n < 100_000; n++) {
+            rows.add(row(Kind.FIRST_BUILD, new UUID(3, n), minutes(n % 600)));
+        }
+
+        List<Pending> order = assertTimeoutPreemptively(Duration.ofSeconds(20), () -> FactoryOrder.of(rows, Map.of(), NOW));
+
+        assertEquals(rows.size(), order.size());
+    }
+
+    /** The place of a repository among the others is worked out again for each of its rows. */
+    @Test
+    void aRepositoryMovesBackEachTimeItsRowTakesASlot() {
+        UUID c = new UUID(0, 3);
+        Pending a1 = row(Kind.FIRST_BUILD, A, minutes(9));
+        Pending a2 = row(Kind.FIRST_BUILD, A, minutes(8));
+        Pending b1 = row(Kind.FIRST_BUILD, B, minutes(7));
+        Pending b2 = row(Kind.FIRST_BUILD, B, minutes(6));
+        Pending b3 = row(Kind.FIRST_BUILD, B, minutes(5));
+        Pending c1 = row(Kind.FIRST_BUILD, c, minutes(4));
+
+        assertEquals(List.of(b1, a1, b2, a2, b3, c1), order(Map.of(A, 1, c, 3), a1, a2, b1, b2, b3, c1));
+    }
+
     @Test
     void aRunWithoutARepositoryAndTheCallersCountsAreLeftAlone() {
         Map<UUID, Integer> inUse = new HashMap<>();

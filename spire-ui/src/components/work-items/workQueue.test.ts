@@ -21,7 +21,7 @@ it('says what has to happen, and what to check when no worker takes the work', (
   expect(queueHint(place('TEST-future'))).toMatch(/does not know the reason/);
 });
 
-// The server reads the line and the item one after the other, so a stopped item can carry its old place.
+// The waiting row of an item that just stopped stays in the line until the next pass refuses it.
 it('gives a place to an active item only', () => {
   expect(queuePlace({ workflowStatus: 'active', queue: place() })).toEqual(place());
   expect(queuePlace({ workflowStatus: 'stopped', queue: place() })).toBeNull();

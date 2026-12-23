@@ -105,7 +105,7 @@ public class FactorySlots {
         return holdLimit;
     }
 
-    /** Read without the lock: for a pass that plans its work, and for a screen. */
+    /** The counts alone. A caller that also needs the waiting rows takes both from {@link FactoryQueueView#find()}. */
     public Usage usage() {
         try (Connection c = dataSource.getConnection()) {
             return usage(c);

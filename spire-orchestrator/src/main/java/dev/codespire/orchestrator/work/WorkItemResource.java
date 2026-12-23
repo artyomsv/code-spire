@@ -20,8 +20,7 @@ import javax.sql.DataSource;
 @Produces(MediaType.APPLICATION_JSON)
 public class WorkItemResource {
     @Inject DataSource dataSource;
-    @Inject WorkItemListQuery listQuery;
-    @Inject FactoryQueueView queue;
+    @Inject WorkItemSnapshot snapshot;
     @Inject WorkItemStore store;
     @Inject WorkRefusalAnswers refusals;
     @Inject WorkSourceRegistry sources;
@@ -174,21 +173,24 @@ public class WorkItemResource {
     @GET
     public ListPage<View> list(@BeanParam WorkItemListParams params) {
         PageParams page = PageParams.parse(params.offset, params.limit);
-        ListPage<String> ids = listQuery.list(page, params.statuses(), params.repo);
-        Map<String, FactoryQueueView.Place> places = queue.read().places();
-        return new ListPage<>(ids.items().stream().map(id -> view(id, places)).toList(), ids.total(),
-                ids.offset(), ids.limit(), ids.counts());
+        var moment = snapshot.page(new WorkItemSnapshot.Query(page, params.statuses(), params.repo));
+        ListPage<WorkItemSnapshot.Facts> items = moment.read();
+        return new ListPage<>(items.items().stream().map(item -> view(item, moment.places())).toList(), items.total(),
+                items.offset(), items.limit(), items.counts());
     }
 
     @GET @Path("/{id}")
     public View get(@PathParam("id") String id) {
-        return view(id, queue.read().places());
+        WorkItemSnapshot.Moment<WorkItemSnapshot.Facts> moment;
+        try { moment = snapshot.item(id); }
+        catch (IllegalArgumentException invalid) { throw new NotFoundException(); }
+        return view(moment.read(), moment.places());
     }
 
-    private View view(String id, Map<String, FactoryQueueView.Place> places) {
-        List<EventEnvelope> events;
-        try { events = store.history(id); }
-        catch (IllegalArgumentException invalid) { throw new NotFoundException(); }
+    /** The names, the land row, the preparation health and the settings are read here, a moment after the snapshot. */
+    private View view(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places) {
+        String id = facts.id();
+        List<EventEnvelope> events = facts.events();
         if (events.isEmpty()) throw new NotFoundException();
         WorkItemEvent item = (WorkItemEvent) events.getLast().payload();
         WorkSourceRegistry.Source source = sources.get(item.sourceId()).orElseThrow(NotFoundException::new);
@@ -199,7 +201,7 @@ public class WorkItemResource {
                 item.policy().ignored(), WorkItemMilestones.of(events),
                 item.policy().effective(), item.admittedModes(), item.policy().reason(), item.policy().ceiling() == null ? null
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
-                item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),builds(id),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
+                item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 sweep.health(id,item.generation()).orElse(null),land(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
                 item.draft()!=null,refusals.decisionOf(item),places.get(id));
     }
@@ -257,14 +259,6 @@ public class WorkItemResource {
 
     @Inject WorkPreparationSweep sweep;
 
-    private List<Build> builds(String id) {
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT attempt_id,state,run_id,reason,generation FROM work_run_effect WHERE work_item_id=? ORDER BY created_at,attempt_id")) {
-            ps.setString(1,id);try(ResultSet rs=ps.executeQuery()) {
-                List<Build> rows=new ArrayList<>();while(rs.next())rows.add(new Build(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),rs.getString(4),rs.getLong(5)));return List.copyOf(rows);
-            }
-        }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-    }
-
     @Inject WorkPreparationComposer composer;
 
     /** The digest, or the rule that stops this ticket being a specification — never neither. */
@@ -275,10 +269,14 @@ public class WorkItemResource {
         catch (WorkPreparationComposer.NotComposable notComposable) { return new Composed(null, notComposable.reason()); }
     }
 
+    private WorkItemEvent known(String id) {
+        try { return Optional.ofNullable(store.load(id)).orElseThrow(NotFoundException::new); }
+        catch (IllegalArgumentException invalid) { throw new NotFoundException(); }
+    }
+
     @GET @Path("/{id}/tracker")
     public Tracker tracker(@PathParam("id") String id) {
-        view(id, Map.of());
-        WorkItemEvent item = store.load(id);
+        WorkItemEvent item = known(id);
         WorkSourceRegistry.Source source = sources.get(item.sourceId()).orElseThrow(NotFoundException::new);
         FutureTask<WorkSource.Fetch> task = new FutureTask<>(() -> sources.client(source).fetch(item.issue()));
         Thread.ofVirtual().start(task);

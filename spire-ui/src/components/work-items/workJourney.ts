@@ -16,8 +16,11 @@ export type JourneyPhase = typeof JOURNEY[number];
 /** What a list row carries: the summary, plus the parts of the detail view the list endpoint also returns. */
 export type WorkItemRow = WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth' | 'generated' | 'builds' | 'queue'>>;
 
-/** How the current phase stands. `queued` is an active item that waits for a build slot. `ignored` is an item its policy does not run at this phase; `done` is past `land`. */
-export type Standing = 'waiting' | 'queued' | 'blocked' | 'running' | 'stopped' | 'failed' | 'ignored' | 'done';
+/** How the current phase stands by its status. `ignored` is an item its policy does not run at this phase; `done` is past `land`. */
+export type StatusStanding = 'waiting' | 'blocked' | 'running' | 'stopped' | 'failed' | 'ignored' | 'done';
+
+/** `queued` is an active item whose work waits in the line for a build slot (`queuePlace`). */
+export type Standing = StatusStanding | 'queued';
 
 export type Cell = 'done' | `now-${Standing}` | 'later-auto' | 'later-ask' | 'later-off' | 'later-unknown';
 
@@ -42,7 +45,7 @@ export function filterById(id: string | null): Filter {
   return FILTERS.find(filter => filter.id === id) ?? FILTERS[0];
 }
 
-export function standing(status: string): Standing {
+export function standing(status: string): StatusStanding {
   switch (status) {
     case 'waiting_approval': return 'waiting';
     case 'awaiting_input': case 'suspended': return 'blocked';
@@ -136,7 +139,7 @@ export function nextAction(item: WorkItemRow, repo = ''): NextAction | null {
 }
 
 /** What the land step reads from. */
-export type LandItem = Pick<WorkItemDetail, 'phase' | 'workflowStatus' | 'reason' | 'gate' | 'land' | 'progress' | 'people'>;
+export type LandItem = Pick<WorkItemDetail, 'phase' | 'workflowStatus' | 'reason' | 'gate' | 'land' | 'progress' | 'people' | 'queue'>;
 
 /** What a land fix is fixing, in the words the Land step uses. */
 const FIXING: Record<string, string> = {
@@ -185,7 +188,9 @@ export function landProgress(item: LandItem): string | null {
   }
   if (land?.fixInProgress) {
     const what = FIXING[land.reason ?? ''] ?? workReason(land.reason ?? '');
-    return land.reason === 'land_branch_behind' ? `Fixing: ${what}, not counted as an attempt` : `Fixing: ${what}, attempt ${land.attempt} of ${land.attemptsAllowed}`;
+    // The fix's own build waits for a slot. Its check comes later, in the verify phase, and the fix is made by then.
+    const doing = item.phase === 'build' && queuePlace(item) ? 'Waiting to fix' : 'Fixing';
+    return land.reason === 'land_branch_behind' ? `${doing}: ${what}, not counted as an attempt` : `${doing}: ${what}, attempt ${land.attempt} of ${land.attemptsAllowed}`;
   }
   if (item.phase !== 'land') return null;
   if (item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && item.gate.phase === 'land') return 'Waiting for your approval';

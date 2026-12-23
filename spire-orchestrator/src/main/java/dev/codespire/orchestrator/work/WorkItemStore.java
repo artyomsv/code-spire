@@ -6,6 +6,7 @@ import dev.codespire.contract.event.WorkItemIds;
 import dev.codespire.contract.port.EventStore;
 import dev.codespire.contract.work.*;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.eventstore.JdbcEventStore;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -18,6 +19,7 @@ import javax.sql.DataSource;
 public class WorkItemStore {
     @Inject DataSource dataSource;
     @Inject EventStore events;
+    @Inject JdbcEventStore log;
     @Inject WorkSourceRegistry sources;
     @Inject WorkPolicyRegistry policies;
     @Inject WorkItemTransitions transitions;
@@ -40,7 +42,16 @@ public class WorkItemStore {
 
     public List<EventEnvelope> history(String id) {
         validateId(id);
-        List<EventEnvelope> history = events.load(id);
+        return workOnly(events.load(id));
+    }
+
+    /** The history as {@code c} sees it, for a reader that shows it beside something else of the same moment. */
+    List<EventEnvelope> history(Connection c, String id) throws SQLException {
+        validateId(id);
+        return workOnly(log.load(c, id));
+    }
+
+    private static List<EventEnvelope> workOnly(List<EventEnvelope> history) {
         if (history.stream().anyMatch(event -> !(event.payload() instanceof WorkItemEvent)))
             throw new IllegalStateException("Non-work event in a work stream");
         return history;

@@ -23,7 +23,7 @@ class FactoryQueueNoticesTest {
     private boolean isSendBroken;
     private boolean isReadBroken;
     /** What the read at the end of a pass finds. */
-    private FactorySlots.Usage usage = usage(true, 1);
+    private FactorySlots.Usage usage = oneSlot(1);
     private List<Pending> pending = List.of();
 
     private final FactoryQueueNotices notices = new FactoryQueueNotices() {
@@ -36,19 +36,24 @@ class FactoryQueueNoticesTest {
         }
     };
 
-    private static FactorySlots.Usage usage(boolean isGated, int inUse) {
-        return new FactorySlots.Usage(isGated, isGated ? 1 : 0, inUse, Map.of(A, inUse), Instant.EPOCH);
+    /** One run worker with one slot. */
+    private static FactorySlots.Usage oneSlot(int inUse) {
+        return new FactorySlots.Usage(true, 1, inUse, Map.of(A, inUse), Instant.EPOCH);
+    }
+
+    private static FactorySlots.Usage noWorkerKnown(int inUse) {
+        return new FactorySlots.Usage(false, 0, inUse, Map.of(A, inUse), Instant.EPOCH);
     }
 
     @BeforeEach
     void aFirstPassWasTold() {
         notices.view = new FactoryQueueView() {
             @Override
-            public Shown read() {
+            public Found find() {
                 if (isReadBroken) {
                     throw new IllegalStateException("TEST broken read");
                 }
-                return Shown.of(usage, pending);
+                return new Found(usage, pending);
             }
         };
         pass();
@@ -72,7 +77,7 @@ class FactoryQueueNoticesTest {
 
     @Test
     void aChangeIsToldOnce() {
-        usage = usage(true, 0);
+        usage = oneSlot(0);
 
         pass();
         pass();
@@ -96,7 +101,7 @@ class FactoryQueueNoticesTest {
     /** A build ended and its check took the slot: the pass leaves the numbers of the last one, and a screen saw others. */
     @Test
     void whatThePassFoundCountsAlsoWhenItLeavesTheOldNumbers() {
-        notices.found(usage(true, 0), List.of(CHECK));
+        notices.found(oneSlot(0), List.of(CHECK));
 
         notices.tell();
 
@@ -105,10 +110,10 @@ class FactoryQueueNoticesTest {
 
     @Test
     void withNoWorkerKnownTheNumbersAreNoChange() {
-        usage = usage(false, 1);
+        usage = noWorkerKnown(1);
         pass();
         sent = 0;
-        usage = usage(false, 5);
+        usage = noWorkerKnown(5);
         pending = List.of(CHECK);
 
         pass();
@@ -118,7 +123,7 @@ class FactoryQueueNoticesTest {
 
     @Test
     void aNoticeThatFailedIsSentByTheNextPass() {
-        usage = usage(true, 0);
+        usage = oneSlot(0);
         isSendBroken = true;
         assertDoesNotThrow(this::pass);
         isSendBroken = false;
@@ -133,7 +138,7 @@ class FactoryQueueNoticesTest {
     @Test
     void aReadThatFailsStopsNobodyAndLosesNoChange() {
         isReadBroken = true;
-        notices.found(usage(true, 0), List.of());
+        notices.found(oneSlot(0), List.of());
         assertDoesNotThrow(notices::tell);
         isReadBroken = false;
 

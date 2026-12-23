@@ -49,8 +49,10 @@ with fake reads and a fake socket.
   compares what it finds and what it leaves, and nothing in between.
 - **Two orchestrators.** Each compares with its own last pass, so each change is told up to twice, and each notice makes every open
   work-item screen read again. The cost with many screens was not measured.
-- **A long line.** Each read of an item, of a page and of the line reads every waiting row. The order alone was timed with 40,000 rows, the
-  reads never.
+- **A long line.** Each read of an item, of a page and of the line reads every waiting row and orders it; a pass orders it three times.
+  The order alone was timed, with 40,000 rows of two repositories and with 100,000 rows of as many. The reads never were.
+- **One moment, but not for everything.** The place, the item and its builds are one database snapshot. The plan steps and the review
+  fix rounds are requests of their own, so for a moment they can say something else than the item. The next notice puts it right.
 
 **What would settle it.** The live proof above, with two orchestrators and a run worker that is stopped while work waits.
 

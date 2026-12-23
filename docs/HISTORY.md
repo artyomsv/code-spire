@@ -4538,5 +4538,8 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - **Found on the way.** To compare each pass only with the end of the last one misses the usual case with one slot: a build
     ends, a screen reads the line, and the next pass gives the slot to its check. The numbers are then the old ones again, so no
     notice would go out and the screen would keep what it read. A pass now also compares what it finds before it sends.
+  - **Found by the review.** The counts and the rows were two reads, so a build sent between them could hide a wait. They are
+    one snapshot now (`ReadSnapshot`, which was `DashboardSnapshot`), for the pass too. `FactoryOrder` compared the first row of every
+    repository for each place; it now keeps those rows sorted, because the whole order is made at each screen read.
 
   Upgrading: nothing to do, and no migration.

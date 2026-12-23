@@ -120,7 +120,7 @@ function Decisions({ item, phase }: { item: Item; phase: string }) {
 function PlanSteps({ item }: { item: Item }) {
   const stepped = item.preparation?.bindingVersion === STEPS_BINDING;
   const steps = useQuery({ queryKey: workKeys.steps(item.id), queryFn: () => workSteps(item.id), enabled: stepped });
-  return stepped ? <StepRows rows={steps.data?.rows ?? []} /> : null;
+  return stepped ? <StepRows rows={steps.data?.rows ?? []} isWaiting={queuePlace(item) !== null} /> : null;
 }
 
 function Build({ item }: { item: Item }) {

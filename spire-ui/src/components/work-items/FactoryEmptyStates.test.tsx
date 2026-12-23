@@ -2,16 +2,13 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import * as api from '../../api';
-import * as queueApi from './factoryQueueApi';
 import WorkItems from './WorkItems';
 import { queryWrapper } from '../../test/queryWrapper';
-import { FakeSocket } from '../../test/fakeSocket';
+import { mockFeedAndQueue } from '../../test/workItemFeed';
 
 beforeEach(() => {
   vi.spyOn(api, 'getWorkItemRepositories').mockResolvedValue([]);
-  vi.spyOn(queueApi, 'getFactoryQueue').mockResolvedValue({ slots: null, inUse: 0, waiting: 0, workers: [] });
-  FakeSocket.sockets = [];
-  vi.stubGlobal('WebSocket', FakeSocket);
+  mockFeedAndQueue();
 });
 
 function empty(title: string) {

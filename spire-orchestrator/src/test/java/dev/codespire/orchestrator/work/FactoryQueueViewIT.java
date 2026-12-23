@@ -11,10 +11,15 @@ import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import io.restassured.response.ValidatableResponse;
+import java.sql.Connection;
+import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** What the endpoints say about the queue, on the real tables. */
 @QuarkusTest
@@ -40,12 +45,14 @@ class FactoryQueueViewIT extends FactoryQueueFixture {
         Map<String, Integer> places = new HashMap<>();
         for (int offset = 0; offset < items.size(); offset += 2) {
             ValidatableResponse page = read("/api/work-items?limit=2&offset=" + offset + "&repo=" + repository);
-            page.extract().jsonPath().<Map<String, Object>>getList("items").forEach(row -> {
-                Map<?, ?> place = (Map<?, ?>) row.get("queue");
-                places.put((String) row.get("id"), place == null ? null : (Integer) place.get("position"));
-            });
+            page.extract().jsonPath().<Map<String, Object>>getList("items").forEach(row -> places.put((String) row.get("id"), positionIn(row)));
         }
         return places;
+    }
+
+    /** Null for an item that does not wait. */
+    private static Integer positionIn(Map<String, Object> row) {
+        return row.get("queue") instanceof Map<?, ?> place ? (Integer) place.get("position") : null;
     }
 
     @Test
@@ -98,17 +105,25 @@ class FactoryQueueViewIT extends FactoryQueueFixture {
         buildsWait(3);
         AtomicInteger reads = new AtomicInteger();
         QuarkusMock.installMockForType(new FactoryQueueView() {
-            // The only method that the resources call; the injected fields stay empty.
+            // The only method that the item reads call; the injected fields stay empty.
             @Override
-            public Shown read() {
+            public Found findIn(Connection c) {
                 reads.incrementAndGet();
-                return new Shown(1L, 1, 0, Map.of());
+                return new Found(new FactorySlots.Usage(true, 1, 1, Map.of(), Instant.EPOCH), List.of());
             }
         }, FactoryQueueView.class);
 
         read("/api/work-items?repo=" + repository).body("items", hasSize(3));
 
         assertEquals(1, reads.get());
+    }
+
+    /** An id that is no work-item id, and one that no item has. */
+    @ParameterizedTest
+    @ValueSource(strings = {"TEST-not-an-id", "work-v1-0000000000000000000000000000000000000000000000000000000000000000"})
+    void anItemThatDoesNotExistIsNotFound(String id) {
+        given().get("/api/work-items/" + id).then().statusCode(404);
+        given().get("/api/work-items/" + id + "/tracker").then().statusCode(404);
     }
 
     @Test

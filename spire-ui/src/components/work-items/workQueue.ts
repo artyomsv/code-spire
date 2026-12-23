@@ -1,5 +1,4 @@
-import type { QueuePlace } from '../../api';
-import type { FactoryQueue } from './factoryQueueApi';
+import type { FactoryQueue, QueuePlace } from './factoryQueueApi';
 
 /**
  * The words for work that waits for a build slot. The list, the detail and the journey strip take them from here, so
@@ -12,8 +11,8 @@ interface Queued {
 }
 
 /**
- * The place of an item that waits for a slot, or null. Only an active item can wait for one: the server reads the line
- * and the item one after the other, so an item that just stopped can still carry its old place.
+ * The place of an item that waits for a slot, or null. Only an active item can wait for one: a waiting row of an item that
+ * just stopped stays in the line until the next pass refuses it.
  */
 export function queuePlace(item: Queued): QueuePlace | null {
   return item.workflowStatus === 'active' ? item.queue ?? null : null;

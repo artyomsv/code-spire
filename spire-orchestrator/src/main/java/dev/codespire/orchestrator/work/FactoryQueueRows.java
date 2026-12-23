@@ -39,6 +39,7 @@ public class FactoryQueueRows {
     @Inject
     DataSource dataSource;
 
+    /** The rows alone. A caller that also needs the counts takes both from {@link FactoryQueueView#find()}. */
     public List<FactoryOrder.Pending> pending() {
         try (Connection c = dataSource.getConnection()) {
             return pending(c);

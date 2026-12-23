@@ -1,7 +1,8 @@
-import { JOURNEY, itemStanding, journeyCells, type Standing, type WorkItemRow } from './workJourney';
+import { JOURNEY, journeyCells, standing, type StatusStanding, type WorkItemRow } from './workJourney';
+import { queuePlace, queueText } from './workQueue';
 
-const STANDING_WORDS: Record<Standing, string> = {
-  waiting: 'waiting for a decision', queued: 'waiting for a build slot', blocked: 'waiting for input', running: 'running', stopped: 'stopped',
+const STANDING_WORDS: Record<StatusStanding, string> = {
+  waiting: 'waiting for a decision', blocked: 'waiting for input', running: 'running', stopped: 'stopped',
   failed: 'failed', ignored: 'not eligible', done: 'finished',
 };
 
@@ -15,8 +16,9 @@ const STANDING_WORDS: Record<Standing, string> = {
 export default function JourneyStrip({ item }: { item: Pick<WorkItemRow, 'phase' | 'workflowStatus' | 'effectiveModes' | 'queue'> }) {
   const cells = journeyCells(item);
   const current = Math.min(cells.findIndex(cell => cell.startsWith('now-')), JOURNEY.length - 1);
-  const spoken = current < 0 ? 'All phases done'
-    : `Phase ${current + 1} of ${JOURNEY.length}: ${JOURNEY[current]}, ${STANDING_WORDS[itemStanding(item)]}`;
+  const place = queuePlace(item);
+  const how = place ? `. ${queueText(place)}` : `, ${STANDING_WORDS[standing(item.workflowStatus)]}`;
+  const spoken = current < 0 ? 'All phases done' : `Phase ${current + 1} of ${JOURNEY.length}: ${JOURNEY[current]}${how}`;
   return <span className="journey" role="img" aria-label={spoken}>
     {cells.map((cell, index) => <span key={JOURNEY[index]} className={`jc ${cell}`} aria-hidden="true" title={`${JOURNEY[index]}: ${cell.replace('-', ' ')}`}>
       {JOURNEY[index][0].toUpperCase()}
@@ -29,7 +31,7 @@ export function JourneyLegend() {
   return <div className="phase-legend">
     <span><i className="jc done" aria-hidden="true" />done</span>
     <span><i className="jc now-waiting" aria-hidden="true" />current, needs a person</span>
-    <span><i className="jc now-queued" aria-hidden="true" />current, waits for a build slot</span>
+    <span><i className="jc now-queued" aria-hidden="true" />current, waits to start</span>
     <span><i className="jc now-running" aria-hidden="true" />current, running</span>
     <span><i className="jc later-auto" aria-hidden="true" />later, runs by itself</span>
     <span><i className="jc later-ask" aria-hidden="true" />later, asks a person</span>

@@ -3,7 +3,6 @@ package dev.codespire.orchestrator.work;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.jboss.logging.Logger;
@@ -26,7 +25,7 @@ public class FactoryQueue {
     FactoryQueueRows rows;
 
     @Inject
-    FactorySlots slots;
+    FactoryQueueView view;
 
     @Inject
     WorkVerifyDispatcher checks;
@@ -52,10 +51,10 @@ public class FactoryQueue {
     private void sendWaiting() {
         rows.rearmNeverRan();
         rows.checksWithoutCommands().forEach(this::settle);
-        FactorySlots.Usage usage = slots.usage();
-        List<FactoryOrder.Pending> pending = rows.pending();
-        notices.found(usage, pending);
-        FactoryOrder order = new FactoryOrder(pending, usage.byRepository(), usage.now());
+        FactoryQueueView.Found found = view.find();
+        FactorySlots.Usage usage = found.usage();
+        notices.found(usage, found.pending());
+        FactoryOrder order = new FactoryOrder(found.pending(), usage.byRepository(), usage.now());
         send(order, usage.free());
         // These wait for a slot. One that is stale, or that has no commands after all, does not have to. A build and a
         // draft would ask the tracker and the forge first, so they wait for their turn.

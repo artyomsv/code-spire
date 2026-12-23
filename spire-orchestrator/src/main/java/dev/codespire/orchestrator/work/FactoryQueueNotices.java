@@ -51,7 +51,7 @@ public class FactoryQueueNotices {
     /** The pass is over: sends one notice when anything changed since the last one. */
     synchronized void tell() {
         try {
-            compare(view.read());
+            compare(view.find().shown());
             if (isUntold) {
                 send();
                 isUntold = false;

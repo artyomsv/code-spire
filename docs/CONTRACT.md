@@ -97,16 +97,19 @@ row and item checks. Capacity is the sum of the slots of the workers seen in the
 agent's start or else its own, and the checks that are `sent` or `uncertain`, which their deadline ends. No worker ever seen: no limit.
 A check with no commands needs no slot. A waiting row stays `pending` and nothing about the wait is written to it.
 **What the screens show of it** (artyomsv/code-spire#672). `FactoryQueueView` runs `FactoryOrder.of` over all waiting rows and
-the counts of `FactorySlots`, the rows and counts that `FactoryQueue` sends with. `GET /api/factory-queue` (viewer, admin)
+the counts of `FactorySlots`, read as `FactoryQueue` reads them before it sends. `GET /api/factory-queue` (viewer, admin)
 returns `{slots, inUse, waiting, workers: [{arm, slots, seenAt}]}`: `slots` is null when no worker ever reported, `waiting`
-is every row in the line, and `workers` are those seen in the last 90 s. `GET /api/work-items` (each row) and
+is every row in the line, and `workers` are those seen in the last 90 s. Each answer is one database snapshot
+(`ReadSnapshot`): the counts, the rows and the workers, and for the items the page, their histories and their builds. An
+item's names, land row, preparation health and settings are read a moment later. `GET /api/work-items` (each row) and
 `GET /api/work-items/{id}` have `queue: {position, waiting, reason}`. `position` counts from 1 over every kind and repository.
 `reason` is `no_run_worker` when workers are known and give no slot, else `waiting_for_slot`; it is derived at each read. `queue` is
-null when the item has no waiting row, when no worker ever reported, and for the first rows of the line that find a
-free slot. A position counts the rows ahead as sent and still at work, so it is a forecast: a run that ends, new work or a longer wait can
+null when the item has no waiting row, when no worker ever reported, and when the item's first row is one of those at the
+front of the line that find a free slot. A position counts the rows ahead as sent and still at work, so it is a forecast: a run that ends, new work or a longer wait can
 move it. The change feed: a pass compares slots, slots in use, the number of waiting rows and the places, as it finds them and
-as it leaves them, with the last ones it saw, and sends one `work_item_changed` `'*'` when they differ (`FactoryQueueNotices`). With no worker
-known it compares nothing. A view or a notice that fails is logged and stops no work; the next pass tries again.
+as it leaves them, with the last ones it saw, and sends one `work_item_changed` `'*'` when they differ (`FactoryQueueNotices`). The first
+pass after a start always sends one. While no worker is known, a change of the counts alone sends nothing. A view or a notice
+that fails is logged and stops no work; the next pass sends the notice that is still owed.
 `WorkPrepareDispatcher` dispatches a specification run from its `work_prepare_effect` row (slice 6): it reads the
 ticket and the head of the setup's base branch, claims the row `pending → uncertain` under the item lock, and sends;
 an uncertain send is never repeated, only M2's dispatch resolution re-arms it. A read that did not answer (a tracker

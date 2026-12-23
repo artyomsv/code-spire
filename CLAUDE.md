@@ -422,8 +422,9 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   ends the pass: never send a row after it, it would go out of order. No `run_worker` row means no limit.
   **The line on the screens** (artyomsv/code-spire#672; built, not live-proven): `FactoryQueueView` shows the rows and the
   order of the pass; never write a second order in SQL or in the UI. `queue` is null when nothing waits for a slot. A pass sends
-  `'*'` only when what a person can see has changed (`FactoryQueueNotices`): add a field that moves by itself, a time for example, and
+  `'*'` after a start, when what a person can see has changed, or when the last notice failed (`FactoryQueueNotices`): add a field that moves by itself, a time for example, and
   every open screen reads again every 5 s. Nothing in it may throw. The words are in `workQueue.ts` only.
+  Reads that must agree (counts, rows, workers, an item and its builds) go through one `ReadSnapshot`; never call a forge in it.
   **Step 7, production** (branch `feat/k8s-production`, 2026-12-19; live-proven the same day with a stand-in agent
   on a local kind cluster with the run worker from the chart, and with a host-run worker on the home cluster (Longhorn)
   and on DOKS staging, in docs/factory/M5-K8S-FACTORY-ACCEPTANCE.md): a new block volume holds `lost+found`, so the

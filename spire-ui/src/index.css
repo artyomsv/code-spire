@@ -1447,7 +1447,7 @@
   /* A plan's steps in the Build step (M4 slice 3): one row each, with the agent's summary expandable beneath. */
   .step-rows { margin-top: 10px; }
   .step-row { align-items: baseline; }
-  .step-row.empty, .step-row.waiting { color: var(--text-3); }
+  .step-row.empty, .step-row.waiting, .step-row.queued { color: var(--text-3); }
   .step-state { font-size: 12px; color: var(--text-3); }
   .step-summary { flex-basis: 100%; margin: 4px 0 0 16px; font-size: 12.5px; line-height: 1.55; }
   .step-summary dt { color: var(--text-3); }
