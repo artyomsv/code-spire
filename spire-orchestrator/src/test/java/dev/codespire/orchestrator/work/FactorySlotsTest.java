@@ -91,7 +91,8 @@ class FactorySlotsTest {
         String run = build();
         boolean isEnded = List.of("failed", "cancelled", "succeeded").contains(status);
 
-        execute("UPDATE factory_run SET status=?, ended_at=CASE WHEN ? THEN now() END WHERE run_id=?", status, isEnded, run);
+        execute("UPDATE factory_run SET status=?, ended_at=CASE WHEN ? THEN now() END, failure_cause=? WHERE run_id=?",
+                status, isEnded, "failed".equals(status) ? "AGENT_FAILED" : null, run);
 
         assertEquals(expected, held());
     }

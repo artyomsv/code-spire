@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.github.tomakehurst.wiremock.client.WireMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -20,6 +19,7 @@ import org.junit.jupiter.api.Test;
 class FactoryQueueCheckIT extends FactoryQueueFixture {
 
     @Inject WorkVerifyDeadline deadline;
+    @Inject WorkItemControl control;
 
     @Test
     void aCheckWaitsForASlotAndItsLimitCountsFromTheSend() throws Exception {
@@ -48,7 +48,7 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
         assertEquals(0, slotsInUse());
     }
 
-    /** The item was readmitted and builds again: no build is there to name, but the old check still held a slot. */
+    /** Taken over by a person while its check ran, then resumed: no build is there to name, but the check held a slot. */
     @Test
     void aSilentCheckOfAnOlderGenerationGivesItsSlotBack() throws Exception {
         buildsWait(1);
@@ -58,12 +58,10 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
         UUID check = attempt(id);
         queue.pass();
         assertEquals("sent", effect("work_verify_effect", check));
-        ticketLabel("");
-        var observed = transitions.observe(store.load(id));
-        store.reconcile(observed.source(), observed.policy().revision(), observed.evidence(), "TEST-label-removed");
-        assertEquals("not_eligible", store.load(id).workflowStatus());
-        ticketLabel("TEST-autonomous");
-        assertEquals(200, transitions.resume(id, store.history(id).size(), true).status());
+        control.suspend(id, "scm", "TEST-takeover-" + UUID.randomUUID(), "900123", store.load(id).progress().execution().head());
+        String base = store.load(id).preparation().baseCommit();
+        assertEquals(200, transitions.resumeControlled(id, store.history(id).size(), transitions.observe(store.load(id)),
+                "TEST-operator", "TEST-note", base).status());
         assertEquals("build", store.load(id).phase());
         assertNull(store.load(id).progress().execution());
         assertEquals(List.of(FactoryOrder.Kind.FIRST_BUILD), queueKinds(), "a new generation starts with a first build");
@@ -72,18 +70,5 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
 
         assertEquals("refused", effect("work_verify_effect", check));
         assertEquals(0, slotsInUse());
-    }
-
-    private void ticketLabel(String label) {
-        String endpoint = "/repos/" + scope + "/issues/81";
-        var ticket = mapper.createObjectNode().put("id", 50081).put("number", 81).put("repository_url", forge.baseUrl() + "/repos/" + scope)
-                .put("html_url", forge.baseUrl() + "/" + scope + "/issues/81").put("title", "TEST-prepared-task")
-                .put("body", "TEST-identical task").put("state", "open");
-        var labels = ticket.putArray("labels");
-        if (!label.isEmpty()) {
-            labels.add(label);
-        }
-        forge.stubFor(WireMock.get(WireMock.urlEqualTo(endpoint))
-                .willReturn(WireMock.okJson(ticket.toString())));
     }
 }
