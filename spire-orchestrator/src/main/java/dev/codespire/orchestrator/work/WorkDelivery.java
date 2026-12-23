@@ -155,7 +155,12 @@ public class WorkDelivery {
                 // observation invalidates it; an already executing push may still win that race.
                 Effect waiting=effect;
                 var authority=transitions.observe(store.load(effect.item()));
-                QuarkusTransaction.requiringNew().call(()->claim(waiting,authority));
+                Claim retry = QuarkusTransaction.requiringNew().call(()->claim(waiting,authority));
+                if (retry != null && retry.permit() != null) {
+                    // Crash before broker acknowledgement repeats only this encrypted, expiring command.
+                    if (transport.publish(retry.permit()) instanceof RunLaunch.Dispatched)
+                        state(waiting, "publishing", null);
+                }
                 cancelRefused(effect);
                 return;
             }
@@ -253,7 +258,20 @@ public class WorkDelivery {
         }catch(RuntimeException | java.io.IOException unavailable) { /* Preserve the proposing row; the next sweep only re-reads. */ }
     }
 
+    /** Called in the same transaction as consumption. The sweep dispatches only after commit. */
+    void issueRetry(Connection c, WorkItemEvent next, UUID parked, WorkItemTransitions.Observation observed)
+            throws SQLException {
+        var effect = lockDelivery(c, new Effect(next.progress().attemptId(), next.workItemId(), next.generation(),
+                next.progress().execution().runId(), "pending", null, null));
+        var issued = claim(effect, observed, parked);
+        if (issued == null || issued.permit() == null) throw new IllegalStateException("Cannot issue the repair permit");
+    }
+
     private Claim claim(Effect expected,WorkItemTransitions.Observation observed) {
+        return claim(expected, observed, null);
+    }
+
+    private Claim claim(Effect expected,WorkItemTransitions.Observation observed,UUID parked) {
         try(Connection c=dataSource.getConnection()) {
             if(!transitions.current(c,observed))return null;
             WorkItemTransitions.lockItem(c,expected.item());
@@ -269,6 +287,17 @@ public class WorkDelivery {
             // Read under the item lock, like the run dispatcher's: a land fix pushes with the lease on the approved head.
             WorkLandFixes.Fix fix=landFixes.current(c,history).orElse(null);
             if(account==null){stopLocked(c,history,item,effect,"factory_account_unavailable");return null;}
+            if ("publishing".equals(effect.state()) && WorkReviewFixLifecycle.PUSH_AGAIN.equals(item.reason())) {
+                try (var ps = c.prepareStatement("SELECT permit FROM work_delivery_effect WHERE attempt_id=? AND reason='retry_dispatch_pending'")) {
+                    ps.setObject(1, effect.attempt());
+                    try (var rows = ps.executeQuery()) {
+                        if (!rows.next()) return null;
+                        var command = mapper.readValue(encryption.decrypt(rows.getBytes(1),
+                                "work-delivery-permit:" + effect.attempt()), RunCommand.PublishWorkRun.class);
+                        return command.permit().validAt(clock.now()) ? new Claim(command, null, null) : null;
+                    }
+                }
+            }
             PullRequestSink sink=clients.pullRequestSink(account);
             var run=runs.find(effect.run()).orElseThrow();
             if("pending".equals(effect.state()) && !"awaiting_delivery".equals(run.status())) {
@@ -290,10 +319,14 @@ public class WorkDelivery {
                 if (fix != null) {
                     var permit = command.permit().onExistingBranch(fix.approvedHead(), fix.baseTip());
                     if (WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(history))) permit = permit.forReviewFix();
+                    if (parked != null) permit = permit.afterParking(parked);
                     command = new RunCommand.PublishWorkRun(command.runId(), permit, command.scmCredential());
                 }
-                try(PreparedStatement ps=c.prepareStatement("UPDATE work_delivery_effect SET state='publishing',permit=?,permit_expires_at=?,reason=NULL WHERE attempt_id=?")) {
-                    ps.setBytes(1,encode(command,"work-delivery-permit:"+effect.attempt()));ps.setTimestamp(2,Timestamp.from(expires));ps.setObject(3,effect.attempt());ps.executeUpdate();
+                if (parked != null && command.permit().parkedAttemptId() == null)
+                    throw new IllegalStateException("The repair no longer owns its branch");
+                try(PreparedStatement ps=c.prepareStatement("UPDATE work_delivery_effect SET state='publishing',permit=?,permit_expires_at=?,reason=? WHERE attempt_id=?")) {
+                    ps.setBytes(1,encode(command,"work-delivery-permit:"+effect.attempt()));ps.setTimestamp(2,Timestamp.from(expires));ps.setString(3, parked == null ? null : "retry_dispatch_pending");
+                    ps.setObject(4,effect.attempt());ps.executeUpdate();
                 }
                 return new Claim(command,null,null);
             }

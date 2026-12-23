@@ -20,6 +20,8 @@ import java.util.List;
 @RolesAllowed({"spire-viewer", "spire-admin"})
 @Produces(MediaType.APPLICATION_JSON)
 public class WorkReviewFixResource {
+    @Inject WorkPushAgain pushes;
+    @Inject io.quarkus.security.identity.SecurityIdentity identity;
     @Inject WorkItemStore store;
     @Inject WorkReviewFixRows rows;
     @Inject CheckLogNotices logNotices;
@@ -42,7 +44,20 @@ public class WorkReviewFixResource {
      * @param logNotice the latest read of failed checks met logs longer than the CI log limit; null when they fitted
      */
     public record View(boolean inProgress, boolean handedOver, boolean stoppable, List<Round> rounds,
-                       CheckLogNotice logNotice) {}
+                       CheckLogNotice logNotice, WorkPushAgain.Opportunity pushAgain) {}
+
+    @jakarta.ws.rs.POST
+    @Path("/push-again")
+    @RolesAllowed("spire-admin")
+    @jakarta.ws.rs.Consumes(MediaType.APPLICATION_JSON)
+    public jakarta.ws.rs.core.Response pushAgain(@PathParam("id") String id, WorkPushAgain.Opportunity expected) {
+        String subject = dev.codespire.orchestrator.security.OidcSubjects.of(identity);
+        if (subject.isBlank()) throw new jakarta.ws.rs.ForbiddenException();
+        if (expected == null || expected.fixId() == null || expected.parkedAttemptId() == null || expected.revision() < 1)
+            throw new jakarta.ws.rs.BadRequestException();
+        var result = pushes.push(id, expected, subject);
+        return jakarta.ws.rs.core.Response.status(result.status()).entity(result.body()).build();
+    }
 
     /** What a batch's span holds: its last run and its last verify outcome. */
     private record Span(String runId, String verification) {}
@@ -63,7 +78,7 @@ public class WorkReviewFixResource {
         }
         boolean inProgress = WorkReviewFixLifecycle.inProgress(facts);
         return new View(inProgress, !inProgress && WorkReviewFixLifecycle.holdsPullRequest(facts),
-                WorkReviewFixLifecycle.stoppable(item, facts), rounds, logNotices.find(id, item.generation()));
+                WorkReviewFixLifecycle.stoppable(item, facts), rounds, logNotices.find(id, item.generation()), pushes.offer(facts));
     }
 
     /** Only the target number is public for a check: CI wrote the job's name, and it can hold what a viewer may not read. */

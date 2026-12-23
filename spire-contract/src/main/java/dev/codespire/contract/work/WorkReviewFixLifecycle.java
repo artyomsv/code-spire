@@ -12,6 +12,9 @@ import java.util.function.Predicate;
 public final class WorkReviewFixLifecycle {
     private WorkReviewFixLifecycle() {}
 
+    /** A fresh delivery of the latest round resumes that request without another build. */
+    public static final String PUSH_AGAIN = "review_fix_push_again";
+
     /** The fact a review fix starts with. */
     public static final String REVIEW_FIX_REQUESTED = "REVIEW_FIX_REQUESTED";
     /** The fact a review fix hands its item to the operator with. */
@@ -64,7 +67,9 @@ public final class WorkReviewFixLifecycle {
         boolean fixing = false;
         for (WorkItemEvent event : history) {
             if (event.generation() != generation) continue;
-            if (REVIEW_FIX_REQUESTED.equals(event.milestone())) fixing = true;
+            if (REVIEW_FIX_REQUESTED.equals(event.milestone())
+                    || "PHASE_STARTED".equals(event.milestone()) && "deliver".equals(event.phase())
+                    && PUSH_AGAIN.equals(event.reason())) fixing = true;
             else if (ends(event)) fixing = false;
         }
         return fixing;

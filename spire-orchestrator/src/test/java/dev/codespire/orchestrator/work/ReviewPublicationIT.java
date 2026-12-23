@@ -14,6 +14,98 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user = "TEST-review-fix-admin", roles = "spire-admin")
 class ReviewPublicationIT extends WorkReviewFixFixture {
+    @jakarta.inject.Inject WorkPushAgain pushes;
+
+    @Test @TestSecurity(user="TEST-viewer", roles="spire-viewer")
+    void aViewerCannotIssueAPermit() {
+        io.restassured.RestAssured.given().contentType("application/json")
+                .body(new WorkPushAgain.Opportunity(1, UUID.randomUUID(), UUID.randomUUID(), 1))
+                .post("/api/work-items/TEST-item/review-fixes/push-again").then().statusCode(403);
+    }
+
+    @Test void aParkedRepairCanBeDeliveredOnlyOnceWithoutPayingForAnotherBuild() throws Exception {
+        String id = delivered(61);
+        var parked = exhausted(id);
+        var fix = heldCommands.getLast();
+        var first = publications.getLast().permit();
+        int builds = heldCommands.size(), sent = publications.size();
+        saga.on(parked);
+        var paid = store.load(id).progress();
+        var offer = fixResource.get(id).pushAgain();
+        assertNotNull(offer);
+        assertEquals(409, fixResource.pushAgain(id, new WorkPushAgain.Opportunity(offer.generation() + 1,
+                offer.fixId(), offer.parkedAttemptId(), offer.revision())).getStatus());
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var one = pool.submit(() -> pushes.push(id, offer, "TEST-one").status());
+            var two = pool.submit(() -> pushes.push(id, offer, "TEST-two").status());
+            assertEquals(List.of(202, 409), java.util.stream.Stream.of(one.get(), two.get()).sorted().toList());
+        }
+        assertNull(fixResource.get(id).pushAgain());
+        assertTrue(fixResource.get(id).inProgress());
+        assertEquals(409, fixResource.pushAgain(id, offer).getStatus());
+        saga.on(parked);
+        var attempt = store.load(id).progress().attemptId();
+        assertNotEquals(offer.parkedAttemptId(), attempt);
+        var retry = pushed(id, fix, attempt).permit();
+        assertEquals(sent + 1, publications.size());
+        assertEquals(offer.parkedAttemptId(), retry.parkedAttemptId());
+        assertEquals(first.expectedRemoteHead(), retry.expectedRemoteHead());
+        assertEquals(first.mergedBaseTip(), retry.mergedBaseTip());
+        assertEquals(first.work(), retry.work());
+        assertEquals(first.head(), retry.head());
+        assertEquals(attempt, retry.deliveryAttemptId());
+        assertTrue(retry.reviewFix());
+        var delivered = store.load(id);
+        delivery.advance(attempt);
+        assertEquals(delivered, store.load(id));
+        assertEquals("review", delivered.phase());
+        assertEquals(FIXED, delivered.progress().execution().head());
+        assertEquals(builds, heldCommands.size());
+        assertEquals(paid.runs(), delivered.progress().runs());
+        assertEquals(paid.costMillicents(), delivered.progress().costMillicents());
+        assertEquals(1, count("SELECT count(DISTINCT call_ref) FROM llm_charge WHERE subject_id=?", parked.runId()));
+        reviewedAt(id, FIXED, minor("TEST remaining"));
+        observer.advance(id);
+        assertEquals("done", batchColumn(id, 1, "state"));
+        assertEquals(FIXED, batchColumn(id, 1, "fixed_head"));
+        assertEquals(1, fixResource.get(id).rounds().size());
+    }
+
+    @Test void anotherExhaustionOffersOnlyTheNewAttemptAndStopWinsAgainstAStaleClick() throws Exception {
+        String id = delivered(61);
+        var parked = exhausted(id);
+        saga.on(parked);
+        var first = fixResource.get(id).pushAgain();
+        assertEquals(202, fixResource.pushAgain(id, first).getStatus());
+        var next = store.load(id).progress().attemptId();
+        delivery.advance(next);
+        int sent = publications.size();
+        delivery.advance(next);
+        assertEquals(sent, publications.size());
+        saga.on(new RunResult.RunPublicationParked(parked.runId(), parked.work(), next, FIXED, HEAD, true));
+        var second = fixResource.get(id).pushAgain();
+        assertEquals(next, second.parkedAttemptId());
+        assertEquals(first.fixId(), second.fixId());
+        assertEquals(409, fixResource.pushAgain(id, first).getStatus());
+        assertEquals(200, stop(id).status());
+        assertNull(fixResource.get(id).pushAgain());
+        assertEquals(409, fixResource.pushAgain(id, second).getStatus());
+    }
+
+    @Test void manualFixAndLostStorageWithdrawTheOpportunity() throws Exception {
+        String id = delivered(61);
+        var parked = exhausted(id);
+        saga.on(parked);
+        var offer = fixResource.get(id).pushAgain();
+        String manual = queueManualFix();
+        assertNull(fixResource.get(id).pushAgain());
+        assertEquals(409, fixResource.pushAgain(id, offer).getStatus());
+        runEnded(manual, "cancelled");
+        saga.on(new RunResult.RunPublicationParked(parked.runId(), parked.work(), parked.deliveryAttemptId(), FIXED, HEAD, false));
+        assertNull(fixResource.get(id).pushAgain());
+        assertEquals(409, fixResource.pushAgain(id, offer).getStatus());
+    }
+
     private RunResult.RunPublicationParked exhausted(String id) {
         var fix = firstBatch(id);
         var attempt = built(id, fix, FIXED);
@@ -135,6 +227,7 @@ class ReviewPublicationIT extends WorkReviewFixFixture {
         assertEquals("UNKNOWN", runs.find(fix.runId()).orElseThrow().failureDetail());
         assertEquals("handed", batchColumn(id, 1, "state"));
         assertEquals("review_fix_forge_refused", batchColumn(id, 1, "reason"));
+        assertNull(fixResource.get(id).pushAgain());
         assertEquals("UNKNOWN", fixResource.get(id).rounds().getFirst().note());
         List<WorkItemEvent> events = WorkItemTransitions.facts(store.history(id));
         assertFalse(events.toString().contains("TEST-secret"));
