@@ -111,11 +111,11 @@ public enum RunFailureCause {
     /** The push gate refused the change. It refuses the same tree the same way (ADR-037). */
     GATE_REFUSED(false, true),
 
-    /** The forge rejected the push for a reason that is not a stale parent. It will reject it again. */
+    /** The forge refused the push. Even a temporary refusal never authorizes a new build. */
     PUSH_REJECTED(false, true),
 
     /**
-     * The push never reached the forge — a network, DNS or TLS fault on the way out.
+     * A network, DNS or TLS fault prevented a definitive response. Delivery may be unknown.
      *
      * <p>Distinct from {@link #PUSH_REJECTED} because the forge never answered, so the same push
      * may well succeed. Collapsing the two answered "never retry" for a transient fault, which is

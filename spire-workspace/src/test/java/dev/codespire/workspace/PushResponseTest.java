@@ -15,6 +15,8 @@ class PushResponseTest {
         assertEquals(Category.INTERNAL, PushResponse.classify(OTHER, "internal error", "commit_refs_rules"));
         assertEquals(Category.UNKNOWN, PushResponse.classify(OTHER, "internal error", null));
         assertEquals(Category.UNKNOWN, PushResponse.classify(OTHER, "", ""));
+        assertNotEquals(Category.INTERNAL, PushResponse.classify(OTHER, "internal error", "commit_refs_rules_extra"));
+        assertNotEquals(Category.INTERNAL, PushResponse.classify(OTHER, "internal errors", "commit_refs_rules"));
         assertEquals(Category.UNKNOWN, PushResponse.classify(Status.NOT_ATTEMPTED, INTERNAL, null));
         assertEquals(Category.UNKNOWN, assertThrows(PushRefusedException.class,
                 () -> PushResponse.check(List.of())).category());
