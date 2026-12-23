@@ -104,6 +104,16 @@ it('replaces the keys only when asked, and starts from empty fields', async () =
   expect(await screen.findByRole('button', { name: 'Replace the keys' })).toBeInTheDocument();
 });
 
+it('says when the saved keys cannot be read', async () => {
+  const { view } = await open({ ...ON_S3, secretSet: false, accessKeyEnd: null });
+  expect(screen.getByText('The saved keys cannot be read. Enter both keys again.')).toBeInTheDocument();
+  expect(field('Secret key').value).toBe('');
+  view.unmount();
+  await open(ON_S3);
+  press('Replace the keys');
+  expect(screen.queryByText(/cannot be read/)).toBeNull();
+});
+
 it('asks for keys again for another bucket', async () => {
   await open(ON_S3);
   type('Bucket', 'test-other');

@@ -120,6 +120,9 @@ function KeyFields({ form, saved, change }: Props) {
   }
   return (
     <>
+      {saved.kind === 'S3' && !saved.secretSet && (
+        <p className="prov-error">The saved keys cannot be read. Enter both keys again.</p>
+      )}
       <div className="settings-fields">
         <TextField
           label="Access key"
