@@ -622,6 +622,38 @@ check_run_namespace() {   # check_run_namespace <rendered with the run worker on
     else
         fail "agentCidrs does not reach the run worker as SPIRE_RUN_K8S_EGRESS_AGENT_CIDRS"
     fi
+    check_run_store_egress "$out"
+}
+
+# The way to a private build store: absent by default, and each of its two shapes under the names the run worker reads.
+check_run_store_egress() {   # check_run_store_egress <default render>
+    local block pods shape='runWorker.runs.egress.store'
+    if deployment "$1" spire-run-worker | matches -- SPIRE_RUN_K8S_EGRESS_STORE_; then
+        fail "a build store's way out is open although none is set"
+    else
+        pass "no way to a private build store is open by default"
+    fi
+    block="$(run_on --set "$shape.cidr=10.20.30.40/32" --set "$shape.port=9000")"
+    pods="$(run_on --set "$shape.namespace=test-store" --set "$shape.podLabels.app=test-s3" \
+        --set "$shape.podLabels.part=test-main" --set "$shape.port=8333")"
+    if [ "$(store_egress "$block")" = "10.20.30.40/32|||9000" ]; then
+        pass "a build store's block reaches the run worker"
+    else
+        fail "a build store's block does not reach the run worker: $(store_egress "$block")"
+    fi
+    if [ "$(store_egress "$pods")" = "|test-store|app=test-s3,part=test-main|8333" ]; then
+        pass "a build store's pods reach the run worker"
+    else
+        fail "a build store's pods do not reach the run worker: $(store_egress "$pods")"
+    fi
+}
+
+store_egress() {   # store_egress <rendered>: cidr|namespace|labels|port
+    local name values=""
+    for name in CIDR NAMESPACE POD_LABELS PORT; do
+        values="$values|$(env_value "$1" spire-run-worker "SPIRE_RUN_K8S_EGRESS_STORE_$name")"
+    done
+    printf '%s' "${values#|}"
 }
 
 # The value of one env entry of a Deployment, without its quotes.
@@ -1476,6 +1508,33 @@ self_test() {
         'runWorker.extraEnv[0] sets SPIRE_RUN_CREDENTIAL_PROXY_MODE, which this container already has' \
         --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
         --set runWorker.extraEnv[0].name=SPIRE_RUN_CREDENTIAL_PROXY_MODE --set runWorker.extraEnv[0].value=REVIEWS || broken=1
+    local store=runWorker.runs.egress.store wide
+    refuses "a build store with a block and no port" \
+        'runWorker.runs.egress.store has the keys cidr; give cidr and port' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set "$store.cidr=10.20.30.40/32" || broken=1
+    refuses "a build store of both shapes" \
+        'runWorker.runs.egress.store has the keys cidr,namespace,podLabels,port' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set "$store.cidr=10.20.30.40/32" --set "$store.namespace=test-store" \
+        --set "$store.podLabels.app=test-s3" --set "$store.port=9000" || broken=1
+    refuses "a build store in a namespace whose name is empty" \
+        'runWorker.runs.egress.store needs a namespace and at least one of its podLabels' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set "$store.namespace=" --set "$store.podLabels.app=test-s3" --set "$store.port=9000" || broken=1
+    refuses "a build store on port 0" \
+        'runWorker.runs.egress.store.port is 0' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set "$store.cidr=10.20.30.40/32" --set "$store.port=0" || broken=1
+    refuses "a build store that is a name and no block" \
+        'runWorker.runs.egress.store.cidr is "store.example.invalid"' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set "$store.cidr=store.example.invalid" --set "$store.port=9000" || broken=1
+    for wide in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 192.0.0.0/8 0.0.0.0/0; do
+        refuses "a build store's block of $wide" "store.cidr is $wide, which holds the whole private range" \
+            --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+            --set "$store.cidr=$wide" --set "$store.port=9000" || broken=1
+    done
     refuses "a startup time of zero" \
         'runWorker.startupSeconds is 0' \
         --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \

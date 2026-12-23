@@ -251,6 +251,13 @@ runWorker:
       # Extra blocks taken out of the public addresses a proxy may reach (pods or nodes on public addresses). A block
       # allowed above stays allowed.
       deniedCidrs: []
+      # The way to a build store (Settings, General, Where finished builds are kept) that is not on a public address on
+      # port 443 or 80. For the trusted pods of a unit only, never for an agent or its checks. One of two shapes:
+      #   store: {cidr: 192.0.2.10/32, port: 9000}
+      #   store: {namespace: test-store, podLabels: {app: test-store}, port: 9000}
+      # Use the second for a store in this cluster: some network plugins never match a pod of the same cluster by an
+      # address. Its port is the port of the pod and not of the Service. No whole private range. It holds no key.
+      store: {}
     requests: {cpu: 250m, memory: 1Gi}
     # The run namespace's hard limits (a ResourceQuota). Every key is required; an empty one fails the
     # render. Sized for reviewConcurrency 2 and buildConcurrency 1: one unit at its limits is about 4 CPUs and 4.8 GiB (unit pod

@@ -108,6 +108,24 @@ operator's responsibility (values.yaml says so).
 - name: SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS
   value: {{ join "," . | quote }}
 {{- end }}
+{{- with .Values.runWorker.runs.egress.store }}
+{{- include "spire.runStoreEgress.check" . }}
+{{- if hasKey . "cidr" }}
+- name: SPIRE_RUN_K8S_EGRESS_STORE_CIDR
+  value: {{ .cidr | quote }}
+{{- else }}
+- name: SPIRE_RUN_K8S_EGRESS_STORE_NAMESPACE
+  value: {{ .namespace | quote }}
+{{- $storeLabels := list }}
+{{- range $key, $value := .podLabels }}
+{{- $storeLabels = append $storeLabels (printf "%s=%s" $key (toString $value)) }}
+{{- end }}
+- name: SPIRE_RUN_K8S_EGRESS_STORE_POD_LABELS
+  value: {{ join "," $storeLabels | quote }}
+{{- end }}
+- name: SPIRE_RUN_K8S_EGRESS_STORE_PORT
+  value: {{ int .port | quote }}
+{{- end }}
 {{- /*
 A bare off reaches a template as the boolean false, so the type is checked before the value: rendered as "false" it
 would stop the worker at its start, far from the cause.
