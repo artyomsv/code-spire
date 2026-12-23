@@ -125,7 +125,8 @@ public final class PublisherMain {
             }
             if (mode == PublicationPolicy.Mode.HELD) {
                 // A plan step's decisions travel beside its checkpoint (M4 slice 3), and a refused build's summary says
-                // what the agent left (artyomsv/code-spire#694). A missing or refused summary is never a failure.
+                // what the agent left (artyomsv/code-spire#694); the entrypoint hands it over before each bundle, so it is
+                // there when a refusal ends this loop before DONE. A missing or refused summary is never a failure.
                 HandoffReport.stepSummary(config.handoffDir(), outcome);
             }
             if (!carryOn || !cycle.finish()) {

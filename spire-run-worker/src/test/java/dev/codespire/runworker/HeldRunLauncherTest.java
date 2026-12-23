@@ -122,8 +122,14 @@ class HeldRunLauncherTest {
     }
     @Test void anUnfinishedMergeFailsWithTheSummary(){
         runtime.publisherLines=List.of(SUMMARY,MARKS_LEFT);
-        var result=assertInstanceOf(RunResult.RunFailed.class,launch());
+        RunResult.RunFailed result=assertInstanceOf(RunResult.RunFailed.class,launch());
         assertEquals("MERGE_UNRESOLVED",result.cause());assertEquals(List.of("LEFT T1: TEST-reason"),result.stepSummary().deviations());
+    }
+    /** An agent nobody saw end can still have said what it left. */
+    @Test void aLostAgentsBuildCarriesTheSummary(){
+        runtime.publisherLines=List.of(SUMMARY);runtime.salvageFails=new IllegalStateException("TEST daemon went away");
+        RunResult.RunFailed result=assertInstanceOf(RunResult.RunFailed.class,launch());
+        assertEquals("SALVAGE_FAILED",result.cause());assertEquals(List.of("LEFT T1: TEST-reason"),result.stepSummary().deviations());
     }
     /** The marks were there before the agent started, so they never hide why the agent itself failed. */
     @Test void anAgentThatFailedKeepsItsCauseWhenMarksAreLeft(){

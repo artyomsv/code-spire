@@ -40,7 +40,7 @@ class WorkReviewConflictIT extends WorkReviewChecksFixture {
         assertTrue(fix.execution().prompt().contains("T1 [blocking conflict]: " + MERGE), fix.execution().prompt());
         assertFalse(fix.execution().prompt().contains("CI failed"));
         assertTrue(fix.execution().prompt().contains("the build merged the base branch's commit `" + TIP + "`"), fix.execution().prompt());
-        assertTrue(fix.execution().prompt().contains("git show " + HEAD + ":"), fix.execution().prompt());
+        assertTrue(fix.execution().prompt().contains("git show '" + HEAD + ":<file>'"), fix.execution().prompt());
         RunCommand.PublishWorkRun permit = pushed(id, fix, built(id, fix, FIXED));
         assertEquals(TIP, permit.permit().mergedBaseTip());
         assertEquals(HEAD, permit.permit().expectedRemoteHead());
@@ -108,6 +108,15 @@ class WorkReviewConflictIT extends WorkReviewChecksFixture {
         saga.on(new RunResult.RunFailed(fix.runId(), "AGENT_FAILED", "TEST agent failure", false, Map.of("INPUT", 1L), List.of()));
         handedAtReview(id, "review_fix_conflict_run_failed", HEAD);
         assertEquals("review_fix_conflict_run_failed", batchColumn(id, 1, "reason"));
+        recheckStartsAnotherRepair(id, fix);
+    }
+
+    /** A findings fix merges no base, so a base the publisher could not read is an ordinary failed run. */
+    @Test void aFixThatMergesNoBaseIsNeverToldOfAMissingMerge() throws Exception {
+        String id = delivered(61);
+        RunCommand.ExecuteWorkRun fix = firstBatch(id);
+        saga.on(new RunResult.RunFailed(fix.runId(), "BASE_TIP_UNAVAILABLE", "TEST no base", false, Map.of("INPUT", 1L), List.of()));
+        handedAtReview(id, "review_fix_run_failed", HEAD);
     }
 
     @ParameterizedTest
@@ -150,12 +159,17 @@ class WorkReviewConflictIT extends WorkReviewChecksFixture {
         return new RunResult.RunFinished(fix.runId(), null, List.of(), blocked, Map.of("INPUT", 1L), false, List.of());
     }
 
+    /** The failed round stays beside the new one: its reason and its run are what the operator decides on. */
     private void recheckStartsAnotherRepair(String id, RunCommand.ExecuteWorkRun first) throws Exception {
+        String reason = store.load(id).reason();
         assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
         observer.advance(id);
-        assertEquals("fixing", batchColumn(id, 1, "state"));
         RunCommand.ExecuteWorkRun again = dispatchedFix();
         assertNotEquals(first.runId(), again.runId());
+        List<WorkReviewFixResource.Round> rounds = fixResource.get(id).rounds();
+        assertEquals(List.of("handed", "fixing"), rounds.stream().map(WorkReviewFixResource.Round::state).toList());
+        assertEquals(List.of(first.runId(), again.runId()), rounds.stream().map(WorkReviewFixResource.Round::runId).toList());
+        assertEquals(reason, rounds.getFirst().reason());
         assertEquals(HEAD, again.execution().baseCommit());
         assertEquals(TIP, again.mergedBaseTip());
     }

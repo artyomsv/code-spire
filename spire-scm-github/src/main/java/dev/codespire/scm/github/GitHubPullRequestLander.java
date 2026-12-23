@@ -64,13 +64,19 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     }
 
     /**
-     * A land fix merges the base branch, so it needs its commit of now, as {@link #atBaseTip} says for a review. A branch
-     * that cannot be found keeps GitHub's older commit.
+     * A land fix merges the base branch, so it needs its commit of now, as {@link #atBaseTip} says for a review. For an open
+     * pull request a branch that is not found fails the read, which land tries again: GitHub's older commit would leave the
+     * conflict there. A closed one is not fixed, and its base may be gone for good, so it is read as it is.
      */
     private JsonNode onCurrentBase(RepoRef repo, JsonNode pull) {
-        if (!(pull.path("base") instanceof ObjectNode base)) return pull;
-        String tip = refSha(repo, encodeBranch(base.path("ref").asText("")));
-        if (tip != null) base.put("sha", tip);
+        if (!"open".equals(text(pull.path("state"))) || !(pull.path("base") instanceof ObjectNode base)) return pull;
+        String branch = base.path("ref").asText("");
+        String tip = refSha(repo, encodeBranch(branch));
+        if (tip == null) {
+            throw new IllegalStateException("GitHub has no base branch " + branch + " in " + repo.full()
+                    + ", so the commit a land fix must merge is not known");
+        }
+        base.put("sha", tip);
         return pull;
     }
 

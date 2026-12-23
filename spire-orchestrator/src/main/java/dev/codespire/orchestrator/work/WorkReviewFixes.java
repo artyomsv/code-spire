@@ -2,7 +2,6 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.RunResult;
-import dev.codespire.contract.work.StepSummary;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
@@ -30,9 +29,8 @@ import java.util.UUID;
  * or when the fixer leaves a blocking finding.
  *
  * <p>A batch reuses the land fix's path through build and delivery: {@link #current} gives the run dispatcher, the run
- * assembly and delivery the same {@link WorkLandFixes.Fix} a land fix does. One batch is made per item, generation and
- * reviewed head (V152's unique key), so a redelivered event or a restart never fixes one head twice; a Recheck may, where
- * {@link WorkReviewFixRows#forgetRetryable} says so.
+ * assembly and delivery the same {@link WorkLandFixes.Fix} a land fix does. A redelivered event or a restart never fixes
+ * one head twice ({@link WorkReviewFixHeads}).
  */
 @ApplicationScoped
 public class WorkReviewFixes {
@@ -71,8 +69,8 @@ public class WorkReviewFixes {
             if (!WorkReview.sameAttempt(seen, item))
                 return new WorkItemTransitions.Outcome(409, "work_item_changed", item);
             if (!WorkReview.reviewAuto(item)) return new WorkItemTransitions.Outcome(409, "review_fix_not_auto", item);
-            WorkReviewFixRows.forgetRetryable(c, item, head);
-            if (WorkReviewFixRows.made(c, item, head)) return new WorkItemTransitions.Outcome(200, "review_fix_already_made", item);
+            WorkReviewFixHeads.release(c, item, head);
+            if (WorkReviewFixHeads.made(c, item, head)) return new WorkItemTransitions.Outcome(200, "review_fix_already_made", item);
             // Taken before the person's /fix is looked for and held until the batch's row commits (FixRunDispatcher).
             WorkReviewFixRows.lock(c, request.reviewId());
             WorkReviewFixRows.withdrawStale(c, request.reviewId());
@@ -115,11 +113,11 @@ public class WorkReviewFixes {
         List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
         WorkItemEvent item = facts.getLast();
         String head = item.progress().execution().head();
-        WorkReviewFixRows.forgetRetryable(c, item, head);
+        WorkReviewFixHeads.release(c, item, head);
         if (repair.cause() == CheckRepair.Cause.CONFLICT_WAIT) WorkReviewFixPush.conflicted(c, facts, repair.reviewId());
         else WorkReviewFixPush.ciFailed(c, facts, repair.reviewId());
         CheckLogNotices.record(c, item, evidence.logs());
-        boolean made = WorkReviewFixRows.made(c, item, head);
+        boolean made = WorkReviewFixHeads.made(c, item, head);
         if (made || repair.base() == null && !repair.checksLocated()) {
             String reason = made ? repair.base() == null ? "review_fix_already_made" : "review_fix_conflict_already_tried"
                     : evidence.outcome() == WorkReviewChecks.Outcome.UNLOCATED ? "review_fix_checks_unlocated" : "review_fix_checks_insufficient";
@@ -200,35 +198,22 @@ public class WorkReviewFixes {
      * review sees them again, and no person is asked. Null lets the ordinary result path settle the build.
      */
     WorkItemTransitions.Outcome blockedBuild(String itemId, WorkItemTransitions.PhaseResult usage, RunResult result) {
-        StepSummary summary = summaryOf(result);
         boolean cancelled = result instanceof RunResult.RunFailed failed && "CANCELLED".equals(failed.cause());
-        WorkReviewFixRefusal refusal = WorkReviewFixRefusal.of(result);
-        boolean ready = result instanceof RunResult.RunWorkReady;
-        if (!cancelled && refusal == null && !ready && summary == null) return null;
+        WorkReviewFixReport.Told told = WorkReviewFixReport.Told.by(result, usage);
+        if (!cancelled && !WorkReviewFixRefusal.possible(result) && !told.ready() && told.summary() == null) return null;
         // Most builds have a summary or no batch: only a batch's missing summary is a question for the lock.
-        if (!cancelled && summary == null && !rows.anyFixing(itemId, store.load(itemId).generation())) return null;
+        if (!cancelled && told.summary() == null && !rows.anyFixing(itemId, store.load(itemId).generation())) return null;
         return transitions.underLock(itemId, (c, history, item) -> {
             Finished build = finished(c, WorkItemTransitions.facts(history), usage);
+            if (build == null) return null;
+            WorkReviewFixRefusal refusal = WorkReviewFixRefusal.of(result, build.stored());
             // A findings fix that failed has its own path, but one the gate refused says what refused it.
-            if (build == null || !build.strict() && !usage.successful() && refusal == null) return null;
-            // A build that failed can still name what its fixer left; that it reported nothing is no news then.
-            String reason = cancelled ? "review_fix_stopped" : ready || summary != null ? unresolved(c, build, new Report(summary, ready)) : null;
+            if (!build.strict() && !usage.successful() && refusal == null) return null;
+            String reason = cancelled ? "review_fix_stopped" : unresolved(c, build, told);
             if (reason == null && refusal != null) reason = refusal.reason();
             return reason == null ? null : handBlocked(c, history, new Blocked(build, reason, refusal == null ? null : refusal.note()));
         });
     }
-
-    private static StepSummary summaryOf(RunResult result) {
-        return switch (result) {
-            case RunResult.RunWorkReady ready -> ready.stepSummary();
-            case RunResult.RunFailed failed -> failed.stepSummary();
-            case RunResult.RunFinished finished -> finished.stepSummary();
-            default -> null;
-        };
-    }
-
-    /** What the fixer reported. @param ready whether its build reached a checkpoint, so silence would let it be pushed */
-    private record Report(StepSummary summary, boolean ready) {}
 
     /** Null when the result is not of the build a review fix has in progress. */
     private Finished finished(Connection c, List<WorkItemEvent> facts, WorkItemTransitions.PhaseResult usage) throws SQLException {
@@ -241,13 +226,10 @@ public class WorkReviewFixes {
     }
 
     /** Why the build must not be published, by the fixer's own report; null when it reports nothing that holds it. */
-    private String unresolved(Connection c, Finished build, Report reported) throws SQLException, IOException {
-        StepSummary summary = reported.summary();
-        // A summary that is missing or could not be read may have named a check the fixer did not repair.
-        if (summary == null) return build.strict() && build.usage().successful() ? WorkReviewFixReport.unreported(build.stored()) : null;
-        WorkReviewFixReport report = WorkReviewFixReport.of(build.stored(), summary);
+    private String unresolved(Connection c, Finished build, WorkReviewFixReport.Told told) throws SQLException, IOException {
+        WorkReviewFixReport report = WorkReviewFixReport.of(build.stored(), told);
         if (!report.left().isEmpty()) rows.recordLeft(c, build.fixId(), report.left());
-        return reported.ready() || !report.left().isEmpty() ? report.reason() : null;
+        return report.reason();
     }
 
     private record Blocked(Finished build, String reason, String note) {}

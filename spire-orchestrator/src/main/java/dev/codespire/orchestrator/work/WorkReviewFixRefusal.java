@@ -17,11 +17,23 @@ record WorkReviewFixRefusal(String reason, String note) {
     private static final Set<String> NOT_MERGED = Set.of("BASE_TIP_UNAVAILABLE", "MERGE_UNRESOLVED");
     private static final int PATHS_NAMED = 10;
 
-    /** Null when the gate did not refuse {@code result}. */
-    static WorkReviewFixRefusal of(RunResult result) {
+    /** Whether {@code result} may be a refusal, before its batch is known. */
+    static boolean possible(RunResult result) {
+        return switch (result) {
+            case RunResult.RunFinished finished -> finished.refused();
+            case RunResult.RunFailed failed -> NOT_MERGED.contains(failed.cause());
+            default -> false;
+        };
+    }
+
+    /**
+     * Null when the gate did not refuse {@code result}. A batch that merges no base has no merge to finish: a base the
+     * publisher could not read there is an ordinary failed run.
+     */
+    static WorkReviewFixRefusal of(RunResult result, WorkReviewFixRows.Stored batch) {
         return switch (result) {
             case RunResult.RunFinished finished when finished.refused() -> new WorkReviewFixRefusal(PROTECTED_PATHS, named(finished.blocked()));
-            case RunResult.RunFailed failed when NOT_MERGED.contains(failed.cause()) -> new WorkReviewFixRefusal(MERGE_MISSING, null);
+            case RunResult.RunFailed failed when batch.base() != null && NOT_MERGED.contains(failed.cause()) -> new WorkReviewFixRefusal(MERGE_MISSING, null);
             default -> null;
         };
     }

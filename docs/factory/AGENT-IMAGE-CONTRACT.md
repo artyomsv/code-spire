@@ -47,7 +47,7 @@ to explain why. A contract that is not sufficient to build against is not doing 
 | `SPIRE_SUMMARY` | **Exported by your entrypoint, not given to it.** A path OUTSIDE the workspace that the harness may write one line to: what it changed, in its own words. Your final checkpoint uses that line as its commit message; a mid-run one must not, because nothing has been summarised yet. Absent or blank falls back to a generic message. |
 | `SPIRE_ARTIFACT` | **Exported by your entrypoint, not given to it.** A path OUTSIDE the workspace where a specification or plan run writes its result. After the final checkpoint and before `DONE`, your entrypoint copies it, if it exists, to `$SPIRE_HANDOFF/artifact.md`. Capped at 32 KiB, or at `SPIRE_ARTIFACT_MAX_BYTES` when a run sets it. Control characters other than newline and tab are dropped; text that still passes one 64 Ki-character outcome line once JSON-escaped is refused as `TOO_LARGE`. |
 | `SPIRE_ARTIFACT_MAX_BYTES` | The artifact's cap in bytes, set only on a review run (262144, `RunReviewArtifact.MAX_TEXT_BYTES`): a review's answer may be larger than a draft's. Your entrypoint copies at most one byte past it, so an oversize stays detectable. Unset means 32768; the reference entrypoint also keeps 32768, with one line on stderr, for a value that is not a positive integer. |
-| `SPIRE_STEP_SUMMARY` | **Exported by your entrypoint, not given to it.** A path OUTSIDE the workspace where a plan step writes its decisions as one JSON object, `{"decisions": [...], "alternativesRejected": [...], "deviations": [...]}`, each a list of strings. Copied, if it exists, to `$SPIRE_HANDOFF/step-summary.json` before `DONE`, like the artifact. Capped at 8 KiB; the run worker keeps at most 20 items of 500 characters per list. |
+| `SPIRE_STEP_SUMMARY` | **Exported by your entrypoint, not given to it.** A path OUTSIDE the workspace where a plan step writes its decisions as one JSON object, `{"decisions": [...], "alternativesRejected": [...], "deviations": [...]}`, each a list of strings. Copied, if it exists, to `$SPIRE_HANDOFF/step-summary.json` before each bundle is given its `.bundle` name, and again before `DONE`: a publisher that refuses a bundle reads the summary at once and does not wait for `DONE`. Capped at 8 KiB; the run worker keeps at most 20 items of 500 characters per list. |
 
 Every plan step's prompt names `SPIRE_STEP_SUMMARY`, gives that shape and those limits, and asks for the file also
 when the step changed nothing; it names no path, for the same reason as `SPIRE_SUMMARY`.
@@ -187,6 +187,9 @@ When the harness wrote `$SPIRE_ARTIFACT` or `$SPIRE_STEP_SUMMARY`, the entrypoin
 `/handoff/artifact.md` and `/handoff/step-summary.json` as a regular file, before it writes `DONE`. The
 publisher reads them when `DONE` appears and then exits, so a file copied later is never read, and a
 link is refused rather than followed.
+
+Copy the step summary before each bundle too. The checker does not test that: an image that copies it only before `DONE`
+passes, and a refused build then shows no summary.
 
 *Verified by:* running the image with a stub harness that writes both files, then checking that each
 is a regular file on `/handoff` and no newer than `DONE`. Compared to the nanosecond; a tie passes,

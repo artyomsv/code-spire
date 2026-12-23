@@ -184,8 +184,6 @@ public class RunUnitBuilder {
     /** The variable a trusted init reads the branch to keep under refs/spire-base from (spire-publisher's CloneMain). */
     static final String FETCH_BRANCH = "SPIRE_FETCH_BRANCH";
 
-    static final String MERGED_BASE_TIP = "SPIRE_MERGED_BASE_TIP";
-
     /** The variable init reads a fork's pull ref from, to fetch the head onto the review branch (CloneMain). */
     static final String FETCH_REF = "SPIRE_FETCH_REF";
 
@@ -218,10 +216,7 @@ public class RunUnitBuilder {
         // A land fix (M4 slice 7a) builds on the item's own branch and may merge the pull request's base.
         // The trusted init keeps that base under refs/spire-base, because removing origin drops every
         // remote-tracking ref. The agent still receives no remote and no credential.
-        ContainerSpec init = withVariable(unit.init(), FETCH_BRANCH, command.execution().protectedBranch());
-        // Init merges the very commit the gate excuses, before the agent starts (artyomsv/code-spire#694).
-        if (command.mergedBaseTip() != null) init = withVariable(init, MERGED_BASE_TIP, command.mergedBaseTip());
-        return unit.withInit(init).withPublisher(publisher);
+        return unit.withInit(PublisherEnvironments.heldInit(unit.init(), command)).withPublisher(publisher);
     }
 
     private BuiltUnit build(RunCommand.ExecuteRun command, HarnessAdapter adapter, UnitTopology topology) {

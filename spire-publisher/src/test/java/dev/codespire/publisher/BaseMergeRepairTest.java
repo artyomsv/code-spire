@@ -6,7 +6,10 @@ import dev.codespire.workspace.WorkspaceClone;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -24,11 +27,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * A pull request that conflicts with its base, from init's merge to the held gate (artyomsv/code-spire#694). A review
  * repair and a land fix take this same path. The base adds, changes and deletes protected files, and both sides change
- * CODE.md; {@code git} must be on PATH.
+ * CODE.md, where the branch underlines a heading with the very line git separates a conflict with; {@code git} must be on
+ * PATH.
  */
 class BaseMergeRepairTest {
     private static final String BRANCH = "spire/work-TEST";
     private static final String WORKFLOWS = ".github/workflows/";
+    private static final String BRANCH_SIDE = "TEST branch side\n=======";
     private static final String CHECKPOINT = "\"event\":\"checkpoint\"";
 
     @TempDir Path dir;
@@ -51,7 +56,7 @@ class BaseMergeRepairTest {
         write(WORKFLOWS + "deleted.yml", "on: TEST-old");
         commit("main");
         git.run(seed, "git", "checkout", "-q", "-b", BRANCH);
-        write("CODE.md", "TEST branch side");
+        write("CODE.md", BRANCH_SIDE);
         write("GONE.md", "TEST branch side");
         reviewed = commit(BRANCH);
         git.run(seed, "git", "checkout", "-q", "main");
@@ -74,7 +79,7 @@ class BaseMergeRepairTest {
 
         assertEquals(reviewed + " " + baseTip, git.out(workspace, "git", "log", "-1", "--format=%P"));
         assertEquals("", git.out(workspace, "git", "status", "--porcelain"));
-        assertEquals("marks: CODE.md\nno marks: GONE.md\n",
+        assertEquals("marks: \"CODE.md\"\nno marks: \"GONE.md\"\n",
                 Files.readString(workspace.resolve(".git").resolve(BaseMerge.CONFLICTS_FILE)));
         String code = Files.readString(workspace.resolve("CODE.md"));
         assertTrue(code.contains("<<<<<<< HEAD") && code.contains(">>>>>>> spire-base-" + baseTip), code);
@@ -108,6 +113,55 @@ class BaseMergeRepairTest {
         assertTrue(lines().contains("\"cause\":\"MERGE_UNRESOLVED\""), lines());
         assertTrue(lines().contains("CODE.md"), lines());
         assertFalse(lines().contains(CHECKPOINT), lines());
+    }
+
+    /** Half a resolution: the end mark is gone, and one more opening or separator line than both sides had is left. */
+    @ParameterizedTest
+    @ValueSource(strings = {"<<<<<<< HEAD\n", "=======\n", "=======\r\n"})
+    void oneMarkThatIsLeftIsEnough(String mark) throws Exception {
+        init();
+        resolve();
+        Files.writeString(workspace.resolve("CODE.md"), BRANCH_SIDE + "\n" + mark + "TEST base side\n");
+        git.run(workspace, "git", "commit", "-am", "TEST half resolved");
+        bundle(1);
+
+        assertEquals(1, gate(), lines());
+
+        assertTrue(lines().contains("\"cause\":\"MERGE_UNRESOLVED\""), lines());
+        assertFalse(lines().contains(CHECKPOINT), lines());
+    }
+
+    /** The conflict has no marks and the agent may not touch the file, so the branch's side would undo the base's deletion. */
+    @Test
+    void aProtectedFileTheBaseDeletedAndTheBranchChangedNeedsAPerson() throws Exception {
+        git.run(seed, "git", "checkout", "-q", BRANCH);
+        write(WORKFLOWS + "deleted.yml", "on: TEST-branch");
+        reviewed = commit(BRANCH);
+        init();
+        resolve();
+        bundle(1);
+
+        assertEquals(1, gate(), lines());
+
+        assertTrue(lines().contains("gate_refused"), lines());
+        assertTrue(lines().contains(WORKFLOWS + "deleted.yml"), lines());
+        assertFalse(lines().contains(CHECKPOINT), lines());
+    }
+
+    /** The publisher beside a live agent: the refusal ends it before DONE, and the summary is on the handoff by then. */
+    @Test
+    @Timeout(60)
+    void aRefusalBesideALiveAgentStillReportsTheSummary() throws Exception {
+        init();
+        Files.writeString(workspace.resolve(WORKFLOWS + "added.yml"), "on: TEST-agent\n");
+        resolve();
+        Files.writeString(git.handoff.resolve(HandoffFiles.STEP_SUMMARY), "{\"deviations\":[\"LEFT T1: TEST reason\"]}");
+        bundle(1);
+
+        assertEquals(1, PublisherMain.publish(config(), held(), outcome()), lines());
+
+        assertTrue(lines().contains("gate_refused"), lines());
+        assertTrue(lines().contains("LEFT T1: TEST reason"), lines());
     }
 
     @Test
@@ -163,7 +217,7 @@ class BaseMergeRepairTest {
     }
 
     private void resolve() throws Exception {
-        Files.writeString(workspace.resolve("CODE.md"), "TEST branch side\nTEST base side\n");
+        Files.writeString(workspace.resolve("CODE.md"), BRANCH_SIDE + "\nTEST base side\n");
         Files.delete(workspace.resolve("GONE.md"));
         git.run(workspace, "git", "add", "-A");
         git.run(workspace, "git", "commit", "-m", "TEST resolved");
@@ -175,10 +229,19 @@ class BaseMergeRepairTest {
     }
 
     private int gate() {
-        PublisherConfig config = new PublisherConfig(git.originUri(), BRANCH, reviewed, BRANCH, List.of(), 10_000_000L,
-                null, git.handoff, "main");
-        PublicationPolicy held = PublicationPolicy.fromEnv(PublicationPolicy.Mode.HELD, Map.of("SPIRE_MERGED_BASE_TIP", baseTip));
-        return PublisherMain.gateEnded(config, held, new OutcomeWriter(new PrintStream(output, true, StandardCharsets.UTF_8)));
+        return PublisherMain.gateEnded(config(), held(), outcome());
+    }
+
+    private PublisherConfig config() {
+        return new PublisherConfig(git.originUri(), BRANCH, reviewed, BRANCH, List.of(), 10_000_000L, null, git.handoff, "main");
+    }
+
+    private PublicationPolicy held() {
+        return PublicationPolicy.fromEnv(PublicationPolicy.Mode.HELD, Map.of("SPIRE_MERGED_BASE_TIP", baseTip));
+    }
+
+    private OutcomeWriter outcome() {
+        return new OutcomeWriter(new PrintStream(output, true, StandardCharsets.UTF_8));
     }
 
     private void write(String file, String content) throws Exception {

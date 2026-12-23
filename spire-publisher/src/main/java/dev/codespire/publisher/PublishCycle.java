@@ -29,9 +29,6 @@ import java.util.Optional;
  */
 public final class PublishCycle {
 
-    /** How many files with conflict marks a failure names. */
-    private static final int MARKED_FILES_NAMED = 10;
-
     private final PublishRepo repo;
 
     private final String baseCommit;
@@ -56,8 +53,7 @@ public final class PublishCycle {
     /** Whether any bundle reached this cycle, readable or not: only a run with none may be reported empty. */
     private boolean bundleSeen;
 
-    /** The files of the last read bundle that still hold conflict marks; a later bundle may have resolved them. */
-    private List<String> unresolved = List.of();
+    private final MergeResolution merge;
 
     public PublishCycle(PublishRepo repo, String baseCommit, String branch, List<String> profileGlobs,
                         long bundleMaxBytes, GitCredential credential, OutcomeWriter outcome) {
@@ -92,6 +88,7 @@ public final class PublishCycle {
         this.outcome = outcome;
         this.publication = publication;
         this.landingBranch = landingBranch;
+        this.merge = new MergeResolution(repo, baseCommit, publication.mergedBaseTip());
     }
 
     /**
@@ -176,19 +173,16 @@ public final class PublishCycle {
 
     private Judged judge(Path bundle) {
         bundleSeen = true;
-        ChangeSet changes;
-        String sha;
-        List<String> marks;
         try {
-            sha = repo.fetchBundle(bundle, bundleMaxBytes);
+            String sha = repo.fetchBundle(bundle, bundleMaxBytes);
             // A fresh permitted publisher sees every old checkpoint. Only its exact authorized
             // head is relevant, even when an earlier checkpoint would fail today's path gate.
             if (!publication.selects(sha)) {
                 return Judged.SKIP;
             }
-            changes = repo.changesSince(baseCommit, sha, new PublishRepo.BaseTips(publication.mergedBaseTip(), landingTip()));
-            marks = publication.mergedBaseTip() == null ? List.of()
-                    : repo.conflictMarksLeft(baseCommit, sha, publication.mergedBaseTip());
+            ChangeSet changes = repo.changesSince(baseCommit, sha,
+                    new PublishRepo.BaseTips(publication.mergedBaseTip(), landingTip()));
+            return gated(new Judged(true, sha, changes), merge.marksIn(sha));
         } catch (BaseTipUnavailableException unavailable) {
             // Not an unreadable bundle to skip: the permit's base tip cannot excuse anything, so nothing is pushed.
             outcome.failed("BASE_TIP_UNAVAILABLE", unavailable.getMessage());
@@ -202,21 +196,19 @@ public final class PublishCycle {
             outcome.failed("BUNDLE_UNREADABLE", e.getClass().getSimpleName() + ": " + e.getMessage());
             return Judged.SKIP;
         }
+    }
 
-        // The gate runs BEFORE the push, always. There is no ordering in which a refusal that
-        // arrives after a push means anything.
-        PushDecision decision = PushGate.decideCompiled(changes, profile);
+    /**
+     * The gate runs BEFORE the push, always. There is no ordering in which a refusal that arrives after a push means
+     * anything. A bundle it allows is still no checkpoint while conflict marks are left ({@link MergeResolution}).
+     */
+    private Judged gated(Judged read, List<String> marks) {
+        PushDecision decision = PushGate.decideCompiled(read.changes(), profile);
         if (!decision.allowed()) {
-            outcome.refused(decision.blocked(), changes.paths());
+            outcome.refused(decision.blocked(), read.changes().paths());
             return Judged.STOP;
         }
-        unresolved = marks;
-        if (!marks.isEmpty()) {
-            // The init commits a conflict with its marks, so the agent's first saves hold them. They are no checkpoint,
-            // and no reason to stop the agent either: finish() decides on the last bundle.
-            return Judged.SKIP;
-        }
-        return new Judged(true, sha, changes);
+        return merge.settled(marks) ? read : Judged.SKIP;
     }
 
     private boolean push(Judged judged) {
@@ -292,9 +284,7 @@ public final class PublishCycle {
      * publication that pushed nothing is visible as missing work.
      */
     boolean finish() {
-        if (!unresolved.isEmpty()) {
-            outcome.failed("MERGE_UNRESOLVED", "Conflict marks are left in " + unresolved.size() + " file(s): "
-                    + String.join(", ", unresolved.subList(0, Math.min(unresolved.size(), MARKED_FILES_NAMED))));
+        if (!merge.finish(outcome)) {
             return false;
         }
         if (publication.mode() == PublicationPolicy.Mode.PERMITTED && !published) {

@@ -61,7 +61,7 @@ export default {
     ] },
     { h: 'Start order', items: [
       'Volumes: `workspace`, `handoff`, and `inputs` for a review.',
-      'The init container. For a review, the input files are copied into it first. It clones, then exits. It has 15 minutes. A review clones only the head and the target branch, deep enough that their merge base is whole; a build, a land fix and a fork clone everything.',
+      'The init container. For a review, the input files are copied into it first. It clones, then exits. It has 15 minutes. A review clones only the head and the target branch, deep enough that their merge base is whole; a build, a land fix and a fork clone everything. A run that repairs a conflict also gets the base commit merged here, before the agent starts; `.git/spire-conflicts` lists the files that conflicted.',
       'Networks and proxies, when the egress mode is not `off`.',
       'The publisher, then the agent.',
     ] },

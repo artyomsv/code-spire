@@ -83,8 +83,10 @@ public class WorkLandFixes {
     public static String promptSection(Fix fix) {
         // A review fix's payload is its whole section: the targets, how to leave one, and the summary it must write.
         if (WorkReviewFixes.REASON.equals(fix.reason())) return fix.payload();
+        String checkout = fix.baseTip() == null ? "which is checked out at the head that was approved."
+                : "which is checked out at a merge the build made: its first parent is the head that was approved, its second the base.";
         return "\n\nThe forge refused to merge this task's pull request. This build fixes it on the pull request's own branch, "
-                + "which is checked out at the head that was approved.\n" + fix.payload();
+                + checkout + "\n" + fix.payload();
     }
 
     /** The fix for one refusal: the failed checks to make pass, or the base to merge in. */

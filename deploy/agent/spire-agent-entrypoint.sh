@@ -21,6 +21,8 @@
 # artifact.md and step-summary.json. The copy reads through a link the agent left in scratch, so the
 # handoff always holds a regular file, and it is capped one byte past the publisher's cap so an
 # oversize stays detectable rather than arriving truncated into something that looks complete.
+# The step summary is also handed over before each bundle: a publisher that refuses a bundle reads the
+# summary then and never waits for DONE, and what the agent left explains the refusal.
 #
 # POSIX sh on purpose: this runs in whatever image an operator builds FROM the reference one, and
 # busybox is the floor.
@@ -112,6 +114,8 @@ checkpoint() {
   n=$(( $(ls "$HANDOFF"/*.bundle 2>/dev/null | wc -l) + 1 ))
   tmp="$HANDOFF/.$n.bundle.tmp"
   if git bundle create "$tmp" "$BASE..HEAD" >/dev/null 2>&1; then
+    # Before the rename that shows the bundle, never after: see the header.
+    hand_over_step_summary
     mv "$tmp" "$HANDOFF/$n.bundle" && printf '%s' "$head" > "$SCRATCH/last-bundled"
   else
     rm -f "$tmp"
@@ -131,6 +135,15 @@ hand_over() {
     mv "$tmp" "$HANDOFF/$name"
   else
     rm -f "$tmp"
+  fi
+}
+
+# The summary as it is now. One the harness has removed since the last bundle is removed here too.
+hand_over_step_summary() {
+  if [ -f "$STEP_SUMMARY_FILE" ]; then
+    hand_over "$STEP_SUMMARY_FILE" step-summary.json "$STEP_SUMMARY_MAX_BYTES"
+  else
+    rm -f "$HANDOFF/step-summary.json"
   fi
 }
 
@@ -171,7 +184,7 @@ wait "$autosave"
 checkpoint "$(final_message)"
 # Before DONE, never after: the publisher reads both files when DONE appears and then exits.
 hand_over "$ARTIFACT_FILE" artifact.md "$ARTIFACT_MAX_BYTES"
-hand_over "$STEP_SUMMARY_FILE" step-summary.json "$STEP_SUMMARY_MAX_BYTES"
+hand_over_step_summary
 rm -rf "$SCRATCH"
 : > "$HANDOFF/DONE"
 exit "$status"

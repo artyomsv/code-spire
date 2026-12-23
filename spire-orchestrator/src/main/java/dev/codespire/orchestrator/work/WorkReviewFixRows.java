@@ -171,33 +171,6 @@ public class WorkReviewFixRows {
         }
     }
 
-    static boolean made(Connection c, WorkItemEvent item, String head) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM work_review_fix WHERE work_item_id=? AND generation=? AND reviewed_head=?")) {
-            ps.setString(1, item.workItemId());
-            ps.setLong(2, item.generation());
-            ps.setString(3, head);
-            try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
-        }
-    }
-
-    /**
-     * A hand-off of this head that must not use the head up is forgotten, so a Recheck asks again: one for a limit, which the
-     * operator may have raised, and one of a base merge whose run failed or was refused (artyomsv/code-spire#694), since
-     * nothing was pushed. A person's Recheck comes first each time and the item's limits still count every run, so nothing
-     * repeats by itself.
-     */
-    static void forgetRetryable(Connection c, WorkItemEvent item, String head) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("""
-                DELETE FROM work_review_fix WHERE work_item_id=? AND generation=? AND reviewed_head=?
-                   AND state='handed' AND (reason IN ('review_fix_item_limit_reached','review_fix_conflict_limit_reached')
-                     OR base_tip IS NOT NULL AND reason IN ('review_fix_conflict_run_failed','review_fix_merge_missing','review_fix_protected_paths'))""")) {
-            ps.setString(1, item.workItemId());
-            ps.setLong(2, item.generation());
-            ps.setString(3, head);
-            ps.executeUpdate();
-        }
-    }
-
     void insert(Connection c, Row row) throws SQLException, IOException {
         try (PreparedStatement ps = c.prepareStatement("""
                 INSERT INTO work_review_fix(fix_id,work_item_id,generation,pr_number,review_id,reviewed_head,state,reason,note,target_count,targets,same_model,target_kind,base_branch,base_tip)

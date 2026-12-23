@@ -8,10 +8,9 @@ import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheEntry;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.util.RawParseUtils;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -27,11 +26,15 @@ import java.util.TreeSet;
  *
  * <p>A conflict is committed too, with its marks: the merge commit then always has the base's commit as a parent, and an
  * agent that aborts a merge or saves its work cannot lose it. {@link PublishRepo#conflictMarksLeft} finds marks nobody
- * resolved, so such a commit is never published.
+ * resolved, so no build whose last commit still holds one is published. The commit with the marks stays in the branch's
+ * history, below the one that resolves it.
+ *
+ * <p>A conflict without marks, such as a file one side deleted, keeps the side that is still there. The agent is told of
+ * it; for a protected file, which it may not change, the push gate refuses the pull request's side over the base's.
  */
 public final class BaseMerge {
 
-    /** In the workspace's git directory: the files that conflicted, one per line; empty when none did. */
+    /** In the workspace's git directory: the files that conflicted, one per line, each a JSON string; empty when none did. */
     public static final String CONFLICTS_FILE = "spire-conflicts";
 
     private static final String LABEL_PREFIX = "spire-base-";
@@ -62,23 +65,12 @@ public final class BaseMerge {
             if (status != MergeResult.MergeStatus.ALREADY_UP_TO_DATE) {
                 git.commit().setMessage("Merge base commit " + baseTip).setNoVerify(true).call();
             }
-            writeList(repository, workspace, baseTip, conflicts);
+            writeList(repository, baseTip, conflicts);
         }
-    }
-
-    /** Whether a line of {@code content} is the end mark of a conflict this merge of {@code baseTip} wrote. */
-    static boolean hasMarks(byte[] content, String baseTip) {
-        byte[] mark = (">>>>>>> " + label(baseTip)).getBytes(StandardCharsets.US_ASCII);
-        for (int line = 0; line < content.length; line = RawParseUtils.nextLF(content, line)) {
-            if (RawParseUtils.match(content, line, mark) >= 0) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /** The name the base's side carries in a conflict mark: no text a repository holds by itself looks like it. */
-    private static String label(String baseTip) {
+    static String label(String baseTip) {
         return LABEL_PREFIX + baseTip;
     }
 
@@ -111,14 +103,37 @@ public final class BaseMerge {
         return paths;
     }
 
-    private static void writeList(Repository repository, Path workspace, String baseTip, Set<String> conflicts)
-            throws IOException {
+    private static void writeList(Repository repository, String baseTip, Set<String> conflicts) throws IOException {
+        Path root = repository.getWorkTree().toPath();
         StringBuilder list = new StringBuilder();
         for (String path : conflicts) {
-            Path file = workspace.resolve(path);
-            boolean marked = Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && hasMarks(Files.readAllBytes(file), baseTip);
-            list.append(marked ? "marks: " : "no marks: ").append(path.replaceAll("\\p{Cntrl}", "?")).append('\n');
+            list.append(isMarked(root.resolve(path), baseTip) ? "marks: " : "no marks: ")
+                    .append(quoted(path)).append('\n');
         }
         Files.writeString(repository.getDirectory().toPath().resolve(CONFLICTS_FILE), list);
+    }
+
+    /** The path as a JSON string: one line whatever the name holds, and no two names written alike. */
+    static String quoted(String path) {
+        StringBuilder text = new StringBuilder("\"");
+        for (char c : path.toCharArray()) {
+            if (c == '"' || c == '\\') {
+                text.append('\\').append(c);
+            } else if (Character.isISOControl(c)) {
+                text.append(String.format("\\u%04x", (int) c));
+            } else {
+                text.append(c);
+            }
+        }
+        return text.append('"').toString();
+    }
+
+    private static boolean isMarked(Path file, String baseTip) throws IOException {
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        try (InputStream content = Files.newInputStream(file)) {
+            return ConflictMarks.in(content, baseTip).ends() > 0;
+        }
     }
 }
