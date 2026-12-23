@@ -76,7 +76,7 @@ class WorkVerifySkipIT extends WorkPreparedFixture {
         String id = built("autonomous", 98);
         workerWithSlots(0);
         executeWith("UPDATE run_worker SET build_slots=0");
-        assertEquals(List.of(), waiting(), "it has no place in the order");
+        assertEquals(List.of(), queueKinds(), "it has no place in the order");
 
         queue.pass();
 

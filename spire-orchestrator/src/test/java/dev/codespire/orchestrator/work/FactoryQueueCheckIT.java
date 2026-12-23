@@ -66,7 +66,7 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
         assertEquals(200, transitions.resume(id, store.history(id).size(), true).status());
         assertEquals("build", store.load(id).phase());
         assertNull(store.load(id).progress().execution());
-        assertEquals(List.of(FactoryOrder.Kind.FIRST_BUILD), waiting(), "a new generation starts with a first build");
+        assertEquals(List.of(FactoryOrder.Kind.FIRST_BUILD), queueKinds(), "a new generation starts with a first build");
 
         assertEquals(1, deadline.expire(Instant.now().plus(Duration.ofHours(2))));
 

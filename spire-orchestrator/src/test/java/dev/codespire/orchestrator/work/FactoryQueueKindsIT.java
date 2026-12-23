@@ -25,24 +25,24 @@ class FactoryQueueKindsIT extends WorkStepsFixture {
     @Test
     void aFirstStepIsAFirstBuildAndTheLaterOnesAndARetryContinueTheItem() throws Exception {
         String id = started("autonomous", 91);
-        assertEquals(List.of(Kind.DRAFT), waiting());
+        assertEquals(List.of(Kind.DRAFT), queueKinds());
         saga.on(artifact(dispatched(), SPEC));
         draftSweep.sweep();
-        assertEquals(List.of(Kind.DRAFT), waiting(), "a plan is a draft too");
+        assertEquals(List.of(Kind.DRAFT), queueKinds(), "a plan is a draft too");
         saga.on(artifact(dispatched(), plan(2)));
-        assertEquals(List.of(Kind.FIRST_BUILD), waiting());
+        assertEquals(List.of(Kind.FIRST_BUILD), queueKinds());
         dispatcher.drain();
 
         saga.on(ready(last(), "1".repeat(40), "TEST-decision"));
-        assertEquals(List.of(Kind.CHECK), waiting());
+        assertEquals(List.of(Kind.CHECK), queueKinds());
         verifier.drain();
         verifyResults.apply(passed(verifies.getLast()));
-        assertEquals(List.of(Kind.CONTINUATION), waiting(), "the second step");
+        assertEquals(List.of(Kind.CONTINUATION), queueKinds(), "the second step");
         dispatcher.drain();
 
         failVerify(id, "2".repeat(40), "TEST-decision");
         assertEquals(200, retry(id).status());
-        assertEquals(List.of(Kind.CONTINUATION), waiting(), "a retry");
+        assertEquals(List.of(Kind.CONTINUATION), queueKinds(), "a retry");
     }
 
     @Test
@@ -71,8 +71,8 @@ class FactoryQueueKindsIT extends WorkStepsFixture {
         assertFalse(drafts.dispatch(attempt));
 
         assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE attempt_id=? AND deferrals=1 AND retry_after>now()", attempt));
-        assertEquals(List.of(), waiting());
+        assertEquals(List.of(), queueKinds());
         executeWith("UPDATE work_prepare_effect SET retry_after=now()-interval '1 second' WHERE attempt_id=?", attempt);
-        assertEquals(List.of(Kind.DRAFT), waiting());
+        assertEquals(List.of(Kind.DRAFT), queueKinds());
     }
 }

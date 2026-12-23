@@ -157,7 +157,7 @@ abstract class WorkPreparedFixture extends WorkFixture {
     }
     int slotsInUse() {return factorySlots.usage().byRepository().getOrDefault(repository,0);}
     /** What waits for a slot in this test's repository. */
-    List<FactoryOrder.Kind> waiting() {
+    List<FactoryOrder.Kind> queueKinds() {
         return queueRows.pending().stream().filter(row->repository.equals(row.repositoryId())).map(FactoryOrder.Pending::kind).toList();
     }
     void register(String id) {
