@@ -19,6 +19,17 @@ class WorkProgressTest {
         assertEquals(1, retry.steps());
         assertEquals(4, retry.costMillicents());
     }
+    @Test void restartFencesReviewAndLandWithoutAnotherCharge() {
+        for (String phase : List.of("review", "land")) {
+            var active = usage(2, 2, 3, 4, 5).start(UUID.randomUUID(), phase, Instant.EPOCH);
+            assertSame(active, active.supersedeBuild());
+            var stopped = active.supersedeAttempt();
+            assertEquals("superseded", stopped.attemptState());
+            assertEquals(2, stopped.runs());
+            assertFalse(stopped.reserved());
+            assertSame(stopped, stopped.supersedeAttempt());
+        }
+    }
     @Test void runCapStopsBuild(){assertFalse(usage(5,0,0,0,0).within(limits,"build"));}
     @Test void stepCapStopsBuild(){assertFalse(usage(0,20,0,0,0).within(limits,"build"));}
     @Test void wallCapStopsTheNextPhase(){assertFalse(usage(0,0,7200,0,0).within(limits,"plan"));}

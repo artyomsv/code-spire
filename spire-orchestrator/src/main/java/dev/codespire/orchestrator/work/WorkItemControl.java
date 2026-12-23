@@ -20,6 +20,7 @@ public class WorkItemControl {
     @Inject WorkLandReads landReads;
     @Inject dev.codespire.orchestrator.repository.RepositoryAccounts accounts;
     @Inject WorkResumePreview previews;
+    @Inject WorkRestartClosure closures;
 
     public record ResumeRequest(ResumeOptions.Choice choice, long expectedRevision, String binding, String note) {
         public ResumeRequest {
@@ -37,7 +38,23 @@ public class WorkItemControl {
             return new WorkItemTransitions.Outcome(409, "resume_requires_suspended_item", reference);
         if (store.history(id).size() != request.expectedRevision())
             return new WorkItemTransitions.Outcome(409, "work_item_changed", reference);
-        return transitions.resumeControlled(id, new WorkResumeDecision(subject, request, previews.observe(id)));
+        var before = previews.observe(id);
+        var result = transitions.resumeControlled(id, new WorkResumeDecision(subject, request, before));
+        if (result.status() != 202) return result;
+        closures.send(result.item(), before.closure().target());
+        var after = previews.observe(id);
+        if (!after.closure().confirmed()) return new WorkItemTransitions.Outcome(409, "restart_close_uncertain", result.item());
+        if (!before.eventId().equals(after.eventId()) || before.setupRevision() != after.setupRevision()
+                || !before.preview().targets().configuredBase().equals(after.preview().targets().configuredBase())
+                || !before.preview().targets().preparedBase().equals(after.preview().targets().preparedBase())
+                || !before.closure().digest().equals(after.closure().digest())
+                || !before.observation().source().version().equals(after.observation().source().version())
+                || before.observation().policy().revision() != after.observation().policy().revision()
+                || !before.observation().evidence().equals(after.observation().evidence())
+                || !before.observation().artifacts().equals(after.observation().artifacts()))
+            return new WorkItemTransitions.Outcome(409, "resume_preview_changed", result.item());
+        var confirmed = new ResumeRequest(request.choice(), request.expectedRevision(), after.preview().binding(), request.note());
+        return transitions.resumeControlled(id, new WorkResumeDecision(subject, confirmed, after));
     }
 
     /**

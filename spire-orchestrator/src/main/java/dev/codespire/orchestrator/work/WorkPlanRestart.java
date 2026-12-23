@@ -16,13 +16,33 @@ final class WorkPlanRestart {
 
     static String publicationRefusal(Connection c, List<EventEnvelope> history) throws SQLException {
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
+        WorkExecution execution = item.progress().execution();
+        if (execution != null && execution.pullRequest() != null) {
+            if (!List.of("review", "land").contains(item.phase()) || WorkItemTransitions.entryMode(history).fixesPullRequest())
+                return "resume_choice_not_supported";
+            // A takeover refuses unsent effects. A proposal still in flight cannot authorize closure.
+            try (var ps = c.prepareStatement("""
+                    SELECT count(*) FILTER (WHERE state='delivered' AND run_id=?),
+                           count(*) FILTER (WHERE state NOT IN ('delivered','refused'))
+                      FROM work_delivery_effect WHERE work_item_id=? AND generation=?
+                    """)) {
+                ps.setString(1, execution.runId());
+                ps.setString(2, item.workItemId());
+                ps.setLong(3, item.generation());
+                try (var rows = ps.executeQuery()) {
+                    rows.next();
+                    return rows.getLong(1) == 1 && rows.getLong(2) == 0 ? null : "publication_unconfirmed";
+                }
+            }
+        }
         if (!WorkStepAssembly.ordinaryBuild(item) || WorkItemTransitions.entryMode(history).fixesPullRequest())
             return "resume_choice_not_supported";
-        if (WorkItemTransitions.facts(history).stream().anyMatch(event -> event.progress().execution() != null
+        if (WorkItemTransitions.facts(history).stream().anyMatch(event -> event.generation() == item.generation() && event.progress().execution() != null
                 && event.progress().execution().pullRequest() != null)) return "publication_unconfirmed";
         // A refused proposal can still have reached the forge. Require no delivery attempt at all.
-        try (var statement = c.prepareStatement("SELECT 1 FROM work_delivery_effect WHERE work_item_id=?")) {
+        try (var statement = c.prepareStatement("SELECT 1 FROM work_delivery_effect WHERE work_item_id=? AND generation=?")) {
             statement.setString(1, item.workItemId());
+            statement.setLong(2, item.generation());
             try (var rows = statement.executeQuery()) {
                 if (rows.next()) return "publication_unconfirmed";
             }
@@ -33,6 +53,7 @@ final class WorkPlanRestart {
     static String draftRefusal(WorkItemEvent item) {
         WorkDraft draft = item.draft();
         WorkPreparation prepared = item.preparation();
+        if (prepared == null || item.steps() == null) return "approved_draft_missing";
         if (item.control() != null && item.control().build() != null
                 && item.control().build().generation() == item.generation()
                 && !prepared.binding().equals(item.control().build().preparationBinding()))
@@ -48,18 +69,30 @@ final class WorkPlanRestart {
         return null;
     }
 
+    /** Run before reserving a close and again before consuming it. */
+    static String validate(Connection c, List<EventEnvelope> history, ResumeOptions.Choice choice,
+                           WorkItemTransitions transitions) throws SQLException, IOException {
+        String refusal = publicationRefusal(c, history);
+        if (refusal != null) return refusal;
+        WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
+        if (choice == ResumeOptions.Choice.START_OVER) {
+            for (String phase : List.of("spec", "plan"))
+                if (!transitions.capability.available(item, phase)) return phase + "_capability_unavailable";
+            return null;
+        }
+        refusal = draftRefusal(item);
+        if (refusal != null) return refusal;
+        for (var artifact : List.of(item.draft().specification(), item.draft().plan())) {
+            var digest = transitions.storedArtifacts.read(c, item.workItemId(), artifact.storedId()).map(WorkPreparation::digest);
+            if (digest.isEmpty()) return "artifacts_unavailable";
+            if (!artifact.sha256().equals(digest.get())) return "artifacts_changed";
+        }
+        return transitions.capability.available(item, "build") ? null : "build_capability_unavailable";
+    }
+
     static Outcome apply(Connection c, List<EventEnvelope> history, WorkResumeDecision command,
                          WorkItemTransitions transitions) throws SQLException, IOException {
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
-        String refusal = publicationRefusal(c, history);
-        if (refusal == null) refusal = draftRefusal(item);
-        if (refusal != null) return new Outcome(409, refusal, item);
-        for (var artifact : List.of(item.draft().specification(), item.draft().plan())) {
-            var digest = transitions.storedArtifacts.read(c, item.workItemId(), artifact.storedId()).map(WorkPreparation::digest);
-            if (digest.isEmpty()) return new Outcome(409, "artifacts_unavailable", item);
-            if (!artifact.sha256().equals(digest.get())) return new Outcome(409, "artifacts_changed", item);
-        }
-        if (!transitions.capability.available(item, "build")) return new Outcome(409, "build_capability_unavailable", item);
         var observed = command.checked().observation();
         BuildDefaults.Defaults setup = transitions.defaults.get(c, item.repositoryId(), false);
         String head = command.checked().preview().targets().configuredBase().head();
@@ -68,7 +101,7 @@ final class WorkPlanRestart {
         WorkPreparation preparation = WorkDraftRegistration.preparation(draft, setup)
                 .withAgentInternet(item.preparation().agentInternet());
         WorkControl control = command.restartControl(item).withBuildStart(item.generation() + 1, null);
-        WorkProgress progress = item.progress().supersedeBuild().reserve(false).withSteps(0).withExecution(null);
+        WorkProgress progress = item.progress().supersedeAttempt().reserve(false).withSteps(0).withExecution(null);
         WorkItemEvent resumed = new WorkItemEvent(item.workItemId(), item.sourceId(), item.repositoryId(), item.issue(),
                 item.generation() + 1, observed.policy().revision(), item.admittedProfile(), item.admittedModes(),
                 WorkItemTransitions.authority(observed.source()), transitions.select(observed, item), "plan", "awaiting_input",

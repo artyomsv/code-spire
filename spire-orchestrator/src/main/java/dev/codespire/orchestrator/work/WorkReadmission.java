@@ -25,6 +25,7 @@ final class WorkReadmission {
         WorkItemLifecycle.EntryMode mode = WorkItemTransitions.entryMode(history);
         if (Set.of("active", "waiting_approval", "retired", "suspended").contains(item.workflowStatus()))
             return refused("readmission_unavailable", item);
+        if (WorkRestartClosure.pending(c, item.workItemId()) != null) return refused("restart_close_pending", item);
         if (landed(history, item)) return refused("readmission_landed", item);
         // Waiting at land for any reason, a hand-off, a land that cannot merge here or one switched off, leaves the
         // delivered pull request open: a close stops the item, so only a stopped or failed land may build again (A8).

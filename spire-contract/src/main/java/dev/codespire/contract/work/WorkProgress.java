@@ -41,7 +41,11 @@ public record WorkProgress(UUID attemptId, String attemptPhase, String attemptSt
     }
     /** Release the interrupted attempt without claiming its result or charging another run. */
     public WorkProgress supersedeBuild() {
-        if (!"build".equals(attemptPhase) || !"started".equals(attemptState)) return this;
+        return "build".equals(attemptPhase) ? supersedeAttempt() : this;
+    }
+
+    public WorkProgress supersedeAttempt() {
+        if (!"started".equals(attemptState)) return this;
         return new WorkProgress(attemptId, attemptPhase, "superseded", false, startedAt, runs, steps,
                 wallSeconds, costMillicents, calls, usageUnknown, execution);
     }

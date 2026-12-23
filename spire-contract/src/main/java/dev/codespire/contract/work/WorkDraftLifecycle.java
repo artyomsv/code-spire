@@ -176,7 +176,7 @@ public final class WorkDraftLifecycle {
     private static WorkItemEvent freshGeneration(WorkItemEvent item, WorkControl control, boolean resume) {
         if (item.draft() == null) throw new IllegalStateException("regenerate_unavailable");
         WorkProgress progress = item.progress().reserve(false).withSteps(0);
-        if (resume) progress = progress.supersedeBuild().withExecution(null);
+        if (resume) progress = progress.supersedeAttempt().withExecution(null);
         return new WorkItemEvent(item.workItemId(), item.sourceId(), item.repositoryId(), item.issue(),
                 item.generation() + 1, item.policyRevision(), resume ? item.admittedProfile() : item.policy().selected(),
                 resume ? item.admittedModes() : item.policy().effective(), item.authority(), item.policy(),

@@ -21,6 +21,7 @@ import javax.sql.DataSource;
 /** No decisions, claims or locks. The binding describes a snapshot, never authority to execute. */
 @ApplicationScoped
 public class WorkResumePreview {
+    @Inject WorkRestartClosure closures;
     @Inject WorkItemStore store;
     @Inject WorkFixResume fixes;
     @Inject WorkItemTransitions transitions;
@@ -33,13 +34,13 @@ public class WorkResumePreview {
     @Inject ObjectMapper mapper;
 
     public record Preview(long revision, String binding, String phase, long generation, ResumeTargets.Targets targets,
-                          ResumeBudget runs, WorkStepAssembly.Retry retry, String costNote, List<ResumeOptions.Option> choices) {}
+                          ResumeBudget runs, WorkStepAssembly.Retry retry, String costNote, List<ResumeOptions.Option> choices, ResumeOptions.Choice reservedRestart, String closeState) {}
 
     public Preview preview(String id) {
         return observe(id).preview();
     }
 
-    record Checked(Preview preview, Observation observation, long setupRevision, java.util.UUID eventId, WorkFixResume.Evidence fix) {}
+    record Checked(Preview preview, Observation observation, long setupRevision, java.util.UUID eventId, WorkFixResume.Evidence fix, WorkRestartClosure.Evidence closure) {}
 
     Checked observe(String id) {
         List<EventEnvelope> history = history(id);
@@ -52,24 +53,29 @@ public class WorkResumePreview {
         BuildDefaults.Defaults setup = defaults.get(item.repositoryId());
         WorkItemLifecycle.EntryMode mode = WorkStepLifecycle.entryMode(facts);
         ResumeTargets.Targets target = targets.read(item, setup.baseBranch());
+        var closure = closures.inspect(item, observed.source(), target);
         WorkStepAssembly.Retry retry = mode.fixesPullRequest() ? null : retry(checked);
         WorkFixResume.Evidence fix = "build".equals(item.phase()) && mode.fixesPullRequest()
                 ? fix(history, new WorkFixResume.Input(observed, target)) : null;
         ResumeOptions.Evidence evidence = new ResumeOptions.Evidence(target, fix,
                 observed.artifacts(), retry, preparation.localRefusal(setup), capabilities(checked),
                 refusals(history, observed), WorkReviewFixLifecycle.holdsPullRequest(facts) ? "readmission_review_fix_pending" : null,
-                publicationRefusal(history));
+                publicationRefusal(history, closure), closure);
         ResumeOptions options = new ResumeOptions(checked, mode, evidence);
         List<ResumeOptions.Option> choices = options.choices();
-        String binding = binding(history.getLast(), observed, new Snapshot(setup.revision(), evidence.targets(), retry, fix, choices));
+        String binding = binding(history.getLast(), observed, new Snapshot(setup.revision(), evidence.targets(), retry, fix, choices, closure));
         if (history(id).size() != history.size()) throw conflict("work_item_changed");
         return new Checked(new Preview(history.size(), binding, item.phase(), item.generation(), evidence.targets(), options.budget(), retry,
-                "Each additional retry or fix uses another build run. Usage carries across generations.", choices), observed, setup.revision(), history.getLast().eventId(), fix);
+                "Each additional retry or fix uses another build run. Usage carries across generations.", choices,
+                closure.pending() == null ? null : closure.pending().choice(),
+                closure.pending() == null ? null : closure.confirmed() ? "closed" : "uncertain"), observed, setup.revision(), history.getLast().eventId(), fix, closure);
     }
 
-    private String publicationRefusal(List<EventEnvelope> history) {
+    private String publicationRefusal(List<EventEnvelope> history, WorkRestartClosure.Evidence closure) {
         try (Connection c = dataSource.getConnection()) {
-            return WorkPlanRestart.publicationRefusal(c, history);
+            String reason = WorkPlanRestart.publicationRefusal(c, history);
+            if (reason != null || closure.target() == null) return reason;
+            return WorkRestartClosure.competing(c, (WorkItemEvent) history.getLast().payload(), closure.target());
         } catch (SQLException failure) {
             throw WorkSourceRegistry.database(failure);
         }
@@ -139,7 +145,7 @@ public class WorkResumePreview {
         }
     }
 
-    private record Snapshot(long setupRevision, ResumeTargets.Targets targets, WorkStepAssembly.Retry retry, WorkFixResume.Evidence fix, List<ResumeOptions.Option> choices) {}
+    private record Snapshot(long setupRevision, ResumeTargets.Targets targets, WorkStepAssembly.Retry retry, WorkFixResume.Evidence fix, List<ResumeOptions.Option> choices, WorkRestartClosure.Evidence closure) {}
 
     /** The immutable event binds the preparation, cursor, attempts and spend. Only digests leave this service. */
     private String binding(EventEnvelope event, Observation observed, Snapshot snapshot) {

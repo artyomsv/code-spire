@@ -302,6 +302,10 @@ public class WorkLandTransitions {
     WorkItemTransitions.Outcome closedByHuman(String id,String delivery,long pullRequest) {
         return transitions.underLock(id,(c,history,item)->{
             if(Set.of("retired","completed").contains(item.workflowStatus()))return new WorkItemTransitions.Outcome(409,"item_not_active",item);
+            if (WorkRestartClosure.pending(c, id) != null && item.progress().execution() != null
+                    && item.progress().execution().pullRequest() != null
+                    && item.progress().execution().pullRequest().number() == pullRequest)
+                return new WorkItemTransitions.Outcome(200, "restart_close_pending", item);
             if("stopped".equals(item.workflowStatus()) && "pr_closed_by_human".equals(item.reason()))return new WorkItemTransitions.Outcome(200,"close_already_recorded",item);
             WorkExecution execution=item.progress().execution();
             if(execution==null || execution.pullRequest()==null || execution.pullRequest().number()!=pullRequest)return new WorkItemTransitions.Outcome(409,"work_item_changed",item);

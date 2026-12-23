@@ -20,7 +20,7 @@ public final class ResumeOptions {
     }
 
     record Evidence(Targets targets, WorkFixResume.Evidence fix, WorkArtifacts.Evidence artifacts, WorkStepAssembly.Retry retry, String setupFailure,
-                    Set<String> capabilities, List<String> common, String restartHold, String publicationRefusal) {}
+                    Set<String> capabilities, List<String> common, String restartHold, String publicationRefusal, WorkRestartClosure.Evidence closure) {}
 
     private final WorkItemEvent item;
     private final WorkItemLifecycle.EntryMode mode;
@@ -54,6 +54,8 @@ public final class ResumeOptions {
 
     private Option continuation() {
         List<String> reasons = common();
+        if (evidence.closure().pending() != null) reasons.add("restart_close_pending");
+        add(reasons, evidence.targets().refusal());
         String phase = item.phase();
         if (!"review".equals(phase) && !"land".equals(phase) && evidence.retry() == null && evidence.fix() == null) reasons.add("resume_choice_not_supported");
         if (evidence.fix() != null) add(reasons, evidence.fix().refusal());
@@ -125,6 +127,14 @@ public final class ResumeOptions {
 
     private Option restart(Choice choice) {
         List<String> reasons = common();
+        var closure = evidence.closure();
+        if (closure.pending() != null && closure.pending().choice() != choice) reasons.add("restart_close_pending");
+        String targetFailure = evidence.targets().refusal();
+        // Exact factory inspection is also available on forges without a land reader.
+        if (!("pull_request_unavailable".equals(targetFailure) && closure.target() != null)
+                && !("pull_request_not_open".equals(targetFailure) && closure.confirmed()
+                    && "closed".equals(evidence.targets().pullRequestState()))) add(reasons, targetFailure);
+        add(reasons, closure.refusal());
         add(reasons, evidence.publicationRefusal());
         if (choice == Choice.BACK_TO_PLAN && evidence.publicationRefusal() == null)
             add(reasons, WorkPlanRestart.draftRefusal(item));
@@ -155,14 +165,14 @@ public final class ResumeOptions {
 
     private String restartDescription() {
         String disposition = evidence.targets().pullRequest() == null ? "No pull request to close."
-                : "Close the old pull request and leave its branch intact.";
+                : evidence.closure().confirmed() ? "The old pull request is closed. Keep its branch and all human commits."
+                : "Close the old pull request. Preserve its branch and all human commits.";
         return "Advance one generation. Clear execution, steps and checkpoints. " + disposition
                 + " Build from the configured base on a new branch and deliver a new pull request on success.";
     }
 
     private List<String> common() {
         List<String> reasons = new ArrayList<>(evidence.common());
-        add(reasons, evidence.targets().refusal());
         if (item.policy().selected() == null) add(reasons, item.policy().reason());
         add(reasons, item.progress().limitReached(item.policy().limits(), "intake"));
         return reasons;

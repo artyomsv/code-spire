@@ -69,6 +69,8 @@ public class WorkItemTransitions {
         return advance(id,expectedRevision,observe(item),readmit,null);
     }
 
+    @Inject WorkRestartClosure closures;
+
     Outcome resumeControlled(String id, WorkResumeDecision command) {
         Observation observed = command.checked().observation();
         return QuarkusTransaction.requiringNew().call(() -> {
@@ -79,7 +81,17 @@ public class WorkItemTransitions {
                 lockItem(c, id);
                 List<EventEnvelope> history = store.history(id);
                 Outcome refused = command.refusal(c, history, store);
-                return refused == null ? command.append(c, history, this) : refused;
+                if (refused != null) return refused;
+                WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
+                if (command.request().choice() != ResumeOptions.Choice.CONTINUE) {
+                    String reason = WorkPlanRestart.validate(c, history, command.request().choice(), this);
+                    if (reason != null) return new Outcome(409, reason, item);
+                }
+                Outcome reserved = closures.reserve(c, item, command);
+                if (reserved != null) return reserved;
+                Outcome result = command.append(c, history, this);
+                if (result.status() == 200) WorkRestartClosure.applied(c, item, command);
+                return result;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
             catch (java.io.IOException failure) { throw new IllegalStateException("Cannot persist operator resume", failure); }
         });

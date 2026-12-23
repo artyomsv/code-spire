@@ -50,12 +50,6 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
         if (request.choice() == ResumeOptions.Choice.BACK_TO_PLAN)
             return WorkPlanRestart.apply(c, history, this, transitions);
         if (request.choice() == ResumeOptions.Choice.START_OVER) {
-            String refusal = WorkPlanRestart.publicationRefusal(c, history);
-            if (refusal != null) return new Outcome(409, refusal, item);
-            for (String phase : List.of("spec", "plan")) {
-                if (!transitions.capability.available(item, phase))
-                    return new Outcome(409, phase + "_capability_unavailable", item);
-            }
             Observation observed = checked.observation();
             WorkItemEvent current = item.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
                     transitions.select(observed, item), item.phase(), item.workflowStatus(), item.reason(), item.milestone(),

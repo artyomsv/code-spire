@@ -122,8 +122,13 @@ public class WorkReviewFixRows {
         catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
-    private static boolean owned(Connection c, String review) throws SQLException {
+    static boolean fixHeld(Connection c, String review) throws SQLException {
         return exists(c, OWNED, review) || exists(c, "SELECT 1 FROM work_item WHERE resumed_fix_review_id=?", review);
+    }
+
+    private static boolean owned(Connection c, String review) throws SQLException {
+        return fixHeld(c, review) || exists(c,
+                "SELECT 1 FROM work_restart_close WHERE review_id=? AND state <> 'applied'", review);
     }
 
     /** Whether the factory owns this review's pull request now, so a person's {@code /fix} must wait. */
