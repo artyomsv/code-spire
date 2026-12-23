@@ -41,7 +41,7 @@ public class WorkItemControl {
         var before = previews.observe(id);
         var result = transitions.resumeControlled(id, new WorkResumeDecision(subject, request, before));
         if (result.status() != 202) return result;
-        closures.send(result.item(), before.closure().target());
+        closures.send(result.item(), before, transitions);
         var after = previews.observe(id);
         if (!after.closure().confirmed()) return new WorkItemTransitions.Outcome(409, "restart_close_uncertain", result.item());
         if (!before.eventId().equals(after.eventId()) || before.setupRevision() != after.setupRevision()

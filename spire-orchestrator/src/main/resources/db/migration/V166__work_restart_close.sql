@@ -15,6 +15,7 @@ CREATE TABLE work_restart_close (
     requested_by TEXT NOT NULL,
     note BYTEA NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('sending','uncertain','closed','applied')),
+    claimed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (work_item_id, generation),

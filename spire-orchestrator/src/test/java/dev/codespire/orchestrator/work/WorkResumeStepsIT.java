@@ -111,6 +111,7 @@ class WorkResumeStepsIT extends WorkStepsFixture {
         assertEquals(1, milestones(id, "OPERATOR_RESUMED"));
     }
 
+    @Inject WorkRestartClosure closures;
     @Inject WorkLandTransitions land;
     @Inject WorkReviewFixRows fixes;
 
@@ -238,6 +239,19 @@ class WorkResumeStepsIT extends WorkStepsFixture {
         assertEquals(200, control.resume(id, "TEST-admin", restart(id, ResumeOptions.Choice.START_OVER)).status());
         assertFalse(fixes.fixingUnderLock(review));
         forge.verify(0, patchRequestedFor(anyUrl()));
+    }
+
+    @Test void anotherTakeoverAfterReservationFencesTheUnsentClose() throws Exception {
+        String id = suspended();
+        var request = restart(id, ResumeOptions.Choice.BACK_TO_PLAN);
+        var checked = previews.observe(id);
+        var reservation = transitions.resumeControlled(id, new WorkResumeDecision("TEST-admin", request, checked));
+        assertEquals(202, reservation.status());
+        control.suspend(id, "tracker", "TEST-another", "900123", null);
+        closures.send(reservation.item(), checked, transitions);
+        forge.verify(0, patchRequestedFor(anyUrl()));
+        assertEquals("suspended", store.load(id).workflowStatus());
+        assertEquals(0, milestones(id, "OPERATOR_RESUMED"));
     }
 
     @Test void aCompetingFixAndAnUnconfirmedMergeRefuseBeforeSend() throws Exception {

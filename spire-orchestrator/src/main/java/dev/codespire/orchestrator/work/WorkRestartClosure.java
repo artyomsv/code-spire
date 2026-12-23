@@ -186,11 +186,39 @@ class WorkRestartClosure {
         return new Outcome(202, "restart_close_reserved", item);
     }
 
-    /** Called once after commit. Neither a success response nor a timeout proves closure. */
-    void send(WorkItemEvent item, Target target) {
+    /** A second delivery of the same intent cannot take the send, even if the first caller is paused.
+     * Recheck the item after the branch read. Release the locks before the adapter inspects and closes. */
+    private boolean claim(WorkItemEvent reserved, WorkResumePreview.Checked before, WorkItemTransitions transitions) {
+        Outcome result = transitions.withResumeLocks(reserved.workItemId(), before, (c, history, item) -> {
+            var target = before.closure().target();
+            if (!history.getLast().eventId().equals(before.eventId()) || !item.equals(reserved))
+                return new Outcome(409, "resume_preview_changed", item);
+            WorkReviewFixRows.lock(c, ReviewIds.reviewId(target.repository(), target.number()));
+            if (competing(c, item, target) != null || WorkPlanRestart.publicationRefusal(c, history) != null)
+                return new Outcome(409, "restart_effect_pending", item);
+            try (var ps = c.prepareStatement("""
+                    UPDATE work_restart_close SET claimed_at=now()
+                     WHERE work_item_id=? AND generation=? AND revision=? AND binding=? AND target_digest=?
+                       AND state='sending' AND claimed_at IS NULL
+                    """)) {
+                ps.setString(1, item.workItemId());
+                ps.setLong(2, item.generation());
+                ps.setLong(3, before.preview().revision());
+                ps.setString(4, before.preview().binding());
+                ps.setString(5, before.closure().digest());
+                return ps.executeUpdate() == 1 ? new Outcome(200, "restart_close_claimed", item)
+                        : new Outcome(409, "restart_close_pending", item);
+            }
+        });
+        return result.status() == 200;
+    }
+
+    /** Neither a success response nor a timeout proves closure. */
+    void send(WorkItemEvent item, WorkResumePreview.Checked before, WorkItemTransitions transitions) {
+        Target target = before.closure().target();
         try {
-            PullRequestCloser closer = client(item);
-            if (target.head().equals(branches.head(item, target.branch()))) closer.close(target);
+            if (target.head().equals(branches.head(item, target.branch())) && claim(item, before, transitions))
+                client(item).close(target);
         } catch (RuntimeException ambiguous) {
             // Reconcile below even if the response was lost.
         }
