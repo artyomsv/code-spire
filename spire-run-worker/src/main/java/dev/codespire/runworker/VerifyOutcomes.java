@@ -49,6 +49,7 @@ final class VerifyOutcomes {
     private static String reason(RunCommand.VerifyWork command, VerifyRun run) {
         if (command.commands().isEmpty()) return "no_checks_declared";
         if (run.prepare() == VerifyRun.Prepare.CHECKPOINT_MISSING) return "checkpoint_missing";
+        if (run.prepare() == VerifyRun.Prepare.NO_ROOM) return WorkVerification.QUOTA_FULL;
         if (run.prepare() == VerifyRun.Prepare.FAILED) return run.timedOut() ? "timed_out" : COULD_NOT_RUN;
         // The prepared tree is the one a pass would vouch for; any other head is not this build.
         if (!command.head().equals(run.preparedHead())) return "checkpoint_missing";

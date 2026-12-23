@@ -11,7 +11,8 @@ import java.util.Objects;
  * @param timedOut whether the time limit stopped prepare or a check
  */
 public record VerifyRun(String preparedHead, Prepare prepare, List<Check> checks, boolean timedOut) {
-    public enum Prepare { PREPARED, CHECKPOINT_MISSING, FAILED }
+    /** {@code NO_ROOM}: the runtime's quota was full, before the checkpoint was prepared or before its checks could start. */
+    public enum Prepare { PREPARED, CHECKPOINT_MISSING, FAILED, NO_ROOM }
 
     /**
      * @param exitCode null when the container never started or was killed at the time limit

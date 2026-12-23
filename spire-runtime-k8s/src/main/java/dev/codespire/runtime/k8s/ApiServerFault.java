@@ -27,7 +27,8 @@ final class ApiServerFault {
 
     /** The exception the arm throws to the worker for a failed call: what failed, and the answer; no cause. */
     static RuntimeCallFailedException failed(String what, KubernetesClientException fault) {
-        return new RuntimeCallFailedException(what + ": " + describe(fault));
+        String message = what + ": " + describe(fault);
+        return isQuota(fault) ? RuntimeCallFailedException.quotaFull(message) : new RuntimeCallFailedException(message);
     }
 
     static String describe(KubernetesClientException fault) {
@@ -43,8 +44,8 @@ final class ApiServerFault {
     }
 
     /** Read from the Status message, of which nothing is carried: it names the quota and the namespace's use. */
-    private static boolean isQuota(KubernetesClientException fault) {
-        String message = fault.getStatus().getMessage();
+    static boolean isQuota(KubernetesClientException fault) {
+        String message = fault.getStatus() == null ? null : fault.getStatus().getMessage();
         return fault.getCode() == HttpURLConnection.HTTP_FORBIDDEN && message != null && message.contains(QUOTA_TEXT);
     }
 }

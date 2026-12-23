@@ -56,6 +56,9 @@ class VerifyOutcomesTest {
         assertEquals("verify_could_not_run", classify(new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), false), "TEST-a").reason());
         assertEquals("timed_out", classify(new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), true), "TEST-a").reason());
     }
+    @Test void aFullQuotaIsNamed() {
+        assertEquals("runtime_quota_full", classify(new VerifyRun(null, VerifyRun.Prepare.NO_ROOM, List.of(), false), "TEST-a").reason());
+    }
     @Test void aPreparedHeadOtherThanAskedIsNeverPassed() {
         var other = new VerifyRun("c".repeat(40), VerifyRun.Prepare.PREPARED, List.of(exit(0)), false);
         assertEquals("checkpoint_missing", classify(other, "TEST-a").reason());

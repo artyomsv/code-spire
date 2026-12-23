@@ -217,7 +217,10 @@ final class VerifyUnits {
         return new VerifyReport.Checks(List.of(NEVER_RAN), end == VerifyWait.End.TIMED_OUT);
     }
 
-    /** @param webIp the attempt's web proxy, or null for checks that have none */
+    /**
+     * @param webIp the attempt's web proxy, or null for checks that have none
+     * @throws RuntimeCallFailedException when the quota is full, so that the gate can say so
+     */
     private boolean createChecks(VerifyUnit unit, VerifyWait.Bounds bounds, String webIp) {
         String namespace = config.namespace();
         Pod checks = pods.checks(unit, bounds.secondsLeft());
@@ -228,6 +231,9 @@ final class VerifyUnits {
                     .resource(webIp == null ? checks : VerifyPods.withWeb(checks, webIp)).create();
             return true;
         } catch (KubernetesClientException notMade) {
+            if (ApiServerFault.isQuota(notMade)) {
+                throw ApiServerFault.failed("the checks pod of run " + unit.runId() + " could not be created", notMade);
+            }
             LOG.warn("the checks pod of run {} could not be created: {}", unit.runId(),
                     ApiServerFault.describe(notMade));
             return false;

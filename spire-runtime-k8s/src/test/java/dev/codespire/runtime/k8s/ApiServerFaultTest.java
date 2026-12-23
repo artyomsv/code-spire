@@ -1,6 +1,8 @@
 package dev.codespire.runtime.k8s;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fabric8.kubernetes.api.model.StatusBuilder;
 import io.fabric8.kubernetes.client.KubernetesClientException;
@@ -24,6 +26,13 @@ class ApiServerFaultTest {
     void anyOtherRefusalKeepsItsCodeAndReasonOnly() {
         assertEquals("the API server answered 403 (Forbidden)",
                 ApiServerFault.describe(forbidden("TEST-raw-status-message")));
+    }
+
+    @Test
+    void onlyAQuotaRefusalIsAFullQuota() {
+        assertTrue(ApiServerFault.failed("TEST", forbidden("exceeded quota: TEST-quota")).isQuotaFull());
+        assertFalse(ApiServerFault.failed("TEST", forbidden("TEST-raw-status-message")).isQuotaFull());
+        assertFalse(ApiServerFault.failed("TEST", new KubernetesClientException("TEST-no-status")).isQuotaFull());
     }
 
     @Test

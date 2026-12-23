@@ -67,12 +67,21 @@ class VerifyGuardsTest {
                 .withMessage("TEST exceeded quota: TEST-quota").build();
     }
 
+    /** Any other Forbidden: a right the arm has not. */
+    private static Status notAllowed() {
+        return new StatusBuilder().withCode(403).withReason("Forbidden").withMessage("TEST not allowed").build();
+    }
+
     private void refuseTheDeleteOf(String path) {
         server.expect().delete().withPath(path).andReturn(403, forbidden()).always();
     }
 
     private void refuseEveryNew(String path) {
-        server.expect().post().withPath(path).andReturn(403, forbidden()).always();
+        refuseEveryNew(path, forbidden());
+    }
+
+    private void refuseEveryNew(String path, Status refusal) {
+        server.expect().post().withPath(path).andReturn(403, refusal).always();
     }
 
     /** The flow itself, to ask it for the step after a prepare that took until the build was revoked or the time was up. */
@@ -201,8 +210,23 @@ class VerifyGuardsTest {
                 () -> verifyNow(HANDLE, HeldMocks.BINDING, VerifyMocks.spec("TEST-one")));
 
         assertTrue(failed.getMessage().contains("quota_exceeded"), failed.getMessage());
+        assertTrue(failed.isQuotaFull(), "the gate must be able to tell the operator what to do");
         assertFalse(failed.getMessage().contains("TEST-quota"), "the raw status message reached the failure");
         assertEquals(List.of(), verify.left());
+    }
+
+    /** The checks pod asks for more than the prepare pod gave back: the quota can be full only now. */
+    @Test
+    void aCheckPodTheQuotaRefusesIsNamedAsAFullQuota() {
+        held.seedParked(RUN);
+        CompletableFuture<VerifyRun> verifying = verify.verifying(VerifyMocks.spec("TEST-one"), () -> true);
+        verify.units.awaitPod(VerifyMocks.preparePod());
+        refuseEveryNew("/api/v1/namespaces/" + NAMESPACE + "/pods");
+        verify.prepares(VerifyMocks.HEAD);
+
+        RuntimeException failed = VerifyMocks.failureOf(verifying);
+
+        assertTrue(failed instanceof RuntimeCallFailedException refused && refused.isQuotaFull(), failed.toString());
     }
 
     /** As on the Docker arm: a check that could not be created ran nothing, and that is never a pass. */
@@ -211,7 +235,7 @@ class VerifyGuardsTest {
         held.seedParked(RUN);
         CompletableFuture<VerifyRun> verifying = verify.verifying(VerifyMocks.spec("TEST-one"), () -> true);
         verify.units.awaitPod(VerifyMocks.preparePod());
-        refuseEveryNew("/api/v1/namespaces/" + NAMESPACE + "/pods");
+        refuseEveryNew("/api/v1/namespaces/" + NAMESPACE + "/pods", notAllowed());
         verify.prepares(VerifyMocks.HEAD);
 
         VerifyRun run = VerifyMocks.resultOf(verifying);

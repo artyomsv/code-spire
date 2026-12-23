@@ -217,6 +217,16 @@ class WorkVerifyIT extends WorkPreparedFixture {
         assertEquals("UNVERIFIED", string("SELECT outcome FROM work_verify_effect WHERE work_item_id=?", id));
     }
 
+    @Test void aFullQuotaReachesTheGateByItsName() throws Exception {
+        String id = built("autonomous", 91);
+        verifier.drain();
+        verifyResults.apply(unverified(verifies.getLast(), "runtime_quota_full"));
+        var item = store.load(id);
+        assertEquals("verify_unverified", item.reason());
+        assertEquals("OPEN", item.gate().state());
+        assertEquals("runtime_quota_full", item.progress().execution().verification().reason());
+    }
+
     @Test void retryBuildRewindsToBuildAndCountsARun() throws Exception {
         String id = built("autonomous", 65);
         failedVerify();
