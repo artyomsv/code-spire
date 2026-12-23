@@ -152,8 +152,8 @@ public final class OutcomeWriter {
     }
 
     /** Only the repair loop can attest that it read back the original lease after the final refusal. */
-    void internalRefusalOnOriginalHead() {
-        write(entry("event", "failed", "cause", "PUSH_REJECTED", "detail", "INTERNAL", "unchanged", true));
+    void refusalOnOriginalHead(String category) {
+        write(entry("event", "failed", "cause", "PUSH_REJECTED", "detail", refusalCategory(category), "unchanged", true));
     }
 
     public void failed(String cause, String detail) {

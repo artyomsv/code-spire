@@ -21,6 +21,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The init clone of a land fix against a real local origin; {@code git} must be on PATH. */
 class CloneMainTest {
+    @Test void onlyMissingSettingsCanSupplyDiagnosticText() {
+        var missing = org.junit.jupiter.api.Assertions.assertThrows(Env.Missing.class,
+                () -> Env.required(java.util.Map.of(), "SPIRE_REMOTE_URI"));
+        assertTrue(Env.diagnostic(missing, "invalid").contains("SPIRE_REMOTE_URI"));
+        assertTrue(Env.diagnostic(new IllegalStateException("TEST-secret"), "invalid").equals("invalid"));
+    }
+
     static final GitCredential CREDENTIAL = new GitCredential("TEST-user", "TEST-secret-value");
     @TempDir Path dir;
 

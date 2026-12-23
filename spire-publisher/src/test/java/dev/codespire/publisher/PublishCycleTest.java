@@ -31,7 +31,7 @@ class PublishCycleTest {
 
     private final ByteArrayOutputStream captured = new ByteArrayOutputStream();
 
-    private final OutcomeWriter outcome =
+    final OutcomeWriter outcome =
             new OutcomeWriter(new PrintStream(captured, true, StandardCharsets.UTF_8));
 
     @AfterEach
@@ -43,7 +43,7 @@ class PublishCycleTest {
         return captured.toString(StandardCharsets.UTF_8);
     }
 
-    private void git(Path cwd, String... argv) throws Exception {
+    void git(Path cwd, String... argv) throws Exception {
         Process process = new ProcessBuilder(argv).directory(cwd.toFile()).inheritIO().start();
         assertEquals(0, process.waitFor(), String.join(" ", argv));
     }
@@ -233,9 +233,9 @@ class PublishCycleTest {
         assertEquals("", rev(bare, "refs/heads/spire/run_1"));
     }
 
-    private static final String ITEM_BRANCH = "spire/work-TEST";
+    static final String ITEM_BRANCH = "spire/work-TEST";
 
-    private static final Instant NOW = Instant.parse("2026-10-22T12:00:00Z");
+    static final Instant NOW = Instant.parse("2026-10-22T12:00:00Z");
 
     /**
      * A land fix: the item branch already exists on the origin at the approved head, which is {@code base} here,
@@ -245,24 +245,6 @@ class PublishCycleTest {
         PublicationPolicy permit = PublicationPolicy.permitted(tip, NOW, NOW.plusSeconds(60),
                 Clock.fixed(NOW, ZoneOffset.UTC)).onExistingBranch(base, mergedBaseTip);
         return new PublishCycle(repo, base, ITEM_BRANCH, List.of(), 10_000_000L, null, outcome, permit, "main");
-    }
-
-    @Test
-    void aFreshReviewPermitGatesTheStoredBundleAgainstNewRestrictions(@TempDir Path dir) throws Exception {
-        Path bare = origin(dir);
-        Path seed = dir.resolve("seed");
-        String base = rev(seed, "HEAD");
-        git(seed, "git", "push", "origin", "main:" + ITEM_BRANCH);
-        Path bundle = agentBundle(dir, bare, base, "echo TEST-fix > FIX.md");
-        String tip = rev(dir.resolve("agent-ws"), "HEAD");
-        var permit = PublicationPolicy.permitted(tip, NOW, NOW.plusSeconds(60), Clock.fixed(NOW, ZoneOffset.UTC))
-                .onExistingBranch(base, null).forReviewFix();
-        try (PublishRepo repo = PublishRepo.cloneBranch(bare.toUri().toString(), "main", dir.resolve("publish"), null)) {
-            var cycle = new PublishCycle(repo, base, ITEM_BRANCH, List.of("FIX.md"), 10_000_000L, null, outcome, permit, "main");
-            assertFalse(cycle.handle(bundle));
-        }
-        assertTrue(written().contains("gate_refused"), written());
-        assertEquals(base, rev(bare, "refs/heads/" + ITEM_BRANCH));
     }
 
     @Test

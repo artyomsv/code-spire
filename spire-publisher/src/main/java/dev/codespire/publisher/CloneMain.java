@@ -85,7 +85,7 @@ public final class CloneMain {
             // list entirely: the report was a stack trace on stderr, no JSON line was written, and
             // the run recorded "exit 1" with nothing to say. That is the failure this writer exists
             // to prevent, reached by the one JGit exception that is not part of its API surface.
-            outcome.failed("CLONE_FAILED", "The operation failed");
+            outcome.failed("CLONE_FAILED", Env.diagnostic(e, "The operation failed"));
             return 1;
         }
     }

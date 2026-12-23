@@ -34,7 +34,7 @@ public final class ReadOnlyPublisherMain {
             return;
         }
         if (args.length > 0) {
-            System.err.println("spire-publish-none: unknown argument");
+            new OutcomeWriter().failed("PUBLISHER_MISCONFIGURED", "Unknown read-only publisher argument");
             System.exit(BAD_ARGUMENTS);
         }
         int exitCode = run(System.getenv(), System.out);

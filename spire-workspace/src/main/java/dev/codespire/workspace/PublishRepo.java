@@ -473,11 +473,14 @@ public final class PublishRepo implements AutoCloseable {
      */
     public String pushRef(String sha, String branch, GitCredential credential)
             throws GitAPIException {
-        return pushRef(sha, branch, credential, null);
+        return pushRef(new LeasedUpdate(sha, branch, null), credential);
     }
 
+    public record LeasedUpdate(String sha, String branch, String expected) {}
+
     /** Compare the original head even if another fast-forward became possible after ls-remote. */
-    public String pushRef(String sha, String branch, GitCredential credential, String expected) throws GitAPIException {
+    public String pushRef(LeasedUpdate update, GitCredential credential) throws GitAPIException {
+        String sha = update.sha(), branch = update.branch(), expected = update.expected();
         String destination = Constants.R_HEADS + branch;
         var push = git.push().setRemote(ORIGIN)
                 .setRefSpecs(new RefSpec(sha + ":" + destination))

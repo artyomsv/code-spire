@@ -84,7 +84,7 @@ public final class PublisherMain {
             config = PublisherConfig.fromEnv(System.getenv());
             publication = PublicationPolicy.fromEnv(mode, System.getenv());
         } catch (RuntimeException e) {
-            new OutcomeWriter().failed("PUBLISHER_MISCONFIGURED", "The publisher configuration is invalid");
+            new OutcomeWriter().failed("PUBLISHER_MISCONFIGURED", Env.diagnostic(e, "The publisher configuration is invalid"));
             System.exit(2);
             return;
         }
@@ -100,9 +100,11 @@ public final class PublisherMain {
     static int publish(PublisherConfig config, PublicationPolicy publication, OutcomeWriter outcome) {
         PublicationPolicy.Mode mode = publication.mode();
         int exitCode = 0;
+        boolean cloned = false;
         try (PublishRepo repo = PublishRepo.cloneBranch(config.remoteUri(), config.baseBranch(),
                 Files.createTempDirectory("spire-publish-clone-"), config.credential())) {
 
+            cloned = true;
             PublishCycle cycle = new PublishCycle(repo, config.baseCommit(), config.branch(),
                     config.protectedPaths(), config.bundleMaxBytes(), config.credential(), outcome, publication,
                     config.landingBranch());
@@ -133,7 +135,7 @@ public final class PublisherMain {
             // run worker expects, then the sidecar exits non-zero. Each source is named -- the clone,
             // the temp directory, the poll sleep, the watcher, and anything the cycle raises --
             // rather than caught as Exception, so a new checked type cannot slip in unannounced.
-            outcome.failed("PUBLISHER_FAILED", "The operation failed");
+            outcome.failed(cloned ? "PUBLISHER_FAILED" : "CLONE_FAILED", "The operation failed");
             exitCode = 1;
         } finally {
             // Runs on BOTH paths. System.exit inside the catch skipped this block, so a failed

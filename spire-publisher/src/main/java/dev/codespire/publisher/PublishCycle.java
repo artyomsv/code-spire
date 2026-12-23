@@ -90,14 +90,7 @@ public final class PublishCycle {
         this.outcome = outcome;
         this.publication = publication;
         this.landingBranch = landingBranch;
-        remote = new ReviewPush.Remote() {
-            public Optional<String> read(String destination) throws GitAPIException {
-                return repo.remoteHead(destination, credential);
-            }
-            public void write(String sha, String destination, String expected) throws GitAPIException {
-                repo.pushRef(sha, destination, credential, expected);
-            }
-        };
+        remote = new GitReviewRemote(repo, credential);
     }
 
     PublishCycle withRemote(ReviewPush.Remote remote, ReviewPush.Pause pause) {
@@ -246,7 +239,7 @@ public final class PublishCycle {
                 outcome.failed("PUBLICATION_PERMIT_EXPIRED", "The publication permit is not currently valid");
                 return false;
             }
-            outcome.pushed(repo.pushRef(judged.sha(), branch, credential, publication.expectedRemoteHead()), judged.changes().paths());
+            outcome.pushed(repo.pushRef(new PublishRepo.LeasedUpdate(judged.sha(), branch, publication.expectedRemoteHead()), credential), judged.changes().paths());
             pushFailed = false;
             published = true;
             return true;

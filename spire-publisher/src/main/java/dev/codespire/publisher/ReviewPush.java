@@ -26,13 +26,7 @@ record ReviewPush(PublicationPolicy permit, String branch, Remote remote, Pause 
             try {
                 head = remote.read(branch);
             } catch (GitAPIException unreadable) {
-                if (refusal == null) {
-                    outcome.failed("TRANSPORT_UNRESOLVED", "The destination could not be read");
-                } else if (refusal == Category.MOVED) {
-                    outcome.failed("MOVEMENT_UNRESOLVED", "The destination could not be read");
-                } else {
-                    outcome.failed("REFUSAL_UNRESOLVED", refusal.name());
-                }
+                unreadable(refusal);
                 return false;
             }
             if (head.filter(permit.head()::equals).isPresent()) return pushed(changes);
@@ -47,13 +41,23 @@ record ReviewPush(PublicationPolicy permit, String branch, Remote remote, Pause 
                 return pushed(changes);
             } catch (PushRefusedException rejected) {
                 refusal = rejected.category();
-                writable = refusal == Category.INTERNAL && writes < 3 && waitForRetry(writes);
+                writable = retry(refusal, writes);
             } catch (GitAPIException transport) {
                 refusal = null;
                 writable = false;
             }
             // Even after expiry, interruption or the final write, reconcile once without another push.
         }
+    }
+
+    private boolean retry(Category refusal, int writes) {
+        return refusal == Category.INTERNAL && writes < 3 && waitForRetry(writes);
+    }
+
+    private void unreadable(Category refusal) {
+        if (refusal == null) outcome.failed("TRANSPORT_UNRESOLVED", "The destination could not be read");
+        else if (refusal == Category.MOVED) outcome.failed("MOVEMENT_UNRESOLVED", "The destination could not be read");
+        else outcome.failed("REFUSAL_UNRESOLVED", refusal.name());
     }
 
     private boolean authorized() {
@@ -76,10 +80,10 @@ record ReviewPush(PublicationPolicy permit, String branch, Remote remote, Pause 
             outcome.failed("PUBLICATION_PERMIT_EXPIRED", "The publication permit is not currently valid");
         } else if (refusal == null) {
             outcome.failed("PUSH_TRANSPORT_FAILED", "The forge connection failed");
-        } else if (refusal == Category.INTERNAL) {
-            outcome.internalRefusalOnOriginalHead();
+        } else if (refusal != Category.MOVED) {
+            outcome.refusalOnOriginalHead(refusal.name());
         } else {
-            outcome.failed(refusal == Category.MOVED ? "NON_FAST_FORWARD" : "PUSH_REJECTED", refusal.name());
+            outcome.failed("NON_FAST_FORWARD", refusal.name());
         }
         return false;
     }
