@@ -35,6 +35,7 @@ public class WorkRunWorker {
     @Inject RunTranscript transcript;
     @Inject StoredBuilds stored;
     @Inject KeptWorkUploads uploads;
+    @Inject StoredReads reads;
     @ConfigProperty(name="spire.run.orphan-stale-after-seconds") long staleAfterSeconds;
     private final ActiveWork<String> active=new ActiveWork<>();
     /** Keys a publication's own credential apart from the build's, under the same run id. */

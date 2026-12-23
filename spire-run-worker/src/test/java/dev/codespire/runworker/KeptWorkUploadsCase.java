@@ -165,6 +165,7 @@ abstract class KeptWorkUploadsCase {
         WorkRunWorker worker = new WorkRunWorker();
         worker.runtime = arm;
         worker.uploads = uploads;
+        worker.reads = new FakeStoredReads();
         worker.registry = registry;
         worker.claims = new RunClaimStore() {
             @Override public boolean taken(String id, String slot) {

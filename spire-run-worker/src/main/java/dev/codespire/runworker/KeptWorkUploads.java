@@ -5,15 +5,11 @@ import dev.codespire.contract.store.HeldIn;
 import dev.codespire.objectstore.SignedLink;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
-import dev.codespire.secrets.SecretScrub;
-import dev.codespire.secrets.SignedLinkSecrets;
 import dev.codespire.secrets.WithoutText;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -77,7 +73,7 @@ public class KeptWorkUploads {
             Optional<HeldObject> object = objects.find(gate.runId());
             if (object.isPresent()) {
                 Map<String, String> environment = environmentOf(object.orElseThrow(), gate.life());
-                register(gate.runId(), environment);
+                StoreSecrets.register(gate.runId(), environment);
                 seen.linkGiven();
                 return environment;
             }
@@ -153,7 +149,7 @@ public class KeptWorkUploads {
     /** @return false when the arm has no way to send a build */
     private boolean isTried(PublicationRuntime runtime, Kept kept, Map<String, String> environment) {
         String runId = kept.ready().runId();
-        register(runId, environment);
+        StoreSecrets.register(runId, environment);
         boolean isTried = runtime.storeKeptWork(kept.handle(), environment, kept.seen()::accept);
         if (!isTried) {
             LiveSecrets.forget(runId + LiveSecrets.STORE); // No container was told them.
@@ -161,21 +157,10 @@ public class KeptWorkUploads {
         return isTried;
     }
 
-    private static void register(String runId, Map<String, String> environment) {
-        LiveSecrets.register(runId + LiveSecrets.STORE, () -> SecretScrub.of(secretsIn(environment)));
-    }
-
     /** What a container that sends a build must have, whoever starts it. */
     private Map<String, String> environmentOf(HeldObject object, Duration life) {
         SignedLink link = calls.writeLink(object.storeId(), object.name(), life);
-        return Map.of("SPIRE_STORE_PUT_URL", link.uri().toString(), "SPIRE_STORE_KEY", object.dataKey(),
-                "SPIRE_STORE_RUN", object.runId());
-    }
-
-    private static List<SecretScrub.Credential> secretsIn(Map<String, String> environment) {
-        List<SecretScrub.Credential> secrets =
-                new ArrayList<>(SignedLinkSecrets.of(environment.get("SPIRE_STORE_PUT_URL")));
-        secrets.add(new SecretScrub.Credential(null, environment.get("SPIRE_STORE_KEY")));
-        return secrets;
+        return Map.of(StoreSecrets.PUT_LINK, link.uri().toString(), StoreSecrets.KEY, object.dataKey(),
+                StoreSecrets.RUN, object.runId());
     }
 }

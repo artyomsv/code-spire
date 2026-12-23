@@ -132,7 +132,7 @@ public class RunLauncher {
             // Persist the exact topology before any resource exists; a resumed publisher must
             // neither rebuild an agent invocation nor depend on today's deployment image settings.
             prepared.accept(unit);
-            handle = new UnitWaits(runtime, launch).created(unit);
+            handle = new UnitWaits(runtime, launch).created(launch.observer().startUnit(unit));
         } catch (RuntimeException e) {
             // RUNTIME_UNAVAILABLE or the arm's own named cause (RunFailures), not SANDBOX_LOST: nothing has started,
             // so nothing was lost. The daemon is down or refusing, which is a different person looking in a different

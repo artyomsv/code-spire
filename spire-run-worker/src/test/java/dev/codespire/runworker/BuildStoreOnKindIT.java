@@ -168,6 +168,7 @@ class BuildStoreOnKindIT {
             @Override public void emit(RunEventRecord event, BiConsumer<Void, Throwable> onComplete) { }
         };
         worker.uploads = uploads();
+        worker.reads = new FakeStoredReads();
         return worker;
     }
 

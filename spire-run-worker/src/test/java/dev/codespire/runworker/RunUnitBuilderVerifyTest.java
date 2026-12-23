@@ -44,6 +44,7 @@ class RunUnitBuilderVerifyTest {
         successors.enterprise = builder.enterprise;
         successors.publisherImage = builder.publisherImage;
         successors.maxWallClockSeconds = builder.maxWallClockSeconds;
+        successors.reads = new FakeStoredReads();
     }
 
     String scm(String id) throws Exception {

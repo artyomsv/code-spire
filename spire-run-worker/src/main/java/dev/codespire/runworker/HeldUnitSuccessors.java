@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -45,6 +46,9 @@ public class HeldUnitSuccessors {
     @Inject
     EnterpriseEnvironmentConfig enterprise;
 
+    @Inject
+    StoredReads reads;
+
     /**
      * The verify unit for one attempt against a held build (M4, spec §3.1): a prepare container in the publisher
      * image with the build's own read credential, and one container per check in the build's agent image with
@@ -61,10 +65,7 @@ public class HeldUnitSuccessors {
         }
         RunCommand.ExecuteRun execution = held.execution();
         String volume = VerifyUnitSpec.VOLUME_PREFIX + command.attemptId();
-        ContainerSpec prepare = new ContainerSpec(publisherImage, List.of("spire-verify-prepare"),
-                prepareEnvironment(execution, command),
-                List.of(Mount.readOnly(RunUnitBuilder.HANDOFF, "/handoff"),
-                        Mount.writable(volume, VerifyUnitSpec.WORKSPACE_PATH)));
+        ContainerSpec prepare = prepare(execution, command, Mount.writable(volume, VerifyUnitSpec.WORKSPACE_PATH));
         List<ContainerSpec> checks = command.commands().stream()
                 .map(line -> new ContainerSpec(execution.agentImage(), List.of(line), Map.of(),
                         List.of(Mount.writable(volume, VerifyUnitSpec.WORKSPACE_PATH)), List.of("/bin/sh", "-c")))
@@ -76,6 +77,26 @@ public class HeldUnitSuccessors {
         return new VerifyUnitSpec(command.runId(), command.attemptId(), prepare, checks, enterprise.environment(),
                 RunUnitBuilder.MEMORY_BYTES, RunUnitBuilder.NANO_CPUS, RunUnitBuilder.DISK_BYTES,
                 Duration.ofSeconds(command.timeoutSeconds())).withInternet(internet);
+    }
+
+    /** It rebuilds the checkpoint from the build's disk, or from a build store, and then it mounts no disk of the build. */
+    private ContainerSpec prepare(RunCommand.ExecuteRun execution, RunCommand.VerifyWork command, Mount workspace) {
+        Map<String, String> environment = prepareEnvironment(execution, command);
+        List<String> argv = List.of("spire-verify-prepare");
+        Optional<Map<String, String>> stored =
+                reads.forCheck(command.runId(), Duration.ofSeconds(command.timeoutSeconds()));
+        if (stored.isEmpty()) {
+            return new ContainerSpec(publisherImage, argv, environment,
+                    List.of(Mount.readOnly(RunUnitBuilder.HANDOFF, "/handoff"), workspace));
+        }
+        return new ContainerSpec(publisherImage, argv, fromStore(environment, stored.orElseThrow()), List.of(workspace));
+    }
+
+    private static Map<String, String> fromStore(Map<String, String> environment, Map<String, String> stored) {
+        Map<String, String> reading = new HashMap<>(environment);
+        reading.putAll(stored);
+        reading.put("SPIRE_HANDOFF_DIR", StoredReads.HANDOFF_PATH);
+        return reading;
     }
 
     private Map<String, String> prepareEnvironment(RunCommand.ExecuteRun execution, RunCommand.VerifyWork command) {
@@ -95,6 +116,27 @@ public class HeldUnitSuccessors {
     /** Reuse the retained unit's topology; decrypt only the current SCM credential, never a harness key. */
     public RunUnitSpec publication(RunUnitSpec held, RunCommand.ExecuteWorkRun original,
                                    RunCommand.PublishWorkRun request) {
+        Map<String, String> environment = publicationEnvironment(held, original, request);
+        Optional<Map<String, String>> stored = reads.forPublisher(request.runId(), request.permit().expiresAt());
+        return stored.isEmpty() ? publishing(held, environment, held.publisher().mounts())
+                : publishing(held, fromStore(environment, stored.orElseThrow()), List.of());
+    }
+
+    /**
+     * {@link #publication} with no way to the build, for a permit whose link could not be made. It must never start: it is
+     * only good to find the publisher that an earlier call started.
+     */
+    RunUnitSpec withoutItsBuild(RunUnitSpec held, RunCommand.ExecuteWorkRun original, RunCommand.PublishWorkRun request) {
+        return publishing(held, publicationEnvironment(held, original, request), List.of());
+    }
+
+    private static RunUnitSpec publishing(RunUnitSpec held, Map<String, String> environment, List<Mount> mounts) {
+        return held.withPublisher(new ContainerSpec(held.publisher().image(), List.of("spire-publish-permitted"),
+                environment, mounts));
+    }
+
+    private Map<String, String> publicationEnvironment(RunUnitSpec held, RunCommand.ExecuteWorkRun original,
+                                                       RunCommand.PublishWorkRun request) {
         if (!held.runId().equals(request.runId()) || !original.runId().equals(request.runId())
                 || !original.work().equals(request.permit().work())) {
             throw new IllegalArgumentException("Publication does not match the retained build");
@@ -109,8 +151,6 @@ public class HeldUnitSuccessors {
         env.put("SPIRE_PERMIT_ISSUED_AT", request.permit().issuedAt().toString());
         env.putAll(PublisherEnvironments.existingBranchEnvironment(original, request.permit()));
         env.put("SPIRE_PERMIT_EXPIRES_AT", request.permit().expiresAt().toString());
-        ContainerSpec publisher = new ContainerSpec(held.publisher().image(), List.of("spire-publish-permitted"),
-                env, held.publisher().mounts());
-        return held.withPublisher(publisher);
+        return env;
     }
 }

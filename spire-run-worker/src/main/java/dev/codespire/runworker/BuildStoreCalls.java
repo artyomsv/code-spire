@@ -69,6 +69,13 @@ public class BuildStoreCalls {
         }
     }
 
+    /** A link that reads this one object. It is a secret. */
+    SignedLink readLink(UUID storeId, String name, Duration life) {
+        try (ObjectStore store = open(storeId)) {
+            return store.signedGet(name, life);
+        }
+    }
+
     private ObjectStore open(UUID storeId) {
         StoreConnection connection = stores.find(storeId)
                 .orElseThrow(() -> new IllegalStateException("this worker does not know the build store " + storeId));

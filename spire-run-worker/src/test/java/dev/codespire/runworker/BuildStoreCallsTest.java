@@ -110,4 +110,21 @@ class BuildStoreCallsTest {
         assertEquals(StoreAnswer.THERE, calls.ask(STORE, NAME));
         assertFalse(link.toString().contains("X-Amz-Signature"));
     }
+
+    @Test
+    void theOtherLinkReadsTheObjectAndWritesNothing() throws IOException, InterruptedException {
+        put();
+        SignedLink link = calls.readLink(STORE, NAME, Duration.ofMinutes(1));
+
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            HttpResponse<byte[]> read = client.send(HttpRequest.newBuilder(link.uri()).GET().build(),
+                    HttpResponse.BodyHandlers.ofByteArray());
+            assertEquals(200, read.statusCode());
+            assertEquals(3, read.body().length);
+            HttpResponse<Void> written = client.send(HttpRequest.newBuilder(link.uri())
+                    .PUT(HttpRequest.BodyPublishers.ofByteArray(new byte[] {1})).build(), HttpResponse.BodyHandlers.discarding());
+            assertEquals(403, written.statusCode());
+        }
+        assertEquals(OptionalLong.of(3), calls.size(STORE, NAME));
+    }
 }
