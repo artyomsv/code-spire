@@ -4489,3 +4489,8 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     Check, so each review that gets it fails. Switch such a key off, or add credit.
   - No key has a budget until you set one. An API review from before the upgrade names no key, so "Spent by this app" starts
     too low: set the first budget lower, or count on it from the next reset.
+
+## 2026-12-23 — Review repair publication refusals
+
+The publisher classifies a refused push before discarding forge diagnostics. The reported internal
+error is a possible temporary fault. Its cause remains unconfirmed.

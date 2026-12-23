@@ -67,11 +67,11 @@ public final class VerifyPrepareMain {
             outcome.prepared(head);
             return PREPARED;
         } catch (CheckpointMissingException missing) {
-            outcome.failed("CHECKPOINT_MISSING", missing.getMessage());
+            outcome.failed("CHECKPOINT_MISSING", "The checkpoint is unavailable");
             return CHECKPOINT_MISSING;
         } catch (IllegalStateException | IllegalArgumentException | IOException | GitAPIException | JGitInternalException failed) {
             // A filter driver the tree asks for (LFS) surfaces here as a checkout failure: verify could not run.
-            outcome.failed("VERIFY_PREPARE_FAILED", failed.getClass().getSimpleName() + ": " + failed.getMessage());
+            outcome.failed("VERIFY_PREPARE_FAILED", "The operation failed");
             return FAILED;
         }
     }

@@ -126,8 +126,8 @@ class PublishCycleTest {
         }
 
         assertTrue(written().contains("\"cause\":\"NON_FAST_FORWARD\""), written());
-        assertFalse(written().contains("\"event\":\"pushed\""),
-                "a refusal must never also report a push");
+        assertFalse(written().contains("spire/run_1"), written());
+        assertFalse(written().contains("\"event\":\"pushed\""));
     }
 
     @Test

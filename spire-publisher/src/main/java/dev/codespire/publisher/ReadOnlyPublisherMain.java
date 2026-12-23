@@ -82,7 +82,7 @@ public final class ReadOnlyPublisherMain {
             }
             return publisher.run();
         } catch (IOException | RuntimeException e) {
-            outcome.failed("PUBLISHER_FAILED", e.getClass().getSimpleName() + ": " + e.getMessage());
+            outcome.failed("PUBLISHER_FAILED", "The operation failed");
             return failedAfterTerm(term);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

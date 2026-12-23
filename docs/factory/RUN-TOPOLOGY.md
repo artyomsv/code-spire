@@ -181,6 +181,12 @@ git diff --name-status -M <base> FETCH_HEAD    # the gate's input
 git push origin FETCH_HEAD:refs/heads/<branch>
 ```
 
+The publisher examines the per-ref status and both diagnostic channels in memory. Only a single
+`REJECTED_OTHER_REASON` with an internal error mentioning `commit_refs_rules` can indicate a temporary
+refusal. Evidence of branch movement, access restrictions or policy takes precedence. Missing or
+unknown responses are conservative refusals. Transport failures and local path checks stay separate.
+Only the category leaves the publisher on failure. Success still reports the pushed ref and changed paths.
+
 ### 4.3 Why this is safe, one line each
 
 | Property | Why it holds |

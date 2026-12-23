@@ -471,31 +471,8 @@ public final class PublishRepo implements AutoCloseable {
                 .setCredentialsProvider(provider(credential))
                 .call();
 
-        List<String> refused = new ArrayList<>();
-        boolean attempted = false;
-        boolean nonFastForward = false;
-        for (PushResult result : results) {
-            for (RemoteRefUpdate update : result.getRemoteUpdates()) {
-                attempted = true;
-                if (!accepted(update.getStatus())) {
-                    nonFastForward |= update.getStatus() == RemoteRefUpdate.Status.REJECTED_NONFASTFORWARD;
-                    refused.add(update.getRemoteName() + ": " + update.getStatus()
-                            + (update.getMessage() == null ? "" : " (" + update.getMessage() + ")"));
-                }
-            }
-        }
-        if (!attempted) {
-            // An empty result is not a successful push; it is a push that never happened.
-            throw new PushRefusedException(List.of("no ref update was attempted"));
-        }
-        if (!refused.isEmpty()) {
-            throw nonFastForward ? PushRefusedException.branchMoved(refused) : PushRefusedException.refused(refused);
-        }
+        PushResponse.check(results);
         return "refs/heads/" + branch;
-    }
-
-    private static boolean accepted(RemoteRefUpdate.Status status) {
-        return status == RemoteRefUpdate.Status.OK || status == RemoteRefUpdate.Status.UP_TO_DATE;
     }
 
     /**

@@ -103,7 +103,7 @@ class CloneMainTest {
         assertEquals(1, exit);
         String text = captured.toString();
         assertTrue(text.contains("CLONE_FAILED"), text);
-        assertTrue(text.contains("refs/heads/main"), text);
+        assertFalse(text.contains("refs/heads/main"), text);
         assertFalse(Files.exists(dir.resolve("ws")));
     }
 }

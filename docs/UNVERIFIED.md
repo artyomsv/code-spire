@@ -2929,3 +2929,9 @@ authorized label to one idle item and withhold delivery for another until the li
 scan finds it. Replay each route and check for a single gate under an approval
 policy. Confirm a denied actor cannot admit either fresh control item. Record both
 account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-comparison).
+
+## Review repair publication refusals (2026-12-23)
+
+Live verification is pending. The forge fault on artyomsv/code-spire#648 has not been reproduced.
+Leave the item for artyomsv/code-spire#641 untouched until deployment. An operator will then select
+Recheck and record the observed transition and round without manual cleanup or a forced push.

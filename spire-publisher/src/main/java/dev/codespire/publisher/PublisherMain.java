@@ -134,7 +134,7 @@ public final class PublisherMain {
             // run worker expects, then the sidecar exits non-zero. Each source is named -- the clone,
             // the temp directory, the poll sleep, the watcher, and anything the cycle raises --
             // rather than caught as Exception, so a new checked type cannot slip in unannounced.
-            outcome.failed("PUBLISHER_FAILED", e.getClass().getSimpleName() + ": " + e.getMessage());
+            outcome.failed("PUBLISHER_FAILED", "The operation failed");
             exitCode = 1;
         } finally {
             // Runs on BOTH paths. System.exit inside the catch skipped this block, so a failed
@@ -154,7 +154,7 @@ public final class PublisherMain {
             return EndedHandoff.publish(config.handoffDir(), cycle) ? 0 : 1;
         } catch (IOException | GitAPIException | RuntimeException e) {
             // The same process boundary as publish above.
-            outcome.failed("PUBLISHER_FAILED", e.getClass().getSimpleName() + ": " + e.getMessage());
+            outcome.failed("PUBLISHER_FAILED", "The operation failed");
             return 1;
         } finally {
             PublishRepo.releaseAllPackWindows();
@@ -174,7 +174,7 @@ public final class PublisherMain {
             return EndedGate.gate(config.handoffDir(), cycle, outcome) ? 0 : 1;
         } catch (IOException | GitAPIException | RuntimeException e) {
             // The same process boundary as publish above.
-            outcome.failed("PUBLISHER_FAILED", e.getClass().getSimpleName() + ": " + e.getMessage());
+            outcome.failed("PUBLISHER_FAILED", "The operation failed");
             return 1;
         } finally {
             PublishRepo.releaseAllPackWindows();
