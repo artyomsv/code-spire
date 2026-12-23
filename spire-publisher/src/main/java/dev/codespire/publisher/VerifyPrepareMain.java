@@ -50,7 +50,7 @@ public final class VerifyPrepareMain {
             handoff = Path.of(Env.required(env, "SPIRE_HANDOFF_DIR"));
             maxBytes = Long.parseLong(Env.required(env, "SPIRE_BUNDLE_MAX_BYTES"));
         } catch (RuntimeException misconfigured) {
-            new OutcomeWriter(stdout).failed("PUBLISHER_MISCONFIGURED", misconfigured.getMessage());
+            new OutcomeWriter(stdout).failed("PUBLISHER_MISCONFIGURED", "The preparation configuration is invalid");
             return MISCONFIGURED;
         }
         return prepare(remote, base, head, new GitCredential(username, secret), workspace, handoff, maxBytes,

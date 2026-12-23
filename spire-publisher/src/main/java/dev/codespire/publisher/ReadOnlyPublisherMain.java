@@ -34,7 +34,7 @@ public final class ReadOnlyPublisherMain {
             return;
         }
         if (args.length > 0) {
-            System.err.println("spire-publish-none: unknown argument " + args[0]);
+            System.err.println("spire-publish-none: unknown argument");
             System.exit(BAD_ARGUMENTS);
         }
         int exitCode = run(System.getenv(), System.out);

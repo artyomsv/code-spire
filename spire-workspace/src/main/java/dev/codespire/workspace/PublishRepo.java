@@ -83,13 +83,12 @@ public final class PublishRepo implements AutoCloseable {
     /** A BARE clone: no working tree exists, so none can be written into. */
     public static PublishRepo cloneBranch(String remoteUri, String branch, Path dir,
                                           GitCredential credential) throws GitAPIException, IOException {
-        Git git = Git.cloneRepository()
+        Git git = ForgeCall.run(Git.cloneRepository()
                 .setURI(remoteUri)
                 .setDirectory(dir.toFile())
                 .setBare(true)
                 .setBranch(branch)
-                .setCredentialsProvider(provider(credential))
-                .call();
+                .setCredentialsProvider(provider(credential)));
         return new PublishRepo(git, dir, Files.createTempDirectory("spire-publish-"));
     }
 
@@ -384,8 +383,8 @@ public final class PublishRepo implements AutoCloseable {
      */
     public Optional<String> remoteHead(String branch, GitCredential credential) throws GitAPIException {
         String ref = Constants.R_HEADS + branch;
-        for (Ref advertised : git.lsRemote().setRemote(ORIGIN).setHeads(true)
-                .setCredentialsProvider(provider(credential)).call()) {
+        for (Ref advertised : ForgeCall.run(git.lsRemote().setRemote(ORIGIN).setHeads(true)
+                .setCredentialsProvider(provider(credential)))) {
             if (advertised.getName().equals(ref) && advertised.getObjectId() != null) {
                 return Optional.of(advertised.getObjectId().name());
             }
@@ -465,11 +464,10 @@ public final class PublishRepo implements AutoCloseable {
      */
     public String pushRef(String sha, String branch, GitCredential credential)
             throws GitAPIException {
-        Iterable<PushResult> results = git.push()
+        Iterable<PushResult> results = ForgeCall.run(git.push()
                 .setRemote(ORIGIN)
                 .setRefSpecs(new RefSpec(sha + ":refs/heads/" + branch))
-                .setCredentialsProvider(provider(credential))
-                .call();
+                .setCredentialsProvider(provider(credential)));
 
         PushResponse.check(results);
         return "refs/heads/" + branch;

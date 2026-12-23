@@ -21,8 +21,7 @@ class OutcomeWriterTest {
 
     @Test
     void theCredentialNeverReachesAFailureLine() {
-        // Failure details quote exception messages, and a transport exception quotes the URL it
-        // tried. Refusing userinfo in the URI closes the front door; this closes the one behind it.
+        // A transport diagnostic may quote an entire remote URL, including unknown credentials.
         ByteArrayOutputStream captured = new ByteArrayOutputStream();
         OutcomeWriter writer = new OutcomeWriter(new PrintStream(captured, true, StandardCharsets.UTF_8), SECRET);
 
@@ -31,7 +30,7 @@ class OutcomeWriterTest {
         String line = captured.toString(StandardCharsets.UTF_8);
         assertFalse(line.contains(SECRET), line);
         assertTrue(line.contains("\"cause\":\"PUSH_FAILED\""), line);
-        assertTrue(line.contains("https://bot:" + SecretScrub.REDACTED + "@host/x"), line);
+        assertFalse(line.contains("@host/x"), line);
     }
 
     @Test
@@ -50,8 +49,8 @@ class OutcomeWriterTest {
         String line = captured.toString(StandardCharsets.UTF_8);
         assertFalse(line.contains(encoded), line);
         assertFalse(line.contains(basic), line);
-        assertTrue(line.contains("https://bot:" + SecretScrub.REDACTED + "@host/x"), line);
-        assertTrue(line.contains("Basic " + SecretScrub.REDACTED), line);
+        assertFalse(line.contains("@host/x"), line);
+        assertFalse(line.contains("Basic "), line);
     }
 
     /** The artifact and summary are model output, and a model can echo whatever reached its environment. */
@@ -202,12 +201,24 @@ class OutcomeWriterTest {
         OutcomeWriter writer = new OutcomeWriter(new PrintStream(captured, true, StandardCharsets.UTF_8),
                 "bot", "sh0rt1");
 
-        writer.failed("PUSH_REJECTED", "remote rejected https://bot:sh0rt1@host/x");
+        writer.artifact("TEST attempt sh0rt1");
 
         String line = captured.toString(StandardCharsets.UTF_8);
         assertFalse(line.contains("sh0rt1"),
                 "a six-character forge password is what Gitea issues, and this process holds the git "
                         + "WRITE token: " + line);
         assertTrue(line.contains(SecretScrub.REDACTED), line);
+    }
+    @Test
+    void onlyAllowlistedRefusalCategoriesReachStdout() {
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        OutcomeWriter writer = new OutcomeWriter(new PrintStream(captured, true, StandardCharsets.UTF_8));
+        writer.failed("PUSH_REJECTED", "INTERNAL");
+        writer.failed("PUSH_REJECTED", "INTERNAL refs/heads/TEST-secret");
+        writer.failed("REMOTE_HEAD_MOVED", "refs/heads/TEST-secret");
+        String output = captured.toString(StandardCharsets.UTF_8);
+        assertTrue(output.contains("INTERNAL"));
+        assertTrue(output.contains("UNKNOWN"));
+        assertFalse(output.contains("TEST-secret"));
     }
 }

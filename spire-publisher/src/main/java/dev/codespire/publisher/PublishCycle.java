@@ -208,6 +208,7 @@ public final class PublishCycle {
     private boolean push(Judged judged) {
         // Check after reading/diffing/gating, immediately before the network write. A permit
         // that expired during an expensive bundle read is no longer authority to publish it.
+        pushFailed = true;
         if (!publication.validNow()) {
             outcome.failed("PUBLICATION_PERMIT_EXPIRED", "The publication permit is not currently valid");
             return false;
@@ -218,6 +219,7 @@ public final class PublishCycle {
                 return false;
             }
             outcome.pushed(repo.pushRef(judged.sha(), branch, credential), judged.changes().paths());
+            pushFailed = false;
             published = true;
             return true;
         } catch (PushRefusedException refusal) {
@@ -226,7 +228,6 @@ public final class PublishCycle {
         } catch (GitAPIException transport) {
             outcome.failed("PUSH_TRANSPORT_FAILED", "The forge connection failed");
         }
-        pushFailed = true;
         return false;
     }
 

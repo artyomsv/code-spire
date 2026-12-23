@@ -77,15 +77,14 @@ public final class PublisherMain {
         // Before the config, so a corporate deployment gets the same transport the init clone
         // got. The push is the other git call that meets the proxy, and it is the one whose
         // failure costs an entire agent run.
-        CorporateTransport.apply(System.getenv());
         PublisherConfig config;
         PublicationPolicy publication;
         try {
+            CorporateTransport.apply(System.getenv());
             config = PublisherConfig.fromEnv(System.getenv());
             publication = PublicationPolicy.fromEnv(mode, System.getenv());
-        } catch (IllegalStateException e) {
-            // A refusal names the variable, never its value.
-            new OutcomeWriter().failed("PUBLISHER_MISCONFIGURED", e.getMessage());
+        } catch (RuntimeException e) {
+            new OutcomeWriter().failed("PUBLISHER_MISCONFIGURED", "The publisher configuration is invalid");
             System.exit(2);
             return;
         }
