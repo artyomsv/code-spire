@@ -83,7 +83,7 @@ finished build is to go to; `startStore` is the store of the build it starts fro
 with one exception: `ExecuteWorkRun.withExecution` drops `startStore` when the new execution starts from the base. No service saves
 a command with its stores: each row keeps `withStore(null)` or `withoutStores()`, so a deleted store leaves no copy of its keys.
 `RunWorkReady.heldIn` is `HeldIn(kind, storeId, host, why)`: `DISK` or `STORE`. `why` is one word for why the build is on a
-disk although a store was asked for: a cause of the upload, `bundle_not_proved`, `store_unreadable`, `no_report`, `not_confirmed` or `not_supported`. The orchestrator adds
+disk although a store was asked for: a cause of the upload such as `unreachable` or `address_refused`, or `bundle_not_proved`, `store_unreadable`, `no_report`, `not_confirmed` or `not_supported`. The orchestrator adds
 `keys_unreadable` itself when it could not open the saved keys and sent no store. A ready of a plan step that committed nothing
 (`empty`) names no place.
 `RunWorkStoreUnavailable(runId, attemptId, permitIssuedAt)` on `cs.run-results` is no outcome: the run worker asked the store
