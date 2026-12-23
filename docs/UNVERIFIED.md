@@ -50,9 +50,11 @@ upload never costs a build.
 - **A cloud store and TLS.** The cluster test uses `http` to a private address. An `https` link from a gate pod was never followed.
 - **A store in the same cluster.** The rule with a namespace and pod labels is tested as a rendered policy and not with traffic.
 - **A slow or large upload in a pod.** Time-outs are tested in the gate's process with a stand-in, and the size of `/tmp` as a number.
-- **A gate that is lost during the upload.** The build is ready when the run worker read the line `gate_done`. While the pod runs it looks for that
-  line about every five seconds, so a pod that is lost with its log right after the line still costs the build. Tested against a
-  stand-in for the Kubernetes API: no real node was drained and no real gate was evicted.
+- **A gate that is lost during the upload.** A second gate answers for it. Tested against a stand-in for the Kubernetes API, and on kind for
+  two gates of one build, one after the other, with a stand-in publisher. No real node was drained and no real gate was evicted. When the node itself is lost, its pod
+  stays, and the build fails after 60 seconds although its disk may be whole.
+- **The time of the gates when the build fails.** For a failed build the ticket is charged with the whole time of the run, the gates
+  included, and a second gate makes that longer: up to 16 minutes more at the defaults. Only a ready build says its active time.
 - **Two clocks.** The gate gets the end of its time as a moment of the run worker's clock and compares it with the clock of its node. A
   node that is ahead ends the upload too early, and the build is then on its disk only. A node that is behind may let it run past the end;
   the build is ready then too. Neither was tried.

@@ -104,9 +104,12 @@ to prove a bundle with and only the other one has the link:
 On Kubernetes one container does both: the gate runs there after the agent (`--agent-ended`), and gets the link in its own Secret. It
 proves the bundle and uploads it after its checkpoint lines, and prints `{"event":"stored","bytes":…}` or `store_failed`. Its exit
 code is the one of the check. Without a link it proves nothing.
-Before any of this it prints `{"event":"gate_done","head":…}`: every bundle has passed, and that head is the build. The run worker takes
-a gate as finished when it printed this for its last checkpoint, also when its container was then killed or lost. After the upload it
-prints its last step summary, its last checkpoint and `gate_done` once more, because a long wait can cost the start of a log.
+It prints the step summary first and, for a build, once more after the last checkpoint, because a log that is full loses its first part.
+A gate that runs after the agent and has no build to report prints `{"event":"nothing_to_publish"}`. So a log without a checkpoint, a refusal, a
+failure or this line is a log that was lost. When the gate's end or its answer cannot be read, the run worker has the
+gate run once more, without a link and without a key (`PublicationRuntime.gateAgain`). The lines of the second one count and those of the first do
+not. The build then stays on its disk, and `why` is the cause that the first gate gave or `no_report`. There is no third gate, and never a second
+publisher that pushes.
 
 Their environment is made for each container by the run worker. An operator sets none of it:
 

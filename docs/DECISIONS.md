@@ -62,9 +62,13 @@ is moved yet).**
 - **The gate of a held build sends it.** It has the clone that proves the bundle, it runs after the agent has ended, and it is the
   last pod of the build. It prints its checkpoint first, then uploads, and ends with the exit code that the check gave. So an
   upload that fails, hangs or runs out of time changes nothing about the build: it is ready on its disk, and says why.
-- **A gate that is stopped during the upload does not cost the build.** Before the upload it says `gate_done`: every bundle has passed.
-  The run worker reads the gate's log up to there while the pod still runs. A build whose gate said it is ready, whatever happened to the
-  pod after that. A gate that did not say it is no answer, as before.
+- **A gate whose answer is lost is run once more.** Its pod can be evicted, its log cut or begun anew, or its time over during the
+  upload, while the build is whole on its disk. A gate changes nothing: it reads the disk, clones from the forge and pushes nothing. So the arm removes the first
+  gate, waits until it is gone and makes a second one without a link and without a key. That one decides. The copy counts as not
+  confirmed, and nobody asks the store about it. There is no third gate, and none for a build that was stopped meanwhile. When the first pod cannot be removed, for
+  example on a lost node, the build fails as before. **Never a second publisher that pushes:** the first may have pushed.
+  Rejected: a copy of the log while the gate still works, and lines that are repeated after the upload. Both only make the time shorter in
+  which an answer can be lost. The price is time: the record of a build may wait for two gates, so its limit is 105 minutes and not 90.
 - **The time of the upload is not the build's.** The active time of a build ends before its gate starts, so a slow store takes nothing
   from the time limit of the ticket.
 - **The link and the data key exist only in the Secret of that one pod,** which is made with the pod and deleted after it. They are

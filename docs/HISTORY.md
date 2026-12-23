@@ -4630,7 +4630,10 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     it keeps every disk. A retry took
     an object in the store for a readable start, and then failed because its disk was gone: now the disk alone decides. The time of the
     upload counted against the ticket's time limit: now the active time ends before the gate starts. And a gate that was killed during the
-    upload lost a build that had passed: now it says `gate_done` first, and the run worker reads that while the pod still runs.
+    upload lost a build that had passed. The first repair read the gate's log early and made the gate repeat its lines. The review showed that an answer could
+    still get lost, so both are gone: now the arm makes the gate once more, without a link, and the second one decides. Only the small step summary is still
+    printed twice, before the first and after the last checkpoint. A publisher that
+    pushes is never made twice.
   - **An upload that nobody confirmed is shown.** Its object may be in the bucket although no build is recorded there, so the delete of an
     earlier store warns about it too.
 
@@ -4768,6 +4771,12 @@ reading the code of both versions.
 **The active time of a build on Kubernetes is shorter now,** also with Disk selected: the start and the work of its gate pod no longer count. So
 the "Active compute" of a run and the time that a ticket has used are a little lower for new builds than for old ones. Docker did not
 change.
+
+**If you set the record age of the build lane yourself on Kubernetes**
+(`MP_MESSAGING_INCOMING_RUN_COMMANDS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`), raise it to 6300000, the new default. A held build may now have two gate
+pods after its agent, so the run worker needs 5,700,000 at the default times and refuses to start with less. If you raised one of
+these times, the need grows by more: each extra second of `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` counts twice, of `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` five
+times and of `SPIRE_RUN_K8S_SEAL_DEADLINE` four times. On Docker nothing changes.
 
 **Check three lists of address blocks before the update, on Kubernetes.** The run worker now refuses to start when a block in
 `runWorker.runs.egress.extraCidrs`, `agentCidrs` or `deniedCidrs` is not a plain `address/prefix`: with a leading zero, a sign, a dot at the end
