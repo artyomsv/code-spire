@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.*;
 import dev.codespire.contract.work.*;
+import dev.codespire.orchestrator.work.FactoryActivity.Webhook;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import org.junit.jupiter.api.*;
@@ -18,18 +19,18 @@ class WorkGateTakeoverIT extends WorkGateFixture {
     }
 
     @Test void externalBotPushInvalidatesAnInFlightResumeWithoutReplacingTheCause() throws Exception {
-        var activity=activityAtLandGate();
+        FactoryActivity activity=activityAtLandGate();
         activity.replay(activity.delivery(FactoryActivity.Action.CONVERSATION,FactoryActivity.Sender.HUMAN,1));
-        var first=store.load(itemId);
+        WorkItemEvent first=store.load(itemId);
         long revision=store.history(itemId).size();
-        var observed=transitions.observe(first);
-        activity.replay(activity.botPush("c".repeat(40),2));
+        WorkItemTransitions.Observation observed=transitions.observe(first);
+        activity.replay(activity.webhook(Webhook.push("c".repeat(40)),FactoryActivity.Sender.BOT,2));
         activity.receipts(1,"ignored_bot");
         assertEquals(revision+1,store.history(itemId).size());
-        var stale=transitions.resumeControlled(itemId,revision,observed,"TEST-operator","TEST-reviewed",HEAD);
+        WorkItemTransitions.Outcome stale=transitions.resumeControlled(itemId,revision,observed,"TEST-operator","TEST-reviewed",HEAD);
         assertEquals(409,stale.status());
         assertEquals("work_item_changed",stale.reason());
-        var suspended=store.load(itemId);
+        WorkItemEvent suspended=store.load(itemId);
         assertEquals("BRANCH_UPDATED",suspended.milestone());
         assertEquals(first.control(),suspended.control());
         assertEquals("suspended",suspended.workflowStatus());
@@ -68,8 +69,8 @@ class WorkGateTakeoverIT extends WorkGateFixture {
 
         execute("UPDATE scm_provider SET bot_account_id='900777' WHERE id=?",account);
         var activity=new FactoryActivity(this,consumer,itemId);
-        activity.replay(activity.webhook("push",null,900001,FactoryActivity.Sender.BOT,1,""));
-        activity.replay(activity.webhook("push",null,900777,FactoryActivity.Sender.BOT,2,""));
+        activity.replay(activity.delivery(FactoryActivity.Action.PUSH,FactoryActivity.Sender.BOT.withId(900001),1));
+        activity.replay(activity.delivery(FactoryActivity.Action.PUSH,FactoryActivity.Sender.BOT.withId(900777),2));
         activity.receipts(2,"recorded_machine");
         activity.receipts(0,"ignored_bot");
         assertEquals("OPEN",store.load(itemId).gate().state());
@@ -139,13 +140,13 @@ class WorkGateTakeoverIT extends WorkGateFixture {
     @Test void fixUsesStableActorPermissionBeforeBotExemption() throws Exception {
         var activity=activityAtLandGate();
         assertTrue(permissions.authorize(repository,"900123").allowed());
-        activity.replay(activity.webhook("issue_comment","created",900123,FactoryActivity.Sender.BOT,1,"/fix"));
+        activity.replay(activity.webhook(Webhook.FIX,FactoryActivity.Sender.BOT.withId(900123),1));
         activity.receipts(1,"authorized_fix");
         assertFalse(permissions.authorize(repository,"900456").allowed());
-        activity.replay(activity.webhook("issue_comment","created",900456,FactoryActivity.Sender.BOT,2,"/fix"));
+        activity.replay(activity.webhook(Webhook.FIX,FactoryActivity.Sender.BOT,2));
         activity.receipts(1,"ignored_bot");
         assertEquals("OPEN",store.load(itemId).gate().state());
-        activity.replay(activity.webhook("issue_comment","created",900456,FactoryActivity.Sender.HUMAN,3,"/fix"));
+        activity.replay(activity.webhook(Webhook.FIX,FactoryActivity.Sender.HUMAN.withId(900456),3));
         activity.receipts(1,"suspended");
         assertEquals("900456",store.load(itemId).control().operator());
     }
@@ -155,15 +156,15 @@ class WorkGateTakeoverIT extends WorkGateFixture {
         String reviewPath="/repos/"+scope+"/pulls/42/reviews/17";
         forge.stubFor(get(urlEqualTo(reviewPath)).willReturn(okJson(
                 "{\"id\":17,\"state\":\"APPROVED\",\"commit_id\":\""+HEAD+"\",\"user\":{\"id\":900123,\"type\":\"Bot\"}}")));
-        activity.replay(activity.webhook("pull_request_review","submitted",900123,FactoryActivity.Sender.BOT,1,"APPROVED"));
+        activity.replay(activity.webhook(Webhook.APPROVAL,FactoryActivity.Sender.BOT.withId(900123),1));
         forge.verify(getRequestedFor(urlEqualTo(reviewPath)));
         assertEquals(0,resolved());
         activity.receipts(0,"ignored_bot");
         approval("APPROVED",OLD_HEAD);
-        activity.replay(activity.webhook("pull_request_review","submitted",900123,FactoryActivity.Sender.HUMAN,2,"APPROVED"));
+        activity.replay(activity.webhook(Webhook.APPROVAL,FactoryActivity.Sender.HUMAN,2));
         assertEquals(0,resolved());
         approval("APPROVED",HEAD);
-        activity.replay(activity.webhook("pull_request_review","submitted",900123,FactoryActivity.Sender.HUMAN,3,"APPROVED"));
+        activity.replay(activity.webhook(Webhook.APPROVAL,FactoryActivity.Sender.HUMAN,3));
         assertEquals(1,resolved());
     }
 
@@ -175,7 +176,7 @@ class WorkGateTakeoverIT extends WorkGateFixture {
         var first=resource.get(itemId);
         assertEquals(HEAD,first.control().observedHead());
         assertEquals(new WorkControl.Takeover("TEST-person","pushed to the branch"),first.control().takeover());
-        String later=activity.webhook("issue_comment","created",900456,FactoryActivity.Sender.HUMAN,2,"TEST-private@example.invalid");
+        String later=activity.webhook(Webhook.PRIVATE_COMMENT,FactoryActivity.Sender.HUMAN.withId(900456),2);
         activity.replay(later);
         activity.replay(activity.delivery(FactoryActivity.Action.REVIEW,FactoryActivity.Sender.BOT,3));
         activity.receipts(1,"already_suspended");

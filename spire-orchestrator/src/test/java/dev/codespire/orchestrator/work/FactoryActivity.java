@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.contract.event.*;
 import dev.codespire.contract.port.RawWebhook;
+import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.scm.github.GitHubIngress;
 import java.nio.charset.StandardCharsets;
@@ -25,14 +26,23 @@ final class FactoryActivity {
         Action(String event,String action) {this.event=event;this.action=action;}
     }
 
-    enum Sender {
-        BOT(900456,"Bot","TEST-scanner[bot]"),
-        HUMAN(900123,"User","TEST-person");
+    record Sender(long id,String type,String login) {
+        static final Sender BOT=new Sender(900456,"Bot","TEST-scanner[bot]");
+        static final Sender HUMAN=new Sender(900123,"User","TEST-person");
 
-        final long id;
-        final String type,login;
-        Sender(long id,String type,String login) {this.id=id;this.type=type;this.login=login;}
+        Sender withId(long actor) {return new Sender(actor,type,login);}
     }
+
+    record Webhook(String event,String action,String content) {
+        static final Webhook FIX=new Webhook("issue_comment","created","/fix");
+        static final Webhook PRIVATE_COMMENT=new Webhook("issue_comment","created","TEST-private@example.invalid");
+        static final Webhook APPROVAL=new Webhook("pull_request_review","submitted","APPROVED");
+        static final Webhook MERGE=new Webhook("pull_request","closed","merged");
+        static final Webhook CLOSE=new Webhook("pull_request","closed","closed");
+
+        static Webhook push(String head) {return new Webhook("push",null,head);}
+    }
+
     static final String EXTERNAL="TEST external scanning finding";
 
     private final WorkFixture fixture;
@@ -46,59 +56,54 @@ final class FactoryActivity {
     }
 
     String delivery(Action action,Sender sender,int number) throws Exception {
-        return webhook(action.event,action.action,sender.id,sender,number,EXTERNAL);
+        Webhook hook=action==Action.PUSH ? Webhook.push(item.progress().execution().head())
+                :new Webhook(action.event,action.action,EXTERNAL);
+        return webhook(hook,sender,number);
     }
 
-    String webhook(String event,String action,long actor,Sender sender,int number,String content) throws Exception {
-        return encode(payload(event,action,number,content),event,actor,sender,number);
-    }
-
-    String botPush(String head,int number) throws Exception {
-        var root=payload("push",null,number,"").put("after",head);
-        return encode(root,"push",Sender.BOT.id,Sender.BOT,number);
-    }
-
-    private String encode(ObjectNode root,String event,long actor,Sender sender,int number) throws Exception {
-        var mapper=fixture.mapper;
-        root.putObject("sender").put("id",actor).put("type",sender.type).put("login",sender.login);
-        var raw=signed(event,mapper.writeValueAsBytes(root));
-        var ingress=new GitHubIngress(WorkFixture.SECRET,mapper,Set.of("fix"));
+    String webhook(Webhook hook,Sender sender,int number) throws Exception {
+        ObjectNode root=payload(hook,sender,number);
+        RawWebhook raw=signed(hook.event(),fixture.mapper.writeValueAsBytes(root));
+        GitHubIngress ingress=new GitHubIngress(WorkFixture.SECRET,fixture.mapper,Set.of("fix"));
         assertTrue(ingress.verifySignature(raw));
-        var activity=assertInstanceOf(IntegrationEvent.RepositoryActivity.class,ingress.activity(raw).getFirst());
-        assertEquals(sender==Sender.BOT,activity.attribution().bot());
-        return mapper.writeValueAsString(new RepositoryDelivery(fixture.repository,UUID.randomUUID(),1,"github",
+        IntegrationEvent.RepositoryActivity activity=assertInstanceOf(IntegrationEvent.RepositoryActivity.class,ingress.activity(raw).getFirst());
+        assertEquals("Bot".equals(sender.type()),activity.attribution().bot());
+        if("push".equals(hook.event()))assertEquals(hook.content(),activity.head());
+        return fixture.mapper.writeValueAsString(new RepositoryDelivery(fixture.repository,UUID.randomUUID(),1,"github",
                 fixture.forge.baseUrl(),RepositoryEventKind.FACTORY,"TEST-delivery-"+number,activity));
     }
 
-    private ObjectNode payload(String event,String action,int number,String content) {
-        var root=fixture.mapper.createObjectNode();
+    private ObjectNode payload(Webhook hook,Sender sender,int number) {
+        String event=hook.event(),action=hook.action(),content=hook.content();
+        ObjectNode root=fixture.mapper.createObjectNode();
+        root.putObject("sender").put("id",sender.id()).put("type",sender.type()).put("login",sender.login());
         root.putObject("repository").put("full_name",fixture.scope);
         if(action!=null)root.put("action",action);
-        target(root,event,action,content);
+        target(root,hook);
         if(event.endsWith("_comment"))root.putObject("comment").put("id",number).put("body",content);
         if("pull_request_review".equals(event))root.putObject("review").put("id",17).put("body",content)
                 .put("state","APPROVED".equals(content)?"APPROVED":"COMMENTED");
         return root;
     }
 
-    private void target(ObjectNode root,String event,String action,String content) {
-        var execution=item.progress().execution();
+    private void target(ObjectNode root,Webhook hook) {
+        WorkExecution execution=item.progress().execution();
         long pr=execution.pullRequest().number();
-        if("push".equals(event)) {
-            root.put("ref","refs/heads/"+item.control().branch()).put("after",execution.head());
-        } else if("issue_comment".equals(event)) {
+        if("push".equals(hook.event())) {
+            root.put("ref","refs/heads/"+item.control().branch()).put("after",hook.content());
+        } else if("issue_comment".equals(hook.event())) {
             root.putObject("issue").put("number",pr).putObject("pull_request");
         } else {
-            var pull=root.putObject("pull_request").put("number",pr);
+            ObjectNode pull=root.putObject("pull_request").put("number",pr);
             pull.putObject("head").put("ref",item.control().branch()).put("sha",execution.head());
-            if("closed".equals(action))close(pull,content);
+            if("closed".equals(hook.action()))close(pull,hook.content());
         }
     }
 
     private static void close(ObjectNode pull,String content) {
         boolean merged="merged".equals(content);
         pull.put("merged",merged);
-        if(merged)pull.putObject("merged_by").put("id",Sender.HUMAN.id);
+        if(merged)pull.putObject("merged_by").put("id",Sender.HUMAN.id());
     }
 
     private static RawWebhook signed(String event,byte[] body) throws Exception {

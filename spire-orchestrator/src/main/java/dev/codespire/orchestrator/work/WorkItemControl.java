@@ -113,16 +113,21 @@ public class WorkItemControl {
 
     private enum Identity { MACHINE, UNCONFIRMED }
 
+    private record Change(WorkItemEvent reference,Activity activity,Identity identity) {}
+
     private void change(String id,Activity activity,WorkActivityPoller.Interval interval) {
         WorkItemEvent reference=store.load(id);
         if(reference==null)return;
         // Forge account reads precede the source, policy and item locks.
-        var identity=!activity.retired() && !"tracker".equals(activity.channel())
+        Identity identity=!activity.retired() && !"tracker".equals(activity.channel())
                 && currentMachine(reference.repositoryId(),activity.actor()) ? Identity.MACHINE : Identity.UNCONFIRMED;
-        QuarkusTransaction.requiringNew().run(()->changeLocked(reference,activity,interval,identity));
+        Change change=new Change(reference,activity,identity);
+        QuarkusTransaction.requiringNew().run(()->changeLocked(change,interval));
     }
 
-    private void changeLocked(WorkItemEvent reference,Activity activity,WorkActivityPoller.Interval interval,Identity identity) {
+    private void changeLocked(Change change,WorkActivityPoller.Interval interval) {
+        WorkItemEvent reference=change.reference();
+        Activity activity=change.activity();
         String id=reference.workItemId(),channel=activity.channel(),delivery=activity.delivery();
         try(Connection c=dataSource.getConnection()) {
             var source=sources.get(c,reference.sourceId(),true).orElseThrow();
@@ -131,7 +136,7 @@ public class WorkItemControl {
             if(interval!=null && !interval.current(c,id))return;
             var history=store.history(id);var item=(WorkItemEvent)history.getLast().payload();
             if(received(c,id,channel,delivery))return;
-            var result=activityResult(item,activity,identity);
+            ActivityResult result=activityResult(item,activity,change.identity());
             if(result.next()!=null)store.appendDecision(c,history,result.next(),"activity:"+channel+":"+delivery);
             receipt(c,id,channel,delivery,result.outcome());
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
@@ -152,7 +157,7 @@ public class WorkItemControl {
         if(activity.duringTakeover(item)) {
             // Resume compares history size under the item lock. Even an exempt sender can
             // invalidate its head read. Keep the original takeover control intact.
-            var update="push".equals(activity.kind())?item.withMilestone("BRANCH_UPDATED"):null;
+            WorkItemEvent update="push".equals(activity.kind())?item.withMilestone("BRANCH_UPDATED"):null;
             return new ActivityResult(bot?"ignored_bot":"already_suspended",update);
         }
         if(bot)return new ActivityResult("ignored_bot",null);

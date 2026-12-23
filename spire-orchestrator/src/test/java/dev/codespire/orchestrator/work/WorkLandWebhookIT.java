@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.IntegrationEvent;
 import dev.codespire.contract.work.*;
+import dev.codespire.orchestrator.work.FactoryActivity.Webhook;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -25,7 +26,7 @@ class WorkLandWebhookIT extends WorkLandFixture {
     @Test void botMergeStillRecordsTheConfirmedMerger() throws Exception {
         String id=atLandGate();mergedBy(PERSON);branchAt(HEAD,204);
         var activity=new FactoryActivity(this,consumer,id);
-        activity.replay(activity.webhook("pull_request","closed",FactoryActivity.Sender.BOT.id,FactoryActivity.Sender.BOT,1,"merged"));
+        activity.replay(activity.webhook(Webhook.MERGE,FactoryActivity.Sender.BOT,1));
         landed(id);
         assertEquals(PERSON,store.load(id).progress().execution().landing().mergedBy());
         assertEquals(1,landings(id));
@@ -35,7 +36,7 @@ class WorkLandWebhookIT extends WorkLandFixture {
     @Test void botCloseStillStopsTheItem() throws Exception {
         String id=atLandGate();branchAt(HEAD,204);
         var activity=new FactoryActivity(this,consumer,id);
-        activity.replay(activity.webhook("pull_request","closed",FactoryActivity.Sender.BOT.id,FactoryActivity.Sender.BOT,1,"closed"));
+        activity.replay(activity.webhook(Webhook.CLOSE,FactoryActivity.Sender.BOT,1));
         assertEquals("stopped",store.load(id).workflowStatus());
         assertEquals("PULL_REQUEST_CLOSED",store.load(id).milestone());
         assertFalse(takenOver(id));
