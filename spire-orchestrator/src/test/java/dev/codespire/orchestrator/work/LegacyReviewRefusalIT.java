@@ -6,6 +6,7 @@ import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.Severity;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.encryption.EncryptionService;
+import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -74,6 +75,14 @@ class LegacyReviewRefusalIT extends WorkReviewChecksFixture {
     @Test void upgradedHandOffRechecksOnceWithoutTheOldBuild() throws Exception {
         incident();
         upgrade();
+        // Restart the readers with only durable evidence. No worker or held unit participates.
+        var reader = new LegacyReviewRefusal();
+        reader.encryption = encryption;
+        reader.mapper = mapper;
+        reader.deliveries = delivery;
+        var restarted = new WorkReviewRecheck();
+        restarted.refusals = reader;
+        QuarkusMock.installMockForType(restarted, WorkReviewRecheck.class);
         var paid = store.load(id);
         int revision = store.history(id).size();
         int sent = publications.size();
@@ -101,7 +110,22 @@ class LegacyReviewRefusalIT extends WorkReviewChecksFixture {
         assertEquals(paid.progress().runs() + 1, current.progress().runs());
         assertEquals(paid.progress().costMillicents(), current.progress().costMillicents());
         assertEquals(sent, publications.size());
+        assertEquals(1, count("SELECT count(DISTINCT call_ref) FROM llm_charge WHERE subject_id=?", run));
         assertFalse(mapper.writeValueAsString(store.history(id)).contains("TEST-secret"));
+    }
+
+    @Test void aCurrentConflictCanReplaceTheOldFindings() throws Exception {
+        incident();
+        remote(HEAD);
+        waitingOnConflict(id);
+        conflicts(HEAD);
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        freshObserver().advance(id);
+        assertEquals(TIP, dispatchedFix().mergedBaseTip());
+        var rounds = fixResource.get(id).rounds();
+        assertEquals(2, rounds.size());
+        assertTrue(rounds.getFirst().superseded());
+        assertEquals("conflict", rounds.getLast().targetKind());
     }
 
     @ParameterizedTest
@@ -110,7 +134,11 @@ class LegacyReviewRefusalIT extends WorkReviewChecksFixture {
         incident();
         remote(HEAD);
         switch (scenario) {
-            case "label" -> execute("UPDATE work_review_fix SET note=NULL WHERE work_item_id=?", id);
+            case "label" -> {
+                execute("UPDATE work_review_fix SET note=NULL WHERE work_item_id=?", id);
+                execute("UPDATE factory_run SET failure_detail=NULL WHERE run_id=?", run);
+                execute("UPDATE work_run_effect SET result_payload=NULL WHERE run_id=?", run);
+            }
             case "unrelated" -> {
                 execute("UPDATE factory_run SET failure_detail='TEST-other' WHERE run_id=?", run);
                 execute("UPDATE factory_run SET failure_detail='PUSH_REJECTED: PushRefusedException: the forge refused the push: refs/heads/'"
@@ -178,7 +206,9 @@ class LegacyReviewRefusalIT extends WorkReviewChecksFixture {
                         + "note=u.note,targets=u.targets FROM " + schema + ".work_review_fix u WHERE f.fix_id=u.fix_id"));
                 assertEquals(1, st.executeUpdate("UPDATE factory_run r SET failure_cause=u.failure_cause,failure_detail=u.failure_detail"
                         + " FROM " + schema + ".factory_run u WHERE r.run_id=u.run_id"));
-                assertEquals(1, st.executeUpdate("UPDATE work_delivery_effect d SET state=u.state,reason=u.reason,"
+                assertEquals(1, st.executeUpdate("UPDATE work_run_effect e SET result_payload=u.result_payload"
+                        + " FROM " + schema + ".work_run_effect u WHERE e.attempt_id=u.attempt_id"));
+                assertEquals(1, st.executeUpdate("UPDATE work_delivery_effect d SET state=u.state,reason=u.reason,permit=u.permit,"
                         + "parked_fix_id=u.parked_fix_id,parked_available=u.parked_available FROM " + schema
                         + ".work_delivery_effect u WHERE d.attempt_id=u.attempt_id"));
             } finally {
