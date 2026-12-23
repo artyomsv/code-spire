@@ -9,6 +9,8 @@ export interface ResumePreview {
   binding: string;
   phase: string;
   generation: number;
+  reservedRestart?: Exclude<ResumeChoice, 'CONTINUE'> | null;
+  closeState?: 'closed' | 'uncertain' | null;
   targets: {
     workBranch: Branch;
     configuredBase: Branch;

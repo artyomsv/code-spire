@@ -122,6 +122,13 @@ function Summary({ preview }: { preview: ResumePreview }) {
     </div>
     <div style={{ overflowWrap: 'anywhere' }}>
       {preview.targets.pullRequest && <p>Pull request #{preview.targets.pullRequest.number} · {preview.targets.pullRequest.url}</p>}
+      {preview.reservedRestart && <p role="status">
+        Reserved restart · {preview.choices.find(o => o.choice === preview.reservedRestart)?.label}.{' '}
+        {preview.closeState === 'closed'
+          ? 'Closure confirmed. Confirm the reserved choice to finish without another close.'
+          : 'Closure is unconfirmed. Check the pull request on the forge. If it is still open, verify the displayed branches and head before closing it manually without deleting the branch. Reopen this preview to reconcile.'}
+      </p>}
+      {preview.targets.pullRequest && <p>Pull request target · {preview.targets.preparedBase.name}</p>}
       {preview.retry && <p>Prepared base {preview.targets.preparedBase.name} at {preview.targets.preparedCommit}
         {' · '}Current tip {preview.targets.preparedBase.head ?? 'unavailable'}</p>}
       {!preview.retry && <p>Work branch {preview.targets.workBranch.name ?? 'unassigned'} · {preview.targets.workBranch.head ?? 'no verified head'}</p>}

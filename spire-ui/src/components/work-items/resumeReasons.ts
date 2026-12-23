@@ -1,4 +1,8 @@
 export const RESUME_REASONS = {
+  restart_close_pending: 'A restart already holds this pull request. Only that choice can finish after confirmed closure.',
+  restart_close_uncertain: 'Closure is unconfirmed. Check the exact pull request on the forge. The factory will not send another close.',
+  restart_ownership_unconfirmed: 'Check the factory author, repository, pull request number, branches, head and merge state.',
+  restart_effect_pending: 'A pending delivery, fix or merge may still affect this pull request. Check its outcome first.',
   resume_choice_not_supported: 'This recovery option is not available for this phase yet.',
   resume_preview_changed: 'The ticket, policy or branch evidence changed.',
   resume_authority_changed: 'The source account or allowed actors changed. Check source permissions.',
