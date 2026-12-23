@@ -89,6 +89,24 @@ public class HeldObjects {
     }
 
     /**
+     * The store confirmed the object, with this size. From here the build counts as one in the store.
+     *
+     * @return false when the row does not wait for it: it names no object, was confirmed before, or was released
+     */
+    boolean stored(String runId, long bytes) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                UPDATE runworker.work_run SET stored_at=now(),stored_bytes=?
+                WHERE run_id=? AND store_id IS NOT NULL AND stored_at IS NULL AND released_at IS NULL
+                """)) {
+            ps.setLong(1, bytes);
+            ps.setString(2, runId);
+            return ps.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw failed(e);
+        }
+    }
+
+    /**
      * Objects of released builds, whoever released them and however: the least recently tried first, each stamped as
      * tried now. An object whose store this worker does not know waits: nobody here could delete it.
      */

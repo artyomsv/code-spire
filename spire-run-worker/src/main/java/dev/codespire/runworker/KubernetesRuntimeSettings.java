@@ -65,6 +65,9 @@ public class KubernetesRuntimeSettings {
     @ConfigProperty(name = "spire.run.k8s.egress.denied-cidrs")
     Optional<List<String>> deniedCidrs;
 
+    @Inject
+    KubernetesStoreSettings store;
+
     @ConfigProperty(name = "spire.run.k8s.dns.namespace")
     String dnsNamespace;
 
@@ -131,7 +134,7 @@ public class KubernetesRuntimeSettings {
                 seal.canaries(required(podIp.orElse(null), POD_IP_VARIABLE)), apiCanary(environment),
                 dnsAddress(resolvConf), dnsNamespace, labels(), allowed, denied, seal.rounds(), seal.timeout(),
                 seal.deadline(), unitStartTimeout, initTimeout, requestCpu, requestMemory, seal.nodeCanary(),
-                new PublishSettings(diskSize, storageClass.orElse(""), publishTimeout), forAgents);
+                new PublishSettings(diskSize, storageClass.orElse(""), publishTimeout), forAgents, store.peer());
     }
 
     private static String apiCanary(Map<String, String> environment) {

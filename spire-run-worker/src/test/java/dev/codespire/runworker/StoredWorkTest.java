@@ -68,6 +68,18 @@ class StoredWorkTest {
         assertEquals(List.of(FakeDeclinedPermits.reportOf(base.permit)), base.reported);
     }
 
+    /** Everything still reads the disk, so a store that is down holds up no build that is there. */
+    @Test
+    void aBuildThatIsStillOnTheDiskIsPublishedWithoutAskingTheStore() {
+        base.builds.answer = StoreAnswer.NO_ANSWER;
+        base.runtime.onDisk = true;
+
+        base.worker.publish(base.permit);
+
+        assertEquals(1, base.publications);
+        assertEquals(0, base.builds.asked);
+    }
+
     @Test
     void theNextPermitPublishesAndMayBringNewerKeys() {
         base.builds.answer = StoreAnswer.NO_ANSWER;
@@ -168,6 +180,19 @@ class StoredWorkTest {
 
             assertFalse(base.events.contains("drop"), answer.name());
         }
+    }
+
+    /** Each pass comes after five seconds, and an arm that removes nothing has nothing to ask for. */
+    @Test
+    void anArmThatRemovesNoDiskAsksNoStore() {
+        base.builds.owedDrops = List.of(run);
+        base.builds.answer = StoreAnswer.THERE;
+        base.runtime.canDrop = false;
+
+        base.worker.recover();
+
+        assertEquals(0, base.builds.asked);
+        assertFalse(base.events.contains("drop"));
     }
 
     @Test

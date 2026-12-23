@@ -15,6 +15,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -65,8 +66,10 @@ class BuildStoreCallsTest {
         assertEquals(StoreAnswer.MISSING, calls.ask(STORE, NAME));
         put();
         assertEquals(StoreAnswer.THERE, calls.ask(STORE, NAME));
+        assertEquals(OptionalLong.of(3), calls.size(STORE, NAME));
 
         calls.delete(STORE, NAME);
+        assertEquals(OptionalLong.empty(), calls.size(STORE, NAME));
 
         assertEquals(StoreAnswer.MISSING, calls.ask(STORE, NAME));
     }
@@ -77,6 +80,7 @@ class BuildStoreCallsTest {
         connection = server.connection(S3TestServer.BUCKET, new StoreKeys("TEST-UNKNOWN-KEY", "TEST-SECRET-NOT-REAL"));
 
         assertEquals(StoreAnswer.NO_ANSWER, calls.ask(STORE, NAME));
+        assertThrows(RuntimeException.class, () -> calls.size(STORE, NAME));
         assertThrows(RuntimeException.class, () -> calls.delete(STORE, NAME));
     }
 

@@ -154,6 +154,14 @@ spire:
         agent-cidrs: ${SPIRE_RUN_K8S_EGRESS_AGENT_CIDRS:}
         # Extra blocks the proxy pod may never reach (pods or nodes on public addresses).
         denied-cidrs: ${SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS:}
+        # The way to a build store on a private address or in the cluster: cidr and port, or namespace, pod-labels
+        # (key=value, comma separated) and port. For the trusted pods of a unit only, never for an agent. The same rule: no
+        # whole private range. It holds no key and selects no store: the dashboard does.
+        store:
+          cidr: ${SPIRE_RUN_K8S_EGRESS_STORE_CIDR:}
+          namespace: ${SPIRE_RUN_K8S_EGRESS_STORE_NAMESPACE:}
+          pod-labels: ${SPIRE_RUN_K8S_EGRESS_STORE_POD_LABELS:}
+          port: ${SPIRE_RUN_K8S_EGRESS_STORE_PORT:}
       dns:
         namespace: ${SPIRE_RUN_K8S_DNS_NAMESPACE:kube-system}
         labels: ${SPIRE_RUN_K8S_DNS_LABELS:k8s-app=kube-dns}

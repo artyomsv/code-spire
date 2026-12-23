@@ -107,6 +107,18 @@ class CheckpointStartTest {
         assertEquals(PREVIOUS, start.readable(retry()).execution().startFromRunId());
     }
 
+    /** Everything still reads the disk, so a store that is down holds up no build that starts from it. */
+    @Test
+    void aCheckpointOnTheDiskIsReadableWhateverTheStoreSays() {
+        stored.answer = StoreAnswer.NO_ANSWER;
+        CheckpointStart start = new CheckpointStart(arm(), stored);
+
+        assertFalse(start.isUnanswered(retry()));
+        assertFalse(start.gone(retry().requiringCheckpoint()));
+        assertEquals(PREVIOUS, start.readable(retry()).execution().startFromRunId());
+        assertEquals(0, stored.asked);
+    }
+
     @Test
     void anObjectThatIsMissingIsGoneUnlessTheDiskStillHasTheBuild() {
         stored.answer = StoreAnswer.MISSING;

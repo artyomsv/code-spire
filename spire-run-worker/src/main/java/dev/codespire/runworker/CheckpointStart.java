@@ -30,12 +30,12 @@ final class CheckpointStart {
     }
 
     /**
-     * The checkpoint is in a build store that gives no answer. It may well be there, so it is not gone, and a retry must
-     * not start from the base for it.
+     * The checkpoint is only in a build store, and that gives no answer. It may well be there, so it is not gone, and a
+     * retry must not start from the base for it. A checkpoint that is still on the disk is read from there.
      */
     boolean isUnanswered(RunCommand.ExecuteWorkRun command) {
         String previous = command.execution().startFromRunId();
-        return previous != null && stored.askAgain(previous) == StoreAnswer.NO_ANSWER;
+        return previous != null && !isOnDisk(command) && stored.askAgain(previous) == StoreAnswer.NO_ANSWER;
     }
 
     /** A plan step's required start that cannot be read (decision 11). */
@@ -57,11 +57,13 @@ final class CheckpointStart {
     }
 
     private boolean isReadable(RunCommand.ExecuteWorkRun command) {
+        if (isOnDisk(command)) {
+            return true;
+        }
         return switch (stored.ask(command.execution().startFromRunId())) {
             // No answer after isUnanswered had one: the launch asks again, and fails if there is still none.
             case THERE, NO_ANSWER -> true;
-            // The disk may still have what the store lost.
-            case MISSING, ON_DISK -> isOnDisk(command);
+            case MISSING, ON_DISK -> false;
         };
     }
 

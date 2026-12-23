@@ -124,6 +124,18 @@ class HeldRunUnitBuilderTest {
         assertFalse(unit.agent().environment().containsKey("SPIRE_STORE_WANTED"),"the agent is not told");
         assertFalse(builder.builtHeld(disk,new CodexAdapter()).unit().publisher().environment().containsKey("SPIRE_STORE_WANTED"));
     }
+    /** The unit is stored for days and the permitted publisher starts days later: a link that writes the object is in neither. */
+    @Test void noStoredUnitAndNoPermittedPublisherHoldsTheLinkOrTheKey() throws Exception {
+        RunCommand.ExecuteWorkRun original=command("TEST-run",null).withStore(new dev.codespire.contract.store.SealedBuildStore(FakeStoredBuilds.STORE,1,"TEST-ciphertext"));
+        RunUnitSpec held=builder.builtHeld(original,new CodexAdapter()).unit();
+        RunUnitSpec permitted=successors.publication(held,original,permit(original.runId(),binding));
+        for (RunUnitSpec unit:List.of(held,permitted)) {
+            for (dev.codespire.runtime.ContainerSpec container:List.of(unit.init(),unit.agent(),unit.publisher())) {
+                assertFalse(container.environment().containsKey("SPIRE_STORE_PUT_URL"));
+                assertFalse(container.environment().containsKey("SPIRE_STORE_KEY"));
+            }
+        }
+    }
     /** Only a plan step may finish empty (M4 slice 3, decision 14): its held publisher alone is told so. */
     @Test void onlyAnEmptyAllowedRunTellsThePublisher() throws Exception {
         RunUnitSpec step=builder.builtHeld(command("TEST-run",null).allowingEmpty(),new CodexAdapter()).unit();

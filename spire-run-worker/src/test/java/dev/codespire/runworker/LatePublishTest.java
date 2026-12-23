@@ -12,6 +12,7 @@ import dev.codespire.runtime.PublishEnd;
 import dev.codespire.runtime.RunHandle;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 
@@ -42,8 +43,9 @@ class LatePublishTest {
         }
 
         @Override
-        public PublishEnd publish(RunHandle handle, Consumer<String> lines) {
+        public PublishEnd publish(RunHandle handle, Map<String, String> store, Consumer<String> lines) {
             lifecycle.add("publish");
+            assertEquals(Map.of(), store, "a run that pushes keeps no build");
             late.forEach(lines);
             if (publishFails != null) {
                 throw publishFails;
@@ -65,6 +67,11 @@ class LatePublishTest {
         @Override
         public void agentEnded() {
             arm.lifecycle.add("agentEnded");
+        }
+
+        @Override
+        public Map<String, String> storeEnvironment(StoreReport seen) {
+            throw new AssertionError("only a held build goes to a store");
         }
 
         @Override

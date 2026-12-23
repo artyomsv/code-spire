@@ -76,6 +76,8 @@ class WorkRunWorkerTest {
             if(alsoPresent!=null)units.add(new RunHandle(alsoPresent,"TEST-previous-unit"));
             return units;
         }
+        @Override public boolean dropsKeptWork(){return canDrop;}
+        boolean canDrop=true;boolean onDisk;@Override public boolean checkpointReadable(RunHandle run){return onDisk||!run.runId().equals(command.runId());}
         boolean drops=true;@Override public boolean dropKeptWork(RunHandle run,PublicationKey key){assertEquals(command.work().publicationKey(),key.value());events.add("drop");return drops;}
         @Override public boolean publicationHeld(RunHandle run){return (present || volumesSurvive) && held;}
         /** What the next verify observes; set by a verify test. */

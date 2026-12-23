@@ -73,14 +73,15 @@ final class LatePublish {
         if (!late) {
             return;
         }
-        boolean isAllowed = observer.mayPublish();
+        Map<String, String> store = held ? observer.storeEnvironment(outcome.stored()) : Map.of();
+        boolean isAllowed = observer.mayPublish(); // The last question: the gate holds the write credential.
         WorkerStopped.check(observer::isAbandoned); // The records were read and a report was sent since the last look.
         if (!isAllowed) {
             end = PublishEnd.notStarted(STOPPED);
             return;
         }
         try {
-            end = runtime.publish(handle, outcome::accept);
+            end = runtime.publish(handle, store, outcome::accept);
         } catch (RuntimeException e) {
             end = PublishEnd.unread(e.getClass().getSimpleName() + ": " + e.getMessage());
         }

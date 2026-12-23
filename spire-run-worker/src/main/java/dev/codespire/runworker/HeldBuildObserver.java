@@ -6,6 +6,7 @@ import dev.codespire.contract.event.RunEventRecord;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
+import java.util.Map;
 import org.jboss.logging.Logger;
 
 /** What {@link WorkRunWorker} is told while a held build runs. Its unit is never released: publication resumes from it. */
@@ -51,6 +52,14 @@ final class HeldBuildObserver implements RunObserver {
         return worker.publicationAllowed(command);
     }
 
+    @Override
+    public Map<String, String> storeEnvironment(StoreReport seen) {
+        if (command.store() == null) {
+            return Map.of();
+        }
+        return worker.uploads.forGate(new KeptWorkUploads.Gate(command.runId(), worker.runtime.publishWindow()), seen);
+    }
+
     /** Only a build that asked for a store, has work, and may still be published. A stop is asked for by the caller. */
     @Override
     public RunResult workKept(RunHandle handle, RunResult decided, StoreReport seen) {
@@ -58,7 +67,8 @@ final class HeldBuildObserver implements RunObserver {
                 || !(worker.runtime instanceof PublicationRuntime publication) || !mayPublish()) {
             return decided;
         }
-        return ready.withHeldIn(worker.uploads.keep(publication, new KeptWorkUploads.Kept(handle, ready, seen)));
+        return ready.withHeldIn(worker.uploads.keep(publication, 
+                new KeptWorkUploads.Kept(handle, ready, seen, this::isAbandoned)));
     }
 
     @Override

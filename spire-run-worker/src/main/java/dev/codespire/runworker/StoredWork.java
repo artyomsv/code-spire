@@ -6,6 +6,7 @@ import dev.codespire.contract.store.HeldIn;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
+import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.secrets.WithoutText;
 import java.util.Optional;
 import org.jboss.logging.Logger;
@@ -40,8 +41,9 @@ final class StoredWork {
             return true; // Its report is sent, or is still owed. The store may answer now, and this permit is taken back.
         }
         Optional<WorkRunStore.Held> held = worker.store.find(request.runId());
-        // A repeated permit of a build that is being published, or was, is the claim's to refuse.
-        if (held.isEmpty() || !"ready".equals(held.orElseThrow().state())
+        // A repeated permit of a build that is being published, or was, is the claim's to refuse. A build that is still on
+        // the disk is published from there, and its store may be down meanwhile.
+        if (held.isEmpty() || !"ready".equals(held.orElseThrow().state()) || isOnDisk(request.runId())
                 || worker.stored.ask(request.runId()) != StoreAnswer.NO_ANSWER || !worker.declined.decline(request)) {
             return false;
         }
@@ -49,11 +51,23 @@ final class StoredWork {
         return true;
     }
 
+    private boolean isOnDisk(String runId) {
+        try {
+            return worker.runtime instanceof PublicationRuntime publication
+                    && publication.checkpointReadable(worker.unitOf(runId));
+        } catch (RuntimeCallFailedException unanswered) {
+            return false; // Then the store is asked.
+        }
+    }
+
     /**
      * Removes from the disk what the store has. A worker that died between the two leaves it to this pass. The store is
      * asked again first, because the disk is the last other copy.
      */
     void dropFromDisk(PublicationRuntime publication) {
+        if (!publication.dropsKeptWork()) {
+            return; // Else each pass would ask the store about builds whose disk stays whatever it says.
+        }
         for (String id : worker.stored.owedDrops()) {
             try {
                 Optional<WorkRunStore.Held> held = worker.store.find(id);

@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.runtime.k8s.KubernetesRuntimeConfig;
+import dev.codespire.runtime.k8s.StorePeer;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -10,6 +11,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -30,6 +32,7 @@ class KubernetesRuntimeSettingsTest {
         settings.podIp = Optional.of("10.0.0.7");
         settings.seal = sealSettings();
         settings.extraCidrs = Optional.empty();
+        settings.store = new KubernetesStoreSettings();
         settings.deniedCidrs = Optional.empty();
         settings.dnsNamespace = "kube-system";
         settings.dnsLabels = Optional.of("k8s-app=kube-dns");
@@ -194,6 +197,59 @@ class KubernetesRuntimeSettingsTest {
         assertEquals(List.of(), config(settings).extraAllowedCidrs());
         settings.agentCidrs = Optional.of(List.of("10.0.0.0/8"));
         assertTrue(refusal(settings).contains("SPIRE_RUN_K8S_EGRESS_AGENT_CIDRS"));
+    }
+
+    /** A store on the internet needs no way of its own, and none is opened. */
+    @Test
+    void noStoreSettingOpensNoWay() {
+        assertNull(config(settings()).store());
+    }
+
+    @Test
+    void aStoreIsABlockOrThePodsOfANamespace() {
+        KubernetesRuntimeSettings settings = settings();
+        settings.store.cidr = Optional.of(" 10.20.30.40/32 ");
+        settings.store.port = Optional.of(9000);
+        assertEquals(StorePeer.block("10.20.30.40/32", 9000), config(settings).store());
+
+        settings.store = new KubernetesStoreSettings();
+        settings.store.namespace = Optional.of("test-store");
+        settings.store.podLabels = Optional.of("app=TEST-store,part=TEST-s3");
+        settings.store.port = Optional.of(8333);
+        assertEquals(StorePeer.pods("test-store", Map.of("app", "TEST-store", "part", "TEST-s3"), 8333),
+                config(settings).store());
+    }
+
+    @Test
+    void aStoreOfHalfAShapeRefusesStartup() {
+        for (KubernetesStoreSettings half : List.of(store("10.20.30.40/32", null, null, null),
+                store(null, null, null, 9000), store(null, "test-store", null, 9000),
+                store(null, null, "app=TEST-store", 9000), store("10.20.30.40/32", "test-store", "app=TEST-store", 9000),
+                store("10.20.30.40/32", null, null, 65_536))) {
+            KubernetesRuntimeSettings settings = settings();
+            settings.store = half;
+
+            assertTrue(refusal(settings).contains("SPIRE_RUN_K8S_EGRESS_STORE_CIDR and"), refusal(settings));
+        }
+    }
+
+    @Test
+    void aStoreBlockHoldingAWholePrivateRangeRefusesStartup() {
+        for (String wide : List.of("10.0.0.0/8", "192.168.0.0/16", "0.0.0.0/0", "169.254.169.254/32", "TEST-host")) {
+            KubernetesRuntimeSettings settings = settings();
+            settings.store = store(wide, null, null, 9000);
+
+            assertTrue(refusal(settings).contains("SPIRE_RUN_K8S_EGRESS_STORE_CIDR holds"), refusal(settings));
+        }
+    }
+
+    private static KubernetesStoreSettings store(String cidr, String namespace, String labels, Integer port) {
+        KubernetesStoreSettings store = new KubernetesStoreSettings();
+        store.cidr = Optional.ofNullable(cidr);
+        store.namespace = Optional.ofNullable(namespace);
+        store.podLabels = Optional.ofNullable(labels);
+        store.port = Optional.ofNullable(port);
+        return store;
     }
 
     @Test
