@@ -1,4 +1,5 @@
-import { useId, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
+import ConfirmDialog from '../ConfirmDialog';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { resumePreview, resumeSuspended, type ResumePreview, type ResumeChoice } from './resumeApi';
 import { workKeys } from './workQueries';
@@ -15,6 +16,13 @@ interface Props {
 export default function ResumeDialog({ id, revision, started, done, cancel }: Props) {
   const title = useId();
   const [choice, select] = useState<ResumeChoice | null>(null);
+  const [confirmation, confirm] = useState<ResumePreview | null>(null);
+  const [changed, setChanged] = useState(false);
+  const active = useRef<symbol | null>(null);
+  useLayoutEffect(() => {
+    active.current = Symbol();
+    return () => { active.current = null; };
+  }, [id, revision]);
   const [note, write] = useState('');
   const query = useQuery({
     queryKey: workKeys.resume(id, revision), queryFn: () => resumePreview(id),
@@ -30,20 +38,54 @@ export default function ResumeDialog({ id, revision, started, done, cancel }: Pr
     retry: false,
   });
   const preview = query.data;
+  useLayoutEffect(() => {
+    confirm(null);
+    select(null);
+  }, [id, revision, preview?.binding]);
   const busy = submit.isPending || submit.isSuccess;
   const stale = preview && preview.revision !== revision;
   const error = submit.error ?? query.error;
   const ready = preview !== undefined && !stale && !query.isFetching && !error;
-  // Restarts will need a separate destructive confirmation.
-  const allowed = ready && choice === 'CONTINUE' && preview.choices.some(o => o.choice === choice && o.available);
+  const option = preview?.choices.find(o => o.choice === choice && o.available);
+  const allowed = ready && option && option.choice !== 'START_OVER';
   function resume() {
-    if (allowed && preview && choice && note.trim() && !busy)
+    if (!allowed || !preview || !choice || !note.trim() || busy) return;
+    if (choice === 'CONTINUE')
       submit.mutate({ expectedRevision: preview.revision, binding: preview.binding, choice, note: note.trim() });
+    else confirm(preview);
+  }
+  function dismiss() {
+    confirm(null);
+    select(null);
+  }
+  async function restart() {
+    if (!confirmation || !option || busy) return;
+    const current = active.current;
+    const fresh = await query.refetch();
+    if (!current || current !== active.current) return;
+    if (!fresh.data || fresh.error || fresh.data.binding !== confirmation.binding || fresh.data.revision !== revision
+        || !fresh.data.choices.some(o => o.choice === option.choice && o.available)) {
+      setChanged(true);
+      dismiss();
+      return;
+    }
+    submit.mutate({ expectedRevision: revision, binding: confirmation.binding, choice: option.choice, note: note.trim() });
   }
   function refresh() {
-    select(null);
+    dismiss();
+    setChanged(false);
     submit.reset();
     void query.refetch();
+  }
+  if (confirmation && option && confirmation.binding === preview?.binding && !stale && !error) {
+    return <ConfirmDialog title={option.label} danger confirmLabel="Confirm restart" busyLabel="Rechecking…"
+      onClose={dismiss} onConfirm={restart} message={<div style={{ overflowWrap: 'anywhere' }}>
+        <Summary preview={confirmation} />
+        <p>Generation {option.generation} · {option.consequence}</p>
+        <p>Target {option.startHead}</p>
+        <Cost builds={option.builds} />
+        <p>Resume note · {note.trim()}</p>
+      </div>} />;
   }
   return <div className="modal-overlay">
     <div className="modal tall" role="dialog" aria-modal="true" aria-labelledby={title}>
@@ -51,10 +93,11 @@ export default function ResumeDialog({ id, revision, started, done, cancel }: Pr
       <div className="modal-body">
         {query.isFetching && <p role="status">Checking the ticket, policy and branch heads…</p>}
         {error && <p role="alert" className="prov-error">{error.message} Refresh the preview before trying again.</p>}
+        {changed && !error && !stale && <p role="alert">The evidence changed. Review the new preview and select again.</p>}
         {stale && <p role="alert">The work item changed. Close this dialog and reopen it from the latest revision.</p>}
         {ready && <>
           <Summary preview={preview} />
-          <Options preview={preview} title={title} busy={busy} choice={choice} select={select} />
+          <Options preview={preview} title={title} busy={busy} choice={choice} select={value => { setChanged(false); select(value); }} />
           <label>Resume note (required)
             <textarea aria-label="Resume note" required disabled={busy} value={note} onChange={e => write(e.target.value)} />
           </label>
@@ -89,6 +132,11 @@ function Summary({ preview }: { preview: ResumePreview }) {
   </>;
 }
 
+function Cost({ builds }: { builds: ResumePreview['choices'][number]['builds'] }) {
+  return <p>Builds now {builds.immediate} · {builds.minimum == null ? 'Total unknown until planning' : `Minimum total ${builds.minimum}`}
+    {builds.shortfall && ' · Insufficient runs'}</p>;
+}
+
 interface OptionsProps {
   preview: ResumePreview;
   title: string;
@@ -102,7 +150,7 @@ function Options({ preview, title, busy, choice, select }: OptionsProps) {
     {preview.choices.map(option => <div key={option.choice} style={{ overflowWrap: 'anywhere' }}>
       <label className="field-check">
         <input type="radio" name={title} checked={choice === option.choice}
-          disabled={busy || !option.available || option.choice !== 'CONTINUE'} onChange={() => select(option.choice)} />
+          disabled={busy || !option.available || option.choice === 'START_OVER'} onChange={() => select(option.choice)} />
         <strong>{option.label}</strong>
       </label>
       <p>Generation {option.generation} · {option.consequence}</p>
@@ -117,8 +165,7 @@ function Options({ preview, title, busy, choice, select }: OptionsProps) {
             : preview.retry.checkpointRun ? `Reuse parked checkpoint ${preview.retry.checkpointRun}.`
               : 'Start from the prepared base. No checkpoint is needed.'}</p>}
       <p className="prov-sub">Target {option.startHead ?? 'unavailable'}</p>
-      <p>Builds now {option.builds.immediate} · {option.builds.minimum == null ? 'Total unknown until planning' : `Minimum total ${option.builds.minimum}`}
-        {option.builds.shortfall && ' · Insufficient runs'}</p>
+      <Cost builds={option.builds} />
       {!option.available && <p className="prov-error">Unavailable. {option.refusals.map(reason => workReason(reason).replace(/_/g, ' ')).join(' ')}</p>}
     </div>)}
   </>;

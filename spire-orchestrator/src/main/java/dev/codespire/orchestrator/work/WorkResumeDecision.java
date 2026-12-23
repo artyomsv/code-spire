@@ -33,6 +33,7 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
                 .filter(o -> o.choice() == request.choice()).findFirst().orElseThrow();
         if (!option.isAvailable()) return new Outcome(409, option.refusals().getFirst(), item);
         if (!request.binding().equals(preview.binding())) return new Outcome(409, "resume_preview_changed", item);
+        if (request.choice() == ResumeOptions.Choice.BACK_TO_PLAN) return null;
         if (request.choice() != ResumeOptions.Choice.CONTINUE || (!"review".equals(item.phase()) && !"land".equals(item.phase()) && preview.retry() == null && checked.fix() == null))
             return new Outcome(409, "resume_choice_not_supported", item);
         if (preview.retry() != null && !store.retry(connection, item).equals(preview.retry()))
@@ -43,6 +44,8 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
     Outcome append(Connection c, List<EventEnvelope> history, WorkItemTransitions transitions)
             throws SQLException, java.io.IOException {
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
+        if (request.choice() == ResumeOptions.Choice.BACK_TO_PLAN)
+            return WorkPlanRestart.apply(c, history, this, transitions);
         WorkItemEvent resumed = continued(item, transitions);
         if ("land".equals(item.phase()) && !transitions.capability.explicitLand(resumed))
             return new Outcome(409, "land_capability_unavailable", item);

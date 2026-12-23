@@ -1,0 +1,122 @@
+package dev.codespire.orchestrator.work;
+
+import dev.codespire.contract.work.WorkSteps;
+import dev.codespire.encryption.EncryptionService;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
+import jakarta.inject.Inject;
+import java.nio.charset.StandardCharsets;
+import org.junit.jupiter.api.Test;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+@QuarkusTest
+@TestSecurity(user = "TEST-spec-admin", roles = "spire-admin")
+class WorkPlanRestartIT extends WorkStepsFixture {
+    @Inject WorkItemControl control;
+    @Inject WorkResumePreview previews;
+    @Inject EncryptionService encryption;
+
+    private WorkItemControl.ResumeRequest request(String id) {
+        var preview = previews.preview(id);
+        return new WorkItemControl.ResumeRequest(ResumeOptions.Choice.BACK_TO_PLAN, preview.revision(),
+                preview.binding(), " TEST-rebuild ");
+    }
+
+    private void base(String head) {
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/branches/main")).willReturn(okJson(
+                "{\"name\":\"main\",\"commit\":{\"sha\":\"" + head + "\"}}")));
+    }
+
+    @Test void rebuildWaitsForOneNewPlanGateEvenUnderAutomaticPolicy() throws Exception {
+        String id = building("autonomous", 291, 2);
+        String checkpoint = last().runId();
+        passStep(id, "1".repeat(40), "TEST-old-step");
+        var before = store.load(id);
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        var stale = request(id);
+        String head = "c".repeat(40);
+        base(head);
+        assertEquals("resume_preview_changed", control.resume(id, "TEST-admin", stale).reason());
+        var request = request(id);
+        var outcome = control.resume(id, "TEST-admin", request);
+        assertEquals(200, outcome.status(), outcome.reason());
+        assertEquals(409, control.resume(id, "TEST-admin", request).status());
+        draftSweep.sweep();
+        prepare.drain();
+        dispatcher.drain();
+        var waiting = store.load(id);
+        assertState(waiting, "plan", "waiting_approval", "approval_required");
+        assertEquals(before.generation() + 1, waiting.generation());
+        assertEquals(waiting.generation(), waiting.gate().generation());
+        assertEquals(waiting.preparation().binding(), waiting.gate().artifact());
+        assertEquals("main", waiting.preparation().baseBranch());
+        assertEquals(head, waiting.preparation().baseCommit());
+        assertEquals(before.draft().specification(), waiting.draft().specification());
+        assertEquals(before.draft().plan(), waiting.draft().plan());
+        assertTrue(waiting.draft().specificationApproved());
+        assertFalse(waiting.draft().planApproved());
+        assertEquals(WorkSteps.of(2), waiting.steps());
+        assertEquals(before.progress().supersedeBuild().withExecution(null).withSteps(0).reserve(true), waiting.progress());
+        assertNull(waiting.control().branch());
+        assertNull(waiting.control().resumeCheckpointRun());
+        assertEquals(head, waiting.control().observedHead());
+        assertEquals("TEST-rebuild", waiting.control().note());
+        assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", checkpoint));
+        assertEquals(1, milestones(id, "OPERATOR_RESUMED"));
+        assertEquals(1, milestones(id, "GATE_OPENED"));
+        assertEquals(2, draftRuns.size());
+        assertEquals(2, heldCommands.size());
+        base("d".repeat(40));
+        assertEquals(409, answer(id, true).status());
+        assertEquals(waiting, store.load(id));
+        base(head);
+        assertEquals(200, answer(id, true).status());
+        assertEquals(409, transitions.answer(waiting.gate().id(), 1, "TEST-stale", true, null, "TEST-admin").status());
+        dispatcher.drain();
+        dispatcher.drain();
+        assertEquals(3, heldCommands.size());
+        assertEquals(3, store.load(id).progress().runs());
+        assertTrue(store.load(id).draft().planApproved());
+        assertEquals(head, last().execution().baseCommit());
+        assertNull(last().execution().startFromRunId());
+        assertEquals(waiting.generation(), last().work().generation());
+        assertEquals(0, store.load(id).steps().index());
+        assertFalse(last().execution().prompt().contains("TEST-old-step"));
+        forge.verify(0, patchRequestedFor(urlPathMatching(".*/pulls/.*")));
+    }
+
+    @Test void insufficientRunsRefuseBeforeDiscardingProgress() throws Exception {
+        String id = building("two-runs", 292, 2);
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        var before = store.history(id);
+        assertEquals("maxRunsPerItem", control.resume(id, "TEST-admin", request(id)).reason());
+        assertEquals(before, store.history(id));
+    }
+
+    @Test void changedStoredPlanCannotFallBackToRegeneration() throws Exception {
+        String id = building("autonomous", 293, 2);
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        var before = store.history(id);
+        var request = request(id);
+        var planId = store.load(id).draft().plan().storedId();
+        executeWith("UPDATE work_item_artifact SET body=? WHERE id=?",
+                encryption.encrypt(plan(1).getBytes(StandardCharsets.UTF_8), "work-item-artifact:" + planId), planId);
+        assertEquals("artifacts_changed", control.resume(id, "TEST-admin", request).reason());
+        assertEquals(before, store.history(id));
+        assertEquals(2, draftRuns.size());
+    }
+
+    @Test void anUnobservedProposalBlocksRestartEvenWithoutAPullRequestNumber() throws Exception {
+        String id = building("autonomous", 294, 1);
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        var request = request(id);
+        executeWith("""
+                INSERT INTO work_delivery_effect(attempt_id,work_item_id,generation,run_id,state,permit,request)
+                VALUES (?,?,?,?,'proposing',?,?)
+                """, last().work().buildAttemptId(), id, last().work().generation(), last().runId(), new byte[]{1}, new byte[]{2});
+        assertEquals("publication_unconfirmed", control.resume(id, "TEST-admin", request).reason());
+        assertEquals("suspended", store.load(id).workflowStatus());
+    }
+}

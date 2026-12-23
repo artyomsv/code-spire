@@ -177,7 +177,10 @@ public class WorkGateAnswers {
             store.appendDecision(c, history, approved, decision.cause());
             return registration.afterApproval(c, store.history(item.workItemId()), approved);
         }
-        return transitions.enterPrepared(c, history, decision.next(), true, checked.now(),
+        WorkItemEvent approved = decision.next();
+        if ("plan".equals(item.phase()) && item.preparation() != null && item.draft() != null && !item.draft().planApproved())
+            approved = approved.drafted(item.draft().approved("plan"));
+        return transitions.enterPrepared(c, history, approved, true, checked.now(),
                 WorkItemTransitions.entryMode(decision.history()), checked.artifacts());
     }
 }

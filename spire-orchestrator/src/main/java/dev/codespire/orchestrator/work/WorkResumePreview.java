@@ -57,13 +57,22 @@ public class WorkResumePreview {
                 ? fix(history, new WorkFixResume.Input(observed, target)) : null;
         ResumeOptions.Evidence evidence = new ResumeOptions.Evidence(target, fix,
                 observed.artifacts(), retry, preparation.localRefusal(setup), capabilities(checked),
-                refusals(history, observed), WorkReviewFixLifecycle.holdsPullRequest(facts) ? "readmission_review_fix_pending" : null);
+                refusals(history, observed), WorkReviewFixLifecycle.holdsPullRequest(facts) ? "readmission_review_fix_pending" : null,
+                planRefusal(history));
         ResumeOptions options = new ResumeOptions(checked, mode, evidence);
         List<ResumeOptions.Option> choices = options.choices();
         String binding = binding(history.getLast(), observed, new Snapshot(setup.revision(), evidence.targets(), retry, fix, choices));
         if (history(id).size() != history.size()) throw conflict("work_item_changed");
         return new Checked(new Preview(history.size(), binding, item.phase(), item.generation(), evidence.targets(), options.budget(), retry,
                 "Each additional retry or fix uses another build run. Usage carries across generations.", choices), observed, setup.revision(), history.getLast().eventId(), fix);
+    }
+
+    private String planRefusal(List<EventEnvelope> history) {
+        try (Connection c = dataSource.getConnection()) {
+            return WorkPlanRestart.refusal(c, history);
+        } catch (SQLException failure) {
+            throw WorkSourceRegistry.database(failure);
+        }
     }
 
     private WorkStepAssembly.Retry retry(WorkItemEvent checked) {

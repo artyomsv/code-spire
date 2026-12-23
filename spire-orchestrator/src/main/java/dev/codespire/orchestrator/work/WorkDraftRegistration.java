@@ -92,7 +92,7 @@ public class WorkDraftRegistration {
     }
 
     /** The draft's artifacts and base, under the build setup the plan was made for, which the caller proved current. */
-    private static WorkPreparation preparation(WorkDraft draft, BuildDefaults.Defaults setup) {
+    static WorkPreparation preparation(WorkDraft draft, BuildDefaults.Defaults setup) {
         return new WorkPreparation(draft.specification(), draft.plan(), setup.baseBranch(), draft.baseCommit(), setup.harness(), setup.model(),
                 "system:draft@" + draft.setupRevision(), WorkPreparation.STEPS_BINDING, setup.effort(), setup.payWith(),
                 setup.verifyCommands(), setup.verifyTimeoutSeconds());

@@ -59,10 +59,10 @@ class WorkResumeResourceTest extends WorkStepsFixture {
     private void assertChoices(JsonNode choices) {
         assertEquals(3, choices.size());
         assertTrue(choices.at("/0/available").asBoolean(), choices.toString());
-        for (JsonNode option : List.of(choices.get(1), choices.get(2))) {
-            assertFalse(option.path("available").asBoolean(true));
-            assertTrue(option.path("refusals").toString().contains("resume_choice_not_supported"));
-        }
+        assertFalse(choices.at("/1/available").asBoolean(true));
+        assertEquals("maxRunsPerItem", choices.at("/1/refusals/0").asText());
+        assertFalse(choices.at("/2/available").asBoolean(true));
+        assertTrue(choices.at("/2/refusals").toString().contains("resume_choice_not_supported"));
         assertEquals("CONTINUE", choices.at("/0/choice").asText());
         assertEquals(3, choices.at("/0/builds/minimum").asInt());
         assertFalse(choices.at("/0/builds/shortfall").asBoolean(true));
@@ -120,10 +120,8 @@ class WorkResumeResourceTest extends WorkStepsFixture {
                 valid.deepCopy().put("readmit", true), valid.deepCopy().put("regenerate", true))) {
             given().contentType("application/json").body(bad.toString()).post(url).then().statusCode(400);
         }
-        for (var choice : List.of(ResumeOptions.Choice.BACK_TO_PLAN, ResumeOptions.Choice.START_OVER)) {
-            given().contentType("application/json").body(valid.deepCopy().put("choice", choice.name()).toString())
-                    .post(url).then().statusCode(409);
-        }
+        given().contentType("application/json").body(valid.deepCopy().put("choice", "START_OVER").toString())
+                .post(url).then().statusCode(409);
         assertEquals(before, store.history(id));
     }
 

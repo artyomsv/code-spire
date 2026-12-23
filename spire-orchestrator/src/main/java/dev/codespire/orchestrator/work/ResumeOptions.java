@@ -20,7 +20,7 @@ public final class ResumeOptions {
     }
 
     record Evidence(Targets targets, WorkFixResume.Evidence fix, WorkArtifacts.Evidence artifacts, WorkStepAssembly.Retry retry, String setupFailure,
-                    Set<String> capabilities, List<String> common, String restartHold) {}
+                    Set<String> capabilities, List<String> common, String restartHold, String planRefusal) {}
 
     private final WorkItemEvent item;
     private final WorkItemLifecycle.EntryMode mode;
@@ -125,7 +125,7 @@ public final class ResumeOptions {
 
     private Option restart(Choice choice) {
         List<String> reasons = common();
-        reasons.add("resume_choice_not_supported");
+        add(reasons, choice == Choice.START_OVER ? "resume_choice_not_supported" : evidence.planRefusal());
         add(reasons, evidence.restartHold());
         add(reasons, evidence.setupFailure());
         requireMode(reasons, "intake");
