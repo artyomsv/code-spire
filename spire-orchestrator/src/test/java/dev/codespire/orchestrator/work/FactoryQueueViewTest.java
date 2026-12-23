@@ -35,7 +35,7 @@ class FactoryQueueViewTest {
         return new Place(position, waiting, "waiting_for_slot");
     }
 
-    /** The place counts over every kind, and a repository with a run at work goes behind the other one. */
+    /** The place counts over every kind and every repository. */
     @Test
     void anItemHasThePlaceThatTheSendingOrderGivesIt() {
         List<Pending> rows = List.of(row(Kind.DRAFT, "TEST-draft", A, 20), row(Kind.FIRST_BUILD, "TEST-build-a", A, 9),
@@ -47,6 +47,14 @@ class FactoryQueueViewTest {
                 "TEST-build-a", slot(3, 4), "TEST-draft", slot(4, 4))), shown);
     }
 
+    /** The older row goes second only because its repository has a run at work. */
+    @Test
+    void aRepositoryWithARunAtWorkGoesBehindTheOther() {
+        List<Pending> rows = List.of(row(Kind.FIRST_BUILD, "TEST-a", A, 9), row(Kind.FIRST_BUILD, "TEST-b", B, 1));
+
+        assertEquals(Map.of("TEST-b", slot(1, 2), "TEST-a", slot(2, 2)), Shown.of(usage(1, Map.of(A, 1)), rows).places());
+    }
+
     @Test
     void aRowThatFindsAFreeSlotDoesNotWait() {
         List<Pending> rows = List.of(row(Kind.FIRST_BUILD, "TEST-1", A, 9), row(Kind.FIRST_BUILD, "TEST-2", A, 8),
@@ -54,6 +62,7 @@ class FactoryQueueViewTest {
 
         assertEquals(Map.of("TEST-3", slot(3, 3)), Shown.of(usage(3, Map.of(B, 1)), rows).places());
         assertEquals(Map.of(), Shown.of(usage(9, Map.of()), rows).places(), "more slots than rows");
+        assertEquals(Map.of(), Shown.of(usage(Long.MAX_VALUE, Map.of()), rows).places(), "more slots than an int holds");
     }
 
     /** A {@code /fix} takes no turn, so more can be in use than there are slots. */
