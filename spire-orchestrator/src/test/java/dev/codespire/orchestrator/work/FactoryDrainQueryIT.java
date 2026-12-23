@@ -116,6 +116,8 @@ class FactoryDrainQueryIT extends FactoryQueueFixture {
         Set<String> counted = Set.of("queued", "running", "dispatch_uncertain");
         Set<String> known = states("factory_run", "status");
         assertTrue(known.containsAll(counted), known.toString());
+        // A failed run must name its cause, and a refused one its changes.
+        executeWith("UPDATE factory_run SET failure_cause='AGENT_FAILED',blocked_changes='[]',pushed_ref=NULL WHERE run_id=?", run);
         for (String status : known) {
             boolean isOpen = counted.contains(status) || "awaiting_delivery".equals(status);
             executeWith("UPDATE factory_run SET status=?,ended_at=" + (isOpen ? "NULL" : "now()") + " WHERE run_id=?", status, run);
