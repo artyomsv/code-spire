@@ -7,7 +7,6 @@ import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
-import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import org.jboss.logging.Logger;
@@ -28,14 +27,8 @@ final class HeldPublication {
     void publish(WorkRunStore.Held held, RunHandle handle) {
         String id = held.execution().runId();
         holdSecrets(held);
-        // Register the retained handle before publisher creation so control can find this run again. It never waits: this
-        // may be a thread that also takes the cancels.
-        RunRegistry.LiveRun user = new RunRegistry.LiveRun(handle, held.execution().execution().harness(), RunNotes.IGNORING, false);
-        if (!worker.registry.registerKept(id, user, Duration.ZERO)) {
-            LOG.infof("run %s: the watchdog stops what is left of this build; the recovery publishes it next", id);
-            worker.leases.preserve(id);
-            return;
-        }
+        // Register the retained handle before publisher creation so control can find this run again.
+        worker.registry.register(id, held.execution().execution().harness(), handle, RunNotes.IGNORING);
         boolean isLeft = false;
         try {
             Optional<RunResult> result = observed(held, handle);

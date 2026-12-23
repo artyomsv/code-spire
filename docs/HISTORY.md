@@ -4499,9 +4499,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     before the stop (`PublicationRuntime.hasLiveProcess`), and again after it only when the first look found a live process
     or failed, or the stop was refused. A look decides only what is logged (`HeldStop`), one line for each stop. So silence
     says that nothing ran before the stop and that the stop was accepted. On Docker a refused kill of a container that has
-    ended is no warning. "Nobody executes this build" and the stop are one step for this worker (`RunRegistry.stopUnowned`),
-    so the stop cannot reach a check or a publication that begins meanwhile. A check of that build waits for it, one minute
-    at most, then says `verify_could_not_run`; a publication starts at the next recovery, 5 seconds later.
+    ended is no warning. The owner of the build is asked for again after the look, right before the stop, so a
+    check or a publication that began during the look is left alone. One that begins during the stop itself can still be
+    ended by it, as before.
   - **A full quota.** The checks of a build report `runtime_quota_full`, which can be accepted or retried like
     `verify_could_not_run`. The head that was prepared is compared first, also when the quota refuses the checks after it: a
     known other head is `checkpoint_missing`, which nobody can accept. The run page reads the quota from the failure detail,

@@ -10,7 +10,6 @@ import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -186,7 +185,7 @@ class HeldStopTest {
     @Test
     void aCheckThatStartsDuringTheLookIsNotStopped() {
         arm.duringLook = () -> {
-            assertTrue(watchdog.registry.registerKept(RUN, user(), Duration.ZERO));
+            aUserRegisters();
             arm.isLive = true;
         };
 
@@ -210,7 +209,7 @@ class HeldStopTest {
         arm.isLive = true;
         arm.duringLook = () -> {
             if (arm.cancels == 1) {
-                assertTrue(watchdog.registry.registerKept(RUN, user(), Duration.ZERO));
+                aUserRegisters();
             }
         };
 
@@ -219,8 +218,8 @@ class HeldStopTest {
         assertEquals(List.of(HeldStop.STILL_RUNNING), said);
     }
 
-    private static RunRegistry.LiveRun user() {
-        return new RunRegistry.LiveRun(new RunHandle(RUN, "TEST-unit"), "TEST-harness", RunNotes.IGNORING, false);
+    private void aUserRegisters() {
+        watchdog.registry.register(RUN, "TEST-harness", new RunHandle(RUN, "TEST-unit"), RunNotes.IGNORING);
     }
 
     @Test

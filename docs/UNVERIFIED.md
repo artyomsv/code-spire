@@ -144,8 +144,11 @@ guide gives, and on the home cluster. A build waited for a slot, a cancel freed 
     publication of an approved build runs on the control channel's threads and still warns after 60 seconds.
   - An older version cannot read a stored `runtime_quota_full` result, nor load an item that has recorded it, also after a
     retry. That was read in the code, not tried.
-  - A check waits for the watchdog's stop of the same build, one minute at most. A Docker daemon that never answers has no
-    time limit in the client, so that build then has no check and no publication until it answers. Tests with fakes only.
+  - The watchdog can still end a check or a publication of a kept build that begins while its stop of that same build runs.
+    The gap is older than these fixes and is one stop call long, once per sweep (5 minutes). A check may then end as "could
+    not run" or as failed with exit code 137, and Retry build repeats it. On Docker a publication may be recorded as
+    failed, also when its push had got through. It was never seen. To close it, every user of a
+    held build would have to wait for the watchdog, with a claim already written.
   - A pod on a lost node that is already being deleted counts as stopped, so the watchdog is silent about it.
   - `runtime_quota_full` names a refusal of the checks' claim, pods or policies. The run page reads a full quota from the
     run's failure detail, by the Kubernetes arm's exact words. A quota that refuses for another reason than "exceeded quota"
