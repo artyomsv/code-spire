@@ -4750,7 +4750,7 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V163 and run worker V8 (artyomsv/code-spire#674, artyomsv/code-spire#682). **This order was not run.** It comes from
+For everything after v0.5.0, up to orchestrator V164 and run worker V8 (artyomsv/code-spire#674, artyomsv/code-spire#682). **This order was not run.** It comes from
 reading the code of both versions.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
@@ -4762,7 +4762,7 @@ reading the code of both versions.
    this is one `helm upgrade`, which does not keep the order. No order loses a build: each side ignores a field that it does not know,
    and with S3 selected or not, every build stays on its disk; on Kubernetes the new run worker also puts a copy in the bucket. While the orchestrator is the older one, the dashboard cannot delete
    an earlier place.
-4. **Check, then allow work again.** The orchestrator logged V163 and the run worker V8. The run worker is Ready, and
+4. **Check, then allow work again.** The orchestrator logged V164 and the run worker V8. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
 **The active time of a build on Kubernetes is shorter now,** also with Disk selected: the start and the work of its gate pod no longer count. So
@@ -4788,3 +4788,25 @@ it, so none is lost. The older one does not delete the copies: the new one does 
 
 **To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
 an older one cannot read. A deleted place has no keys, and the older setting page cannot read it. Then use the backup.
+
+## Work-item subscription prices
+
+Both work-item GETs return a display-only `costs` object. Its `costMillicents` is the known API subtotal,
+`seatCost` carries the Reviews payer counts, missing-price counts and subscription subtotal, and `runs`
+lists each associated run by start time and ID with its kind, cost and list price. The orchestrator reads
+one page of run charges together, including specification, plan and retry runs across generations.
+Archived and review charges are excluded. Workflow progress and limits still use recorded usage.
+If a terminal run or a build awaiting delivery has no charge, the item counts one unpriced call
+for the recorded payer. Pending dispatches, review runs and failures known to precede the agent
+do not add a missing call.
+V164 queues run and charge changes durably. After commit, the publisher locks the affected runs to
+identify their current owners and notifies the existing change feed. Reassignments queue both owners.
+If publication fails, the changes stay queued for retry and the recorded spend remains committed.
+
+The list and detail share the Reviews cost formatting. Each shows real API spend above the blue
+subscription price when both apply. Each payer has its own missing-price count and tooltip. The
+workflow warning for unknown usage remains visible even when a subscription price is known.
+
+Run history on the detail page links each run ID and shows its kind and individual price using the
+Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
+A work-item notice refreshes the run rows and totals together from the same detail response.

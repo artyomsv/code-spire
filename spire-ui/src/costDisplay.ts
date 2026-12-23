@@ -43,9 +43,9 @@ export function seatCost(listCostMillicents: number, unlisted: number): CostDisp
  * Real spend. The sum is 0 when every charge came back unpriced as well as when a model is really free, so a zero beside
  * unpriced calls is unknown and never "$0.000".
  */
-export function apiCost(millicents: number, unpriced: number): CostDisplay {
+export function apiCost(millicents: number, unpriced: number, title = 'Review cost'): CostDisplay {
   const tone = apiTone(millicents);
-  if (unpriced === 0) return { text: formatCost(millicents), title: 'Review cost', tone };
+  if (unpriced === 0) return { text: formatCost(millicents), title, tone };
   const reason = `${unpriced} call(s) could not be priced`;
   if (millicents === 0) return { text: UNKNOWN_COST, title: reason, tone };
   return { text: `${formatCost(millicents)}*`, title: `${reason} — this total is partial`, tone };

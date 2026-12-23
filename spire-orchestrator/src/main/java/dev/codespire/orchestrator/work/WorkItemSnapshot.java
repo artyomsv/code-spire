@@ -1,6 +1,8 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.orchestrator.factory.WorkItemCostReader;
+import dev.codespire.orchestrator.factory.WorkItemCostReader.Costs;
 import dev.codespire.orchestrator.readmodel.ReadSnapshot;
 import dev.codespire.orchestrator.web.ListPage;
 import dev.codespire.orchestrator.web.PageParams;
@@ -27,8 +29,8 @@ class WorkItemSnapshot {
     record Query(PageParams page, String[] statuses, String repository) {
     }
 
-    /** One item as it stands: its history and its builds. The history is empty when there is no such item. */
-    record Facts(String id, List<EventEnvelope> events, List<WorkItemResource.Build> builds) {
+    /** One item as it stands: its history, builds and run costs. The history is empty when there is no such item. */
+    record Facts(String id, List<EventEnvelope> events, List<WorkItemResource.Build> builds, Costs costs) {
     }
 
     /** What was read, and the places of that moment by item id. */
@@ -50,13 +52,17 @@ class WorkItemSnapshot {
     @Inject
     WorkItemStore store;
 
-    /** The queue is read once for the whole page. */
+    @Inject
+    WorkItemCostReader costs;
+
+    /** The queue and run costs are each read once for the whole page. */
     Moment<ListPage<Facts>> page(Query query) {
         return moment(c -> {
             ListPage<String> ids = items.list(c, query);
+            Map<String, Costs> prices = costs.read(c, ids.items());
             List<Facts> facts = new ArrayList<>();
             for (String id : ids.items()) {
-                facts.add(facts(c, id));
+                facts.add(facts(c, id, prices));
             }
             return new ListPage<>(facts, ids.total(), ids.offset(), ids.limit(), ids.counts());
         });
@@ -64,7 +70,7 @@ class WorkItemSnapshot {
 
     /** @throws IllegalArgumentException when {@code id} is not the id of a work item */
     Moment<Facts> item(String id) {
-        return moment(c -> facts(c, id));
+        return moment(c -> facts(c, id, costs.read(c, List.of(id))));
     }
 
     /** The order is made after the transaction, so the connection is not held for it. */
@@ -76,8 +82,8 @@ class WorkItemSnapshot {
         return new Moment<>(raw.read(), raw.queue().shown().places());
     }
 
-    private Facts facts(Connection c, String id) throws SQLException {
-        return new Facts(id, store.history(c, id), builds(c, id));
+    private Facts facts(Connection c, String id, Map<String, Costs> prices) throws SQLException {
+        return new Facts(id, store.history(c, id), builds(c, id), prices.getOrDefault(id, Costs.EMPTY));
     }
 
     private static List<WorkItemResource.Build> builds(Connection c, String id) throws SQLException {
