@@ -220,6 +220,30 @@ class FactorySlotsTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "-0.5, 1", "0.5, 1", "1.5, 1", "2.0, 1", "2e0, 1", "'\"2\"', 1", "'\"\"', 1", "true, 1", "false, 1", "null, 1",
+        "4294967296, 1", "-4294967295, 1", "18446744073709551617, 1",
+        "2, 1.5", "2, 1.0", "2, 1e0", "2, '\"1\"'", "2, '\"\"'", "2, true", "2, null",
+        "2, 18446744073709551617", "2, -18446744073709551615"})
+    void aNumberThatIsNotWrittenAsAWholeNumberIsDropped(String buildSlots, String sequence) {
+        try (RunWorkerStatusDeserializer deserializer = new RunWorkerStatusDeserializer()) {
+            RunWorkerStatus refused = deserializer.deserialize("cs.run-worker-status", status(buildSlots, sequence));
+            assertNull(refused);
+            statuses.keep(refused);
+            assertFalse(slots.usage().isGated(), "the table must stay empty");
+
+            statuses.keep(deserializer.deserialize("cs.run-worker-status", status("2", "1")));
+            assertTrue(slots.usage().isGated(), "the next good status counts, with a field that is not known here");
+        }
+    }
+
+    private static byte[] status(String buildSlots, String sequence) {
+        String json = "{\"workerId\":\"TEST-one\",\"arm\":\"DOCKER\",\"buildSlots\":" + buildSlots + ",\"sequence\":" + sequence
+                + ",\"at\":\"1970-01-01T00:00:00Z\",\"TEST-newer\":{\"TEST\":0.5}}";
+        return json.getBytes(StandardCharsets.UTF_8);
+    }
+
     @Test
     void aLimitThatIsNotWholeSecondsRefusesStartup() {
         FactorySlots wrong = new FactorySlots();
