@@ -181,6 +181,16 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   sent only to the address it was accepted at: when its provider gets another address the key waits, and only an
   operator's Check of the secret version and the address on their screen, or a new secret, releases it. So who can change a provider's
   address cannot receive its stored keys by that change alone. An admin can still press Check there on purpose.
+- **The keys of the build storage** (ADR-053) are in `build_store` under AAD `build-store:<id>` (V161). They come from the
+  form in Settings → General only: no environment variable, ConfigMap or Secret holds them. No API returns the secret key;
+  of the access key an admin sees the last four characters. A saved key is used only at the address and the bucket it was
+  saved for; for any other place both keys must be typed again. No key, no signed link and no text of the store reaches a log
+  line or an exception: the client (`spire-object-store`) gives a named cause only.
+- **The build storage calls an address that an admin types.** The client's own name lookup refuses loopback, link-local and
+  unspecified addresses, also inside an IPv6 address, at every connect, and connects to the addresses it checked, so a name
+  that changes its answer gains nothing. It follows no redirect and uses no proxy. `http://` reaches private addresses only.
+  Private addresses are allowed on purpose, because a store of your own is usually there. So **Test tells an admin whether a
+  private address and port answers**, and roughly how. It never shows what was answered.
 - **Event payloads are encrypted** in the event log — events don't carry diffs (ADR-011: metadata
   only, diffs re-fetched), but **findings and context items may quote source code**, which must not
   sit in the DB in cleartext. Randomized (AES-GCM) by default; where an encrypted value must
@@ -195,7 +205,7 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   dedicated worker-only key. The narrowing path — a separate envelope key for worker credentials — is
   recorded in ADR-015. Keep the holder list this short as services are added.
 - **Scope honesty — the message bus (ADR-014):** the "never rests in cleartext" guarantee applies to
-  **application-managed stores** (Postgres, MinIO). Source-quoting payloads on `cs.results` DO rest on
+  **application-managed stores** (Postgres, and an object store if one is used). Source-quoting payloads on `cs.results` DO rest on
   the broker's disk for the retention window without app-layer Tink (findings stay inline + plaintext
   per ADR-011/-014). Note (ADR-015): the SCM **credential** on `cs.commands` IS app-encrypted with the
   KEK — the worker holds it in active mode — so credentials never rest in cleartext on the bus, even

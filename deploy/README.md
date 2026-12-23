@@ -742,6 +742,54 @@ Settings → AI providers holds every vendor key. One key can pay for reviews an
 An upgrade to the release that adds this moves your keys and cannot be undone without a backup. Do the steps in
 docs/HISTORY.md, "Upgrading (one pool of provider keys)", first.
 
+## Build storage
+
+Settings → General → **Build storage** says where a finished build is to be kept while it waits. **Disk** is the default and
+needs nothing. **S3** is any S3-compatible bucket: a cloud store, or one of your own such as Garage or SeaweedFS.
+
+Today the setting is only saved and tested. Every build is still kept on disk; a later release starts to use the bucket.
+
+1. Make a bucket that nothing else writes to. The app does not make it.
+2. Make a key that may do only what is needed:
+
+   | Right | On | Why |
+   |---|---|---|
+   | write, read and delete objects | the path in the bucket | to keep a build and remove it later |
+   | list | the bucket | without it the store answers "access denied" for a missing object, and the app cannot tell a lost build from a refused key |
+
+   As an AWS policy, for the bucket `my-builds` and the path `builds`:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+         "Resource": "arn:aws:s3:::my-builds/builds/*"
+       },
+       {
+         "Effect": "Allow",
+         "Action": "s3:ListBucket",
+         "Resource": "arn:aws:s3:::my-builds"
+       }
+     ]
+   }
+   ```
+
+   With an empty path the first resource is `arn:aws:s3:::my-builds/*`. Whether a list right that is limited to the path is
+   enough depends on the store. **Test** shows it.
+3. Enter the address without the bucket, the region, the bucket, the path and both keys. For AWS the address is
+   `https://s3.<region>.amazonaws.com`, with "Path-style address" off. Most other stores want it on.
+4. Press **Test**. It writes, reads and deletes one small file, and asks for one that does not exist. Then save.
+
+- The keys are entered here only. No environment variable or Secret sets them. They are stored encrypted with
+  `SPIRE_ENCRYPTION_KEYSET`.
+- `http://` works only for a private address, and then the builds cross your network unencrypted.
+- The orchestrator calls the store directly. It uses no proxy, and it refuses an address on its own machine (`localhost`) and
+  link-local addresses. A store in the same Compose project is reached by its service name.
+- Another address, bucket or path is another place. The old one is kept with its keys, so do not delete the old bucket.
+
 ## Verifying a deployment
 
 ```bash

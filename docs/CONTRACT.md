@@ -205,6 +205,15 @@ with the reason `key_budget_reached:<yyyy-mm-dd>`. A provider with no usable key
 When keys are left that only wait for a check at the provider's new address (below), the reason is `key_address_changed`
 in all of these places.
 
+**Build storage** (ADR-053; admin only, reads included). `GET /api/settings/build-store` gives `kind` (`DISK` or `S3`),
+`endpoint`, `region`, `bucket`, `path`, `pathStyle`, `accessKeyEnd` (the last four characters), `secretSet`, `revision` and
+`retired` (how many earlier places are kept). `PUT` takes the same place with `accessKey`, `secretKey` (write-only) and the
+`revision` that was read; an older one is 409 and changes nothing. Both keys empty means the saved ones, and only for a place
+that was saved before or for another path in the selected bucket; else 400. `POST …/test` takes the same body, saves nothing,
+writes, reads and deletes one small object, asks for one that does not exist, and answers `ok` and `cause`: `unreachable`,
+`tls`, `access_denied`, `no_such_bucket`, `region_mismatch`, `cannot_tell_missing`, `address_refused` or `other`. The
+text of the store is never in an answer. Nothing uses the store yet: every build is still kept on disk.
+
 A key is added with `POST /api/llm-providers/{id}/keys` and changed with `PUT …/keys/{keyId}`: `label`, `apiKey`
 (write-only), `baseUrl`, `budgetMillicents`, `budgetResetDay`. `baseUrl` is the provider's address as the caller saw it,
 required with an `apiKey` (400). It must equal the stored address exactly, or the answer is 409 and the secret is sent
