@@ -10,7 +10,7 @@ import org.eclipse.jgit.transport.RemoteRefUpdate.Status;
 
 /** Consume both channels of remote text here. No raw message or ref survives. */
 final class PushResponse {
-    private static final Pattern INTERNAL = Pattern.compile("\\binternal error\\b");
+    private static final Pattern INTERNAL = Pattern.compile("\\b(?:internal error|fatal error in commit_refs_rules)\\b");
     private static final Pattern RULE_ENGINE = Pattern.compile("\\bcommit_refs_rules\\b");
 
     private PushResponse() {}

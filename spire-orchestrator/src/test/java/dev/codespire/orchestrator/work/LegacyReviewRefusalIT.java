@@ -44,7 +44,7 @@ class LegacyReviewRefusalIT extends WorkReviewChecksFixture {
         ((ObjectNode) command.get("permit")).remove(List.of("reviewFix", "parkedAttemptId"));
         byte[] legacy = encryption.encrypt(mapper.writeValueAsBytes(command), "work-delivery-permit:" + attempt);
         String detail = "PUSH_REJECTED: PushRefusedException: the forge refused the push: refs/heads/" + branch
-                + ": REJECTED_OTHER_REASON (Internal Error: commit_refs_rules TEST-secret-token)";
+                + ": REJECTED_OTHER_REASON (fatal error in commit_refs_rules TEST-secret-token)";
         saga.on(new RunResult.RunFailed(run, "PUBLISHER_FAILED", detail, true, Map.of("INPUT", 7L), List.of()));
         // The old delivery coordinator wrote a refusal, then decide appended the stopped hand-off.
         transitions.underLock(id, (c, history, item) -> {
@@ -191,15 +191,15 @@ class LegacyReviewRefusalIT extends WorkReviewChecksFixture {
             String original = c.getSchema();
             try {
                 c.setSchema(schema);
-                copy(c, original, "repository", "id", repository, "review_llm_provider_id");
-                copy(c, original, "scm_provider", "id", account, null);
-                copy(c, original, "work_source", "id", source, null);
-                copy(c, original, "work_item", "id", id, "profile_id");
-                copy(c, original, "work_phase_attempt", "work_item_id", id, null);
-                copy(c, original, "factory_run", "run_id", run, "harness_credential_id");
-                copy(c, original, "work_run_effect", "run_id", run, null);
-                copy(c, original, "work_delivery_effect", "run_id", run, null);
-                copy(c, original, "work_review_fix", "work_item_id", id, null);
+                copy(c, new Fixture(original, "repository", "id", "review_llm_provider_id"), repository);
+                copy(c, new Fixture(original, "scm_provider", "id", null), account);
+                copy(c, new Fixture(original, "work_source", "id", null), source);
+                copy(c, new Fixture(original, "work_item", "id", "profile_id"), id);
+                copy(c, new Fixture(original, "work_phase_attempt", "work_item_id", null), id);
+                copy(c, new Fixture(original, "factory_run", "run_id", "harness_credential_id"), run);
+                copy(c, new Fixture(original, "work_run_effect", "run_id", null), run);
+                copy(c, new Fixture(original, "work_delivery_effect", "run_id", null), run);
+                copy(c, new Fixture(original, "work_review_fix", "work_item_id", null), id);
                 Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema).load().migrate();
                 c.setSchema(original);
                 assertEquals(1, st.executeUpdate("UPDATE work_review_fix f SET superseded=u.superseded,reason=u.reason,"
@@ -218,7 +218,10 @@ class LegacyReviewRefusalIT extends WorkReviewChecksFixture {
         }
     }
 
-    private void copy(Connection c, String original, String table, String key, Object value, String omit) throws SQLException {
+    private record Fixture(String original, String table, String key, String omit) {}
+
+    private void copy(Connection c, Fixture fixture, Object value) throws SQLException {
+        String original = fixture.original(), table = fixture.table(), key = fixture.key(), omit = fixture.omit();
         String row = omit == null ? "to_jsonb(t)" : "to_jsonb(t) - '" + omit + "'";
         try (var ps = c.prepareStatement("INSERT INTO " + table + " SELECT (jsonb_populate_record(NULL::" + table
                 + ", " + row + ")).* FROM " + original + "." + table + " t WHERE t." + key + "=?")) {

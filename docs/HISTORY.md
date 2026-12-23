@@ -4516,7 +4516,8 @@ Explicit Recheck can now replace a parked review repair or one refused by the pu
 V162 preserves the old rounds and charges while allowing one current round per reviewed head.
 The new attempt can repair a newly detected conflict even if the earlier run targeted findings.
 
-Recheck now recognizes the 0.3.6 publication failure that left an eight-target repair marked
+Recheck recognizes both the reported `fatal error in commit_refs_rules` and the internal-error
+variant in stored 0.3.6 failures that left a repair marked
 as stopped. It checks the historical run, permit and rejection against the branch before
 superseding the round. The original item keeps its history and charges. Run details hide
 the remote diagnostic. Live verification on artyomsv/code-spire#648 remains pending.

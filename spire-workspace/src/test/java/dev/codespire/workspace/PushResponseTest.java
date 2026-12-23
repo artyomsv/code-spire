@@ -13,6 +13,10 @@ class PushResponseTest {
     @Test
     void internalErrorNeedsBothSignalsAndTheGenericStatus() {
         assertEquals(Category.INTERNAL, PushResponse.classify(OTHER, "internal error", "commit_refs_rules"));
+        String incident = "fatal error in commit_refs_rules";
+        assertEquals(Category.INTERNAL, PushResponse.classify(OTHER, incident, null));
+        assertEquals(Category.ACCESS, PushResponse.classify(OTHER, incident, "permission denied"));
+        assertEquals(Category.UNKNOWN, PushResponse.classify(OTHER, "fatal error elsewhere: commit_refs_rules", null));
         assertEquals(Category.UNKNOWN, PushResponse.classify(OTHER, "internal error", null));
         assertEquals(Category.UNKNOWN, PushResponse.classify(OTHER, "", ""));
         assertNotEquals(Category.INTERNAL, PushResponse.classify(OTHER, "internal error", "commit_refs_rules_extra"));

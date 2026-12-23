@@ -57,7 +57,7 @@ class WorkReviewRecheck {
             if (dispatch.control() == null || dispatch.control().build() == null
                     || !dispatch.progress().attemptId().equals(dispatch.control().build().buildAttemptId())) return null;
             if (legacy(item)) {
-                if (!refusals.matches(c, span, request, dispatch.control())) return null;
+                if (!refusals.matches(c, new LegacyReviewRefusal.Evidence(span, request, dispatch.control()))) return null;
                 if (!unchanged) return conflict(item, "publication_unavailable");
             } else if (!unpublished(c, item, dispatch.control(), fix)) return null;
             run = dispatch.control().runId();
