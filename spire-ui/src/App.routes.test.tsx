@@ -7,7 +7,7 @@ import { jsonResponse, LocationProbe, SilentSocket } from './test/appHarness';
 import { RETURN_ROUTE_KEY } from './auth';
 import { runPage, runView } from './test/liveRuns';
 import { reviewPage } from './test/reviewPage';
-import { dashboardPayload, emptyCatalog, emptyMemory } from './test/routePayloads';
+import { buildStoreOnDisk, dashboardPayload, emptyCatalog, emptyMemory } from './test/routePayloads';
 import type { WorkItemDetail } from './api';
 
 /**
@@ -109,6 +109,7 @@ function payloadFor(url: string): unknown {
   if (/\/api\/memory\/preferences$/.test(url)) return emptyMemory;
   const dashboardRead = dashboardPayload(url);
   if (dashboardRead !== undefined) return dashboardRead;
+  if (url === '/api/settings/build-store') return buildStoreOnDisk;
   // The Models tab reads two OBJECTS: the catalog state and the default review model.
   if (url === '/api/llm-catalog') return emptyCatalog;
   if (url === '/api/settings/llm-default-model') return { provider: null, model: null };
