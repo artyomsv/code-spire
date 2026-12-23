@@ -10,7 +10,8 @@ import java.util.regex.Pattern;
 
 /** Factory activity from a verified delivery. Only the root sender identifies the actor. */
 final class GitHubActivity {
-    private static final Pattern LOGIN = Pattern.compile("[A-Za-z0-9][A-Za-z0-9-]{0,99}(?:\\[bot\\])?");
+    private static final Pattern LOGIN = Pattern.compile(
+            "(?=[A-Za-z0-9_-]{1,100}(?:\\[|$))[A-Za-z0-9][A-Za-z0-9-]*(?:_[A-Za-z0-9]+)?(?:\\[bot\\])?");
 
     private final JsonNode root;
     private final GitHubIngress ingress;

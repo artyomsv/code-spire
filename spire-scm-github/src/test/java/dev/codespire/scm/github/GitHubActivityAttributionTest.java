@@ -21,6 +21,29 @@ class GitHubActivityAttributionTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private final GitHubIngress ingress = new GitHubIngress("TEST-secret", mapper, Set.of("fix"));
 
+    @Test void managedUserLoginKeepsItsEnterpriseShortcode() throws Exception {
+        var sender = mapper.createObjectNode().put("type", "User").put("login", "TEST-person_acme");
+        assertEquals("TEST-person_acme", review(sender).attribution().login());
+        assertNull(review(sender.put("login", "TEST-person_acme_extra")).attribution().login());
+        assertNull(review(sender.put("login", "TEST-person_")).attribution().login());
+        String limit = "a".repeat(95) + "_acme";
+        assertEquals(limit, review(sender.put("login", limit)).attribution().login());
+        assertNull(review(sender.put("login", "a" + limit)).attribution().login());
+    }
+
+    @Test void missingEventHeaderProducesNoFactoryActivity() throws Exception {
+        var raw = new RawWebhook(Map.of(), mapper.writeValueAsBytes(payload("created")));
+        assertTrue(ingress.activity(raw).isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"issue_comment, edited", "issue_comment, deleted",
+            "pull_request_review_comment, edited", "pull_request_review_comment, deleted"})
+    void commentChangesProduceNoFactoryActivity(String event, String action) throws Exception {
+        var raw = new RawWebhook(Map.of("X-GitHub-Event", event), mapper.writeValueAsBytes(payload(action)));
+        assertTrue(ingress.activity(raw).isEmpty());
+    }
+
     @Test void exactBotTypeDoesNotRequireLoginOrSuffix() throws Exception {
         ObjectNode sender = mapper.createObjectNode().put("id", 71).put("type", "Bot");
         assertTrue(review(sender).attribution().bot());
