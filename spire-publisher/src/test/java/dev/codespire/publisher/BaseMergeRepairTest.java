@@ -146,6 +146,21 @@ class BaseMergeRepairTest {
         assertTrue(lines().contains(CHECKPOINT), lines());
     }
 
+    @Test
+    void aMarkInAConflictedFileThatWasRenamedIsStillFound() throws Exception {
+        init();
+        resolve();
+        git.run(workspace, "git", "mv", "CODE.md", "MOVED.md");
+        Files.writeString(workspace.resolve("MOVED.md"), BRANCH_SIDE + "\n=======\nTEST base side\n");
+        git.run(workspace, "git", "commit", "-am", "TEST half resolved and moved");
+        bundle(1);
+
+        assertEquals(1, gate(), lines());
+
+        assertTrue(lines().contains("\"cause\":\"MERGE_UNRESOLVED\""), lines());
+        assertTrue(lines().contains("MOVED.md"), lines());
+    }
+
     /** The agent can rewrite init's merge commit, so that commit is no proof of what conflicted. */
     @Test
     void aHalfResolutionAmendedIntoTheMergeIsStillFound() throws Exception {

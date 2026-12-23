@@ -301,8 +301,9 @@ public final class PublishRepo implements AutoCloseable {
      */
     public List<String> conflictMarksLeft(String approved, String sha, String mergedBaseTip) throws IOException {
         try (RevWalk walk = new RevWalk(git.getRepository())) {
-            return new ConflictMarkScan(git.getRepository(), mergedBaseTip).left(walk.parseCommit(ObjectId.fromString(approved)),
+            ConflictMarkScan.Repair repair = new ConflictMarkScan.Repair(walk.parseCommit(ObjectId.fromString(approved)),
                     BaseCommits.tip(walk, mergedBaseTip), walk.parseCommit(ObjectId.fromString(sha)));
+            return new ConflictMarkScan(git.getRepository(), mergedBaseTip).left(repair);
         }
     }
 

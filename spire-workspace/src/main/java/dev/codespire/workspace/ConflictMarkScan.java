@@ -14,7 +14,7 @@ import java.util.List;
  * Finds the files of a build that still hold a conflict mark of init's base merge ({@link BaseMerge}).
  *
  * <p>The end mark names the base's commit, so one of those is always left over. An opening or a separator line can be the
- * repository's own text, an example or a heading, so it counts only in a file that conflicted, and only where the file
+ * repository's own text, an example or a heading, so it counts only in a file that conflicted, moved or not, and only where the file
  * holds more of them than its own text does ({@link OwnMarkLines}). Only files that differ from both sides are read: a
  * side's own file holds no mark of this merge.
  */
@@ -23,6 +23,10 @@ final class ConflictMarkScan {
     private static final int APPROVED = 0;
     private static final int BASE = 1;
     private static final int BUILT = 2;
+
+    /** @param built the build that resolves the merge of {@code base} into {@code approved} */
+    record Repair(RevCommit approved, RevCommit base, RevCommit built) {
+    }
 
     private final Repository repo;
 
@@ -36,21 +40,21 @@ final class ConflictMarkScan {
         this.baseTip = baseTip;
     }
 
-    /** The paths of {@code built} with marks left, where the merge was of {@code base} into {@code approved}. */
-    List<String> left(RevCommit approved, RevCommit base, RevCommit built) throws IOException {
+    /** The paths of the build with marks left. */
+    List<String> left(Repair repair) throws IOException {
         try (TreeWalk tree = new TreeWalk(repo)) {
             tree.setRecursive(true);
-            tree.addTree(approved.getTree());
-            tree.addTree(base.getTree());
-            tree.addTree(built.getTree());
-            return left(tree, approved, base);
+            tree.addTree(repair.approved().getTree());
+            tree.addTree(repair.base().getTree());
+            tree.addTree(repair.built().getTree());
+            return left(tree, repair);
         }
     }
 
-    private List<String> left(TreeWalk tree, RevCommit approved, RevCommit base) throws IOException {
+    private List<String> left(TreeWalk tree, Repair repair) throws IOException {
         List<String> left = new ArrayList<>();
         while (tree.next()) {
-            if (differsFromBothSides(tree) && holdsMarks(tree, approved, base)) {
+            if (differsFromBothSides(tree) && holdsMarks(tree, repair)) {
                 left.add(tree.getPathString());
             }
         }
@@ -61,13 +65,13 @@ final class ConflictMarkScan {
         return isFile(tree, BUILT) && !tree.idEqual(BUILT, APPROVED) && !tree.idEqual(BUILT, BASE);
     }
 
-    private boolean holdsMarks(TreeWalk tree, RevCommit approved, RevCommit base) throws IOException {
+    private boolean holdsMarks(TreeWalk tree, Repair repair) throws IOException {
         ConflictMarks built = built(tree);
         if (!built.any() || built.ends() > 0) {
             return built.ends() > 0;
         }
         if (own == null) {
-            own = OwnMarkLines.of(repo, approved, base);
+            own = OwnMarkLines.of(repo, repair);
         }
         String path = tree.getPathString();
         return own.conflicted(path) && built.exceeds(own.in(path));

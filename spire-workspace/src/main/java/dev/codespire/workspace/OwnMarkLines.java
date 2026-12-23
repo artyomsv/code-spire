@@ -24,28 +24,38 @@ final class OwnMarkLines {
 
     private final Map<String, MergeResult<? extends Sequence>> conflicts;
 
+    private final Map<String, String> moved;
+
     private final String baseTip;
 
-    private OwnMarkLines(Map<String, MergeResult<? extends Sequence>> conflicts, String baseTip) {
+    private OwnMarkLines(Map<String, MergeResult<? extends Sequence>> conflicts, Map<String, String> moved, String baseTip) {
         this.conflicts = conflicts;
+        this.moved = moved;
         this.baseTip = baseTip;
     }
 
-    /** Merges {@code base} into {@code approved} as {@link BaseMerge} did. */
-    static OwnMarkLines of(Repository repo, RevCommit approved, RevCommit base) throws IOException {
+    /** Merges the base into the approved head as {@link BaseMerge} did, and finds where the build moved its conflicts. */
+    static OwnMarkLines of(Repository repo, ConflictMarkScan.Repair repair) throws IOException {
         ResolveMerger merger = (ResolveMerger) MergeStrategy.RECURSIVE.newMerger(repo, true);
-        merger.merge(approved, base);
-        return new OwnMarkLines(merger.getMergeResults(), base.name());
+        merger.merge(repair.approved(), repair.base());
+        Map<String, MergeResult<? extends Sequence>> conflicts = merger.getMergeResults();
+        Map<String, String> moved = new MovedConflicts(repo, conflicts.keySet())
+                .in(repair.built(), List.of(repair.approved(), repair.base()));
+        return new OwnMarkLines(conflicts, moved, repair.base().name());
     }
 
-    /** Whether the merge left {@code path} in conflict. A file that merged cleanly never had a mark. */
+    /** Whether the file the build has at {@code path} was in conflict. One that merged cleanly never had a mark. */
     boolean conflicted(String path) {
-        return conflicts.containsKey(path);
+        return conflicts.containsKey(source(path));
+    }
+
+    private String source(String path) {
+        return conflicts.containsKey(path) ? path : moved.get(path);
     }
 
     /** The mark-like lines both sides give the merged file, without the marks of the merge itself. */
     ConflictMarks in(String path) throws IOException {
-        MergeResult<? extends Sequence> merged = conflicts.get(path);
+        MergeResult<? extends Sequence> merged = conflicts.get(source(path));
         ConflictMarks.Counter counter = new ConflictMarks.Counter(baseTip);
         for (MergeChunk chunk : merged) {
             if (chunk.getConflictState() != MergeChunk.ConflictState.BASE_CONFLICTING_RANGE) {

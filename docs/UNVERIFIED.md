@@ -2874,7 +2874,8 @@ old ones back and the other did not merge. `BaseMergeRepairTest` runs init's mer
 a local origin. Not proven: a model that resolves the marks; a merge of a large history inside the run unit; Recheck on
 those two items, which must push and get a CI run; a land fix on the base branch's current commit (its `base.sha` was
 measured stale on 2026-12-22). Known limits: JGit follows no rename in a merge, so a file one side moved is a "no
-marks" conflict. The gate knows this merge's end mark for certain, and an opening or separator line only by its count in a file that conflicted, so an
+marks" conflict. The gate knows this merge's end mark for certain, and an opening or separator line only by its count in a file that conflicted (one that
+was renamed and also rewritten beyond recognition is not matched), so an
 agent that removes a separator the file had by itself can hide one that is left. It cannot tell whether a "no marks" file was looked at, unless the
 file is protected. A protected file that both sides changed always needs a person.
 
