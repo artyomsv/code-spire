@@ -103,10 +103,12 @@ a restarted, a stopped and a dead worker did what the claim says.
 - **A check gives its slot back before the next plan step is in the line.** Its result is stored first, and the row of the next step
   comes after the tracker and the forge were read. A pass in between can give the slot to a new build of another item, and the
   plan then waits for that build. Nothing is lost. Found by reading; it is not repaired and no test holds it.
-- **The first command to a new run worker can be skipped.** The worker reports its slots at its start, before Kafka has given it
-  its partitions, and work that waits is then sent at once. `run-commands-in` starts at `latest`, so on a partition where its group
-  never committed an offset, mainly on a new installation, that command is not read. The run stays `queued` and holds its
-  slot for 90 minutes. v0.4.0 has the same setting. Found by reading, not reproduced. A change to `earliest` needs care: it
+- **The first commands to a new run worker can be skipped.** `run-commands-in` starts at `latest`. So on a partition where its group
+  never committed an offset, mainly on a new installation, it does not read what was sent before it got that partition. Work can
+  be sent so early in two ways: before any worker has reported, because then nothing holds it back, and right after the first
+  report, which a worker sends at its start without waiting for its partitions. A skipped run stays `queued` and counts against
+  the slots until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` has passed (90 minutes by default). A skipped check ends as
+  `verify_could_not_run` after its time limit and 15 minutes more. v0.4.0 has the same setting. Found by reading, not reproduced. A change to `earliest` needs care: it
   would also run old commands that no worker ever took.
 - **A rolling restart of the run worker.** The old and the new worker count together until the old one reports 0; 1.3 s were seen.
   A pass in that time can send as many runs too many as the old worker had slots. They wait in Kafka. It is not repaired: the
@@ -126,8 +128,8 @@ a restarted, a stopped and a dead worker did what the claim says.
   waits longer, so this can happen more often. Re-admit the item.
 - **Two orchestrators** ran live with 6 tickets, and nothing was sent twice. Which one sent what was not seen.
 
-**What would settle it.** A generated plan of several steps beside other work, and a first run on a new installation whose ticket
-waited before the run worker started.
+**What would settle it.** A generated plan of several steps beside other work, and a new installation whose first ticket is sent
+before its run worker has started.
 
 ---
 

@@ -4607,12 +4607,23 @@ version (`FactoryDrainQueryIT`).
    - Then add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Wait until the query below gives 0
      in every row. Other builds that wait for a decision may stay.
 2. **Make a backup of the database.** An older orchestrator cannot read some of the new reasons, so this is the way back. With
-   the Postgres of the chart, these commands made one. It was listed with `pg_restore -l`, not restored:
+   the Postgres of the chart, run this in bash. It makes a new file that only you can read and never writes over an older one:
 
    ```bash
-   kubectl -n <namespace> exec spire-postgres-0 -- pg_dump -U <user> -d <database> -Fc -f /tmp/b.dump
-   kubectl -n <namespace> exec spire-postgres-0 -- cat /tmp/b.dump > backup.dump
+   (
+     umask 077
+     set -o noclobber
+     backup="spire-$(date -u +%Y%m%dT%H%M%SZ).dump"
+     if kubectl -n <namespace> exec spire-postgres-0 -- pg_dump -U <user> -d <database> -Fc > "$backup" &&
+        kubectl -n <namespace> exec -i spire-postgres-0 -- pg_restore -l < "$backup" > /dev/null
+     then echo "Backup made: $backup"
+     else echo "NO BACKUP. Do not go on." >&2; exit 1
+     fi
+   )
    ```
+
+   This form did not run live. The live run wrote the dump to a file in the pod, listed it there and then copied it out. No
+   backup was restored. The list shows that the file is a backup, not that a restore works.
 
 3. **Update the orchestrator, then the dashboard, then the run worker with its publisher image, all to one version.** The
    orchestrator names the agent image, so that image goes with it. With Helm all of this is one `helm upgrade`. It starts all
