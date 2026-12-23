@@ -90,6 +90,9 @@ public final class DockerRunRuntime implements PublicationRuntime {
      */
     private static final System.Logger LOG = System.getLogger(DockerRunRuntime.class.getName());
 
+    /** The daemon's words for a container whose process exists. */
+    private static final Set<String> LIVE_STATES = Set.of("running", "paused", "restarting");
+
     static final String RUN_ID_LABEL = "dev.codespire.runId";
 
     static final String ROLE_LABEL = "dev.codespire.role";
@@ -768,12 +771,26 @@ public final class DockerRunRuntime implements PublicationRuntime {
             containerOf(handle.runId(), role).ifPresent(this::killQuietly);
         }
         for (Container container : containersOf(handle.runId())) {
-            String role = container.getLabels().get(ROLE_LABEL);
-            if (DELIVERY.equals(role) || VERIFY.equals(role) || DockerRunNetworks.PROXY.equals(role)
-                    || ModelProxyContainer.ROLE.equals(role) || DockerRunNetworks.WEB.equals(role)) {
+            if (isBesideTheBuild(container.getLabels().get(ROLE_LABEL))) {
                 killQuietly(container.getId());
             }
         }
+    }
+
+    /** The roles a cancel stops after the agent and the publisher. */
+    private static boolean isBesideTheBuild(String role) {
+        return DELIVERY.equals(role) || VERIFY.equals(role) || DockerRunNetworks.PROXY.equals(role)
+                || ModelProxyContainer.ROLE.equals(role) || DockerRunNetworks.WEB.equals(role);
+    }
+
+    /** Reads the listing's state; an ended container of a kept build stays listed as {@code exited}. */
+    @Override
+    public boolean hasLiveProcess(RunHandle handle) {
+        return containersOf(handle.runId()).stream().anyMatch(container -> {
+            String role = container.getLabels().get(ROLE_LABEL);
+            boolean isStoppable = AGENT.equals(role) || PUBLISHER.equals(role) || isBesideTheBuild(role);
+            return isStoppable && LIVE_STATES.contains(String.valueOf(container.getState()));
+        });
     }
 
     @Override
@@ -1155,6 +1172,9 @@ public final class DockerRunRuntime implements PublicationRuntime {
      * a container that is gone or already stopped; anything else is a real failure and is said out
      * loud, without changing the outcome, because a best-effort kill that throws would lose the
      * terminal result and leave the run 'running' forever.
+     *
+     * <p>The daemon answers a kill of an ended container with a conflict, not with one of those two, so after any other
+     * refusal the container itself is asked. A kept build has such containers for days.
      */
     void killQuietly(String containerId) {
         try {
@@ -1162,9 +1182,23 @@ public final class DockerRunRuntime implements PublicationRuntime {
         } catch (NotFoundException | NotModifiedException expected) {
             // Gone, or already stopped. Both are the outcome this call wanted.
         } catch (RuntimeException e) {
+            if (isKnownToHaveEnded(containerId)) {
+                return;
+            }
             LOG.log(System.Logger.Level.WARNING,
                     "container " + containerId + " could not be killed (" + e.getClass().getSimpleName()
                             + "); it may still be running", e);
+        }
+    }
+
+    /** False when the daemon does not say: a container nobody could look at may still be running. */
+    private boolean isKnownToHaveEnded(String containerId) {
+        try {
+            return Boolean.FALSE.equals(client.inspectContainerCmd(containerId).exec().getState().getRunning());
+        } catch (NotFoundException gone) {
+            return true;
+        } catch (RuntimeException unreadable) {
+            return false;
         }
     }
 
