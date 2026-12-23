@@ -47,7 +47,7 @@ function answer(path: string): Response {
   const waiting_approval = repo ? 1 : 2;
   return Response.json({
     ...page((repo ?? 'global') + '-' + offset, active, offset),
-    counts: { active, suspended, waiting_approval },
+    counts: { all: active + suspended + waiting_approval, active, suspended, waiting_approval },
   });
 }
 

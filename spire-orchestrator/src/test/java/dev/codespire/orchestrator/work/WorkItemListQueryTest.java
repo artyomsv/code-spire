@@ -53,12 +53,21 @@ class WorkItemListQueryTest extends WorkFixture {
     void limitsApplyAfterRemovingDuplicatesAndEmptyEntries() {
         String ten = "active,completed,failed,retired,stopped,suspended,waiting_approval,awaiting_input,not_eligible,capability_unavailable";
         checkPage(ten + ", , active", 0, new Expected(0, List.of(), Map.of("all", 0L)));
-        assertThrows(BadRequestException.class, () -> resource.list("0", "2", ten + ",TEST-extra"));
-        assertThrows(BadRequestException.class, () -> resource.list("0", "2", " , "));
+        assertThrows(BadRequestException.class, () -> list(0, ten + ",TEST-extra"));
+        assertThrows(BadRequestException.class, () -> list(0, " , "));
+    }
+
+    private ListPage<WorkItemResource.View> list(int offset, String status) {
+        var params = new WorkItemResource.WorkItemListParams();
+        params.offset = Integer.toString(offset);
+        params.limit = "2";
+        params.status = status;
+        params.repo = repository.toString();
+        return resource.list(params);
     }
 
     private void checkPage(String status, int offset, Expected expected) {
-        ListPage<WorkItemResource.View> page = resource.list(Integer.toString(offset), "2", status);
+        ListPage<WorkItemResource.View> page = list(offset, status);
         assertEquals(expected.ids(), page.items().stream().map(WorkItemResource.View::id).toList());
         assertEquals(expected.total(), page.total());
         assertEquals(expected.counts(), page.counts());

@@ -14,7 +14,7 @@ export interface WorkItemPage {
   total: number;
   offset: number;
   limit: number;
-  /** Items per workflow status across every page. Absent from an older server. */
+  /** Counts across pages in the selected repository. Older servers may omit all, which excludes not_eligible. */
   counts?: Record<string, number>;
 }
 

@@ -27,7 +27,7 @@ import static org.hamcrest.Matchers.equalTo;
 @TestSecurity(user = "TEST-list-viewer", roles = "spire-viewer")
 class WorkItemListIT extends WorkFixture {
     private static final String LIST = "/api/work-items?status=active&limit=1";
-    private static final Map<String, Integer> A_COUNTS = Map.of("active", 2, "awaiting_input", 1);
+    private static final Map<String, Integer> A_COUNTS = Map.of("all", 3, "active", 2, "awaiting_input", 1);
 
     @Test
     void repositoryScopesPagesAndCountsBeforeStatusAndPagination() throws Exception {
@@ -37,7 +37,7 @@ class WorkItemListIT extends WorkFixture {
         String waiting = seed(source, 2, "awaiting_input");
         String newer = seed(source, 3, "active");
         UUID emptyRepository = sources.get(otherSource).orElseThrow().repositoryId();
-        page(LIST + "&repo=" + emptyRepository, 0, Map.of()).body("items", equalTo(List.of()));
+        page(LIST + "&repo=" + emptyRepository, 0, Map.of("all", 0)).body("items", equalTo(List.of()));
         String other = seed(otherSource, 4, "active");
 
         String scoped = LIST + "&repo=" + repository;
@@ -48,8 +48,8 @@ class WorkItemListIT extends WorkFixture {
         page(items + "&status=active,awaiting_input", 3, A_COUNTS)
                 .body("items.id", equalTo(List.of(newer, waiting, older)));
         page(items, 3, A_COUNTS).body("items.id", equalTo(List.of(newer, waiting, older)));
-        page(LIST + "&repo=TEST-unknown", 0, Map.of()).body("items", equalTo(List.of()));
-        page(LIST + "&repo=" + UUID.randomUUID(), 0, Map.of()).body("items", equalTo(List.of()));
+        page(LIST + "&repo=TEST-unknown", 0, Map.of("all", 0)).body("items", equalTo(List.of()));
+        page(LIST + "&repo=" + UUID.randomUUID(), 0, Map.of("all", 0)).body("items", equalTo(List.of()));
 
         assertUnrestricted(all, List.of(other, newer, older));
     }
@@ -62,13 +62,15 @@ class WorkItemListIT extends WorkFixture {
         String key = sources.get(otherSource).orElseThrow().repositoryId().toString();
         String shortened = key.substring(4);
 
-        page(LIST + "&repo=" + key, 1, Map.of("active", 1)).body("items.id", equalTo(List.of(item)));
-        page(LIST + "&repo=" + shortened, 0, Map.of()).body("items", equalTo(List.of()));
+        page(LIST + "&repo=" + key, 1, Map.of("all", 1, "active", 1)).body("items.id", equalTo(List.of(item)));
+        page(LIST + "&repo=" + shortened, 0, Map.of("all", 0)).body("items", equalTo(List.of()));
     }
 
     private void assertUnrestricted(Map<String, Integer> all, List<String> expected) {
         all.merge("active", 3, Integer::sum);
         all.merge("awaiting_input", 1, Integer::sum);
+        int total = all.values().stream().mapToInt(Integer::intValue).sum();
+        all.put("all", total - all.getOrDefault("not_eligible", 0));
         for (String url : List.of(LIST, LIST + "&repo=")) {
             for (int offset = 0; offset < expected.size(); offset++) {
                 page(url + "&offset=" + offset, all.get("active"), all)
@@ -118,9 +120,9 @@ class WorkItemListIT extends WorkFixture {
                 URI.create(tracker.origin() + "/" + tracker.scope() + "/issues/" + number));
         String id = WorkItemIds.of(tracker.scm(), tracker.forgeOrigin(), tracker.repository(), ref);
         extraItems.add(id);
-        WorkPolicy.Selection policy = new WorkPolicy.Selection(null, Map.of(), List.of(), "TEST-list", List.of(), null);
+        WorkPolicy.Selection policy = new WorkPolicy.Selection(null, Map.of("all", 0), List.of(), "TEST-list", List.of(), null);
         WorkItemEvent item = new WorkItemEvent(id, sourceId, tracker.repositoryId(), location, 1, 1, null,
-                Map.of(), WorkItemTransitions.authority(tracker), policy, "spec", status, "TEST-list");
+                Map.of("all", 0), WorkItemTransitions.authority(tracker), policy, "spec", status, "TEST-list");
         QuarkusTransaction.requiringNew().run(() -> append(item));
         // Put the four fixtures ahead of any baseline rows without depending on clock resolution.
         executeWith("UPDATE work_item SET updated_at = TIMESTAMPTZ '2100-01-01 00:00:00+00' + ? * INTERVAL '1 second' WHERE id = ?",
