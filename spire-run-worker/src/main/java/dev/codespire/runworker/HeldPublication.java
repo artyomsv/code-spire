@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.PublicationKey;
@@ -89,14 +90,22 @@ final class HeldPublication {
         if (outcome.failureCause().filter("PUBLICATION_CANCELLED"::equals).isPresent()) {
             return Optional.of(worker.cancelledResult(held.execution(), held.ready()));
         }
-        if (!end.salvaged()) {
+        String cause = outcome.failureCause().orElse("PUBLISHER_FAILED");
+        if (!end.salvaged() && !"PUSH_REJECTED".equals(cause)) {
             // A restarted publisher may already have written remotely. Keep its claim
             // recoverable until the actual log/exit is observed, even if cancel raced it.
             return Optional.empty();
         }
-        return Optional.of(worker.failures.ofPublication(held.execution().execution(), permit, "PUBLISHER_FAILED",
-                outcome.failureCause().orElse("Publication was not observed") + ": " + outcome.failureDetail())
-                .withUsage(held.ready().tokenUsage()));
+        return Optional.of(failure(held, cause, outcome.failureDetail()));
+    }
+
+    private RunResult failure(WorkRunStore.Held held, String cause, String detail) {
+        String mapped = switch (RunFailureCause.of(cause)) {
+            case PUSH_REJECTED, NON_FAST_FORWARD, PUSH_TRANSPORT_FAILED, GATE_REFUSED -> RunFailureCause.of(cause).name();
+            default -> "PUBLISHER_FAILED";
+        };
+        return worker.failures.ofPublication(held.execution().execution(), held.permit(), mapped, detail)
+                .withUsage(held.ready().tokenUsage());
     }
 
     private static RunResult finished(WorkRunStore.Held held, String pushedRef, List<RunResult.BlockedChange> blocked) {

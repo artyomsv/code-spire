@@ -121,7 +121,7 @@ final class RunOutcomes {
             // A forge that rejected the final checkpoint is the fact worth classifying, not the
             // clock that ran out around it.
             return failure(launch.command(), outcome.failureCause().orElseThrow(),
-                    outcome.failureDetail() + "; " + finalization.detail());
+                    outcome.failureDetail());
         }
         if (finalization.vanished()) {
             // The unit was gone when salvage looked: no container, no volume. Nothing exited where anybody saw it, so

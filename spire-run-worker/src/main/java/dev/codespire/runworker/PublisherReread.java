@@ -56,7 +56,7 @@ final class PublisherReread {
         try {
             return runtime.readLog(handle, LogChannel.PUBLISHER);
         } catch (RuntimeException e) {
-            LOG.warnf(e, "run %s: the publisher's log could not be read again; the live read decides", handle.runId());
+            LOG.warnf("run %s: the publisher's log could not be read again; the live read decides", handle.runId());
             return Optional.empty();
         }
     }

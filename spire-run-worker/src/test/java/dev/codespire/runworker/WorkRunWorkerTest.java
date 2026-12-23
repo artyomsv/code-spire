@@ -289,8 +289,8 @@ class WorkRunWorkerTest {
     @Test void anExecutingRunIsNotRecoveredAsAnOrphan(){state="building";worker.registry.register(command.runId(),"TEST-harness",new RunHandle(command.runId(),"TEST-unit"),RunNotes.IGNORING);worker.recover();assertNull(terminal);assertTrue(runtime.cancelled.isEmpty());}
     @Test void publisherFailuresRedactTheRotatedCredentialBeforeReporting(){
         publicationFailureCredentials(false);worker.publish(permit);
-        var failure=assertInstanceOf(RunResult.RunFailed.class,terminal);assertEquals("PUBLISHER_FAILED",failure.cause());
-        assertFalse(failure.detail().contains("TEST-current-publisher-secret"));assertTrue(failure.detail().contains("TEST push failed"));
+        var failure=assertInstanceOf(RunResult.RunFailed.class,terminal);assertEquals("PUSH_TRANSPORT_FAILED",failure.cause());
+        assertFalse(failure.detail().contains("TEST-current-publisher-secret"));assertFalse(failure.detail().contains("TEST push failed"));
         assertEquals(ready.tokenUsage(),failure.tokenUsage());assertEquals(List.of(failure),reported);assertEquals(0,deletions);
     }
     @Test void unreadablePublicationCredentialsKeepTheErrorTextInsideRecovery(){

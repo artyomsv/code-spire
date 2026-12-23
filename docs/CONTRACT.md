@@ -2,6 +2,10 @@
 
 ## Work-item channels and policy (M3, ADR-043/045)
 
+On publication failure, `RunFailed.cause=PUSH_REJECTED` carries only `INTERNAL`, `ACCESS`, `POLICY` or
+`UNKNOWN` in `detail`. None authorizes a build retry. The worker preserves measured usage and ignores
+subsequent finish errors. A moved branch, transport failure and local gate remain separate outcomes.
+
 Signed issue delivery produces `WorkSourceDelivery` on `cs.work-integration`, keyed by the
 stable `WorkItemIds` digest. Its coordinates bind the registration, repository, source, SCM
 origin and external scope; a webhook hint is not proof of complete current-label history.

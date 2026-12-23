@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.PushFailure;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunReviewArtifact;
 import org.jboss.logging.Logger;
@@ -112,12 +113,14 @@ public final class PublisherOutcome {
         try {
             node = JSON.readTree(line);
         } catch (JsonProcessingException e) {
-            LOG.debugf("publisher wrote a non-JSON line, skipped: %s", e.getOriginalMessage());
+            LOG.debug("publisher wrote a non-JSON line, skipped");
             return;
         }
         if (node == null || !node.isObject()) {
             return;
         }
+        // A publisher can report a generic finish/close error after a terminal refusal.
+        if ("PUSH_REJECTED".equals(failureCause)) return;
         switch (node.path("event").asText("")) {
             case "checkpoint" -> {
                 String head = node.path("head").asText("");
@@ -143,12 +146,7 @@ public final class PublisherOutcome {
                 paths.blocked(node.path("blocked"));
                 paths.changed(node.path("changed"));
             }
-            case "failed" -> {
-                failureCause = node.path("cause").asText("PUBLISHER_FAILED");
-                failureDetail = node.path("detail").asText("");
-                failedAfterPush = pushedRef != null && !NON_TERMINAL_CAUSES.contains(failureCause);
-                failedAfterCheckpoint = checkpointHead != null && !NON_TERMINAL_CAUSES.contains(failureCause);
-            }
+            case "failed" -> failed(node);
             case "nothing_to_publish" -> nothingToPublish = true;
             case "artifact" -> artifact.single(node);
             case "artifact_part" -> artifact.part(node);
@@ -158,6 +156,21 @@ public final class PublisherOutcome {
             default -> {
             }
         }
+    }
+
+    private void failed(JsonNode node) {
+        String cause = node.path("cause").asText("");
+        failureCause = switch (cause) {
+            case "PUSH_REJECTED", "PUSH_TRANSPORT_FAILED", "PUSH_FAILED", "NON_FAST_FORWARD", "REMOTE_HEAD_MOVED",
+                    "PUBLICATION_CANCELLED", "PUBLICATION_PERMIT_EXPIRED", "PERMITTED_HEAD_UNAVAILABLE",
+                    "BASE_TIP_UNAVAILABLE", "BUNDLE_UNREADABLE", "START_NOT_DESCENDED", "PUBLISHER_MISCONFIGURED",
+                    "CHECKPOINT_MISSING", "CLONE_FAILED", "VERIFY_PREPARE_FAILED" -> cause;
+            default -> "PUBLISHER_FAILED";
+        };
+        failureDetail = PushFailure.detail(failureCause,
+                "PUSH_REJECTED".equals(failureCause) ? node.path("detail").asText("") : failureCause);
+        failedAfterPush = pushedRef != null && !NON_TERMINAL_CAUSES.contains(failureCause);
+        failedAfterCheckpoint = checkpointHead != null && !NON_TERMINAL_CAUSES.contains(failureCause);
     }
 
     /**

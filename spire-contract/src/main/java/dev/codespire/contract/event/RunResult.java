@@ -345,10 +345,10 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
                 tokenUsage = Map.copyOf(tokenUsage);
             }
             if (cause == null || cause.isBlank()) {
-                // "read the logs" is not a failure cause (FR-F9). A failure with no named cause
-                // reaches an operator as a row that says only that something went wrong.
                 throw new IllegalArgumentException("a failed run must name its cause");
             }
+            detail = PushFailure.detail(cause, detail);
+            if (RunFailureCause.of(cause) == RunFailureCause.PUSH_REJECTED) retryable = false;
         }
 
         /** Whether the harness reported usage at all. Never infer this from a count. */
