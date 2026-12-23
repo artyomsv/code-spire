@@ -68,6 +68,15 @@ class StoreWorkTest {
         assertEquals("{\"event\":\"store_failed\",\"cause\":\"other\"}", output());
     }
 
+    @Test
+    void aThreadThatIsRefusedCostsOnlyTheStore() {
+        new StoreWork(budget(Duration.ofMinutes(1)), task -> {
+            throw new IllegalStateException("TEST");
+        }).run(outcome, (limit, lines) -> lines.stored(1));
+
+        assertEquals("{\"event\":\"store_failed\",\"cause\":\"other\"}", output());
+    }
+
     private static StoreBudget budget(Duration whole) {
         return StoreBudget.of(whole, System::nanoTime);
     }

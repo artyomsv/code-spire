@@ -11,7 +11,11 @@ import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RuntimeCallFailedException;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -114,6 +118,45 @@ class CheckpointStartTest {
             }
         }
         assertEquals(0, stored.asked);
+    }
+
+    /** The text of a client library can hold the address that it called. Its class is enough to look into the fault. */
+    @Test
+    void theTextOfAFaultThatIsNotTheArmsIsNotLogged() {
+        listFails = new IllegalStateException("TEST-address");
+
+        List<Throwable> logged = loggedWhile(() -> new CheckpointStart(arm(), stored).readable(retry()));
+
+        assertEquals(1, logged.size());
+        String shown = logged.getFirst().toString();
+        assertFalse(shown.contains("TEST-address"), shown);
+        assertTrue(shown.contains(IllegalStateException.class.getName()), shown);
+    }
+
+    private static List<Throwable> loggedWhile(Runnable work) {
+        List<Throwable> thrown = new ArrayList<>();
+        Handler listener = new Handler() {
+            @Override
+            public void publish(LogRecord entry) {
+                thrown.add(entry.getThrown());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        Logger log = Logger.getLogger(CheckpointStart.class.getName());
+        log.addHandler(listener);
+        try {
+            work.run();
+        } finally {
+            log.removeHandler(listener);
+        }
+        return thrown;
     }
 
     /** The build would mount the disk, so an object in a store cannot start it, and a silent store cannot stop it. */
