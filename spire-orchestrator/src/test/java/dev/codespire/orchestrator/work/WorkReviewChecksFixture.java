@@ -178,6 +178,10 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
 
     /** A restarted observer has empty process caches. Its stores and provider adapters remain real. */
     WorkReview freshObserver() {
+        return freshObserver(observer);
+    }
+
+    static WorkReview freshObserver(WorkReview observer) {
         var original = ClientProxy.unwrap(observer);
         var fresh = new WorkReview();
         fresh.dataSource = original.dataSource;
