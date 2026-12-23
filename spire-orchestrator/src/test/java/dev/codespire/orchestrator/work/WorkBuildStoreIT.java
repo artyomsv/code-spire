@@ -21,6 +21,7 @@ import dev.codespire.contract.store.BuildStoreConnection;
 import dev.codespire.contract.store.HeldIn;
 import dev.codespire.contract.store.SealedBuildStore;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.attention.AttentionQueries;
 import dev.codespire.orchestrator.buildstore.BuildStoreHealth;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.orchestrator.factory.RunLaunch;
@@ -29,7 +30,6 @@ import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
-import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -55,7 +55,7 @@ class WorkBuildStoreIT extends WorkPreparedFixture {
     @Inject RunResultSaga saga;
     @Inject FactoryRunProjection runs;
     @Inject WorkItemControl control;
-    @Inject BuildStoreAttentionRows attention;
+    @Inject AttentionQueries bell;
     @Inject EncryptionService encryption;
 
     private final List<RunCommand.PublishWorkRun> permits = new ArrayList<>();
@@ -128,12 +128,8 @@ class WorkBuildStoreIT extends WorkPreparedFixture {
         return count("SELECT count(*) FROM work_delivery_effect WHERE attempt_id = ? AND " + condition, attempt);
     }
 
-    private List<AttentionView> bell() throws SQLException {
-        List<AttentionView> rows = new ArrayList<>();
-        try (Connection c = dataSource.getConnection()) {
-            attention.collect(c, rows);
-        }
-        return rows;
+    private List<AttentionView> bell() {
+        return bell.collect().stream().filter(row -> BuildStoreAttentionRows.CODE.equals(row.code())).toList();
     }
 
     @Test
