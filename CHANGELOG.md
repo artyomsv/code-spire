@@ -47,11 +47,13 @@ not recorded here: their notes are on each GitHub Release.
 ### Fixed
 
 - **A repair of a merge conflict no longer fails on protected files the base branch changed** (artyomsv/code-spire#694)
-  - When a factory pull request conflicts with its base branch, the merge is now made before the agent starts. The agent only
-    resolves the files that conflict, and the base's own changes to protected files arrive untouched. A repair for land works
-    the same way. When both branches changed the same protected file, a person must resolve the conflict.
-  - When conflict marks are found in the result, nothing is pushed and the run names the files.
-  - A handed-over repair of a review says why: it lists the protected files it changed, or says that the merge is not finished.
+  - When a factory pull request conflicts with its base branch, the merge is now made before the agent starts. The agent
+    resolves the conflict and, when the same repair has them, the failed checks. The base's own changes to protected files
+    arrive untouched. A repair for land works the same way. When both branches changed the same protected file, a person must resolve the conflict.
+  - When conflict marks are found in the result, nothing is pushed. The run then says how many files have them and names
+    up to ten, unless the agent itself failed.
+  - A handed-over repair of a review says why: it names up to ten of the protected files it changed and
+    counts the rest, or says that the merge is not finished.
     What the fixer left is shown also when the build was refused.
   - Recheck tries a failed conflict repair of a review again on the same commit, within the limits of the item. The failed round
     stays visible beside the new one. When the item says that the fixer left a problem open or did not report on its
