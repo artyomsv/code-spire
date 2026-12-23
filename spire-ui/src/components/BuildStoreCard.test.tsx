@@ -14,7 +14,7 @@ it('starts on disk, with no store fields, nothing to save and a word on what is 
   expect(screen.queryByLabelText('Address')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Test' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Save build storage' })).toBeDisabled();
-  expect(screen.getByText(/every build is still kept on disk/)).toBeInTheDocument();
+  expect(screen.getByText(/everything still reads the disk/)).toBeInTheDocument();
   expect(screen.getByText(/builds that wait already stay where they are/)).toBeInTheDocument();
 });
 
