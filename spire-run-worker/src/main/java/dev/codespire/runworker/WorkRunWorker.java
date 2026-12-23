@@ -128,8 +128,11 @@ public class WorkRunWorker {
             try {
                 var unit=localUnit(id);
                 if("publishing".equals(held.state())) {
-                    if(unit.isPresent() && store.claimPublicationRecovery(id,horizon.orElseThrow()))
-                        new HeldPublication(this,publication).publish(store.find(id).orElseThrow(),unit.orElseThrow(),true);
+                    if (unit.isPresent() && store.claimPublicationRecovery(id, horizon.orElseThrow())) {
+                        var current = store.find(id).orElseThrow();
+                        if ("publishing".equals(current.state()) && held.permit().equals(current.permit()))
+                            new HeldPublication(this, publication).publish(current, unit.orElseThrow(), true);
+                    }
                 } else if ("parked".equals(held.state())) {
                     if (cancelled(id) || store.revoked(held.execution())) {
                         store.dropParked(held, cancelledResult(held.execution(), held.ready())
@@ -139,7 +142,7 @@ public class WorkRunWorker {
                     }
                 } else if("ready".equals(held.state()) && (cancelled(id) || store.revoked(held.execution()))) {
                     unit.ifPresent(publication::cancel);
-                    store.terminal(cancelledResult(held.execution(),held.ready()));
+                    store.cancelReady(cancelledResult(held.execution(),held.ready()));
                 } else if("building".equals(held.state()) && held.updatedAt().isBefore(horizon.orElseThrow())) {
                     var lease=leases.find(id);
                     if(lease.isPresent() && !lease.orElseThrow().preserved()

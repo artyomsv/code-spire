@@ -41,6 +41,7 @@ class ReviewPublicationIT extends WorkReviewFixFixture {
         assertEquals(paid.runs(), handed.runs());
         assertEquals(paid.costMillicents(), handed.costMillicents());
         assertEquals(paid.wallSeconds(), handed.wallSeconds());
+        assertEquals(1, count("SELECT count(DISTINCT call_ref) FROM llm_charge WHERE subject_id=?", parked.runId()));
         assertEquals(paid.calls(), handed.calls());
         assertEquals("INTERNAL", batchColumn(id, 1, "note"));
         assertEquals("awaiting_delivery", runs.find(parked.runId()).orElseThrow().status());
@@ -55,6 +56,38 @@ class ReviewPublicationIT extends WorkReviewFixFixture {
         stoppedByTheOperator(id);
         assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", parked.runId()));
         assertEquals(0, count("SELECT count(*) FROM work_delivery_effect WHERE run_id=? AND parked_available", parked.runId()));
+    }
+
+    @Test void expirySweepThatReadPublishingBeforeTheHandOffCannotCancelParkedWork() throws Exception {
+        String id = delivered(61);
+        var parked = exhausted(id);
+        var expiry = publications.getLast().permit().expiresAt();
+        var target = io.quarkus.arc.ClientProxy.unwrap(delivery);
+        var transport = target.transport;
+        target.transport = new WorkPublicationTransport() {
+            @Override public void cancel(String run) { fail("A stale sweep cancelled parked work"); }
+        };
+        var original = target.clock;
+        var reading = new java.util.concurrent.CountDownLatch(1);
+        var resume = new java.util.concurrent.CountDownLatch(1);
+        target.clock = new WorkClock() {
+            @Override public java.time.Instant now() {
+                reading.countDown();
+                try { assertTrue(resume.await(30, java.util.concurrent.TimeUnit.SECONDS)); }
+                catch (InterruptedException failure) { throw new AssertionError(failure); }
+                return expiry;
+            }
+        };
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var sweep = pool.submit(() -> delivery.advance(parked.deliveryAttemptId()));
+            try {
+                assertTrue(reading.await(30, java.util.concurrent.TimeUnit.SECONDS));
+                saga.on(parked);
+            } finally { resume.countDown(); }
+            sweep.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            handedAtReview(id, "review_fix_forge_refused", HEAD);
+            assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", parked.runId()));
+        } finally { target.clock = original; target.transport = transport; }
     }
 
     @Test void lostWorkspaceCannotBeRestoredByAnEarlierMessage() throws Exception {

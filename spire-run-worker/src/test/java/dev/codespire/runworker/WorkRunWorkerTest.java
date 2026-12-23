@@ -45,6 +45,7 @@ class WorkRunWorkerTest {
         @Override HeldClaim claim(RunCommand.ExecuteWorkRun execution){events.add("claim");if(claimFails)throw new IllegalStateException("TEST store unavailable");return claim?HeldClaim.claimed(List.of()):HeldClaim.REDELIVERED;}
         @Override public Optional<Held> find(String id){return Optional.of(new Held(stored,retained,"TEST-unit",state,ready,terminal,permit,Instant.now().minusSeconds(120)));}
         @Override public void buildResult(RunResult result){events.add("build-result");pending.add(result);if(!(result instanceof RunResult.RunWorkReady))terminal=result;}
+        @Override public void cancelReady(RunResult cancellation) { terminal(cancellation); }
         @Override public void terminal(RunResult result){events.add("terminal");terminal=result;state="finished";pending.add(result);}
         @Override public boolean park(Held row) {
             assertEquals("publishing", state);

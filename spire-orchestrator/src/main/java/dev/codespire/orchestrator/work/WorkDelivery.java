@@ -149,14 +149,14 @@ public class WorkDelivery {
                 // A write can have landed before expiry. Keep its claim until the worker reconciles it.
                 if (WorkReviewFixFailure.current(store.load(effect.item()), effect)
                         && WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(store.history(effect.item())))) return;
-                stop(effect,"publication_permit_expired");transport.cancel(effect.run());return;
+                stop(effect,"publication_permit_expired");cancelRefused(effect);return;
             } else {
                 // A permit is a short lease, not permanent authority. Cancel when a later
                 // observation invalidates it; an already executing push may still win that race.
                 Effect waiting=effect;
                 var authority=transitions.observe(store.load(effect.item()));
                 QuarkusTransaction.requiringNew().call(()->claim(waiting,authority));
-                if("refused".equals(read(id).state()))transport.cancel(effect.run());
+                cancelRefused(effect);
                 return;
             }
         }
@@ -205,6 +205,18 @@ public class WorkDelivery {
             // Never POST again after an ambiguous response. Recovery reads the forge by both branches.
             state(before,"proposing","proposal_outcome_unknown");
         }
+    }
+
+    /** The sweep may have read publishing just before the worker parked it. A CancelRun would discard the build. */
+    private void cancelRefused(Effect effect) {
+        boolean cancel;
+        try (Connection c = dataSource.getConnection(); var ps = c.prepareStatement("""
+                SELECT 1 FROM work_delivery_effect WHERE attempt_id=? AND state='refused' AND parked_fix_id IS NULL
+                """)) {
+            ps.setObject(1, effect.attempt());
+            try (var rows = ps.executeQuery()) { cancel = rows.next(); }
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+        if (cancel) transport.cancel(effect.run());
     }
 
     private void observeHeldProposal(Effect effect,WorkItemEvent item) {

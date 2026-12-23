@@ -134,6 +134,14 @@ public class WorkRunStore {
         }
     }
 
+    /** A ready row read before revocation may since have claimed a publisher. Only observation can end that claim. */
+    public void cancelReady(RunResult cancellation) {
+        update("""
+                UPDATE runworker.work_run SET final_result=?,state='finished',updated_at=now()
+                WHERE run_id=? AND state='ready' AND final_result IS NULL
+                """, encode(cancellation.runId(), "final", cancellation), cancellation.runId());
+    }
+
     public void terminal(RunResult result) {
         if (!(result instanceof RunResult.RunFinished || result instanceof RunResult.RunFailed))
             throw new IllegalArgumentException("A terminal result is required");

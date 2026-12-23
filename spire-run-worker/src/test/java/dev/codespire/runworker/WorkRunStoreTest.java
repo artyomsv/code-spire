@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 class WorkRunStoreTest {
     @Inject WorkRunStore store;
+    @Inject HeldReleases releases;
     @Inject RunRuntime runtime;
     @Inject WorkPublicationClaims publications;
     @Inject RunClaimStore claims;
@@ -147,6 +148,8 @@ class WorkRunStoreTest {
         var request = new RunCommand.PublishWorkRun(id, permit, original.scmCredential());
         assertTrue(publications.claim(request));
         var publishing = store.find(id).orElseThrow();
+        store.cancelReady(new RunResult.RunFailed(id, "CANCELLED", "TEST-stale", false, ready.tokenUsage(), List.of()));
+        assertEquals("publishing", store.find(id).orElseThrow().state());
         assertTrue(store.park(publishing));
         assertFalse(store.park(publishing));
 
@@ -166,6 +169,7 @@ class WorkRunStoreTest {
         assertTrue(pending(id).isEmpty(), "storage must be checked before advertising availability");
         assertFalse(publications.claim(request));
         assertFalse(restarted.claimPublicationRecovery(id, Instant.now().plusSeconds(60)));
+        assertFalse(releases.stillDue(id));
         assertFalse(restarted.awaitingRelease().contains(parked));
         var cancelled = new RunResult.RunFailed(id, "CANCELLED", "TEST-stop", false, ready.tokenUsage(), List.of());
         restarted.terminal(cancelled);
