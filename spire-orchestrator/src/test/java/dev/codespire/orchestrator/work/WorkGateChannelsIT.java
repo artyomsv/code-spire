@@ -83,6 +83,19 @@ class WorkGateChannelsIT extends WorkPolicyFixture {
         assertEquals("SUPERSEDED",item.gate().state());
         assertEquals("900123",item.control().operator());
         assertFalse(item.progress().reserved());
+        String description=switch(action) {
+            case REVIEW -> "submitted a review";
+            case INLINE -> "left an inline comment";
+            case CONVERSATION -> "commented on the pull request";
+            case PUSH -> "pushed to the branch";
+            case SYNCHRONIZE -> "updated the pull request branch";
+            case EDITED -> "edited the pull request";
+        };
+        assertEquals(new WorkControl.Takeover("TEST-person",description),item.control().takeover());
+        assertTrue(item.control().note().contains("publication already in progress may complete"));
+        var detail=resource.get(itemId);
+        assertEquals(item.control(),detail.control());
+        assertFalse(mapper.writeValueAsString(detail).contains(FactoryActivity.EXTERNAL));
     }
 
     @Test void fixUsesStableActorPermissionBeforeBotExemption() throws Exception {
@@ -384,8 +397,21 @@ class WorkGateChannelsIT extends WorkPolicyFixture {
     }
     @Test void explicitOperatorResumeRequiresVersionAndRefetchesHead()throws Exception {
         landGate();
-        String push=new FactoryActivity(this,consumer,itemId).delivery(FactoryActivity.Action.PUSH,false,1);
-        consumer.on(push);
+        var activity=new FactoryActivity(this,consumer,itemId);
+        String push=activity.delivery(FactoryActivity.Action.PUSH,false,1);
+        activity.replay(push);
+        var first=resource.get(itemId);
+        assertEquals(HEAD,first.control().observedHead());
+        assertEquals(new WorkControl.Takeover("TEST-person","pushed to the branch"),first.control().takeover());
+        String later=activity.webhook("issue_comment","created",900456,false,2,"TEST-private@example.invalid");
+        activity.replay(later);
+        activity.replay(activity.delivery(FactoryActivity.Action.REVIEW,true,3));
+        activity.receipts(1,"already_suspended");
+        activity.receipts(1,"ignored_bot");
+        var reloaded=resource.get(itemId);
+        assertEquals(first.revision(),reloaded.revision());
+        assertEquals(first.control(),reloaded.control());
+        assertEquals(first.control(),store.load(itemId).control());
         forge.stubFor(get(urlEqualTo("/repos/"+scope+"/branches/"+BRANCH)).willReturn(okJson("{\"name\":\""+BRANCH+"\",\"commit\":{\"sha\":\""+HEAD+"\"}}")));
         long version=store.history(itemId).size();
         assertEquals(409,control.resume(itemId,version+1,"TEST-operator","TEST-reviewed current head").status());
@@ -393,14 +419,20 @@ class WorkGateChannelsIT extends WorkPolicyFixture {
         assertEquals(200,control.resume(itemId,version,"TEST-operator","TEST-reviewed current head").status());
         var resumed=store.load(itemId);assertEquals(2,resumed.generation());assertEquals("TEST-operator",resumed.control().operator());
         consumer.on(push);
+        consumer.on(later);
+        assertNull(resource.get(itemId).control().takeover());
         assertEquals(resumed.control(),store.load(itemId).control());
         assertNotEquals("suspended",store.load(itemId).workflowStatus());
         assertEquals(HEAD,resumed.control().observedHead());assertEquals("TEST-reviewed current head",resumed.control().note());
         forge.verify(getRequestedFor(urlEqualTo("/repos/"+scope+"/branches/"+BRANCH)));
     }
     @Test void retiredItemNeverResumes()throws Exception {
-        landGate();control.retire(itemId,"TEST-retired","TEST-confirmed deleted");
+        landGate();
+        var activity=new FactoryActivity(this,consumer,itemId);
+        activity.replay(activity.delivery(FactoryActivity.Action.REVIEW,false,1));
+        control.retire(itemId,"TEST-retired","TEST-confirmed deleted");
         assertEquals("retired",store.load(itemId).workflowStatus());
+        assertNull(store.load(itemId).control().takeover());
         assertEquals(409,control.resume(itemId,store.history(itemId).size(),"TEST-operator","TEST-retry").status());
         assertEquals(409,transitions.resume(itemId,store.history(itemId).size(),true).status());
         assertEquals("retired",store.load(itemId).workflowStatus());

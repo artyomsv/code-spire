@@ -131,12 +131,22 @@ public class WorkItemControl {
                 if(activity.attribution()!=null && activity.attribution().bot()) {
                     receipt(c,id,channel,delivery,"ignored_bot");return;
                 }
+                // Consume further SCM deliveries without replacing the decision the operator is reviewing.
+                if(!retired && "scm".equals(channel) && "suspended".equals(item.workflowStatus())
+                        && "human_takeover".equals(item.reason())) {
+                    receipt(c,id,channel,delivery,"already_suspended");return;
+                }
                 WorkGate gate=item.gate();
                 if(gate!=null && "OPEN".equals(gate.state()))gate=gate.resolve("SUPERSEDED",actor,channel,delivery,null);
                 WorkControl control=item.control()==null?new WorkControl(null,null,null,null,null,null,null,null):item.control();
+                control=control.action(actor,retired?"Confirmed issue deletion or transfer":
+                        "Human activity observed; publication already in progress may complete",head);
+                var attribution=activity.attribution();
+                if(!retired && attribution!=null)
+                    control=control.withTakeover(new WorkControl.Takeover(attribution.login(),attribution.action()));
                 var next=WorkItemLifecycle.state(item,retired?"retired":"suspended",retired?"issue_retired":"human_takeover",
                         retired?"WORK_ITEM_RETIRED":"HUMAN_TAKEOVER",gate,item.progress().reserve(false))
-                        .controlled(control.action(actor,retired?"Confirmed issue deletion or transfer":"Human activity observed; publication already in progress may complete",head));
+                        .controlled(control);
                 store.appendDecision(c,history,next,"activity:"+channel+":"+delivery);
                 receipt(c,id,channel,delivery,retired?"retired":"suspended");
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
