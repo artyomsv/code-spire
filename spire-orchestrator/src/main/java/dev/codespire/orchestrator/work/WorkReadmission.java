@@ -38,7 +38,7 @@ final class WorkReadmission {
     }
 
     /**
-     * Why a suspended item may not resume; null when it may. Resume starts a new generation too, so a merged pull request
+     * Why a suspended item may not resume; null when it may. A merged pull request
      * refuses it as readmission does (spec §7.9), and so does a review fix a person took over: its pull request is still
      * open, and Stop is the way out (artyomsv/code-spire#623).
      */

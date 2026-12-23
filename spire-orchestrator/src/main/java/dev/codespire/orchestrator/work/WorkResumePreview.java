@@ -34,6 +34,12 @@ public class WorkResumePreview {
                           ResumeBudget runs, String costNote, List<ResumeOptions.Option> choices) {}
 
     public Preview preview(String id) {
+        return observe(id).preview();
+    }
+
+    record Checked(Preview preview, Observation observation, long setupRevision) {}
+
+    Checked observe(String id) {
         List<EventEnvelope> history = history(id);
         if (history.isEmpty()) throw new NotFoundException();
         List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
@@ -49,8 +55,8 @@ public class WorkResumePreview {
         List<ResumeOptions.Option> choices = options.choices();
         String binding = binding(history.getLast(), observed, new Snapshot(setup.revision(), evidence.targets(), choices));
         if (history(id).size() != history.size()) throw conflict("work_item_changed");
-        return new Preview(history.size(), binding, item.phase(), item.generation(), evidence.targets(), options.budget(),
-                "Each additional retry or fix uses another build run. Usage carries across generations.", choices);
+        return new Checked(new Preview(history.size(), binding, item.phase(), item.generation(), evidence.targets(), options.budget(),
+                "Each additional retry or fix uses another build run. Usage carries across generations.", choices), observed, setup.revision());
     }
 
     private WorkItemEvent checked(WorkItemEvent item, Observation observed) {
@@ -65,6 +71,8 @@ public class WorkResumePreview {
         if (observed.evidence().failure() != null) reasons.add(observed.evidence().failure());
         else if (observed.evidence().ticketDigest() == null) reasons.add("tracker_changed_during_read");
         if (!item.repositoryId().equals(observed.source().repositoryId())) reasons.add("repository_changed");
+        if (item.authority() == null || !item.authority().sameDecisionAuthority(WorkItemTransitions.authority(observed.source())))
+            reasons.add("resume_authority_changed");
         if (WorkReadmission.landed(history, item)) reasons.add("readmission_landed");
         try (Connection connection = dataSource.getConnection()) {
             if (WorkReadmission.mergeUnconfirmed(connection, item)) reasons.add("readmission_merge_unconfirmed");

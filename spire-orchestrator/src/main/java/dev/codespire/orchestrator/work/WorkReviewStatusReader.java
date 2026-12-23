@@ -30,12 +30,27 @@ public class WorkReviewStatusReader {
     @Inject DataSource dataSource;
     @Inject EncryptionService encryption;
     @Inject ObjectMapper mapper;
+    @Inject dev.codespire.orchestrator.lifecycle.ReviewLifecycleService lifecycle;
 
     /**
      * @param reason why the review is not a result on the delivered head, or null when it is one
      * @param runToken the run whose result the row held: what the findings read after must still belong to
      */
     record Observation(String review, String workspace, String slug, String reason, String runToken, int round, boolean open) {}
+
+    Observation now(WorkItemEvent item, int minimumRound) {
+        Observation result = now(item);
+        if (minimumRound == 0) return result;
+        if (result.round() >= minimumRound) {
+            if (result.reason() != null) return result;
+            // A delayed terminal event can mark the new header completed before this round posts.
+            var state = lifecycle.currentState(result.review());
+            if (state.round() == result.round() && state.status() == dev.codespire.contract.lifecycle.ReviewState.Status.COMPLETED
+                    && item.progress().execution().head().equals(state.currentCommit())) return result;
+        }
+        return new Observation(result.review(), result.workspace(), result.slug(), "review_result_pending",
+                null, result.round(), result.open());
+    }
 
     Observation now(WorkItemEvent item) {
         try (Connection c = dataSource.getConnection()) {

@@ -28,10 +28,8 @@ public class WorkItemResource {
     @Inject WorkItemControl control;
     @Inject WorkDraftTransitions drafts;
     @Inject io.quarkus.security.identity.SecurityIdentity identity;
-    /** @param regenerate with {@code readmit}: write a generated item's specification and plan again (A7); ignored without it */
-    public record Resume(long expectedRevision,boolean readmit,String note,boolean regenerate) {
-        public Resume(long expectedRevision,boolean readmit,String note) {this(expectedRevision,readmit,note,false);}
-        public Resume(long expectedRevision,boolean readmit) {this(expectedRevision,readmit,null,false);}
+    public record Resume(long expectedRevision,boolean readmit,String note,boolean regenerate,String choice,String binding) {
+        public Resume(long revision,boolean readmit) {this(revision,readmit,null,false,null,null);}
     }
     @POST @Path("/{id}/resume") @RolesAllowed("spire-admin")
     @Consumes(MediaType.APPLICATION_JSON)
@@ -40,10 +38,15 @@ public class WorkItemResource {
         String subject=dev.codespire.orchestrator.security.OidcSubjects.of(identity);
         if(subject.isBlank())throw new ForbiddenException("A verified operator identity is required");
         var item=store.load(id);
-        // Regenerate is a readmission: its refusals, a suspended item's included, are readmission's own.
-        var result=input.readmit() && input.regenerate()?drafts.regenerate(id,input.expectedRevision())
-                :item!=null && "suspended".equals(item.workflowStatus())
-                ?control.resume(id,input.expectedRevision(),subject,input.note())
+        WorkItemTransitions.Outcome result;
+        if(input.choice()!=null || input.binding()!=null || item!=null && "suspended".equals(item.workflowStatus())) {
+            if(input.readmit() || input.regenerate() || input.choice()==null)
+                throw new BadRequestException("Choose a suspended resume option without readmit or regenerate");
+            ResumeOptions.Choice choice;
+            try { choice=ResumeOptions.Choice.valueOf(input.choice()); }
+            catch(IllegalArgumentException unknown) { throw new BadRequestException("Unknown resume choice"); }
+            result=control.resume(id,subject,new WorkItemControl.ResumeRequest(choice,input.expectedRevision(),input.binding(),input.note()));
+        } else result=input.readmit() && input.regenerate()?drafts.regenerate(id,input.expectedRevision())
                 :transitions.resume(id,input.expectedRevision(),input.readmit());
         return jakarta.ws.rs.core.Response.status(result.status()).entity(result.body()).build();
     }

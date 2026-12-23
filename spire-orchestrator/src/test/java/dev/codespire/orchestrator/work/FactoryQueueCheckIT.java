@@ -1,7 +1,6 @@
 package dev.codespire.orchestrator.work;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -92,7 +91,7 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
         assertEquals("refused", effect("work_verify_effect", check));
     }
 
-    /** Taken over by a person while its check ran, then resumed: no build is there to name, but the check held a slot. */
+    /** Taken over by a person while its check ran, then superseded: no build is there to name, but the check held a slot. */
     @Test
     void aSilentCheckOfAnOlderGenerationGivesItsSlotBack() throws Exception {
         buildsWait(1);
@@ -103,12 +102,15 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
         queue.pass();
         assertEquals("sent", effect("work_verify_effect", check));
         control.suspend(id, "scm", "TEST-takeover-" + UUID.randomUUID(), "900123", store.load(id).progress().execution().head());
-        String base = store.load(id).preparation().baseCommit();
-        assertEquals(200, transitions.resumeControlled(id, store.history(id).size(), transitions.observe(store.load(id)),
-                "TEST-operator", "TEST-note", base).status());
-        assertEquals("build", store.load(id).phase());
-        assertNull(store.load(id).progress().execution());
-        assertEquals(List.of(FactoryOrder.Kind.FIRST_BUILD), queueKinds(), "a new generation starts with a first build");
+        // Capture the old restart shape directly. Verification cannot resume through intake.
+        transitions.underLock(id, (connection, history, current) -> {
+            var restarted = current.readmit();
+            store.appendDecision(connection, history, restarted.decision(restarted.policyRevision(), restarted.authority(),
+                    restarted.policy(), "build", "awaiting_input", "TEST-restarted", "READMITTED", null,
+                    restarted.progress().withExecution(null)), "TEST-restarted");
+            return null;
+        });
+        assertEquals(2, store.load(id).generation());
 
         assertEquals(1, deadline.expire(Instant.now().plus(Duration.ofHours(2))));
 

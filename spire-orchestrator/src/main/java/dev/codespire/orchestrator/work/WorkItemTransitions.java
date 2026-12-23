@@ -21,6 +21,7 @@ public class WorkItemTransitions {
     @Inject WorkItemStore store;
     @Inject DataSource dataSource;
     @Inject WorkClock clock;
+    @Inject dev.codespire.orchestrator.factory.BuildDefaults defaults;
     @Inject WorkPhaseCapability capability;
     @Inject WorkArtifacts artifacts;
     @Inject dev.codespire.orchestrator.factory.WorkRunAssembly runAssembly;
@@ -64,33 +65,46 @@ public class WorkItemTransitions {
         return advance(id,expectedRevision,observe(item),readmit,null);
     }
 
-    Outcome resumeControlled(String id,long expected,Observation observed,String subject,String note,String head) {
-        return QuarkusTransaction.requiringNew().call(()->{
-            try(Connection c=dataSource.getConnection()) {
-                if(!current(c,observed))return new Outcome(503,"authority_changed_during_read",require(id));
-                lockItem(c,id);var history=store.history(id);var item=(WorkItemEvent)history.getLast().payload();
-                if(history.size()!=expected)return new Outcome(409,"work_item_changed",item);
-                if(!"suspended".equals(item.workflowStatus()))return new Outcome(409,"resume_requires_suspended_item",item);
-                Outcome refused=WorkReadmission.resumeRefusal(c,history,item);
-                if(refused!=null)return refused;
-                if(!Objects.equals(item.preparation(),observed.preparation()))return new Outcome(503,"artifacts_changed_during_read",item);
-                var p=item.progress();
-                var fresh=new WorkProgress(null,null,null,false,null,p.runs(),p.steps(),p.wallSeconds(),p.costMillicents(),p.calls(),p.usageUnknown(),null);
-                var recorded=item.control()==null?new WorkControl(null,null,null,null,null,null,null,null):item.control();
-                var next=item.decision(observed.policy().revision(),authority(observed.source()),select(observed,item),"intake",
-                        "awaiting_input","operator_resumed","OPERATOR_RESUMED",null,fresh).readmit()
-                        .controlled(recorded.action(subject,note,head)).withMilestone("OPERATOR_RESUMED");
-                String expectedHead=item.progress().execution()!=null && item.progress().execution().pullRequest()!=null
-                        ?item.progress().execution().head():item.preparation()==null?null:item.preparation().baseCommit();
-                if(!Objects.equals(head,expectedHead) || observed.artifacts().failure()!=null)
-                    // A generated item writes its draft again with it: an approved draft without its preparation has no way on.
-                    next=WorkDraftLifecycle.unprepared(next).withMilestone("OPERATOR_RESUMED");
-                store.appendDecision(c,history,next,"operator-resume:"+UUID.randomUUID());history=store.history(id);
-                next=enterPrepared(c,history,next,false,clock.now(),WorkItemLifecycle.EntryMode.ORDINARY,observed.artifacts());history=store.history(id);
-                store.appendDecision(c,history,next,"resume-transition:"+UUID.randomUUID());
-                return new Outcome(200,next.reason(),next);
-            }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
-            catch(java.io.IOException failure){throw new IllegalStateException("Cannot persist operator resume",failure);}
+    Outcome resumeControlled(String id, String subject, WorkItemControl.ResumeRequest request, WorkResumePreview.Checked checked) {
+        Observation observed = checked.observation();
+        var preview = checked.preview();
+        return QuarkusTransaction.requiringNew().call(() -> {
+            try (Connection c = dataSource.getConnection()) {
+                if (!current(c, observed)) return new Outcome(503, "authority_changed_during_read", require(id));
+                if (defaults.get(c, observed.source().repositoryId(), true).revision() != checked.setupRevision())
+                    return new Outcome(409, "build_defaults_changed", require(id));
+                lockItem(c, id);
+                var history = store.history(id);
+                var item = (WorkItemEvent) history.getLast().payload();
+                if (history.size() != request.expectedRevision() || history.size() != preview.revision())
+                    return new Outcome(409, "work_item_changed", item);
+                if (!"suspended".equals(item.workflowStatus()) || !item.phase().equals(preview.phase()))
+                    return new Outcome(409, "resume_requires_suspended_item", item);
+                Outcome refused = WorkReadmission.resumeRefusal(c, history, item);
+                if (refused != null) return refused;
+                var option = preview.choices().stream().filter(o -> o.choice() == request.choice()).findFirst().orElseThrow();
+                if (!option.isAvailable()) return new Outcome(409, option.refusals().getFirst(), item);
+                if (!request.binding().equals(preview.binding())) return new Outcome(409, "resume_preview_changed", item);
+                if (request.choice() != ResumeOptions.Choice.CONTINUE || !"review".equals(item.phase()))
+                    return new Outcome(409, "resume_choice_not_supported", item);
+                String head = option.startHead();
+                WorkExecution prior = item.progress().execution();
+                boolean same = head.equals(prior.head());
+                WorkExecution execution = new WorkExecution(prior.runId(), prior.build(), head,
+                        same ? prior.verificationAttempt() : null, same ? prior.verification() : null,
+                        prior.pullRequest(), null, null, same ? prior.acceptance() : null);
+                var resumed = item.decision(observed.policy().revision(), authority(observed.source()), select(observed,item),
+                        "review", "awaiting_input", "resume_continue", "OPERATOR_RESUMED", null,
+                        item.progress().withExecution(execution)).controlled(item.control().action(subject, request.note(), head));
+                if (!capability.available(resumed, "review")) return new Outcome(409, "review_capability_unavailable", item);
+                UUID decision = UUID.randomUUID();
+                String cause = "operator-resume:" + request.choice() + ":" + decision;
+                store.appendDecision(c, history, resumed, cause);
+                var next = WorkItemLifecycle.enter(resumed, item, store.history(id).size(), false, clock.now(), true, decision, entryMode(history));
+                store.appendDecision(c, store.history(id), next, cause + ":review");
+                return new Outcome(200, next.reason(), next);
+            } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+            catch (java.io.IOException failure) { throw new IllegalStateException("Cannot persist operator resume", failure); }
         });
     }
 

@@ -177,7 +177,7 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertTrue(reviewFixes.fixing(review),"the fix's run may still push, so a person's /fix still waits");
         runEnded(fix.runId(),"cancelled");
         assertFalse(reviewFixes.fixing(review),"once it cannot, the person who took the pull request over may /fix it");
-        var refused=transitions.resumeControlled(id,store.history(id).size(),transitions.observe(store.load(id)),"TEST-operator","TEST-note",FIXED);
+        var refused=control.resume(id,"TEST-operator",new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,store.history(id).size(),"TEST-binding","TEST-note"));
         assertEquals(409,refused.status());assertEquals("readmission_review_fix_pending",refused.reason());
         assertTrue(fixResource.get(id).stoppable());
         assertEquals(200,stop(id).status());stoppedByTheOperator(id);
@@ -225,7 +225,7 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         String id=handedAfterAFailedRun();
         control.suspend(id,"scm","TEST-person-push-"+UUID.randomUUID(),"900123",FIXED);
         assertEquals("suspended",store.load(id).workflowStatus());
-        var refused=transitions.resumeControlled(id,store.history(id).size(),transitions.observe(store.load(id)),"TEST-operator","TEST-note",FIXED);
+        var refused=control.resume(id,"TEST-operator",new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,store.history(id).size(),"TEST-binding","TEST-note"));
         assertEquals(409,refused.status());assertEquals("readmission_review_fix_pending",refused.reason());
         assertTrue(fixResource.get(id).stoppable());
         assertEquals(200,stop(id).status());stoppedByTheOperator(id);

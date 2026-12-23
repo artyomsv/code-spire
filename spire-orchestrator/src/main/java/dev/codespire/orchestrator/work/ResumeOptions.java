@@ -55,6 +55,8 @@ public final class ResumeOptions {
     private Option continuation() {
         List<String> reasons = common();
         String phase = item.phase();
+        if (!"review".equals(phase)) reasons.add("resume_choice_not_supported");
+        if ("review".equals(phase)) add(reasons, evidence.restartHold());
         ResumeBudget.Cost cost = budget.continuing(phase, item.steps(), mode);
         if (!Set.of("build", "land", "review").contains(phase)) reasons.add("unsupported_resume_phase");
         else requirePhase(reasons, phase);
@@ -107,6 +109,7 @@ public final class ResumeOptions {
 
     private Option restart(Choice choice) {
         List<String> reasons = common();
+        reasons.add("resume_choice_not_supported");
         add(reasons, evidence.restartHold());
         add(reasons, evidence.setupFailure());
         requireMode(reasons, "intake");
@@ -144,7 +147,6 @@ public final class ResumeOptions {
         add(reasons, evidence.targets().refusal());
         if (item.policy().selected() == null) add(reasons, item.policy().reason());
         add(reasons, item.progress().limitReached(item.policy().limits(), "intake"));
-        reasons.add("resume_choice_not_supported");
         return reasons;
     }
 

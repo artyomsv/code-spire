@@ -20,6 +20,7 @@ class WorkResumeResourceTest extends WorkStepsFixture {
     @Test @TestSecurity(user = "TEST-viewer", roles = "spire-viewer")
     void viewerIsRefusedBeforeLookup() {
         given().get(PATH, "TEST-item").then().statusCode(403);
+        given().contentType("application/json").body("{}").post("/api/work-items/TEST-item/resume").then().statusCode(403);
     }
 
     @Test @TestSecurity(user = "TEST-admin", roles = "spire-admin")
@@ -96,6 +97,30 @@ class WorkResumeResourceTest extends WorkStepsFixture {
         assertEquals(changed, result.at("/choices/1/startHead").asText());
         assertEquals(changed, result.at("/choices/2/startHead").asText());
         assertNull(result.at("/targets/workBranch/head").textValue());
+    }
+
+    @Test @TestSecurity(user = "TEST-admin", roles = "spire-admin")
+    void suspendedPostRequiresAnExplicitSupportedChoice() throws Exception {
+        String id = building("autonomous", 285, 2);
+        control.suspend(id, "tracker", "TEST-takeover", "900123", null);
+        var before = store.history(id);
+        String url = "/api/work-items/" + id + "/resume";
+        var valid = mapper.createObjectNode().put("expectedRevision", before.size()).put("choice", "CONTINUE")
+                .put("binding", readPreview(id).path("binding").asText()).put("note", "TEST-note");
+        for (String key : List.of("choice", "expectedRevision", "binding", "note")) {
+            var missing = valid.deepCopy();
+            missing.remove(key);
+            given().contentType("application/json").body(missing.toString()).post(url).then().statusCode(400);
+        }
+        for (var bad : List.of(valid.deepCopy().put("choice", "UNKNOWN"), valid.deepCopy().put("note", "  "),
+                valid.deepCopy().put("readmit", true), valid.deepCopy().put("regenerate", true))) {
+            given().contentType("application/json").body(bad.toString()).post(url).then().statusCode(400);
+        }
+        for (var choice : ResumeOptions.Choice.values()) {
+            given().contentType("application/json").body(valid.deepCopy().put("choice", choice.name()).toString())
+                    .post(url).then().statusCode(409);
+        }
+        assertEquals(before, store.history(id));
     }
 
     private JsonNode readPreview(String id) throws Exception {

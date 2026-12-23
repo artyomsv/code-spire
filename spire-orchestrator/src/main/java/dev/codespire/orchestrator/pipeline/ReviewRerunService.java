@@ -89,6 +89,37 @@ public class ReviewRerunService {
         return restart(new RepoRef(workspace, slug), pr, RecordCommand.RequestReview.TRIGGER_RERUN_FULL);
     }
 
+    @Inject dev.codespire.orchestrator.lifecycle.ReviewLifecycleService lifecycle;
+
+    /**
+     * Called under the round lock for an already registered factory pull request. The trigger is durable in
+     * ReviewRequested. Recover an admission interrupted before its receipt without buying a second round.
+     */
+    public int resumeHolding(RepoRef repo, long pr, String head, String trigger) {
+        String id = ReviewIds.reviewId(repo, pr);
+        if (projection.archived(id)) return 0;
+        refuseUnlessOpen(id);
+        String credential = scmCredentialFor(id);
+        boolean untrusted = targets.isUntrustedReview(id);
+        var state = lifecycle.currentState(id);
+        ReviewStartGate.AcceptedRun run;
+        if (trigger.equals(state.runTrigger())) {
+            if (!head.equals(state.currentCommit())) return 0;
+            if (!state.isReviewing()) return state.round();
+            run = new ReviewStartGate.AcceptedRun(state.round(), reviewStart.waitingRepository(id).isPresent());
+        } else {
+            projection.clearWorkerIdempotency(id);
+            restarts.forget(id);
+            var accepted = reviewStart.admitHolding(new ReviewStartGate.Admission(id,
+                    new RecordCommand.RequestReview(head, trigger, true), untrusted));
+            if (accepted.isEmpty()) return 0;
+            run = accepted.orElseThrow();
+        }
+        projection.markRerunStarted(id, run.round(), head);
+        reviewStart.begin(new ActionCommand.FetchDiff(id, repo, pr, head, credential, untrusted), run);
+        return run.round();
+    }
+
     private boolean restart(RepoRef repo, long pr, String trigger) {
         String workspace = repo.workspace();
         String slug = repo.slug();

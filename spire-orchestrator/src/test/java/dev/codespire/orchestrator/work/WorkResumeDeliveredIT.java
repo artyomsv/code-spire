@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
 @TestSecurity(user = "TEST-admin", roles = "spire-admin")
-class WorkResumeDeliveredIT extends WorkReviewFixFixture {
+class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
     @Inject WorkResumePreview previews;
 
     @Test
@@ -71,6 +71,83 @@ class WorkResumeDeliveredIT extends WorkReviewFixFixture {
         for (ResumeOptions.Option option : merged.choices()) {
             assertTrue(option.refusals().contains("readmission_landed"));
         }
+    }
+
+    private void tip(String id, String head) {
+        String branch = store.load(id).control().branch();
+        stubBranch(branch, head);
+        stubBranch("main", BASE_NOW);
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(okJson(
+                pullJson("open", false, head, "clean", null).replace("TEST-head", branch))));
+        checks(head, "success");
+    }
+
+    @Test void staleEvidenceAndLostEligibilityLeaveTheDecisionUntouched() throws Exception {
+        String id = delivered(61);
+        control.suspend(id, "scm", "TEST-takeover", "900123", HEAD);
+        tip(id, HEAD);
+        var before = store.history(id);
+        var preview = previews.preview(id);
+        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, preview.revision(), preview.binding(), "TEST-note");
+        tip(id, MOVED);
+        assertEquals("resume_preview_changed", control.resume(id, "TEST-admin", request).reason());
+        ticketLabels(61);
+        assertEquals("no_eligible_label", control.resume(id, "TEST-admin", request).reason());
+        assertEquals(before, store.history(id));
+        forge.verify(0, postRequestedFor(urlEqualTo(pulls() + "/requested_reviewers")));
+    }
+
+    @Test void sameHeadRequiresAFreshCleanRound() throws Exception { continueReview(HEAD, false); }
+    @Test void humanHeadReceivesTheFixForFreshBlockers() throws Exception { continueReview(MOVED, true); }
+
+    private void continueReview(String head, boolean blocked) throws Exception {
+        String id = delivered(61);
+        reviewedAt(id, HEAD);
+        var old = events.load(review).getLast();
+        String token = runToken();
+        control.suspend(id, "scm", "TEST-takeover", "900123", head);
+        tip(id, head);
+        var before = store.load(id);
+        var preview = previews.preview(id);
+        assertTrue(preview.choices().getFirst().isAvailable(), preview.choices().toString());
+        var body = java.util.Map.of("expectedRevision", preview.revision(), "binding", preview.binding(),
+                "choice", "CONTINUE", "note", "  TEST-reviewed  ", "operator", "TEST-untrusted");
+        String url = "/api/work-items/" + id + "/resume";
+        io.restassured.RestAssured.given().contentType("application/json").body(body).post(url).then().statusCode(200);
+        io.restassured.RestAssured.given().contentType("application/json").body(body).post(url).then().statusCode(409);
+        var resumed = store.load(id);
+        assertEquals(before.generation(), resumed.generation());
+        assertEquals(before.preparation(), resumed.preparation());
+        assertEquals(before.progress().runs(), resumed.progress().runs());
+        assertEquals(before.progress().execution().pullRequest(), resumed.progress().execution().pullRequest());
+        assertEquals(head, resumed.progress().execution().head());
+        assertEquals("TEST-admin", resumed.control().operator());
+        assertEquals("TEST-reviewed", resumed.control().note());
+        assertEquals(head, resumed.control().observedHead());
+        assertNotEquals(before.progress().attemptId(), resumed.progress().attemptId());
+        if (blocked) assertNull(resumed.progress().execution().verification());
+        var sent = new java.util.ArrayList<dev.codespire.contract.command.ActionCommand>();
+        io.quarkus.test.junit.QuarkusMock.installMockForType(new dev.codespire.orchestrator.pipeline.CommandsEmitter() {
+            @Override public void emit(dev.codespire.contract.command.ActionCommand command) { sent.add(command); }
+        }, dev.codespire.orchestrator.pipeline.CommandsEmitter.class);
+        observer.advance(id);
+        domain.on(old);
+        observer.advance(id);
+        assertEquals(1, sent.size());
+        assertEquals(head, ((dev.codespire.contract.command.ActionCommand.FetchDiff) sent.getFirst()).commit());
+        assertNotEquals(token, runToken());
+        forge.verify(1, postRequestedFor(urlEqualTo(pulls() + "/requested_reviewers")));
+        assertEquals("review", store.load(id).phase());
+        int sequence = events.load(review).size();
+        var completed = dev.codespire.contract.event.EventEnvelope.domain(review, sequence, review, null,
+                new dev.codespire.contract.event.DomainEvent.ReviewCompleted(head, "TEST-fresh"));
+        events.append(review, sequence, java.util.List.of(completed));
+        if (blocked) projectPosted(head, completed, blocker("TEST-fresh blocker"));
+        else projectPosted(head, completed);
+        observer.advance(id);
+        assertEquals(blocked ? "build" : "land", store.load(id).phase());
+        if (blocked) assertEquals(head, dispatchedFix().execution().baseCommit());
+        else assertEquals("waiting_approval", store.load(id).workflowStatus());
     }
 
     private void stubBranch(String name, String sha) {

@@ -39,6 +39,7 @@ public class WorkReview {
     @Inject ReviewRoundLock rounds;
     @Inject ReviewLifecycleService lifecycle;
     @Inject WorkReviewStatusReader statuses;
+    @Inject dev.codespire.orchestrator.pipeline.ReviewRerunService reruns;
     /** A review skipped for failed checks, or waiting on a conflict: repaired beside this sweep, never in it. */
     @Inject WorkReviewCheckRepairs checkRepairs;
     @Inject WorkReviewCheckQueue checkQueue;
@@ -73,8 +74,12 @@ public class WorkReview {
         WorkExecution execution=item.progress().execution();
         if(execution==null || execution.pullRequest()==null){waiting(item,"delivered_pr_required");return Optional.empty();}
         if(Boolean.TRUE.equals(execution.pullRequest().draft()) && !ensureMarkedReady(item,execution))return Optional.empty();
-        ensureReviewerRequested(item,execution);
-        var skip=new WorkReviewCheckRepairs.Skip(item,statuses.now(item));
+        int minimum = 0;
+        if (continued(item)) {
+            minimum = freshReview(item, execution);
+            if (minimum == 0) { waiting(item, "review_request_pending"); return Optional.empty(); }
+        } else ensureReviewerRequested(item,execution,false);
+        var skip=new WorkReviewCheckRepairs.Skip(item,statuses.now(item, minimum));
         if(checkRepairs.repairable(skip))return Optional.of(skip);
         String reason=skip.observed().reason();
         // A person's /fix the loop waited for has pushed: hand over, since nothing re-reviews the head the item holds.
@@ -84,6 +89,51 @@ public class WorkReview {
         else posted(item,skip.observed());
         return Optional.empty();
     }
+    /** Only the first review attempt following Continue, including one started through a review approval gate. */
+    private boolean continued(WorkItemEvent item) {
+        for (var event : WorkItemTransitions.facts(store.history(item.workItemId())).reversed()) {
+            if (event.generation() != item.generation() || !"review".equals(event.phase())) return false;
+            if ("OPERATOR_RESUMED".equals(event.milestone())) return "resume_continue".equals(event.reason());
+            if ("PHASE_STARTED".equals(event.milestone()) && !Objects.equals(event.progress().attemptId(), item.progress().attemptId()))
+                return false;
+        }
+        return false;
+    }
+
+    /** Serialize competing sweeps. Keep the minimum round across restarts and subsequent check retries. */
+    private int freshReview(WorkItemEvent item, WorkExecution execution) {
+        var repo = repositoryOf(item);
+        long pr = execution.pullRequest().number();
+        String review = dev.codespire.contract.event.ReviewIds.reviewId(repo, pr);
+        String key = "resume-review:" + item.progress().attemptId();
+        return rounds.holding(review, () -> {
+            if (!sameAttempt(item, store.load(item.workItemId()))) return 0;
+            try (Connection c = dataSource.getConnection()) {
+                try (var ps = c.prepareStatement("SELECT outcome FROM work_activity_receipt WHERE work_item_id=? AND channel=? AND delivery_id=?")) {
+                    ps.setString(1, item.workItemId());
+                    ps.setString(2, REQUEST_CHANNEL);
+                    ps.setString(3, key);
+                    try (var rs = ps.executeQuery()) {
+                        if (rs.next()) return Integer.parseInt(rs.getString(1));
+                    }
+                }
+                var before = statuses.now(item);
+                if (before.review() != null && (!review.equals(before.review()) || !before.open())) return 0;
+                if (!ensureReviewerRequested(item, execution, true)) return 0;
+                if (!sameAttempt(item, store.load(item.workItemId()))) return 0;
+                // With no registered review the forge request supplies its first header and admission.
+                int round = before.review() == null ? lifecycle.currentState(review).round() + 1
+                        : reruns.resumeHolding(repo, pr, execution.head(), key);
+                if (round > 0) WorkItemControl.receipt(c, item.workItemId(), REQUEST_CHANNEL, key, Integer.toString(round));
+                return round;
+            } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+            catch (RuntimeException failure) {
+                LOG.warnf("Fresh review pending for %s (%s)", item.workItemId(), failure.getClass().getSimpleName());
+                return 0;
+            }
+        });
+    }
+
     /** The reviewer posted a result on the delivered head: end the round it answers, then complete, fix or wait. */
     private void posted(WorkItemEvent item,WorkReviewStatusReader.Observation observed) {
         WorkExecution execution=item.progress().execution();
@@ -184,12 +234,13 @@ public class WorkReview {
      * (channel {@code factory}) so a restart does not ask twice; a refusal is a receipt, never a wait.
      * Skipped once the bot has posted for this head: a request then shows as "re-requested" noise.
      */
-    private void ensureReviewerRequested(WorkItemEvent item,WorkExecution execution) {
+    private boolean ensureReviewerRequested(WorkItemEvent item,WorkExecution execution,boolean fresh) {
         long pr=execution.pullRequest().number();String delivery="reviewer-request:"+item.progress().attemptId()+":"+pr;
         try(Connection c=dataSource.getConnection()) {
-            if(WorkItemControl.received(c,item.workItemId(),REQUEST_CHANNEL,delivery) || reviewPostedForHead(c,item,execution))return;
+            if(WorkItemControl.received(c,item.workItemId(),REQUEST_CHANNEL,delivery) || !fresh && reviewPostedForHead(c,item,execution))return true;
             String outcome=requestReviewer(item,execution);
             if(outcome!=null)WorkItemControl.receipt(c,item.workItemId(),REQUEST_CHANNEL,delivery,outcome);
+            return outcome != null;
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
     }
     /** On row absence or a different head, not on observe()'s reason: that string is the same for no row and a degraded one. */

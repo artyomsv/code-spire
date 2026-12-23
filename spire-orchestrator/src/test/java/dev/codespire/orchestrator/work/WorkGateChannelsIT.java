@@ -288,32 +288,31 @@ class WorkGateChannelsIT extends WorkPolicyFixture {
         landGate();control.suspend(itemId,"scm","TEST-takeover","900123",HEAD);
         channels.activity(repository,event("approval","900123"),"TEST-too-late");assertEquals("suspended",store.load(itemId).workflowStatus());assertEquals(0,resolved());
     }
-    @Test void explicitOperatorResumeRequiresVersionAndRefetchesHead()throws Exception {
+    @Test void unsupportedLandResumeNeverRestartsAtIntake()throws Exception {
         landGate();control.suspend(itemId,"scm","TEST-takeover","900123",HEAD);
         forge.stubFor(get(urlEqualTo("/repos/"+scope+"/branches/"+BRANCH)).willReturn(okJson("{\"name\":\""+BRANCH+"\",\"commit\":{\"sha\":\""+HEAD+"\"}}")));
         long version=store.history(itemId).size();
-        assertEquals(409,control.resume(itemId,version+1,"TEST-operator","TEST-reviewed current head").status());
+        assertEquals(409,control.resume(itemId,"TEST-operator",new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,version+1,"TEST-binding","TEST-reviewed current head")).status());
         assertEquals("suspended",store.load(itemId).workflowStatus());
-        assertEquals(200,control.resume(itemId,version,"TEST-operator","TEST-reviewed current head").status());
-        var resumed=store.load(itemId);assertEquals(2,resumed.generation());assertEquals("TEST-operator",resumed.control().operator());
-        assertEquals(HEAD,resumed.control().observedHead());assertEquals("TEST-reviewed current head",resumed.control().note());
-        forge.verify(getRequestedFor(urlEqualTo("/repos/"+scope+"/branches/"+BRANCH)));
+        assertEquals(409,control.resume(itemId,"TEST-operator",new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,version,"TEST-binding","TEST-reviewed current head")).status());
+        assertEquals(version,store.history(itemId).size());
+        assertEquals("suspended",store.load(itemId).workflowStatus());
     }
     @Test void retiredItemNeverResumes()throws Exception {
         landGate();control.retire(itemId,"TEST-retired","TEST-confirmed deleted");
         assertEquals("retired",store.load(itemId).workflowStatus());
-        assertEquals(409,control.resume(itemId,store.history(itemId).size(),"TEST-operator","TEST-retry").status());
+        assertEquals(409,control.resume(itemId,"TEST-operator",new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,store.history(itemId).size(),"TEST-binding","TEST-retry")).status());
         assertEquals(409,transitions.resume(itemId,store.history(itemId).size(),true).status());
         assertEquals("retired",store.load(itemId).workflowStatus());
     }
     @Test void resumeRequiresOperatorNote() throws Exception {
         landGate();control.suspend(itemId,"scm","TEST-takeover","900123",HEAD);
-        assertThrows(jakarta.ws.rs.BadRequestException.class,()->control.resume(itemId,store.history(itemId).size(),"TEST-operator"," "));
+        assertThrows(jakarta.ws.rs.BadRequestException.class,()->control.resume(itemId,"TEST-operator",new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,store.history(itemId).size(),"TEST-binding"," ")));
         assertEquals("suspended",store.load(itemId).workflowStatus());
     }
     @Test void resumeRequiresVerifiedOperator() throws Exception {
         landGate();control.suspend(itemId,"scm","TEST-takeover","900123",HEAD);
-        assertThrows(jakarta.ws.rs.BadRequestException.class,()->control.resume(itemId,store.history(itemId).size()," ","TEST resume"));
+        assertThrows(jakarta.ws.rs.ForbiddenException.class,()->control.resume(itemId," ",new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,store.history(itemId).size(),"TEST-binding","TEST resume")));
         assertEquals("suspended",store.load(itemId).workflowStatus());
     }
     void append(WorkItemEvent item) {

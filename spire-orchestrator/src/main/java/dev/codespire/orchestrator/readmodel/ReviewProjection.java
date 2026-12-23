@@ -1629,16 +1629,22 @@ public class ReviewProjection {
      * charges must SEPARATE; the run number comes from {@link dev.codespire.orchestrator.llm.ReviewRuns} instead.
      */
     public void markRerunStarted(String reviewId, int round) {
+        markRerunStarted(reviewId, round, null);
+    }
+
+    /** A factory resume supplies a freshly verified branch tip, which may precede its push webhook. */
+    public void markRerunStarted(String reviewId, int round, String head) {
         // A fresh run_token, so the worker's look-first does not take the earlier run's review (spire-test PR 55).
         update("""
                 UPDATE review_status SET status = 'reviewing', stage = ?, error_detail = NULL,
-                       note = 'Re-run requested.', run_token = %s, run_round = ?, updated_at = now()
+                       commit_sha = COALESCE(?, commit_sha), note = 'Re-run requested.', run_token = %s, run_round = ?, updated_at = now()
                 WHERE review_id = ? AND COALESCE(run_round, 0) < ?
                 """.formatted(NEW_RUN_TOKEN), ps -> {
             ps.setInt(1, STAGE_DIFF);
-            ps.setInt(2, round);
-            ps.setString(3, reviewId);
-            ps.setInt(4, round);
+            ps.setString(2, head);
+            ps.setInt(3, round);
+            ps.setString(4, reviewId);
+            ps.setInt(5, round);
         });
         broadcast(reviewId);
     }
