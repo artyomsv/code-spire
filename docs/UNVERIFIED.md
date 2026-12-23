@@ -3097,3 +3097,9 @@ bot flag and action, and confirm one `ignored_bot` SCM receipt per delivery for 
 Confirm the item stayed active throughout, with no takeover event or manual resume, and that normal
 review processing continued without duplicate fix targets. Record the observations and result here.
 Omit comment bodies and credentials.
+
+On a separate test item, have a person comment on the linked pull request. Confirm the login,
+action and publication warning appear beside **Recheck and resume** with **Full history** closed.
+Have a second person leave an inline comment, then reload and confirm the original cause remains.
+Record the item, accounts, actions and UTC times. After an operator checks the head and resumes
+with a note, redeliver both webhooks and verify the item stays resumed and the cause is gone.

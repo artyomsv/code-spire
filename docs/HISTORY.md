@@ -4772,3 +4772,8 @@ the locked takeover decision records an ignored bot delivery once and leaves gat
 intact. People still trigger takeover and require operator resume. Authorization, live approval checks,
 merge attribution and close handling remain separate. External comments supply no fix targets and
 check reporting is unchanged. Live verification is pending in [UNVERIFIED.md](UNVERIFIED.md).
+
+The takeover decision now saves the sender login and action alongside the stable actor ID and
+observed head. Later SCM deliveries during the suspension get receipts without replacing the cause.
+The dashboard shows that cause and the publication warning beside **Recheck and resume**, including
+after reload. Older decisions keep their recorded ID and note.

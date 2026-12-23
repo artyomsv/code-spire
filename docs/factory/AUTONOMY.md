@@ -331,6 +331,16 @@ a commented review, or leaving an inline or conversation comment suspends automa
 `human_takeover`. The factory supersedes any open gate and releases the reservation. An operator
 must review the current head and explicitly resume the item. Publication already underway may finish.
 
+Look beside **Recheck and resume** for the account and action that paused work. For example,
+the dashboard may say that a person left an inline comment. Later pull request comments and
+pushes during that suspension leave the first cause in place. If the login is unavailable,
+the dashboard shows the recorded actor ID or **Unknown actor**. Older suspensions retain their
+original note. The factory stores no comment text for attribution.
+
+Check the branch before continuing, even if the displayed cause has not changed. Enter a resume
+note and choose **Recheck and resume**. The factory checks the item revision and reads the
+live branch head. An upgrade leaves existing suspensions in place.
+
 For verified GitHub deliveries, the factory checks the acting sender. A Bot account can perform
 these actions without pausing work. Only when the account type is absent does the factory also
 recognize a login ending in `[bot]`. An explicit User takes precedence. Unknown senders receive no
