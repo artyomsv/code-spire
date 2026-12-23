@@ -14,7 +14,7 @@ import java.util.UUID;
 final class WorkPlanRestart {
     private WorkPlanRestart() {}
 
-    static String refusal(Connection c, List<EventEnvelope> history) throws SQLException {
+    static String publicationRefusal(Connection c, List<EventEnvelope> history) throws SQLException {
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         if (!WorkStepAssembly.ordinaryBuild(item) || WorkItemTransitions.entryMode(history).fixesPullRequest())
             return "resume_choice_not_supported";
@@ -27,6 +27,10 @@ final class WorkPlanRestart {
                 if (rows.next()) return "publication_unconfirmed";
             }
         }
+        return null;
+    }
+
+    static String draftRefusal(WorkItemEvent item) {
         WorkDraft draft = item.draft();
         WorkPreparation prepared = item.preparation();
         if (item.control() != null && item.control().build() != null
@@ -47,7 +51,8 @@ final class WorkPlanRestart {
     static Outcome apply(Connection c, List<EventEnvelope> history, WorkResumeDecision command,
                          WorkItemTransitions transitions) throws SQLException, IOException {
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
-        String refusal = refusal(c, history);
+        String refusal = publicationRefusal(c, history);
+        if (refusal == null) refusal = draftRefusal(item);
         if (refusal != null) return new Outcome(409, refusal, item);
         for (var artifact : List.of(item.draft().specification(), item.draft().plan())) {
             var digest = transitions.storedArtifacts.read(c, item.workItemId(), artifact.storedId()).map(WorkPreparation::digest);
@@ -62,8 +67,7 @@ final class WorkPlanRestart {
         WorkDraft draft = new WorkDraft(old.mode(), old.specification(), old.plan(), 0, 0, true, false, head, setup.revision());
         WorkPreparation preparation = WorkDraftRegistration.preparation(draft, setup)
                 .withAgentInternet(item.preparation().agentInternet());
-        WorkControl control = new WorkControl(null, null, null, null, null, command.subject(), command.request().note(), head,
-                item.control() == null ? null : item.control().trackerActor()).withBuildStart(item.generation() + 1, null);
+        WorkControl control = command.restartControl(item).withBuildStart(item.generation() + 1, null);
         WorkProgress progress = item.progress().supersedeBuild().reserve(false).withSteps(0).withExecution(null);
         WorkItemEvent resumed = new WorkItemEvent(item.workItemId(), item.sourceId(), item.repositoryId(), item.issue(),
                 item.generation() + 1, observed.policy().revision(), item.admittedProfile(), item.admittedModes(),

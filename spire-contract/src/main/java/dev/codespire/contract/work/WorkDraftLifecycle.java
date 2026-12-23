@@ -164,10 +164,25 @@ public final class WorkDraftLifecycle {
      * @throws IllegalStateException {@code regenerate_unavailable} for a composed item, which has no draft to write
      */
     public static WorkItemEvent regenerated(WorkItemEvent item) {
+        return freshGeneration(item, item.control(), false);
+    }
+
+    /** Retain the original admission ceiling when restarting a suspended build. */
+    public static WorkItemEvent startOver(WorkItemEvent item, WorkControl operator) {
+        if (!"suspended".equals(item.workflowStatus())) throw new IllegalStateException("resume_requires_suspended_item");
+        return freshGeneration(item, operator, true);
+    }
+
+    private static WorkItemEvent freshGeneration(WorkItemEvent item, WorkControl control, boolean resume) {
         if (item.draft() == null) throw new IllegalStateException("regenerate_unavailable");
-        WorkItemEvent readmitted = unprepared(item.readmit());
-        return readmitted.decision(readmitted.policyRevision(), readmitted.authority(), readmitted.policy(), "intake", "awaiting_input",
-                "regenerated", "READMITTED", null, readmitted.progress());
+        WorkProgress progress = item.progress().reserve(false).withSteps(0);
+        if (resume) progress = progress.supersedeBuild().withExecution(null);
+        return new WorkItemEvent(item.workItemId(), item.sourceId(), item.repositoryId(), item.issue(),
+                item.generation() + 1, item.policyRevision(), resume ? item.admittedProfile() : item.policy().selected(),
+                resume ? item.admittedModes() : item.policy().effective(), item.authority(), item.policy(),
+                "intake", "awaiting_input", resume ? "resume_start_over" : "regenerated",
+                resume ? item.admittedLimits() : item.policy().limits(), resume ? "OPERATOR_RESUMED" : "READMITTED",
+                null, progress, null, control, WorkDraft.admitted(), null);
     }
 
     /**

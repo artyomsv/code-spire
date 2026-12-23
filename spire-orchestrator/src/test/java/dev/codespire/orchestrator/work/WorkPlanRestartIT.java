@@ -147,6 +147,9 @@ class WorkPlanRestartIT extends WorkStepsFixture {
                 VALUES (?,?,?,?,'proposing',?,?)
                 """, last().work().buildAttemptId(), id, last().work().generation(), last().runId(), new byte[]{1}, new byte[]{2});
         assertEquals("publication_unconfirmed", control.resume(id, "TEST-admin", request).reason());
+        var startOver = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.START_OVER, request.expectedRevision(),
+                request.binding(), request.note());
+        assertEquals("publication_unconfirmed", control.resume(id, "TEST-admin", startOver).reason());
         assertEquals("suspended", store.load(id).workflowStatus());
     }
 }

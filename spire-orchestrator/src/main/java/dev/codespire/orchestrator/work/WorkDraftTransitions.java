@@ -230,10 +230,7 @@ public class WorkDraftTransitions {
             WorkItemEvent checked = item.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
                     transitions.select(observed, null), item.phase(), item.workflowStatus(), item.reason(), "POLICY_CHECKED", item.gate(), item.progress());
             WorkItemEvent next = WorkDraftLifecycle.regenerated(checked);
-            store.appendDecision(c, history, next, "regenerate:" + UUID.randomUUID());
-            List<EventEnvelope> regenerated = store.history(id);
-            next = transitions.enterPrepared(c, regenerated, next, false, clock.now(), WorkItemTransitions.entryMode(regenerated), WorkArtifacts.Evidence.absent());
-            return decided(new Locked(c, store.history(id), next), next, "transition:" + UUID.randomUUID());
+            return transitions.enterRegenerated(c, history, next, "regenerate:" + UUID.randomUUID());
         });
     }
 

@@ -2,6 +2,7 @@ export const RESUME_REASONS = {
   resume_choice_not_supported: 'This recovery option is not available for this phase yet.',
   resume_preview_changed: 'The ticket, policy or branch evidence changed.',
   resume_authority_changed: 'The source account or allowed actors changed. Check source permissions.',
+  resume_start_over: 'An administrator started a new generation from the current ticket.',
   resume_back_to_plan: 'An administrator returned the approved drafts to plan approval for a rebuild.',
   approved_draft_missing: 'Reuse needs an approved generated specification and plan matching this item and preparation.',
   publication_unconfirmed: 'A delivery may already have reached the forge. Check its outcome before rebuilding.',

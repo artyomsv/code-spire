@@ -1,6 +1,8 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.work.WorkControl;
+import dev.codespire.contract.work.WorkDraftLifecycle;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
@@ -33,7 +35,8 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
                 .filter(o -> o.choice() == request.choice()).findFirst().orElseThrow();
         if (!option.isAvailable()) return new Outcome(409, option.refusals().getFirst(), item);
         if (!request.binding().equals(preview.binding())) return new Outcome(409, "resume_preview_changed", item);
-        if (request.choice() == ResumeOptions.Choice.BACK_TO_PLAN) return null;
+        if (request.choice() == ResumeOptions.Choice.BACK_TO_PLAN || request.choice() == ResumeOptions.Choice.START_OVER)
+            return null;
         if (request.choice() != ResumeOptions.Choice.CONTINUE || (!"review".equals(item.phase()) && !"land".equals(item.phase()) && preview.retry() == null && checked.fix() == null))
             return new Outcome(409, "resume_choice_not_supported", item);
         if (preview.retry() != null && !store.retry(connection, item).equals(preview.retry()))
@@ -46,6 +49,21 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         if (request.choice() == ResumeOptions.Choice.BACK_TO_PLAN)
             return WorkPlanRestart.apply(c, history, this, transitions);
+        if (request.choice() == ResumeOptions.Choice.START_OVER) {
+            String refusal = WorkPlanRestart.publicationRefusal(c, history);
+            if (refusal != null) return new Outcome(409, refusal, item);
+            for (String phase : List.of("spec", "plan")) {
+                if (!transitions.capability.available(item, phase))
+                    return new Outcome(409, phase + "_capability_unavailable", item);
+            }
+            Observation observed = checked.observation();
+            WorkItemEvent current = item.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
+                    transitions.select(observed, item), item.phase(), item.workflowStatus(), item.reason(), item.milestone(),
+                    item.gate(), item.progress());
+            WorkItemEvent fresh = WorkDraftLifecycle.startOver(current, restartControl(item));
+            WorkRunHoldOutbox.holdRunsOf(c, item.workItemId());
+            return transitions.enterRegenerated(c, history, fresh, "operator-resume:START_OVER:" + UUID.randomUUID());
+        }
         WorkItemEvent resumed = continued(item, transitions);
         if ("land".equals(item.phase()) && !transitions.capability.explicitLand(resumed))
             return new Outcome(409, "land_capability_unavailable", item);
@@ -65,6 +83,11 @@ record WorkResumeDecision(String subject, ResumeRequest request, WorkResumePrevi
                         decision, WorkItemTransitions.entryMode(history));
         transitions.store.appendDecision(c, history, next, cause + ":" + resumed.phase());
         return new Outcome(200, next.reason(), next);
+    }
+
+    WorkControl restartControl(WorkItemEvent item) {
+        return new WorkControl(null, null, null, null, null, subject, request.note(),
+                checked.preview().targets().configuredBase().head(), item.control() == null ? null : item.control().trackerActor());
     }
 
     private WorkItemEvent continued(WorkItemEvent item, WorkItemTransitions transitions) {

@@ -47,7 +47,7 @@ export default function ResumeDialog({ id, revision, started, done, cancel }: Pr
   const error = submit.error ?? query.error;
   const ready = preview !== undefined && !stale && !query.isFetching && !error;
   const option = preview?.choices.find(o => o.choice === choice && o.available);
-  const allowed = ready && option && option.choice !== 'START_OVER';
+  const allowed = ready && option;
   function resume() {
     if (!allowed || !preview || !choice || !note.trim() || busy) return;
     if (choice === 'CONTINUE')
@@ -158,7 +158,7 @@ function Options({ preview, title, busy, choice, select }: OptionsProps) {
     {preview.choices.map(option => <div key={option.choice} style={{ overflowWrap: 'anywhere' }}>
       <label className="field-check">
         <input type="radio" name={title} checked={choice === option.choice}
-          disabled={busy || !option.available || option.choice === 'START_OVER'} onChange={() => select(option.choice)} />
+          disabled={busy || !option.available} onChange={() => select(option.choice)} />
         <strong>{option.label}</strong>
       </label>
       <p>Generation {option.generation} · {option.consequence}</p>

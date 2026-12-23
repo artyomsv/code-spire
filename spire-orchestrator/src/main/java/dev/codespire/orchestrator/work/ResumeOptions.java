@@ -20,7 +20,7 @@ public final class ResumeOptions {
     }
 
     record Evidence(Targets targets, WorkFixResume.Evidence fix, WorkArtifacts.Evidence artifacts, WorkStepAssembly.Retry retry, String setupFailure,
-                    Set<String> capabilities, List<String> common, String restartHold, String planRefusal) {}
+                    Set<String> capabilities, List<String> common, String restartHold, String publicationRefusal) {}
 
     private final WorkItemEvent item;
     private final WorkItemLifecycle.EntryMode mode;
@@ -125,7 +125,9 @@ public final class ResumeOptions {
 
     private Option restart(Choice choice) {
         List<String> reasons = common();
-        add(reasons, choice == Choice.START_OVER ? "resume_choice_not_supported" : evidence.planRefusal());
+        add(reasons, evidence.publicationRefusal());
+        if (choice == Choice.BACK_TO_PLAN && evidence.publicationRefusal() == null)
+            add(reasons, WorkPlanRestart.draftRefusal(item));
         add(reasons, evidence.restartHold());
         add(reasons, evidence.setupFailure());
         requireMode(reasons, "intake");
@@ -137,8 +139,8 @@ public final class ResumeOptions {
             requirePhase(reasons, "spec");
             requirePhase(reasons, "plan");
             return new Option(choice, "Start over", item.generation() + 1, consequences
-                    + " Discard approvals and draft a new specification and plan from the ticket under current policy."
-                    + " Drafting uses no builds. The total depends on the new plan.", head, budget.unknown(), List.copyOf(reasons));
+                    + " Discard the old specification, plan and approvals. Draft both again from the current ticket under normal approval policy."
+                    + " Drafting uses no builds. The new plan must fit the remaining runs.", head, budget.unknown(), List.copyOf(reasons));
         }
         requireArtifacts(reasons);
         requireMode(reasons, "plan");

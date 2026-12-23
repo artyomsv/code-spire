@@ -61,8 +61,8 @@ class WorkResumeResourceTest extends WorkStepsFixture {
         assertTrue(choices.at("/0/available").asBoolean(), choices.toString());
         assertFalse(choices.at("/1/available").asBoolean(true));
         assertEquals("maxRunsPerItem", choices.at("/1/refusals/0").asText());
-        assertFalse(choices.at("/2/available").asBoolean(true));
-        assertTrue(choices.at("/2/refusals").toString().contains("resume_choice_not_supported"));
+        assertTrue(choices.at("/2/available").asBoolean(), choices.toString());
+        assertEquals("START_OVER", choices.at("/2/choice").asText());
         assertEquals("CONTINUE", choices.at("/0/choice").asText());
         assertEquals(3, choices.at("/0/builds/minimum").asInt());
         assertFalse(choices.at("/0/builds/shortfall").asBoolean(true));
@@ -120,6 +120,8 @@ class WorkResumeResourceTest extends WorkStepsFixture {
                 valid.deepCopy().put("readmit", true), valid.deepCopy().put("regenerate", true))) {
             given().contentType("application/json").body(bad.toString()).post(url).then().statusCode(400);
         }
+        assertEquals(before, store.history(id));
+        publicationSupported = false;
         given().contentType("application/json").body(valid.deepCopy().put("choice", "START_OVER").toString())
                 .post(url).then().statusCode(409);
         assertEquals(before, store.history(id));

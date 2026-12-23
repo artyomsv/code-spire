@@ -238,3 +238,49 @@ it('submits nothing when the base changes during confirmation at the same revisi
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(done).not.toHaveBeenCalled();
 });
+
+it('confirms discarding drafts with an unknown total and submits Start over only after rechecking', async () => {
+  const preview = buildPreview();
+  const option = preview.choices[2];
+  option.available = true;
+  option.refusals = [];
+  option.consequence = 'Discard the old specification, plan and approvals. Clear steps and checkpoints. ' +
+    'Draft again from the current ticket. Build on a new branch.';
+  const { fetch, done } = open(1, preview);
+  fireEvent.click(await screen.findByRole('radio', { name: 'Start over' }));
+  expect(screen.getByText('Resume work')).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Resume note'), { target: { value: ' TEST-new requirements ' } });
+  fireEvent.click(screen.getByText('Resume work'));
+  const dialog = screen.getByRole('dialog');
+  for (const text of [option.consequence, 'Generation 2', '2 of 5', '3 remaining', 'Configured base main',
+    'Builds now 0 · Total unknown until planning', 'TEST-new requirements']) {
+    expect(dialog).toHaveTextContent(text);
+  }
+  fireEvent.click(screen.getByText('Cancel'));
+  const choice = screen.getByRole('radio', { name: 'Start over' });
+  expect(choice).not.toBeChecked();
+  expect(fetch).toHaveBeenCalledOnce();
+  fireEvent.click(choice);
+  fireEvent.click(screen.getByText('Resume work'));
+  fetch.mockResolvedValueOnce(Response.json(preview)).mockResolvedValueOnce(Response.json({ reason: 'specification_to_write' }));
+  fireEvent.click(screen.getByText('Confirm restart'));
+  await waitFor(() => expect(done).toHaveBeenCalledOnce());
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(fetch.mock.calls[1][0]).toBe('/api/work-items/TEST%2Fitem/resume-preview');
+  expect(fetch.mock.calls[2][1]?.method).toBe('POST');
+  expect(JSON.parse(String(fetch.mock.calls[2][1]?.body))).toEqual({
+    choice: 'START_OVER', expectedRevision: 1, binding: 'TEST-preview', note: 'TEST-new requirements',
+  });
+});
+
+it.each([
+  ['regenerate_unavailable', 'copies its ticket as one step'],
+  ['spec_capability_unavailable', 'Specification generation is not available'],
+  ['plan_capability_unavailable', 'Plan generation is not available'],
+])('explains disabled Start over for %s', async (reason, message) => {
+  const preview = buildPreview();
+  preview.choices[2].refusals = [reason];
+  open(1, preview);
+  expect(await screen.findByRole('radio', { name: 'Start over' })).toBeDisabled();
+  expect(screen.getByRole('dialog')).toHaveTextContent(message);
+});

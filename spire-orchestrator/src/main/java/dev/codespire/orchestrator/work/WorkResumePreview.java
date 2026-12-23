@@ -58,7 +58,7 @@ public class WorkResumePreview {
         ResumeOptions.Evidence evidence = new ResumeOptions.Evidence(target, fix,
                 observed.artifacts(), retry, preparation.localRefusal(setup), capabilities(checked),
                 refusals(history, observed), WorkReviewFixLifecycle.holdsPullRequest(facts) ? "readmission_review_fix_pending" : null,
-                planRefusal(history));
+                publicationRefusal(history));
         ResumeOptions options = new ResumeOptions(checked, mode, evidence);
         List<ResumeOptions.Option> choices = options.choices();
         String binding = binding(history.getLast(), observed, new Snapshot(setup.revision(), evidence.targets(), retry, fix, choices));
@@ -67,9 +67,9 @@ public class WorkResumePreview {
                 "Each additional retry or fix uses another build run. Usage carries across generations.", choices), observed, setup.revision(), history.getLast().eventId(), fix);
     }
 
-    private String planRefusal(List<EventEnvelope> history) {
+    private String publicationRefusal(List<EventEnvelope> history) {
         try (Connection c = dataSource.getConnection()) {
-            return WorkPlanRestart.refusal(c, history);
+            return WorkPlanRestart.publicationRefusal(c, history);
         } catch (SQLException failure) {
             throw WorkSourceRegistry.database(failure);
         }

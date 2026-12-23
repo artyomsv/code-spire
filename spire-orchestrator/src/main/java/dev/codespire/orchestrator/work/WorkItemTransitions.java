@@ -85,6 +85,17 @@ public class WorkItemTransitions {
         });
     }
 
+    /** Regenerate and Start over have distinct admission rules but both enter normal intake under lock. */
+    Outcome enterRegenerated(Connection c, List<EventEnvelope> history, WorkItemEvent fresh, String cause)
+            throws SQLException, java.io.IOException {
+        store.appendDecision(c, history, fresh, cause);
+        List<EventEnvelope> regenerated = store.history(fresh.workItemId());
+        WorkItemEvent next = enterPrepared(c, regenerated, fresh, false, clock.now(),
+                entryMode(regenerated), WorkArtifacts.Evidence.absent());
+        WorkItemEvent decided = decide(c, new Decision(store.history(fresh.workItemId()), next, "transition:" + UUID.randomUUID()));
+        return new Outcome(200, decided.reason(), decided);
+    }
+
     /** Called by a bound integration result, never exposed as a dashboard success switch. */
     public Outcome complete(String id,PhaseResult result) {
         WorkItemEvent item=require(id);
