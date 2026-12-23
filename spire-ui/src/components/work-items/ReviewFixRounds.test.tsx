@@ -133,7 +133,7 @@ it.each([
   ['review_fix_merge_missing', 'did not finish the merge'],
   ['review_fix_protected_paths', 'changed protected files'],
   ['review_fix_stopped', 'repair stopped'],
-  ['review_fix_item_limit_reached', 'maxRunsPerItem'],
+  ['review_fix_item_limit_reached', 'The remaining build runs cannot cover this option.'],
 ])('explains %s in the check round', async (reason, message) => {
   const limit = reason === 'review_fix_item_limit_reached';
   vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(
@@ -142,7 +142,7 @@ it.each([
   show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason }]));
   const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
   expect(rounds).toHaveTextContent(message);
-  expect(rounds).not.toHaveTextContent(/finding/);
+  expect(rounds).not.toHaveTextContent(/finding|maxRunsPerItem/);
   if (limit) expect(screen.queryByRole('link', { name: 'Open run' })).toBeNull();
 });
 
