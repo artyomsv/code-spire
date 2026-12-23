@@ -12,6 +12,8 @@ export const REVIEW_FIX_REASONS: Record<string, string> = {
   review_fix_checks_left: 'The fixer left a failed check unresolved. Nothing was pushed. See the check numbers under Review, then repair the branch by hand or stop the item.',
   review_fix_checks_unreported: 'The fixer did not report which failed checks it repaired. Nothing was pushed. Inspect the run, then repair the branch by hand or stop the item.',
   review_fix_run_failed: 'The repair run failed. Nothing was pushed. Inspect the run, then repair the branch by hand or stop the item.',
+  review_fix_forge_refused: 'The forge refused the repair push. Check the pull request head and branch permissions before continuing.',
+  review_fix_publication_failed: 'Publication of the repair failed. Check the run and the current pull request head before continuing.',
   review_fix_stopped: 'The repair stopped. Check the run and the current pull request head, then finish by hand or stop the item.',
   review_fix_waits_for_manual_fix: 'A /fix run a person started on this pull request has not finished. The factory fixes the review only after it, so the two never push at once.',
   review_fix_manual_fix_pushed: 'A /fix run a person started pushed to this pull request while the factory waited, so the factory no longer fixes it. Finish it by hand, or stop the item.',
@@ -21,6 +23,6 @@ export const REVIEW_FIX_REASONS: Record<string, string> = {
 };
 
 /** Why the review fix loop hands an item to the operator. workReasons.test.ts reads WorkReviewFixLifecycle.REVIEW_FIX_HANDOFF_REASONS. */
-export const REVIEW_FIX_HANDOFF_REASONS: readonly string[] = ['review_fix_findings_left', 'review_fix_run_failed', 'review_fix_stopped',
+export const REVIEW_FIX_HANDOFF_REASONS: readonly string[] = ['review_fix_forge_refused', 'review_fix_publication_failed', 'review_fix_findings_left', 'review_fix_run_failed', 'review_fix_stopped',
   'review_fix_already_made', 'review_fix_checks_insufficient', 'review_fix_checks_unlocated', 'review_fix_checks_left', 'review_fix_checks_unreported', 'review_fix_item_limit_reached', 'review_fix_manual_fix_pushed',
   'review_fix_conflict_left', 'review_fix_conflict_run_failed', 'review_fix_conflict_already_tried', 'review_fix_conflict_limit_reached'];

@@ -81,7 +81,8 @@ export default function WorkItemActions({ item, started, changed }: Props) {
   const stoppableAtLand = item.land?.stoppable === true;
   // A review fix handed over, or taken over while it ran, keeps its pull request open: Stop ends it, readmit and resume cannot.
   const stoppableReviewFix = reviewFix.data?.stoppable === true;
-  const reviewFixOpen = reviewFix.data?.inProgress === true || reviewFix.data?.handedOver === true;
+  const publicationFailed = item.reason === 'review_fix_forge_refused' || item.reason === 'review_fix_publication_failed';
+  const reviewFixOpen = publicationFailed || reviewFix.data?.inProgress === true || reviewFix.data?.handedOver === true;
   const stoppable = stoppableAtLand || stoppableReviewFix;
   // A plan whose every step was empty has nothing left to build (M4 slice 3, §6.7): the server refuses a recheck there.
   const canResume = !handedAtLand && item.reason !== 'plan_produced_no_change' && !(item.workflowStatus === 'suspended' && reviewFixOpen)
@@ -112,6 +113,7 @@ export default function WorkItemActions({ item, started, changed }: Props) {
     ? `Write a land note to unlock ${handedAtLand ? 'Retry land and Stop land' : 'Stop land'}.` : 'Write a stop note to unlock Stop.') : null;
   const resumeHint = canResume && item.workflowStatus === 'suspended' && !note.trim() ? 'Write a resume note to unlock Recheck and resume.' : null;
   return <div className="work-actions">
+    {publicationFailed && <p className="factory-note">{workReason(item.reason)}</p>}
     {item.workflowStatus === 'suspended' && canResume && <SettingField label="Resume note" scope="work item" hint="Required. Why work may continue after a person took over; recorded with the resume.">
       <textarea aria-label="Resume note" disabled={busy !== null} value={note} onChange={event => setNote(event.target.value)} /></SettingField>}
     {resumeHint && <p id={resumeHintId} className="prov-sub">{resumeHint}</p>}

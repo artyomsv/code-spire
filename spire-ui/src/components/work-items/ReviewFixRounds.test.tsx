@@ -176,3 +176,18 @@ it.each([
   expect(warning).toHaveTextContent(said);
   expect(warning).not.toHaveTextContent(unsaid);
 });
+
+it.each([
+  ['POLICY', 'Branch policy'],
+  ['ACCESS', 'Write access denied'],
+  ['INTERNAL', 'Internal forge error'],
+  ['refs/heads/TEST-secret', 'The forge refused the repair push'],
+])('renders only recognized publication categories for %s', async (note, message) => {
+  const reason = 'review_fix_forge_refused';
+  vi.spyOn(preparationApi, 'workReviewFixes').mockResolvedValue(view(round({ state: 'handed', reason, note })));
+  show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason }]));
+  const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
+  expect(rounds).toHaveTextContent('The forge refused the repair push');
+  expect(rounds).toHaveTextContent(message);
+  expect(rounds).not.toHaveTextContent(/TEST-secret|repair stopped|refs\/heads/);
+});

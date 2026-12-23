@@ -23,7 +23,7 @@ final class WorkRunHoldOutbox {
     /** A review fix handed over on the reviewed head leaves its fix's build unpublished (artyomsv/code-spire#623). */
     private static final Set<String> UNPUBLISHED_HAND_OFFS = Set.of("review_fix_findings_left", "review_fix_checks_left",
             "review_fix_checks_unreported", "review_fix_run_failed", "review_fix_stopped", "review_fix_conflict_left",
-            "review_fix_conflict_run_failed");
+            "review_fix_conflict_run_failed", "review_fix_forge_refused", "review_fix_publication_failed");
 
     private WorkRunHoldOutbox() {}
 

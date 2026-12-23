@@ -307,11 +307,9 @@ public class WorkDelivery {
         });
     }
     private void stopLocked(Connection c,List<dev.codespire.contract.event.EventEnvelope> history,WorkItemEvent item,Effect effect,String reason) throws SQLException,java.io.IOException {
-        state(effect,"refused",reason);
-        // Only a deliver still running is stopped by its row. A merge, a close or a takeover already ended it, and a
-        // refusal written over them would hide that; a land fix's pull request can be merged before its delivery completes.
-        if(item.generation()==effect.generation() && Objects.equals(item.progress().attemptId(),effect.attempt())
-                && "deliver".equals(item.phase()) && "active".equals(item.workflowStatus()))
-            transitions.decide(c,new WorkItemTransitions.Decision(history,WorkItemLifecycle.state(item,"stopped",reason,"WORK_ITEM_REFUSED",item.gate(),item.progress().reserve(false)),"delivery-refused:"+effect.attempt()));
+        if (!state(effect, "refused", reason) || !WorkReviewFixFailure.current(item, effect)) return;
+        WorkReviewFixFailure.Refusal refusal = new WorkReviewFixFailure.Refusal(history, effect, reason);
+        WorkItemEvent next = WorkReviewFixFailure.delivery(c, refusal, runs);
+        transitions.decide(c, new WorkItemTransitions.Decision(history, next, "delivery-refused:" + effect.attempt()));
     }
 }

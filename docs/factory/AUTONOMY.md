@@ -425,6 +425,11 @@ have written the good version. The prior art is unanimous on this: independent r
 harnesses, and adversarial review with a second model, precisely because they find different things.
 ### The review fix loop (artyomsv/code-spire#623)
 
+When the forge refuses a repair push, the item waits at review on the reviewed execution. The round
+shows a safe category when known. Check the pull request head, branch policy and write access before
+continuing. No build retry follows a refusal. Other publication failures have their own hand-off.
+Cancellation and Stop still trigger cleanup.
+
 With Review `auto` a blocking review no longer waits for a person. The factory builds one fix of every open finding,
 the blocking ones first, on the same pull request, verifies it, pushes it and lets the reviewer look again. Each round is one batch from
 the head its review held. The loop ends when the repository's rule finds nothing blocking; the item then goes to land. The severity ladder

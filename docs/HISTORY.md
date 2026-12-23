@@ -4494,3 +4494,5 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
 The publisher classifies a refused push before discarding forge diagnostics. The reported internal
 error is a possible temporary fault. Its cause remains unconfirmed.
+Held publication preserves the cause and paid usage. Delivery hands a refused review repair to the
+operator on the reviewed execution. The item and round explain the refusal without recording a stop.
