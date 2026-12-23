@@ -4500,8 +4500,10 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   A Recheck keeps the failed
   round and its run in the list (V162, `superseded`). The agent images hand the step summary over before each bundle, so a
   build that is refused while the agent runs still says what it left.
-  **Upgrading:** roll the run worker, the publisher image and the agent images before the orchestrator, which runs V162. The other way round, a repair is told
-  that a merge is there which nobody made; it is handed over as `review_fix_merge_missing` and a Recheck tries again.
+  **Upgrading:** follow "Upgrading from v0.4.0" at the end of this file. Let the factory work end first, a conflict repair
+  above all. Then update everything to one version, the orchestrator before the run worker. No order is clean for a repair in
+  progress: with the orchestrator first, a repair can be told that a merge is there which nobody made. It is then handed over
+  as `review_fix_merge_missing`, and a Recheck tries again.
 
 - **Four faults that the proof of parallel builds found (2026-12-23, after v0.4.0, artyomsv/code-spire#690).** Fixed and tested in CI, not
   live-proven.
@@ -4531,7 +4533,7 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     was not sent yet, and then sends no later one. To retry or stop the item does not remove it. Then go back only with a
     backup of the database from before the upgrade, or to a version that knows the reason.
 - **Factory work waits for a free slot, in a fair order (2026-12-23, artyomsv/code-spire#671).** Part 2 of
-  artyomsv/code-spire#666. Tested in CI, not live-proven. A run worker reports its build slots on `cs.run-worker-status`
+  artyomsv/code-spire#666. Tested in CI, and live-proven the same day (the entry "The queue ran live" below). A run worker reports its build slots on `cs.run-worker-status`
   every 30 s (V160 `run_worker`). `FactoryQueue` replaces the three schedules that sent every waiting row at once: one pass
   orders the drafts, builds and checks together (`FactoryOrder`) and the claim of each asks `FactorySlots` for a free slot
   under a lock that is tried and never waited for. Before, the first repository with ten tickets filled Kafka, and
@@ -4546,7 +4548,7 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     work is sent: the orchestrator knows of a worker and sees none.
   - While the orchestrator itself is replaced, the old one still sends without a limit. That work waits in Kafka, as before.
 - **The line for a build slot on the screens (2026-12-23, artyomsv/code-spire#672).** Part 2 of artyomsv/code-spire#666.
-  Tested in CI, not live-proven. An item that waits looked the same as one that runs. `FactoryQueueView` now gives each item its
+  Tested in CI, and live-proven the same day (the entry "The queue ran live" below). An item that waits looked the same as one that runs. `FactoryQueueView` now gives each item its
   place in the order that `FactoryQueue` sends with, `GET /api/factory-queue` gives the slots, and the Work items list and the
   item say "Waiting for a slot, 3rd of 5" or that no run worker takes the work.
   - **Found on the way.** To compare each pass only with the end of the last one misses the usual case with one slot: a build
@@ -4558,7 +4560,8 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading: nothing to do, and no migration.
 - **The build storage setting (2026-12-23, artyomsv/code-spire#673).** First task of part 3 of artyomsv/code-spire#666. Tested in
-  CI, not live-proven. An admin chooses in Settings → General where finished builds are to be kept: on disk, the default, or
+  CI. The card was tried the same day in a browser against a SeaweedFS over HTTP: a wrong key, a save, another bucket, an address
+  changed by hand in the database, and the way back to disk. A cloud store and TLS were not tried. An admin chooses in Settings → General where finished builds are to be kept: on disk, the default, or
   in an S3-compatible bucket (V161 `build_store` and `build_store_selection`, ADR-053). Nothing uses the bucket yet. The client
   is the new module `spire-object-store`: the AWS SDK for Java 2 behind small types of our own, one attempt for each call, a name
   lookup that refuses loopback, link-local and unspecified addresses at every connect, and a named cause instead of the store's text.
@@ -4571,3 +4574,50 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - Roll the orchestrator before the dashboard. An older orchestrator does not know the setting, and the card then says that it
     cannot be read.
   - An older orchestrator can run on this database: it does not read the new tables.
+- **The queue ran live, and a check waited behind a new build (2026-12-23, artyomsv/code-spire#671).** The record is
+  docs/factory/QUEUE-ACCEPTANCE.md: 27 builds on a local kind cluster with a stand-in agent, a restarted, a stopped and a
+  dead run worker, and two orchestrators. 6 of 26 checks waited behind a new build, for 8 s to 3 minutes.
+  - **The cause.** The result of a build is handled in three transactions: the run becomes `awaiting_delivery`, the result is
+    stored, and the item goes on, which makes the row of the check. The slot was free after the first. The first idea was
+    to count a build whose result is stored but not applied. A pass between the first two transactions still found a
+    free slot, so the test that stops after each transaction would have failed.
+  - **The repair.** A run at `awaiting_delivery` counts until its result is applied (`ready_processed`), for 2 minutes at most:
+    a tracker that is away would otherwise hold the slot. The screens use the same count. A claim now also reads the waiting rows again
+    under the lock, because a `/fix` or another orchestrator can take the slot that a pass had planned with.
+  - A verification that was applied already is no longer a warning.
+
+  Upgrading: nothing to do, and no migration.
+
+## Upgrading from v0.4.0
+
+One order for everything after v0.4.0, up to V162. It was read in the code of both versions, and
+**neither the order nor the query was run**.
+
+1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Wait until
+   the query below gives 0 in every row. Builds that wait for a decision may stay. A row that never gets to 0 is an old
+   fault: look at that item.
+2. **Make a backup of the database.** An older orchestrator cannot read some of the new reasons, so this is the way back.
+3. **Update the orchestrator, then the dashboard, then the run worker with its publisher image, all to one version.** The
+   orchestrator names the agent image, so that image goes with it. With Helm all of this is one `helm upgrade`.
+4. **Check, then allow work again.** The orchestrator logged V160, V161 and V162. The run worker is Ready.
+   `GET /api/factory-queue` gives a number in `slots`, not null.
+
+```sql
+SET search_path TO orchestrator;
+SELECT 'runs' what, count(*) FROM factory_run WHERE status IN ('queued','running','dispatch_uncertain')
+UNION ALL SELECT 'builds to send', count(*) FROM work_run_effect WHERE state IN ('pending','uncertain') AND result_payload IS NULL
+UNION ALL SELECT 'drafts', count(*) FROM work_prepare_effect WHERE state IN ('pending','uncertain','sent')
+UNION ALL SELECT 'checks', count(*) FROM work_verify_effect WHERE state IN ('pending','uncertain','sent')
+UNION ALL SELECT 'deliveries', count(*) FROM work_delivery_effect WHERE state IN ('pending','publishing','pushed','proposing')
+UNION ALL SELECT 'land fixes', count(*) FROM work_land_effect WHERE state = 'fixing'
+UNION ALL SELECT 'review fixes', count(*) FROM work_review_fix WHERE state = 'fixing';
+```
+
+**Do not switch a work source off to stop the work.** An open item then reads `source_unavailable` and loses its authority.
+
+**Do not set `runWorker.enabled=false`.** The run namespace is a part of the chart under that value, so Helm removes it, with the
+disks of all builds that wait.
+
+**To go back,** stop the new run worker first. An older orchestrator cannot load an item that has recorded `runtime_quota_full`, so
+then only the backup helps. If the orchestrator stays new and only the run worker goes back, run
+`DELETE FROM orchestrator.run_worker;` after the new worker has stopped.

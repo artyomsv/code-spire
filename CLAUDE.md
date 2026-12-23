@@ -415,12 +415,14 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   those threads, so after every new blocking wait of a build, a `/fix` or a check ask `isAbandoned` (`WorkerStopped`)
   before you remove, record or report anything: an interrupted wait looks like a failed run. `RunSlotPools` makes both run
   pools before the library does, so a busy slot logs no blocked-thread warning; a new run lane needs its pool there too.
-  **Work waits for a slot** (artyomsv/code-spire#671, V160, ADR-050 amended 2026-12-23; in CI, not live-proven): a run worker
+  **Work waits for a slot** (artyomsv/code-spire#671, V160, ADR-050 amended 2026-12-23; live-proven the same day
+  with a stand-in agent on local kind, in docs/factory/QUEUE-ACCEPTANCE.md; the repair of its fault 1 in CI only): a run worker
   reports its slots on `cs.run-worker-status`; `FactoryQueue` sends the waiting drafts, builds and checks in `FactoryOrder`, and the
   claim asks `FactorySlots`. A new state that counts as in use needs something that always ends it, and a test of that. Never
   wait for the `factory-queue` lock, and write nothing about the wait into the row. A claim with no slot throws `NoFreeSlot`, which
-  ends the pass: never send a row after it, it would go out of order. No `run_worker` row means no limit.
-  **The line on the screens** (artyomsv/code-spire#672; built, not live-proven): `FactoryQueueView` shows the rows and the
+  ends the pass: never send a row after it, it would go out of order. No `run_worker` row means no limit. A finished build
+  keeps its slot until `ready_processed`, for `HANDOVER_LIMIT` (2 minutes) at most, or a new build goes before its check.
+  **The line on the screens** (artyomsv/code-spire#672; live-proven 2026-12-23, same record): `FactoryQueueView` shows the rows and the
   order of the pass; never write a second order in SQL or in the UI. `queue` is null when nothing waits for a slot. A pass sends
   `'*'` after a start, when what a person can see has changed, or when the last notice failed (`FactoryQueueNotices`): add a field that moves by itself, a time for example, and
   every open screen reads again every 5 s. Nothing in it may throw. The words are in `workQueue.ts` only.
@@ -559,7 +561,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   no rollback without a backup. The page is Settings → AI providers (`components/ai-providers/`)
   (docs/superpowers/specs/2026-12-22-ai-providers-shared-keys-design.md; docs/UNVERIFIED.md, "AI providers").
 
-- **Build storage setting** (artyomsv/code-spire#673, V161, ADR-053, 2026-12-23; in CI, not live-proven). Settings → General selects where
+- **Build storage setting** (artyomsv/code-spire#673, V161, ADR-053; the card live-proven 2026-12-23 in a browser against a SeaweedFS over
+  HTTP, not a cloud store and not TLS). Settings → General selects where
   finished builds are to be kept: disk (default) or an S3-compatible bucket. **Nothing uses it yet.** Package `buildstore`, client
   `spire-object-store`. The keys come from the form only: never add an environment variable or a fallback for them. A saved key is
   used only for its address, bucket and path style, which decide the host that is called (`BuildStoreSettings.keysFor`; the

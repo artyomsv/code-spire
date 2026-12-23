@@ -541,7 +541,9 @@ docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-1-design.md.
 several factory runs in hand (artyomsv/code-spire#667, artyomsv/code-spire#668, artyomsv/code-spire#669), merged and
 live-proven 2026-12-22 with three slots and a stand-in agent on Docker, on local kind and on the home cluster, where a
 build's volume moved to another node (PARALLEL-BUILDS-ACCEPTANCE.md, artyomsv/code-spire#670); (2) a fair and visible
-queue; (3) S3 as a second store for waiting builds; (4) several run workers. Parts 2 to 4 are not built.
+queue, merged and live-proven 2026-12-23 with a stand-in agent on local kind (QUEUE-ACCEPTANCE.md, artyomsv/code-spire#671,
+artyomsv/code-spire#672); (3) S3 as a second store for waiting builds, of which only the setting is built
+(artyomsv/code-spire#673); (4) several run workers, not built.
 
 **Exit criterion.** The harness review lane is live on `spired.dev`: `REVIEW`, `RECONCILE`, `FOLLOWUP` and fork pull
 requests; Codex on a key and on a seat; Claude Code on a key. No harness name in the Kubernetes arm, the chart or a
