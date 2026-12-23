@@ -31,7 +31,8 @@ class StoreProbeTest extends StandInStore {
 
     @Test
     void aStoreThatHasEveryObjectIsNotTrusted() {
-        server.stubFor(head(anyUrl()).willReturn(aResponse().withStatus(200)));
+        server.stubFor(head(anyUrl()).willReturn(aResponse().withStatus(200)
+                .withHeader("Content-Length", "10")));
         assertEquals(Optional.of(StoreFault.OTHER), StoreProbe.run(connection(endpoint())));
     }
 
