@@ -198,7 +198,11 @@ public class WorkDelivery {
                 var command=new RunCommand.PublishWorkRun(effect.run(),new WorkPublicationPermit(execution.build(),effect.attempt(),execution.head(),
                         issued,expires,item.policy().limits().protectedPaths().stream().sorted().toList()),credentials.packScm(effect.run(),account.botUsername(),account.secret()));
                 // The push may land only while the item branch is still at the approved head, and excuses only the base tip the land effect read.
-                if(fix!=null)command=new RunCommand.PublishWorkRun(command.runId(),command.permit().onExistingBranch(fix.approvedHead(),fix.baseTip()),command.scmCredential());
+                if (fix != null) {
+                    var permit = command.permit().onExistingBranch(fix.approvedHead(), fix.baseTip());
+                    if (WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(history))) permit = permit.forReviewFix();
+                    command = new RunCommand.PublishWorkRun(command.runId(), permit, command.scmCredential());
+                }
                 try(PreparedStatement ps=c.prepareStatement("UPDATE work_delivery_effect SET state='publishing',permit=?,permit_expires_at=?,reason=NULL WHERE attempt_id=?")) {
                     ps.setBytes(1,encode(command,"work-delivery-permit:"+effect.attempt()));ps.setTimestamp(2,Timestamp.from(expires));ps.setObject(3,effect.attempt());ps.executeUpdate();
                 }

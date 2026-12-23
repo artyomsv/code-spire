@@ -86,6 +86,13 @@ class WorkRunProtocolTest {
         for(String invalid:List.of("abc","E".repeat(40),"x".repeat(40)))assertThrows(IllegalArgumentException.class,()->permit().onExistingBranch("d".repeat(40),invalid),invalid);
         assertDoesNotThrow(()->permit().onExistingBranch("d".repeat(40),null));
     }
+    @Test void onlyAnExplicitReviewRepairHasRetryAuthority() throws Exception {
+        assertThrows(IllegalArgumentException.class, () -> permit().forReviewFix());
+        var land = permit().onExistingBranch("d".repeat(40), null);
+        assertFalse(land.reviewFix());
+        var repair = land.forReviewFix();
+        assertEquals(repair, mapper().readValue(mapper().writeValueAsString(repair), WorkPublicationPermit.class));
+    }
     @Test void anExistingBranchPermitRoundTrips() throws Exception {
         RunCommand.PublishWorkRun command=new RunCommand.PublishWorkRun("TEST-run",permit().onExistingBranch("d".repeat(40),"e".repeat(40)),"TEST-rotated-scm-ciphertext");
         assertEquals(command,mapper().readValue(mapper().writeValueAsString(command),RunCommand.class));

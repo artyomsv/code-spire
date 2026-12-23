@@ -47,7 +47,11 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
 
         RunCommand.PublishWorkRun permit=pushed(id,fix,built(id,fix,FIXED));
         assertEquals(HEAD,permit.permit().expectedRemoteHead(),"the push holds the lease on the reviewed head");
+        assertTrue(permit.permit().reviewFix());
         assertEquals(FIXED,permit.permit().head());
+        long deliveredVersion = store.history(id).size();
+        delivery.advance(permit.permit().deliveryAttemptId());
+        assertEquals(deliveredVersion, store.history(id).size());
         assertEquals("review",store.load(id).phase());assertEquals(FIXED,store.load(id).progress().execution().head());
 
         // Round 2: the same finding is still open on the fixed head, so a second batch starts from it.

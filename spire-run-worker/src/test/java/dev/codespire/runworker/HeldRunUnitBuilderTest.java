@@ -135,6 +135,10 @@ class HeldRunUnitBuilderTest {
         assertThrows(IllegalArgumentException.class,()->successors.publication(held,original,otherHead));
         RunCommand.ExecuteWorkRun merging=original.withMergedBaseTip("e".repeat(40));RunUnitSpec heldMerging=builder.builtHeld(merging,new CodexAdapter()).unit();
         RunUnitSpec resumed=successors.publication(heldMerging,merging,existingPermit(original.runId(),"b".repeat(40),"e".repeat(40)));
+        assertFalse(resumed.publisher().environment().containsKey("SPIRE_REVIEW_FIX"));
+        var land = existingPermit(original.runId(),"b".repeat(40),"e".repeat(40));
+        var review = new RunCommand.PublishWorkRun(land.runId(), land.permit().forReviewFix(), land.scmCredential());
+        assertEquals("1", successors.publication(heldMerging, merging, review).publisher().environment().get("SPIRE_REVIEW_FIX"));
         assertEquals("b".repeat(40),resumed.publisher().environment().get("SPIRE_EXPECTED_REMOTE_HEAD"));
         assertEquals("e".repeat(40),resumed.publisher().environment().get("SPIRE_MERGED_BASE_TIP"));
         RunUnitSpec noTip=successors.publication(held,original,existingPermit(original.runId(),"b".repeat(40),null));

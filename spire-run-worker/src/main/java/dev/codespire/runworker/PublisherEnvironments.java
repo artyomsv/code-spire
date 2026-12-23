@@ -122,6 +122,7 @@ final class PublisherEnvironments {
                     + " but the held build was gated with " + original.mergedBaseTip());
         }
         Map<String, String> env = new HashMap<>();
+        if (permit.reviewFix()) env.put("SPIRE_REVIEW_FIX", "1");
         env.put("SPIRE_EXPECTED_REMOTE_HEAD", permit.expectedRemoteHead());
         if (permit.mergedBaseTip() != null) env.put("SPIRE_MERGED_BASE_TIP", permit.mergedBaseTip());
         return env;
