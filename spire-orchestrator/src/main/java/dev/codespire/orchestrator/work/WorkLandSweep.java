@@ -56,6 +56,7 @@ public class WorkLandSweep {
     @Inject WorkLandObservations observations;
     @Inject WorkLandFixes fixes;
     @Inject WorkLandApproval approval;
+    @Inject WorkLandReads reads;
     @Inject WorkLandCleanup cleanup;
 
     /** A read of the pull request, with GitHub's own words when it refused: what a hand-off or a fix keeps. */
@@ -110,12 +111,11 @@ public class WorkLandSweep {
             return;
         }
         Next next = WorkLandDecision.checking(pr, effect.approvedHead(), new WorkLandDecision.Methods(allowed, target.method()));
-        if (next instanceof Next.Merge && WorkLandTransitions.continued(store.history(effect.item()))
-                && WorkLandReads.approvalFailure(item, pr) != null) {
-            if (!item.control().branch().equals(pr.headBranch()) || !item.preparation().baseBranch().equals(pr.baseBranch())
-                    || !"open".equals(pr.state())) hand(effect, "land_head_moved", new Detail(null, pr.checks()));
-            else waitForChecks(effect, pr);
-            return;
+        if (next instanceof Next.Merge && WorkLandTransitions.continued(store.history(effect.item()))) {
+            String failure = reads.approvalFailure(item, pr);
+            if ("land_read_failed".equals(failure)) { failed(effect, failure); return; }
+            if ("land_checks_required".equals(failure)) { waitForChecks(effect, pr); return; }
+            if (failure != null) { hand(effect, "land_head_moved", new Detail(null, pr.checks())); return; }
         }
         if (next instanceof Next.Merge) merge(effect, item, target);
         else if (next instanceof Next.Wait) waitForChecks(effect, pr);

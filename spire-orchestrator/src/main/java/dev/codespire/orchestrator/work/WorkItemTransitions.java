@@ -387,10 +387,12 @@ public class WorkItemTransitions {
         String id = gateItem(command.gateId());
         WorkItemEvent reference = require(id);
         Observation observed = observe(reference);
-        var pull = command.approve() && "land".equals(reference.phase()) && reference.gate() != null
+        String landFailure = command.approve() && "land".equals(reference.phase()) && reference.gate() != null
                 && command.gateId().equals(reference.gate().id()) && "OPEN".equals(reference.gate().state())
                 && WorkLandTransitions.continued(store.history(id)) && WorkLandReads.owned(reference, observed.source())
-                ? landReads.readPullRequest(reference, reference.progress().execution().pullRequest().number()) : null;
+                ? landReads.approvalFailure(reference,
+                        landReads.readPullRequest(reference, reference.progress().execution().pullRequest().number()))
+                : "land_read_failed";
         if (measured != null && !authority(measured.source()).equals(authority(observed.source())))
             return new Outcome(503, "authority_changed_during_read", require(id));
         return QuarkusTransaction.requiringNew().call(() -> {
@@ -401,7 +403,7 @@ public class WorkItemTransitions {
                         != measured.overrideRevision()) return new Outcome(503, "authority_changed_during_read", require(id));
                 lockItem(c, id);
                 if (interval != null && !interval.current(c, id)) return new Outcome(409, "activity_interval_ended", require(id));
-                return answers.apply(c, new WorkGateAnswers.Locked(store.history(id), command, observed, pull));
+                return answers.apply(c, new WorkGateAnswers.Locked(store.history(id), command, observed, landFailure));
             } catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
             catch(java.io.IOException failure){throw new IllegalStateException("Cannot encode gate decision",failure);}
         });

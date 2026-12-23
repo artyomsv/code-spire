@@ -35,6 +35,20 @@ import static org.junit.jupiter.api.Assertions.*;
 @TestSecurity(user="TEST-land-admin",roles="spire-admin")
 class WorkLandingIT extends WorkLandFixture {
 
+    @Test void anotherBranchAtTheSameCommitCannotReplaceTheDelivery() throws Exception {
+        String id = atLandGate();
+        control.suspend(id, "scm", "TEST-land-takeover", "900123", HEAD);
+        tip(id, HEAD);
+        var preview = previews.preview(id);
+        assertTrue(preview.choices().getFirst().isAvailable());
+        openAt(HEAD, "clean", "success"); // TEST-head instead of the recorded delivery branch
+        var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE,
+                preview.revision(), preview.binding(), "TEST-continue land");
+        assertEquals("pull_request_branch_changed", control.resume(id, "TEST-admin", request).reason());
+        assertEquals("suspended", store.load(id).workflowStatus());
+        assertEquals(0, merges());
+    }
+
     @Test void continuedAutomaticLandWaitsForExplicitApproval() throws Exception {
         String id = delivered(61, "autonomous");
         reviewResult(id);
@@ -49,6 +63,16 @@ class WorkLandingIT extends WorkLandFixture {
         land.drain();
         landed(id);
         assertEquals(1, merges());
+    }
+
+    @Test void branchAheadOfPullRequestAlsoStopsDispatch() throws Exception {
+        String id = atLandGate();
+        var resumed = continueLand(id, HEAD);
+        approve(id);
+        stubBranch(resumed.control().branch(), MOVED);
+        land.drain();
+        assertEquals(0, merges());
+        assertEquals("land_head_moved", store.load(id).reason());
     }
 
     @Test void pushAfterNewApprovalPreventsDispatch() throws Exception {

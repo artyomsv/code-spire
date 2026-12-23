@@ -23,6 +23,7 @@ import org.jboss.logging.Logger;
 public class WorkLandReads {
     private static final Logger LOG = Logger.getLogger(WorkLandReads.class);
 
+    @Inject WorkPreparationSweep branches;
     @Inject WorkReviewStatusReader statuses;
     @Inject dev.codespire.orchestrator.readmodel.ReviewFixFindings findings;
     @Inject WorkSourceRegistry sources;
@@ -51,11 +52,19 @@ public class WorkLandReads {
     }
 
     /** A published human head has no held workspace. An empty check list cannot replace its missing verification. */
-    static String approvalFailure(WorkItemEvent item, PullRequestLander.LandState pr) {
+    String approvalFailure(WorkItemEvent item, PullRequestLander.LandState pr) {
         var execution = item.progress().execution();
         if (pr == null) return "land_read_failed";
         if (!execution.head().equals(pr.headSha())) return "land_head_moved";
-        String refusal = ResumeTargets.refusal(new ResumeTargets.Branch(item.control().branch(), execution.head()),
+        String tip;
+        try {
+            tip = branches.head(item, item.control().branch());
+        } catch (RuntimeException unavailable) {
+            return "land_read_failed";
+        }
+        if (tip == null || !tip.matches("[0-9a-f]{40}")) return "land_read_failed";
+        if (!execution.head().equals(tip)) return "land_head_moved";
+        String refusal = ResumeTargets.refusal(new ResumeTargets.Branch(item.control().branch(), tip),
                 pr, item.preparation().baseBranch());
         if (refusal != null) return refusal;
         var checks = pr.checks();

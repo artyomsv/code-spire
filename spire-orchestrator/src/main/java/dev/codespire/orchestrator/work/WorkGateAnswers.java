@@ -29,7 +29,7 @@ public class WorkGateAnswers {
     @Inject WorkVerifyHistory verifyHistory;
 
     record Locked(List<EventEnvelope> history, ResolveGate command, WorkItemTransitions.Observation observed,
-                  dev.codespire.contract.port.PullRequestLander.LandState pull) {
+                  String landFailure) {
         WorkItemEvent current() {
             return (WorkItemEvent) history.getLast().payload();
         }
@@ -66,8 +66,8 @@ public class WorkGateAnswers {
             if (answer.command().channel() == ResolveGate.Channel.PR_REVIEW)
                 return new Outcome(409, "explicit_land_answer_required", current);
             if (!WorkLandReads.owned(current, observed.source())) return new Outcome(409, "land_ownership_unconfirmed", current);
-            String failure = WorkLandReads.approvalFailure(current, answer.pull());
-            if (failure != null) return new Outcome(answer.pull() == null ? 503 : 409, failure, current);
+            String failure = answer.landFailure();
+            if (failure != null) return new Outcome("land_read_failed".equals(failure) ? 503 : 409, failure, current);
             if (WorkReadmission.mergeUnconfirmed(c, current) || WorkLandReads.pendingMerge(c, current))
                 return new Outcome(409, "readmission_merge_unconfirmed", current);
             if (!landReads.reviewed(c, current)) return new Outcome(409, "land_review_required", current);

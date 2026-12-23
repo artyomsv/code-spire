@@ -45,6 +45,16 @@ class WorkLandRetryIT extends WorkLandFixture {
                 .filter(gate->gate!=null && "land".equals(gate.phase()) && "APPROVED".equals(gate.state())).reduce((first,second)->second).orElseThrow();
     }
 
+    @Test void supersedingReviewHoldsTheNewDecision() throws Exception {
+        String id = atLandGate();
+        var gate = continueLand(id, HEAD).gate();
+        reviews.updateStatus(review, "reviewing");
+        var answer = transitions.answer(gate.id(), gate.version(), "TEST-review-running", true, null, "TEST-admin");
+        assertEquals("land_review_required", answer.reason());
+        assertEquals(gate, store.load(id).gate());
+        assertEquals(0, effects(id, "pending"));
+    }
+
     @Test void unconfirmedHandMergeBlocksContinuation() throws Exception {
         String id = atLandGate();
         control.suspend(id, "scm", "TEST-takeover", "900123", HEAD);
@@ -76,6 +86,8 @@ class WorkLandRetryIT extends WorkLandFixture {
         var delayed = new ResolveGate(fresh.id(), fresh.version(), "TEST-delayed", true, null, "900123",
                 ResolveGate.Channel.PR_REVIEW, fresh.generation(), HEAD);
         assertEquals("explicit_land_answer_required", transitions.answer(delayed).reason());
+        stubBranch(resumed.control().branch(), MOVED);
+        assertEquals("land_head_moved", transitions.answer(fresh.id(), fresh.version(), "TEST-lag", true, null, "TEST-admin").reason());
         tip(id, MOVED);
         assertEquals("land_head_moved", transitions.answer(fresh.id(), fresh.version(), "TEST-race", true, null, "TEST-admin").reason());
         assertEquals(0, effects(id, "pending"));
