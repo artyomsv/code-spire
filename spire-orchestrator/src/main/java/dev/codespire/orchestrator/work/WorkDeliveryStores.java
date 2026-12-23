@@ -72,7 +72,7 @@ public class WorkDeliveryStores {
         }
     }
 
-    /** Only on a change: each write of the row tells every open screen to read again. */
+    /** Only on a change: a delivery that waits comes here on every pass. The sweep of the bell finds the reason. */
     private void note(UUID attempt) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
                 "UPDATE work_delivery_effect SET reason = ? WHERE attempt_id = ? AND state = 'pending'"

@@ -161,7 +161,7 @@ class WorkItemChangeCoverageTest {
                 // Deleting a key asks whether a review round recorded it.
                 "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.
-                "app_setting", "dlq_entry", "llm_charge", "review_status")) {
+                "app_setting", "dlq_entry", "llm_charge", "review_status", "work_delivery_effect")) {
             exempt.put(table, ACTION_ONLY);
         }
         return Map.copyOf(exempt);
