@@ -95,7 +95,6 @@ class BaseMergeRepairTest {
         bundle(2);
 
         assertEquals(0, gate(), lines());
-
         String head = git.out(workspace, "git", "rev-parse", "HEAD");
         assertTrue(lines().contains(CHECKPOINT + ",\"head\":\"" + head + "\""), lines());
         assertEquals(1, lines().split(CHECKPOINT, -1).length - 1, "the save with marks is no checkpoint");
@@ -109,9 +108,7 @@ class BaseMergeRepairTest {
         init();
         bundle(1);
 
-        assertEquals(1, gate(), lines());
-
-        assertTrue(lines().contains("\"cause\":\"MERGE_UNRESOLVED\""), lines());
+        unresolved();
         assertTrue(lines().contains("CODE.md"), lines());
         assertFalse(lines().contains(CHECKPOINT), lines());
     }
@@ -126,9 +123,7 @@ class BaseMergeRepairTest {
         git.run(workspace, "git", "commit", "-am", "TEST half resolved");
         bundle(1);
 
-        assertEquals(1, gate(), lines());
-
-        assertTrue(lines().contains("\"cause\":\"MERGE_UNRESOLVED\""), lines());
+        unresolved();
         assertFalse(lines().contains(CHECKPOINT), lines());
     }
 
@@ -142,7 +137,6 @@ class BaseMergeRepairTest {
         bundle(1);
 
         assertEquals(0, gate(), lines());
-
         assertTrue(lines().contains(CHECKPOINT), lines());
     }
 
@@ -155,9 +149,7 @@ class BaseMergeRepairTest {
         git.run(workspace, "git", "commit", "-am", "TEST half resolved and moved");
         bundle(1);
 
-        assertEquals(1, gate(), lines());
-
-        assertTrue(lines().contains("\"cause\":\"MERGE_UNRESOLVED\""), lines());
+        unresolved();
         assertTrue(lines().contains("MOVED.md"), lines());
     }
 
@@ -170,9 +162,7 @@ class BaseMergeRepairTest {
         git.run(workspace, "git", "commit", "-a", "--amend", "--no-edit");
         bundle(1);
 
-        assertEquals(1, gate(), lines());
-
-        assertTrue(lines().contains("\"cause\":\"MERGE_UNRESOLVED\""), lines());
+        unresolved();
     }
 
     /** The conflict has no marks and the agent may not touch the file, so the branch's side would undo the base's deletion. */
@@ -270,6 +260,11 @@ class BaseMergeRepairTest {
     /** As the agent image saves its work. */
     private void bundle(int number) throws Exception {
         git.run(workspace, "git", "bundle", "create", git.handoff.resolve(number + ".bundle").toString(), reviewed + "..HEAD");
+    }
+
+    private void unresolved() {
+        assertEquals(1, gate(), lines());
+        assertTrue(lines().contains("\"cause\":\"MERGE_UNRESOLVED\""), lines());
     }
 
     private int gate() {
