@@ -65,6 +65,7 @@ export default function WorkItemDetail() {
   const item = itemQuery.data?.id === id ? itemQuery.data : null;
   const error = itemQuery.error ? String(itemQuery.error) : null;
   const tracker = { value: trackerQuery.data ?? null, error: trackerQuery.error ? String(trackerQuery.error) : null };
+  const takenOver = item?.workflowStatus === 'suspended' && item.reason === 'human_takeover';
   const next = item ? nextAction(item) : null;
   // The item a panel opened with. Closing the feed stops new notices, but a read already out still lands, and the
   // preparation form is keyed on the revision: a newer item would remount it under the operator's edits (review of
@@ -118,6 +119,11 @@ export default function WorkItemDetail() {
         {item.reason === 'run_usage_unknown' && <Link className="btn-ghost sm" to="/settings/ai-providers?tab=models">Model prices</Link>}
         {next?.label === 'Prepare the task' && <button className="btn sm" type="button" onClick={() => open('prepare')}>Prepare the task</button>}
         {item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN' && <button className="btn sm" type="button" onClick={() => open('decide')}>Review the {item.gate.phase} decision</button>}
+        {takenOver && <p className="factory-note">
+          <strong>{item.control?.takeover?.login || item.control?.operator || 'Unknown actor'}</strong>
+          {item.control?.takeover?.action && ` ${item.control.takeover.action}`}
+          {item.control?.note && ` · ${item.control.note}`}
+        </p>}
         <WorkItemActions key={`${item.id}:${item.revision}`} item={item} started={start}
           changed={(message, started) => started === action.current ? reread(message) : invalidate()} />
       </>} />
@@ -130,7 +136,7 @@ export default function WorkItemDetail() {
           </>}
       </details>
       <details className="work-more"><summary>Full history</summary>
-        {item.control?.note && <p className="factory-note">Operator: {item.control.operator ?? 'Unknown actor'} · {item.control.note}</p>}
+        {!takenOver && item.control?.note && <p className="factory-note">Operator: {item.control.operator ?? 'Unknown actor'} · {item.control.note}</p>}
         {item.control?.observedHead && <p className="factory-note mono">Observed head: {item.control.observedHead}</p>}
         <ol className="work-history">{item.events.map(event => <li key={event.sequence}>
           <time className="prov-sub">{formatEventTime(event.occurredAt)}</time>
