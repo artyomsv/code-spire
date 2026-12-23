@@ -32,7 +32,7 @@ public class WorkRunWorker {
     @Inject RunResultReporter results;
     @Inject RunTranscript transcript;
     @ConfigProperty(name="spire.run.orphan-stale-after-seconds") long staleAfterSeconds;
-    private final ActiveWork<String> active=new ActiveWork<>();
+    final ActiveWork<String> active=new ActiveWork<>();
     /** Keys a publication's own credential apart from the build's, under the same run id. */
     static final String PUBLICATION_SECRETS=":publication";
 
@@ -115,7 +115,7 @@ public class WorkRunWorker {
             }
             var current = store.find(request.runId()).orElseThrow();
             if ("publishing".equals(current.state()) && request.equals(current.permit()))
-                new HeldPublication(this, publication).publish(current, unit.orElseThrow(), false);
+                new HeldPublication(this, publication).publish(current, unit.orElseThrow());
         } finally {active.leave(request.runId());}
         flushResults();
     }
@@ -132,17 +132,18 @@ public class WorkRunWorker {
             try {
                 var unit=localUnit(id);
                 if("publishing".equals(held.state())) {
-                    if (unit.isPresent() && store.claimPublicationRecovery(id, horizon.orElseThrow())) {
+                    if ((unit.isPresent() || held.permit().permit().reviewFix()) && store.claimPublicationRecovery(id, horizon.orElseThrow())) {
                         var current = store.find(id).orElseThrow();
                         if ("publishing".equals(current.state()) && held.permit().equals(current.permit()))
-                            new HeldPublication(this, publication).publish(current, unit.orElseThrow(), true);
+                            new HeldPublication(this, publication).recover(current, unit.orElseGet(() -> new RunHandle(id, id)));
                     }
                 } else if ("parked".equals(held.state())) {
                     if (cancelled(id) || store.revoked(held.execution())) {
-                        store.dropParked(held, cancelledResult(held.execution(), held.ready())
+                        store.dropParked(held, failures.of(held.execution().execution(), "CANCELLED",
+                                "The parked build was cancelled and queued for release").withUsage(held.ready().tokenUsage())
                                 .withPayer(held.execution().execution().payer()));
                     } else {
-                        checkParked(held, unit, publication);
+                        new ParkedPublication(this).check(held, publication);
                     }
                 } else if("ready".equals(held.state()) && (cancelled(id) || store.revoked(held.execution()))) {
                     unit.ifPresent(publication::cancel);
@@ -171,14 +172,6 @@ public class WorkRunWorker {
             catch(RuntimeException failure){LOG.warnf("run %s: published workspace cleanup deferred (%s)",held.execution().runId(),failure.getClass().getSimpleName());}
         }
         flushResults();
-    }
-
-    /** Only after the last writer ended and its outcome committed may we remove its pod and credentials. */
-    void checkParked(WorkRunStore.Held held, Optional<RunHandle> unit, PublicationRuntime publication) {
-        var binding = new PublicationKey(held.execution().work().publicationKey());
-        var retained = unit.filter(handle -> publication.publicationRetained(handle, binding));
-        if (!held.parkedChecked()) retained.ifPresent(publication::park);
-        store.checked(held, retained.isPresent());
     }
 
     /**
@@ -225,24 +218,7 @@ public class WorkRunWorker {
      * and a check or a permit that the result brings would lose its own. The thread sends it when it has left.
      */
     public void flushResults() {
-        for(RunResult result:store.pendingResults()) {
-            if (active.contains(result.runId())) continue;
-            if (result instanceof RunResult.RunPublicationParked parked && parked.available() && !stillHeld(parked)) continue;
-            if (results.report(result)) store.acknowledged(result);
-        }
-    }
-
-    /** The worker may have died between a successful storage check and broker acknowledgement.
-     * Leave a missing unit for the owning arm's recovery to confirm and report. */
-    private boolean stillHeld(RunResult.RunPublicationParked parked) {
-        try {
-            var binding = new PublicationKey(parked.work().publicationKey());
-            return runtime instanceof PublicationRuntime publication && localUnit(parked.runId())
-                    .filter(handle -> publication.publicationRetained(handle, binding)).isPresent();
-        } catch (RuntimeException failure) {
-            LOG.warnf("run %s: parked storage check deferred (%s)", parked.runId(), failure.getClass().getSimpleName());
-            return false;
-        }
+        new ParkedPublication(this).flush();
     }
 
     /**
@@ -274,7 +250,7 @@ public class WorkRunWorker {
         LiveSecrets.forget(id+PUBLICATION_SECRETS);
     }
 
-    private Optional<RunHandle> localUnit(String id) {
+    Optional<RunHandle> localUnit(String id) {
         return runtime.discoverUnits().stream().filter(handle->handle.runId().equals(id)).findFirst();
     }
 

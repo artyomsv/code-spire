@@ -57,11 +57,11 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
         assertHistory(id, "conflict");
     }
 
-    private RunResult.RunPublicationParked park(String id) {
+    private dev.codespire.contract.event.RunPublicationParked park(String id) {
         var fix = heldCommands.getLast();
         var deliveryId = built(id, fix, FIXED);
         delivery.advance(deliveryId);
-        var parked = new RunResult.RunPublicationParked(fix.runId(), fix.work(), deliveryId, FIXED, HEAD, true);
+        var parked = new dev.codespire.contract.event.RunPublicationParked(fix.runId(), fix.work(), deliveryId, FIXED, HEAD, true);
         saga.on(parked);
         return parked;
     }
@@ -120,7 +120,7 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
         var second = dispatchedFix();
         var attempt = built(id, second, SECOND);
         delivery.advance(attempt);
-        saga.on(new RunResult.RunPublicationParked(second.runId(), second.work(), attempt, SECOND, FIXED, true));
+        saga.on(new dev.codespire.contract.event.RunPublicationParked(second.runId(), second.work(), attempt, SECOND, FIXED, true));
         assertTrue(reviewFixes.fixingUnderLock(review));
         assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
         assertFalse(reviewFixes.fixingUnderLock(review));

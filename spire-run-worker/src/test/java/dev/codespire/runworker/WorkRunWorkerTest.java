@@ -57,7 +57,7 @@ class WorkRunWorkerTest {
         @Override public void checked(Held row, boolean available) {
             if (events.contains("checked") && available) return;
             events.add("checked");
-            pending.add(new RunResult.RunPublicationParked(command.runId(), command.work(),
+            pending.add(new dev.codespire.contract.event.RunPublicationParked(command.runId(), command.work(),
                     permit.permit().deliveryAttemptId(), ready.head(), permit.permit().expectedRemoteHead(), available));
         }
         @Override public void dropParked(Held row, RunResult result) { terminal(result); }
@@ -340,7 +340,7 @@ class WorkRunWorkerTest {
                 {"event":"failed","cause":"REMOTE_HEAD_UNCHANGED"}""");
         worker.recover();
         assertNull(terminal);
-        var result = assertInstanceOf(RunResult.RunPublicationParked.class, reported.getFirst());
+        var result = assertInstanceOf(dev.codespire.contract.event.RunPublicationParked.class, reported.getFirst());
         assertTrue(result.available());
         assertEquals(permit.permit().deliveryAttemptId(), result.deliveryAttemptId());
         assertEquals(ready.head(), result.head());
@@ -389,7 +389,7 @@ class WorkRunWorkerTest {
         worker.publish(permit);
         present = false;
         worker.recover();
-        assertFalse(assertInstanceOf(RunResult.RunPublicationParked.class, reported.getLast()).available());
+        assertFalse(assertInstanceOf(dev.codespire.contract.event.RunPublicationParked.class, reported.getLast()).available());
         assertEquals(1, publications);
     }
 

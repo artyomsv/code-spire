@@ -82,7 +82,7 @@ class ReviewPublicationIT extends WorkReviewFixFixture {
         int sent = publications.size();
         delivery.advance(next);
         assertEquals(sent, publications.size());
-        saga.on(new RunResult.RunPublicationParked(parked.runId(), parked.work(), next, FIXED, HEAD, true));
+        saga.on(new dev.codespire.contract.event.RunPublicationParked(parked.runId(), parked.work(), next, FIXED, HEAD, true));
         var second = fixResource.get(id).pushAgain();
         assertEquals(next, second.parkedAttemptId());
         assertEquals(first.fixId(), second.fixId());
@@ -133,7 +133,7 @@ class ReviewPublicationIT extends WorkReviewFixFixture {
         int sent = publications.size();
         assertEquals(202, fixResource.pushAgain(id, fixResource.get(id).pushAgain()).getStatus());
         var attempt = store.load(id).progress().attemptId();
-        saga.on(new RunResult.RunPublicationParked(parked.runId(), parked.work(), parked.deliveryAttemptId(), FIXED, HEAD, false));
+        saga.on(new dev.codespire.contract.event.RunPublicationParked(parked.runId(), parked.work(), parked.deliveryAttemptId(), FIXED, HEAD, false));
         delivery.advance(attempt);
         handedAtReview(id, "review_fix_publication_failed", HEAD);
         assertEquals(sent, publications.size());
@@ -149,16 +149,16 @@ class ReviewPublicationIT extends WorkReviewFixFixture {
         assertNull(fixResource.get(id).pushAgain());
         assertEquals(409, fixResource.pushAgain(id, offer).getStatus());
         runEnded(manual, "cancelled");
-        saga.on(new RunResult.RunPublicationParked(parked.runId(), parked.work(), parked.deliveryAttemptId(), FIXED, HEAD, false));
+        saga.on(new dev.codespire.contract.event.RunPublicationParked(parked.runId(), parked.work(), parked.deliveryAttemptId(), FIXED, HEAD, false));
         assertNull(fixResource.get(id).pushAgain());
         assertEquals(409, fixResource.pushAgain(id, offer).getStatus());
     }
 
-    private RunResult.RunPublicationParked exhausted(String id) {
+    private dev.codespire.contract.event.RunPublicationParked exhausted(String id) {
         var fix = firstBatch(id);
         var attempt = built(id, fix, FIXED);
         delivery.advance(attempt);
-        return new RunResult.RunPublicationParked(fix.runId(), fix.work(), attempt, FIXED, HEAD, true);
+        return new dev.codespire.contract.event.RunPublicationParked(fix.runId(), fix.work(), attempt, FIXED, HEAD, true);
     }
 
     @Test void repeatedRefusalSpendsOnlyTheDeliveryAndStopWithdrawsTheBuild() throws Exception {
@@ -166,7 +166,7 @@ class ReviewPublicationIT extends WorkReviewFixFixture {
         var parked = exhausted(id);
         int sent = publications.size();
         var paid = store.load(id).progress();
-        saga.on(new RunResult.RunPublicationParked(parked.runId(), parked.work(), parked.deliveryAttemptId(),
+        saga.on(new dev.codespire.contract.event.RunPublicationParked(parked.runId(), parked.work(), parked.deliveryAttemptId(),
                 SECOND, HEAD, true));
         assertEquals("deliver", store.load(id).phase());
         saga.on(parked);
@@ -235,7 +235,7 @@ class ReviewPublicationIT extends WorkReviewFixFixture {
         var parked = exhausted(id);
         saga.on(parked);
         int events = store.history(id).size();
-        saga.on(new RunResult.RunPublicationParked(parked.runId(), parked.work(), parked.deliveryAttemptId(),
+        saga.on(new dev.codespire.contract.event.RunPublicationParked(parked.runId(), parked.work(), parked.deliveryAttemptId(),
                 FIXED, HEAD, false));
         saga.on(parked);
         assertEquals(events, store.history(id).size());

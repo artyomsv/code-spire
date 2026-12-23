@@ -223,7 +223,7 @@ class WorkRunStoreTest {
         assertNull(store.find(id).orElseThrow().terminal());
 
         restarted.checked(parked, true);
-        var notice = new RunResult.RunPublicationParked(id, command.work(), permit.deliveryAttemptId(),
+        var notice = new dev.codespire.contract.event.RunPublicationParked(id, command.work(), permit.deliveryAttemptId(),
                 ready.head(), permit.expectedRemoteHead(), true);
         assertEquals(List.of(notice), pending(id));
         assertTrue(restarted.pendingResults().contains(notice), "a crash after send repeats the same notification");
@@ -233,7 +233,7 @@ class WorkRunStoreTest {
         restarted.checked(parked, false);
         store.acknowledged(notice);
         store.checked(parked, true);
-        assertFalse(assertInstanceOf(RunResult.RunPublicationParked.class, pending(id).getFirst()).available());
+        assertFalse(assertInstanceOf(dev.codespire.contract.event.RunPublicationParked.class, pending(id).getFirst()).available());
         store.revoke(new RunCommand.HoldWorkRun(id, command.work()));
         restarted.dropParked(parked, cancelled);
         assertEquals(List.of(cancelled), pending(id));

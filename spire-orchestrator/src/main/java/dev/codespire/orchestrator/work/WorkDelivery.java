@@ -2,7 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.RunCommand;
-import dev.codespire.contract.event.RunResult.RunPublicationParked;
+import dev.codespire.contract.event.RunPublicationParked;
 import dev.codespire.contract.port.PullRequestSink;
 import dev.codespire.contract.scm.PullRequestRef;
 import dev.codespire.contract.work.*;

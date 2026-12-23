@@ -158,63 +158,35 @@ public class WorkRunStore {
                         && !finished.agentUnobserved(), result.runId(), attempt, attempt) == 1;
     }
 
-    /** A single commit spends the permit and queues the refusal. Even a stale observer cannot finish a parked run. */
-    public boolean park(Held held) {
-        var permit = held.permit().permit();
-        if (!permit.reviewFix()) throw new IllegalArgumentException("Only review repairs can be parked");
-        return update("""
-                UPDATE runworker.work_run SET state='parked',parked_result=?,checkpoint_lost=false,
-                    parked_sent_at=NULL,parked_checked_at=NULL,updated_at=now()
-                WHERE run_id=? AND state='publishing' AND permit_id=? AND binding=? AND final_result IS NULL
-                """, notification(held, true), held.execution().runId(), permit.deliveryAttemptId(),
-                permit.work().publicationKey()) == 1;
+    public boolean park(Held held) { return new ParkedOutbox(this).park(held); }
+    public void dropParked(Held held, RunResult result) { new ParkedOutbox(this).dropParked(held, result); }
+    void inspect(Held held, java.util.function.Function<Held, ParkedOutbox.Storage> check) {
+        new ParkedOutbox(this).check(held, check);
     }
 
-    private byte[] notification(Held held, boolean available) {
-        var permit = held.permit().permit();
-        String id = held.execution().runId();
-        return encode(id, "parked", new RunResult.RunPublicationParked(id, permit.work(), permit.deliveryAttemptId(),
-                permit.head(), permit.expectedRemoteHead(), available));
-    }
-
-    /** Retry post-commit runtime cleanup after a crash. Recheck retained storage even after broker acknowledgement. */
-    public void checked(Held held, boolean available) {
-        update("""
-                UPDATE runworker.work_run SET parked_checked_at=now(),checkpoint_lost=NOT ?,
-                    parked_result=CASE WHEN ? THEN parked_result ELSE ? END,
-                    parked_sent_at=CASE WHEN ? THEN parked_sent_at ELSE NULL END
-                WHERE run_id=? AND state='parked' AND permit_id=? AND NOT checkpoint_lost
-                """, available, available, notification(held, false), available, held.execution().runId(),
-                held.permit().permit().deliveryAttemptId());
-    }
-
-    /** A cancellation is the only terminal path out of parking. The removal remains owed across restarts. */
-    public void dropParked(Held held, RunResult cancellation) {
-        String id = held.execution().runId();
-        update("""
-                UPDATE runworker.work_run SET final_result=?,state='finished',release_pending=true,updated_at=now()
-                WHERE run_id=? AND state='parked' AND permit_id=? AND final_result IS NULL
-                """, encode(id, "final", cancellation), id, held.permit().permit().deliveryAttemptId());
-    }
+    private volatile String cursor = "";
 
     public List<Held> unfinished() {
         List<Held> held = new ArrayList<>();
         try (Connection c=dataSource.getConnection(); PreparedStatement ps=c.prepareStatement(
                 """
-                SELECT * FROM runworker.work_run WHERE state IN ('building','publishing')
+                SELECT * FROM runworker.work_run WHERE state='building' OR (state='publishing' AND held_by=?)
                     OR (state='parked' AND held_by=? AND NOT checkpoint_lost
                         AND (parked_checked_at IS NULL OR parked_checked_at < now() - interval '1 minute'))
                     OR (state IN ('ready','parked') AND EXISTS (SELECT 1 FROM runworker.run_claim c
                         WHERE c.run_id=work_run.run_id AND c.slot='cancel'))
                     OR (state IN ('ready','parked') AND EXISTS (SELECT 1 FROM runworker.work_publication_revocation h
                         WHERE h.run_id=work_run.run_id AND h.binding=work_run.binding))
-                ORDER BY COALESCE(parked_checked_at,updated_at) LIMIT 20
+                ORDER BY (run_id <= ?), run_id LIMIT 20
                 """)) {
             ps.setString(1,arm());
+            ps.setString(2,arm());
+            ps.setString(3,cursor);
             try (ResultSet rows=ps.executeQuery()) {
                 while(rows.next())held.add(read(rows));
             }
         } catch(SQLException e){throw database(e);}
+        if (!held.isEmpty()) cursor = held.getLast().execution().runId();
         return List.copyOf(held);
     }
 
@@ -282,19 +254,15 @@ public class WorkRunStore {
     public List<RunResult> pendingResults() {
         List<RunResult> results = new ArrayList<>();
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT run_id,ready_result,final_result,ready_sent_at,final_sent_at,parked_result,parked_sent_at,parked_checked_at,state FROM runworker.work_run
+                SELECT run_id,ready_result,final_result,ready_sent_at,final_sent_at FROM runworker.work_run
                 WHERE (ready_result IS NOT NULL AND ready_sent_at IS NULL)
                    OR (final_result IS NOT NULL AND final_sent_at IS NULL)
-                   OR (state='parked' AND parked_checked_at IS NOT NULL AND parked_sent_at IS NULL)
                 ORDER BY updated_at LIMIT 20
                 """); ResultSet rows = ps.executeQuery()) {
             while (rows.next()) {
                 String id = rows.getString("run_id");
                 if (rows.getTimestamp("ready_sent_at") == null && rows.getBytes("ready_result") != null)
                     results.add(decode(id, "ready", rows.getBytes("ready_result"), RunResult.class));
-                if ("parked".equals(rows.getString("state")) && rows.getTimestamp("parked_checked_at") != null
-                        && rows.getTimestamp("parked_sent_at") == null)
-                    results.add(decode(id, "parked", rows.getBytes("parked_result"), RunResult.class));
                 if (rows.getTimestamp("final_sent_at") == null && rows.getBytes("final_result") != null)
                     results.add(decode(id, "final", rows.getBytes("final_result"), RunResult.class));
             }
@@ -302,12 +270,13 @@ public class WorkRunStore {
         return List.copyOf(results);
     }
 
+    List<RunResult> pendingParked() {
+        return new ParkedOutbox(this).pending();
+    }
+
     public void acknowledged(RunResult result) {
-        if (result instanceof RunResult.RunPublicationParked parked) {
-            update("""
-                    UPDATE runworker.work_run SET parked_sent_at=now()
-                    WHERE run_id=? AND state='parked' AND permit_id=? AND checkpoint_lost=?
-                    """, parked.runId(), parked.deliveryAttemptId(), !parked.available());
+        if (result instanceof dev.codespire.contract.event.RunPublicationParked parked) {
+            new ParkedOutbox(this).acknowledge(parked);
             return;
         }
         if (result instanceof RunResult.RunWorkReady) {
@@ -332,20 +301,20 @@ public class WorkRunStore {
         catch (java.io.IOException e) { throw new IllegalStateException("Cannot encode retained work", e); }
     }
 
-    private <T> T decode(String id, String slot, byte[] value, Class<T> type) {
+    <T> T decode(String id, String slot, byte[] value, Class<T> type) {
         if (value == null) return null;
         try { return mapper.readValue(encryption.decrypt(value, "held-work:" + id + ":" + slot), type); }
         catch (java.io.IOException e) { throw new IllegalStateException("Cannot decode retained work", e); }
     }
 
-    private int update(String sql, Object... args) {
+    int update(String sql, Object... args) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             for (int i=0;i<args.length;i++) ps.setObject(i+1,args[i]);
             return ps.executeUpdate();
         } catch (SQLException e) { throw database(e); }
     }
 
-    private static IllegalStateException database(SQLException e) {
+    static IllegalStateException database(SQLException e) {
         return new IllegalStateException("Retained work could not be recorded", e);
     }
 }

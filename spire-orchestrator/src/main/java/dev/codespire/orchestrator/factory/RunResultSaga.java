@@ -68,7 +68,7 @@ public class RunResultSaga {
             return;
         }
         // Readiness already projected and charged this build. Only the delivery attempt ended.
-        if (result instanceof RunResult.RunPublicationParked parked) {
+        if (result instanceof dev.codespire.contract.event.RunPublicationParked parked) {
             delivery.parked(parked);
             return;
         }

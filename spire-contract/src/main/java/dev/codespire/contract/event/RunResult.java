@@ -13,7 +13,7 @@ import java.util.Objects;
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
 @JsonSubTypes({
         @JsonSubTypes.Type(value = RunResult.RunStarted.class, name = "RunStarted"),
-        @JsonSubTypes.Type(value = RunResult.RunPublicationParked.class, name = "RunPublicationParked"),
+        @JsonSubTypes.Type(value = RunPublicationParked.class, name = "RunPublicationParked"),
         @JsonSubTypes.Type(value = RunResult.RunWorkReady.class, name = "RunWorkReady"),
         @JsonSubTypes.Type(value = RunWorkArtifact.class, name = "RunWorkArtifact"),
         @JsonSubTypes.Type(value = RunReviewArtifact.class, name = "RunReviewArtifact"),
@@ -21,7 +21,7 @@ import java.util.Objects;
         @JsonSubTypes.Type(value = RunResult.RunFailed.class, name = "RunFailed"),
         @JsonSubTypes.Type(value = RunCredentialObserved.class, name = "RunCredentialObserved")
 })
-public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunPublicationParked, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
+public sealed interface RunResult permits RunResult.RunStarted, RunPublicationParked, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
         RunResult.RunFinished, RunResult.RunFailed, RunCredentialObserved {
 
     String runId();
@@ -57,22 +57,6 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunPub
         public RunStarted withPayer(HarnessPayer member) {
             return new RunStarted(runId, providerRunId, member);
         }
-    }
-
-    /** A spent review permit after INTERNAL refusal and an unchanged destination. Readiness paid for the build.
-     * A subsequent loss of the checkpoint for this attempt can only withdraw availability. */
-    record RunPublicationParked(String runId, dev.codespire.contract.work.WorkRunBinding work,
-                                java.util.UUID deliveryAttemptId, String head, String reviewedHead,
-                                boolean available) implements RunResult {
-        public RunPublicationParked {
-            Objects.requireNonNull(runId);
-            Objects.requireNonNull(work);
-            Objects.requireNonNull(deliveryAttemptId);
-            if (!head.matches("[0-9a-f]{40}") || !reviewedHead.matches("[0-9a-f]{40}"))
-                throw new IllegalArgumentException("Publication requires full commit ids");
-        }
-
-        @Override public RunPublicationParked withPayer(HarnessPayer member) { return this; }
     }
 
     /**
@@ -340,7 +324,16 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunPub
      */
     record RunFailed(String runId, String cause, String detail, boolean retryable,
                      Map<String, Long> tokenUsage, List<EgressAttempt> egress,
-                     HarnessPayer payer) implements RunResult {
+                     HarnessPayer payer, java.util.UUID unpublishedAttemptId) implements RunResult {
+
+        public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
+                         List<EgressAttempt> egress, HarnessPayer payer) {
+            this(runId, cause, detail, retryable, tokenUsage, egress, payer, null);
+        }
+
+        public RunFailed unpublished(java.util.UUID attempt) {
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, attempt);
+        }
 
         /** A new failure that names no payer. */
         public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
@@ -375,17 +368,17 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunPub
 
         /** Rebuild carrying measured usage, enumerating the components once. */
         public RunFailed withUsage(Map<String, Long> usage) {
-            return new RunFailed(runId, cause, detail, retryable, usage, egress, payer);
+            return new RunFailed(runId, cause, detail, retryable, usage, egress, payer, unpublishedAttemptId);
         }
 
         /** Rebuild carrying what the agent asked its egress proxy for, enumerating the components once. */
         public RunFailed withEgress(List<EgressAttempt> attempts) {
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, attempts, payer);
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, attempts, payer, unpublishedAttemptId);
         }
 
         @Override
         public RunFailed withPayer(HarnessPayer member) {
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, member);
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, member, unpublishedAttemptId);
         }
     }
 }
