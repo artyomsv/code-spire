@@ -575,6 +575,7 @@ A cluster must have:
 | `runWorker.runs.quota.*` | | seven keys | see the quota above |
 | `runWorker.runs.disk.size` | `SPIRE_RUN_K8S_DISK_SIZE` | `2Gi` | the claim of a run that pushes |
 | `runWorker.runs.disk.storageClass` | `SPIRE_RUN_K8S_DISK_STORAGE_CLASS` | empty | empty: the cluster's default class |
+| `runWorker.runs.egress.store` | `SPIRE_RUN_K8S_EGRESS_STORE_PORT` with `SPIRE_RUN_K8S_EGRESS_STORE_CIDR`, or with `SPIRE_RUN_K8S_EGRESS_STORE_NAMESPACE` and `SPIRE_RUN_K8S_EGRESS_STORE_POD_LABELS` (`key=value`, with commas between) | empty | the way to a build store that is not on a public address on port 443 or 80; see [Build storage](#build-storage). Set the variables yourself only for a run worker outside the cluster |
 | `runWorker.extraEnv` | `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` | 600 s | how long the publisher pod may clone, check and push. Raising it needs a higher record age on `run-commands-in`; the worker refuses to start without it and names the setting |
 | not a chart value | `SPIRE_RUN_K8S_SELF_CHECK` | `enforce` | `skip` turns the start-up check off, for a worker outside the cluster. The chart never sets it, and the render fails if `runWorker.extraEnv` names it (an `extraEnvFrom` Secret or ConfigMap cannot be read at render time; keep it out of those). Any other value refuses startup. |
 | (the chart's pod labels) | `SPIRE_RUN_K8S_SELF_CHECK_WORKER_LABELS` | the chart's labels | how the self-check's probe policy finds the run worker pod |
@@ -751,7 +752,8 @@ needs nothing. **S3** is any S3-compatible bucket: a cloud store, or one of your
 
 With S3 selected, a run worker on Kubernetes puts an encrypted copy of each finished build in the bucket. The build stays on its
 disk too, and everything still reads the disk, so this does not free disk space yet. When a copy cannot be made, the build goes on
-and the run page says why. A run worker on Docker does not use the bucket yet.
+and the run page says why. A store that is down later does not stop a delivery either. The time of a copy does not count against
+the time limit of the ticket. A run worker on Docker does not use the bucket yet.
 
 A place that you no longer use stays in the card with its keys, because a build may be in it. You can delete it when no open
 work item has a build there. The run worker needs the keys to delete the objects of ended work items, and it only starts
@@ -805,14 +807,17 @@ runWorker:
 
 - For a store in the cluster use the second shape, because some network plugins never match a pod of the same cluster by an address.
   `port` is then the port of the pod and not of the Service.
-- The chart refuses a block that holds a whole private range. The value holds no key.
+- The chart refuses a block that holds a whole private range, and one that is loopback or link-local. A label needs a value. The setting
+  holds no key.
 - The rule is for the pods that run trusted code only. An agent and its checks do not get it.
-- **Test does not prove this.** It runs in the orchestrator, and that pod has another network. Look at "Kept in" on the page of the
+- **Test does not prove this.** It runs in the orchestrator, and that pod has another network. Look at "Kept in when finished" on the page of the
   next finished build: it says S3, or why not.
 
 - The keys are entered here only. No environment variable or Secret sets them. They are stored encrypted with
   `SPIRE_ENCRYPTION_KEYSET`.
-- `http://` works only for a private address, and then the builds cross your network unencrypted.
+- `http://` works only for a private address. The builds are encrypted before they leave the pod, so nobody on the network can read
+  them. The rest of each request is not hidden: the address, the size, the access key without its secret, and the signed link. Who sees a
+  link can use it while it is valid, to replace that one object. An object that was replaced does not open with the key of the build.
 - The orchestrator calls the store directly. It uses no proxy, and it refuses loopback (`localhost`), link-local and unspecified
   addresses. With "Path-style address" off it calls `<bucket>.<address>`, so that name must lead to the store. A store in the same Compose project is reached by its service name.
 - Another address, bucket or path is another place. The old one is kept with its keys, so do not delete the old bucket.

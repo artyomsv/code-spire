@@ -4623,10 +4623,16 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   says where the build is. The claim stays and everything still reads it. Docker does not upload yet. The new chart value
   `runWorker.runs.egress.store` opens a store on a private address or in the cluster, for the pods with trusted code only.
   - **The upload cannot take the gate with it.** It runs in a thread of its own with a time limit, its lines are held back until it ended, and
-    the gate's exit code is decided before it starts. The disk limit of the gate's `/tmp` grew by two bundles: a pod over its limit
-    is evicted, and the build would be lost for the sake of a copy.
-  - **The disk is read first now.** Step 1 asked the store as soon as a build was recorded there. While the disk stays, a store that is
-    down would have stopped a check or a later step for nothing.
+    the gate's exit code is decided before it starts. The disk limit of the gate's `/tmp` grew by the size of four of the largest bundles: a pod over
+    its limit is evicted.
+  - **The review found four ways in which a copy could still harm a build.** A delivery waited for a silent store although the disk had
+    the build: now the permit goes out, and the orchestrator asks the store only after a run worker gave a permit back, which none does while
+    it keeps every disk. A retry took
+    an object in the store for a readable start, and then failed because its disk was gone: now the disk alone decides. The time of the
+    upload counted against the ticket's time limit: now the active time ends before the gate starts. And a gate that was killed during the
+    upload lost a build that had passed: now it says `gate_done` first, and the run worker reads that while the pod still runs.
+  - **An upload that nobody confirmed is shown.** Its object may be in the bucket although no build is recorded there, so the delete of an
+    earlier store warns about it too.
 
   Upgrading: follow "Upgrading from v0.5.0". A store on a private address or in the cluster needs the chart value.
 
@@ -4758,6 +4764,15 @@ reading the code of both versions.
    an earlier place.
 4. **Check, then allow work again.** The orchestrator logged V163 and the run worker V8. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
+
+**The active time of a build on Kubernetes is shorter now,** also with Disk selected: the start and the work of its gate pod no longer count. So
+the "Active compute" of a run and the time that a ticket has used are a little lower for new builds than for old ones. Docker did not
+change.
+
+**Check three lists of address blocks before the update, on Kubernetes.** The run worker now refuses to start when a block in
+`runWorker.runs.egress.extraCidrs`, `agentCidrs` or `deniedCidrs` is not a plain `address/prefix`: with a leading zero, a sign, a dot at the end
+or a space, also after a comma in the variable. An older one accepted `010.20.30.40/32`, for example. The chart does not check these lists, so `helm upgrade`
+succeeds and the new pod does not start. Its message names the variable and the block.
 
 **With Disk selected there is nothing to set.** With S3 selected on Kubernetes, the copies begin with the first build after the update.
 A store that is not on a public address on port 443 or 80 needs `runWorker.runs.egress.store` in the same update (deploy/README.md,

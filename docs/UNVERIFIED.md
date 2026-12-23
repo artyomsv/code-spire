@@ -36,15 +36,28 @@ evidence would settle it**.
 ## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)
 
 **The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket and still its disk, and an
-upload never costs a build. Proven in CI on kind with Calico and Cilium: a real clone, gate, git remote and SeaweedFS on
-the Docker network of the node, once with the store up and once with it down.
+upload never costs a build.
+
+**What tests hold it.**
+- **On a cluster** (`BuildStoreOnKindIT`, in the kind jobs of CI with Calico and with Cilium): a real clone and gate, a git remote and a SeaweedFS
+  on the Docker network of the node. With the store up: the build is ready in the store, an object is there with the size that was
+  recorded, and the claim is still there. With the store stopped: the build is ready on its disk with the reason `unreachable`.
+  This test does not read the object, so it does not prove that the content is encrypted or right.
+- **In the publisher's process** (`GateUploadTest`, with a stand-in for the store): the object is fetched, opened with its key and
+  compared with the bundle byte for byte. Also there: a store that refuses, one that never answers, and no time left.
 
 **What is open.**
 - **A cloud store and TLS.** The cluster test uses `http` to a private address. An `https` link from a gate pod was never followed.
 - **A store in the same cluster.** The rule with a namespace and pod labels is tested as a rendered policy and not with traffic.
 - **A slow or large upload in a pod.** Time-outs are tested in the gate's process with a stand-in, and the size of `/tmp` as a number.
-- **A delivery waits for a silent store although the disk has the build.** The orchestrator asks the store before each permit when the build
-  is recorded there (step 1). The run worker would publish from the disk.
+- **A gate that is lost during the upload.** The build is ready when the run worker read the line `gate_done`. While the pod runs it looks for that
+  line about every five seconds, so a pod that is lost with its log right after the line still costs the build. Tested against a
+  stand-in for the Kubernetes API: no real node was drained and no real gate was evicted.
+- **Two clocks.** The gate gets the end of its time as a moment of the run worker's clock and compares it with the clock of its node. A
+  node that is ahead ends the upload too early, and the build is then on its disk only. A node that is behind may let it run past the end;
+  the build is ready then too. Neither was tried.
+- **A delivery while the store is down.** The first permit goes out, and the run worker publishes from the disk. Each service is tested alone,
+  and never both together.
 - **A worker that dies during the gate.** The rows are tested: the object is owed for deletion once the build is released. No process
   was killed with a real upload under way.
 - **No live run.** No work item went from ticket to pull request with S3 selected.
@@ -91,7 +104,7 @@ host and the bucket it was saved for. Proven in CI: the client against a real Se
 rows and the answers against a real database, the card with fake reads.
 
 **What is open.**
-- **Nothing uses the store.** Every build is still on disk (artyomsv/code-spire#682).
+- **What uses the store** has sections of its own above: "Finished builds in a store", step 1 and step 2.
 - **What ran live** (2026-12-23, headless Chrome, an own Compose stack at master `1575ceddc`, SeaweedFS 4.58 over HTTP at a private address): a wrong secret key, a
   test that passed, a save, another bucket with the saved keys (refused, and the store got no request), an address changed by hand in
   the database (refused the same way), and the way back to disk. The keys were ciphertext in the database and in no log, and

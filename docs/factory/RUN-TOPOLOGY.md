@@ -771,7 +771,7 @@ createHeld   the anchor carries dev.codespire/publication-hold: <binding>; the c
 agent        pod U ends; its work is on the claim
 Pod G  "gate"    unit-<d>-gate          role=gate; seal, then spire-publish-held --agent-ended
                                         reads /handoff read-only, clones, gates each bundle, prints the checkpoint,
-                                        then sends one bundle to the build store, when one is selected
+                                        says gate_done, then sends one bundle to the build store, when one is selected
 confirm      the run worker asks the store for the object's size, and writes stored_at
 park         every pod, Secret and policy of the unit is deleted; the anchor and the claim stay
    ... a decision, hours or days later; the worker may have restarted ...
@@ -782,7 +782,7 @@ destroyHeld  the anchor is deleted, and the claim with it
 
 The gate holds the write credential, as the Docker arm's held publisher does; its Secret is made after pod U has ended and
 deleted when the gate ends. A gate that did not end cleanly is no ready build, whatever checkpoint line was read
-(`PUBLISHER_FAILED`, never `SALVAGE_FAILED`: a gate cannot have pushed). A build that keeps a pod or a Secret is not parked
+(`PUBLISHER_FAILED`, never `SALVAGE_FAILED`: a gate cannot have pushed), unless it had said `gate_done` for that checkpoint. A build that keeps a pod or a Secret is not parked
 and is not ready either. While parked the unit is the anchor and the claim, so a permit needs nothing from a worker's memory:
 `publishHeld` rebuilds the unit from the spec the worker stored and the anchor it reads. A repeated permit observes the pod
 that exists. A pod that is gone with the permit on the anchor, or whose end cannot be read, ends the publication as
@@ -793,9 +793,14 @@ held unit at each sweep. `destroy` refuses a held unit.
 
 **The copy in the build store** (artyomsv/code-spire#682, ADR-053). The gate's Secret then also has a signed link that writes one object, the
 build's data key, and `SPIRE_STORE_BUDGET_SECONDS`: the publish timeout, less one minute and less what was used before the pod was
-made. The upload runs in a thread of its own after the last checkpoint line, and the gate ends with the exit code that it had before.
+made. `SPIRE_STORE_UNTIL_EPOCH_SECONDS` gives the same end as a moment, for a pod that starts late; the earlier one counts. The upload runs in a
+thread of its own after the last checkpoint line, and the gate ends with the exit code that it had before.
+The gate prints `gate_done` before the upload. While the pod runs, the arm reads its log about every five seconds until it has that
+line. So a gate that is evicted, drained or killed during the upload leaves a ready build, also when its pod and its log are gone by then. The active time of the
+build ends before the gate pod is made, so none of this counts against the time limit of the ticket.
 The ready says `heldIn` = the store only after the run worker has seen the object with the size that the gate gave. Else it says the
-disk and why. The claim stays in both cases, and a check, a later step and a permit read it. The four pods with trusted code
+disk and why. The claim stays in both cases, and a check, a later step and a permit read it. No permit waits for the store, and only the
+claim decides whether a build can be continued. The four pods with trusted code
 (proxy, gate, publisher, prepare) get one more egress rule when the chart names `runWorker.runs.egress.store`.
 
 **A verify of a parked build (step 5, 2026-12-18).** One attempt is a claim of its own, `unit-<d>-verify-<a>` (`<a>` is

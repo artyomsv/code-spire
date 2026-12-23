@@ -48,8 +48,11 @@ is moved yet).**
   noticed. `RUNTIME_UNAVAILABLE`: the run worker asked before a step or a retried build and started no container. `STORE_UNAVAILABLE`: a
   container of the publisher could not read the object. `RunWorkStoreUnavailable`: the run worker did not take a publication
   permit, and the delivery waits.
-- **A delivery waits for a silent store.** The orchestrator asks before it sends a permit, at most once a minute for each store. The
-  run worker asks before it claims the permit, and else claims nothing. Neither cancels the run. The bell names the store.
+- **A delivery waits for a silent store when only the store has the build.** The run worker knows where the build is. On an arm
+  that frees disks, and when the disk does not have the build, it asks the store before it claims a permit. Without an answer it claims
+  nothing and gives the permit back. After that the
+  orchestrator asks the store before it sends another permit, at most once a minute for each store. Neither cancels the run. The bell names
+  the store.
 - **The keys travel two ways.** Each command brings the stores it needs. `cs.build-stores` brings all of them after a change and
   every ten minutes, because the sweep needs the keys of a store for which no command comes any more.
 - **Only an admin deletes a store,** and not while an open work item needs it. A list that does not name a store removes
@@ -59,13 +62,22 @@ is moved yet).**
 - **The gate of a held build sends it.** It has the clone that proves the bundle, it runs after the agent has ended, and it is the
   last pod of the build. It prints its checkpoint first, then uploads, and ends with the exit code that the check gave. So an
   upload that fails, hangs or runs out of time changes nothing about the build: it is ready on its disk, and says why.
+- **A gate that is stopped during the upload does not cost the build.** Before the upload it says `gate_done`: every bundle has passed.
+  The run worker reads the gate's log up to there while the pod still runs. A build whose gate said it is ready, whatever happened to the
+  pod after that. A gate that did not say it is no answer, as before.
+- **The time of the upload is not the build's.** The active time of a build ends before its gate starts, so a slow store takes nothing
+  from the time limit of the ticket.
 - **The link and the data key exist only in the Secret of that one pod,** which is made with the pod and deleted after it. They are
   not in the stored unit, and the arm refuses them for a publisher that pushes. The link lives as long as the pod may.
-- **The gate gets what is left of its time, less one minute.** With nothing left it uploads nothing and says `no_time`.
+- **The gate gets what is left of its time, less one minute.** It gets it as a number of seconds and as a moment, and the earlier one
+  counts, so a pod that starts late does not work past the end. With nothing left it uploads nothing and says `no_time`.
 - **The word of the gate is not enough.** The run worker asks the store for the size of the object. The same size writes `stored_at`,
   and only then the build is ready in the store. Another size, no object or no answer leaves it on the disk.
-- **The disk stays, and is read first.** Nothing frees it in this step (`PublicationRuntime.dropsKeptWork`). A check, a later step and
-  a permit do not ask the store while the disk has the build.
+- **The disk stays, and everything reads it.** Nothing frees it in this step (`PublicationRuntime.dropsKeptWork`).
+  - A check, a later step and a retry use the disk only. Whether one can start from a build is decided by the disk alone: nothing can read
+    the object yet, so an object without its disk helps nobody. A plan step then fails `CHECKPOINT_MISSING`, and a retry starts from the base.
+  - No delivery waits for a store in this step. The orchestrator sends the permit without a question, and the run worker publishes from the
+    disk without one. A build whose disk is lost is lost, whatever the store says, until something reads the object.
 
 **Consequences.** The orchestrator grows by the AWS SDK, and since artyomsv/code-spire#674 the run worker too. A store that is reached only through a proxy cannot be used, because a
 proxy looks names up itself and the check would see the proxy. A save does not need a passed test, so a wrong setting can be
@@ -345,7 +357,8 @@ ADR-053. A store on a public address and port 443 or 80 needs no rule. For anoth
 `runWorker.runs.egress.store`: a block and a port, or a namespace, pod labels and a port, because some network plugins never match a
 pod of the same cluster by an address. The rule is on the pods that run trusted code only: the proxy pod, the gate, the publisher and
 the pod that prepares a check. It is never on the unit pod, a web proxy or the checks. The chart and the run worker refuse a block that holds a whole
-private range. The gate's `/tmp` limit grew by two bundles, because a pod over its limit is evicted with its answer.
+private range, or that is loopback or link-local. The gate's `/tmp` limit grew by the size of four of the largest bundles, because a pod over its limit
+is evicted: two for each of its two phases (the proof, whose files go first, and the upload), and two more because a proof can need more.
 
 ---
 

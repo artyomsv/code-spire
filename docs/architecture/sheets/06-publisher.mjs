@@ -46,7 +46,7 @@ export default {
       'It clones the repository into `/workspace` for the agent (`spire-clone`).',
       'It waits for bundles in `/handoff`, until the agent writes `DONE`.',
       'It runs the push gate before every push.',
-      'It tells the run worker what happened, one JSON line for each event: `pushed`, `checkpoint`, `gate_refused`, `artifact`, `failed`.',
+      'It tells the run worker what happened, one JSON line for each event: `pushed`, `checkpoint`, `gate_done`, `gate_refused`, `stored`, `store_failed`, `artifact`, `failed`.',
     ] },
     { h: 'What it must never do', items: [
       'Mount `/workspace` or `/inputs` as the publisher. It sees only `/handoff`, read-only.',
@@ -56,8 +56,8 @@ export default {
     { h: 'The eleven entry scripts', wide: true, head: ['Script', 'Main class', 'Used for', 'Credential'], rows: [
       ['`spire-clone`', '`CloneMain`', 'The init container. Clones and fetches the base. A review run clones shallow (`SPIRE_CLONE_DEPTH`) and deepens until the merge base is whole. A conflict repair also merges the base commit (`SPIRE_MERGED_BASE_TIP`) and commits it, conflict marks included.', 'clone secret'],
       ['`spire-publish`', '`PublisherMain`', 'A standalone fix run: push each checked bundle. With `--agent-ended` (Kubernetes): check them all once, push the last, exit.', 'git write secret'],
-      ['`spire-publish-held`', '`HeldPublisherMain`', 'A work-item build: keep a checkpoint, push nothing.', 'git write secret'],
-      ['`spire-publish-permitted`', '`PermittedPublisherMain`', 'Deliver a held build: push one exact commit, inside a time window.', 'git write secret'],
+      ['`spire-publish-held`', '`HeldPublisherMain`', 'A work-item build: keep a checkpoint, push nothing. On Kubernetes, with a build store selected, it is also the gate that proves one bundle and sends an encrypted copy of it there, after it said `gate_done`.', 'git write secret; for the copy one signed link and one data key'],
+      ['`spire-publish-permitted`', '`PermittedPublisherMain`', 'Deliver a held build: push one exact commit, inside a time window. It gets no link and no key of a build store.', 'git write secret'],
       ['`spire-handoff-store`', '`HandoffStoreMain`', 'After the agent ended: encrypt the one bundle that the gate proved and send it to one signed link. No arm starts it yet.', 'one signed link, one data key'],
       ['`spire-publish-none`', '`ReadOnlyPublisherMain`', 'A review or a draft run: pass the artifact, push nothing.', 'none'],
       ['`spire-verify-prepare`', '`VerifyPrepareMain`', 'Prepare a clean copy of a checkpoint for the verify step.', 'clone secret'],

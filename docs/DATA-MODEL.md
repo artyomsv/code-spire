@@ -395,7 +395,8 @@ is a new row. `factory_run` gets `asked_store_id` (the store that was selected w
 `NONE` for a plan step that committed nothing), `held_store_id`, `held_host` and `held_why`, as the run worker said them. One
 `held_why` is written at the dispatch: `keys_unreadable`, when the saved keys could not be opened and the build was sent without a store. No foreign keys, because the ids come back in a
 message. A place cannot be deleted while a build of an item that has not ended is held in it, or was sent with it and has not
-said where it is. A delivery that waits for a store has `work_delivery_effect.reason = 'build_store_unavailable'`, and
+said where it is. An upload that was not confirmed leaves only `asked_store_id`; the settings page warns about it before a delete, and
+does not refuse the delete. A delivery that waits for a store has `work_delivery_effect.reason = 'build_store_unavailable'`, and
 `not_before` says when a pass looks at it again (one minute later), so it does not take a place from other deliveries. Its `permit` holds no store.
 
 **Run worker V8** (schema `runworker`). `build_store` is this worker's copy of every store: `id`, `revision`, and `connection`

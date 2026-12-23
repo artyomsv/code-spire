@@ -583,7 +583,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   **Step 2, the copy on Kubernetes** (artyomsv/code-spire#682; in CI on kind, not live-proven): the gate pod uploads after its checkpoint lines
   (`GateUpload`) and always ends with the code of the check. The link and the key go in through the late environment of `RunRuntime.publish`, never into a
   stored unit, and `LatePod` refuses them for any pod but the gate. `stored_at` is written only after the store itself gave the same size
-  (`KeptWorkUploads`). Every disk stays (`dropsKeptWork` is false) and is read before the store: keep that order while any arm keeps the disk. The rule for a store
+  (`KeptWorkUploads`). Every disk stays (`dropsKeptWork` is false), so the store must never hold up or decide anything: the first permit goes out
+  without a question to it (`WorkDeliveryStores` asks only after a worker gave a permit back), `CheckpointStart` asks the disk alone, and the active
+  seconds are taken before the late publish. The gate prints `gate_done` before the upload, and that line, not a clean end, makes a killed
+  gate's build ready (`GateCopy`): print it only after every bundle has passed. The rule for a store
   (`StorePeer`, chart `runWorker.runs.egress.store`) is in `UnitPolicies.towardsTheWeb` only: never add it to `openedWeb`. Docker does not upload yet.
 
 **Limits that remain:**
