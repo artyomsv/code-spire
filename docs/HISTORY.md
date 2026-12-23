@@ -4759,26 +4759,6 @@ artyomsv/code-spire#682 there is none.
 **To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
 an older one cannot read. A deleted place has no keys, and the older setting page cannot read it. Then use the backup.
 
-<<<<<<< HEAD
-## 2026-12-23 — Factory activity sender attribution
-
-The review on artyomsv/code-spire#652 exposed a gap in factory activity delivery. A submitted review,
-an inline comment and a conversation comment could all arrive as `comment` with only a numeric sender id.
-Verified GitHub deliveries now carry the root sender's bot classification, optional login and a controlled
-action description alongside that id.
-
-A scanning app can now review or comment on a linked factory pull request without suspending the
-item. The same rule covers branch pushes and pull request edits and updates. After special routes,
-the locked takeover decision records an ignored bot delivery once and leaves gates and reservations
-intact. People still trigger takeover and require operator resume. Authorization, live approval checks,
-merge attribution and close handling remain separate. External comments supply no fix targets and
-check reporting is unchanged. Live verification is pending in [UNVERIFIED.md](UNVERIFIED.md).
-
-The takeover decision now saves the sender login and action alongside the stable actor ID and
-observed head. Later SCM deliveries during the suspension get receipts without replacing the cause.
-The dashboard shows that cause and the publication warning beside **Recheck and resume**, including
-after reload. Older decisions keep their recorded ID and note.
-=======
 ## Work-item subscription prices
 
 Both work-item GETs return a display-only `costs` object. Its `costMillicents` is the known API subtotal,
@@ -4800,4 +4780,22 @@ workflow warning for unknown usage remains visible even when a subscription pric
 Run history on the detail page links each run ID and shows its kind and individual price using the
 Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
 A work-item notice refreshes the run rows and totals together from the same detail response.
->>>>>>> spire-base-8ff70dce25229a19c7c54121768f1aa2d65fc090
+
+## 2026-12-23 — Factory activity sender attribution
+
+The review on artyomsv/code-spire#652 exposed a gap in factory activity delivery. A submitted review,
+an inline comment and a conversation comment could all arrive as `comment` with only a numeric sender id.
+Verified GitHub deliveries now carry the root sender's bot classification, optional login and a controlled
+action description alongside that id.
+
+A scanning app can now review or comment on a linked factory pull request without suspending the
+item. The same rule covers branch pushes and pull request edits and updates. After special routes,
+the locked takeover decision records an ignored bot delivery once and leaves gates and reservations
+intact. People still trigger takeover and require operator resume. Authorization, live approval checks,
+merge attribution and close handling remain separate. External comments supply no fix targets and
+check reporting is unchanged. Live verification is pending in [UNVERIFIED.md](UNVERIFIED.md).
+
+The takeover decision now saves the sender login and action alongside the stable actor ID and
+observed head. Later SCM deliveries during the suspension get receipts without replacing the cause.
+The dashboard shows that cause and the publication warning beside **Recheck and resume**, including
+after reload. Older decisions keep their recorded ID and note.
