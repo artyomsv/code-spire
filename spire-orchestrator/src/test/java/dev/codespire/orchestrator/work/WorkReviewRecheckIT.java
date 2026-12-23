@@ -111,6 +111,22 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
         assertHistory(id, "findings");
     }
 
+    @Test void anEarlierDeliveredRoundCannotKeepOwnershipOfARetiredBuild() throws Exception {
+        String id = delivered(61);
+        var first = firstBatch(id);
+        pushed(id, first, built(id, first, FIXED));
+        reviewedAt(id, FIXED, blocker("TEST still open"));
+        observer.advance(id);
+        var second = dispatchedFix();
+        var attempt = built(id, second, SECOND);
+        delivery.advance(attempt);
+        saga.on(new RunResult.RunPublicationParked(second.runId(), second.work(), attempt, SECOND, FIXED, true));
+        assertTrue(reviewFixes.fixingUnderLock(review));
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        assertFalse(reviewFixes.fixingUnderLock(review));
+        assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", second.runId()));
+    }
+
     @Test void aNewConflictReplacesTheUnpublishedFindingsRound() throws Exception {
         String id = delivered(61);
         firstBatch(id);
@@ -163,6 +179,17 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
         }
     }
 
+    @Test void aPushRecordedOnAFailedGateRunStillConsumesTheHead() throws Exception {
+        String id = delivered(61);
+        var fix = firstBatch(id);
+        saga.on(new RunResult.RunFailed(fix.runId(), "GATE_REFUSED", "TEST gate", false, Map.of("INPUT", 7L), List.of()));
+        execute("UPDATE factory_run SET pushed_ref='refs/heads/'||branch WHERE run_id=?", fix.runId());
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        freshObserver().advance(id);
+        assertFalse(fixResource.get(id).rounds().getFirst().superseded());
+        assertEquals(1, fixResource.get(id).rounds().size());
+    }
+
     @Test void stopAndGenerationChangeFenceTheOldRecheck() throws Exception {
         String id = delivered(61);
         firstBatch(id);
@@ -185,9 +212,13 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
         execute("UPDATE work_delivery_effect SET parked_available=false,parked_fix_id=NULL,state='publishing' WHERE run_id=?", parked.runId());
         int revision = store.history(id).size();
         assertEquals(409, transitions.resume(id, revision, false).status());
-        execute("UPDATE work_delivery_effect SET state='refused' WHERE run_id=?", parked.runId());
+        execute("""
+                UPDATE work_delivery_effect SET state='refused', parked_fix_id=(
+                    SELECT fix_id FROM work_review_fix WHERE work_item_id=work_delivery_effect.work_item_id)
+                 WHERE run_id=?
+                """, parked.runId());
         execute("UPDATE factory_run SET status='failed',failure_cause='GATE_REFUSED',ended_at=now(),pushed_ref='refs/heads/'||branch WHERE run_id=?", parked.runId());
-        transitions.resume(id, revision, false);
+        assertEquals(200, transitions.resume(id, revision, false).status());
         observer.advance(id);
         assertEquals(1, fixResource.get(id).rounds().size());
         assertFalse(fixResource.get(id).rounds().getFirst().superseded());

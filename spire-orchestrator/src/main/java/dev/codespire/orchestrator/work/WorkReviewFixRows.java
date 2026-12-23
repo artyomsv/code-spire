@@ -68,7 +68,10 @@ public class WorkReviewFixRows {
                AND (f.state = 'fixing'
                     OR EXISTS (SELECT 1 FROM factory_run r
                                 WHERE r.work_item_id = f.work_item_id AND r.kind <> 'FIX' AND r.started_at >= f.created_at
-                                  AND r.status IN ('queued', 'running', 'dispatch_uncertain', 'awaiting_delivery')))
+                                  AND r.status IN ('queued', 'running', 'dispatch_uncertain', 'awaiting_delivery')
+                                  AND NOT EXISTS (SELECT 1 FROM work_delivery_effect d
+                                      JOIN work_review_fix retired ON retired.fix_id=d.parked_fix_id
+                                      WHERE d.run_id=r.run_id AND retired.superseded)))
              LIMIT 1""";
     /** How long a queued {@code /fix} that never started counts as live. */
     static final String STALE_QUEUED = "interval '30 minutes'";

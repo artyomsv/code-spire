@@ -69,14 +69,15 @@ public class WorkPushAgain {
                 JOIN factory_run r ON r.run_id=d.run_id AND r.work_item_id=d.work_item_id
                 JOIN review_status s ON s.review_id=f.review_id
                 WHERE d.attempt_id=? AND d.work_item_id=? AND d.generation=? AND d.run_id=? AND d.state='refused'
-                  AND d.parked_available AND f.fix_id=? AND f.review_id=? AND f.reviewed_head=? AND f.pr_number=?
+                  AND d.parked_available AND d.request IS NULL AND f.fix_id=? AND f.review_id=? AND f.reviewed_head=? AND f.pr_number=?
                   AND NOT f.superseded AND f.fixed_head IS NULL AND r.pushed_ref IS NULL AND f.state='handed' AND f.reason='review_fix_forge_refused' AND f.note='INTERNAL'
                   AND r.status='awaiting_delivery' AND r.ended_at IS NULL AND r.checkpoint_head=? AND r.branch=?
                   AND s.pr_state='OPEN' AND s.repository_id=? AND s.source_branch=r.branch
                   AND NOT EXISTS (SELECT 1 FROM work_run_hold_outbox h WHERE h.run_id=d.run_id)
                   AND NOT EXISTS (SELECT 1 FROM work_delivery_effect other WHERE other.work_item_id=d.work_item_id
                       AND (other.state NOT IN ('delivered','refused')
-                          OR other.run_id=d.run_id AND other.parked_fix_id IS DISTINCT FROM f.fix_id))
+                          OR other.run_id=d.run_id AND (other.parked_fix_id IS DISTINCT FROM f.fix_id
+                              OR other.request IS NOT NULL)))
                   AND NOT EXISTS (SELECT 1 FROM work_review_fix other WHERE other.review_id=f.review_id AND other.state='fixing')
                 """ + (lock ? " FOR UPDATE OF d,f FOR SHARE OF r,s" : ""))) {
             ps.setObject(1, offer.parkedAttemptId());
