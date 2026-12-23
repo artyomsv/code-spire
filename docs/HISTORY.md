@@ -4759,6 +4759,7 @@ artyomsv/code-spire#682 there is none.
 **To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
 an older one cannot read. A deleted place has no keys, and the older setting page cannot read it. Then use the backup.
 
+<<<<<<< HEAD
 ## 2026-12-23 — Review repair publication refusals
 
 The publisher classifies a refused push before discarding forge diagnostics. The reported internal
@@ -4792,3 +4793,26 @@ superseding the round. The original item keeps its history and charges.
 The coordinator repeats a delivery until the worker confirms its claim. V167 records which
 attempt the worker proved unpublished, including a permit that expired before acceptance. Run details hide
 the remote diagnostic. Live verification on artyomsv/code-spire#648 remains pending.
+=======
+## Work-item subscription prices
+
+Both work-item GETs return a display-only `costs` object. Its `costMillicents` is the known API subtotal,
+`seatCost` carries the Reviews payer counts, missing-price counts and subscription subtotal, and `runs`
+lists each associated run by start time and ID with its kind, cost and list price. The orchestrator reads
+one page of run charges together, including specification, plan and retry runs across generations.
+Archived and review charges are excluded. Workflow progress and limits still use recorded usage.
+If a terminal run or a build awaiting delivery has no charge, the item counts one unpriced call
+for the recorded payer. Pending dispatches, review runs and failures known to precede the agent
+do not add a missing call.
+V164 queues run and charge changes durably. After commit, the publisher locks the affected runs to
+identify their current owners and notifies the existing change feed. Reassignments queue both owners.
+If publication fails, the changes stay queued for retry and the recorded spend remains committed.
+
+The list and detail share the Reviews cost formatting. Each shows real API spend above the blue
+subscription price when both apply. Each payer has its own missing-price count and tooltip. The
+workflow warning for unknown usage remains visible even when a subscription price is known.
+
+Run history on the detail page links each run ID and shows its kind and individual price using the
+Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
+A work-item notice refreshes the run rows and totals together from the same detail response.
+>>>>>>> spire-base-8ff70dce25229a19c7c54121768f1aa2d65fc090

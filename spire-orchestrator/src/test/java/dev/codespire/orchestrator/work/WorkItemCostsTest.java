@@ -1,0 +1,181 @@
+package dev.codespire.orchestrator.work;
+
+import dev.codespire.contract.work.WorkPolicyLimits;
+import dev.codespire.contract.work.WorkProgress;
+import dev.codespire.orchestrator.factory.RunCost;
+import dev.codespire.orchestrator.factory.WorkItemCostReader.Costs;
+import dev.codespire.orchestrator.factory.WorkItemCostReader.Run;
+import dev.codespire.orchestrator.readmodel.SeatCost;
+import dev.codespire.worksource.WorkIssueLocation;
+import dev.codespire.worksource.WorkIssueRef;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
+import java.net.URI;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@QuarkusTest
+@TestSecurity(user = "TEST-operator", roles = "spire-admin")
+class WorkItemCostsTest extends WorkCostFixture {
+    private List<WorkItemResource.View> listedItems(String status) {
+        var params = new WorkItemResource.WorkItemListParams();
+        params.offset = "0";
+        params.limit = "200";
+        params.status = status;
+        params.repo = repository.toString();
+        return resource.list(params).items();
+    }
+
+    private Costs bothReads() {
+        WorkItemResource.View detail = resource.get(itemId);
+        WorkItemResource.View listed = listedItems(detail.workflowStatus()).stream()
+                .filter(item -> item.id().equals(itemId)).findFirst().orElseThrow();
+        assertEquals(detail.costs(), listed.costs());
+        assertEquals(detail.queue(), listed.queue());
+        assertEquals(detail.progress(), listed.progress());
+        return detail.costs();
+    }
+
+    @Test
+    void finishedRunsAcrossGenerationsKeepListPricesOutOfSpendAndLimits() throws Exception {
+        intake.accept(signed("900123"));
+        WorkProgress initial = resource.get(itemId).progress();
+        assertEquals(Costs.EMPTY, bothReads());
+        String spec = finished(itemId, "SPEC", 1);
+        String build = finished(itemId, "BUILD", 2);
+        seat(spec, new Dimension("spec", "INPUT"), 10_000L);
+        seat(spec, new Dimension("spec", "OUTPUT"), 10_000L);
+        UUID price = seat(build, new Dimension("build", "INPUT"), 49_000L);
+        UUID archived = seat(build, new Dimension("old", "INPUT"), 100L);
+        executeWith("UPDATE llm_charge SET archived_at=now() WHERE id=?", archived);
+        review(build);
+        checkPageIsolation(spec, build);
+
+        assertEquals(new Costs(0, new SeatCost(2, 0, 69_000, 0, 0), List.of(
+                new Run(spec, "SPEC", RunCost.zero(), RunCost.of(20_000)),
+                new Run(build, "BUILD", RunCost.zero(), RunCost.of(49_000)))), bothReads());
+        String retry = finished(itemId, "BUILD", 3);
+        api(retry, new Dimension("retry", "INPUT"), 700L);
+        Costs mixed = bothReads();
+        assertEquals(new SeatCost(2, 1, 69_000, 0, 0), mixed.seatCost());
+        assertEquals(700, mixed.costMillicents());
+        assertEquals(new Run(retry, "BUILD", RunCost.of(700), null), mixed.runs().getLast());
+
+        checkLimits(initial, price);
+    }
+
+    private void checkPageIsolation(String spec, String build) throws Exception {
+        var registered = sources.get(source).orElseThrow();
+        var ref = new WorkIssueRef(issue.ref().type(), issue.ref().origin(), "10001", "50002");
+        var location = new WorkIssueLocation(ref, "43", URI.create(forge.baseUrl() + "/" + scope + "/issues/43"));
+        var evidence = WorkEvidence.collect(() -> sources.client(registered), issue, null);
+        assertNull(evidence.failure());
+        String other = store.reconcile(registered, policies.get(repository).revision(),
+                new WorkEvidence(location, evidence.labels(), null), "TEST-second-item");
+        extraItems.add(other);
+        String second = finished(other, "BUILD", 1);
+        seat(second, new Dimension("other", "INPUT"), 300L);
+
+        var rows = listedItems(resource.get(itemId).workflowStatus());
+        Costs first = rows.stream().filter(row -> row.id().equals(itemId)).findFirst().orElseThrow().costs();
+        Costs last = rows.stream().filter(row -> row.id().equals(other)).findFirst().orElseThrow().costs();
+        assertEquals(69_000, first.seatCost().listCostMillicents());
+        assertEquals(List.of(spec, build), first.runs().stream().map(Run::runId).toList());
+        assertEquals(300, last.seatCost().listCostMillicents());
+        assertEquals(List.of(second), last.runs().stream().map(Run::runId).toList());
+    }
+
+    @Test
+    void aReviewCallMatchedByTheRunsPageIsStillOutsideTheItem() throws Exception {
+        intake.accept(signed("900123"));
+        String run = finished(itemId, "BUILD", 1);
+        executeWith("""
+                UPDATE factory_run SET kind='REVIEW', review_id=?, review_call_slot='slot',
+                    review_pr_id=1, review_round=1 WHERE run_id=?
+                """, run, run);
+        review(run);
+        assertEquals(new Costs(0, new SeatCost(0, 0, 0, 0, 0),
+                List.of(new Run(run, "REVIEW", RunCost.unknown(), null))), bothReads());
+    }
+
+    private void checkLimits(WorkProgress initial, UUID price) throws Exception {
+        WorkPolicyLimits limits = new WorkPolicyLimits(60, 5, 5, 60, 1000, 5, Set.of());
+        assertTrue(initial.within(limits, "build"));
+        executeWith("UPDATE llm_charge SET list_cost_millicents=9000000 WHERE id=?", price);
+        Costs changed = bothReads();
+        assertEquals(9_020_000, changed.seatCost().listCostMillicents());
+        assertEquals(700, changed.costMillicents());
+        assertEquals(RunCost.zero(), changed.runs().get(1).cost());
+        WorkProgress progress = resource.get(itemId).progress();
+        assertEquals(initial, progress);
+        assertTrue(progress.within(limits, "build"));
+    }
+
+    @Test
+    void heldStepExpectsItsChargeBeforeDelivery() throws Exception {
+        intake.accept(signed("900123"));
+        seat(finished(itemId, "SPEC", 1), new Dimension("spec", "INPUT"), 20_000L);
+        String held = finished(itemId, "BUILD", 2);
+        executeWith("""
+                UPDATE factory_run SET status='awaiting_delivery', ended_at=NULL, paid_by='SUBSCRIPTION',
+                    work_ready_at=now(), checkpoint_head=repeat('b',40) WHERE run_id=?
+                """, held);
+
+        Costs partial = bothReads();
+        assertEquals(new SeatCost(2, 0, 20_000, 1, 0), partial.seatCost());
+        assertEquals(new Run(held, "BUILD", RunCost.unknown(), RunCost.unknown()), partial.runs().getLast());
+
+        seat(held, new Dimension("held", "INPUT"), 49_000L);
+        assertEquals(new SeatCost(2, 0, 69_000, 0, 0), bothReads().seatCost());
+    }
+
+    @Test
+    void missingTerminalChargesMarkOnlyTheirOwnPayerIncomplete() throws Exception {
+        intake.accept(signed("900123"));
+        seat(finished(itemId, "SPEC", 1), new Dimension("spec", "INPUT"), 20_000L);
+        api(finished(itemId, "PLAN", 2), new Dimension("plan", "INPUT"), 700L);
+        String pending = finished(itemId, "BUILD", 3);
+        executeWith("UPDATE factory_run SET status='running', ended_at=NULL WHERE run_id=?", pending);
+        String failed = finished(itemId, "BUILD", 4);
+        executeWith("UPDATE factory_run SET status='failed', failure_cause='CLONE_FAILED' WHERE run_id=?", failed);
+        assertEquals(new SeatCost(1, 1, 20_000, 0, 0), bothReads().seatCost());
+
+        String missing = finished(itemId, "BUILD", 5);
+        executeWith("UPDATE factory_run SET paid_by='SUBSCRIPTION' WHERE run_id=?", missing);
+        Costs partial = bothReads();
+        assertEquals(new SeatCost(2, 1, 20_000, 1, 0), partial.seatCost());
+        assertEquals(new Run(missing, "BUILD", RunCost.unknown(), RunCost.unknown()), partial.runs().getLast());
+        executeWith("UPDATE factory_run SET failure_cause='PUSH_TRANSPORT_FAILED' WHERE run_id=?", failed);
+        assertEquals(new SeatCost(2, 2, 20_000, 1, 1), bothReads().seatCost());
+        seat(missing, new Dimension("late", "INPUT"), 0L);
+        assertEquals(new SeatCost(2, 2, 20_000, 0, 1), bothReads().seatCost());
+        assertEquals(700, bothReads().costMillicents());
+    }
+
+    @Test
+    void knownZeroNoChargesAndPartialCallsRemainDistinctForEachPayer() throws Exception {
+        intake.accept(signed("900123"));
+        String plan = finished(itemId, "PLAN", 1);
+        assertEquals(List.of(new Run(plan, "PLAN", RunCost.unknown(), null)), bothReads().runs());
+        seat(plan, new Dimension("free", "INPUT"), 0L);
+        assertEquals(new Costs(0, new SeatCost(1, 0, 0, 0, 0),
+                List.of(new Run(plan, "PLAN", RunCost.zero(), RunCost.zero()))), bothReads());
+
+        seat(plan, new Dimension("partial", "INPUT"), 12L);
+        seat(plan, new Dimension("partial", "OUTPUT"), null);
+        seat(plan, new Dimension("partial", "REASONING"), null);
+        assertEquals(new Run(plan, "PLAN", RunCost.zero(), RunCost.unknown()), bothReads().runs().getFirst());
+        String build = finished(itemId, "BUILD", 2);
+        api(build, new Dimension("api", "INPUT"), 8L);
+        api(build, new Dimension("api", "OUTPUT"), null);
+        api(build, new Dimension("api", "REASONING"), null);
+        Costs partial = bothReads();
+        assertEquals(new SeatCost(2, 1, 12, 1, 1), partial.seatCost());
+        assertEquals(8, partial.costMillicents());
+        assertEquals(new Run(build, "BUILD", RunCost.unknown(), null), partial.runs().getLast());
+    }
+}

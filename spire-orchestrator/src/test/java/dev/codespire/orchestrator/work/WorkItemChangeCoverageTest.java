@@ -47,7 +47,11 @@ class WorkItemChangeCoverageTest {
 
     private static final Set<String> ITEM = Set.of("work_item", "work_item_gate", "work_run_effect", "work_land_effect",
             "work_item_preparation_attempt", "work_tracker_outbox", "work_step_summary", "work_item_artifact", "work_review_fix",
+<<<<<<< HEAD
             "work_check_log_notice", "work_delivery_effect", "factory_run", "review_status");
+=======
+            "work_check_log_notice", "factory_run", "llm_charge");
+>>>>>>> spire-base-8ff70dce25229a19c7c54121768f1aa2d65fc090
     private static final Set<String> SHARED = Set.of("repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor",
             "scm_provider", "repository_account");
     private static final String ACTION_ONLY = "reached only by an action or a background job; no work-item GET reads it";
@@ -67,7 +71,7 @@ class WorkItemChangeCoverageTest {
             assertFalse(reached.isEmpty(), resource + " reaches no table: the derivation is broken, not the map");
             for (String table : reached) {
                 if (ITEM.contains(table) || SHARED.contains(table)) {
-                    if (!triggered.contains(table)) missing.add(table + " (mapped, but V104 gives it no work_item_changed_ trigger)");
+                    if (!triggered.contains(table)) missing.add(table + " (missing work_item_changed_ trigger)");
                 } else if (!EXEMPT.containsKey(table)) {
                     missing.add(table + " (read via " + resource + "): add an item trigger, a shared trigger, or an EXEMPT reason");
                 }
@@ -159,9 +163,13 @@ class WorkItemChangeCoverageTest {
                 // Deleting a key asks whether a review round recorded it.
                 "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.
+<<<<<<< HEAD
                 "app_setting", "dlq_entry", "llm_charge",
                 // Delivery reaches the review projection through the command path only.
                 "review_thread", "review_event", "review_deferred_finding")) {
+=======
+                "app_setting", "dlq_entry", "review_status", "work_delivery_effect")) {
+>>>>>>> spire-base-8ff70dce25229a19c7c54121768f1aa2d65fc090
             exempt.put(table, ACTION_ONLY);
         }
         return Map.copyOf(exempt);
