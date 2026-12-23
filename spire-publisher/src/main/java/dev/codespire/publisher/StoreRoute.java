@@ -14,8 +14,9 @@ import java.util.List;
  *
  * <p>{@code http://} sends the link as plain text, so it may go to a private address only. The connection is then made to
  * the very address that was checked, and never through a proxy: a second lookup, here or at a proxy, could give another
- * answer. {@code https://} proves the name itself, with the store's certificate. It may go through the deployment's proxy,
- * which often is the only way out and the only one that can look the name up.
+ * answer. {@code https://} keeps the name, which the store's certificate proves, and connects to a checked address too
+ * ({@link CheckedAddresses}). Or it goes through the deployment's proxy, which often is the only way out and the only one
+ * that can look the name up.
  */
 final class StoreRoute {
 
@@ -79,6 +80,9 @@ final class StoreRoute {
             if (NetworkAddresses.isForbidden(address)) {
                 throw new StoreUnavailableException(StoreUnavailableException.ADDRESS_REFUSED);
             }
+        }
+        if (found.length > 0) {
+            CheckedAddresses.keep(link.getHost(), found); // The client looks the name up again when it connects.
         }
         return new Hop(link, null);
     }

@@ -112,7 +112,8 @@ Their environment is made for each container by the run worker. An operator sets
 | `SPIRE_STORE_BUDGET_SECONDS` | all that read or write the object | whole seconds for the copy, the encryption and the transfer together; 600 when it is not set |
 
 A transfer that fails for any cause but a 404 is `STORE_UNAVAILABLE`; a 404 is `CHECKPOINT_MISSING`. A link with `http` is
-followed only to a private address and never through a proxy. A link with `https` may go through the proxy of the container.
+followed only to a private address and never through a proxy. A link with `https` goes through the proxy of the
+container if there is one. Without one it goes to an address that was checked, and never to loopback or a link-local address.
 
 `ExecuteWorkDraftRun(runId, execution, draft)` (M4 slice 3) is a specification or plan run, also on
 `cs.run-commands`. `draft` is a `WorkDraftBinding(workItemId, generation, attemptId, kind, provisionalDigest)`:

@@ -2,12 +2,17 @@ package dev.codespire.publisher;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsExchange;
 import dev.codespire.objectstore.TestAddresses;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+
+import javax.net.ssl.ExtendedSSLSession;
 
 /** A stand-in for the object store: it keeps what a PUT sends and gives it back, or answers as a test says. */
 final class StoreServer implements AutoCloseable {
@@ -34,8 +39,16 @@ final class StoreServer implements AutoCloseable {
     /** The name that the last request was for. */
     volatile String host;
 
+    /** The names that the last request asked a certificate for; empty without TLS. */
+    volatile List<String> tlsNames = List.of();
+
     StoreServer() throws IOException {
-        server = HttpServer.create(new InetSocketAddress(0), 0);
+        this(HttpServer.create(new InetSocketAddress(0), 0));
+    }
+
+    /** @param server not started yet */
+    StoreServer(HttpServer server) {
+        this.server = server;
         server.createContext("/", this::handle);
         server.start();
     }
@@ -47,6 +60,7 @@ final class StoreServer implements AutoCloseable {
     private void handle(HttpExchange exchange) throws IOException {
         requests++;
         host = exchange.getRequestHeaders().getFirst("Host");
+        tlsNames = exchange instanceof HttpsExchange secured ? namesIn(secured) : List.of();
         if (silent) {
             return;
         }
@@ -64,6 +78,11 @@ final class StoreServer implements AutoCloseable {
             exchange.sendResponseHeaders(404, -1);
         }
         exchange.close();
+    }
+
+    private static List<String> namesIn(HttpsExchange secured) {
+        return ((ExtendedSSLSession) secured.getSSLSession()).getRequestedServerNames().stream()
+                .map(name -> new String(name.getEncoded(), StandardCharsets.US_ASCII)).toList();
     }
 
     @Override

@@ -13,11 +13,9 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.KeyStore;
 import java.util.List;
 import java.util.Map;
 
-import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLHandshakeException;
 
@@ -50,10 +48,8 @@ class CorporateTransportTest {
     /**
      * A self-signed certificate and the server that serves it.
      *
-     * <p>Generated with {@code keytool} because the JDK exposes no public API to create one, and a
-     * committed fixture would expire, would be a private key in the repository, and would tempt
-     * reuse. The CN is {@code localhost} so the hostname check passes and the only thing under test
-     * is whether the issuer is trusted.
+     * <p>The certificate is for {@code localhost}, so the hostname check passes and the only thing under test is whether the
+     * issuer is trusted.
      */
     private record Endpoint(HttpsServer server, Path pem) {
 
@@ -63,28 +59,10 @@ class CorporateTransportTest {
     }
 
     private static Endpoint startTlsServer(Path dir) throws Exception {
-        Path keystore = dir.resolve("server.p12");
-        Path pem = dir.resolve("ca.crt");
-        String password = "TEST-keystore-password";
-
-        run(dir, "keytool", "-genkeypair", "-alias", "spire", "-keyalg", "RSA", "-keysize", "2048",
-                "-dname", "CN=localhost", "-validity", "1", "-storetype", "PKCS12",
-                "-keystore", keystore.toString(), "-storepass", password, "-keypass", password,
-                "-ext", "SAN=dns:localhost,ip:127.0.0.1");
-        run(dir, "keytool", "-exportcert", "-rfc", "-alias", "spire",
-                "-keystore", keystore.toString(), "-storepass", password, "-file", pem.toString());
-
-        KeyStore store = KeyStore.getInstance("PKCS12");
-        try (InputStream in = Files.newInputStream(keystore)) {
-            store.load(in, password.toCharArray());
-        }
-        KeyManagerFactory keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-        keys.init(store, password.toCharArray());
-        SSLContext serverContext = SSLContext.getInstance("TLS");
-        serverContext.init(keys.getKeyManagers(), null, null);
+        TestCertificate certificate = TestCertificate.of(dir, "dns:localhost,ip:127.0.0.1");
 
         HttpsServer server = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.setHttpsConfigurator(new HttpsConfigurator(serverContext));
+        server.setHttpsConfigurator(new HttpsConfigurator(certificate.server()));
         server.createContext("/probe", exchange -> {
             byte[] body = BODY.getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(200, body.length);
@@ -92,17 +70,7 @@ class CorporateTransportTest {
             exchange.close();
         });
         server.start();
-        return new Endpoint(server, pem);
-    }
-
-    private static void run(Path dir, String... command) throws Exception {
-        Path java = Path.of(System.getProperty("java.home"), "bin");
-        String[] resolved = command.clone();
-        resolved[0] = java.resolve(command[0]).toString();
-        Process process = new ProcessBuilder(resolved).directory(dir.toFile())
-                .redirectErrorStream(true).start();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertEquals(0, process.waitFor(), command[0] + " failed: " + output);
+        return new Endpoint(server, certificate.pem());
     }
 
     /**

@@ -203,9 +203,11 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   every command is saved without its stores. Two copies are not removed by a delete, both encrypted: records in Kafka until
   their retention ends, and a command in `dlq_entry` after it failed. If one of them is sent again, the run worker refuses a store
   that it knows as deleted. To be sure, change the keys at the store. Its objects stay in the bucket.
-  The publisher follows an `http` link only to a private address, at the connection itself and with no proxy. It follows an
-  `https` link through the container's proxy if there is one, because an installation behind a corporate proxy must work; there the
-  certificate proves the name, and the proxy decides which addresses it reaches.
+  The publisher follows an `http` link only to a private address, at the connection itself and with no proxy. Without a proxy it
+  follows an `https` link only to an address that is not loopback, link-local or unspecified. The addresses that it checked are
+  the only ones that its process gets for that name from then on, so a name that changes its answer gains nothing, and the
+  certificate must still be for the name. If the container has a proxy, the `https` link goes through it, because an installation
+  behind a corporate proxy must work; there the certificate proves the name, and the proxy decides which addresses it reaches.
 - **The build storage calls an address that an admin types.** A save checks the host that is really called, which holds the
   bucket when the path style is off. The client's own name lookup refuses loopback, link-local and
   unspecified addresses, also inside an IPv6 address, at every connect, and connects to the addresses it checked, so a name
