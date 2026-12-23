@@ -215,9 +215,9 @@ final class HeldBuildFixture {
                 Consumer<String> lines, BooleanSupplier mayStart) {
             events.add("published with " + live.size() + " checks");
             duringPublication.run();
-            String line = publisher.apply(mayStart.getAsBoolean());
-            lines.accept(line);
-            boolean isStarted = !line.contains("PUBLICATION_CANCELLED");
+            String said = publisher.apply(mayStart.getAsBoolean());
+            said.lines().forEach(lines);
+            boolean isStarted = !said.contains("PUBLICATION_CANCELLED");
             return isStarted ? Finalization.salvaged(0, "TEST exited") : Finalization.faulted("TEST not started");
         }
 

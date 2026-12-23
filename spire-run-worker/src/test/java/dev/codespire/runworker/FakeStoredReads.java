@@ -10,6 +10,8 @@ import java.util.Optional;
 class FakeStoredReads extends StoredReads {
     Map<String, String> environment;
     RuntimeException failure;
+    /** What a build is started from in place of its saved unit; null leaves the saved one. */
+    RunUnitSpec startedFrom;
 
     @Override Optional<Map<String, String>> forCheck(String heldRunId, Duration limit) {
         return answered();
@@ -20,7 +22,7 @@ class FakeStoredReads extends StoredReads {
     }
 
     @Override RunUnitSpec started(RunUnitSpec unit) {
-        return unit;
+        return startedFrom == null ? unit : startedFrom;
     }
 
     private Optional<Map<String, String>> answered() {

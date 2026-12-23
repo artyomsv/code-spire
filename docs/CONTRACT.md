@@ -114,8 +114,9 @@ publisher that pushes.
 
 **Who reads the object** (artyomsv/code-spire#683, Kubernetes only). `spire-clone` for a build that starts from another one, `spire-verify-prepare` for a
 check, and `spire-publish-permitted` for a permit. Each gets a link, the data key and a budget, and writes the bundle to its own temporary
-directory. The publisher ends its read early enough to push inside the permit. When it could not read the store it exits with 3 and
-says `STORE_UNAVAILABLE`, before any push.
+directory. The publisher ends its read early enough to push inside the permit. When it could not read the store it says
+`STORE_UNAVAILABLE` before any push and exits with 1. When the object is gone (404) it says `CHECKPOINT_MISSING` and exits with 3. The run
+worker decides by the cause and not by the exit code.
 
 Their environment is made for each container by the run worker. An operator sets none of it:
 

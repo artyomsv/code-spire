@@ -155,7 +155,7 @@ public class BuildStoreResource {
         StoreRequest request = request(in);
         addressCheck.requireAllowed(request.location());
         Shown saved = settings.useStore(request);
-        LOG.infof("Selected build store %s for copies of finished builds; each build also stays on its disk",
+        LOG.infof("Selected build store %s for finished builds; on Kubernetes a build in it has no disk",
                 saved.selected().id());
         return saved;
     }

@@ -4807,11 +4807,19 @@ name begins with `spire-run-worker-build-stores-` and is new at each start. A br
 another one, make the topic and allow both before the update. The list is sent again every ten minutes, so a lost record is no harm.
 
 **Before you go back with the run worker, on Kubernetes with S3 selected:** the older one cannot read a build in the bucket and takes it for
-lost. So select Disk in Settings → General → Build storage, and let the new worker run on. Finish or stop the items whose builds are in the bucket. Go back only when this gives 0:
+lost.
 
-```sql
-SELECT count(*) FROM runworker.work_run WHERE handoff_dropped_at IS NOT NULL AND released_at IS NULL;
-```
+1. Select Disk in Settings → General → Build storage and let the new worker run on. A build that began before that still goes to the bucket.
+2. Finish or stop the items whose builds are in the bucket.
+3. Scale the new run worker to 0 and wait until no pod of it is left, as in step 3 above. Only then can no more build lose its disk.
+4. Run this:
+
+   ```sql
+   SELECT count(*) FROM runworker.work_run
+   WHERE released_at IS NULL AND (handoff_dropped_at IS NOT NULL OR (stored_at IS NOT NULL AND state = 'ready'));
+   ```
+
+5. When it gives 0, start the older run worker. When it gives more, scale the new one to 1 again, and go on with step 2.
 
 A build that failed or was stopped counts until its retention ends (`SPIRE_RUN_HELD_RETENTION`, 7 days). If you do not need any of
 the builds that are left, you may go back earlier.

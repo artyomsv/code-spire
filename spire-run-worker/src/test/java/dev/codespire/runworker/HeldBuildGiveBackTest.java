@@ -132,6 +132,18 @@ class HeldBuildGiveBackTest extends HeldBuildCase {
         assertEquals(List.of(), takenBack);
     }
 
+    /** The arm adds its own cause when it could not read the end, and then the publisher may have pushed after all. */
+    @Test
+    void aSilentStoreWithAnEndThatNobodyReadIsNotGivenBack() {
+        fixture.runtime.publisher = mayStart -> SILENT + "\n" + failed("PUBLICATION_UNKNOWN");
+
+        fixture.builds.publish(permit);
+
+        assertEquals("PUBLISHER_FAILED", failureOf(held).cause());
+        assertEquals(List.of(), reports());
+        assertEquals(List.of(), takenBack);
+    }
+
     @Test
     void anArmThatTakesNothingBackEndsThePublicationAsBefore() {
         fixture.runtime.takesBack = null;

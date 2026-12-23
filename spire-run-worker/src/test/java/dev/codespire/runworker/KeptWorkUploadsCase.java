@@ -37,6 +37,7 @@ abstract class KeptWorkUploadsCase {
 
     final HeldRunLauncherTest.HeldRuntime silent = new HeldRunLauncherTest.HeldRuntime();
     final KeptWorkUploads uploads = new KeptWorkUploads();
+    final FakeStoredReads reads = new FakeStoredReads();
 
     boolean isNamed = true;
     boolean linkFails;
@@ -165,7 +166,7 @@ abstract class KeptWorkUploadsCase {
         WorkRunWorker worker = new WorkRunWorker();
         worker.runtime = arm;
         worker.uploads = uploads;
-        worker.reads = new FakeStoredReads();
+        worker.reads = reads;
         worker.registry = registry;
         worker.claims = new RunClaimStore() {
             @Override public boolean taken(String id, String slot) {

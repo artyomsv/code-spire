@@ -7,8 +7,9 @@ Architecture decision records for Code Spire. Newest first.
 ## ADR-053 — A store for finished builds is set in the app, and disk stays the default
 
 **Status:** the setting (artyomsv/code-spire#673) and the messages, tables and commands (artyomsv/code-spire#674) are built (2026-12-23)
-and tested in CI. The settings card also passed a check on a local stack over plain HTTP. On Kubernetes a finished build is copied to
-the bucket (artyomsv/code-spire#682, tested in CI on kind). Everything still reads the disk, and Docker does not upload yet.
+and tested in CI. The settings card also passed a check on a local stack over plain HTTP. On Kubernetes a finished build is put in
+the bucket (artyomsv/code-spire#682, tested in CI on kind) and read from there, and its disk is freed (artyomsv/code-spire#683, built, not
+live-proven). Docker does not use the bucket yet.
 
 **Context.** A finished build waits on disk for its decision: a claim on Kubernetes, a volume on Docker. With several builds at a
 time these disks fill the quota, and a claim ties a build to the node or the zone of its disk. An S3-compatible bucket has
@@ -96,7 +97,8 @@ everything reads it" above.
 - **A clone reads through its fetch proxy.** Pod U can open nothing else and can look up no name. So the run worker looks the store up,
   checks the address and gives it to the clone. An `http` link goes through the proxy as a tunnel (`CONNECT`) only: a plain request would
   write the signed link to the log of the proxy.
-- **A publisher that could not read the store gives its permit back.** It says so before any push and ends with exit code 3. The order is:
+- **A publisher that could not read the store gives its permit back.** It says `STORE_UNAVAILABLE` before any push
+  and exits with 1. (Exit code 3 with `CHECKPOINT_MISSING` is a 404: the build is lost.) The worker decides by the cause. The order is:
   first the row goes from `publishing` to `ready` and the report is owed, in one transaction; then the arm forgets the permit; then its pod
   goes. After a crash between these, the next permit reads the same end and gives itself back again. A publisher whose end nobody
   could read may have pushed. Its permit is never given back, and it is never made twice.

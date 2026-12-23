@@ -593,7 +593,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   read (store, else disk, else store) and that makes a link, for one container just before it starts. Never read a held build another way, and never put its
   environment into a saved unit. The claim goes after the ready is stored and the store gave the same size again (`StoredWork.dropNow`, the sweep); the anchor stays. A
   unit without a claim mounts nothing of the build (`UnitRefusals`). The clone reaches the store through its fetch proxy at an address that the worker checked, and `http` as
-  `CONNECT` only (`ConnectRelay`), or the link is in the proxy's log. A publisher that says `STORE_UNAVAILABLE` (exit 3) gives its permit back: row first
+  `CONNECT` only (`ConnectRelay`), or the link is in the proxy's log. A publisher that says `STORE_UNAVAILABLE` (exit 1; exit 3 is a 404, a lost build; the cause decides) gives its permit back: row first
   (`DeclinedPermits.giveBack`), then the mark, then the pod (`takeBackPermit`). An end that nobody read is never given back. Upgrade: the old run
   worker must be gone first, and a rollback must wait (docs/HISTORY.md, "Upgrading from v0.5.0").
 

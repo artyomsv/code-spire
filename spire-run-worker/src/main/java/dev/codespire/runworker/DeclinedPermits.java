@@ -17,9 +17,9 @@ import java.util.UUID;
 import javax.sql.DataSource;
 
 /**
- * The permits that this worker did not take, because the build store gave no answer. The orchestrator takes such a permit
- * back and sends another one, so a second copy of it must never publish: {@link WorkPublicationClaims} reads this table.
- * It is an outbox too: the report is sent until the broker has it.
+ * The permits that this worker did not take, because the build store gave no answer, and those that it took and gave back,
+ * because their publisher could not read the store. The orchestrator takes such a permit back and sends another one, so a
+ * second copy of it must never publish: {@link WorkPublicationClaims} reads this table. It is an outbox too: the report is sent until the broker has it.
  */
 @ApplicationScoped
 public class DeclinedPermits {

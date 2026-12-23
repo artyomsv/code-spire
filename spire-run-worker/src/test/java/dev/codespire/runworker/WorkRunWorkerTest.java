@@ -35,6 +35,8 @@ class WorkRunWorkerTest {
     List<WorkRunStore.Held> awaiting=List.of();
     /** A teardown that removed the containers and then stopped: the daemon lists no unit, but holds its volumes. */
     boolean volumesSurvive;
+    /** Runs while the result of a build is stored. */
+    Runnable whenStored=()->{};
     /** The command the fake launcher was given. */
     RunCommand.ExecuteWorkRun launched;
     List<String> publisherLines=List.of("{\"event\":\"pushed\",\"ref\":\"refs/heads/spire/TEST-held\"}");
@@ -44,7 +46,7 @@ class WorkRunWorkerTest {
         @Override public boolean revoked(RunCommand.ExecuteWorkRun execution){return revoked;}
         @Override HeldClaim claim(RunCommand.ExecuteWorkRun execution){events.add("claim");if(claimFails)throw new IllegalStateException("TEST store unavailable");return claim?HeldClaim.claimed(List.of()):HeldClaim.REDELIVERED;}
         @Override public Optional<Held> find(String id){return Optional.of(new Held(stored,null,"TEST-unit",state,ready,terminal,permit,Instant.now().minusSeconds(120)));}
-        @Override public void buildResult(RunResult result){events.add("build-result");pending.add(result);if(!(result instanceof RunResult.RunWorkReady))terminal=result;}
+        @Override public void buildResult(RunResult result){events.add("build-result");whenStored.run();pending.add(result);if(!(result instanceof RunResult.RunWorkReady))terminal=result;}
         @Override public void terminal(RunResult result){events.add("terminal");terminal=result;state="finished";pending.add(result);}
         @Override public List<RunResult> pendingResults(){return List.copyOf(pending);}
         @Override public void acknowledged(RunResult result){events.add("ack-result");pending.remove(result);}

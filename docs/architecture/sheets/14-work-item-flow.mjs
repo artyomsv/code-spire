@@ -78,7 +78,7 @@ export default {
     { h: 'Limits today', wide: true, items: [
       'Landing works on GitHub only. GitLab and Bitbucket cannot land, and cannot mark a draft pull request as ready.',
       'The generated specification, plan and steps were proven live on one harness and one model.',
-      'The run worker on Kubernetes runs a work item from its specification to its land fix. Each build is held on a disk of its own. A later plan step and a retried build read the disk of the build before, in their clone only; once the new build is ready, the old disk is released. The check commands reach what the repository’s internet setting opens, and nothing with no setting.',
+      'The run worker on Kubernetes runs a work item from its specification to its land fix. Each build is held on a disk of its own or in the build store. A later plan step and a retried build read the build before from there, in their clone only; once the new build is ready, the old one is released. The check commands reach what the repository’s internet setting opens, and nothing with no setting.',
     ] },
   ],
 };

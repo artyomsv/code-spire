@@ -423,11 +423,13 @@ the longest run (`SPIRE_RUN_MAX_WALL_CLOCK_SECONDS`), five times the start timeo
 twice `SPIRE_RUN_K8S_INIT_TIMEOUT` (300 s), and 6 minutes. That is 5,700 s at the defaults. The gate of a build is in it two times, because it may be made a second time.
 
 **Looking after builds on the cluster.** In the run namespace a build is a ConfigMap `unit-<id>` (its anchor) and a
-claim `unit-<id>-handoff`; pods, Secrets and policies exist only while something runs.
+claim `unit-<id>-handoff`; pods, Secrets and policies exist only while something runs. A build that is in the bucket has only its ConfigMap.
+To see every build that waits, also those in the bucket:
+`SELECT run_id, stored_at FROM runworker.work_run WHERE state = 'ready' AND released_at IS NULL`.
 
 | To see | Command |
 |---|---|
-| builds that wait, with their age | `kubectl -n <run namespace> get pvc -l dev.codespire/publication-hold` |
+| builds that wait on a disk, with their age | `kubectl -n <run namespace> get pvc -l dev.codespire/publication-hold` |
 | every claim, with its unit and what it is for | `kubectl -n <run namespace> get pvc -L dev.codespire/unit,dev.codespire/role` |
 | the run of a unit | `kubectl -n <run namespace> get configmap unit-<id> -o jsonpath='{.metadata.annotations.dev\.codespire/run-id}'` |
 | how full the quota is | `kubectl -n <run namespace> describe resourcequota spire-run-units` |
@@ -438,7 +440,7 @@ claim `unit-<id>-handoff`; pods, Secrets and policies exist only while something
 | `quota_exceeded` in a run's failure | the quota has no room for another claim or pod | let waiting builds finish; free the claim of a stopped one (below); raise `runWorker.runs.quota`; lower `heldRetention`. Then start the work again |
 | `runtime_quota_full` at the verify gate | the same, for the checks of a build | the same, then Retry build |
 | `HANDOFF_LOST` | the build's disk is gone (its node on node-bound storage, or a deleted claim) | the item is built again; use network storage |
-| `CHECKPOINT_MISSING` | a plan step could not read the build before it | Retry build starts from the base |
+| `CHECKPOINT_MISSING` | a plan step could not read the build before it; or a delivery found that the object is gone from the bucket | after a plan step, Retry build starts from the base; after a delivery, the item is built again |
 | `verify_could_not_run` | the checks could not start; only the run worker's log names why | read that log, then Retry build |
 | `publication_permit_expired` | the publisher pod did not push in time | raise `factory.publicationPermitSeconds`; see Slow storage |
 
@@ -761,8 +763,10 @@ Docker does not use the bucket yet.
 
 - **The bucket then has the only copy.** Do not delete the bucket or its objects while builds wait, and set no rule that deletes objects by age.
   A bucket that is gone answers as a build that is gone: the build is lost and must be made again.
-- **A store that is down loses nothing.** A delivery waits and goes on when the store answers. A check says that it could not run. A plan step
-  or a retry that starts from the build fails, and you start it again.
+- **When the store is down,** a delivery waits and goes on when the store answers. A check says that it could not run, and can be
+  repeated. A later plan step that cannot read the store opens the verify gate, and Retry build tries it again.
+- **Press Retry build only when the store answers.** A retry of the first build, or of an item without plan steps, that cannot read the
+  store fails the item. Readmit then builds again from the base, and the build in the bucket is not used.
 - **Keep the quota.** A waiting build needs no claim, but each build slot still needs two while it works. Leave room for builds whose
   upload failed.
 - **A run worker on Kubernetes that this chart did not install** needs `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS=300` on the orchestrator. Its own

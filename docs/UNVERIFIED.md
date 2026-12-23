@@ -36,7 +36,7 @@ evidence would settle it**.
 ## Finished builds in a store, step 3: the readers and the freed disk (2026-12-24, artyomsv/code-spire#683)
 
 **The claim.** On Kubernetes a build that is in the store has no disk, and a check, the next build and the publisher read it from the store. A silent
-store ends no item and loses no build.
+store ends no item at a check, at a delivery and at a later plan step.
 
 **What tests hold it.**
 - **On a cluster** (`StoredBuildOnKindIT`, for the kind jobs of CI with Calico and with Cilium): the claim is deleted; then a check, a build that starts
@@ -45,6 +45,9 @@ store ends no item and loses no build.
 
 **What is open.**
 - **`https` through the fetch proxy, and a store in the same cluster.** Only `http` to a private address ran on a cluster.
+- **A known fault: Retry build while the store is down.** A retry of the first build, or of an item without plan steps, then fails with
+  `RUNTIME_UNAVAILABLE`, and the item fails with it. The build in the bucket is released after the retention, and Readmit builds from the base. A
+  first build that cannot start for another cause failed its item before this change too. This is not repaired; deploy/README.md warns about it.
 - **A corporate proxy.** The line `Upstream none` with an address is tested as text and not with tinyproxy.
 - **The log of the fetch proxy.** That it holds no link is tested with a stand-in for the proxy, which sees only `CONNECT`. No test reads the real log.
 - **A run worker outside the cluster** that gets another address for the store's name than the pods would. The clone gets the worker's address.

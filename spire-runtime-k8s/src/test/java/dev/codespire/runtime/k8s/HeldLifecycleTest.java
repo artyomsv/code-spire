@@ -167,6 +167,19 @@ class HeldLifecycleTest {
         assertEquals(HeldMocks.anchorAndClaim(RUN), held.left(RUN), "it is still listed");
     }
 
+    /** Else the drop is recorded and nobody asks for the disk again. */
+    @Test
+    void aDiskThatIsStillThereAfterAnAcceptedDeleteIsNotCalledGone() {
+        held.seedParked(RUN);
+        server.expect().delete().withPath("/api/v1/namespaces/" + NAMESPACE + "/persistentvolumeclaims/"
+                + UnitNames.handoffClaim(RUN))
+                .andReturn(200, new StatusBuilder().withStatus("Success").withNewDetails().endDetails().build()).always();
+
+        assertFalse(runtime.dropKeptWork(HANDLE, HeldMocks.BINDING));
+
+        assertTrue(runtime.checkpointReadable(HANDLE));
+    }
+
     @Test
     void aDiskThatTheClusterDoesNotRemoveIsNotCalledGone() {
         held.seedParked(RUN);

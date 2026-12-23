@@ -67,6 +67,20 @@ class StoredWorkDropTest {
         assertTrue(base.builds.dropped.isEmpty());
     }
 
+    /** The next worker's sweep frees it. A stopping one asks neither the store nor the cluster. */
+    @Test
+    void aWorkerThatStopsLeavesTheDiskToTheNextOne() {
+        base.builds.isConfirmed = true;
+        base.builds.answer = StoreAnswer.THERE;
+        base.whenStored = () -> base.worker.registry.stop();
+
+        base.execute();
+
+        assertTrue(base.events.contains("build-result"));
+        assertFalse(base.events.contains("drop"));
+        assertEquals(0, base.builds.asked);
+    }
+
     @Test
     void aBuildThatIsOnlyOnItsDiskKeepsIt() {
         base.builds.answer = StoreAnswer.THERE;

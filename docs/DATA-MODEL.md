@@ -402,7 +402,7 @@ does not refuse the delete. A delivery that waits for a store has `work_delivery
 **Run worker V8** (schema `runworker`). `build_store` is this worker's copy of every store: `id`, `revision`, and `connection`
 encrypted with the AAD `worker-build-store:<id>`. When the orchestrator says that the store was deleted, `connection` becomes null and
 `deleted_at` is set. The row stays, so a command that was sent before the delete does not bring the keys back.
-`work_publication_declined` has one row for each permit that was not taken because the store gave no answer: `attempt_id` and
+`work_publication_declined` has one row for each permit that was not taken because the store gave no answer, or that was taken and given back because its publisher could not read the store: `attempt_id` and
 `issued_at` name the permit, and `reported_at` is null until the broker has the report. Rows go a day after the permit expired.
 No row of this schema holds a command with a store: `work_run.execution`, `work_run.permit` and `work_verify.command` are saved without it.
 `work_run` gets:

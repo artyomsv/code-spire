@@ -3,10 +3,10 @@ package dev.codespire.runworker;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import dev.codespire.contract.command.MachineAccountCredential;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunEventRecord;
 import dev.codespire.contract.event.RunResult;
-import dev.codespire.contract.scm.MachineAccountCredential;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.store.SealedBuildStore;
 import dev.codespire.contract.work.WorkRunBinding;

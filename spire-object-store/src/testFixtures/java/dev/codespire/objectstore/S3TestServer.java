@@ -127,7 +127,7 @@ public final class S3TestServer implements AutoCloseable {
         try (S3Client admin = admin()) {
             Instant end = Instant.now().plus(START_LIMIT);
             while (!isMade(admin, end)) {
-                pause();
+                waitABit();
             }
         }
     }
@@ -160,7 +160,7 @@ public final class S3TestServer implements AutoCloseable {
                 .build();
     }
 
-    private static void pause() {
+    private static void waitABit() {
         try {
             Thread.sleep(PAUSE);
         } catch (InterruptedException e) {
