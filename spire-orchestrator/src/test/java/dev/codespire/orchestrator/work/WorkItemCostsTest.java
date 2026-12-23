@@ -21,11 +21,21 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user = "TEST-operator", roles = "spire-admin")
 class WorkItemCostsTest extends WorkCostFixture {
+    private List<WorkItemResource.View> listedItems(String status) {
+        var params = new WorkItemResource.WorkItemListParams();
+        params.offset = "0";
+        params.limit = "200";
+        params.status = status;
+        params.repo = repository.toString();
+        return resource.list(params).items();
+    }
+
     private Costs bothReads() {
         WorkItemResource.View detail = resource.get(itemId);
-        WorkItemResource.View listed = resource.list("0", "200", detail.workflowStatus()).items().stream()
+        WorkItemResource.View listed = listedItems(detail.workflowStatus()).stream()
                 .filter(item -> item.id().equals(itemId)).findFirst().orElseThrow();
         assertEquals(detail.costs(), listed.costs());
+        assertEquals(detail.queue(), listed.queue());
         assertEquals(detail.progress(), listed.progress());
         return detail.costs();
     }
@@ -70,7 +80,7 @@ class WorkItemCostsTest extends WorkCostFixture {
         String second = finished(other, "BUILD", 1);
         seat(second, new Dimension("other", "INPUT"), 300L);
 
-        var rows = resource.list("0", "200", resource.get(itemId).workflowStatus()).items();
+        var rows = listedItems(resource.get(itemId).workflowStatus());
         Costs first = rows.stream().filter(row -> row.id().equals(itemId)).findFirst().orElseThrow().costs();
         Costs last = rows.stream().filter(row -> row.id().equals(other)).findFirst().orElseThrow().costs();
         assertEquals(69_000, first.seatCost().listCostMillicents());

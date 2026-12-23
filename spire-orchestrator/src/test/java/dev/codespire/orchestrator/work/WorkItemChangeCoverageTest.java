@@ -47,11 +47,7 @@ class WorkItemChangeCoverageTest {
 
     private static final Set<String> ITEM = Set.of("work_item", "work_item_gate", "work_run_effect", "work_land_effect",
             "work_item_preparation_attempt", "work_tracker_outbox", "work_step_summary", "work_item_artifact", "work_review_fix",
-<<<<<<< HEAD
-            "factory_run", "llm_charge");
-=======
-            "work_check_log_notice");
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
+            "work_check_log_notice", "factory_run", "llm_charge");
     private static final Set<String> SHARED = Set.of("repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor",
             "scm_provider", "repository_account");
     private static final String ACTION_ONLY = "reached only by an action or a background job; no work-item GET reads it";
@@ -142,14 +138,10 @@ class WorkItemChangeCoverageTest {
     private static Map<String, String> exempt() {
         Map<String, String> exempt = new HashMap<>();
         exempt.put("event_log", "covered: WorkItemStore.append upserts work_item in the same transaction as every work-item event");
-<<<<<<< HEAD
-=======
         exempt.put("build_store", ACTION_ONLY);
         exempt.put("build_store_selection", ACTION_ONLY);
-        exempt.put("factory_run", "step_index is set once when a run is dispatched and never updated; a run in a build slot is " + QUEUE);
         exempt.put("work_verify_effect", QUEUE);
         exempt.put("work_prepare_effect", QUEUE);
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
         exempt.put("operator_seen", "accepted staleness: only the display name beside a past decision");
         exempt.put("llm_catalog_state", "not a work-item read: the model catalog is held in memory and swapped on"
                 + " llm_catalog_changed; no work-item screen shows the row");
@@ -168,11 +160,7 @@ class WorkItemChangeCoverageTest {
                 // Deleting a key asks whether a review round recorded it.
                 "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.
-<<<<<<< HEAD
-                "app_setting", "dlq_entry", "review_status")) {
-=======
-                "app_setting", "dlq_entry", "llm_charge", "review_status", "work_delivery_effect")) {
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
+                "app_setting", "dlq_entry", "review_status", "work_delivery_effect")) {
             exempt.put(table, ACTION_ONLY);
         }
         return Map.copyOf(exempt);

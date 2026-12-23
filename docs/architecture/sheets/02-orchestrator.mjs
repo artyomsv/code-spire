@@ -109,11 +109,7 @@ export default {
       ['Dashboard API', '`web`, `ws`, and each package above', 'REST under `/api`. WebSockets: reviews, runs, run transcript, work items, attention, timeline.'],
     ] },
     { h: 'Data it owns', p: [
-<<<<<<< HEAD
-      'Postgres schema `orchestrator`, migrations V1 to V153. The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item, settings and registries, the charge ledger, factory runs and harness credentials, work items, and dead letters.',
-=======
-      'Postgres schema `orchestrator`, migrations V1 to V163. The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs, API keys and seats, work items, and dead letters.',
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
+      'Postgres schema `orchestrator`, migrations V1 to V164. The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs, API keys and seats, work items, and dead letters.',
       'Sensitive fields (findings, context, credentials, work outbox) are encrypted with Tink before they are stored.',
     ] },
     { h: 'Calls to outside systems', items: [

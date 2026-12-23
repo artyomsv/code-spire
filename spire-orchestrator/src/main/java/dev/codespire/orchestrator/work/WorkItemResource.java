@@ -2,9 +2,9 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.*;
-import dev.codespire.orchestrator.web.ListPage;
-import dev.codespire.orchestrator.factory.WorkItemCostReader;
 import dev.codespire.orchestrator.factory.WorkItemCostReader.Costs;
+import dev.codespire.orchestrator.web.ListPage;
+import dev.codespire.orchestrator.web.PageParams;
 import dev.codespire.worksource.*;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
@@ -113,31 +113,9 @@ public class WorkItemResource {
                         */
                        List<dev.codespire.orchestrator.operator.OperatorDirectory.Operator> operators,
                        /** The factory writes this item's specification and plan (M4 slice 3), so readmit may regenerate them. */
-<<<<<<< HEAD
-                       boolean generated, WorkRefusalAnswers.RefusalDecision refusalDecision, Costs costs) {
-        public View(String id, UUID sourceId, UUID repositoryId, String repository, String issueKey, String trackerUrl,
-                       long generation, String phase, String workflowStatus, String reason, Profile profile, long revision,
-                       Instant updatedAt, List<WorkPolicy.IgnoredLabel> ignoredLabels, List<Milestone> events,
-                       Map<WorkPolicy.Phase,String> effectiveModes, Map<WorkPolicy.Phase,String> admittedModes,
-                       String policyReason, Profile ceiling, List<WorkPolicy.AppliedLabel> appliedLabels,
-                       WorkPolicyLimits effectiveLimits,WorkPolicyLimits admittedLimits,WorkGate gate,WorkProgress progress,
-                       WorkPreparation preparation,List<Build> builds,WorkControl control,
-                       List<WorkSourceRegistry.Person> people,
-                       WorkPreparationSweep.Health preparationHealth,
-                       LandView land,
-                       List<dev.codespire.orchestrator.operator.OperatorDirectory.Operator> operators,
-                       boolean generated, WorkRefusalAnswers.RefusalDecision refusalDecision) {
-            this(id,sourceId,repositoryId,repository,issueKey,trackerUrl,generation,phase,workflowStatus,reason,
-                    profile,revision,updatedAt,ignoredLabels,events,effectiveModes,admittedModes,policyReason,ceiling,
-                    appliedLabels,effectiveLimits,admittedLimits,gate,progress,preparation,builds,control,people,
-                    preparationHealth,land,operators,generated,refusalDecision,Costs.EMPTY);
-        }
-    }
-=======
                        boolean generated, WorkRefusalAnswers.RefusalDecision refusalDecision,
                        /** The item's place in the line for a build slot; null when it does not wait for one. */
-                       FactoryQueueView.Place queue) {}
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
+                       FactoryQueueView.Place queue, Costs costs) {}
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code
@@ -194,41 +172,18 @@ public class WorkItemResource {
     }
 
     @GET
-<<<<<<< HEAD
-    public ListPage<View> list(@QueryParam("offset") String offset, @QueryParam("limit") String limit,
-                               @QueryParam("status") String status) {
-        ListPage<String> page = pages.ids(offset, limit, status);
-        Map<String, Costs> prices = costs.read(page.items());
-        List<View> items = page.items().stream().map(id -> get(id, prices.getOrDefault(id, Costs.EMPTY))).toList();
-        return new ListPage<>(items, page.total(), page.offset(), page.limit(), page.counts());
-=======
     public ListPage<View> list(@BeanParam WorkItemListParams params) {
         PageParams page = PageParams.parse(params.offset, params.limit);
         var moment = snapshot.page(new WorkItemSnapshot.Query(page, params.statuses(), params.repo));
         ListPage<WorkItemSnapshot.Facts> items = moment.read();
         return new ListPage<>(items.items().stream().map(item -> view(item, moment.places())).toList(), items.total(),
                 items.offset(), items.limit(), items.counts());
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
     }
-
-    @Inject WorkItemCostReader costs;
-    @Inject WorkItemPage pages;
 
     @GET @Path("/{id}")
     public View get(@PathParam("id") String id) {
-<<<<<<< HEAD
-        return get(id, costs.read(List.of(id)).getOrDefault(id, Costs.EMPTY));
-    }
-
-    private record Lookup(List<EventEnvelope> events, WorkItemEvent item, WorkSourceRegistry.Source source) {}
-
-    private Lookup lookup(String id) {
-        List<EventEnvelope> events;
-        try { events = store.history(id); }
-=======
         WorkItemSnapshot.Moment<WorkItemSnapshot.Facts> moment;
         try { moment = snapshot.item(id); }
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
         catch (IllegalArgumentException invalid) { throw new NotFoundException(); }
         return view(moment.read(), moment.places());
     }
@@ -240,14 +195,6 @@ public class WorkItemResource {
         if (events.isEmpty()) throw new NotFoundException();
         WorkItemEvent item = (WorkItemEvent) events.getLast().payload();
         WorkSourceRegistry.Source source = sources.get(item.sourceId()).orElseThrow(NotFoundException::new);
-        return new Lookup(events, item, source);
-    }
-
-    private View get(String id, Costs prices) {
-        Lookup found = lookup(id);
-        List<EventEnvelope> events = found.events();
-        WorkItemEvent item = found.item();
-        WorkSourceRegistry.Source source = found.source();
         WorkPolicy.Profile selected = item.policy().selected();
         return new View(id, item.sourceId(), item.repositoryId(), source.repository().full(), item.issue().issueKey(), item.issue().link().toString(),
                 item.generation(), item.phase(), item.workflowStatus(), item.reason(),
@@ -257,11 +204,7 @@ public class WorkItemResource {
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 sweep.health(id,item.generation()).orElse(null),land(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-<<<<<<< HEAD
-                item.draft()!=null,refusals.decisionOf(item),prices);
-=======
-                item.draft()!=null,refusals.decisionOf(item),places.get(id));
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
+                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs());
     }
 
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
@@ -334,14 +277,8 @@ public class WorkItemResource {
 
     @GET @Path("/{id}/tracker")
     public Tracker tracker(@PathParam("id") String id) {
-<<<<<<< HEAD
-        Lookup found = lookup(id);
-        WorkItemEvent item = found.item();
-        WorkSourceRegistry.Source source = found.source();
-=======
         WorkItemEvent item = known(id);
         WorkSourceRegistry.Source source = sources.get(item.sourceId()).orElseThrow(NotFoundException::new);
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
         FutureTask<WorkSource.Fetch> task = new FutureTask<>(() -> sources.client(source).fetch(item.issue()));
         Thread.ofVirtual().start(task);
         try {

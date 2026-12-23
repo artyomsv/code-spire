@@ -4,16 +4,12 @@ import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.work.PayWith;
 import dev.codespire.orchestrator.readmodel.SeatCost;
 import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.inject.Inject;
 import java.sql.*;
 import java.util.*;
-import javax.sql.DataSource;
 
 /** Display only. A page and a single item both read all generations in one ledger snapshot. */
 @ApplicationScoped
 public class WorkItemCostReader {
-    @Inject DataSource dataSource;
-
     public record Run(String runId, String kind, RunCost cost, RunCost listCost) {}
     public record Costs(long costMillicents, SeatCost seatCost, List<Run> runs) {
         public static final Costs EMPTY = new Costs(0, new SeatCost(0, 0, 0, 0, 0), List.of());
@@ -41,16 +37,13 @@ public class WorkItemCostReader {
              ORDER BY r.work_item_id, r.started_at, r.run_id
             """;
 
-    public Map<String, Costs> read(List<String> ids) {
+    public Map<String, Costs> read(Connection connection, List<String> ids) throws SQLException {
         if (ids.isEmpty()) return Map.of();
-        try (Connection connection = dataSource.getConnection();
-             PreparedStatement statement = connection.prepareStatement(SQL)) {
+        try (PreparedStatement statement = connection.prepareStatement(SQL)) {
             statement.setArray(1, connection.createArrayOf("text", ids.toArray(String[]::new)));
             try (ResultSet rows = statement.executeQuery()) {
                 return collect(rows);
             }
-        } catch (SQLException failure) {
-            throw new IllegalStateException("Could not read work-item costs", failure);
         }
     }
 

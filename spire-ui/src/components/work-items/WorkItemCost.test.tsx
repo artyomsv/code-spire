@@ -4,14 +4,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../api';
 import * as auth from '../../auth';
 import { FakeSocket } from '../../test/fakeSocket';
+import { mockFeedAndQueue } from '../../test/workItemFeed';
 import { renderWithQuery } from '../../test/queryWrapper';
 import type { WorkItemRun } from './workItemTypes';
 import WorkItems from './WorkItems';
 import WorkItemDetail from './WorkItemDetail';
 
 beforeEach(() => {
-  FakeSocket.sockets = [];
-  vi.stubGlobal('WebSocket', FakeSocket);
+  mockFeedAndQueue();
+  vi.spyOn(api, 'getWorkItemRepositories').mockResolvedValue([]);
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-viewer', roles: ['spire-viewer'] });
   vi.spyOn(api, 'getWorkItemTracker').mockResolvedValue({ title: 'TEST-ticket', body: '', trackerStatus: 'closed' });
 });

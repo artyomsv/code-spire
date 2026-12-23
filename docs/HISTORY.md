@@ -4261,28 +4261,6 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   their item, and no way to stop a handed-over item; each is fixed with a test. Review `approve` waits as before. The work item page lists the rounds.
   Upgrade: roll the orchestrator (V152) with the dashboard.
 
-<<<<<<< HEAD
-## Work-item subscription prices
-
-Both work-item GETs return a display-only `costs` object. Its `costMillicents` is the known API subtotal,
-`seatCost` carries the Reviews payer counts, missing-price counts and subscription subtotal, and `runs`
-lists each associated run by start time and ID with its kind, cost and list price. The orchestrator reads
-one page of run charges together, including specification, plan and retry runs across generations.
-Archived and review charges are excluded. Workflow progress and limits still use recorded usage.
-A terminal run missing its entire charge counts as one unpriced call for its recorded payer. Pending runs,
-review runs and failures known to precede the agent do not add a missing call.
-V153 queues run and charge changes durably. After commit, the publisher locks the affected runs to
-identify their current owners and notifies the existing change feed. Reassignments queue both owners.
-If publication fails, the changes stay queued for retry and the recorded spend remains committed.
-
-The list and detail share the Reviews cost formatting. Each shows real API spend above the blue
-subscription price when both apply. Each payer has its own missing-price count and tooltip. The
-workflow warning for unknown usage remains visible even when a subscription price is known.
-
-Run history on the detail page links each run ID and shows its kind and individual price using the
-Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
-A work-item notice refreshes the run rows and totals together from the same detail response.
-=======
 - **Review fix round history (2026-12-21).** V156 adds `target_kind` to distinguish checks from
   findings and keeps existing rounds as findings. A `ci_failed` round records the failed push in
   `fixed_head` with `still_open` unknown because the review was skipped. The dashboard shows both
@@ -4780,4 +4758,24 @@ artyomsv/code-spire#682 there is none.
 
 **To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
 an older one cannot read. A deleted place has no keys, and the older setting page cannot read it. Then use the backup.
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
+
+## Work-item subscription prices
+
+Both work-item GETs return a display-only `costs` object. Its `costMillicents` is the known API subtotal,
+`seatCost` carries the Reviews payer counts, missing-price counts and subscription subtotal, and `runs`
+lists each associated run by start time and ID with its kind, cost and list price. The orchestrator reads
+one page of run charges together, including specification, plan and retry runs across generations.
+Archived and review charges are excluded. Workflow progress and limits still use recorded usage.
+A terminal run missing its entire charge counts as one unpriced call for its recorded payer. Pending runs,
+review runs and failures known to precede the agent do not add a missing call.
+V164 queues run and charge changes durably. After commit, the publisher locks the affected runs to
+identify their current owners and notifies the existing change feed. Reassignments queue both owners.
+If publication fails, the changes stay queued for retry and the recorded spend remains committed.
+
+The list and detail share the Reviews cost formatting. Each shows real API spend above the blue
+subscription price when both apply. Each payer has its own missing-price count and tooltip. The
+workflow warning for unknown usage remains visible even when a subscription price is known.
+
+Run history on the detail page links each run ID and shows its kind and individual price using the
+Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
+A work-item notice refreshes the run rows and totals together from the same detail response.

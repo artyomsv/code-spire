@@ -1,9 +1,5 @@
-<<<<<<< HEAD
 import type { WorkItemSummary } from './components/work-items/workItemTypes';
-import type { CheckCounts, ReviewRepository } from './reviewListTypes';
-=======
 import type { ReviewChecksState, ReviewRepository } from './reviewListTypes';
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
 import type { PayerModels, SeatCost } from './reviewPayers';
 import { apiFetch } from './auth';
 import { workReason } from './components/work-items/workReasons';
