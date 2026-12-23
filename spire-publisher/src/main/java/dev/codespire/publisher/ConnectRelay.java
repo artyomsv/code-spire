@@ -42,6 +42,8 @@ final class ConnectRelay implements AutoCloseable {
     /** @param target the address and the port of the store */
     static ConnectRelay to(String target, InetSocketAddress proxy) throws StoreUnavailableException {
         try {
+            // Loopback, so only this pod can connect, and the clone that opens it ends before the agent starts.
+            // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
             ServerSocket door = new ServerSocket(0, BACKLOG, InetAddress.ofLiteral("127.0.0.1"));
             ConnectRelay relay = new ConnectRelay(door, proxy, target);
             Thread.ofVirtual().start(relay::accept);
@@ -69,6 +71,8 @@ final class ConnectRelay implements AutoCloseable {
 
     /** A failure only cuts the connection: the client then says that the store is unreachable. */
     private void serve(Socket client) {
+        // A relay is only for a store without TLS, at a private address that was checked. The build in it is encrypted.
+        // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
         Socket tunnel = new Socket();
         try (client; tunnel) {
             keep(client);

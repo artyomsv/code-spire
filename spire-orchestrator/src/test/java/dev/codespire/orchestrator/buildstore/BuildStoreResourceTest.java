@@ -279,7 +279,7 @@ class BuildStoreResourceTest extends BuildStoreFixture {
     void aSaveIsInTheLogWithoutItsPlace() {
         save(store("test-bucket", "")).statusCode(200);
         assertTrue(logged().stream().anyMatch(line -> line.startsWith("Selected build store ")
-                && line.endsWith("on Kubernetes a build in it has no disk")));
+                && line.endsWith("a build in it may have no disk")));
         assertFalse(logged().stream().anyMatch(line -> line.contains("store.invalid")));
     }
 
