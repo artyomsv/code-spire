@@ -303,8 +303,11 @@ public class FactoryRunProjection {
     /**
      * Held-build facts, distinct from a remote push and from a completed work item. {@code stepIndex} is the plan step the
      * run built (0-based) and {@code stepTotal} the item's plan length, both null for a build that is no plan step (§6.9).
+     * {@code heldIn} is {@code DISK} or {@code STORE}, null while the build is not finished. {@code heldWhy} is one word for
+     * why it is on a disk although a build store was selected, and null when none was.
      */
-    public record RunPublication(String workItemId,String checkpointHead,Instant readyAt,Long activeWallSeconds,Integer stepIndex,Integer stepTotal) {}
+    public record RunPublication(String workItemId,String checkpointHead,Instant readyAt,Long activeWallSeconds,Integer stepIndex,Integer stepTotal,
+                                 String heldIn,String heldWhy) {}
 
     /**
      * One row of the runs list — a LIST shape, deliberately not {@link RunView}.
@@ -464,7 +467,7 @@ public class FactoryRunProjection {
                        r.pushed_ref, r.review_id, r.finding_ref, r.failure_cause,
                        r.started_at, r.ended_at, r.pr_url, r.pr_error, r.agent_started_at,
                        r.work_item_id, r.checkpoint_head, r.work_ready_at, r.active_wall_seconds,
-                       r.step_index, w.step_total,
+                       r.step_index, w.step_total, r.held_in, r.held_why, r.asked_store_id,
                        charge.priced_millicents, charge.unpriced_lines, charge.line_count,
                        charge.seat_lines, charge.unlisted_lines, charge.list_cost
                   FROM factory_run r
@@ -1111,6 +1114,7 @@ public class FactoryRunProjection {
     }
 
     private void workReady(RunResult.RunWorkReady ready) {
+        RunPlaces.record(dataSource, ready);
         // A terminal publication may arrive first on redelivery. Preserve its status while
         // recording the independent build evidence needed by delivery and the operator view.
         update("""
@@ -1421,7 +1425,7 @@ public class FactoryRunProjection {
                        r.workspace, r.slug, r.subject, r.attempt, r.base_branch, r.base_commit, r.branch, r.pushed_as,
                        r.review_id, r.finding_ref, r.task_summary, r.started_at, r.ended_at,
                        r.work_item_id, r.checkpoint_head, r.work_ready_at, r.active_wall_seconds,
-                       r.step_index, w.step_total,
+                       r.step_index, w.step_total, r.held_in, r.held_why, r.asked_store_id,
                        h.label AS credential_label, h.type AS credential_type, h.auth_mode AS credential_auth_mode
                   FROM factory_run r
                   LEFT JOIN harness_credential h ON h.id = r.harness_credential_id
@@ -1463,7 +1467,8 @@ public class FactoryRunProjection {
     private static RunPublication publicationOf(ResultSet rs) throws SQLException {
         String item=rs.getString("work_item_id");
         return item==null?null:new RunPublication(item,rs.getString("checkpoint_head"),instant(rs,"work_ready_at"),rs.getObject("active_wall_seconds",Long.class),
-                stepIndexOf(rs),stepIndexOf(rs)==null?null:rs.getObject("step_total",Integer.class));
+                stepIndexOf(rs),stepIndexOf(rs)==null?null:rs.getObject("step_total",Integer.class),
+                RunPlaces.heldIn(rs),RunPlaces.heldWhy(rs));
     }
 
     /** The plan step a run built, read once as a nullable column: getInt would turn "no step" into step 1. */

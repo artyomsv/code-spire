@@ -6,6 +6,7 @@ import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkVerification;
 import dev.codespire.orchestrator.factory.BuildDefaults;
+import dev.codespire.orchestrator.buildstore.SealedBuildStores;
 import dev.codespire.orchestrator.factory.RunLaunch;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -32,6 +33,7 @@ public class WorkVerifyDispatcher {
     @Inject WorkVerifyTransport transport;
     @Inject WorkVerifyResults results;
     @Inject FactorySlots slots;
+    @Inject SealedBuildStores stores;
 
     /** @return whether the check holds a slot now: it was sent, or nobody can say that it was not
      *  @throws NoFreeSlot when the check may go and no slot is free for it */
@@ -87,8 +89,8 @@ public class WorkVerifyDispatcher {
                 ps.setObject(2, turn.attemptId());
                 ps.executeUpdate();
             }
+            return command.withStore(stores.holding(c, command.runId(), command.runId()).orElse(null));
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-        return command;
     }
 
     /** Locks the item and the row to the end of the transaction. @return the check if it still waits; a stale one is refused */

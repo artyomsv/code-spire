@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.factory;
 import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkArtifact;
+import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import io.smallrye.common.annotation.Blocking;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -38,6 +39,9 @@ public class RunResultSaga {
     dev.codespire.orchestrator.work.WorkItemRunBridge workItems;
 
     @Inject
+    dev.codespire.orchestrator.work.WorkDeliveryStores deliveryStores;
+
+    @Inject
     dev.codespire.orchestrator.work.WorkDraftResults drafts;
 
     @Inject
@@ -62,6 +66,11 @@ public class RunResultSaga {
         // An observation is no run outcome: it is stored against the seat, and nothing below applies to it.
         if (result instanceof RunCredentialObserved observed) {
             credentials.observed(observed);
+            return;
+        }
+        // No outcome either: the run is as it was, and only its delivery waits.
+        if (result instanceof RunWorkStoreUnavailable unanswered) {
+            deliveryStores.onUnavailable(unanswered);
             return;
         }
         MDC.put(MDC_RUN_ID, result.runId());

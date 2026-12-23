@@ -747,7 +747,11 @@ docs/HISTORY.md, "Upgrading (one pool of provider keys)", first.
 Settings → General → **Build storage** says where a finished build is to be kept while it waits. **Disk** is the default and
 needs nothing. **S3** is any S3-compatible bucket: a cloud store, or one of your own such as Garage or SeaweedFS.
 
-Today the setting is only saved and tested. Every build is still kept on disk; a later release starts to use the bucket.
+Today every build is still kept on disk, also with S3 selected; a later release starts to use the bucket.
+
+A place that you no longer use stays in the card with its keys, because a build may be in it. You can delete it when no open
+work item has a build there. Wait first for as long as `SPIRE_RUN_HELD_RETENTION` says (7 days by default) after the last work item
+ended: the run worker deletes the objects in that time and needs the keys for it. Later they stay in the bucket.
 
 1. Make a bucket that nothing else writes to. The app does not make it.
 2. Make a key that may do only what is needed:

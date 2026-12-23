@@ -21,7 +21,7 @@ export interface BuildStoreSetting {
   /** Goes back with a save. The server refuses a save of values that somebody else changed since. */
   revision: number;
   /** The places that were selected before. The server keeps them with their keys. */
-  earlier: SavedPlace[];
+  earlier: EarlierPlace[];
 }
 
 /** A place that has saved keys, as far as a page may know them. */
@@ -32,6 +32,15 @@ export interface SavedPlace {
   pathStyle: boolean;
   accessKeyEnd: string | null;
   secretSet: boolean;
+}
+
+/** A place that was selected before. */
+export interface EarlierPlace extends SavedPlace {
+  id: string;
+  /** Builds of work items that have not ended. The server refuses to delete the place while there is one. */
+  waitingBuilds: number;
+  /** When the newest build that was ever kept there finished; null when there was none. */
+  newestKeptAt: string | null;
 }
 
 /** A store as the form sends it. Two empty keys mean the saved ones. */
@@ -75,6 +84,13 @@ export async function putBuildStore(revision: number, store: BuildStoreValues | 
   const res = await send(PATH, 'PUT', store ? { kind: 'S3', revision, ...store } : { kind: 'DISK', revision });
   if (res.status === CONFLICT) throw new StaleBuildStoreError(CHANGED);
   if (!res.ok) return throwResponse(res, 'Failed to save the build storage');
+  return res.json();
+}
+
+/** Deletes an earlier place and its saved keys. The server's own sentence says why it refuses. */
+export async function deleteBuildStore(id: string): Promise<BuildStoreSetting> {
+  const res = await apiFetch(`${PATH}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (!res.ok) return throwResponse(res, 'Failed to delete the S3 place');
   return res.json();
 }
 

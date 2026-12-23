@@ -20,6 +20,7 @@ public class WorkRunAssembly {
     @Inject RunCredentials credentials;
     @Inject dev.codespire.orchestrator.work.WorkVerifyHistory verifyHistory;
     @Inject dev.codespire.orchestrator.work.WorkStepAssembly steps;
+    @Inject dev.codespire.orchestrator.buildstore.SealedBuildStores stores;
     public record Prepared(RunCommand.ExecuteWorkRun command,FactoryRunProjection.QueuedRun row) {}
 
     /**
@@ -116,6 +117,9 @@ public class WorkRunAssembly {
             if(step.start().required())held=held.requiringCheckpoint();
             row=row.atStep(step.index());
         }
+        // Where the finished build is to go, and where the build it starts from is: that one may be in an earlier store.
+        held=held.withStore(stores.selected(c,id).orElse(null));
+        if(held.execution().startFromRunId()!=null)held=held.withStartStore(stores.holding(c,held.execution().startFromRunId(),id).orElse(null));
         return new Prepared(held,subscription?row.paidBySubscription():row);
     }
 

@@ -1382,7 +1382,9 @@ export interface RunListEntry {
   /** Absent on standalone runs and older servers; these are observed held-build facts. */
   /** stepIndex (0-based) and stepTotal name the plan step a run built (M4 slice 3); null or absent for any other build. */
   publication?: { workItemId: string; checkpointHead: string | null; readyAt: string | null; activeWallSeconds: number | null;
-    stepIndex?: number | null; stepTotal?: number | null } | null;
+    stepIndex?: number | null; stepTotal?: number | null;
+    /** DISK or STORE, null until the build is finished; heldWhy is one word for why it is on a disk although S3 was selected. */
+    heldIn?: string | null; heldWhy?: string | null } | null;
   /** Present exactly when a seat paid: the API price of its tokens, or a null figure when none is known. */
   listCost?: RunCost | null;
 }

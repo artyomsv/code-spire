@@ -92,8 +92,16 @@ export function useBuildStoreEditor(initial: BuildStoreSetting) {
     return { tested: await testBuildStore(saved.revision, valuesOf(form, keys.read())) };
   }
 
+  /** What is typed stays. A test spoke about keys that may be deleted now, so it does not count any more. */
+  function deleted(left: BuildStoreSetting) {
+    writeLive(client, buildStoreKey, left);
+    setState(current => ({ ...current, saved: { ...current.saved, earlier: left.earlier }, tested: null,
+      notice: 'The S3 place is deleted.', error: null }));
+  }
+
   return {
     state,
+    deleted,
     keyInputs: keys.inputs,
     change: (changed: Partial<BuildStoreForm>) => setState(current => edited(current, changed)),
     save: () => void run('save', save),

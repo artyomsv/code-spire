@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { buildStoreKey, getBuildStore, type BuildStoreSetting } from '../buildStoreApi';
 import BuildStoreFields from './BuildStoreFields';
+import EarlierBuildStores from './EarlierBuildStores';
 import { describe, isChanged, testMessage } from './buildStoreForm';
 import { messageOf, useBuildStoreEditor, type EditorState } from './useBuildStoreEditor';
 
@@ -45,7 +46,7 @@ export default function BuildStoreCard() {
 }
 
 function BuildStoreEditor({ initial }: { initial: BuildStoreSetting }) {
-  const { state, keyInputs, change, save, test, showSaved } = useBuildStoreEditor(initial);
+  const { state, keyInputs, change, save, test, showSaved, deleted } = useBuildStoreEditor(initial);
   return (
     <>
       <fieldset
@@ -58,6 +59,7 @@ function BuildStoreEditor({ initial }: { initial: BuildStoreSetting }) {
       </fieldset>
       <StatusNotes state={state} onShowSaved={showSaved} />
       <Actions state={state} onTest={test} onSave={save} />
+      <EarlierBuildStores places={state.saved.earlier} busy={state.busy !== null} onDeleted={deleted} />
     </>
   );
 }
@@ -67,9 +69,6 @@ function StatusNotes({ state, onShowSaved }: { state: EditorState; onShowSaved: 
   return (
     <>
       <p className="prov-sub">After a change, builds that wait already stay where they are.</p>
-      {saved.earlier.length > 0 && (
-        <p className="prov-sub">Earlier S3 places that are kept with their keys: {saved.earlier.length}.</p>
-      )}
       {form.kind === 'S3' && isChanged(form, saved) && !tested?.ok && (
         <p className="prov-sub">These values have not passed a test. You can save them, but test them first.</p>
       )}

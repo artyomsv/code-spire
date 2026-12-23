@@ -38,6 +38,8 @@ public class WorkDelivery {
     @Inject WorkLandFixes landFixes;
     @Inject WorkStepSummaries summaries;
     @Inject PublicationPermitLifetime permitLifetime;
+    @Inject WorkDeliveryStores deliveryStores;
+    @Inject dev.codespire.orchestrator.buildstore.SealedBuildStores buildStores;
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
     record Effect(UUID attempt,String item,long generation,String run,String state,Instant expires,byte[] request) {}
     /** @param kept a land fix's pull request, which the push updated: delivery completes on it and opens none (M4 land) */
@@ -84,6 +86,10 @@ public class WorkDelivery {
             }
         }
         WorkItemEvent item=store.load(effect.item());
+        // Before the evidence is read from the forge: a store may be down for hours, and each pass would read it again.
+        // Only while the item waits for this delivery: one that ended is refused below, whatever its store says.
+        if("pending".equals(effect.state()) && "active".equals(item.workflowStatus()) && id.equals(item.progress().attemptId())
+                && deliveryStores.mustWait(id,effect.run()))return;
         if("proposing".equals(effect.state()) && Set.of("suspended","retired").contains(item.workflowStatus())) {
             observeHeldProposal(effect,item);return;
         }
@@ -198,9 +204,12 @@ public class WorkDelivery {
                 var command=new RunCommand.PublishWorkRun(effect.run(),new WorkPublicationPermit(execution.build(),effect.attempt(),execution.head(),
                         issued,expires,item.policy().limits().protectedPaths().stream().sorted().toList()),credentials.packScm(effect.run(),account.botUsername(),account.secret()));
                 // The push may land only while the item branch is still at the approved head, and excuses only the base tip the land effect read.
-                if(fix!=null)command=new RunCommand.PublishWorkRun(command.runId(),command.permit().onExistingBranch(fix.approvedHead(),fix.baseTip()),command.scmCredential());
-                try(PreparedStatement ps=c.prepareStatement("UPDATE work_delivery_effect SET state='publishing',permit=?,permit_expires_at=?,reason=NULL WHERE attempt_id=?")) {
-                    ps.setBytes(1,encode(command,"work-delivery-permit:"+effect.attempt()));ps.setTimestamp(2,Timestamp.from(expires));ps.setObject(3,effect.attempt());ps.executeUpdate();
+                if(fix!=null)command=command.withPermit(command.permit().onExistingBranch(fix.approvedHead(),fix.baseTip()));
+                command=command.withStore(buildStores.holding(c,effect.run(),effect.run()).orElse(null));
+                try(PreparedStatement ps=c.prepareStatement("UPDATE work_delivery_effect SET state='publishing',permit=?,permit_expires_at=?,reason=CASE WHEN reason=? THEN reason END WHERE attempt_id=?")) {
+                    // The wait for a build store stays named until the push: the run worker may have no answer either.
+                    ps.setBytes(1,encode(command,"work-delivery-permit:"+effect.attempt()));ps.setTimestamp(2,Timestamp.from(expires));
+                    ps.setString(3,WorkDeliveryStores.REASON);ps.setObject(4,effect.attempt());ps.executeUpdate();
                 }
                 return new Claim(command,null,null);
             }

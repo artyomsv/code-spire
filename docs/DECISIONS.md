@@ -6,8 +6,8 @@ Architecture decision records for Code Spire. Newest first.
 
 ## ADR-053 — A store for finished builds is set in the app, and disk stays the default
 
-**Status:** the setting is built (artyomsv/code-spire#673, 2026-12-23) and tested in CI, not live-proven. No build is stored in
-a bucket yet: that is artyomsv/code-spire#674 and artyomsv/code-spire#682.
+**Status:** the setting (artyomsv/code-spire#673) and the messages, tables and commands (artyomsv/code-spire#674) are built (2026-12-23)
+and tested in CI, not live-proven. No build is stored in a bucket yet: that is artyomsv/code-spire#682.
 
 **Context.** A finished build waits on disk for its decision: a claim on Kubernetes, a volume on Docker. With several builds at a
 time these disks fill the quota, and a claim ties a build to the node or the zone of its disk. An S3-compatible bucket has
@@ -35,7 +35,23 @@ neither limit. Many installations have no such store, so it cannot be required.
 - **A module of its own, `spire-object-store`,** on the AWS SDK for Java 2 with its Apache client. No type of the SDK is in its
   public surface. It is not the `BlobStore` port, which holds review context in Postgres.
 
-**Consequences.** The orchestrator grows by the AWS SDK. A store that is reached only through a proxy cannot be used, because a
+**Amended 2026-12-23 (artyomsv/code-spire#674, step 1: messages, tables, the object and the commands; built, tested in CI, no build
+is moved yet).**
+- **One object for each build: its last bundle, encrypted.** A test proves that this one bundle is enough for a check, for the
+  next step after several steps, and for a publication. So nothing else of the disk has to be kept.
+- **The object is named in the row before it can exist.** The claim of a build writes the store, the name and the data key. A
+  crash after the upload therefore leaves a debt that a sweep pays, and never an object that nobody knows.
+- **The disk is the copy until the store confirmed the object.** A failed upload keeps the disk and the build goes on.
+- **Only "404" means that a build is lost.** Every other answer, and none, is `STORE_UNAVAILABLE`: a check, a step or a
+  delivery then waits or fails with that name, and nothing is released.
+- **A delivery waits for a silent store.** The orchestrator asks before it sends a permit, at most once a minute for each store. The
+  run worker asks before it claims the permit, and else claims nothing. Neither cancels the run. The bell names the store.
+- **The keys travel two ways.** Each command brings the stores it needs. `cs.build-stores` brings all of them after a change and
+  every ten minutes, because the sweep needs the keys of a store for which no command comes any more.
+- **Only an admin deletes a store,** and not while an open work item needs it. A list that does not name a store removes
+  nothing: only its id among the deleted ones does. Time alone deletes nothing, because a ready build waits with no limit.
+
+**Consequences.** The orchestrator grows by the AWS SDK, and since artyomsv/code-spire#674 the run worker too. A store that is reached only through a proxy cannot be used, because a
 proxy looks names up itself and the check would see the proxy. A save does not need a passed test, so a wrong setting can be
 saved; the form warns. MinIO is no longer named as the store to install, because its repository is archived.
 

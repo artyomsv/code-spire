@@ -11,6 +11,7 @@ import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -39,6 +40,19 @@ class BuildStoreSettings {
     @Inject
     BuildStoreCipher cipher;
 
+    @Inject
+    BuildStoreUse use;
+
+    /** The place is selected, or builds still need it. Nothing was changed. */
+    static final class StoreInUseException extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        StoreInUseException(String message) {
+            super(message);
+        }
+    }
+
     /** Somebody saved the setting after it was read. Nothing was changed. */
     static final class StaleSettingException extends RuntimeException {
 
@@ -58,8 +72,11 @@ class BuildStoreSettings {
     record Shown(int revision, ShownPlace selected, List<ShownPlace> earlier) {
     }
 
-    /** @param accessKey null when the keys cannot be decrypted */
-    record ShownPlace(UUID id, StoreLocation location, String accessKey) {
+    /**
+     * @param accessKey null when the keys cannot be decrypted
+     * @param use       which builds need this place
+     */
+    record ShownPlace(UUID id, StoreLocation location, String accessKey, BuildStoreUse.Use use) {
 
         @Override
         public String toString() {
@@ -78,8 +95,32 @@ class BuildStoreSettings {
 
     Shown shown() {
         Setting setting = rows.setting();
-        return new Shown(setting.revision(), setting.selected().map(this::shownPlace).orElse(null),
-                setting.earlier().stream().map(this::shownPlace).toList());
+        Map<UUID, BuildStoreUse.Use> uses = use.all();
+        return new Shown(setting.revision(), setting.selected().map(place -> shownPlace(place, uses)).orElse(null),
+                setting.earlier().stream().map(place -> shownPlace(place, uses)).toList());
+    }
+
+    /**
+     * Deletes a place that was selected before, with its keys. Never while a build needs it: nobody could read that build
+     * any more.
+     *
+     * @return the setting, or empty when there is no such place
+     */
+    @Transactional
+    Optional<Shown> delete(UUID id) {
+        rows.lockRevision(); // A save may bring the place back; one of the two waits for the other.
+        if (!rows.lock(id)) {
+            return Optional.empty();
+        }
+        if (id.equals(rows.setting().selectedId())) {
+            throw new StoreInUseException("This build store is selected. Select disk or another store first.");
+        }
+        int waiting = use.all().getOrDefault(id, BuildStoreUse.Use.NONE).waiting();
+        if (waiting > 0) {
+            throw new StoreInUseException(waiting + " build(s) of work items that have not ended need this build store.");
+        }
+        rows.delete(id);
+        return Optional.of(shown());
     }
 
     /** Selects disk for finished builds. */
@@ -144,8 +185,9 @@ class BuildStoreSettings {
         return keysOf(source).orElseThrow(() -> new InvalidStoreException(KEYS_UNREADABLE));
     }
 
-    private ShownPlace shownPlace(StoreRow place) {
-        return new ShownPlace(place.id(), place.location(), keysOf(place).map(StoreKeys::accessKey).orElse(null));
+    private ShownPlace shownPlace(StoreRow place, Map<UUID, BuildStoreUse.Use> uses) {
+        return new ShownPlace(place.id(), place.location(), keysOf(place).map(StoreKeys::accessKey).orElse(null),
+                uses.getOrDefault(place.id(), BuildStoreUse.Use.NONE));
     }
 
     private Optional<StoreKeys> keysOf(StoreRow store) {

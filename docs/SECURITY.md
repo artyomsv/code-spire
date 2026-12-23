@@ -192,6 +192,15 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   was saved before uses its own keys, and a new path in the selected bucket takes those of the selected place. The card shows
   which one by the end of the access key. A typed key stays in its input and is cleared by a save. No key, no signed link and no text of the store reaches a log
   line or an exception: the client (`spire-object-store`) gives a named cause only.
+- **A finished build in a build store** (ADR-053, artyomsv/code-spire#674; no arm uploads yet). The agent's container gets no link, no key and no way to
+  the store. After it ended, a container of the publisher image encrypts one bundle and sends it. That container gets a signed
+  link to one object and the data key of one build, and never the store's keys: only the run worker holds those, signs the
+  link, and gives it 30 minutes. The object is encrypted before it leaves, with a random key for each build that is stored
+  encrypted in `runworker.work_run`, so who can read the bucket reads no code, and an object of another run does not open. The
+  store's keys go to the run worker encrypted, in each command and on `cs.build-stores`; the broker sees no key. The link and the data
+  key are secrets of a run: `OutcomeWriter` and the log filter remove them, and no exception holds them. A deleted store loses its
+  keys in the orchestrator at once and in each run worker with the next `BuildStoresCurrent` it reads. Its objects stay in
+  the bucket.
 - **The build storage calls an address that an admin types.** A save checks the host that is really called, which holds the
   bucket when the path style is off. The client's own name lookup refuses loopback, link-local and
   unspecified addresses, also inside an IPv6 address, at every connect, and connects to the addresses it checked, so a name

@@ -91,6 +91,13 @@ it('names the plan step a run built', async () => {
   await loaded();
   expect(screen.getByRole('region', { name: 'Build checkpoint' })).toHaveTextContent('Plan step 2 of 4');
 });
+it('says why a finished build is on a disk although S3 was selected', async () => {
+  show(runView({ status: 'awaiting_delivery', pushedRef: null, endedAt: null,
+    publication: { workItemId: 'TEST-work', checkpointHead: 'a'.repeat(40), readyAt: null, activeWallSeconds: null, heldIn: 'DISK', heldWhy: 'access_denied' } }));
+  await loaded();
+  expect(screen.getByRole('region', { name: 'Build checkpoint' }))
+    .toHaveTextContent('Disk, although S3 was selected: the store refused the keys');
+});
 it('names no plan step for a build that is none', async () => {
   show(runView({ status: 'awaiting_delivery', pushedRef: null, endedAt: null,
     publication: { workItemId: 'TEST-work', checkpointHead: 'a'.repeat(40), readyAt: null, activeWallSeconds: null, stepIndex: null, stepTotal: null } }));

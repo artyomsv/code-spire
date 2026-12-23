@@ -385,6 +385,30 @@ together), stored in one normal form: lower-case scheme and host, no default por
 `build_store_selection` has one row: `selected_id` (null is disk, the default) and `revision`, which each save raises. A save
 locks this row and is refused when it carries an older revision, also while disk is selected.
 
+**V162** adds `build_store.deleted_at`. An admin deleted the place: both keys are null (a CHECK ties them to it), and the row
+stays, so every `BuildStoresCurrent` can name its id. A place is unique only among the rows that are not deleted; saved again it
+is a new row. `factory_run` gets `asked_store_id` (the store that the build was sent with), `held_in` (`DISK` or `STORE`),
+`held_store_id`, `held_host` and `held_why`, as the run worker said them. No foreign keys, because the ids come back in a
+message. A place cannot be deleted while a build of an item that has not ended is held in it, or was sent with it and has not
+said where it is. A delivery that waits for a store has `work_delivery_effect.reason = 'build_store_unavailable'`.
+
+**Run worker V8** (schema `runworker`). `build_store` is this worker's copy of every store: `id`, `revision`, and `connection`
+encrypted with the AAD `worker-build-store:<id>`. A row leaves only when the orchestrator says that the store was deleted.
+`work_run` gets:
+
+- `store_id`, `object_key`, `data_key`: written with the claim, before anything exists, so an uploaded object always has a row
+  that names it. `data_key` is the random key of this one build, encrypted.
+- `stored_at`, `stored_bytes`: the store confirmed the object with this size. Only then is it read. Nothing writes them yet
+  (artyomsv/code-spire#682).
+- `handoff_dropped_at`: the disk of the build was removed because the object holds the build. A CHECK allows it only after
+  `stored_at`.
+- `object_checked_at`, `object_deleted_at`: the object is a debt of its own. `released_at` is about the disk and does not wait
+  for it, so a store that is down holds up no disk. The least recently tried object goes first.
+
+**The object** is `<path>/<sha256 of the run id>/handoff.v1`: one git bundle, the last one, encrypted with Tink streaming AEAD
+(`KeptWorkCipher`, `AES256_GCM_HKDF_1MB`) under the key of its row, with the run id as associated data. One bundle is enough:
+it holds everything from the base to the approved head, also after several plan steps (`OneBundleIsEnoughTest`).
+
 ## Provider keys and budgets (orchestrator V159)
 
 `harness_credential` is now the one table of vendor keys, for reviews and runs. V159 adds:

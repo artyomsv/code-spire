@@ -33,6 +33,31 @@ evidence would settle it**.
 
 ---
 
+## Finished builds in a store, step 1 (2026-12-23, artyomsv/code-spire#674)
+
+**The claim.** Everything around a build in a store works: the encrypted object, the order of the writes, the wait for a silent
+store, the deletes and the new keys after a change. Proven in CI: the publisher commands against a stand-in store, the run
+worker's calls against a real SeaweedFS, the rows on both sides against a real database.
+
+**What is open.**
+- **No build is moved.** No arm uploads (artyomsv/code-spire#682), so with S3 selected every build still stays on its disk, and the
+  run page says that this run worker does not do it yet. No container was ever started with a signed link.
+- **`stored_at` is written by tests only.** So the drop of a disk, the delete of an object and a read from the store ran only
+  on rows that a test made.
+- **The two services together.** The list on `cs.build-stores`, a command with a store and `RunWorkStoreUnavailable` are tested on
+  each side, never over one broker with both services.
+- **Several run workers.** Each keeps its own copy of the stores in one shared table. Two that learn at the same time are tested on rows only.
+- **A bucket that is gone looks like a build that is gone.** The question for an object has no body in its answer, so a store
+  answers "404" for both. A build in a deleted bucket is reported as lost, and that is what it is.
+- **A permit that is read twice.** If a run worker says "no answer", dies before it acknowledges the record, and reads it again within
+  the life of the permit, it can publish with a permit that was taken back. The branch is then right, but the item stops.
+- **A large bundle.** The size limit and the time limit of a transfer were tested with small files.
+
+**What would settle it.** artyomsv/code-spire#682 and one work item from ticket to pull request with S3 selected, with the store stopped once
+during a delivery.
+
+---
+
 ## Build storage setting (2026-12-23, artyomsv/code-spire#673)
 
 **The claim.** An admin can set, test and save an S3-compatible store, no key ever comes back out, and a saved key goes only to the
@@ -40,7 +65,7 @@ host and the bucket it was saved for. Proven in CI: the client against a real Se
 rows and the answers against a real database, the card with fake reads.
 
 **What is open.**
-- **Nothing uses the store.** Every build is still on disk (artyomsv/code-spire#674, artyomsv/code-spire#682).
+- **Nothing uses the store.** Every build is still on disk (artyomsv/code-spire#682).
 - **Nothing is live-proven.** Nobody has seen the card in a browser.
 - **One real server.** AWS S3, Garage, Cloudflare R2, DigitalOcean Spaces and others were not tried. Their error codes for a wrong
   region or a missing bucket come from the S3 documentation, and an unknown one is shown as "not expected".

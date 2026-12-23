@@ -19,7 +19,7 @@ export default {
     n('hf', 'part', X[0], Y[0], PW, PH, 'HandoffFiles', ['regular files only,', 'with size caps']),
     n('gate', 'part', X[1], Y[0], PW, PH, 'PushGate', ['refuses CI files and', 'protected paths']),
     n('cycle', 'part', X[2], Y[0], PW, PH, 'PublishCycle', ['fetch, diff,', 'gate, push'], { key: true }),
-    n('scripts', 'part', X[0], Y[1], PW, PH, 'Six entry scripts', ['spire-clone,', 'spire-publish, ...']),
+    n('scripts', 'part', X[0], Y[1], PW, PH, 'Entry scripts', ['spire-clone,', 'spire-publish, ...']),
     n('cfg', 'part', X[1], Y[1], PW, PH, 'PublisherConfig', ['checks the env and', 'the branch rules']),
     n('pol', 'part', X[2], Y[1], PW, PH, 'PublicationPolicy', ['automatic, held,', 'permitted, read-only']),
     n('out', 'part', X[0], Y[2], PW, PH, 'OutcomeWriter', ['one JSON line per event,', 'secret scrubbed']),
@@ -52,11 +52,12 @@ export default {
       'Check out a working tree. It works on git objects only.',
       'Print its credential. `OutcomeWriter` scrubs every line.',
     ] },
-    { h: 'The ten entry scripts', wide: true, head: ['Script', 'Main class', 'Used for', 'Credential'], rows: [
+    { h: 'The eleven entry scripts', wide: true, head: ['Script', 'Main class', 'Used for', 'Credential'], rows: [
       ['`spire-clone`', '`CloneMain`', 'The init container. Clones and fetches the base. A review run clones shallow (`SPIRE_CLONE_DEPTH`) and deepens until the merge base is whole.', 'clone secret'],
       ['`spire-publish`', '`PublisherMain`', 'A standalone fix run: push each checked bundle. With `--agent-ended` (Kubernetes): check them all once, push the last, exit.', 'git write secret'],
       ['`spire-publish-held`', '`HeldPublisherMain`', 'A work-item build: keep a checkpoint, push nothing.', 'git write secret'],
       ['`spire-publish-permitted`', '`PermittedPublisherMain`', 'Deliver a held build: push one exact commit, inside a time window.', 'git write secret'],
+      ['`spire-handoff-store`', '`HandoffStoreMain`', 'After the agent ended: encrypt the last bundle and send it to one signed link. No arm starts it yet.', 'one signed link, one data key'],
       ['`spire-publish-none`', '`ReadOnlyPublisherMain`', 'A review or a draft run: pass the artifact, push nothing.', 'none'],
       ['`spire-verify-prepare`', '`VerifyPrepareMain`', 'Prepare a clean copy of a checkpoint for the verify step.', 'clone secret'],
       ['`spire-seal`', '`SealMain`', 'Kubernetes: the first init container of every pod. Proves that the pod network is closed.', 'none'],

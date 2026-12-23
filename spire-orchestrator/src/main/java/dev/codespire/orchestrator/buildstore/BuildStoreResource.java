@@ -10,22 +10,27 @@ import dev.codespire.objectstore.StoreProbe;
 import dev.codespire.orchestrator.buildstore.BuildStoreSettings.Shown;
 import dev.codespire.orchestrator.buildstore.BuildStoreSettings.ShownPlace;
 import dev.codespire.orchestrator.buildstore.BuildStoreSettings.StaleSettingException;
+import dev.codespire.orchestrator.buildstore.BuildStoreSettings.StoreInUseException;
 import dev.codespire.orchestrator.buildstore.BuildStoreSettings.StoreRequest;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.ClientErrorException;
 import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import org.jboss.logging.Logger;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
@@ -56,6 +61,9 @@ public class BuildStoreResource {
     @Inject
     BuildStoreSettings settings;
 
+    @Inject
+    BuildStoreBroadcast broadcast;
+
     /**
      * The setting. On disk only {@code kind}, {@code revision} and {@code earlier} say something.
      *
@@ -69,9 +77,15 @@ public class BuildStoreResource {
                                  List<EarlierPlace> earlier) {
     }
 
-    /** What tells an admin which saved keys a place would use. The two key fields are as in {@link BuildStoreView}. */
-    public record EarlierPlace(String endpoint, String bucket, String path, boolean pathStyle, String accessKeyEnd,
-                               boolean secretSet) {
+    /**
+     * What tells an admin which saved keys a place would use, and whether it can be deleted. The two key fields are as in
+     * {@link BuildStoreView}.
+     *
+     * @param waitingBuilds builds of work items that have not ended; the place cannot be deleted while there is one
+     * @param newestKeptAt  when the last build that was ever kept there finished, or null
+     */
+    public record EarlierPlace(UUID id, String endpoint, String bucket, String path, boolean pathStyle, String accessKeyEnd,
+                               boolean secretSet, int waitingBuilds, Instant newestKeptAt) {
     }
 
     /**
@@ -103,7 +117,21 @@ public class BuildStoreResource {
         if (in == null || in.revision() == null) {
             throw refusal(Response.Status.BAD_REQUEST, REVISION_MISSING);
         }
-        return view(refusing(() -> DISK.equals(in.kind()) ? useDisk(in.revision()) : useStore(in)));
+        Shown saved = refusing(() -> DISK.equals(in.kind()) ? useDisk(in.revision()) : useStore(in));
+        broadcast.send(); // After the commit.
+        return view(saved);
+    }
+
+    /** Deletes an earlier place and its keys. Its objects stay in the bucket. */
+    @DELETE
+    @Path("/{id}")
+    @Consumes(MediaType.WILDCARD)
+    public BuildStoreView delete(@PathParam("id") UUID id) {
+        Shown left = refusing(() -> settings.delete(id)).orElseThrow(
+                () -> refusal(Response.Status.NOT_FOUND, "There is no such build store. Somebody may have deleted it."));
+        LOG.infof("Deleted build store %s and its keys", id);
+        broadcast.send();
+        return view(left);
     }
 
     /** Tries the values of the form. It changes nothing that is saved. */
@@ -176,8 +204,9 @@ public class BuildStoreResource {
 
     private static EarlierPlace earlierPlace(ShownPlace place) {
         StoreLocation location = place.location();
-        return new EarlierPlace(location.endpoint(), location.bucket(), location.pathPrefix(), location.pathStyle(),
-                endOf(place.accessKey()), place.accessKey() != null);
+        return new EarlierPlace(place.id(), location.endpoint(), location.bucket(), location.pathPrefix(),
+                location.pathStyle(), endOf(place.accessKey()), place.accessKey() != null, place.use().waiting(),
+                place.use().newestKeptAt());
     }
 
     private static String endOf(String accessKey) {
@@ -190,8 +219,8 @@ public class BuildStoreResource {
             return work.get();
         } catch (InvalidStoreException invalid) {
             throw refusal(Response.Status.BAD_REQUEST, invalid.getMessage());
-        } catch (StaleSettingException stale) {
-            throw refusal(Response.Status.CONFLICT, stale.getMessage());
+        } catch (StaleSettingException | StoreInUseException conflict) {
+            throw refusal(Response.Status.CONFLICT, conflict.getMessage());
         }
     }
 

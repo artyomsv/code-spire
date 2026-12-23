@@ -1,0 +1,44 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import * as storeApi from '../buildStoreApi';
+import { EARLIER, field, ON_S3, open, press, typeIn } from '../test/buildStoreCard';
+
+const DELETE = 'Delete bucket test-bucket, path old at https://s3.example.com';
+
+it('does not offer to delete a place that open work items need, and says how many', async () => {
+  await open({ ...ON_S3, earlier: [{ ...EARLIER, waitingBuilds: 2, newestKeptAt: '2026-12-01T10:00:00Z' }] });
+  expect(screen.getByRole('button', { name: DELETE })).toBeDisabled();
+  const region = screen.getByRole('region', { name: 'Earlier S3 places' });
+  expect(region).toHaveTextContent('Builds of open work items that need it: 2.');
+  expect(region).toHaveTextContent('Newest build kept there:');
+});
+
+it('shows no list when no place was selected before', async () => {
+  await open(ON_S3);
+  expect(screen.queryByRole('region', { name: 'Earlier S3 places' })).toBeNull();
+});
+
+it('asks first, says how long to wait, then deletes and keeps what is typed', async () => {
+  const remove = vi.spyOn(storeApi, 'deleteBuildStore').mockResolvedValue(ON_S3);
+  await open({ ...ON_S3, earlier: [{ ...EARLIER, newestKeptAt: '2026-12-01T10:00:00Z' }] });
+  typeIn('Path', 'typed');
+  press(DELETE);
+  const dialog = screen.getByRole('dialog');
+  expect(dialog).toHaveTextContent('SPIRE_RUN_HELD_RETENTION');
+  expect(remove).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Earlier S3 places' })).toBeNull());
+  expect(remove).toHaveBeenCalledWith(EARLIER.id);
+  expect(screen.getByText('The S3 place is deleted.')).toBeInTheDocument();
+  expect(field('Path').value).toBe('typed');
+});
+
+it('shows why the server refused and keeps the place', async () => {
+  vi.spyOn(storeApi, 'deleteBuildStore').mockRejectedValue(new Error('This build store is selected.'));
+  await open({ ...ON_S3, earlier: [EARLIER] });
+  press(DELETE);
+  const dialog = screen.getByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+  expect(await within(dialog).findByText('This build store is selected.')).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Earlier S3 places' })).toBeInTheDocument();
+});

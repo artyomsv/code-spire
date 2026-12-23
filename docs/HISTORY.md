@@ -4557,3 +4557,19 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - Roll the orchestrator before the dashboard. An older orchestrator does not know the setting, and the card then says that it
     cannot be read.
   - An older orchestrator can run on this database: it does not read the new tables.
+- **Finished builds in a store, step 1 (2026-12-23, artyomsv/code-spire#674).** Second task of part 3 of artyomsv/code-spire#666. Tested in
+  CI, not live-proven. **No build is moved yet:** with S3 selected every build still stays on its disk, until
+  artyomsv/code-spire#682. New are the commands of the publisher image that encrypt one bundle and send or fetch it
+  (`spire-handoff-store`, and a download in the clone, check and publish commands), the run worker's copy of the stores (V8), the
+  store in the commands and the place in the result, the topic `cs.build-stores`, the wait of a delivery for a silent store with a
+  bell row, the delete of an earlier store, and "Kept in" on the run page (V162).
+  - **One bundle is enough.** The handoff directory can hold several. A test with real git shows that the last one alone serves
+    a check, the next step after several steps, and a publication.
+
+  Upgrading (orchestrator V162 and run worker V8 run at start, nothing to set):
+  - Update the publisher image and the run worker before the orchestrator, and select S3 only after all three. An older run
+    worker does not know the store in a command and keeps the build on its disk, which is right.
+  - **Before a run worker is rolled back, select Disk and wait until no stored build is left.** An older one looks only at its
+    disk, sees a stored build as lost and ends it. Until artyomsv/code-spire#682 there is no stored build, so there is nothing to wait for.
+  - An older orchestrator can run on this database while no store was deleted. A deleted one has no keys, and the older
+    setting page cannot read it.
