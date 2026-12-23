@@ -1416,7 +1416,11 @@ public class FactoryRunProjection {
         // The credential names WHO paid for this run and how it is billed. Its secret is never
         // selected here; the label, type and auth mode are the operator metadata that name the key.
         String sql = """
-                SELECT r.status, r.pushed_ref, r.blocked_changes, r.failure_cause, r.failure_detail, r.unit_id,
+                SELECT r.status, r.pushed_ref, r.blocked_changes, r.failure_cause,
+                       CASE WHEN starts_with(r.failure_detail, 'PUSH_REJECTED:')
+                                  OR starts_with(r.failure_detail, 'PushRefusedException:')
+                            THEN 'The forge refused the push.'
+                            ELSE r.failure_detail END AS failure_detail, r.unit_id,
                        r.pr_url, r.pr_error, r.agent_started_at, r.kind, r.harness, r.model, r.provider_type,
                        r.workspace, r.slug, r.subject, r.attempt, r.base_branch, r.base_commit, r.branch, r.pushed_as,
                        r.review_id, r.finding_ref, r.task_summary, r.started_at, r.ended_at,

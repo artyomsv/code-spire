@@ -21,6 +21,8 @@ public class WorkItemTransitions {
     @Inject WorkItemStore store;
     @Inject DataSource dataSource;
     @Inject WorkClock clock;
+    @Inject WorkLandReads forge;
+    @Inject WorkReviewRecheck recheck;
     @Inject WorkPhaseCapability capability;
     @Inject WorkArtifacts artifacts;
     @Inject dev.codespire.orchestrator.factory.WorkRunAssembly runAssembly;
@@ -163,6 +165,9 @@ public class WorkItemTransitions {
     }
 
     private Outcome advance(String id,long expected,Observation observed,boolean readmit,PhaseResult result,WorkItemEvent seen) {
+        // The revision and full observed item are checked again under lock.
+        boolean unchanged = seen != null && !readmit && expected > 0 && WorkReviewRecheck.legacy(seen)
+                && observed.evidence().failure() == null && forge.reviewedHeadUnchanged(seen, observed.source());
         return QuarkusTransaction.requiringNew().call(()-> {
             try(Connection c=dataSource.getConnection()) {
                 if(!current(c,observed))return new Outcome(503,"authority_changed_during_read",require(id));
@@ -240,7 +245,7 @@ public class WorkItemTransitions {
                 }
                 if(seen!=null && !readmit && expected>0 && WorkReviewFixLifecycle.handedOver(item)
                         && WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(item.milestone())) {
-                    var outcome=WorkReviewRecheck.prepare(c,facts(history),observed,next);
+                    var outcome=recheck.prepare(c,facts(history),observed,next,unchanged);
                     if(outcome!=null) {
                         if(outcome.status()==200)store.appendDecision(c,history,outcome.item(),"review-recheck-limit:"+expected);
                         return outcome;

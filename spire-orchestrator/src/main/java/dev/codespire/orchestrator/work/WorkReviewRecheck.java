@@ -4,6 +4,8 @@ import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.work.WorkControl;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
@@ -11,18 +13,25 @@ import java.util.Set;
 import java.util.UUID;
 
 /** Explicit Recheck only. The item revision is locked until the new review attempt commits. */
-final class WorkReviewRecheck {
-    private WorkReviewRecheck() {}
+@ApplicationScoped
+class WorkReviewRecheck {
+    @Inject LegacyReviewRefusal refusals;
 
     private static final Set<String> LIMITS = Set.of("review_fix_item_limit_reached", "review_fix_conflict_limit_reached");
     private static final Set<String> FAILURES = Set.of("review_fix_conflict_run_failed", "review_fix_run_failed",
             "review_fix_publication_failed", "review_fix_forge_refused");
 
-    static WorkItemTransitions.Outcome prepare(Connection c, List<WorkItemEvent> facts,
-                                                WorkItemTransitions.Observation observed, WorkItemEvent next) throws SQLException {
+    static boolean legacy(WorkItemEvent item) {
+        return "review_fix_stopped".equals(item.reason())
+                && WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(item.milestone())
+                && "deliver".equals(item.progress().attemptPhase());
+    }
+
+    WorkItemTransitions.Outcome prepare(Connection c, List<WorkItemEvent> facts,
+            WorkItemTransitions.Observation observed, WorkItemEvent next, boolean unchanged) throws SQLException {
         var item = facts.getLast();
         boolean limit = LIMITS.contains(item.reason());
-        if (!limit && !FAILURES.contains(item.reason())) return null;
+        if (!limit && !legacy(item) && !FAILURES.contains(item.reason())) return null;
         var reviewed = item.progress().execution();
         if (reviewed == null || reviewed.pullRequest() == null || !"completed".equals(item.progress().attemptState())) return null;
         var request = limit ? item : WorkReviewFixLifecycle.request(facts);
@@ -46,8 +55,11 @@ final class WorkReviewRecheck {
             if (claims.isEmpty()) return null;
             var dispatch = claims.getFirst();
             if (dispatch.control() == null || dispatch.control().build() == null
-                    || !dispatch.progress().attemptId().equals(dispatch.control().build().buildAttemptId())
-                    || !unpublished(c, item, dispatch.control(), fix)) return null;
+                    || !dispatch.progress().attemptId().equals(dispatch.control().build().buildAttemptId())) return null;
+            if (legacy(item)) {
+                if (!refusals.matches(c, span, request, dispatch.control())) return null;
+                if (!unchanged) return conflict(item, "publication_unavailable");
+            } else if (!unpublished(c, item, dispatch.control(), fix)) return null;
             run = dispatch.control().runId();
             for (var previous : claims.subList(1, claims.size())) {
                 if (previous.control() == null || competing(c, previous.control().runId())) return null;
