@@ -81,7 +81,7 @@ record ReviewPush(PublicationPolicy permit, String branch, Remote remote, Pause 
         if (writes == 0) {
             outcome.failed("PUBLICATION_PERMIT_EXPIRED", "The publication permit is not currently valid");
         } else if (refusal == null) {
-            outcome.failed("PUSH_TRANSPORT_FAILED", "The forge connection failed");
+            outcome.transportOnOriginalHead();
         } else if (refusal != Category.MOVED) {
             outcome.refusalOnOriginalHead(refusal.name());
         } else {

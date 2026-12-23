@@ -156,6 +156,11 @@ public final class OutcomeWriter {
         write(entry("event", "failed", "cause", "PUSH_REJECTED", "detail", refusalCategory(category), "unchanged", true));
     }
 
+    void transportOnOriginalHead() {
+        write(entry("event", "failed", "cause", "PUSH_TRANSPORT_FAILED",
+                "detail", "The forge connection failed", "unchanged", true));
+    }
+
     public void failed(String cause, String detail) {
         String safe = switch (cause) {
             case "PUSH_REJECTED", "REFUSAL_UNRESOLVED" -> refusalCategory(detail);

@@ -58,6 +58,28 @@ class ReviewPublicationIT extends WorkReviewFixFixture {
         assertEquals(0, count("SELECT count(*) FROM work_delivery_effect WHERE run_id=? AND parked_available", parked.runId()));
     }
 
+    @Test void expiryReplaysOnlyTheOriginalPermitUntilWorkerEvidenceArrives() throws Exception {
+        String id = delivered(61);
+        var attempt = exhausted(id).deliveryAttemptId();
+        var command = publications.getLast();
+        var target = io.quarkus.arc.ClientProxy.unwrap(delivery);
+        var clock = target.clock;
+        try {
+            target.clock = new WorkClock() {
+                @Override public java.time.Instant now() { return command.permit().expiresAt(); }
+            };
+            int sent = publications.size();
+            delivery.advance(attempt);
+            assertEquals(sent + 1, publications.size());
+            assertEquals(command, publications.getLast());
+            assertEquals("deliver", store.load(id).phase());
+            saga.on(new dev.codespire.contract.event.RunPublicationClaimed(command.runId(), attempt));
+            delivery.advance(attempt);
+            assertEquals(sent + 1, publications.size());
+            assertEquals("deliver", store.load(id).phase());
+        } finally { target.clock = clock; }
+    }
+
     @Test void expirySweepThatReadPublishingBeforeTheHandOffCannotCancelParkedWork() throws Exception {
         String id = delivered(61);
         var parked = exhausted(id);

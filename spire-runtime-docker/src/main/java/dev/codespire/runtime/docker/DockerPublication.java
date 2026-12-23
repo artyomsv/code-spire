@@ -17,10 +17,7 @@ record DockerPublication(DockerRunRuntime runtime) {
         String name = volumeName(run, "publish-" + request.permitId());
         try {
             var writer = runtime.client().inspectContainerCmd(name).exec();
-            var labels = writer.getConfig().getLabels();
-            if (!run.equals(labels.get(RUN_ID_LABEL)) || !request.binding().value().equals(labels.get(PUBLICATION_HOLD_LABEL))
-                    || !request.permitId().toString().equals(labels.get(PUBLICATION_PERMIT_LABEL)))
-                throw new IllegalStateException("Publisher binding changed");
+            requireBinding(request, writer.getConfig().getLabels());
             String status = writer.getState().getStatus();
             if ("created".equals(status)) return Finalization.salvaged(1, "Writer never started");
             if (!"exited".equals(status)) return Finalization.faulted("Writer has not ended");
@@ -33,8 +30,31 @@ record DockerPublication(DockerRunRuntime runtime) {
         }
     }
 
+    private boolean writerEnded(Observation request) {
+        var client = runtime.client();
+        var name = volumeName(request.handle().runId(), "publish-" + request.permitId());
+        try {
+            var writer = client.inspectContainerCmd(name).exec();
+            requireBinding(request, writer.getConfig().getLabels());
+            if ("exited".equals(writer.getState().getStatus())) return true;
+            if (!"created".equals(writer.getState().getStatus())) return false;
+            // Recovery waited for expiry. A non-force removal fails if a concurrent start won.
+            client.removeContainerCmd(writer.getId()).exec();
+            return true;
+        } catch (NotFoundException absent) {
+            return true;
+        }
+    }
+
+    private void requireBinding(Observation request, java.util.Map<String, String> labels) {
+        if (!request.handle().runId().equals(labels.get(RUN_ID_LABEL))
+                || !request.binding().value().equals(labels.get(PUBLICATION_HOLD_LABEL))
+                || !request.permitId().toString().equals(labels.get(PUBLICATION_PERMIT_LABEL)))
+            throw new IllegalStateException("Publisher binding changed");
+    }
+
     void probe(Observation request, Consumer<String> lines) {
-        if (!replay(request, ignored -> {}).salvaged()) return;
+        if (!writerEnded(request)) return;
         var client = runtime.client();
         var spec = request.spec();
         var probe = UUID.randomUUID();
