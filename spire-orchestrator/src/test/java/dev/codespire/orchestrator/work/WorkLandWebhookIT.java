@@ -25,7 +25,7 @@ class WorkLandWebhookIT extends WorkLandFixture {
     @Test void botMergeStillRecordsTheConfirmedMerger() throws Exception {
         String id=atLandGate();mergedBy(PERSON);branchAt(HEAD,204);
         var activity=new FactoryActivity(this,consumer,id);
-        activity.replay(activity.webhook("pull_request","closed",FactoryActivity.BOT,true,1,"merged"));
+        activity.replay(activity.webhook("pull_request","closed",FactoryActivity.Sender.BOT.id,FactoryActivity.Sender.BOT,1,"merged"));
         landed(id);
         assertEquals(PERSON,store.load(id).progress().execution().landing().mergedBy());
         assertEquals(1,landings(id));
@@ -35,7 +35,7 @@ class WorkLandWebhookIT extends WorkLandFixture {
     @Test void botCloseStillStopsTheItem() throws Exception {
         String id=atLandGate();branchAt(HEAD,204);
         var activity=new FactoryActivity(this,consumer,id);
-        activity.replay(activity.webhook("pull_request","closed",FactoryActivity.BOT,true,1,"closed"));
+        activity.replay(activity.webhook("pull_request","closed",FactoryActivity.Sender.BOT.id,FactoryActivity.Sender.BOT,1,"closed"));
         assertEquals("stopped",store.load(id).workflowStatus());
         assertEquals("PULL_REQUEST_CLOSED",store.load(id).milestone());
         assertFalse(takenOver(id));

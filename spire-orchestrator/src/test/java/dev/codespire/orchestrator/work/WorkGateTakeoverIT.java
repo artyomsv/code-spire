@@ -15,11 +15,11 @@ class WorkGateTakeoverIT extends WorkGateFixture {
     @Test void eachHumanBranchUpdateInvalidatesAnInFlightResumeWithoutReplacingTheCause() throws Exception {
         landGate();
         var activity=new FactoryActivity(this,consumer,itemId);
-        activity.replay(activity.delivery(FactoryActivity.Action.CONVERSATION,false,1));
+        activity.replay(activity.delivery(FactoryActivity.Action.CONVERSATION,FactoryActivity.Sender.HUMAN,1));
         var first=store.load(itemId);
         long revision=store.history(itemId).size();
         var observed=transitions.observe(first);
-        activity.replay(activity.delivery(FactoryActivity.Action.PUSH,true,2));
+        activity.replay(activity.delivery(FactoryActivity.Action.PUSH,FactoryActivity.Sender.BOT,2));
         assertEquals(revision,store.history(itemId).size());
 
         var push=new IntegrationEvent.RepositoryActivity(event("push","900456").repo(),"push","900456",
@@ -30,7 +30,7 @@ class WorkGateTakeoverIT extends WorkGateFixture {
         var stale=transitions.resumeControlled(itemId,revision,observed,"TEST-operator","TEST-reviewed",HEAD);
         assertEquals(409,stale.status());
         assertEquals("work_item_changed",stale.reason());
-        activity.replay(activity.delivery(FactoryActivity.Action.SYNCHRONIZE,false,3));
+        activity.replay(activity.delivery(FactoryActivity.Action.SYNCHRONIZE,FactoryActivity.Sender.HUMAN,3));
         assertEquals(revision+2,store.history(itemId).size());
         assertEquals(first.control(),store.load(itemId).control());
         assertEquals("suspended",store.load(itemId).workflowStatus());
@@ -47,8 +47,8 @@ class WorkGateTakeoverIT extends WorkGateFixture {
 
         execute("UPDATE scm_provider SET bot_account_id='900777' WHERE id=?",account);
         var activity=new FactoryActivity(this,consumer,itemId);
-        activity.replay(activity.webhook("push",null,900001,true,1,""));
-        activity.replay(activity.webhook("push",null,900777,true,2,""));
+        activity.replay(activity.webhook("push",null,900001,FactoryActivity.Sender.BOT,1,""));
+        activity.replay(activity.webhook("push",null,900777,FactoryActivity.Sender.BOT,2,""));
         activity.receipts(2,"recorded_machine");
         activity.receipts(0,"ignored_bot");
         assertEquals("OPEN",store.load(itemId).gate().state());
@@ -58,13 +58,13 @@ class WorkGateTakeoverIT extends WorkGateFixture {
         landGate();
         var activity=new FactoryActivity(this,consumer,itemId);
         int size=store.history(itemId).size();
-        activity.replay(activity.delivery(FactoryActivity.Action.REVIEW,true,1));
-        activity.replay(activity.delivery(FactoryActivity.Action.INLINE,true,2));
-        activity.replay(activity.delivery(FactoryActivity.Action.INLINE,true,3));
+        activity.replay(activity.delivery(FactoryActivity.Action.REVIEW,FactoryActivity.Sender.BOT,1));
+        activity.replay(activity.delivery(FactoryActivity.Action.INLINE,FactoryActivity.Sender.BOT,2));
+        activity.replay(activity.delivery(FactoryActivity.Action.INLINE,FactoryActivity.Sender.BOT,3));
         activity.receipts(3,"ignored_bot");
         assertEquals(size,store.history(itemId).size());
         assertEquals("OPEN",store.load(itemId).gate().state());
-        activity.replay(activity.delivery(FactoryActivity.Action.CONVERSATION,false,4));
+        activity.replay(activity.delivery(FactoryActivity.Action.CONVERSATION,FactoryActivity.Sender.HUMAN,4));
         assertEquals(size+1,store.history(itemId).size());
         assertEquals("HUMAN_TAKEOVER",store.load(itemId).milestone());
         assertEquals("SUPERSEDED",store.load(itemId).gate().state());
@@ -77,14 +77,14 @@ class WorkGateTakeoverIT extends WorkGateFixture {
         var activity=new FactoryActivity(this,consumer,itemId);
         var before=store.load(itemId);
         int size=store.history(itemId).size();
-        String bot=activity.delivery(action,true,1);
+        String bot=activity.delivery(action,FactoryActivity.Sender.BOT,1);
         activity.replay(bot);
         activity.receipts(1,"ignored_bot");
         assertEquals(size,store.history(itemId).size());
         assertEquals(before.gate(),store.load(itemId).gate());
         assertEquals("waiting_approval",store.load(itemId).workflowStatus());
 
-        activity.replay(activity.delivery(action,false,2));
+        activity.replay(activity.delivery(action,FactoryActivity.Sender.HUMAN,2));
         consumer.on(bot);
         activity.receipts(1,"suspended");
         assertEquals(size+1,store.history(itemId).size());
@@ -121,13 +121,13 @@ class WorkGateTakeoverIT extends WorkGateFixture {
         landGate();
         var activity=new FactoryActivity(this,consumer,itemId);
         assertTrue(permissions.authorize(repository,"900123").allowed());
-        activity.replay(activity.webhook("issue_comment","created",900123,true,1,"/fix"));
+        activity.replay(activity.webhook("issue_comment","created",900123,FactoryActivity.Sender.BOT,1,"/fix"));
         activity.receipts(1,"authorized_fix");
         assertFalse(permissions.authorize(repository,"900456").allowed());
-        activity.replay(activity.webhook("issue_comment","created",900456,true,2,"/fix"));
+        activity.replay(activity.webhook("issue_comment","created",900456,FactoryActivity.Sender.BOT,2,"/fix"));
         activity.receipts(1,"ignored_bot");
         assertEquals("OPEN",store.load(itemId).gate().state());
-        activity.replay(activity.webhook("issue_comment","created",900456,false,3,"/fix"));
+        activity.replay(activity.webhook("issue_comment","created",900456,FactoryActivity.Sender.HUMAN,3,"/fix"));
         activity.receipts(1,"suspended");
         assertEquals("900456",store.load(itemId).control().operator());
     }
@@ -138,15 +138,15 @@ class WorkGateTakeoverIT extends WorkGateFixture {
         String reviewPath="/repos/"+scope+"/pulls/42/reviews/17";
         forge.stubFor(get(urlEqualTo(reviewPath)).willReturn(okJson(
                 "{\"id\":17,\"state\":\"APPROVED\",\"commit_id\":\""+HEAD+"\",\"user\":{\"id\":900123,\"type\":\"Bot\"}}")));
-        activity.replay(activity.webhook("pull_request_review","submitted",900123,true,1,"APPROVED"));
+        activity.replay(activity.webhook("pull_request_review","submitted",900123,FactoryActivity.Sender.BOT,1,"APPROVED"));
         forge.verify(getRequestedFor(urlEqualTo(reviewPath)));
         assertEquals(0,resolved());
         activity.receipts(0,"ignored_bot");
         approval("APPROVED",OLD_HEAD);
-        activity.replay(activity.webhook("pull_request_review","submitted",900123,false,2,"APPROVED"));
+        activity.replay(activity.webhook("pull_request_review","submitted",900123,FactoryActivity.Sender.HUMAN,2,"APPROVED"));
         assertEquals(0,resolved());
         approval("APPROVED",HEAD);
-        activity.replay(activity.webhook("pull_request_review","submitted",900123,false,3,"APPROVED"));
+        activity.replay(activity.webhook("pull_request_review","submitted",900123,FactoryActivity.Sender.HUMAN,3,"APPROVED"));
         assertEquals(1,resolved());
     }
 
@@ -154,14 +154,14 @@ class WorkGateTakeoverIT extends WorkGateFixture {
     @Test void explicitOperatorResumeRequiresVersionAndRefetchesHead()throws Exception {
         landGate();
         var activity=new FactoryActivity(this,consumer,itemId);
-        String push=activity.delivery(FactoryActivity.Action.PUSH,false,1);
+        String push=activity.delivery(FactoryActivity.Action.PUSH,FactoryActivity.Sender.HUMAN,1);
         activity.replay(push);
         var first=resource.get(itemId);
         assertEquals(HEAD,first.control().observedHead());
         assertEquals(new WorkControl.Takeover("TEST-person","pushed to the branch"),first.control().takeover());
-        String later=activity.webhook("issue_comment","created",900456,false,2,"TEST-private@example.invalid");
+        String later=activity.webhook("issue_comment","created",900456,FactoryActivity.Sender.HUMAN,2,"TEST-private@example.invalid");
         activity.replay(later);
-        activity.replay(activity.delivery(FactoryActivity.Action.REVIEW,true,3));
+        activity.replay(activity.delivery(FactoryActivity.Action.REVIEW,FactoryActivity.Sender.BOT,3));
         activity.receipts(1,"already_suspended");
         activity.receipts(1,"ignored_bot");
         var reloaded=resource.get(itemId);
@@ -185,7 +185,7 @@ class WorkGateTakeoverIT extends WorkGateFixture {
     @Test void retiredItemNeverResumes()throws Exception {
         landGate();
         var activity=new FactoryActivity(this,consumer,itemId);
-        activity.replay(activity.delivery(FactoryActivity.Action.REVIEW,false,1));
+        activity.replay(activity.delivery(FactoryActivity.Action.REVIEW,FactoryActivity.Sender.HUMAN,1));
         control.retire(itemId,"TEST-retired","TEST-confirmed deleted");
         assertEquals("retired",store.load(itemId).workflowStatus());
         assertNull(store.load(itemId).control().takeover());

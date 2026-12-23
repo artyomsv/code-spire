@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.contract.event.*;
 import dev.codespire.contract.port.RawWebhook;
 import dev.codespire.contract.work.WorkItemEvent;
@@ -23,7 +24,15 @@ final class FactoryActivity {
         final String event,action;
         Action(String event,String action) {this.event=event;this.action=action;}
     }
-    static final long BOT=900456, HUMAN=900123;
+
+    enum Sender {
+        BOT(900456,"Bot","TEST-scanner[bot]"),
+        HUMAN(900123,"User","TEST-person");
+
+        final long id;
+        final String type,login;
+        Sender(long id,String type,String login) {this.id=id;this.type=type;this.login=login;}
+    }
     static final String EXTERNAL="TEST external scanning finding";
 
     private final WorkFixture fixture;
@@ -36,17 +45,35 @@ final class FactoryActivity {
         item=fixture.store.load(id);
     }
 
-    String delivery(Action action,boolean bot,int number) throws Exception {
-        return webhook(action.event,action.action,bot ? BOT : HUMAN,bot,number,EXTERNAL);
+    String delivery(Action action,Sender sender,int number) throws Exception {
+        return webhook(action.event,action.action,sender.id,sender,number,EXTERNAL);
     }
 
-    String webhook(String event,String action,long actor,boolean bot,int number,String content) throws Exception {
+    String webhook(String event,String action,long actor,Sender sender,int number,String content) throws Exception {
         var mapper=fixture.mapper;
-        var root=mapper.createObjectNode();
+        var root=payload(event,action,number,content);
+        root.putObject("sender").put("id",actor).put("type",sender.type).put("login",sender.login);
+        var raw=signed(event,mapper.writeValueAsBytes(root));
+        var ingress=new GitHubIngress(WorkFixture.SECRET,mapper,Set.of("fix"));
+        assertTrue(ingress.verifySignature(raw));
+        var activity=assertInstanceOf(IntegrationEvent.RepositoryActivity.class,ingress.activity(raw).getFirst());
+        assertEquals(sender==Sender.BOT,activity.attribution().bot());
+        return mapper.writeValueAsString(new RepositoryDelivery(fixture.repository,UUID.randomUUID(),1,"github",
+                fixture.forge.baseUrl(),RepositoryEventKind.FACTORY,"TEST-delivery-"+number,activity));
+    }
+
+    private ObjectNode payload(String event,String action,int number,String content) {
+        var root=fixture.mapper.createObjectNode();
         root.putObject("repository").put("full_name",fixture.scope);
-        root.putObject("sender").put("id",actor).put("type",bot?"Bot":"User")
-                .put("login",bot?"TEST-scanner[bot]":"TEST-person");
         if(action!=null)root.put("action",action);
+        target(root,event,action,content);
+        if(event.endsWith("_comment"))root.putObject("comment").put("id",number).put("body",content);
+        if("pull_request_review".equals(event))root.putObject("review").put("id",17).put("body",content)
+                .put("state","APPROVED".equals(content)?"APPROVED":"COMMENTED");
+        return root;
+    }
+
+    private void target(ObjectNode root,String event,String action,String content) {
         var execution=item.progress().execution();
         long pr=execution.pullRequest().number();
         if("push".equals(event)) {
@@ -56,27 +83,21 @@ final class FactoryActivity {
         } else {
             var pull=root.putObject("pull_request").put("number",pr);
             pull.putObject("head").put("ref",item.control().branch()).put("sha",execution.head());
-            if("closed".equals(action)) {
-                boolean merged="merged".equals(content);
-                pull.put("merged",merged);
-                if(merged)pull.putObject("merged_by").put("id",HUMAN);
-            }
+            if("closed".equals(action))close(pull,content);
         }
-        if(event.endsWith("_comment"))root.putObject("comment").put("id",number).put("body",content);
-        if("pull_request_review".equals(event))root.putObject("review").put("id",17).put("body",content)
-                .put("state","APPROVED".equals(content)?"APPROVED":"COMMENTED");
+    }
 
-        byte[] body=mapper.writeValueAsBytes(root);
+    private static void close(ObjectNode pull,String content) {
+        boolean merged="merged".equals(content);
+        pull.put("merged",merged);
+        if(merged)pull.putObject("merged_by").put("id",Sender.HUMAN.id);
+    }
+
+    private static RawWebhook signed(String event,byte[] body) throws Exception {
         Mac mac=Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(WorkFixture.SECRET.getBytes(StandardCharsets.UTF_8),"HmacSHA256"));
-        var raw=new RawWebhook(Map.of("X-GitHub-Event",event,
+        return new RawWebhook(Map.of("X-GitHub-Event",event,
                 "X-Hub-Signature-256","sha256="+HexFormat.of().formatHex(mac.doFinal(body))),body);
-        var ingress=new GitHubIngress(WorkFixture.SECRET,mapper,Set.of("fix"));
-        assertTrue(ingress.verifySignature(raw));
-        var activity=assertInstanceOf(IntegrationEvent.RepositoryActivity.class,ingress.activity(raw).getFirst());
-        assertEquals(bot,activity.attribution().bot());
-        return mapper.writeValueAsString(new RepositoryDelivery(fixture.repository,UUID.randomUUID(),1,"github",
-                fixture.forge.baseUrl(),RepositoryEventKind.FACTORY,"TEST-delivery-"+number,activity));
     }
 
     void replay(String payload) throws Exception {

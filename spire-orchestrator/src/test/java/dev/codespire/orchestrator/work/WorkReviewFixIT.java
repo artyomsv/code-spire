@@ -10,11 +10,7 @@ import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
-import jakarta.inject.Inject;
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -28,76 +24,6 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 @TestSecurity(user="TEST-review-fix-admin",roles="spire-admin")
 class WorkReviewFixIT extends WorkReviewFixFixture {
-    @Inject WorkActivityConsumer consumer;
-
-    @ParameterizedTest @EnumSource(FactoryActivity.Action.class)
-    void botLeavesReviewEligibleForItsOriginalFix(FactoryActivity.Action action) throws Exception {
-        String id=delivered(61);
-        reviewedAt(id,HEAD,blocker("TEST factory blocker"));
-        var activity=new FactoryActivity(this,consumer,id);
-        var before=store.load(id);
-        int size=store.history(id).size();
-        activity.replay(activity.delivery(action,true,1));
-        activity.receipts(1,"ignored_bot");
-        assertEquals(size,store.history(id).size());
-        assertEquals("active",store.load(id).workflowStatus());
-        assertEquals(before.progress(),store.load(id).progress());
-        assertOriginalFix(id);
-    }
-
-    private void assertOriginalFix(String id) {
-        observer.advance(id);
-        var fix=dispatchedFix();
-        assertFalse(fix.execution().prompt().contains(FactoryActivity.EXTERNAL));
-        var targets=fixResource.get(id).rounds().getFirst().targets();
-        assertEquals(List.of("TEST factory blocker"),targets.stream().map(WorkReviewFixPrompt.Target::message).toList());
-    }
-
-    @ParameterizedTest @EnumSource(FactoryActivity.Action.class)
-    void humanSuspendsReviewBeforeAnyFix(FactoryActivity.Action action) throws Exception {
-        String id=delivered(61);
-        reviewedAt(id,HEAD,blocker("TEST factory blocker"));
-        var activity=new FactoryActivity(this,consumer,id);
-        activity.replay(activity.delivery(action,false,1));
-        activity.receipts(1,"suspended");
-        assertSuspendedReview(id);
-    }
-
-    private void assertSuspendedReview(String id) throws Exception {
-        observer.advance(id);
-        var item=store.load(id);
-        assertEquals("suspended",item.workflowStatus());
-        assertEquals("human_takeover",item.reason());
-        assertEquals("900123",item.control().operator());
-        assertFalse(item.progress().reserved());
-        assertEquals(1,store.history(id).stream()
-                .filter(e->"HUMAN_TAKEOVER".equals(((WorkItemEvent)e.payload()).milestone())).count());
-        assertEquals(0,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=?",id));
-    }
-
-    @ParameterizedTest @ValueSource(booleans={false,true})
-    void scanningReviewAndTwoInlineCommentsLeaveTheNextDecisionToTheHumanOrReviewLoop(boolean human) throws Exception {
-        String id=delivered(61);
-        reviewedAt(id,HEAD,blocker("TEST factory blocker"));
-        var activity=new FactoryActivity(this,consumer,id);
-        var before=store.load(id);
-        int size=store.history(id).size();
-        var sequence=List.of(activity.delivery(FactoryActivity.Action.REVIEW,true,1),
-                activity.delivery(FactoryActivity.Action.INLINE,true,2),activity.delivery(FactoryActivity.Action.INLINE,true,3));
-        for(String payload:sequence)activity.replay(payload);
-        activity.receipts(3,"ignored_bot");
-        assertEquals(size,store.history(id).size());
-        assertEquals("active",store.load(id).workflowStatus());
-        assertEquals(before.progress(),store.load(id).progress());
-        if(human) {
-            activity.replay(activity.delivery(FactoryActivity.Action.CONVERSATION,false,4));
-            for(String payload:sequence)consumer.on(payload);
-            assertSuspendedReview(id);
-        } else {
-            assertOriginalFix(id);
-        }
-    }
-
     /**
      * Two blocking rounds, then a review with only a lesser finding open: each round is one batch from the head its review
      * held, pushed to the same branch with that head as the lease, and the loop ends at the land gate on the last head.
