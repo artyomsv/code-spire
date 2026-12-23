@@ -160,7 +160,7 @@ public class FactorySlots {
         return usage(c).free() > 0;
     }
 
-    /** For a claim, inside its transaction, when nothing else can refuse the row any more. */
+    /** For a claim, inside its transaction, after every check that can refuse or defer the row without a slot. */
     void requireFree(Connection c) throws SQLException {
         if (!hasFree(c)) {
             throw new NoFreeSlot();

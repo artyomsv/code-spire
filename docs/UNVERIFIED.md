@@ -52,7 +52,7 @@ send and no run worker.
 - **A slot that comes back is not a run that ended.** After `SPIRE_FACTORY_SLOT_HOLD_LIMIT` a run no longer counts, also when
   its agent still runs. The next run then waits in Kafka.
 - **A policy that is saved while a build waits** stops that build with `policy_changed_before_dispatch`, as before. Work now
-  waits longer, so this can happen more often. Resume the item.
+  waits longer, so this can happen more often. Re-admit the item.
 - **Two orchestrators** were two threads on one database in the tests, never two processes.
 
 **What would settle it.** The live proof above, with a restart of the run worker while work waits.

@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.quarkus.test.junit.QuarkusTest;
@@ -57,6 +58,10 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
         checkpoint(heldCommands.getFirst());
         UUID check = attempt(items.getFirst());
         assertEquals(0, slotsInUse());
+        workerWithSlots(0);
+        assertThrows(NoFreeSlot.class, () -> checks.dispatch(check));
+        assertEquals("pending", effect("work_verify_effect", check));
+        workerWithSlots(1);
 
         checks.settle(check);
 

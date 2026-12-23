@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.attention.AttentionView;
+import dev.codespire.orchestrator.attention.AttentionQueries;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.orchestrator.pipeline.BrokerAckFailure;
@@ -36,14 +37,11 @@ class FactoryQueueGateIT extends FactoryQueueFixture {
     private static final int PAST_THE_LIMIT_MINUTES = 91;
 
     @Inject FactoryRunProjection runs;
-    @Inject FactoryQueueAttentionRows attention;
+    @Inject AttentionQueries attention;
 
-    private List<AttentionView> bell(String code) throws SQLException {
-        List<AttentionView> rows = new ArrayList<>();
-        try (Connection c = dataSource.getConnection()) {
-            attention.collect(c, rows);
-        }
-        return rows.stream().filter(row -> code.equals(row.code())).toList();
+    /** The rows with this code in the whole bell, as the dashboard gets it. */
+    private List<AttentionView> bell(String code) {
+        return attention.collect().stream().filter(row -> code.equals(row.code())).toList();
     }
 
     @Test
