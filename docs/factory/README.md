@@ -36,6 +36,22 @@ tracker issue
               everything past it is policy, not the kernel
 ```
 
+## Work item filters
+
+Work items opens on **All**. It includes every workflow status except **Not eligible**.
+Choose **Not eligible** to inspect those tickets. Share `#/work-items?filter=ignored`
+to open that filter on page one. Switching filters always starts on page one.
+Choosing **All** clears both `filter` and `page` from the URL.
+
+For `GET /api/work-items`, omitting `status` or leaving it blank selects All. An explicit
+status or comma-separated list matches any named status, including `not_eligible`.
+The server filters before paging, newest update first and then by ID.
+
+The pager uses `total`, the number of matching items across all pages. The chips use counts
+for the selected repository scope that stay the same across status filters and pages on unchanged data. `counts.all` excludes
+`not_eligible`, and `counts.not_eligible` counts those tickets separately. An older server
+may omit `counts.all`, in which case the dashboard leaves All unnumbered.
+
 ## The one-sentence division of labour
 
 > **Code Spire executes agents. Policy decides what runs, how far it may go, and what it costs.**
@@ -76,7 +92,7 @@ sources are disabled or it has no items.
 
 Choosing a repository or returning to **All repositories** (the default) starts at page one
 and keeps the status filter. Changing status keeps the repository. If nothing matches,
-the selection stays in place. Try **All** to see every status in that repository, or
+the selection stays in place. Try **All** to see all items except **Not eligible** in that repository, or
 **All repositories** to see that status across repositories.
 
 Copy the page address to share the selection, status and page. For example,
@@ -101,7 +117,7 @@ settings remain available only to administrators through `/api/work-sources`.
 
 Pass a choice's `key` to `GET /api/work-items?repo=<key>&status=active&limit=1&offset=0`.
 Omit `repo` or send `repo=` for all repositories. A key that is not a full UUID, an unknown
-key or a repository with no items returns an empty page, zero `total` and empty `counts`.
+key or a repository with no items returns an empty page, zero `total` and `counts.all` of zero.
 
 The server applies the repository and comma-separated status filters before pagination. It returns
 the newest updates first, breaking ties by item ID. `total` counts all matches across pages.

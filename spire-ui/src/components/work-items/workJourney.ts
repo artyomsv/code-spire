@@ -27,7 +27,7 @@ export type Cell = 'done' | `now-${Standing}` | 'later-auto' | 'later-ask' | 'la
 export interface Filter {
   id: string;
   label: string;
-  /** Empty means every status. */
+  /** Empty selects All, which excludes not_eligible. */
   statuses: string[];
 }
 

@@ -29,7 +29,7 @@ it('restores a scoped page on first read and reload, keeping repo on page and st
 });
 
 it('clamps an empty status page within the repository and keeps all-status counts and banner', async () => {
-  const empty = { ...page('TEST-a', 0), counts: { suspended: 2, waiting_approval: 1, completed: 4 } };
+  const empty = { ...page('TEST-a', 0), counts: { all: 7, suspended: 2, waiting_approval: 1, completed: 4 } };
   const read = vi.spyOn(api, 'getWorkItems').mockResolvedValueOnce({ ...empty, offset: 50 }).mockResolvedValue(empty);
   show('?repo=TEST-a&filter=running&page=2');
   await waitFor(() => expect(read).toHaveBeenLastCalledWith(running));
@@ -53,7 +53,7 @@ function pendingPage() {
 
 it('isolates rows, totals and counts at the same offset and status through Back and Forward', async () => {
   const pending = pendingPage();
-  const a = { ...page('TEST-a', 9), counts: { active: 9, suspended: 2 } };
+  const a = { ...page('TEST-a', 9), counts: { all: 11, active: 9, suspended: 2 } };
   const read = vi.spyOn(api, 'getWorkItems').mockResolvedValueOnce(a).mockReturnValueOnce(pending.promise)
     .mockImplementation(async ({ repo } = {}) => repo === 'TEST-a' ? a : page('TEST-b', 1));
   show();
@@ -84,7 +84,7 @@ it('ignores a late response from the previous repository', async () => {
   await waitFor(() => expect(read).toHaveBeenCalledWith(running));
   fireEvent.click(screen.getByText('TEST-b link'));
   await screen.findByText('TEST-b-ticket');
-  await act(async () => late.resolve({ ...page('TEST-a', 9), counts: { suspended: 9 } }));
+  await act(async () => late.resolve({ ...page('TEST-a', 9), counts: { all: 9, suspended: 9 } }));
   expect(screen.queryByText('TEST-a-ticket')).toBeNull();
   expect(screen.getByText('TEST-b-ticket')).toBeVisible();
   expectCounts(1, 0);

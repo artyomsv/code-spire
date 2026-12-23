@@ -33,6 +33,13 @@ evidence would settle it**.
 
 ---
 
+## Work item filters (2026-12-21)
+
+Live verification is pending. On a deployment with mixed statuses, compare the All and Not eligible
+chips with stored workflow counts. Check that All skips ineligible tickets across page boundaries,
+that Not eligible shows those tickets and that each pager reports its own total. The reported split
+of 8 and 594 is illustrative. Use current data for the comparison.
+
 ## Finished builds in a store, step 1 (2026-12-23, artyomsv/code-spire#674)
 
 **The claim.** Everything around a build in a store works: the encrypted object, the order of the writes, the wait for a silent
