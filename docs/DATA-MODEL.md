@@ -345,7 +345,8 @@ rests the seat once.
 
 ## The factory queue (orchestrator V160)
 
-V160 adds `run_worker`: `worker_id` (key), `arm` (`DOCKER`, `KUBERNETES`), `build_slots` (0 and up) and `seen_at`, the
+V160 adds `run_worker`: `worker_id` (key), `arm` (`DOCKER`, `KUBERNETES`), `build_slots` (0 and up), `sequence` (the
+worker's own count of its statuses; a status that is not higher is dropped) and `seen_at`, the
 database's time when the worker's last `RunWorkerStatus` was stored. An empty table means that no worker ever reported,
 and then nothing waits for a slot. Rows not seen for 24 hours are deleted when another status is stored, so the table never
 becomes empty by itself. It also adds to `work_verify_effect`:

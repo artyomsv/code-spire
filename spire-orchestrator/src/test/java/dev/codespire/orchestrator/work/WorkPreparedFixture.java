@@ -150,15 +150,20 @@ abstract class WorkPreparedFixture extends WorkFixture {
      * too, so it gets those on top. {@link #cleanWork} forgets it, because with no worker known there is no gate.
      */
     void workerWithSlots(int slots) throws SQLException {
-        var usage=factorySlots.usage();
+        FactorySlots.Usage usage=factorySlots.usage();
         executeWith("DELETE FROM run_worker");
-        executeWith("INSERT INTO run_worker(worker_id,arm,build_slots,seen_at) VALUES ('TEST-run-worker','DOCKER',?,now())",
+        executeWith("INSERT INTO run_worker(worker_id,arm,build_slots,sequence,seen_at) VALUES ('TEST-run-worker','DOCKER',?,1,now())",
                 slots+usage.inUse()-usage.byRepository().getOrDefault(repository,0));
     }
     int slotsInUse() {return factorySlots.usage().byRepository().getOrDefault(repository,0);}
     /** What waits for a slot in this test's repository. */
     List<FactoryOrder.Kind> queueKinds() {
         return queueRows.pending().stream().filter(row->repository.equals(row.repositoryId())).map(FactoryOrder.Pending::kind).toList();
+    }
+    /** Sends the waiting fix of an item. It continues the item, so it goes before the first builds of other items. */
+    void drainFix() {
+        assertEquals(List.of(FactoryOrder.Kind.CONTINUATION),queueKinds());
+        dispatcher.drain();
     }
     void register(String id) {
         var outcome=transitions.prepare(id,store.history(id).size(),preparation("TEST-prepared-admin"));assertEquals(200,outcome.status(),outcome.reason());

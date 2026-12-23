@@ -28,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** Which runs hold a slot and which workers give some, on the real tables. */
 @QuarkusTest
@@ -81,8 +82,14 @@ class FactorySlotsTest {
         return row.runId();
     }
 
+    private long sent;
+
     private void worker(String id, int buildSlots) {
-        statuses.keep(new RunWorkerStatus(id, "DOCKER", buildSlots, Instant.EPOCH));
+        worker(id, buildSlots, ++sent);
+    }
+
+    private void worker(String id, int buildSlots, long sequence) {
+        statuses.keep(new RunWorkerStatus(id, "DOCKER", buildSlots, sequence, Instant.EPOCH));
     }
 
     @ParameterizedTest
@@ -97,13 +104,17 @@ class FactorySlotsTest {
         assertEquals(expected, held());
     }
 
-    @Test
-    void aReviewHoldsNoSlotAndAFixDoes() {
-        QueuedRun review = row();
-        assertTrue(runs.queued(review.asReviewFor(new ReviewRunBinding("review::TEST-WS/TEST-REPO#1", ReviewRunBinding.Kind.REVIEW, 1,
-                "a".repeat(40), "TEST-slot#1", 1)), null, null));
-        assertEquals(0, held());
+    @ParameterizedTest
+    @EnumSource(ReviewRunBinding.Kind.class)
+    void aReviewHoldsNoSlot(ReviewRunBinding.Kind kind) {
+        assertTrue(runs.queued(row().asReviewFor(new ReviewRunBinding("review::TEST-WS/TEST-REPO#1", kind, 1,
+                "a".repeat(40), "TEST-slot#" + kind, 1)), null, null));
 
+        assertEquals(0, held());
+    }
+
+    @Test
+    void aFixHoldsASlot() {
         assertTrue(runs.queued(row().asFixFor("review::TEST-WS/TEST-REPO#1", "TEST-thread", "TEST-comment-" + UUID.randomUUID()), null, null));
         assertEquals(1, held());
     }
@@ -151,25 +162,63 @@ class FactorySlotsTest {
         }
     }
 
+    /** A record can be read twice: after a crash before its offset was committed, or by another orchestrator. */
+    @Test
+    void aStatusThatIsNotNewerChangesNothing() throws SQLException {
+        worker("TEST-one", 2, 7);
+        execute("UPDATE run_worker SET seen_at=now()-interval '2 minutes'");
+        worker("TEST-one", 2, 7);
+        assertTrue(slots.usage().hasNoWorker(), "the same status again is no sign of life");
+
+        worker("TEST-one", 0, 9);
+        worker("TEST-one", 2, 8);
+        assertTrue(slots.usage().hasNoWorker(), "a stopping worker said 0, and an older status does not take that back");
+
+        worker("TEST-one", 2, 10);
+        assertEquals(2, slots.usage().capacity());
+    }
+
+    /** With it the table would be empty, which means that no worker ever reported and that there is no limit. */
+    @Test
+    void anOldStatusReadAgainForgetsNobody() throws SQLException {
+        worker("TEST-one", 2, 7);
+        execute("UPDATE run_worker SET seen_at=now()-interval '25 hours'");
+
+        worker("TEST-one", 2, 7);
+
+        assertTrue(slots.usage().hasNoWorker());
+    }
+
+    @Test
+    void moreSlotsThanAnIntHoldsAreCounted() {
+        worker("TEST-one", Integer.MAX_VALUE);
+        worker("TEST-two", 1);
+
+        assertEquals(2_147_483_648L, slots.usage().capacity());
+    }
+
     @Test
     void aBrokenStatusIsDroppedNotThrown() {
         statuses.keep(null);
-        statuses.keep(new RunWorkerStatus("TEST-one", null, 2, Instant.EPOCH));
-        statuses.keep(new RunWorkerStatus("TEST-one", "DOCKER", -1, Instant.EPOCH));
+        statuses.keep(new RunWorkerStatus("TEST-one", null, 2, 1, Instant.EPOCH));
+        statuses.keep(new RunWorkerStatus("TEST-one", " ", 2, 1, Instant.EPOCH));
+        statuses.keep(new RunWorkerStatus(null, "DOCKER", 2, 1, Instant.EPOCH));
+        statuses.keep(new RunWorkerStatus("", "DOCKER", 0, 1, Instant.EPOCH));
+        statuses.keep(new RunWorkerStatus("TEST-one", "DOCKER", -1, 1, Instant.EPOCH));
         assertFalse(slots.usage().isGated());
         try (RunWorkerStatusDeserializer deserializer = new RunWorkerStatusDeserializer()) {
             assertNull(deserializer.deserialize("cs.run-worker-status", "not json".getBytes(StandardCharsets.UTF_8)));
-            String json = "{\"workerId\":\"TEST-one\",\"arm\":\"KUBERNETES\",\"buildSlots\":2,\"at\":\"1970-01-01T00:00:00Z\"}";
-            assertEquals(new RunWorkerStatus("TEST-one", "KUBERNETES", 2, Instant.EPOCH),
+            String json = "{\"workerId\":\"TEST-one\",\"arm\":\"KUBERNETES\",\"buildSlots\":2,\"sequence\":3,\"at\":\"1970-01-01T00:00:00Z\"}";
+            assertEquals(new RunWorkerStatus("TEST-one", "KUBERNETES", 2, 3, Instant.EPOCH),
                     deserializer.deserialize("cs.run-worker-status", json.getBytes(StandardCharsets.UTF_8)));
         }
     }
 
     @Test
-    void aLimitOfNothingRefusesStartup() {
+    void aLimitThatIsNotWholeSecondsRefusesStartup() {
         FactorySlots wrong = new FactorySlots();
         wrong.factory = factory;
-        for (Duration limit : List.of(Duration.ZERO, Duration.ofMinutes(-1))) {
+        for (Duration limit : List.of(Duration.ZERO, Duration.ofMinutes(-1), Duration.ofMillis(500), Duration.ofMillis(90_500))) {
             wrong.holdLimit = limit;
             IllegalStateException refused = assertThrows(IllegalStateException.class, () -> wrong.check(null));
             assertTrue(refused.getMessage().contains("SPIRE_FACTORY_SLOT_HOLD_LIMIT"));

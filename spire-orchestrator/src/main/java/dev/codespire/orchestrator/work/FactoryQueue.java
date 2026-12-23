@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.util.Optional;
 import java.util.UUID;
 import org.jboss.logging.Logger;
 
@@ -11,7 +12,8 @@ import org.jboss.logging.Logger;
  * workers have a free slot ({@link FactorySlots}).
  *
  * <p>A pass counts the slots once and only plans with that number. The claim of each row counts again under the lock
- * and decides, so two orchestrators may run a pass at the same time.
+ * and decides, so two orchestrators may run a pass at the same time. The first claim that finds no slot ends the
+ * sending: every row behind it would go out of order.
  */
 @ApplicationScoped
 public class FactoryQueue {
@@ -36,20 +38,31 @@ public class FactoryQueue {
     @Scheduled(every = "${spire.work-run-interval:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void pass() {
         rows.rearmNeverRan();
-        for (UUID attempt : rows.checksWithoutCommands()) {
-            isSent(new FactoryOrder.Pending(FactoryOrder.Kind.CHECK, attempt, null, null));
-        }
+        rows.checksWithoutCommands().forEach(this::settle);
         FactorySlots.Usage usage = slots.usage();
-        int free = usage.free();
-        for (FactoryOrder.Pending row : FactoryOrder.of(rows.pending(), usage.byRepository(), usage.now())) {
-            // A build or a draft asks the tracker and the forge before its claim, so none is tried without a slot. A
-            // check asks nobody, and its claim answers one that turns out to need no slot.
-            if (free <= 0 && row.kind() != FactoryOrder.Kind.CHECK) {
-                continue;
+        FactoryOrder order = new FactoryOrder(rows.pending(), usage.byRepository(), usage.now());
+        send(order, usage.free());
+        // These wait for a slot. One that is stale, or that has no commands after all, does not have to. A build and a
+        // draft would ask the tracker and the forge first, so they wait for their turn.
+        order.left().stream().filter(row -> row.kind() == FactoryOrder.Kind.CHECK).map(FactoryOrder.Pending::attemptId)
+                .forEach(this::settle);
+    }
+
+    private void send(FactoryOrder order, long freeSlots) {
+        long free = freeSlots;
+        try {
+            while (free > 0) {
+                Optional<FactoryOrder.Pending> next = order.next();
+                if (next.isEmpty()) {
+                    return;
+                }
+                if (isSent(next.get())) {
+                    order.holds(next.get());
+                    free--;
+                }
             }
-            if (isSent(row)) {
-                free--;
-            }
+        } catch (NoFreeSlot taken) {
+            LOG.debug("the free slots were taken while this pass was sending; the next pass goes on");
         }
     }
 
@@ -61,9 +74,19 @@ public class FactoryQueue {
                 case CONTINUATION, FIRST_BUILD -> builds.dispatch(row.attemptId());
                 case DRAFT -> drafts.dispatch(row.attemptId());
             };
+        } catch (NoFreeSlot taken) {
+            throw taken;
         } catch (RuntimeException failure) {
             LOG.errorf(failure, "%s %s could not be sent; the next pass tries again", row.kind(), row.attemptId());
             return false;
+        }
+    }
+
+    private void settle(UUID check) {
+        try {
+            checks.settle(check);
+        } catch (RuntimeException failure) {
+            LOG.errorf(failure, "check %s could not be settled; the next pass tries again", check);
         }
     }
 }

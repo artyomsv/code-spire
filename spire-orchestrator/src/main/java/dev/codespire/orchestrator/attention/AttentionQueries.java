@@ -80,10 +80,6 @@ public class AttentionQueries {
     @Inject
     ForgeApiLimitAttentionRows forgeApiLimitRows;
 
-    /** Factory work that no run worker takes, and a run that is still open after it gave its slot back. */
-    @Inject
-    dev.codespire.orchestrator.work.FactoryQueueAttentionRows factoryQueueRows;
-
     /** In {@link AttentionOrder}: blockers, then review problems, then newest first, then code and subject. */
     public List<AttentionView> collect() {
         List<AttentionView> rows = new ArrayList<>();
@@ -102,7 +98,6 @@ public class AttentionQueries {
             LabelFailureAttentionRows.collect(c, rows);
             ChecksUnreadableAttentionRows.collect(c, rows);
             runRows.collect(c, rows);
-            factoryQueueRows.collect(c, rows);
             credentialRows(c, rows);
             RefusedKeyAttentionRows.collect(c, rows);
             costRows(c, rows);

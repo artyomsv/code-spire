@@ -2,29 +2,35 @@ package dev.codespire.orchestrator.work;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
  * The order in which waiting factory work gets the free slots. It reads no database, so the queue on the screen is the
  * order that is used.
  *
- * <p>One row at a time: the lowest rank first, then the repository with the fewest runs in use, then the oldest row.
- * Each picked row counts as in use for the next pick, so two free slots do not both go to one repository. A row
- * moves up one rank for each {@link #RANK_STEP} it has waited, without a limit, so nothing waits for ever.
+ * <p>One row at a time: the lowest rank first, then the repository with the fewest runs in use, then the oldest row. A
+ * row moves up one rank for each {@link #RANK_STEP} it has waited, without a limit, so nothing waits for ever.
+ *
+ * <p>Two ways to use it. {@link FactoryQueue} takes the {@link #next()} row, tries to send it, and calls {@link #holds}
+ * only when the row really took a slot: a row that could not be sent costs its repository nothing. A caller that only
+ * shows the order calls {@link #of}.
+ *
+ * <p>The rows of one repository never change places, so each repository has its own sorted queue and only the first
+ * row of each is compared.
  */
 public final class FactoryOrder {
 
     /** The wait that moves a row up one rank. */
     static final Duration RANK_STEP = Duration.ofMinutes(30);
-
-    private FactoryOrder() {
-    }
 
     /** What waits, the first to go first. The declared order is the rank. */
     public enum Kind {
@@ -42,22 +48,76 @@ public final class FactoryOrder {
     public record Pending(Kind kind, UUID attemptId, UUID repositoryId, Instant createdAt) {
     }
 
-    public static List<Pending> of(Collection<Pending> pendingRows, Map<UUID, Integer> inUseByRepository, Instant now) {
-        Map<UUID, Integer> inUse = new HashMap<>(inUseByRepository);
-        List<Pending> left = new ArrayList<>(pendingRows);
-        List<Pending> order = new ArrayList<>(left.size());
-        Comparator<Pending> first = Comparator.<Pending>comparingLong(row -> rank(row, now))
-                .thenComparingInt(row -> inUse.getOrDefault(row.repositoryId(), 0))
-                .thenComparing(Pending::createdAt)
-                // Two rows of one moment: any fixed order will do, but it must be the same one in every pass.
-                .thenComparing(Pending::attemptId);
-        while (!left.isEmpty()) {
-            Pending next = left.stream().min(first).orElseThrow();
-            left.remove(next);
-            order.add(next);
-            inUse.merge(next.repositoryId(), 1, Integer::sum);
+    /** The rank is computed once: it holds for the whole order, which is made at one moment. */
+    private record Ranked(Pending row, long rank) {
+
+        Instant createdAt() {
+            return row.createdAt();
         }
-        return order;
+
+        /** Two rows of one moment: any fixed order will do, but it must be the same one in every pass. */
+        UUID attemptId() {
+            return row.attemptId();
+        }
+    }
+
+    private final Map<UUID, Deque<Ranked>> queues = new HashMap<>();
+
+    private final Map<UUID, Integer> inUse;
+
+    private final Comparator<Deque<Ranked>> firstToGo;
+
+    FactoryOrder(Collection<Pending> pendingRows, Map<UUID, Integer> inUseByRepository, Instant now) {
+        inUse = new HashMap<>(inUseByRepository);
+        Comparator<Ranked> heads = Comparator.comparingLong(Ranked::rank)
+                .thenComparingInt(head -> inUse.getOrDefault(head.row().repositoryId(), 0))
+                .thenComparing(Ranked::createdAt).thenComparing(Ranked::attemptId);
+        firstToGo = Comparator.comparing(Deque::getFirst, heads);
+        pendingRows.stream().map(row -> new Ranked(row, rank(row, now)))
+                .sorted(Comparator.comparingLong(Ranked::rank).thenComparing(Ranked::createdAt).thenComparing(Ranked::attemptId))
+                .forEach(ranked -> queues.computeIfAbsent(ranked.row().repositoryId(), repository -> new ArrayDeque<>()).add(ranked));
+    }
+
+    /**
+     * The whole order, for a caller that only shows it: the place of a row in the list is its place in the queue. Each
+     * row counts as sent for the rows behind it, which is what happens when every one of them can be sent.
+     *
+     * @param pendingRows       every waiting row, with no limit ({@link FactoryQueueRows#pending()}); a part of them
+     *                          gives a part of the order, with wrong places
+     * @param inUseByRepository the slots in use now, and
+     * @param now               the moment they were counted, both from one {@link FactorySlots#usage()}
+     */
+    public static List<Pending> of(Collection<Pending> pendingRows, Map<UUID, Integer> inUseByRepository, Instant now) {
+        FactoryOrder order = new FactoryOrder(pendingRows, inUseByRepository, now);
+        List<Pending> all = new ArrayList<>(pendingRows.size());
+        for (Optional<Pending> next = order.next(); next.isPresent(); next = order.next()) {
+            all.add(next.get());
+            order.holds(next.get());
+        }
+        return all;
+    }
+
+    /** Takes the row that goes first now, or nothing when no row is left. */
+    Optional<Pending> next() {
+        Optional<Deque<Ranked>> first = queues.values().stream().min(firstToGo);
+        if (first.isEmpty()) {
+            return Optional.empty();
+        }
+        Pending row = first.get().removeFirst().row();
+        if (first.get().isEmpty()) {
+            queues.remove(row.repositoryId());
+        }
+        return Optional.of(row);
+    }
+
+    /** The row took a slot, so its repository has one more in use. */
+    void holds(Pending row) {
+        inUse.merge(row.repositoryId(), 1, Integer::sum);
+    }
+
+    /** The rows nobody took, in no order. */
+    List<Pending> left() {
+        return queues.values().stream().flatMap(Deque::stream).map(Ranked::row).toList();
     }
 
     private static long rank(Pending row, Instant now) {

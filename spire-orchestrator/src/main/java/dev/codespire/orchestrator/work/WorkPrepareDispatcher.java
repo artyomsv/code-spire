@@ -54,7 +54,8 @@ public class WorkPrepareDispatcher {
     /** What a claim works from: the effect row, the authority observed, and the remote reads. */
     private record Claim(WorkPrepareReads.Effect effect, WorkItemTransitions.Observation observed, WorkPrepareReads.Reads remote) {}
 
-    /** @return whether the run holds a slot now: it was sent, or nobody can say that it was not */
+    /** @return whether the run holds a slot now: it was sent, or nobody can say that it was not
+     *  @throws NoFreeSlot when the run may go and no slot is free */
     public boolean dispatch(UUID attempt) {
         WorkPrepareReads.Effect effect = reads.effect(attempt);
         if (effect == null) return false;
@@ -96,7 +97,7 @@ public class WorkPrepareDispatcher {
             if (defaults.get(c, item.repositoryId(), false).revision() != claim.remote().setup().revision()) return null;
             if (setupChangedSinceSpecification(claim, item)) { stop(c, history, new Stop(attempt, "draft_setup_changed")); return null; }
             // After the refusals and the deferral, so that those need no free slot.
-            if (!slots.hasFree(c)) return null;
+            slots.requireFree(c);
             return claimed(c, claim, item);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         catch (java.io.IOException failure) { throw new IllegalStateException("Cannot persist the draft dispatch", failure); }

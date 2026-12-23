@@ -343,7 +343,8 @@ too many. The order is: a check, a build that continues an item, a first build, 
 use; the oldest. A row moves up one rank every 30 minutes with no upper end, so nothing waits for ever. The claim tries
 an advisory lock and never waits for it: the next pass comes in seconds, and a wait inside a claim could deadlock with
 the row locks it holds. A `/fix` and a manual run are sent at once, because a person waits for them, and they count.
-While no worker has ever reported there is no limit, which is what an install with an older worker needs. Rejected: a number of
+A pass ends at the first claim that finds no slot, because a slot that becomes free a moment later belongs to the row that
+missed it. While no worker has ever reported there is no limit, which is what an install with an older worker needs. Rejected: a number of
 slots in the orchestrator's own settings, because it would drift from the workers'; and priorities in Kafka, which has none.
 
 **Amended 2026-12-22 (artyomsv/code-spire#668, several factory runs at a time).** The build lane has a named pool too,

@@ -33,15 +33,13 @@ public class WorkVerifyDispatcher {
     @Inject WorkVerifyResults results;
     @Inject FactorySlots slots;
 
-    /** @return whether the check holds a slot now: it was sent, or nobody can say that it was not */
+    /** @return whether the check holds a slot now: it was sent, or nobody can say that it was not
+     *  @throws NoFreeSlot when the check may go and no slot is free */
     public boolean dispatch(UUID attempt) {
         RunCommand.VerifyWork command = QuarkusTransaction.requiringNew().call(() -> claim(attempt));
         if (command == null) return false;
         if (command.commands().isEmpty()) {
-            // Nothing to run: the answer is known here, so no run worker is asked. The row is still pending until the
-            // result is stored, so a crash in between only repeats this.
-            results.apply(new RunVerification.RunWorkVerified(command.runId(), command.work(), new WorkVerification(attempt, command.head(),
-                    WorkVerification.Outcome.UNVERIFIED, WorkVerification.NO_CHECKS, List.of())));
+            answerWithoutCommands(command);
             return false;
         }
         RunLaunch.Outcome outcome;
@@ -62,7 +60,37 @@ public class WorkVerifyDispatcher {
         return !"pending".equals(state);
     }
 
+    /** Ends a check that needs no run worker: a stale one is refused, one with no commands is answered. Never sends. */
+    void settle(UUID attempt) {
+        RunCommand.VerifyWork command = QuarkusTransaction.requiringNew().call(() -> stillWaiting(attempt));
+        if (command != null && command.commands().isEmpty()) answerWithoutCommands(command);
+    }
+
+    /**
+     * Nothing to run: the answer is known here, so no run worker is asked. The row is still pending until the result is
+     * stored, so a crash in between only repeats this.
+     */
+    private void answerWithoutCommands(RunCommand.VerifyWork command) {
+        results.apply(new RunVerification.RunWorkVerified(command.runId(), command.work(), new WorkVerification(command.attemptId(),
+                command.head(), WorkVerification.Outcome.UNVERIFIED, WorkVerification.NO_CHECKS, List.of())));
+    }
+
+    /** @return the check, claimed when it has commands to run; null when there is nothing to do */
     private RunCommand.VerifyWork claim(UUID attempt) {
+        RunCommand.VerifyWork command = stillWaiting(attempt);
+        if (command == null || command.commands().isEmpty()) return command;
+        try (Connection c = dataSource.getConnection()) {
+            slots.requireFree(c);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='dispatch_claimed',sent_at=now() WHERE attempt_id=?")) {
+                ps.setObject(1, attempt);
+                ps.executeUpdate();
+            }
+        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+        return command;
+    }
+
+    /** Locks the item and the row to the end of the transaction. @return the check if it still waits; a stale one is refused */
+    private RunCommand.VerifyWork stillWaiting(UUID attempt) {
         try (Connection c = dataSource.getConnection()) {
             String id;
             try (PreparedStatement ps = c.prepareStatement("SELECT work_item_id FROM work_verify_effect WHERE attempt_id=?")) {
@@ -84,12 +112,6 @@ public class WorkVerifyDispatcher {
             if (!isStillVerifying(item, attempt, generation, head)) {
                 refuse(c, attempt);
                 return null;
-            }
-            if (item.preparation().verifyCommands().isEmpty()) return commandFor(item, attempt);
-            if (!slots.hasFree(c)) return null;
-            try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='dispatch_claimed',sent_at=now() WHERE attempt_id=?")) {
-                ps.setObject(1, attempt);
-                ps.executeUpdate();
             }
             return commandFor(item, attempt);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }

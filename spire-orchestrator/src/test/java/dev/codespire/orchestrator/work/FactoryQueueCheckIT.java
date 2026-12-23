@@ -48,6 +48,25 @@ class FactoryQueueCheckIT extends FactoryQueueFixture {
         assertEquals(0, slotsInUse());
     }
 
+    /** The pass had no slot for these. One may be free by now, and it belongs to a row further ahead. */
+    @Test
+    void settlingACheckRefusesAStaleOneAndNeverSends() throws Exception {
+        workerWithSlots(1);
+        buildsWait(1);
+        queue.pass();
+        checkpoint(heldCommands.getFirst());
+        UUID check = attempt(items.getFirst());
+        assertEquals(0, slotsInUse());
+
+        checks.settle(check);
+
+        assertEquals("pending", effect("work_verify_effect", check));
+        assertTrue(verifies.isEmpty());
+        executeWith("UPDATE work_verify_effect SET generation=generation+1 WHERE attempt_id=?", check);
+        checks.settle(check);
+        assertEquals("refused", effect("work_verify_effect", check));
+    }
+
     /** Taken over by a person while its check ran, then resumed: no build is there to name, but the check held a slot. */
     @Test
     void aSilentCheckOfAnOlderGenerationGivesItsSlotBack() throws Exception {

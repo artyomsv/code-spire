@@ -1,0 +1,98 @@
+package dev.codespire.orchestrator.work;
+
+import static io.restassured.RestAssured.given;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.codespire.contract.attention.AttentionView;
+import dev.codespire.orchestrator.factory.FactoryRunProjection;
+import dev.codespire.orchestrator.factory.FactoryRunProjection.QueuedRun;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
+import jakarta.inject.Inject;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+/** The bell's rows for runs that are open after the slot limit. */
+@QuarkusTest
+@TestSecurity(user = "TEST-viewer", roles = "spire-viewer")
+class FactoryQueueAttentionRowsTest {
+
+    private static final int LISTED = 5;
+
+    @Inject javax.sql.DataSource dataSource;
+    @Inject FactoryRunProjection runs;
+    @Inject FactoryQueueAttentionRows attention;
+
+    private final Set<String> made = new HashSet<>();
+
+    @AfterEach
+    void clean() throws SQLException {
+        for (String run : made) {
+            execute("DELETE FROM factory_run WHERE run_id=?", run);
+        }
+    }
+
+    private void execute(String sql, String run) throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, run);
+            ps.executeUpdate();
+        }
+    }
+
+    private String overdue(String subject) throws SQLException {
+        String id = "run::github:TEST-WS/TEST-REPO:" + subject + "-" + UUID.randomUUID() + ":1";
+        made.add(id);
+        assertTrue(runs.queued(new QueuedRun(id, "codex", "TEST-MODEL", "main", "a".repeat(40), "TEST-branch", "TEST-bot", null), null, null));
+        execute("UPDATE factory_run SET started_at=now()-interval '91 minutes' WHERE run_id=?", id);
+        return id;
+    }
+
+    private List<AttentionView> rows() throws SQLException {
+        List<AttentionView> rows = new ArrayList<>();
+        try (Connection c = dataSource.getConnection()) {
+            attention.collect(c, rows);
+        }
+        return rows.stream().filter(row -> FactoryQueueAttentionRows.LIMIT_CODE.equals(row.code())).toList();
+    }
+
+    @Test
+    void moreThanFiveRunsAreListedAsFiveAndOneSummary() throws SQLException {
+        for (int n = 0; n <= LISTED; n++) {
+            overdue("TEST-overdue");
+        }
+
+        List<AttentionView> rows = rows();
+
+        assertEquals(LISTED + 1, rows.size());
+        Set<String> named = new HashSet<>();
+        rows.subList(0, LISTED).forEach(row -> named.add(row.subject()));
+        assertEquals(LISTED, named.size());
+        assertFalse(named.contains(null));
+        AttentionView summary = rows.getLast();
+        assertNull(summary.subject());
+        assertNull(summary.dismiss(), "it stands for runs it does not name, so it cannot be dismissed");
+    }
+
+    /** A fix run's id holds the forge's own thread reference, and the dashboard calls the address as it is. */
+    @Test
+    void theRowOfARunWithAnOpaqueIdCanBeDismissed() throws SQLException {
+        String run = overdue("TEST#42?a=b/c %2F");
+        AttentionView row = rows().stream().filter(candidate -> run.equals(candidate.subject())).findFirst().orElseThrow();
+        assertFalse(row.message().contains("other work"), "nobody knows whether another run took the slot");
+
+        given().urlEncodingEnabled(false).when().post(row.dismiss()).then().statusCode(204);
+
+        assertTrue(rows().stream().noneMatch(candidate -> run.equals(candidate.subject())));
+    }
+}

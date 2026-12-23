@@ -29,8 +29,9 @@ public class RunWorkerStatusConsumer {
         return record.ack();
     }
 
+    /** A status that names no worker is dropped: its row would close the gate for a worker that never reports. */
     void keep(RunWorkerStatus status) {
-        if (status == null || status.workerId() == null || status.arm() == null || status.buildSlots() < 0) {
+        if (status == null || isBlank(status.workerId()) || isBlank(status.arm()) || status.buildSlots() < 0) {
             return;
         }
         try {
@@ -38,5 +39,9 @@ public class RunWorkerStatusConsumer {
         } catch (RuntimeException unstored) {
             LOG.warnf(unstored, "the status of run worker %s was not stored; the next one follows", status.workerId());
         }
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 }

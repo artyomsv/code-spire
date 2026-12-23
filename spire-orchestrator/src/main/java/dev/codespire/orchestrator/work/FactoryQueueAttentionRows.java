@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.attention.AttentionView;
 import dev.codespire.contract.attention.AttentionView.Severity;
+import dev.codespire.orchestrator.attention.RunAttentionLinks;
 import dev.codespire.orchestrator.attention.StoredTime;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -67,9 +68,9 @@ public class FactoryQueueAttentionRows {
                     listed++;
                     String runId = rs.getString("run_id");
                     rows.add(new AttentionView(LIMIT_CODE, Severity.WARNING, runId,
-                            "Run " + runId + " is still open after the slot limit (" + FactorySlots.VARIABLE + "). Its slot"
-                                    + " was given to other work. Cancel the run if it does not work any more.",
-                            "/runs", "/api/runs/" + runId + "/attention-ack").withSince(StoredTime.of(rs, "since")));
+                            "Run " + runId + " is still open after the slot limit (" + FactorySlots.VARIABLE + "). It no longer"
+                                    + " counts against the build slots. Cancel the run if it does not work any more.",
+                            "/runs", RunAttentionLinks.dismiss(runId)).withSince(StoredTime.of(rs, "since")));
                 }
             }
         }

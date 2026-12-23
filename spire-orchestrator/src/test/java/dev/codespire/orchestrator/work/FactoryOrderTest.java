@@ -1,14 +1,17 @@
 package dev.codespire.orchestrator.work;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import dev.codespire.orchestrator.work.FactoryOrder.Kind;
 import dev.codespire.orchestrator.work.FactoryOrder.Pending;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -97,6 +100,47 @@ class FactoryOrderTest {
         Pending check = row(Kind.CHECK, B, minutes(0));
 
         assertEquals(List.of(draft, check), order(Map.of(A, 9), check, draft));
+    }
+
+    /** A row that could not be sent costs its repository nothing: the next old row of A still goes before B's newer one. */
+    @Test
+    void onlyARowThatHoldsASlotCountsForItsRepository() {
+        Pending a1 = row(Kind.DRAFT, A, minutes(9));
+        Pending a2 = row(Kind.DRAFT, A, minutes(8));
+        Pending a3 = row(Kind.DRAFT, A, minutes(7));
+        Pending b1 = row(Kind.DRAFT, B, minutes(6));
+        FactoryOrder order = new FactoryOrder(List.of(a1, a2, a3, b1), Map.of(), NOW);
+
+        assertEquals(Optional.of(a1), order.next());
+        assertEquals(Optional.of(a2), order.next());
+        order.holds(a2);
+        assertEquals(Optional.of(b1), order.next());
+        assertEquals(List.of(a3), order.left());
+        assertEquals(Optional.of(a3), order.next());
+        assertEquals(Optional.empty(), order.next());
+    }
+
+    /** A repository's own rows are sorted by rank first: its fresh check goes before its older draft. */
+    @Test
+    void theBestRowOfARepositoryStandsForIt() {
+        Pending draft = row(Kind.DRAFT, A, minutes(20));
+        Pending check = row(Kind.CHECK, A, minutes(1));
+        Pending first = row(Kind.FIRST_BUILD, B, minutes(20));
+
+        assertEquals(List.of(check, first, draft), order(Map.of(), draft, first, check));
+    }
+
+    /** Comparing every row with every other one takes minutes here. */
+    @Test
+    void aLargeBacklogIsOrderedInAMoment() {
+        List<Pending> rows = new ArrayList<>();
+        for (int n = 0; n < 40_000; n++) {
+            rows.add(row(Kind.FIRST_BUILD, n % 2 == 0 ? A : B, minutes(n % 600)));
+        }
+
+        List<Pending> order = assertTimeoutPreemptively(Duration.ofSeconds(10), () -> FactoryOrder.of(rows, Map.of(), NOW));
+
+        assertEquals(rows.size(), order.size());
     }
 
     @Test

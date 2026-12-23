@@ -5,7 +5,7 @@ export default {
   slug: 'message-bus',
   title: 'The message bus',
   kicker: 'Every Kafka topic, who writes it and who reads it.',
-  summary: 'The services do not call each other. One service writes a message to a topic, and another one reads it. There are 23 topics. All names start with `cs.`.',
+  summary: 'The services do not call each other. One service writes a message to a topic, and another one reads it. There are 24 topics. All names start with `cs.`.',
   size: [1440, 0],
   matrix: {
     labelW: 232, cw: 112, cols: ['gateway', 'orchestrator', 'review worker', 'run worker'],
@@ -58,7 +58,7 @@ export default {
       ['`cs.agent-reviews`', 'A separate lane, read without order on its own pool, so the agents of one review run side by side. A record is acked only when its answer or its failure is announced. It starts at the oldest record.'],
       ['`cs.review-runs`','A separate lane with its own pool, so a review never waits behind a build. It starts at the oldest record.'],
       ['`cs.run-commands`', 'Its own pool, without order: as many at a time as there are build slots (`SPIRE_RUN_BUILD_CONCURRENCY`, default 1). It starts at the newest record. The record is acked when the claim is written, not when the run ends.'],
-      ['`cs.run-worker-status`', 'One record at a time, from the oldest one. A failed store is dropped with a warning: the next status is 30 s away.'],
+      ['`cs.run-worker-status`', 'One record at a time, from the oldest one. A status that is not newer than the stored one is dropped. A failed store is dropped with a warning: the next status is 30 s away.'],
       ['`cs.run-control`', 'Each run worker replica has its own consumer group. Every replica gets every record, and the one that owns the run acts.'],
       ['`cs.run-events`', 'Best effort. The writer does not wait for the broker, and a failed read is ignored.'],
       ['`cs.events`', 'Two groups in the orchestrator: the projector reads from the start, and the supersede listener reads from now.'],

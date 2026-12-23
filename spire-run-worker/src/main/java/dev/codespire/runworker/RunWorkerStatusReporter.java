@@ -63,6 +63,9 @@ public class RunWorkerStatusReporter {
 
     private boolean isStopping;
 
+    /** The number of the last status. The methods share one lock, so the numbers go out in order. */
+    private long sequence;
+
     synchronized void started(@Observes @Priority(AFTER_THE_CHECKS) StartupEvent event) {
         isStarted = true;
         report();
@@ -72,7 +75,7 @@ public class RunWorkerStatusReporter {
             skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     public synchronized void report() {
         if (isStarted && !isStopping) {
-            send(slots.offered());
+            send(slots.offered()).whenComplete(RunWorkerStatusReporter::logUnsent);
         }
     }
 
@@ -88,18 +91,20 @@ public class RunWorkerStatusReporter {
         }
     }
 
+    /** Logs nothing: the caller knows whether another status follows. */
     private CompletableFuture<Void> send(int buildSlots) {
         try {
-            RunWorkerStatus status = new RunWorkerStatus(leases.ownerId(), WorkerRuntimes.selected(runtimeName.orElse(null)).name(), buildSlots, Instant.now());
-            return statuses.send(Record.of(status.workerId(), status)).toCompletableFuture()
-                    .whenComplete((taken, refused) -> {
-                        if (refused != null) {
-                            LOG.warnf(refused, "this worker's status was not sent; the next one follows");
-                        }
-                    });
+            String arm = WorkerRuntimes.selected(runtimeName.orElse(null)).name();
+            RunWorkerStatus status = new RunWorkerStatus(leases.ownerId(), arm, buildSlots, ++sequence, Instant.now());
+            return statuses.send(Record.of(status.workerId(), status)).toCompletableFuture();
         } catch (RuntimeException refused) {
-            LOG.warnf(refused, "this worker's status was not sent; the next one follows");
             return CompletableFuture.failedFuture(refused);
+        }
+    }
+
+    private static void logUnsent(Void taken, Throwable refused) {
+        if (refused != null) {
+            LOG.warnf(refused, "this worker's status was not sent; the next one follows");
         }
     }
 }

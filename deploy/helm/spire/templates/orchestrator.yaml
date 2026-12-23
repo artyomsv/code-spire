@@ -40,12 +40,14 @@ which decrypts event payloads and provider credentials.
 - name: SPIRE_WORK_PUBLICATION_PERMIT_SECONDS
   value: {{ $permit | quote }}
 {{- end }}
-{{- with .Values.factory.slotHoldLimit }}
-{{- if not (regexMatch "^[1-9][0-9]*[smh]$" (toString .)) }}
-{{- fail (printf "factory.slotHoldLimit is %q; give whole seconds, minutes or hours such as 90m, or leave it empty." (toString .)) }}
+{{- /* Not "with": it would take 0 and false for an empty value. A null is what an older release's values give. */}}
+{{- $hold := .Values.factory.slotHoldLimit }}
+{{- if not (or (kindIs "invalid" $hold) (eq (toString $hold) "")) }}
+{{- if not (regexMatch "^[1-9][0-9]*[smh]$" (toString $hold)) }}
+{{- fail (printf "factory.slotHoldLimit is %q; give whole seconds, minutes or hours such as 90m, or leave it empty." (toString $hold)) }}
 {{- end }}
 - name: SPIRE_FACTORY_SLOT_HOLD_LIMIT
-  value: {{ . | quote }}
+  value: {{ $hold | quote }}
 {{- end }}
 {{- end -}}
 apiVersion: apps/v1

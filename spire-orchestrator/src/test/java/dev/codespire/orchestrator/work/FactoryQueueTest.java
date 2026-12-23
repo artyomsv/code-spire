@@ -24,10 +24,14 @@ class FactoryQueueTest {
 
     private final List<Pending> pending = new ArrayList<>();
     private final List<UUID> withoutCommands = new ArrayList<>();
-    /** Every row the pass tried, in order. */
+    /** Every row the pass tried to send, in order. */
     private final List<UUID> tried = new ArrayList<>();
+    /** Every check the pass only refused or answered. */
+    private final List<UUID> settled = new ArrayList<>();
     private final Set<UUID> notClaimed = new HashSet<>();
     private final Set<UUID> failing = new HashSet<>();
+    /** The rows whose claim finds that the slot is gone. */
+    private final Set<UUID> withoutSlot = new HashSet<>();
     private int capacity = 1;
     private boolean isRearmed;
     private int made;
@@ -44,7 +48,17 @@ class FactoryQueueTest {
         if (failing.contains(attempt)) {
             throw new IllegalStateException("TEST failure");
         }
+        if (withoutSlot.contains(attempt)) {
+            throw new NoFreeSlot();
+        }
         return !notClaimed.contains(attempt);
+    }
+
+    private void settle(UUID check) {
+        settled.add(check);
+        if (failing.contains(check)) {
+            throw new IllegalStateException("TEST failure");
+        }
     }
 
     private void pass() {
@@ -58,7 +72,10 @@ class FactoryQueueTest {
         queue.slots = new FactorySlots() {
             @Override public Usage usage() { return new Usage(true, capacity, 0, Map.of(), NOW); }
         };
-        queue.checks = new WorkVerifyDispatcher() { @Override public boolean dispatch(UUID attempt) { return send(attempt); } };
+        queue.checks = new WorkVerifyDispatcher() {
+            @Override public boolean dispatch(UUID attempt) { return send(attempt); }
+            @Override void settle(UUID attempt) { FactoryQueueTest.this.settle(attempt); }
+        };
         queue.builds = new WorkRunDispatcher() { @Override public boolean dispatch(UUID attempt) { return send(attempt); } };
         queue.drafts = new WorkPrepareDispatcher() { @Override public boolean dispatch(UUID attempt) { return send(attempt); } };
         queue.pass();
@@ -99,20 +116,50 @@ class FactoryQueueTest {
         assertEquals(List.of(first, second), tried);
     }
 
-    /** A check asks no forge, so each one is tried; a build and a draft would ask one for nothing. */
+    /** The rows behind it would go out of order, also when a slot becomes free a moment later. */
     @Test
-    void withNoSlotOnlyTheChecksAreTried() {
-        capacity = 0;
-        waits(Kind.CONTINUATION, A, 9);
-        waits(Kind.FIRST_BUILD, A, 9);
-        waits(Kind.DRAFT, A, 9);
-        UUID check = waits(Kind.CHECK, A, 1);
-        UUID other = waits(Kind.CHECK, B, 0);
-        notClaimed.addAll(List.of(check, other));
+    void aClaimThatFindsNoSlotEndsTheSending() {
+        capacity = 3;
+        UUID first = waits(Kind.CONTINUATION, A, 9);
+        waits(Kind.FIRST_BUILD, B, 8);
+        UUID check = waits(Kind.CHECK, B, 1);
+        UUID later = waits(Kind.CHECK, B, 0);
+        withoutSlot.addAll(List.of(first, check));
 
         pass();
 
-        assertEquals(List.of(check, other), tried);
+        assertEquals(List.of(check), tried);
+        assertEquals(List.of(later), settled);
+    }
+
+    /** A row that could not be sent costs its repository nothing. */
+    @Test
+    void aRowThatWasNotSentDoesNotCountForItsRepository() {
+        UUID deferred = waits(Kind.DRAFT, A, 9);
+        UUID older = waits(Kind.DRAFT, A, 8);
+        waits(Kind.DRAFT, B, 7);
+        notClaimed.add(deferred);
+
+        pass();
+
+        assertEquals(List.of(deferred, older), tried);
+    }
+
+    /** A build and a draft would ask a forge for nothing. A check is only refused or answered, never sent out of order. */
+    @Test
+    void withNoSlotNothingIsSentAndTheChecksAreSettled() {
+        capacity = 0;
+        waits(Kind.CONTINUATION, A, 9);
+        waits(Kind.FIRST_BUILD, A, 9);
+        waits(Kind.DRAFT, A, 121);
+        UUID check = waits(Kind.CHECK, A, 1);
+        UUID other = waits(Kind.CHECK, B, 0);
+        failing.add(check);
+
+        pass();
+
+        assertEquals(List.of(), tried);
+        assertEquals(Set.of(check, other), Set.copyOf(settled), "one that fails does not hold back the other");
     }
 
     @Test
@@ -123,6 +170,7 @@ class FactoryQueueTest {
         pass();
 
         assertEquals(List.of(check), tried);
+        assertEquals(List.of(), settled);
     }
 
     /** The checks are not sent apart from the order: a row that waited long enough goes before them. */
@@ -133,7 +181,8 @@ class FactoryQueueTest {
 
         pass();
 
-        assertEquals(List.of(draft, check), tried);
+        assertEquals(List.of(draft), tried);
+        assertEquals(List.of(check), settled);
     }
 
     @Test
@@ -144,6 +193,7 @@ class FactoryQueueTest {
 
         pass();
 
-        assertEquals(List.of(check), tried);
+        assertEquals(List.of(), tried);
+        assertEquals(List.of(check), settled);
     }
 }

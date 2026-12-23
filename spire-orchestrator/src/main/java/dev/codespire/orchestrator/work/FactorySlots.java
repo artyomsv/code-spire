@@ -75,11 +75,11 @@ public class FactorySlots {
      * @param byRepository the slots taken by each repository
      * @param now          the database's clock
      */
-    public record Usage(boolean isGated, int capacity, int inUse, Map<UUID, Integer> byRepository, Instant now) {
+    public record Usage(boolean isGated, long capacity, int inUse, Map<UUID, Integer> byRepository, Instant now) {
 
         /** The free slots; without a gate there is always one. */
-        public int free() {
-            return isGated ? Math.max(0, capacity - inUse) : Integer.MAX_VALUE;
+        public long free() {
+            return isGated ? Math.max(0, capacity - inUse) : Long.MAX_VALUE;
         }
 
         /** Workers are known and none of them takes factory work now. */
@@ -89,9 +89,10 @@ public class FactorySlots {
     }
 
     void check(@Observes StartupEvent event) {
-        if (holdLimit.isZero() || holdLimit.isNegative()) {
+        // The database counts whole seconds, so a part of one would be lost without a word.
+        if (holdLimit.toSeconds() < 1 || holdLimit.getNano() != 0) {
             throw new IllegalStateException(VARIABLE + " (spire.factory-slot-hold-limit) is " + holdLimit
-                    + "; no run would ever hold a slot. Set how long a run without news keeps its slot, for example 90m.");
+                    + ". Set how long a run without news keeps its slot, in whole seconds, minutes or hours: for example 90m.");
         }
         if (holdLimit.toSeconds() < factory.wallClockSeconds()) {
             LOG.warnf("%s (%s s) is shorter than the longest run (SPIRE_FACTORY_WALL_CLOCK_SECONDS, %s s): a run that still"
@@ -120,7 +121,7 @@ public class FactorySlots {
                 rs.next();
                 Map<UUID, Integer> byRepository = inUse(c);
                 int inUse = byRepository.values().stream().mapToInt(Integer::intValue).sum();
-                return new Usage(rs.getLong(1) > 0, rs.getInt(2), inUse, byRepository, rs.getTimestamp(3).toInstant());
+                return new Usage(rs.getLong(1) > 0, rs.getLong(2), inUse, byRepository, rs.getTimestamp(3).toInstant());
             }
         }
     }
@@ -145,7 +146,7 @@ public class FactorySlots {
      * this, so two orchestrators that wait here could wait for each other. A claim that did not get it stays pending
      * for the next pass.
      */
-    boolean hasFree(Connection c) throws SQLException {
+    private boolean hasFree(Connection c) throws SQLException {
         // Counted before the lock too: with no gate no claim may miss its turn because another one holds the lock.
         if (!usage(c).isGated()) {
             return true;
@@ -157,5 +158,12 @@ public class FactorySlots {
             }
         }
         return usage(c).free() > 0;
+    }
+
+    /** For a claim, inside its transaction, when nothing else can refuse the row any more. */
+    void requireFree(Connection c) throws SQLException {
+        if (!hasFree(c)) {
+            throw new NoFreeSlot();
+        }
     }
 }

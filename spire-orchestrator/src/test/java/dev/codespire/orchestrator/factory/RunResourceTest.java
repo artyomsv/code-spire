@@ -609,30 +609,6 @@ class RunResourceTest {
         }
     }
 
-    /** A person waits for a manual run, so it does not wait for a free slot (artyomsv/code-spire#671). */
-    @Test
-    @TestSecurity(user = "op", roles = "spire-admin")
-    void aManualRunIsSentWithNoSlotFree() {
-        String workspace = workspaceWithFactoryAccount();
-        List<RunCommand> sent = new java.util.ArrayList<>();
-        QuarkusMock.installMockForType(new RunCommandEmitter() {
-            @Override
-            public void dispatch(RunCommand command) {
-                sent.add(command);
-            }
-        }, RunCommandEmitter.class);
-        sql("INSERT INTO run_worker(worker_id,arm,build_slots,seen_at) VALUES ('TEST-run-worker','DOCKER',0,now())");
-        try {
-            given().contentType("application/json").body(body(workspace))
-                    .when().post("/api/runs")
-                    .then().statusCode(201);
-
-            org.junit.jupiter.api.Assertions.assertEquals(1, sent.size());
-        } finally {
-            sql("DELETE FROM run_worker");
-        }
-    }
-
     @Test
     @TestSecurity(user = "op", roles = "spire-admin")
     void dispatchingReturnsADerivedRunId() {

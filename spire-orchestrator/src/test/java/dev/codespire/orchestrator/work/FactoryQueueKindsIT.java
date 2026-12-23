@@ -5,6 +5,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.orchestrator.work.FactoryOrder.Kind;
@@ -51,7 +52,7 @@ class FactoryQueueKindsIT extends WorkStepsFixture {
         UUID attempt = store.load(id).progress().attemptId();
         workerWithSlots(0);
 
-        assertFalse(drafts.dispatch(attempt));
+        assertThrows(NoFreeSlot.class, () -> drafts.dispatch(attempt));
 
         assertEquals("pending", effectState(attempt));
         assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE attempt_id=? AND reason IS NULL AND deferrals=0", attempt));
@@ -60,7 +61,7 @@ class FactoryQueueKindsIT extends WorkStepsFixture {
         assertEquals(1, slotsInUse());
     }
 
-    /** A forge that does not answer is counted with no slot free too, so it still ends the item in time. */
+    /** A draft that reaches its claim after a failed read is deferred, before the claim asks for a slot. */
     @Test
     void aDeferredSpecificationIsNotInTheOrderUntilItsTime() throws Exception {
         String id = started("autonomous", 93);

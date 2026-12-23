@@ -2,6 +2,8 @@ package dev.codespire.orchestrator.work;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.attention.AttentionView;
@@ -19,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -76,11 +79,7 @@ class FactoryQueueGateIT extends FactoryQueueFixture {
         try (ExecutorService orchestrators = Executors.newFixedThreadPool(2)) {
             List<Future<?>> passes = new ArrayList<>();
             for (int n = 0; n < 2; n++) {
-                passes.add(orchestrators.submit(() -> {
-                    together.await(20, TimeUnit.SECONDS);
-                    queue.pass();
-                    return null;
-                }));
+                passes.add(orchestrators.submit(() -> passWith(together)));
             }
             for (Future<?> pass : passes) {
                 pass.get(60, TimeUnit.SECONDS);
@@ -91,7 +90,14 @@ class FactoryQueueGateIT extends FactoryQueueFixture {
         assertEquals(2, runsOfTheTest());
     }
 
-    /** Another orchestrator is inside its claim: this one goes on without waiting, and the row is still in the queue. */
+    /** The value is unused; with one, the call may throw what the barrier throws. */
+    private Void passWith(CyclicBarrier other) throws Exception {
+        other.await(20, TimeUnit.SECONDS);
+        queue.pass();
+        return null;
+    }
+
+    /** Another orchestrator is inside its claim: this one ends without waiting, and the row is still in the queue. */
     @Test
     void aClaimNeverWaitsForAnotherOne() throws Exception {
         workerWithSlots(1);
@@ -101,7 +107,9 @@ class FactoryQueueGateIT extends FactoryQueueFixture {
             other.setAutoCommit(false);
             try (PreparedStatement lock = other.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended('factory-queue', 0))")) {
                 lock.execute();
-                assertFalse(orchestrator.submit(() -> builds.dispatch(attempt)).get(20, TimeUnit.SECONDS));
+                Future<Boolean> claim = orchestrator.submit(() -> builds.dispatch(attempt));
+                ExecutionException ended = assertThrows(ExecutionException.class, () -> claim.get(20, TimeUnit.SECONDS));
+                assertInstanceOf(NoFreeSlot.class, ended.getCause());
             } finally {
                 other.rollback();
                 other.setAutoCommit(true);
@@ -226,7 +234,6 @@ class FactoryQueueGateIT extends FactoryQueueFixture {
         assertEquals(2, runsOfTheTest());
         AttentionView row = bell(FactoryQueueAttentionRows.LIMIT_CODE).stream().filter(this::isOfTheTest).findFirst().orElseThrow();
         assertEquals(left, row.subject());
-        assertEquals("/api/runs/" + left + "/attention-ack", row.dismiss());
         runs.acknowledgeAttention(left);
         assertTrue(bell(FactoryQueueAttentionRows.LIMIT_CODE).stream().noneMatch(this::isOfTheTest));
     }

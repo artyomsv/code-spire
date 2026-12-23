@@ -10,8 +10,9 @@ import java.time.Instant;
  * @param workerId   the worker process; a restarted worker is another one
  * @param arm        the name of the runtime that places the worker's run units, for a person: nothing decides by it
  * @param buildSlots how many factory runs it takes at once: 0 when its build lane is off, and when it stops
+ * @param sequence   counts this worker's statuses from 1: a receiver takes a status only when it is newer than its last one
  * @param at         the worker's own clock, for a person who reads the topic. The receiver does not compare it: its
  *                   own database says when it saw a worker
  */
-public record RunWorkerStatus(String workerId, String arm, int buildSlots, Instant at) {
+public record RunWorkerStatus(String workerId, String arm, int buildSlots, long sequence, Instant at) {
 }

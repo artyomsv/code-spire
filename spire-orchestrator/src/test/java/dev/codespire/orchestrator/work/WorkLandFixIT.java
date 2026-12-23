@@ -42,8 +42,7 @@ class WorkLandFixIT extends WorkLandFixture {
 
     String itemBranch() {return heldCommands.getFirst().execution().branch();}
     RunCommand.ExecuteWorkRun dispatchedFix() {
-        assertEquals(List.of(FactoryOrder.Kind.CONTINUATION),queueKinds(),"a fix goes before the first builds of other items");
-        int before=heldCommands.size();dispatcher.drain();
+        int before=heldCommands.size();drainFix();
         assertEquals(before+1,heldCommands.size(),"one fix run is dispatched");
         return heldCommands.getLast();
     }

@@ -24,7 +24,8 @@ public class WorkRunDispatcher {
     @Inject WorkLandFixes landFixes;
     @Inject FactorySlots slots;
 
-    /** @return whether the build holds a slot now: it was sent, or nobody can say that it was not */
+    /** @return whether the build holds a slot now: it was sent, or nobody can say that it was not
+     *  @throws NoFreeSlot when the build may go and no slot is free */
     public boolean dispatch(UUID attempt) {
         String itemId;
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT work_item_id FROM work_run_effect WHERE attempt_id=?")) {
@@ -73,7 +74,7 @@ public class WorkRunDispatcher {
             WorkLandFixes.Fix fix=landFixes.current(c,history).orElse(null);
             // Here and no earlier, so that a build which may not run is refused with no slot free. Here and no later, so
             // that the key and the seat are chosen when the build goes out.
-            if(!slots.hasFree(c))return null;
+            slots.requireFree(c);
             try { prepared=assembly.assemble(c,observed.source(),item,observed.artifacts(),fix); }
             catch(IllegalStateException | jakarta.ws.rs.BadRequestException unavailable) {
                 // The assembly names the rule that refused. Collapsing every cause into one word left an

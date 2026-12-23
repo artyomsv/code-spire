@@ -112,7 +112,7 @@ export default {
     { h: 'Coupling to watch', items: [
       'On Docker it needs the Docker socket of its host. On Kubernetes the Helm chart deploys it (`runWorker.enabled`, off by default) with a namespaced Role on a separate run namespace, and it runs proxied reviews, specifications, plans, `/fix` runs and every build of a work item: its first build, a later plan step, a retried build and a land fix. Beside a Docker run worker, set `SPIRE_RUN_BUILD_LANE=off` on it: all run workers share one consumer group on `cs.run-commands`.',
       'The chart sets both slot numbers (`runWorker.buildConcurrency`, `runWorker.reviewConcurrency`) and refuses a quota that cannot hold them (sheet 16). On Docker nothing checks the host.',
-      'It reports its build slots to `cs.run-worker-status` (not drawn) after its startup checks, every 30 s, and as 0 when it stops. The orchestrator sends no more factory work than that.',
+      'It reports its build slots to `cs.run-worker-status` (not drawn) after its startup checks, every 30 s, and as 0 when it stops. The orchestrator sends no more specifications, plans, work-item builds and checks than that. A `/fix` and a manual run are sent at once.',
       'A stop of the worker loses every running build, `/fix` and check, so more slots can lose more. Reviews, specifications and plans are reported as stopped.',
       'On Kubernetes it runs a cluster self-check before it takes a run (sheet 16). A cluster that fails it stops the startup.',
       'It pulls a unit image only when the daemon does not have it. A new image version needs a pin or a manual pull.',

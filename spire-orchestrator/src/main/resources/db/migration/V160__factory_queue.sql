@@ -6,6 +6,8 @@ CREATE TABLE run_worker (
     worker_id   TEXT        PRIMARY KEY,
     arm         TEXT        NOT NULL,
     build_slots INT         NOT NULL CHECK (build_slots >= 0),
+    -- The worker's own count of its statuses: a row takes a newer one only, so a record read twice changes nothing.
+    sequence    BIGINT      NOT NULL,
     seen_at     TIMESTAMPTZ NOT NULL
 );
 
