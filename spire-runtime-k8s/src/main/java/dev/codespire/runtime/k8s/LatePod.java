@@ -8,6 +8,7 @@ import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import java.net.HttpURLConnection;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -50,6 +51,17 @@ final class LatePod {
      * may be newer. The arm may not read a Secret, so it deletes by name first.
      */
     void create(UnitContext unit, LatePublisher kind) {
+        create(unit, kind, Map.of());
+    }
+
+    /**
+     * @param store what a gate that sends the build to a build store gets beside its environment. No other publisher may
+     *              have it: a permitted one starts days later and has no use for a link that writes
+     */
+    void create(UnitContext unit, LatePublisher kind, Map<String, String> store) {
+        if (kind != LatePublisher.GATE && !store.isEmpty()) {
+            throw new IllegalArgumentException("only the gate of a held build sends it to a build store");
+        }
         String namespace = config.namespace();
         Target target = new Target(unit.runId(), kind);
         try {
@@ -63,7 +75,7 @@ final class LatePod {
         if (kind == LatePublisher.PERMITTED) {
             teardown.deleteSecret(target.secretName());
         }
-        client.secrets().inNamespace(namespace).resource(UnitSecrets.publisher(unit)).create();
+        client.secrets().inNamespace(namespace).resource(UnitSecrets.publisher(unit, store)).create();
         client.pods().inNamespace(namespace).resource(PublisherPod.of(unit, handoff, kind)).create();
     }
 

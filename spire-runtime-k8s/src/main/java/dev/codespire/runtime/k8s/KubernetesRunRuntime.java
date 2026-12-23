@@ -24,6 +24,7 @@ import io.fabric8.kubernetes.client.KubernetesClientException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -46,8 +47,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     /** The unit pod's termination grace plus a margin for the last log read. */
     static final Duration DRAIN_WINDOW = Duration.ofSeconds(60);
     static final String CANNOT_BUILD = "kubernetes_cannot_build";
-    /** The Docker arm's stop grace. */
-    static final Duration STOP_GRACE = Duration.ofSeconds(5);
+    static final Duration STOP_GRACE = Duration.ofSeconds(5); // The Docker arm's.
     static final String CANCELLED_BEFORE_START = "the run was cancelled before its unit pod was created";
     static final String CHECKPOINT_GONE = "the checkpoint this build starts from is gone: run ";
     static final String HELD = "Publication is held; ordinary teardown cannot discard run ";
@@ -153,8 +153,8 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
 
     /** The publisher pod of a run that pushes, or the gate pod of a held build. */
     @Override
-    public PublishEnd publish(RunHandle handle, Consumer<String> lines) {
-        return publishing.publish(handle.runId(), lines);
+    public PublishEnd publish(RunHandle handle, Map<String, String> lateEnvironment, Consumer<String> lines) {
+        return publishing.publish(handle.runId(), lateEnvironment, lines);
     }
 
     @Override

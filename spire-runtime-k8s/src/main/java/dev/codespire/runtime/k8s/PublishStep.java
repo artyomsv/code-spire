@@ -7,6 +7,8 @@ import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -23,6 +25,9 @@ final class PublishStep {
     static final String CANCELLED = "the run was cancelled before its work was published";
     static final String POD_GONE = "the publisher pod is gone";
     private static final Duration SECOND_CANCEL_READ = Duration.ofSeconds(5);
+    /** What the gate's container reads: the seconds that it may use for the build store. */
+    static final String STORE_BUDGET_SECONDS = "SPIRE_STORE_BUDGET_SECONDS";
+    private static final Duration GATE_RESERVE = Duration.ofSeconds(60);
     /** What a publisher itself exits with; any other code is the cluster's or the JVM's doing. */
     private static final int LAST_OWN_EXIT = 2;
 
@@ -46,8 +51,10 @@ final class PublishStep {
         held.remove(runId);
     }
 
-    PublishEnd publish(String runId, Consumer<String> lines) {
-        long deadline = System.nanoTime() + config.publishWindow().toNanos();
+    /** @param store what a gate that uploads gets beside its environment; empty for every other publisher */
+    PublishEnd publish(String runId, Map<String, String> store, Consumer<String> lines) {
+        long began = System.nanoTime();
+        long deadline = began + config.publishWindow().toNanos();
         UnitContext unit = held.remove(runId);
         if (unit == null) {
             return PublishEnd.notStarted(NOT_HELD_HERE);
@@ -58,7 +65,7 @@ final class PublishStep {
             if (blocked.isPresent()) {
                 return PublishEnd.notStarted(blocked.orElseThrow());
             }
-            pods.create(unit, target.kind());
+            pods.create(unit, target.kind(), withBudget(store, Duration.ofNanos(System.nanoTime() - began)));
             // A cancel between the first read and the create found no publisher pod to delete. The seal still runs, so
             // this read may not wait long: after it the publisher may be at work.
             if (isCancelled(runId, System.nanoTime() + SECOND_CANCEL_READ.toNanos())) {
@@ -70,6 +77,21 @@ final class PublishStep {
             return pods.withdrawn(target, unreadable.getMessage());
         }
         return pods.started(target).orElseGet(() -> pods.ended(target, deadline, lines));
+    }
+
+    /**
+     * How long the gate may use for the upload, counted by the gate from its own start. The gate may work for the publish
+     * timeout, less what this step already used, because both pods' limits count from here; the reserve is for its last
+     * lines and its end. So an upload can never be the reason that a gate is stopped.
+     */
+    Map<String, String> withBudget(Map<String, String> store, Duration used) {
+        if (store.isEmpty()) {
+            return store;
+        }
+        long left = config.publish().timeout().minus(GATE_RESERVE).minus(used).toSeconds();
+        Map<String, String> environment = new HashMap<>(store);
+        environment.put(STORE_BUDGET_SECONDS, String.valueOf(Math.max(0, left)));
+        return environment;
     }
 
     private Optional<String> blocked(String runId, long deadline) {

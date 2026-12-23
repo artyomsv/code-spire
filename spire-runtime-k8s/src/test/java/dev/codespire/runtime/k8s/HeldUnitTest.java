@@ -81,6 +81,19 @@ class HeldUnitTest {
         assertEquals(PodFixtures.CONFIG.publishWindow().toSeconds(), gate.getSpec().getActiveDeadlineSeconds());
     }
 
+    /** It writes a copy of the bundle and an encrypted copy, and a pod over its disk limit is evicted with its answer. */
+    @Test
+    void theGateHasRoomForTheTwoCopiesThatAStoreNeedsAndNoOtherPublisherGetsMore() {
+        assertEquals(UNIT.spec().diskBytes() + PublisherPod.STORE_SCRATCH_BYTES, scratchOf(gate));
+        assertEquals(UNIT.spec().diskBytes(), scratchOf(PublisherPod.of(UNIT, DISK, LatePublisher.PERMITTED)));
+    }
+
+    private static long scratchOf(Pod pod) {
+        return Long.parseLong(pod.getSpec().getVolumes().stream()
+                .filter(volume -> volume.getName().equals(PublisherPod.TMP_VOLUME)).findFirst().orElseThrow()
+                .getEmptyDir().getSizeLimit().toString());
+    }
+
     /** The label that opens a way to the forge must be on the gate's pod only. */
     @Test
     void theGatesPolicySelectsItsOwnPodOnly() {

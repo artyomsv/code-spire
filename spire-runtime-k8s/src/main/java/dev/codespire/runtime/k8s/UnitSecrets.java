@@ -65,10 +65,19 @@ final class UnitSecrets {
         return List.copyOf(secrets);
     }
 
-    /** The publisher's environment; for one that pushes it is created with its own pod ({@link PublishStep}). */
     static Secret publisher(UnitContext unit) {
-        return secret(unit, UnitNames.environmentSecret(unit.runId(), "publisher"),
-                unit.spec().environmentFor(unit.spec().publisher()));
+        return publisher(unit, Map.of());
+    }
+
+    /**
+     * The publisher's environment; for one that pushes it is created with its own pod ({@link PublishStep}).
+     *
+     * @param late what only this one pod gets, and what is in no stored unit: a gate's link to the build store
+     */
+    static Secret publisher(UnitContext unit, Map<String, String> late) {
+        Map<String, String> environment = new LinkedHashMap<>(unit.spec().environmentFor(unit.spec().publisher()));
+        environment.putAll(late);
+        return secret(unit, UnitNames.environmentSecret(unit.runId(), "publisher"), environment);
     }
 
     /** A web proxy listens on every address of its pod: its policy says who may ask. */
