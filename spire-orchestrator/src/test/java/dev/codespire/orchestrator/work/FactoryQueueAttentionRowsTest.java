@@ -106,7 +106,7 @@ class FactoryQueueAttentionRowsTest {
     void aLateDismissalHidesNoRefusedPush() throws SQLException {
         String run = overdue("TEST-late");
         String dismiss = rows().stream().filter(row -> run.equals(row.subject())).findFirst().orElseThrow().dismiss();
-        execute("UPDATE factory_run SET status='push_gate_refused',ended_at=now() WHERE run_id=?", run);
+        execute("UPDATE factory_run SET status='push_gate_refused',blocked_changes='[]',ended_at=now() WHERE run_id=?", run);
 
         given().urlEncodingEnabled(false).when().post(dismiss).then().statusCode(204);
 
