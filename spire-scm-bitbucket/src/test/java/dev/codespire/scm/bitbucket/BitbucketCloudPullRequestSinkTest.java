@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
 
-import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
@@ -343,5 +343,27 @@ class BitbucketCloudPullRequestSinkTest {
         wireMock.stubFor(post(urlEqualTo(PRS)).willReturn(aResponse().withStatus(409).withBody("TEST duplicate request")));
         assertThrows(PullRequestSink.DeliveryUnavailable.class,()->sink.open(REPO,draftRequest()));
         wireMock.verify(2,getRequestedFor(urlPathEqualTo(PRS)));wireMock.verify(1,postRequestedFor(urlEqualTo(PRS)));
+    }
+
+    @Test void closesOnlyTheExactUnmergedRequestAndLeavesTheBranch() {
+        String head = "a".repeat(40);
+        var target = new dev.codespire.contract.port.PullRequestCloser.Target(
+                REPO, 7, "https://example.org/7", "23", "work", "main", head);
+        String pull = """
+                {"id":7,"links":{"html":{"href":"https://example.org/7"}},"state":"OPEN","merge_commit":null,
+                 "author":{"account_id":"23"},"source":{"branch":{"name":"work"},"commit":{"hash":"%s"},
+                 "repository":{"full_name":"acme/app"}},"destination":{"branch":{"name":"main"},"repository":{"full_name":"acme/app"}}}
+                """.formatted(head);
+        String path = PRS + "/7";
+        wireMock.stubFor(get(urlEqualTo(path)).willReturn(json(pull)));
+        wireMock.stubFor(post(urlEqualTo(path + "/decline")).willReturn(json("{}")));
+        sink.close(target);
+        for (String changed : new String[]{pull.replace("work", "other"), pull.replace("23", "45"),
+                pull.replace(head, "b".repeat(40)), pull.replace("main", "other"), pull.replace("null", "true")}) {
+            wireMock.stubFor(get(urlEqualTo(path)).willReturn(json(changed)));
+            assertThrows(IllegalStateException.class, () -> sink.close(target));
+        }
+        wireMock.verify(1, postRequestedFor(urlEqualTo(path + "/decline")));
+        wireMock.verify(0, deleteRequestedFor(anyUrl()));
     }
 }

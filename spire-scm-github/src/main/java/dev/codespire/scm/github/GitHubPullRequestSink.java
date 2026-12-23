@@ -1,6 +1,7 @@
 package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.codespire.contract.port.PullRequestCloser;
 import dev.codespire.contract.port.PullRequestSink;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.PullRequestRef;
@@ -25,7 +26,7 @@ import java.util.Optional;
  * composition root's choice and cannot be checked from here — the client holds an opaque bearer
  * token and no identity.
  */
-public class GitHubPullRequestSink implements PullRequestSink {
+public class GitHubPullRequestSink implements PullRequestSink, PullRequestCloser {
 
     /**
      * GitHub's own wording for "the head has no commits the base lacks".
@@ -227,5 +228,36 @@ public class GitHubPullRequestSink implements PullRequestSink {
     /** The filters travel in a query string, and a branch name may legitimately contain a slash. */
     private static String encode(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+
+    @Override
+    public State inspect(Target target) {
+        String path = pullsPath(target.repository()) + "/" + target.number();
+        JsonNode pr = client.getIdentityJson(path);
+        PullRequestRef actual = read(pr, "GET", path);
+        if (actual.number() != target.number() || !actual.url().equals(target.url()))
+            throw new IllegalStateException("Unexpected pull request");
+        String repo = target.repository().full();
+        if (!repo.equalsIgnoreCase(pr.at("/head/repo/full_name").asText(""))
+                || !repo.equalsIgnoreCase(pr.at("/base/repo/full_name").asText(""))
+                || !target.author().equals(pr.at("/user/id").asText(""))
+                || !target.branch().equals(pr.at("/head/ref").textValue())
+                || !target.base().equals(pr.at("/base/ref").textValue())
+                || !target.head().equals(pr.at("/head/sha").textValue())
+                || !pr.path("merged").isBoolean())
+            throw new IllegalStateException("Pull request identity or merge evidence changed");
+        if (pr.path("merged").booleanValue()) return State.MERGED;
+        if (!pr.path("merged_at").isNull()) throw new IllegalStateException("Merge state unknown");
+        return switch (pr.path("state").asText("")) {
+            case "open" -> State.OPEN;
+            case "closed" -> State.CLOSED;
+            default -> throw new IllegalStateException("Unknown pull request state");
+        };
+    }
+
+    @Override
+    public void close(Target target) {
+        if (inspect(target) != State.OPEN) throw new IllegalStateException("Pull request is not open");
+        client.patchJson(pullsPath(target.repository()) + "/" + target.number(), Map.of("state", "closed"));
     }
 }
