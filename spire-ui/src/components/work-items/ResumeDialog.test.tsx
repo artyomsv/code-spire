@@ -69,6 +69,20 @@ it('sends the bound choice once and requires a fresh selection after a conflict'
   expect(await screen.findByRole('radio', { name: 'Continue' })).not.toBeChecked();
 });
 
+it('explains the fresh land decision on a human push with no builds remaining', async () => {
+  const preview = reviewPreview();
+  preview.phase = 'land';
+  preview.choices[0].consequence = 'Request fresh review first. Open a new land decision. Continue does not merge.';
+  open(1, preview);
+  expect(await screen.findByRole('radio', { name: 'Continue' })).toBeEnabled();
+  const dialog = screen.getByRole('dialog');
+  for (const text of ['Continue does not merge', '0 remaining', 'Builds now 0', 'Minimum total 0',
+    'even under automatic policy', 'fresh review and passing forge checks', 'earlier approval cannot authorize',
+    'Previously delivered at', 'Pull request #901']) {
+    expect(dialog).toHaveTextContent(text);
+  }
+});
+
 it('refuses a preview for another revision', async () => {
   open(2);
   expect(await screen.findByRole('alert')).toHaveTextContent('work item changed');

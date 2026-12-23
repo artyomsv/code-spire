@@ -68,6 +68,10 @@ class WorkLandRetryIT extends WorkLandFixture {
         assertNotEquals(old.id(), fresh.id());
         assertEquals("OPEN", fresh.state());
         assertEquals(HEAD, fresh.artifact());
+        given().queryParam("item", id).get("/api/approvals").then().statusCode(200)
+                .body("size()", is(1)).body("[0].gate.id", is(fresh.id().toString()))
+                .body("[0].prReviewAvailable", is(false))
+                .body("[0].prReviewDetail", org.hamcrest.Matchers.containsString("after review and checks pass"));
         assertEquals(409, transitions.answer(old.id(), old.version(), "TEST-stale", true, null, "TEST-admin").status());
         var delayed = new ResolveGate(fresh.id(), fresh.version(), "TEST-delayed", true, null, "900123",
                 ResolveGate.Channel.PR_REVIEW, fresh.generation(), HEAD);

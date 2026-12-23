@@ -75,9 +75,13 @@ public class WorkGateResource {
 
 
     private View view(String itemId,String issueKey,UUID gateId) {
-        var item=store.load(itemId);var gate=transitions.gateFromHistory(itemId,gateId);
-        boolean available="land".equals(gate.phase()) && channels.approvalAvailable(item.repositoryId());
+        var history = store.history(itemId);
+        var gate = WorkItemTransitions.gateFromHistory(history, gateId);
+        boolean continued = "land".equals(gate.phase()) && gate.itemRevision() > 0 && gate.itemRevision() <= history.size()
+                && WorkLandTransitions.continued(history.subList(0, (int) gate.itemRevision()));
+        boolean available = !continued && "land".equals(gate.phase()) && channels.approvalAvailable(store.load(itemId).repositoryId());
         return new View(itemId,issueKey,gate,available,
+                continued ? "Approve this new land decision on the dashboard or with its tracker command after review and checks pass." :
                 available?"A current human approval of the linked PR head may answer this land gate.":"PR review answers are unavailable for this forge or phase; use dashboard or tracker.",
                 gate.refusal()!=null?null:"/approve "+gate.id()+" "+gate.generation()+" "+(gate.artifact()==null?"-":gate.artifact()));
     }

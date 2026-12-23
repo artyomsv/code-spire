@@ -106,6 +106,11 @@ function Options({ preview, title, busy, choice, select }: OptionsProps) {
         <strong>{option.label}</strong>
       </label>
       <p>Generation {option.generation} · {option.consequence}</p>
+      {option.choice === 'CONTINUE' && preview.phase === 'land' && <p>
+        Approve the new decision on the dashboard or with its tracker command, even under automatic policy.
+        Review and checks must pass on the displayed head. A human push requires fresh review and passing
+        forge checks. An earlier approval cannot authorize this merge.
+      </p>}
       {option.choice === 'CONTINUE' && preview.retry && preview.retry.step <= preview.retry.total &&
         <p>Retry step {preview.retry.step} of {preview.retry.total}.{' '}
           {preview.retry.refusal ? 'No safe starting point confirmed.'

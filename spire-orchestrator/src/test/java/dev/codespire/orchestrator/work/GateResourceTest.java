@@ -40,7 +40,8 @@ class GateResourceTest extends WorkPolicyFixture {
     @Test void oneItemsOpenDecisionIsReadByItsId() throws Exception {
         WorkGate gate=open();
         given().queryParam("history",false).queryParam("item",itemId).get("/api/approvals").then().statusCode(200)
-                .body("size()",is(1)).body("[0].gate.id",is(gate.id().toString()));
+                .body("size()",is(1)).body("[0].gate.id",is(gate.id().toString()))
+                .body("[0].prReviewAvailable",is(false));
         given().queryParam("history",false).queryParam("item","TEST-other-item").get("/api/approvals").then().statusCode(200)
                 .body("size()",is(0));
     }
