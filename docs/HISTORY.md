@@ -4775,5 +4775,6 @@ A changed head goes through fresh review and needs passing forge checks. Approva
 both recheck the head. Neither continuation path spends a build to request review or approval.
 Before publication, an administrator can now confirm a return to plan approval during a generated
 build. The new generation keeps the approved texts and cumulative usage, releases the old checkpoints
-and waits for a mandatory decision on the configured base. Start over and delivered restarts remain
-disabled.
+and waits for a mandatory decision on the configured base. Start over can instead discard the old
+drafts and approvals and write a new specification and plan from the current ticket. Drafting uses
+no build runs. The new plan must fit the remaining budget. Delivered restarts remain disabled.

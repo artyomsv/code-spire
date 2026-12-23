@@ -345,8 +345,19 @@ current work branch head, configured base and remaining runs. The same informati
 `GET /api/work-items/{id}/resume-preview`. **Continue** is available during ordinary builds
 before publication, delivered review and land, and interrupted review or land fix builds.
 Before publication, **Go back to the plan decision** is also available during an ordinary build
-with a registered, approved generated specification and plan. Start over and delivered restarts
-remain unavailable.
+with a registered, approved generated specification and plan. Both restarts require a build with
+no recorded pull request or delivery attempt.
+
+Choose **Start over** if the ticket has changed and you want fresh drafts. Enter a note and choose
+**Resume work**. Before choosing **Confirm restart**, check the new generation, configured base
+and remaining runs. Cancel leaves the item suspended. Confirmation discards the old drafts, approvals,
+execution, steps and checkpoints. The specification run reads the current ticket and configured base
+when it starts. The plan and build use that commit. Normal approval settings apply, including automatic
+approval where configured. The build gets a new branch.
+
+Drafting costs no build runs. The total is unknown until planning. The new plan must fit the remaining
+runs and the step limit. Start over requires specification and plan generation to be enabled and
+available. An item admitted in composed mode copies the ticket into one step and cannot start over.
 
 To rebuild, select **Go back to the plan decision**, enter a note and choose **Resume work**.
 Check the configured branch and commit, the new generation and the minimum total before choosing
@@ -399,7 +410,7 @@ rules. An exhausted build allowance still permits review, but a fix needs anothe
 | Go back to the plan decision | Keep the approved drafts in a new generation. Clear execution and checkpoints. Await approval before rebuilding from the configured base. | One per plan step after approval. |
 | Start over | Start a generation from the current ticket with fresh drafts and approvals. Discard old progress and checkpoints. | Zero for drafting. The new plan determines the total. |
 
-The available restart has no pull request to close. It leaves existing branches intact.
+Both restarts leave existing branches intact.
 Compare the prepared commit with the prepared base's current head to spot base changes.
 Compare the recorded delivered head with the work branch to spot a push. A completed empty step
 still counts as completed. Runs spent carry across generations. Extra retries and fixes use more runs.

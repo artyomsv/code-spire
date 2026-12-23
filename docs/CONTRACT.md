@@ -432,7 +432,16 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   note, configured base head and incremented generation. Usage carries over. Old runs are held.
   The new plan gate binds the full preparation including base and build settings. Approval checks
   the base and setup again. The first build uses normal build policy and rechecks the pinned base
-  at dispatch. No draft run or forge closure is requested. `START_OVER` remains unavailable.
+  at dispatch. No draft run or forge closure is requested.
+- `START_OVER` requires a suspended ordinary build with no recorded pull request or delivery attempt,
+  a generated item, enabled intake, specification and plan phases, available draft execution and a
+  confirmed configured base. Confirmation binds the current ticket and base. The server holds old runs
+  and records `OPERATOR_RESUMED` with reason `resume_start_over`, administrator, note, observed base head
+  and one new generation. The admission ceiling and usage carry over. Execution, cursor, preparation,
+  drafts and approvals are cleared. Normal intake and draft policy apply. The specification run reads
+  the current ticket and configured base at dispatch. Its commit carries through planning and build.
+  Drafting consumes zero build runs. The plan prompt and validation use `WorkProgress.planStepBound`.
+  Neither restart is available for delivered items.
 - Continuing land requires a matching delivery, open pull request, work branch, prepared target and
   current authority. Pending merge observations or uncertain merge effects block it. The generation
   and build count stay fixed. Even under `auto_if_green`, a new land gate binds the current head.

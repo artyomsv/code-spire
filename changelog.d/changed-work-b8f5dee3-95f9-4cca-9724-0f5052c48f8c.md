@@ -13,3 +13,6 @@ headline: Resume an interrupted build or request fresh review without repeating 
   A changed head needs fresh review and passing forge checks before approval.
 - Before publication, confirm a return to plan approval to rebuild from step one on the configured
   base. The new generation keeps the approved texts and cumulative usage and drops old checkpoints.
+- Choose Start over during an unpublished build to discard the old drafts and approvals and write
+  a new specification and plan from the current ticket. Drafting costs no build runs. The new plan
+  must fit the remaining runs.

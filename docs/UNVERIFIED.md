@@ -3117,3 +3117,9 @@ step two and record its generation, artifact digests, parked checkpoint, configu
 Cancel at both screens and check that nothing changed. Confirm a restart and verify one new generation,
 unchanged digests and usage, checkpoint release, one fresh plan decision and no draft or forge write.
 Approve and check that the first build starts at step one on the displayed configured commit.
+
+Start over before publication still needs live proof. Suspend a generated multi-step build, edit the
+ticket and record the configured branch, head and remaining runs. Cancel confirmation and check that
+nothing changed. Confirm once and check for one new generation, released checkpoints, fresh drafts
+reflecting the edit and unchanged build usage until approval. Verify the previous gate cannot approve
+the new plan. Confirm the first build uses the configured base on a new branch and counts one run.
