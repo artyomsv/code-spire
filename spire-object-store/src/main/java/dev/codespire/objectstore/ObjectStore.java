@@ -1,6 +1,7 @@
 package dev.codespire.objectstore;
 
 import software.amazon.awssdk.awscore.exception.AwsServiceException;
+import software.amazon.awssdk.awscore.presigner.PresignedRequest;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.AbortableInputStream;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -8,13 +9,10 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
-import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
-import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
 
 import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.function.Supplier;
@@ -38,10 +36,10 @@ public final class ObjectStore implements AutoCloseable {
 
     private final S3Presigner signer;
 
-    private ObjectStore(StoreConnection connection, HostLookup lookup) {
-        this.location = connection.location();
-        this.client = S3Clients.client(connection, lookup);
-        this.signer = S3Clients.signer(connection);
+    private ObjectStore(StoreLocation location, S3Client client, S3Presigner signer) {
+        this.location = location;
+        this.client = client;
+        this.signer = signer;
     }
 
     /** Opens the store; nothing is sent before the first call. */
@@ -50,7 +48,18 @@ public final class ObjectStore implements AutoCloseable {
     }
 
     static ObjectStore open(StoreConnection connection, HostLookup lookup) {
-        return named(() -> new ObjectStore(connection, lookup));
+        return named(() -> open(connection.location(), S3Clients.client(connection, lookup),
+                () -> S3Clients.signer(connection)));
+    }
+
+    /** Closes the client when the signer cannot be made: the caller gets no store to close. */
+    static ObjectStore open(StoreLocation location, S3Client client, Supplier<S3Presigner> signer) {
+        try {
+            return new ObjectStore(location, client, signer.get());
+        } catch (RuntimeException failure) {
+            client.close();
+            throw failure;
+        }
     }
 
     /** Stores the object, or replaces the one with this name. */
@@ -67,35 +76,43 @@ public final class ObjectStore implements AutoCloseable {
      * @return its content, or empty when there is no such object
      */
     public Optional<byte[]> get(String name, int maxBytes) {
+        if (maxBytes < 0) {
+            throw new IllegalArgumentException("the limit of a read must not be negative");
+        }
         GetObjectRequest request = GetObjectRequest.builder()
                 .bucket(location.bucket()).key(location.objectKey(name)).build();
-        Optional<byte[]> found = named(() -> {
-            try {
-                return Optional.of(client.getObject(request, (answer, body) -> read(body, maxBytes)));
-            } catch (NoSuchKeyException missing) {
-                return Optional.empty();
-            }
-        });
-        if (found.isPresent() && found.get().length > maxBytes) {
-            throw new ObjectStoreException(StoreFault.OTHER);
+        return named(() -> contentOf(request, maxBytes));
+    }
+
+    private Optional<byte[]> contentOf(GetObjectRequest request, int maxBytes) {
+        try {
+            return Optional.of(client.getObject(request, (answer, body) -> read(body, maxBytes)));
+        } catch (NoSuchKeyException missing) {
+            return Optional.empty();
         }
-        return found;
     }
 
     /**
      * The size of an object, or empty when there is none. The answer has no body, so a missing bucket looks like a
-     * missing object here, and every refusal is {@link StoreFault#ACCESS_DENIED}.
+     * missing object here, and every refusal is {@link StoreFault#ACCESS_DENIED}. An answer that does not say the size
+     * is {@link StoreFault#OTHER}: it must not look like an empty object.
      */
     public OptionalLong size(String name) {
         String key = location.objectKey(name);
-        return named(() -> {
-            try {
-                Long size = client.headObject(request -> request.bucket(location.bucket()).key(key)).contentLength();
-                return OptionalLong.of(size == null ? 0 : size);
-            } catch (AwsServiceException answered) {
-                return sizeWithoutObject(answered);
-            }
-        });
+        return named(() -> sizeOf(key));
+    }
+
+    private OptionalLong sizeOf(String key) {
+        Long size;
+        try {
+            size = client.headObject(request -> request.bucket(location.bucket()).key(key)).contentLength();
+        } catch (AwsServiceException answered) {
+            return sizeWithoutObject(answered);
+        }
+        if (size == null || size < 0) {
+            throw new ObjectStoreException(StoreFault.OTHER);
+        }
+        return OptionalLong.of(size);
     }
 
     private static OptionalLong sizeWithoutObject(AwsServiceException answered) {
@@ -118,32 +135,32 @@ public final class ObjectStore implements AutoCloseable {
     public SignedLink signedPut(String name, Duration life) {
         String key = location.objectKey(name);
         Duration valid = validLife(life);
-        return named(() -> {
-            PresignedPutObjectRequest signed = signer.presignPutObject(link -> link.signatureDuration(valid)
-                    .putObjectRequest(put -> put.bucket(location.bucket()).key(key)));
-            return link(signed.url().toString(), signed.expiration());
-        });
+        return named(() -> link(signer.presignPutObject(link -> link.signatureDuration(valid)
+                .putObjectRequest(put -> put.bucket(location.bucket()).key(key)))));
     }
 
     /** A link that reads this one object. It is made here and sends nothing. */
     public SignedLink signedGet(String name, Duration life) {
         String key = location.objectKey(name);
         Duration valid = validLife(life);
-        return named(() -> {
-            PresignedGetObjectRequest signed = signer.presignGetObject(link -> link.signatureDuration(valid)
-                    .getObjectRequest(get -> get.bucket(location.bucket()).key(key)));
-            return link(signed.url().toString(), signed.expiration());
-        });
+        return named(() -> link(signer.presignGetObject(link -> link.signatureDuration(valid)
+                .getObjectRequest(get -> get.bucket(location.bucket()).key(key)))));
     }
 
+    /** Closes both, also when one of them fails to close. */
     @Override
     public void close() {
-        client.close();
-        signer.close();
+        named(this::closeBoth);
     }
 
-    private static SignedLink link(String address, Instant expiresAt) {
-        return new SignedLink(URI.create(address), expiresAt);
+    private Void closeBoth() {
+        try (S3Client first = client; S3Presigner second = signer) {
+            return null;
+        }
+    }
+
+    private static SignedLink link(PresignedRequest signed) {
+        return new SignedLink(URI.create(signed.url().toString()), signed.expiration());
     }
 
     private static Duration validLife(Duration life) {
@@ -153,11 +170,12 @@ public final class ObjectStore implements AutoCloseable {
         return life;
     }
 
-    /** At most one byte more than allowed, so the caller sees that there was more. */
+    /** The whole body, or a fault when it is longer than allowed. */
     private static byte[] read(AbortableInputStream body, int maxBytes) throws IOException {
-        byte[] content = body.readNBytes(maxBytes + 1);
-        if (content.length > maxBytes) {
+        byte[] content = body.readNBytes(maxBytes);
+        if (content.length == maxBytes && body.read() != -1) {
             body.abort();
+            throw new ObjectStoreException(StoreFault.OTHER);
         }
         return content;
     }

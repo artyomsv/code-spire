@@ -8,8 +8,8 @@ import java.util.Arrays;
 import java.util.Optional;
 
 /**
- * Which addresses a store may have. Loopback, link-local and unspecified addresses are this machine or its cloud's
- * metadata service, never a store. An IPv6 address that holds an IPv4 one is judged by the IPv4 one.
+ * Which addresses a store may have. Loopback, link-local and unspecified addresses are never a store: they
+ * reach what listens only for this machine, or its cloud's metadata service. Another address of this machine is not refused. An IPv6 address that holds an IPv4 one is judged by the IPv4 one.
  */
 final class NetworkAddresses {
 

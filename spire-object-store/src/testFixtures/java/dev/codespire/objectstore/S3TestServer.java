@@ -66,12 +66,22 @@ public final class S3TestServer implements AutoCloseable {
         S3TestServer started = new S3TestServer(container);
         try {
             started.makeBucket();
+            return started;
         } catch (RuntimeException e) {
-            String log = container.getLogs();
-            started.close();
-            throw new IllegalStateException("the S3 test server did not take the bucket. Its log:\n" + log, e);
+            try (started) {
+                throw new IllegalStateException("the S3 test server did not take the bucket. Its log:\n" + logOf(container),
+                        e);
+            }
         }
-        return started;
+    }
+
+    /** Never throws: the reason why the bucket was not taken matters more than the log. */
+    private static String logOf(GenericContainer<?> container) {
+        try {
+            return container.getLogs();
+        } catch (RuntimeException unreadable) {
+            return "(not readable: " + unreadable + ")";
+        }
     }
 
     /** The address in Docker's network. */
@@ -94,13 +104,13 @@ public final class S3TestServer implements AutoCloseable {
     private void makeBucket() {
         try (S3Client admin = admin()) {
             Instant end = Instant.now().plus(START_LIMIT);
-            while (!isMade(admin, Instant.now().isAfter(end))) {
+            while (!isMade(admin, end)) {
                 pause();
             }
         }
     }
 
-    private static boolean isMade(S3Client admin, boolean lastTry) {
+    private static boolean isMade(S3Client admin, Instant end) {
         try {
             if (admin.listBuckets().buckets().stream().noneMatch(found -> found.name().equals(BUCKET))) {
                 admin.createBucket(request -> request.bucket(BUCKET));
@@ -109,7 +119,7 @@ public final class S3TestServer implements AutoCloseable {
                     RequestBody.fromString("ready"));
             return true;
         } catch (SdkException e) {
-            if (lastTry) {
+            if (Instant.now().isAfter(end)) {
                 throw e;
             }
             return false;

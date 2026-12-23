@@ -1,5 +1,6 @@
 package dev.codespire.objectstore;
 
+import com.github.tomakehurst.wiremock.http.Fault;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -11,6 +12,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.delete;
 import static com.github.tomakehurst.wiremock.client.WireMock.deleteRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.head;
+import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** What the test of a store asks for, and what it does not accept. */
@@ -46,6 +48,24 @@ class StoreProbeTest extends StandInStore {
         server.stubFor(get(anyUrl()).willReturn(refusal(403, "AccessDenied")));
         assertEquals(Optional.of(StoreFault.ACCESS_DENIED), StoreProbe.run(connection(endpoint())));
         server.verify(1, deleteRequestedFor(anyUrl()));
+    }
+
+    /** The object may have been stored although the answer was lost. */
+    @Test
+    void theTestObjectIsDeletedAlsoWhenTheWriteGotNoClearAnswer() {
+        server.stubFor(put(anyUrl()).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+        server.stubFor(delete(anyUrl()).willReturn(refusal(403, "AccessDenied")));
+        assertEquals(Optional.of(StoreFault.UNREACHABLE), StoreProbe.run(connection(endpoint())));
+        server.stubFor(put(anyUrl()).willReturn(refusal(500, "InternalError")));
+        assertEquals(Optional.of(StoreFault.OTHER), StoreProbe.run(connection(endpoint())));
+        server.verify(2, deleteRequestedFor(anyUrl()));
+    }
+
+    @Test
+    void aRefusedWriteLeavesNothingToDelete() {
+        server.stubFor(put(anyUrl()).willReturn(refusal(403, "AccessDenied")));
+        assertEquals(Optional.of(StoreFault.ACCESS_DENIED), StoreProbe.run(connection(endpoint())));
+        server.verify(0, deleteRequestedFor(anyUrl()));
     }
 
     @Test

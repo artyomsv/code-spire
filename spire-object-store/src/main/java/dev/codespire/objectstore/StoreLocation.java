@@ -2,7 +2,8 @@ package dev.codespire.objectstore;
 
 /**
  * Where objects are kept: one prefix in one bucket. The values are checked and brought to their normal form here, so
- * two locations are equal when they mean the same place, and no location that breaks a rule can exist.
+ * no location that breaks a rule can exist. Two locations are equal when all five values are, the region and the path style
+ * too. The place itself is only the endpoint, the bucket and the prefix.
  *
  * @param endpoint   {@code https://host[:port][/path]}: lower-case scheme and host, no default port, no slash at the end.
  *                   {@code http://} is accepted, and then every call is refused unless the address is private
@@ -27,6 +28,11 @@ public record StoreLocation(String endpoint, String region, String bucket, Strin
     /** Whether the connection is not encrypted, so only a private address may be called. */
     public boolean isPlainHttp() {
         return endpoint.startsWith(PLAIN_HTTP);
+    }
+
+    /** Whether both name the same bucket at the same address. The path and the way to call it may differ. */
+    public boolean isSameBucket(StoreLocation other) {
+        return endpoint.equals(other.endpoint) && bucket.equals(other.bucket);
     }
 
     /** The key of an object in the bucket. An empty prefix adds no slash in front. */

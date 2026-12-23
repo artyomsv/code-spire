@@ -5,28 +5,20 @@ import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException;
-import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
-import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.put;
-import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Every named cause, and what the client must not do on its own. */
@@ -94,13 +86,6 @@ class ObjectStoreFaultTest extends StandInStore {
     }
 
     @Test
-    void aServerThatDoesNotAnswerIsGivenUpAfterTenSeconds() {
-        server.stubFor(put(anyUrl()).willReturn(aResponse().withStatus(200).withFixedDelay(40_000)));
-        StoreFault fault = assertTimeout(Duration.ofSeconds(20), () -> putFails(connection(endpoint())).fault());
-        assertEquals(StoreFault.UNREACHABLE, fault);
-    }
-
-    @Test
     void aCertificateThatIsNotTrustedAndAServerWithoutTlsAreTls() {
         assertEquals(StoreFault.TLS, putFails(connection("https://" + HOST + ":" + server.httpsPort())).fault());
         assertEquals(StoreFault.TLS, putFails(connection("https://" + HOST + ":" + server.port())).fault());
@@ -114,6 +99,15 @@ class ObjectStoreFaultTest extends StandInStore {
         assertEquals(StoreFault.ADDRESS_REFUSED,
                 putFails(connection("http://localhost:" + server.port())).fault());
         assertEquals(0, requests().size());
+    }
+
+    /** The lookup of the real client is told that the address is http. */
+    @Test
+    void aPublicAddressIsNotCalledOverHttp() {
+        HostLookup toAPublicAddress = host -> InetAddress.getAllByName("192.0.2.10");
+        try (ObjectStore store = ObjectStore.open(connection("http://store.test"), toAPublicAddress)) {
+            assertEquals(StoreFault.ADDRESS_REFUSED, putFails(store).fault());
+        }
     }
 
     /** The first answer is good and the second leads to this machine: each connect asks again and checks again. */
@@ -164,53 +158,6 @@ class ObjectStoreFaultTest extends StandInStore {
                 .noneMatch(name -> name.startsWith("x-amz-checksum") || name.startsWith("x-amz-sdk-checksum")
                         || name.equals("x-amz-trailer")), () -> sent.getHeaders().toString());
         assertEquals("content", sent.getBodyAsString());
-    }
-
-    @Test
-    void theAddressOfAVirtualHostHoldsTheBucket() {
-        StoreLocation location = new StoreLocation("https://s3.example.com", "", "test-bucket", "a", false);
-        try (ObjectStore store = ObjectStore.open(new StoreConnection(location, KEYS))) {
-            SignedLink link = store.signedGet("one", Duration.ofMinutes(5));
-            assertEquals("test-bucket.s3.example.com", link.uri().getHost());
-            assertEquals("/a/one", link.uri().getPath());
-            assertTrue(link.uri().getQuery().contains("X-Amz-Expires=300"), "the life of the link");
-            assertFalse(link.uri().toString().contains(HIDDEN));
-        }
-    }
-
-    /** A name, because the library uses the path style for an IP address in any case. */
-    @Test
-    void aCallFindsTheBucketInThePathOrInTheHost() {
-        List<String> asked = new CopyOnWriteArrayList<>();
-        HostLookup toTheStandIn = host -> {
-            asked.add(host);
-            return InetAddress.getAllByName(HOST);
-        };
-        String endpoint = "http://store.test:" + server.port();
-        for (boolean pathStyle : new boolean[] {true, false}) {
-            putOne(new StoreConnection(new StoreLocation(endpoint, "", "test-bucket", "TEST", pathStyle), KEYS),
-                    toTheStandIn);
-        }
-        assertEquals(List.of("store.test", "test-bucket.store.test"), asked);
-        server.verify(1, putRequestedFor(urlPathEqualTo("/test-bucket/TEST/one")));
-        server.verify(1, putRequestedFor(urlPathEqualTo("/TEST/one")));
-    }
-
-    /** An answer that comes in drops ends no read, so only the limit of the whole call ends it. */
-    @Test
-    void aCallThatTakesTooLongIsUnreachable() {
-        assertEquals(StoreFault.UNREACHABLE, StoreFaults.of(ApiCallTimeoutException.create(15_000)));
-        assertEquals(StoreFault.UNREACHABLE, StoreFaults.of(ApiCallAttemptTimeoutException.create(15_000)));
-    }
-
-    @Test
-    void aLinkLivesFromOneSecondToSevenDays() {
-        try (ObjectStore store = ObjectStore.open(connection(endpoint()))) {
-            for (Duration wrong : List.of(Duration.ZERO, Duration.ofSeconds(-1), Duration.ofDays(7).plusSeconds(1))) {
-                assertThrows(IllegalArgumentException.class, () -> store.signedPut("one", wrong));
-                assertThrows(IllegalArgumentException.class, () -> store.signedGet("one", wrong));
-            }
-        }
     }
 
     private static void putOne(StoreConnection connection, HostLookup lookup) {

@@ -25,7 +25,7 @@ class AddressGuardTest {
     @ValueSource(strings = {"127.0.0.1", "127.9.9.9", "169.254.169.254", "0.0.0.0", "::1", "::", "fe80::1", "::7f00:1",
             "64:ff9b::7f00:1", "64:ff9b::a9fe:a9fe"})
     void anAddressOfThisMachineOrLinkLocalIsRefused(String address) {
-        assertThrows(ForbiddenAddressException.class, () -> guard(false, address).resolve("s3.example.com"));
+        assertThrows(ForbiddenAddressException.class, () -> httpsGuard(address).resolve("s3.example.com"));
     }
 
     /** Java turns the text form of a mapped address into IPv4, so this one is made of its bytes. */
@@ -42,23 +42,23 @@ class AddressGuardTest {
     @Test
     void oneForbiddenAddressAmongGoodOnesRefusesTheName() {
         assertThrows(ForbiddenAddressException.class,
-                () -> guard(false, PUBLIC, "127.0.0.1").resolve("s3.example.com"));
+                () -> httpsGuard(PUBLIC, "127.0.0.1").resolve("s3.example.com"));
     }
 
     @Test
     void theCheckedAddressesAreTheOnesThatAreReturned() throws UnknownHostException {
-        assertArrayEquals(addresses(PUBLIC, PRIVATE), guard(false, PUBLIC, PRIVATE).resolve("s3.example.com"));
+        assertArrayEquals(addresses(PUBLIC, PRIVATE), httpsGuard(PUBLIC, PRIVATE).resolve("s3.example.com"));
     }
 
     @Test
     void plainHttpReachesOnlyPrivateAddresses() throws UnknownHostException {
         for (String address : new String[] {PRIVATE, "172.16.0.1", "192.168.1.1", "fd00::1"}) {
-            assertDoesNotThrow(() -> guard(true, address).resolve("s3.example.com"), address);
+            assertDoesNotThrow(() -> httpGuard(address).resolve("s3.example.com"), address);
         }
         for (String address : new String[] {PUBLIC, "172.32.0.1", "2001:db8::1", "127.0.0.1"}) {
-            assertThrows(ForbiddenAddressException.class, () -> guard(true, address).resolve("s3.example.com"), address);
+            assertThrows(ForbiddenAddressException.class, () -> httpGuard(address).resolve("s3.example.com"), address);
         }
-        assertThrows(ForbiddenAddressException.class, () -> guard(true, PRIVATE, PUBLIC).resolve("s3.example.com"));
+        assertThrows(ForbiddenAddressException.class, () -> httpGuard(PRIVATE, PUBLIC).resolve("s3.example.com"));
     }
 
     @Test
@@ -83,6 +83,16 @@ class AddressGuardTest {
         assertDoesNotThrow(() -> check.requireAllowed(location("https://s3.example.com")));
     }
 
+    /** Only the host that is called counts: the bare address of a virtual-host store may lead anywhere. */
+    @Test
+    void theEarlyCheckLooksUpTheHostThatIsCalled() {
+        HostLookup onlyTheBucketIsPrivate = host -> addresses(host.equals("test-bucket.s3.example.com") ? PRIVATE : PUBLIC);
+        StoreAddressCheck check = new StoreAddressCheck(onlyTheBucketIsPrivate);
+        assertDoesNotThrow(() -> check.requireAllowed(
+                new StoreLocation("http://s3.example.com", "", "test-bucket", "", false)));
+        assertThrows(InvalidStoreException.class, () -> check.requireAllowed(location("http://s3.example.com")));
+    }
+
     private static InetAddress[] noAnswer(String host) throws UnknownHostException {
         throw new UnknownHostException(host);
     }
@@ -95,8 +105,12 @@ class AddressGuardTest {
         return new StoreLocation(endpoint, "", "test-bucket", "", true);
     }
 
-    private static AddressGuard guard(boolean privateOnly, String... answers) {
-        return new AddressGuard(privateOnly, host -> addresses(answers));
+    private static AddressGuard httpsGuard(String... answers) {
+        return new AddressGuard(false, host -> addresses(answers));
+    }
+
+    private static AddressGuard httpGuard(String... answers) {
+        return new AddressGuard(true, host -> addresses(answers));
     }
 
     private static InetAddress[] addresses(String... literals) throws UnknownHostException {

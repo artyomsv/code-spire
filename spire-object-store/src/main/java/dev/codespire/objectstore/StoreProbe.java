@@ -32,10 +32,25 @@ public final class StoreProbe {
 
     /** The object is deleted also when it could not be read. The first fault is the one that is reported. */
     private static Optional<StoreFault> roundTrip(ObjectStore store, String name) {
-        store.put(name, CONTENT);
+        write(store, name);
         Optional<StoreFault> read = readBack(store, name);
         Optional<StoreFault> deleted = delete(store, name);
         return read.or(() -> deleted);
+    }
+
+    /**
+     * A write that got no clear answer may have been done, so its object is removed as well as that is possible. The
+     * caller gets the fault of the write. A refusal wrote nothing.
+     */
+    private static void write(ObjectStore store, String name) {
+        try {
+            store.put(name, CONTENT);
+        } catch (ObjectStoreException failure) {
+            if (failure.fault() == StoreFault.UNREACHABLE || failure.fault() == StoreFault.OTHER) {
+                delete(store, name);
+            }
+            throw failure;
+        }
     }
 
     private static Optional<StoreFault> readBack(ObjectStore store, String name) {
