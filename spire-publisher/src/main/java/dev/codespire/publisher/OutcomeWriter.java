@@ -63,7 +63,7 @@ public final class OutcomeWriter {
 
     /** Injectable so a test can read what was written instead of scraping a real stdout. */
     public OutcomeWriter(PrintStream out) {
-        this(out, null);
+        this(out, null, null);
     }
 
     /**
