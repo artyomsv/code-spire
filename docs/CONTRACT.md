@@ -423,6 +423,17 @@ The delivery row links the retained build to the round. Its encrypted permit rem
 The factory still owns the pull request while the build waits. Stop, takeover, retirement and
 a generation change revoke the build. A refusal category alone cannot establish non-delivery.
 
+For an administrator the review-fixes response can include a `pushAgain` object containing
+`generation`, `fixId`, `parkedAttemptId` and item `revision`. POST that object unchanged to
+`/api/work-items/{id}/review-fixes/push-again`. The command requires a verified administrator.
+A stale or unavailable offer returns 409. A 202 records the operator, consumes the offer and
+starts a new deliver attempt in the same transaction as the encrypted permit. Its
+`PHASE_STARTED` reason is `review_fix_push_again`. The original request remains the round identity.
+
+The optional `WorkPublicationPermit.parkedAttemptId` names the exact spent permit replaced by
+a review repair. Ordinary delivery has no predecessor. Upgrade workers before enabling the
+command so every consumer understands the parked claim.
+
 **A conflict (artyomsv/code-spire#664, V158).** GitHub starts no `pull_request` workflow on a pull request that conflicts
 with its base. The review wait's own read of the pull request stores `review_checks_wait.conflicting` (null until GitHub
 has said; an unknown answer keeps the last one), and the item sweep reads that row, never the forge. With Review `auto`

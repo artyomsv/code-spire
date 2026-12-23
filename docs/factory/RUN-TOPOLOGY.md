@@ -218,6 +218,18 @@ A crash before cleanup leaves the check due. A crash before acknowledgement repe
 Loss of storage withdraws availability. Revocation after parking queues removal durably, while
 a publisher with an uncertain write keeps its claim until observation settles the write.
 
+**Push again.** An explicit administrator request gives the existing run a new delivery ID,
+current credentials and a fresh permit window. The delivery sweep sends the stored command.
+A missed acknowledgement can repeat that command within its window. The worker compares its
+predecessor to the parked permit under the build lock, checks retained storage and excludes
+revoked, expired and competing claims. Only the winning attempt can park or finish publication.
+
+Docker names the writer by delivery ID. Kubernetes replaces the previous permit annotation
+only after the old writer pod is gone and the anchor still names that attempt. The publisher
+checks the exact bundle again against both the build and current path restrictions, retaining
+the original branch, head lease and merged base evidence. It reconciles before writing and
+uses the same bounded retry and read-only recovery rules as the original publication.
+
 ### 4.3 Why this is safe, one line each
 
 | Property | Why it holds |

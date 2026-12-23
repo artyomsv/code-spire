@@ -2945,3 +2945,9 @@ Live proof of parking is pending. On a disposable repair, exhaust retries with t
 unchanged. Restart the worker before notification and again after acknowledgement. Verify the
 same retained checkpoint, one charge, one hand-off and no new writer. Check storage loss and Stop
 separately on both runtimes, including cleanup after an in-flight write settles.
+
+Live proof of Push again is pending. On a disposable repair, restart the worker, then have
+two administrators submit the same offer. Check for one accepted delivery, one original build
+charge and one review of the delivered commit. Repeat with a matching remote head, a changed
+path rule and a second exhaustion. Check the dashboard after storage loss and Stop. On
+Kubernetes confirm the previous writer pod is absent before the permit annotation changes.

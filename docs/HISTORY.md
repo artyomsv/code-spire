@@ -4507,3 +4507,7 @@ A confirmed internal refusal now ends the review delivery attempt while keeping 
 The worker persists its notification with the parked state and rechecks storage on recovery.
 The orchestrator hands the item over once and keeps Stop available. Lost storage withdraws the
 publication opportunity even when an older notification arrives afterward.
+
+Administrators can now choose Push again for a retained review repair. The command binds the
+item revision, generation, round and spent permit. It issues a new delivery on the same run
+and resumes review on success. The dashboard follows availability through work-item changes.

@@ -430,6 +430,16 @@ shows a safe category when known. Check the pull request head, branch policy and
 continuing. No build retry follows a refusal. Other publication failures have their own hand-off.
 Cancellation and Stop still trigger cleanup.
 
+After a temporary refusal, an administrator can choose **Push again** beside **Recheck and resume**
+and **Stop** while the worker still has the finished repair. Push again delivers the same commit
+on the same pull request. It spends no additional build or model calls. The factory checks current
+permissions and path restrictions and reads the branch. If the commit is already there, review
+continues without another push. Only the original reviewed head allows a write. If the branch
+moved or disappeared, inspect the pull request. An uncertain result waits for reconciliation.
+
+If retries again end with a confirmed temporary refusal on the original head, the same round
+can offer Push again once more. Stop releases the build and leaves the pull request open.
+
 With Review `auto` a blocking review no longer waits for a person. The factory builds one fix of every open finding,
 the blocking ones first, on the same pull request, verifies it, pushes it and lets the reviewer look again. Each round is one batch from
 the head its review held. The loop ends when the repository's rule finds nothing blocking; the item then goes to land. The severity ladder
