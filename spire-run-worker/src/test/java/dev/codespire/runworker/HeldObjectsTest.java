@@ -17,6 +17,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 /** The object of a build in the tables: named with the claim, and owed until it is deleted. */
@@ -115,6 +116,17 @@ class HeldObjectsTest extends HeldObjectCase {
         assertEquals(List.of(inStore), ofThisTest(disks.owed()));
         assertTrue(disks.drop(inStore, () -> true));
         assertEquals(List.of(), ofThisTest(disks.owed()));
+    }
+
+    /** The one copy of a build: neither the sweep's list nor the time of the call may be what protects it. */
+    @Test
+    void theDiskOfABuildThatNoStoreConfirmedIsNeverRemoved() {
+        String onDisk = ready(knownStore()).runId();
+        AtomicInteger removals = new AtomicInteger();
+
+        assertFalse(disks.drop(onDisk, () -> removals.incrementAndGet() > 0));
+
+        assertEquals(0, removals.get());
     }
 
     /** Both ways in which a build is marked released; every place in the worker uses one of them. */

@@ -86,8 +86,18 @@ public class HeldDisks {
     private static boolean isUnused(Connection c, String runId) throws SQLException {
         HeldBuildRows.limitLockWaits(c, LOCK_WAIT);
         HeldBuildRows.lock(c, runId);
-        return HeldBuildRows.isReady(c, runId) && HeldBuildRows.owedChecks(c, runId).isEmpty()
+        return isOwed(c, runId) && HeldBuildRows.owedChecks(c, runId).isEmpty()
                 && !HeldBuildRows.hasSuccessor(c, runId);
+    }
+
+    /** Asked before the removal: the disk of a build that no store confirmed is its only copy. */
+    private static boolean isOwed(Connection c, String runId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM runworker.work_run WHERE run_id=? AND " + OWED)) {
+            ps.setString(1, runId);
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
+        }
     }
 
     private static boolean isRecorded(Connection c, String runId) throws SQLException {
