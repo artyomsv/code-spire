@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.store.SealedBuildStore;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RuntimeCallFailedException;
@@ -116,6 +117,10 @@ class CheckpointStartTest {
 
         assertTrue(start.gone(retry().requiringCheckpoint()));
         assertNull(start.readable(retry()).execution().startFromRunId());
+        SealedBuildStore holder = new SealedBuildStore(FakeStoredBuilds.STORE, 1, "TEST-ciphertext");
+        RunCommand.ExecuteWorkRun fromBase = start.readable(retry().withStore(holder).withStartStore(holder));
+        assertNull(fromBase.startStore(), "a build from the base reads no store");
+        assertEquals(holder, fromBase.store());
     }
 
     @Test

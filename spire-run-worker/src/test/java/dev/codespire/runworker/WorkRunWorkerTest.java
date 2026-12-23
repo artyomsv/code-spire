@@ -174,7 +174,8 @@ class WorkRunWorkerTest {
     @Test void theStoresOfACommandAreKeptBeforeItIsClaimed(){
         var store=new dev.codespire.contract.store.SealedBuildStore(FakeStoredBuilds.STORE,1,"TEST-ciphertext");
         var old=new dev.codespire.contract.store.SealedBuildStore(new UUID(0,2),1,"TEST-ciphertext");
-        var named=command.withStore(store).withStartStore(old);
+        var retry=new RunCommand.ExecuteWorkRun(command.execution().fromCheckpoint("TEST-previous",ready.head()),command.work());
+        var named=retry.withStore(store).withStartStore(old);
         claimFails=true;
         assertThrows(IllegalStateException.class,()->worker.execute(Message.of((RunCommand)named,()->CompletableFuture.completedFuture(null)),named));
         assertEquals(List.of(store,old),builds.learned);

@@ -357,8 +357,13 @@ public sealed interface RunCommand {
                 throw new IllegalArgumentException("Only a build that starts from a checkpoint reads one from a build store");
         }
         public ExecuteWorkRun withMergedBaseTip(String tip){return new ExecuteWorkRun(runId,execution,work,tip,checkpointRequired,emptyAllowed,store,startStore);}
-        /** The same build over another execution of the same run; the base tip and both step flags are the orchestrator's and stay. */
-        public ExecuteWorkRun withExecution(ExecuteRun next){return new ExecuteWorkRun(runId,next,work,mergedBaseTip,checkpointRequired,emptyAllowed,store,startStore);}
+        /**
+         * The same build over another execution of the same run; the base tip and both step flags are the orchestrator's and
+         * stay. An execution that starts from the base reads no checkpoint, so its start store goes.
+         */
+        public ExecuteWorkRun withExecution(ExecuteRun next){
+            return new ExecuteWorkRun(runId,next,work,mergedBaseTip,checkpointRequired,emptyAllowed,store,next.startFromRunId()==null?null:startStore);
+        }
         /** A later plan step's start, which must be read and is never replaced by the base (A2). */
         public ExecuteWorkRun requiringCheckpoint(){return new ExecuteWorkRun(runId,execution,work,mergedBaseTip,true,emptyAllowed,store,startStore);}
         /** A plan step, which may finish with no commit (decision 14). */
