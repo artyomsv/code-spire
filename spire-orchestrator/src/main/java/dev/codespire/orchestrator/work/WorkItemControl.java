@@ -105,6 +105,7 @@ public class WorkItemControl {
     }
 
     private record Activity(String channel,String delivery,String actor,String head,boolean retired,ActivityAttribution attribution,String kind) {
+        boolean bot() { return attribution!=null && attribution.bot(); }
         boolean duringTakeover(WorkItemEvent item) {
             return "scm".equals(channel) && "suspended".equals(item.workflowStatus())
                     && "human_takeover".equals(item.reason());
@@ -113,7 +114,7 @@ public class WorkItemControl {
 
     private enum Identity { MACHINE, UNCONFIRMED }
 
-    private record Change(WorkItemEvent reference,Activity activity,Identity identity) {}
+    private record Change(WorkItemEvent reference,Activity activity,Identity identity,boolean reviewHeadMoved) {}
 
     private void change(String id,Activity activity,WorkActivityPoller.Interval interval) {
         WorkItemEvent reference=store.load(id);
@@ -121,8 +122,21 @@ public class WorkItemControl {
         // Forge account reads precede the source, policy and item locks.
         Identity identity=!activity.retired() && !"tracker".equals(activity.channel())
                 && currentMachine(reference.repositoryId(),activity.actor()) ? Identity.MACHINE : Identity.UNCONFIRMED;
-        Change change=new Change(reference,activity,identity);
+        boolean moved=identity!=Identity.MACHINE && reviewHeadMoved(reference,activity);
+        Change change=new Change(reference,activity,identity,moved);
         QuarkusTransaction.requiringNew().run(()->changeLocked(change,interval));
+    }
+
+    // A delayed push can name an obsolete commit. Confirm the open PR's head before taking locks.
+    private boolean reviewHeadMoved(WorkItemEvent item,Activity activity) {
+        if(!activity.bot() || !"push".equals(activity.kind()) || !"review".equals(item.phase())
+                || !"active".equals(item.workflowStatus()) || item.control()==null || item.control().machine(activity.actor()))return false;
+        WorkExecution execution=item.progress().execution();
+        if(execution==null || execution.pullRequest()==null || execution.head()==null
+                || execution.head().equals(activity.head()))return false;
+        var live=landReads.readPullRequest(item,execution.pullRequest().number());
+        return live!=null && "open".equals(live.state()) && !live.merged() && live.headSha()!=null
+                && !live.headSha().isBlank() && !execution.head().equals(live.headSha());
     }
 
     private void changeLocked(Change change,WorkActivityPoller.Interval interval) {
@@ -136,7 +150,7 @@ public class WorkItemControl {
             if(interval!=null && !interval.current(c,id))return;
             var history=store.history(id);var item=(WorkItemEvent)history.getLast().payload();
             if(received(c,id,channel,delivery))return;
-            ActivityResult result=activityResult(item,activity,change.identity());
+            ActivityResult result=activityResult(item,change);
             if(result.next()!=null)store.appendDecision(c,history,result.next(),"activity:"+channel+":"+delivery);
             receipt(c,id,channel,delivery,result.outcome());
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
@@ -145,22 +159,26 @@ public class WorkItemControl {
 
     private record ActivityResult(String outcome,WorkItemEvent next) {}
 
-    private static ActivityResult activityResult(WorkItemEvent item,Activity activity,Identity identity) {
+    private static ActivityResult activityResult(WorkItemEvent item,Change change) {
+        Activity activity=change.activity();
         if("retired".equals(item.workflowStatus()))return new ActivityResult("already_retired",null);
         if(activity.retired())return new ActivityResult("retired",decision(item,activity));
         if("completed".equals(item.workflowStatus()))return new ActivityResult("already_completed",null);
         var control=item.control();
         String actor=activity.actor();
-        if(identity==Identity.MACHINE || control!=null && ("tracker".equals(activity.channel())
+        if(change.identity()==Identity.MACHINE || control!=null && ("tracker".equals(activity.channel())
                 ?control.trackerMachine(actor):control.machine(actor)))return new ActivityResult("recorded_machine",null);
-        boolean bot=activity.attribution()!=null && activity.attribution().bot();
         if(activity.duringTakeover(item)) {
             // Resume compares history size under the item lock. Even an exempt sender can
             // invalidate its head read. Keep the original takeover control intact.
             WorkItemEvent update="push".equals(activity.kind())?item.withMilestone("BRANCH_UPDATED"):null;
-            return new ActivityResult(bot?"ignored_bot":"already_suspended",update);
+            return new ActivityResult(activity.bot()?"ignored_bot":"already_suspended",update);
         }
-        if(bot)return new ActivityResult("ignored_bot",null);
+        if(activity.bot()) {
+            WorkItemEvent next=change.reviewHeadMoved() && WorkReview.sameAttempt(change.reference(),item)
+                    ?WorkReviewFixLifecycle.handed(item,"review_fix_head_moved",item.progress().execution()):null;
+            return new ActivityResult("ignored_bot",next);
+        }
         return new ActivityResult("suspended",decision(item,activity));
     }
 

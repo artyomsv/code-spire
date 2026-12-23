@@ -3108,6 +3108,10 @@ Confirm a failed publication leaves spend intact and a retry delivers the queued
 
 ## Factory takeover during a live scanning review
 
+During active review, have an external bot push a different commit. Confirm the open pull request
+shows that commit and the item enters `review / awaiting_input / review_fix_head_moved` on the
+original commit. Replay the push and check for one `ignored_bot` receipt and one handoff.
+
 On a suspended test item, push a new head during resume, first as a person and then
 during a separate attempt as an external bot. Check for one `ignored_bot` receipt after bot delivery
 and replay. Confirm a stale resume

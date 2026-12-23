@@ -4791,7 +4791,9 @@ action description alongside that id.
 A scanning app can now review or comment on a linked factory pull request without suspending the
 item. The same rule covers branch pushes and pull request edits and updates. After special routes,
 the locked takeover decision records an ignored bot delivery once and leaves gates and reservations
-intact. People still trigger takeover and require operator resume. Authorization, live approval checks,
+intact unless a live check after an external bot push confirms that the active review branch
+moved. In that case the factory keeps the reviewed commit and hands the item to the operator.
+People still trigger takeover and require operator resume. Authorization, live approval checks,
 merge attribution and close handling remain separate. External comments supply no fix targets and
 check reporting is unchanged. Live verification is pending in [UNVERIFIED.md](UNVERIFIED.md).
 

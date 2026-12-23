@@ -36,6 +36,25 @@ class WorkReviewActivityIT extends WorkReviewFixFixture {
         assertOriginalFix();
     }
 
+    @Test void botPushHandsReviewToOperatorOnlyOnConfirmedHeadChange() throws Exception {
+        openAt(MOVED,"clean","success");
+        activity.replay(activity.webhook(FactoryActivity.Webhook.push(MOVED),FactoryActivity.Sender.BOT,1));
+        activity.receipts(1,"ignored_bot");
+        observer.advance(id);
+        handedAtReview(id,"review_fix_head_moved",HEAD);
+        assertFalse(store.load(id).progress().reserved());
+        assertEquals(0,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=?",id));
+    }
+
+    @Test void delayedBotPushCannotHandOverAnUnchangedReview() throws Exception {
+        openAt(HEAD,"clean","success");
+        int size=store.history(id).size();
+        activity.replay(activity.webhook(FactoryActivity.Webhook.push(MOVED),FactoryActivity.Sender.BOT,1));
+        activity.receipts(1,"ignored_bot");
+        assertEquals(size,store.history(id).size());
+        assertOriginalFix();
+    }
+
     private void assertOriginalFix() {
         observer.advance(id);
         var fix=dispatchedFix();

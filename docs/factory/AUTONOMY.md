@@ -343,10 +343,15 @@ live branch head. A later push or pull request branch update from a person or an
 changes the item revision without replacing the original takeover cause.
 If resume reports that the item changed, review the new head before trying again. An upgrade leaves existing suspensions in place.
 
-For verified GitHub deliveries, the factory checks the acting sender. A Bot account can perform
-these actions without pausing work. Only when the account type is absent does the factory also
+For verified GitHub deliveries, the factory checks the acting sender. A Bot account does not
+trigger human takeover. Only when the account type is absent does the factory also
 recognize a login ending in `[bot]`. An explicit User takes precedence. Unknown senders receive no
 exemption. Recorded and current factory and reviewer identities still qualify by account ID.
+
+If an external bot pushes during active review and the live pull request confirms a different
+commit, the factory keeps the reviewed commit and hands the item to the operator at **Review**.
+Finish the pull request by hand or stop the item. A delayed push that leaves the reviewed commit
+in place does not interrupt review.
 
 The factory checks commands, approvals, merges and closes separately (ADR-048). A bot label
 grants no permission to run `/fix` or approve a gate. Approval requires a live human review on
