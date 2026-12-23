@@ -48,6 +48,7 @@ export default function ReviewFixRounds({ item }: { item: Item }) {
 
 function roundNote({ reason, note }: ReviewFixView): string | null {
   if (!note) return null;
+  if (reason === 'review_fix_stopped' && (note === 'publication_failed' || !/^[a-z][a-z0-9_]*$/.test(note))) return null;
   if (reason !== 'review_fix_forge_refused' && reason !== 'review_fix_publication_failed') return workReason(note);
   switch (note) {
     case 'ACCESS': return 'Write access denied';
@@ -63,6 +64,7 @@ function roundNote({ reason, note }: ReviewFixView): string | null {
 
 function RoundDetails({ round }: { round: ReviewFixView }) {
   const note = roundNote(round);
+  const legacyFailure = round.reason === 'review_fix_stopped' && round.note === 'publication_failed';
   const noun = nounOf(round);
   const count = round.targets.length;
   return <div>
@@ -72,7 +74,10 @@ function RoundDetails({ round }: { round: ReviewFixView }) {
     {round.runId && <> · <Link to={`/runs/${encodeURIComponent(round.runId)}`}>Open run</Link></>}
     {round.verification && <> · verify {round.verification.toLowerCase()}</>}
     <Remaining round={round} />
-    {round.reason && <p className="factory-note">{workReason(round.reason)}{note && <> ({note})</>}</p>}
+    {legacyFailure ? <p className="factory-note">{round.superseded
+      ? 'The forge refused the repair push. Recheck confirmed the branch was still at the reviewed commit.'
+      : 'Publication failed. Recheck and resume checks the run and branch before allowing a new repair within the item limits.'}</p>
+      : round.reason && <p className="factory-note">{workReason(round.reason)}{note && <> ({note})</>}</p>}
     {round.sameModel && <p className="prov-sub">The fix and the review use the same model, so the review may agree with the fix too easily.</p>}
     <details><summary>{count} {noun}{count !== 1 && 's'} to fix</summary>
       <ul>{round.targets.map(target => <li key={target.number}>
