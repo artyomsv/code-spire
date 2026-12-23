@@ -4543,3 +4543,17 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     repository for each place; it now keeps those rows sorted, because the whole order is made at each screen read.
 
   Upgrading: nothing to do, and no migration.
+- **The build storage setting (2026-12-23, artyomsv/code-spire#673).** First task of part 3 of artyomsv/code-spire#666. Tested in
+  CI, not live-proven. An admin chooses in Settings → General where finished builds are to be kept: on disk, the default, or
+  in an S3-compatible bucket (V161 `build_store` and `build_store_selection`, ADR-053). Nothing uses the bucket yet. The client
+  is the new module `spire-object-store`: the AWS SDK for Java 2 behind small types of our own, one attempt for each call, a name
+  lookup that refuses loopback, link-local and unspecified addresses at every connect, and a named cause instead of the store's text.
+  - **The test server is SeaweedFS** (`S3TestServer`, Apache-2.0, pinned by digest). It checks signatures and the rights of a key.
+    MinIO's repository is archived, and Garage is AGPL. The later storage tasks use the same server.
+  - **Found on the way.** The root build held `httpclient5` at 5.6.3 for an advisory. The SDK asks for 5.6.4, so the force would
+    have pinned it down. It is 5.6.4 now.
+
+  Upgrading (V161 runs at start, nothing to set):
+  - Roll the orchestrator before the dashboard. An older orchestrator does not know the setting, and the card then says that it
+    cannot be read.
+  - An older orchestrator can run on this database: it does not read the new tables.

@@ -33,6 +33,27 @@ evidence would settle it**.
 
 ---
 
+## Build storage setting (2026-12-23, artyomsv/code-spire#673)
+
+**The claim.** An admin can set, test and save an S3-compatible store, no key ever comes back out, and a saved key goes only to the
+host and the bucket it was saved for. Proven in CI: the client against a real SeaweedFS 4.58 and a stand-in server, the
+rows and the answers against a real database, the card with fake reads.
+
+**What is open.**
+- **Nothing uses the store.** Every build is still on disk (artyomsv/code-spire#674, artyomsv/code-spire#682).
+- **Nothing is live-proven.** Nobody has seen the card in a browser.
+- **One real server.** AWS S3, Garage, Cloudflare R2, DigitalOcean Spaces and others were not tried. Their error codes for a wrong
+  region or a missing bucket come from the S3 documentation, and an unknown one is shown as "not expected".
+- **Virtual-host addresses** (path style off) were called at the stand-in only, not at a real store.
+- **A real TLS store** was not called: CI proves that an untrusted certificate is refused. A store with a private certificate
+  authority needs that authority in the trust store of the orchestrator's Java, and there is no setting for it.
+- **The rights in the guide** (`deploy/README.md`) were tested as SeaweedFS rights, not as an AWS policy.
+- **A proxy.** The client ignores the machine's proxy settings. An installation whose only way out is a proxy gets "did not answer".
+
+**What would settle it.** Test and save on a real AWS bucket with the policy of the guide and on one self-hosted store over TLS.
+
+---
+
 ## The line for a build slot on the screens (2026-12-23, artyomsv/code-spire#672)
 
 **The claim.** The list and the item say what waits for a build slot, where it stands and why, and an open screen follows

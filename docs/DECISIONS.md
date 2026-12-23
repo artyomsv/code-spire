@@ -4,6 +4,43 @@ Architecture decision records for Code Spire. Newest first.
 
 ---
 
+## ADR-053 — A store for finished builds is set in the app, and disk stays the default
+
+**Status:** the setting is built (artyomsv/code-spire#673, 2026-12-23) and tested in CI, not live-proven. No build is stored in
+a bucket yet: that is artyomsv/code-spire#674 and artyomsv/code-spire#682.
+
+**Context.** A finished build waits on disk for its decision: a claim on Kubernetes, a volume on Docker. With several builds at a
+time these disks fill the quota, and a claim ties a build to the node or the zone of its disk. An S3-compatible bucket has
+neither limit. Many installations have no such store, so it cannot be required.
+
+**Decision.**
+- **Disk is the default, and the store is a choice.** An admin chooses it in Settings → General, "Build storage".
+- **The keys come from the form only,** and are stored encrypted. There is no environment variable, ConfigMap or Secret for
+  them and no fallback, so there is one place to look and one place to change them.
+- **A place is an address, a bucket and a path.** Each has a row in `build_store`. Choosing another place retires the row before
+  and keeps its keys, because builds may still be there. Choosing the first place again uses its first row.
+- **A saved key stays with its address, bucket and path style.** These decide the host that is called: with the path style off
+  that is `<bucket>.<address>`. For another one both keys must be typed. A place that was saved before uses its own keys, and
+  a new path in the selected bucket takes the keys of the selected place. An admin who cannot read a key
+  must not be able to send it to a server of their own.
+- **The address is checked at the connect, in the client's name lookup,** not only when it is typed. Both look at the host
+  that is really called. Loopback, link-local and
+  unspecified addresses are refused there. Private ones are allowed: that is where a store of your own is.
+- **Each key is encrypted for its own column and its own place:** address, bucket, path and path style. A person who can write
+  to the table but has no keyset can neither read a key nor change where it is used. The region is left out, because it does
+  not change where a request goes. Only `BuildStoreCipher` opens the keys, also for artyomsv/code-spire#674 and later tasks.
+- **Failures have names.** The client gives one cause of a fixed list and never the text or the address of a call.
+- **Test asks for an object that does not exist.** A key that may not list the bucket gets "access denied" for it, and then a
+  lost build and a refused key look the same. So such a key does not pass.
+- **A module of its own, `spire-object-store`,** on the AWS SDK for Java 2 with its Apache client. No type of the SDK is in its
+  public surface. It is not the `BlobStore` port, which holds review context in Postgres.
+
+**Consequences.** The orchestrator grows by the AWS SDK. A store that is reached only through a proxy cannot be used, because a
+proxy looks names up itself and the check would see the proxy. A save does not need a passed test, so a wrong setting can be
+saved; the form warns. MinIO is no longer named as the store to install, because its repository is archived.
+
+---
+
 ## ADR-052 — The Kubernetes run unit is two pods
 
 **Status:** slice 2 (hardening) is built on PR #462 and proven in CI only (see the 2026-11-30 amendment). Slice 1:
