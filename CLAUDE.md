@@ -564,7 +564,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 
 - **Build storage setting** (artyomsv/code-spire#673, V161, ADR-053; the card live-proven 2026-12-23 in a browser against a SeaweedFS over
   HTTP, not a cloud store and not TLS). Settings → General selects where
-  finished builds are to be kept: disk (default) or an S3-compatible bucket. **Nothing uses it yet.** Package `buildstore`, client
+  finished builds are to be kept: disk (default) or an S3-compatible bucket. **No build is stored there yet.** Package `buildstore`, client
   `spire-object-store`. The keys come from the form only: never add an environment variable or a fallback for them. A saved key is
   used only for its address, bucket and path style, which decide the host that is called (`BuildStoreSettings.keysFor`; the
   dashboard names the same key in `savedKeysFor`, so change both). Open the keys only through
@@ -572,6 +572,14 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   a log line or an exception: only a `StoreFault` leaves the module. The address check is `AddressGuard`, at each connect; it has no switch
   for loopback, so a test reaches its server at a private address (`TestAddresses`, `S3TestServer`). It is not the `BlobStore` port
   (docs/UNVERIFIED.md, "Build storage setting").
+  **Step 1 of the use** (artyomsv/code-spire#674, V163, run worker V8, ADR-053 amended; in CI, not live-proven): everything but the upload
+  itself, which is artyomsv/code-spire#682, so every build still stays on its disk. Only a 404 means that a build is lost. No other
+  fault may release or cancel anything: it is `STORE_UNAVAILABLE` from a publisher's transfer, `RUNTIME_UNAVAILABLE` before a step or a retry
+  starts, and for a permit `RunWorkStoreUnavailable`, which must be reported until the broker has it (`DeclinedPermits`). Never save a
+  command with its store: `withStore(null)` or `withoutStores()` first, or a deleted store leaves its keys. The gate proves the one bundle
+  that may be uploaded (`BundleProof`, `store_bundle`), never the uploader. The claim names the object before it can exist, and
+  the disk goes only after `stored_at`. A new way to end a held build must leave `released_at`, or its object is never deleted. A
+  signed link and a data key are secrets of a run: register them in `LiveSecrets` before a container gets them.
 
 **Limits that remain:**
 

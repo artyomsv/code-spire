@@ -74,6 +74,47 @@ does not descend from it as `START_NOT_DESCENDED`; the orchestrator refuses a pl
 is not the required start it recorded with the dispatch claim, `phase_evidence_mismatch` on the run effect, and fails
 the step as a failed run does: the verify gate opens on the chain's head, `UNVERIFIED / step_run_failed`.
 
+**Where a finished build is kept** (artyomsv/code-spire#674, ADR-053). Null in each field means the disk of the run worker's arm, so an
+older command, an older stored spec and an older result keep their meaning. `ExecuteWorkRun.store` is the store that the
+finished build is to go to; `startStore` is the store of the build it starts from, which can be another one.
+`VerifyWork.store` and `PublishWorkRun.store` are the store that has the build, whatever is selected by then. Each is a
+`SealedBuildStore(id, revision, connection)`: `connection` holds the address and both keys, encrypted with the AAD
+`run-store:<runId>`, so a run worker that never saw a `BuildStoresCurrent` can still work. Every wither of these commands keeps them,
+with one exception: `ExecuteWorkRun.withExecution` drops `startStore` when the new execution starts from the base. No service saves
+a command with its stores: each row keeps `withStore(null)` or `withoutStores()`, so a deleted store leaves no copy of its keys.
+`RunWorkReady.heldIn` is `HeldIn(kind, storeId, host, why)`: `DISK` or `STORE`. `why` is one word for why the build is on a
+disk although a store was asked for: a cause of the upload such as `unreachable` or `address_refused`, or `bundle_not_proved`, `store_unreadable`, `no_report`, `not_confirmed` or `not_supported`. The orchestrator adds
+`keys_unreadable` itself when it could not open the saved keys and sent no store. A ready of a plan step that committed nothing
+(`empty`) names no place.
+`RunWorkStoreUnavailable(runId, attemptId, permitIssuedAt)` on `cs.run-results` is no outcome: the run worker asked the store
+before it claimed the permit, got no answer and claimed nothing. The orchestrator takes back that one permit, found by its
+`issuedAt`, and the delivery is `pending` again with the reason `build_store_unavailable`. It never cancels the run. The run worker
+records the permit as declined, so a second copy of it publishes nothing, and repeats the report until the broker has it.
+
+**Which file goes to the store.** Two containers of the publisher image share the work, because only one of them has a clone
+to prove a bundle with and only the other one has the link:
+
+- The gate of a held build (`spire-publish-held`) with `SPIRE_STORE_WANTED=1` rebuilds the checkpoint's head from one bundle in a
+  repository that has only the forge's objects. It prints `{"event":"store_bundle","head":…,"sha256":…}`, or `store_failed` with
+  the cause `bundle_not_proved`. Neither changes the result of the build.
+- `spire-handoff-store` uploads exactly the file with that SHA-256. It gets no forge credential.
+
+Their environment is made for each container by the run worker. An operator sets none of it:
+
+| Variable | Read by | Meaning |
+|---|---|---|
+| `SPIRE_STORE_WANTED` | the held gate | `1`: name the bundle that may go to the store |
+| `SPIRE_STORE_BUNDLE` | `spire-handoff-store` | the SHA-256 from `store_bundle` |
+| `SPIRE_STORE_PUT_URL` | `spire-handoff-store` | a signed link to write one object. A secret |
+| `SPIRE_STORE_GET_URL` | `spire-clone`, `spire-verify-prepare`, `spire-publish-permitted` | a signed link to read one object. A secret. Without it the bundles are read from the disk |
+| `SPIRE_STORE_KEY` | all that read or write the object | the data key of this one build. A secret |
+| `SPIRE_STORE_RUN` | all that read or write the object | the run whose work the object is |
+| `SPIRE_STORE_BUDGET_SECONDS` | all that read or write the object | whole seconds for the copy, the encryption and the transfer together; 600 when it is not set |
+
+A transfer that fails for any cause but a 404 is `STORE_UNAVAILABLE`; a 404 is `CHECKPOINT_MISSING`. A link with `http` is
+followed only to a private address and never through a proxy. A link with `https` goes through the proxy of the
+container if there is one. Without one it goes to an address that was checked, and never to loopback or a link-local address.
+
 `ExecuteWorkDraftRun(runId, execution, draft)` (M4 slice 3) is a specification or plan run, also on
 `cs.run-commands`. `draft` is a `WorkDraftBinding(workItemId, generation, attemptId, kind, provisionalDigest)`:
 `kind` is `SPEC` or `PLAN`, and the digest (64 hex) binds the setup revision, the ticket and the kind instead of
@@ -211,8 +252,10 @@ in all of these places.
 **Build storage** (ADR-053; admin only, reads included). `GET /api/settings/build-store` gives `kind` (`DISK` or `S3`),
 `endpoint`, `region`, `bucket`, `path`, `pathStyle`, `accessKeyEnd` (the last four characters; null on disk, for a key
 shorter than eight characters and for one that cannot be read), `secretSet` (whether the saved keys can be read), `revision`
-and `earlier`: the places that were selected before, each with `endpoint`, `bucket`, `path`, `pathStyle`, `accessKeyEnd` and
-`secretSet`. `PUT` takes the same place with `accessKey`, `secretKey` (write-only) and the
+and `earlier`: the places that were selected before, each with `id`, `endpoint`, `bucket`, `path`, `pathStyle`, `accessKeyEnd`,
+`secretSet`, `waitingBuilds` (builds of work items that have not ended) and `newestKeptAt` (when the newest build ever kept
+there finished, or null). `DELETE …/{id}` deletes an earlier place and its keys: 409 with a sentence while it is selected or
+`waitingBuilds` is above 0, 404 when there is no such place. `PUT` takes the same place with `accessKey`, `secretKey` (write-only) and the
 `revision` that was read; an older one is 409 and changes nothing. Both keys empty means the saved ones: those of
 the same place when it was saved before, else those of the selected place for another path in its bucket. They must have been
 saved with the same `pathStyle`, because it decides the host that is called. Else 400. `POST …/test` takes the same body
@@ -923,8 +966,9 @@ active `LlmProvider`/`DiffSource`. Adding a plugin = new bean, no core edit.
 | `cs.review-runs` | Read-only ExecuteReviewRun, keyed by run ID: the run-worker's review lane, never behind a build |
 | `cs.agent-reviews` | `GenerateAgentReview`, keyed by reviewId: the review worker's agent lane, read unordered on its own pool (`SPIRE_REVIEW_AGENT_CONCURRENCY`, default 4) and acked only once the record's work is done: its answer or failure announced, or a live claim of another delivery answering it. A failed read, call or announcement nacks it (`cs.dlq`), and the orchestrator's next replay or re-send asks again; a worker that dies leaves its record for Kafka to deliver again. AgentLaneBudget requires the ack threshold to exceed two calls (a thread's, then its own) plus 300 s. So one review's agents run side by side instead of holding its `cs.commands` partition in turn |
 | `cs.run-control` | CancelRun, SteerRun, PublishWorkRun and HoldWorkRun; each worker consumes control independently |
-| `cs.run-results` | RunStarted, RunWorkReady, RunCredentialObserved and terminal RunFinished/RunWorkArtifact/RunReviewArtifact/RunFailed facts |
+| `cs.run-results` | RunStarted, RunWorkReady, RunCredentialObserved, RunWorkStoreUnavailable and terminal RunFinished/RunWorkArtifact/RunReviewArtifact/RunFailed facts |
 | `cs.run-worker-status` | `RunWorkerStatus(workerId, arm, buildSlots, sequence, at)`, keyed by worker ID: how many factory runs one run worker takes at a time. Sent after its startup checks, every 30 s, and with 0 slots when it stops; a worker whose build lane is off always says 0. The orchestrator stores the last one of each worker with its own database's time (V160 `run_worker`), and only when its `sequence` is higher than the stored one: the worker counts its statuses from 1 and has a new ID after each start, so a record read twice changes nothing. A worker not seen for 90 s has no slots; one not seen for 24 h is forgotten when another one reports. The consumer ignores a failure and never dead-letters: the next status is 30 s away |
+| `cs.build-stores` | `BuildStoresCurrent(stores, deleted)`, always with the key `build-stores`: every build store with its keys, the retired ones too, each encrypted with the AAD `build-store:<storeId>`, and the ids of the deleted ones. Sent after every change of the setting and again every 10 minutes, in as many records as it needs (at most 20 stores or 1000 deleted ids in one), so a run worker that was down during a key change has the new keys within one repeat. Every run worker instance reads every record, from now on. It keeps a store with a higher `revision` than its own, and removes the keys of one only when its id is in `deleted`: a store that is merely not named stays. A deleted id is remembered, so no late record or command brings the store back. A record that cannot be read is dropped |
 | `cs.run-events` | Bounded run transcript facts, independent of workflow decisions |
 | `cs.integration` | Retained legacy SCM ingress; new consumers dead-letter it with a provenance repair reason |
 | `cs.commands` | action + record commands |

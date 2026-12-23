@@ -43,7 +43,7 @@ it('goes back to disk and sends no store', async () => {
   fireEvent.click(screen.getByRole('radio', { name: 'Disk (default)' }));
   press('Save build storage');
   await waitFor(() => expect(put).toHaveBeenCalledWith(4, null));
-  expect(await screen.findByText('Earlier S3 places that are kept with their keys: 1.')).toBeInTheDocument();
+  expect(await screen.findByRole('region', { name: 'Earlier S3 places' })).toHaveTextContent('path old');
 });
 
 it('warns until a test passed, and again after an edit', async () => {

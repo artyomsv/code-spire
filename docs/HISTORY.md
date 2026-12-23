@@ -4592,6 +4592,31 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading: nothing to do, and no migration.
 
+- **Finished builds in a store, step 1 (2026-12-23, artyomsv/code-spire#674).** Second task of part 3 of artyomsv/code-spire#666. Tested in
+  CI, not live-proven. **No build is moved yet:** with S3 selected every build still stays on its disk, until
+  artyomsv/code-spire#682. New are the commands of the publisher image that encrypt one bundle and send or fetch it
+  (`spire-handoff-store`, and a download in the clone, check and publish commands), the run worker's copy of the stores (V8), the
+  store in the commands and the place in the result, the topic `cs.build-stores`, the wait of a delivery for a silent store with a
+  bell row, the delete of an earlier store, and "Kept in" on the run page (V163).
+  - **One bundle is enough, and it has to be proved.** The handoff directory can hold several. A test with real git shows that
+    one that carries the approved head serves a check, the next step after several steps, and a publication. But a broken bundle can name the
+    right head too: its reference is read without its content. So the gate rebuilds the head from one bundle in an empty
+    repository and reports the checksum of that file (`store_bundle`), and only that file is uploaded.
+  - **The first review found the keys in five more places.** A command with a store was saved whole in the run worker's build,
+    check and publication rows and in the orchestrator's delivery row. An admin who deleted the store deleted none of these.
+    No row holds them now, and a deleted store leaves a mark in the run worker, so that a late command does not bring it back.
+  - **A permit that is given back is a race on both sides.** The run worker records that it did not take the permit, so a second
+    copy cannot publish, and it sends the report until the broker has it. The orchestrator lets a permit expire only while the
+    row still waits for that same permit.
+
+  Upgrading (orchestrator V163 and run worker V8 run at start, nothing to set):
+  - Follow "Upgrading from v0.5.0" at the end of this file. An older run worker does not know the store in a command and keeps the
+    build on its disk, which is right.
+  - **Before a run worker is rolled back, select Disk and wait until no stored build is left.** An older one looks only at its
+    disk, sees a stored build as lost and ends it. Until artyomsv/code-spire#682 there is no stored build, so there is nothing to wait for.
+  - An older orchestrator can run on this database while no store was deleted. A deleted one has no keys, and the older
+    setting page cannot read it.
+
 ## Upgrading from v0.4.0
 
 One order for everything after v0.4.0, up to V162. **It ran once from v0.4.0, on 2026-12-23**, on a local Kubernetes cluster with
@@ -4703,3 +4728,33 @@ nothing, and a Recheck or a Retry land pays for another one. Resolve the conflic
 **To go forward again,** add `--force-conflicts` to the next `helm upgrade`. Without it Helm 4.2.2 refused, with `conflicts with
 "kubectl-set"` for the four images: the release then reads `failed` and the older worker stays. With it the new version came
 back. Helm 3 was not tried.
+
+## Upgrading from v0.5.0
+
+For everything after v0.5.0, up to orchestrator V163 and run worker V8 (artyomsv/code-spire#674). **This order was not run.** It comes from
+reading the code of both versions.
+
+1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
+   query of "Upgrading from v0.4.0" gives 0 in every row. It is right for v0.5.0 too: this change adds no state to an effect.
+   - What must end is work in progress. The run worker is replaced, and an update under a running build was never tried.
+   - Builds that wait for a decision may stay, also a land fix. They stay on their disk, and V8 only adds empty columns to their rows.
+2. **Make a backup of the database,** as in step 2 of "Upgrading from v0.4.0".
+3. **Update the orchestrator, then the dashboard, then the run worker with its publisher image, all to one version.** With Helm all of
+   this is one `helm upgrade`, which does not keep the order. No order loses a build: each side ignores a field that it does not know,
+   and with S3 selected or not, every build stays on its disk. While the orchestrator is the older one, the dashboard cannot delete
+   an earlier place.
+4. **Check, then allow work again.** The orchestrator logged V163 and the run worker V8. The run worker is Ready, and
+   `GET /api/factory-queue` gives a number in `slots`, not null.
+
+There is nothing to set. Build storage may stay as it is.
+
+**The topic `cs.build-stores` is new.** The orchestrator writes it, and each run worker reads it with a consumer group of its own, whose
+name begins with `spire-run-worker-build-stores-` and is new at each start. A broker that makes topics by itself needs nothing. On
+another one, make the topic and allow both before the update. The list is sent again every ten minutes, so a lost record is no harm.
+
+**To go back with the run worker only,** start the older one with the publisher and proxy images of its own version. The table `run_worker`
+needs no change here: the run worker of v0.5.0 reports its slots. First select Disk and wait until no build is left in a store. Until
+artyomsv/code-spire#682 there is none.
+
+**To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
+an older one cannot read. A deleted place has no keys, and the older setting page cannot read it. Then use the backup.

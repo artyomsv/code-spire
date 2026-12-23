@@ -102,14 +102,14 @@ export default {
       ['Run dispatch', '`factory` (85 files)', '`RunCommandEmitter` sends run commands. `RunResultSaga` reads results. It also keeps the API keys that pay for reviews and runs (each goes only to the address it was accepted at), seats, and the model catalogue of each agent image.'],
       ['Read models', '`readmodel`, `view`, `dashboard`, `memory`', 'Projections built from `cs.events`. The dashboard reads these tables.'],
       ['Settings and accounts', '`provider`, `repository`, `settings`, `prompt`, `context`, `operator`', 'Forge accounts, repositories and their roles, prompts, context providers. Credentials are encrypted with Tink.'],
-      ['Build storage', '`buildstore`', 'Settings → General, "Build storage": disk, or an S3-compatible bucket with its keys (V161). An admin can save and test it. No build is stored there yet.'],
+      ['Build storage', '`buildstore`', 'Settings → General, "Build storage": disk, or an S3-compatible bucket with its keys (V161). An admin can save and test it, and delete an earlier place that no open work item needs (V163). Every run worker gets all stores on `cs.build-stores` (not drawn). A delivery waits while the store of its build gives no answer. No build is stored there yet.'],
       ['Cost ledger and caps', '`llm`, `caps`, `usage`', 'Prices each model call, records one charge per call slot, and refuses a review when a cap is reached. `/usage` shows caps, spending and the usage of each seat.'],
       ['Model catalog', '`llm/catalog`', 'Reads the public catalog file (`SPIRE_LLM_CATALOG_URL`) every 6 hours by default, keeps it in `llm_catalog_state`. The URL `none` uses the copy built into the image instead. Manual models in Settings override it by name.'],
       ['Attention, dead letters', '`attention`, `dlq`', 'Rows that need a person. Records from `cs.dlq` are stored, shown and can be replayed to their first topic.'],
       ['Dashboard API', '`web`, `ws`, and each package above', 'REST under `/api`. WebSockets: reviews, runs, run transcript, work items, attention, timeline.'],
     ] },
     { h: 'Data it owns', p: [
-      'Postgres schema `orchestrator`, migrations V1 to V162. The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs, API keys and seats, work items, and dead letters.',
+      'Postgres schema `orchestrator`, migrations V1 to V163. The main groups are the event store, review read models (the findings a round did not post among them), the review fix rounds of a work item (each one fixes findings or failed checks, and can end because CI failed on its push), settings and registries, the charge ledger, factory runs, API keys and seats, work items, and dead letters.',
       'Sensitive fields (findings, context, credentials, work outbox) are encrypted with Tink before they are stored.',
     ] },
     { h: 'Calls to outside systems', items: [

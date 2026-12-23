@@ -42,6 +42,7 @@ dependencies {
     // (ADR-039). spire-arch's RunWorkerRunsNoGitTest enforces that it takes NOTHING from
     // spire-workspace; spire-secrets carries the JDK and nothing else.
     implementation(project(":spire-secrets"))
+    implementation(project(":spire-object-store")) // is a finished build in its build store, and delete it later
 
     implementation("io.quarkus:quarkus-jackson")
     implementation("io.quarkus:quarkus-messaging-kafka")
@@ -57,6 +58,7 @@ dependencies {
     testImplementation("io.quarkus:quarkus-junit5")
     // KindRuntime: the Kubernetes arm on the kind cluster, for the tests tagged kind.
     testImplementation(testFixtures(project(":spire-runtime-k8s")))
+    testImplementation(testFixtures(project(":spire-object-store")))
     testImplementation("io.quarkus:quarkus-test-security")
     testImplementation("io.quarkus:quarkus-test-kafka-companion")
 }

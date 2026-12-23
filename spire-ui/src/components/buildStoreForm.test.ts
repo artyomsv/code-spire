@@ -1,5 +1,5 @@
 import { describe as group, expect, it } from 'vitest';
-import type { BuildStoreSetting, SavedPlace } from '../buildStoreApi';
+import type { BuildStoreSetting, EarlierPlace } from '../buildStoreApi';
 import {
   describe, formOf, hidesKeyFields, isChanged, isPlainHttp, savedKeysFor, testMessage, usesPathStyle, valuesOf,
 } from './buildStoreForm';
@@ -46,7 +46,8 @@ group('what counts as a change', () => {
 });
 
 group('the saved keys that the server would use', () => {
-  const EARLIER: SavedPlace = {
+  const EARLIER: EarlierPlace = {
+    id: '00000000-0000-0000-0000-000000000001', waitingBuilds: 0, newestKeptAt: null,
     endpoint: 'https://s3.example.com', bucket: 'test-bucket', path: 'old', pathStyle: true, accessKeyEnd: 'AAAA',
     secretSet: true,
   };

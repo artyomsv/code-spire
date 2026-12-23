@@ -240,7 +240,7 @@ public class RunLauncher {
         RunResult decided = readers.late().shaped(decide(live, observed), failures, live.launch());
         RunResult result = EgressResults.attach(decided, sidecars.egress());
         RunResult settled = new UnitRelease(runtime, live.command().runId()).settle(new UnitRelease.Ending(live.handle(),
-                live.watchers().observer(), finalization, live.launch()), result, failures);
+                live.watchers().observer(), finalization, live.launch(), outcome.stored()), result, failures);
         return new HeldResults(failures, live.launch().work()).explained(settled, outcome);
     }
 

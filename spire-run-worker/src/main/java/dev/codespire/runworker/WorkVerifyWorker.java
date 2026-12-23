@@ -47,6 +47,7 @@ public class WorkVerifyWorker {
     @Inject RunRuntime runtime;
     @Inject RunVerificationReporter reporter;
     @Inject RunRegistry registry;
+    @Inject StoredBuilds stored;
     private final ActiveWork<UUID> active = new ActiveWork<>();
 
     public CompletionStage<Void> execute(Message<RunCommand> message, RunCommand.VerifyWork command) {
@@ -71,6 +72,7 @@ public class WorkVerifyWorker {
 
     /** @return as {@link #checked} */
     private boolean delivered(Message<RunCommand> message, RunCommand.VerifyWork command) {
+        stored.learn(command.runId(), command.store());
         HeldClaim claim = store.claim(command); // The claim commits before the ack: a redelivery runs nothing.
         message.ack().toCompletableFuture().join();
         if (claim.isClaimed()) return checked(command, claim.checks());

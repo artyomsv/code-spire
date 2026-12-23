@@ -81,6 +81,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   publication_permit_expired: 'No publication outcome was observed before permission expired. Delivery has stopped.',
   publication_dispatch_uncertain: 'Publication was not acknowledged. Its outcome is still being checked.',
   publication_dispatch_missed: 'Publication could not be dispatched. The current policy will be checked before retrying.',
+  build_store_unavailable: 'The build store that has this build gives no answer. Delivery goes on when it answers.',
   publication_failed: 'The publisher did not report a successful delivery.',
   held_run_not_ready: 'The build has no observed checkpoint ready for publication.',
   verified_build_required: 'Delivery requires verification of this build.',

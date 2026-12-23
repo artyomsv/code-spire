@@ -31,7 +31,12 @@ final class HeldBuildAdmission {
             return failed(command, RunFailureCause.BAD_COMMAND, laneRefusal.orElseThrow());
         }
         // A plan step never falls back to the base (M4 slice 3, A2): nothing is launched and nothing is bought.
-        if (new CheckpointStart(worker.runtime).gone(command)) {
+        CheckpointStart start = new CheckpointStart(worker.runtime, worker.stored);
+        if (start.isUnanswered(command)) {
+            return failed(command, RunFailureCause.RUNTIME_UNAVAILABLE,
+                    "The build store that has the checkpoint gave no answer; nothing was started");
+        }
+        if (start.gone(command)) {
             return failed(command, RunFailureCause.CHECKPOINT_MISSING, "The checkpoint this plan step starts from is gone");
         }
         if (!worker.leases.take(command.runId())) {

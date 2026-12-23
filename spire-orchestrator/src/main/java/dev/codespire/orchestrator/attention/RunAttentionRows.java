@@ -5,6 +5,7 @@ import dev.codespire.contract.attention.AttentionView.Severity;
 import dev.codespire.orchestrator.factory.BlockedChanges;
 import dev.codespire.orchestrator.factory.PoolHealth;
 import dev.codespire.orchestrator.factory.SeatSentences;
+import dev.codespire.orchestrator.work.BuildStoreAttentionRows;
 import dev.codespire.orchestrator.work.FactoryQueueAttentionRows;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -75,8 +76,12 @@ public class RunAttentionRows {
     @Inject
     FactoryQueueAttentionRows queueRows;
 
+    @Inject
+    BuildStoreAttentionRows storeRows;
+
     void collect(Connection c, List<AttentionView> rows) throws SQLException {
         queueRows.collect(c, rows);
+        storeRows.collect(c, rows);
         collectPushGateRefusals(c, rows);
         collectUncertainDispatches(c, rows);
         collectPoolExhaustion(c, rows);

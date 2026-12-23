@@ -210,6 +210,9 @@ spire:
     # build that is ready and waits for a decision is never removed.
     held-retention: ${SPIRE_RUN_HELD_RETENTION:7d}
     held-retention-sweep: ${SPIRE_RUN_HELD_RETENTION_SWEEP:10m}
+    # How often the objects of released builds are deleted from their build store (HeldObjectSweep). Not a setting: a pass
+    # with nothing to delete is one read of an index.
+    object-sweep: 60s
     # The switch. It destroys containers on a timer, so an operator who sees it misbehave needs a
     # control rather than a workaround; disabling it is logged at startup so it cannot be off by
     # accident and forgotten.
@@ -329,6 +332,26 @@ mp:
         failure-strategy: ignore
         # Latest, like the other work channels: a new group must not replay yesterday's cancels
         # against runs that are long finished.
+        auto:
+          offset:
+            reset: latest
+      build-stores-in:
+        # The build stores and their keys (BuildStoresListener). PER INSTANCE and latest, like the control channel: every
+        # worker needs the whole list, and the orchestrator repeats it every ten minutes.
+        connector: smallrye-kafka
+        topic: cs.build-stores
+        group:
+          id: spire-run-worker-build-stores-${quarkus.uuid}
+        max:
+          poll:
+            records: 1
+        throttled:
+          unprocessed-record-max-age:
+            ms: 300000
+        value:
+          deserializer: dev.codespire.runworker.BuildStoreNoticeDeserializer
+        # A list that nobody can read must not stop the next one.
+        failure-strategy: ignore
         auto:
           offset:
             reset: latest

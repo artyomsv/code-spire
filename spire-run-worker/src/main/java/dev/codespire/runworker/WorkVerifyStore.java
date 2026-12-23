@@ -66,7 +66,7 @@ public class WorkVerifyStore {
                 "INSERT INTO runworker.work_verify(attempt_id,run_id,command,state) VALUES (?,?,?,'running')")) {
             insert.setObject(1, command.attemptId());
             insert.setString(2, command.runId());
-            insert.setBytes(3, encode(command.attemptId(), "command", command));
+            insert.setBytes(3, encode(command.attemptId(), "command", command.withStore(null)));
             insert.executeUpdate();
         }
     }
@@ -80,7 +80,7 @@ public class WorkVerifyStore {
                 """)) {
             insert.setObject(1, command.attemptId());
             insert.setString(2, command.runId());
-            insert.setBytes(3, encode(command.attemptId(), "command", command));
+            insert.setBytes(3, encode(command.attemptId(), "command", command.withStore(null)));
             insert.setBytes(4, encode(command.attemptId(), "result", result));
             insert.executeUpdate();
         }

@@ -45,6 +45,16 @@ class ScheduledWorkIsDeclaredTest {
                         + " fault and was left asserting it on only one of its two subjects");
     }
 
+    /** Without it the object of every released build stays in the store for ever. */
+    @Test
+    void theObjectSweepRunsOnATimer() {
+        Scheduled scheduled = annotationOn(HeldObjectSweep.class, "sweep");
+
+        assertNotNull(scheduled);
+        assertEquals("${spire.run.object-sweep}", scheduled.every());
+        assertEquals(Scheduled.ConcurrentExecution.SKIP, scheduled.concurrentExecution());
+    }
+
     /** The annotation on one method, or null. */
     private static Scheduled annotationOn(Class<?> type, String method) {
         try {

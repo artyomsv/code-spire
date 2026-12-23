@@ -86,6 +86,7 @@ class WorkVerifyWorkerTest {
         worker.buildLane = BuildLaneTest.lane("on");
         worker.store = store;
         worker.runs = runs;
+        worker.stored = new FakeStoredBuilds();
         worker.runtime = new Runtime();
         worker.users = new HeldBuildUsers() {
             @Override boolean end(String heldRunId, List<UUID> attempts, java.time.Duration limit) {

@@ -65,6 +65,23 @@ it('says when the saved keys cannot be read', async () => {
   expect(screen.queryByText(/cannot be read/)).toBeNull();
 });
 
+it('says it once when a test is refused for the same reason', async () => {
+  const { test } = await open({ ...ON_S3, secretSet: false, accessKeyEnd: null });
+  const sentence = 'The saved keys cannot be read. Enter both keys again.';
+  test.mockRejectedValue(new Error(sentence));
+  press('Test');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Test' })).toBeEnabled());
+  expect(test).toHaveBeenCalledTimes(1);
+  expect(screen.getAllByText(sentence)).toHaveLength(1);
+});
+
+it('says it when only the server knows it', async () => {
+  const { test } = await open(ON_S3);
+  test.mockRejectedValue(new Error('The saved keys cannot be read. Enter both keys again.'));
+  press('Test');
+  expect(await screen.findByRole('alert')).toHaveTextContent('The saved keys cannot be read. Enter both keys again.');
+});
+
 it('asks for keys again for another bucket', async () => {
   await open(ON_S3);
   typeIn('Bucket', 'test-other');

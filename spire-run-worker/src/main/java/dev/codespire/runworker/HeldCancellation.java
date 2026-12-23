@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunCredentialObserved;
+import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunReviewArtifact;
 import dev.codespire.contract.event.RunWorkArtifact;
@@ -33,6 +34,7 @@ final class HeldCancellation {
             case RunResult.RunFailed failed -> failed.tokenUsage();
             case RunResult.RunStarted ignored -> null;
             case RunCredentialObserved ignored -> null;
+            case RunWorkStoreUnavailable ignored -> null;
         };
     }
 }

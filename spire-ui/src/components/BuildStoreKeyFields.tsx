@@ -1,6 +1,6 @@
 import { useId, type Ref, type RefObject } from 'react';
 import type { BuildStoreSetting, SavedPlace } from '../buildStoreApi';
-import { hidesKeyFields, savedKeysFor, type BuildStoreForm } from './buildStoreForm';
+import { hidesKeyFields, KEYS_UNREADABLE, savedKeysFor, type BuildStoreForm } from './buildStoreForm';
 import SettingField from './SettingField';
 
 /** The two inputs that hold typed keys. A key is nowhere else on the page: state knows only that something is there. */
@@ -46,7 +46,7 @@ export default function BuildStoreKeyFields({ form, saved, inputs, change }: Key
   return (
     <>
       {usable && !usable.secretSet && (
-        <p className="prov-error">The saved keys cannot be read. Enter both keys again.</p>
+        <p className="prov-error">{KEYS_UNREADABLE}</p>
       )}
       <div className="settings-fields">
         <KeyInput label="Access key" inputRef={inputs.accessKey} onTyped={typed}

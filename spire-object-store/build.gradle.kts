@@ -21,6 +21,8 @@ repositories {
 val awsSdkVersion = "2.61.1"
 
 dependencies {
+    // Which addresses a store may have: the rule that the publisher follows too. The JDK and nothing else.
+    implementation(project(":spire-secrets"))
     implementation("software.amazon.awssdk:s3:$awsSdkVersion") {
         // The async HTTP client. Nothing here is async, and it would bring a second netty stack to the services.
         exclude(group = "software.amazon.awssdk", module = "netty-nio-client")

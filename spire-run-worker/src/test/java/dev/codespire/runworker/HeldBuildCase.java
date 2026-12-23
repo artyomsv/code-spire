@@ -26,7 +26,7 @@ import org.junit.jupiter.api.BeforeEach;
 abstract class HeldBuildCase {
     static final String COULD_NOT_RUN = "verify_could_not_run";
     static final List<String> TABLES =
-            List.of("work_verify", "work_publication_revocation", "work_run", "run_claim", "run_lease");
+            List.of("work_verify", "work_publication_revocation", "work_publication_declined", "work_run", "run_claim", "run_lease");
 
     @Inject
     WorkRunStore runs;
@@ -39,6 +39,9 @@ abstract class HeldBuildCase {
 
     @Inject
     WorkspaceLeases leases;
+
+    @Inject
+    DeclinedPermits declined;
 
     @Inject
     DataSource dataSource;
@@ -72,6 +75,7 @@ abstract class HeldBuildCase {
         publications.leases = leases;
         publications.users = users;
         fixture.builds.publications = publications;
+        fixture.builds.declined = declined;
         fixture.builds.claims = claims;
         fixture.checks.claims = claims;
         fixture.builds.leases = leases;

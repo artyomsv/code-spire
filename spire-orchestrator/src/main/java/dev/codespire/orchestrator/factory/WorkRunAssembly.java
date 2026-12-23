@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.factory;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunIds;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.orchestrator.buildstore.SealedBuildStores;
 import dev.codespire.orchestrator.work.PromptPaths;
 import dev.codespire.orchestrator.work.WorkArtifacts;
 import dev.codespire.orchestrator.work.WorkStepAssembly;
@@ -20,7 +21,9 @@ public class WorkRunAssembly {
     @Inject RunCredentials credentials;
     @Inject dev.codespire.orchestrator.work.WorkVerifyHistory verifyHistory;
     @Inject dev.codespire.orchestrator.work.WorkStepAssembly steps;
-    public record Prepared(RunCommand.ExecuteWorkRun command,FactoryRunProjection.QueuedRun row) {}
+    @Inject SealedBuildStores stores;
+    /** @param store the build store that is selected, or null for disk. It is not on the command when its keys cannot be read. */
+    public record Prepared(RunCommand.ExecuteWorkRun command,FactoryRunProjection.QueuedRun row,SealedBuildStores.Selected store) {}
 
     /**
      * Refuses a preparation whose build prompt a dispatch would refuse. Pass {@link #composedTask}: the restrictions every
@@ -116,7 +119,11 @@ public class WorkRunAssembly {
             if(step.start().required())held=held.requiringCheckpoint();
             row=row.atStep(step.index());
         }
-        return new Prepared(held,subscription?row.paidBySubscription():row);
+        // Where the finished build is to go, and where the build it starts from is: that one may be in an earlier store.
+        SealedBuildStores.Selected store=stores.selected(c,id).orElse(null);
+        if(store!=null)held=held.withStore(store.sealed());
+        if(held.execution().startFromRunId()!=null)held=held.withStartStore(stores.holding(c,held.execution().startFromRunId(),id).orElse(null));
+        return new Prepared(held,subscription?row.paidBySubscription():row,store);
     }
 
 }

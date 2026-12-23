@@ -39,9 +39,6 @@ public final class CloneMain {
     private CloneMain() {
     }
 
-    /** The default when a retried build names no bundle cap; the run unit always passes one. */
-    private static final long DEFAULT_BUNDLE_MAX_BYTES = 256L * 1024 * 1024;
-
     public static void main(String[] args) {
         int exit = run(System.getenv(), System.out);
         if (exit != 0) System.exit(exit);
@@ -49,7 +46,7 @@ public final class CloneMain {
 
     /** @return 0 populated, 1 clone failed, {@value VerifyPrepareMain#CHECKPOINT_MISSING} checkpoint missing */
     static int run(Map<String, String> env, PrintStream stdout) {
-        OutcomeWriter outcome = new OutcomeWriter(stdout);
+        OutcomeWriter outcome = new OutcomeWriter(stdout).hiding(StoreSettings.secretsIn(env));
         try {
             // BEFORE the clone, and before anything reads a credential. This is a JVM running
             // JGit, so it honours none of the CA or proxy variables the runtime injects until
@@ -63,7 +60,13 @@ public final class CloneMain {
             String username = Env.required(env, "SPIRE_CLONE_USERNAME");
             String secret = Env.required(env, "SPIRE_CLONE_SECRET");
             Path workspace = Path.of(env.getOrDefault("SPIRE_WORKSPACE_DIR", DEFAULT_WORKSPACE_DIR));
-            outcome = new OutcomeWriter(stdout, username, secret);
+            outcome = new OutcomeWriter(stdout, username, secret).hiding(StoreSettings.secretsIn(env));
+            Checkpoint checkpoint = checkpointOf(env);
+            if (checkpoint != null) {
+                int fetched = StoredHandoff.fetchOrReport(env,
+                        new StoredHandoff.Wanted(checkpoint.head(), checkpoint.bundles()), outcome);
+                if (fetched != 0) return fetched;
+            }
 
             // A land fix (M4 slice 7a) names its pull request's base, kept under refs/spire-base for a merge; a
             // fork's head is on no branch (harness reviews step 8), so init fetches the pull request's own ref.
@@ -71,7 +74,7 @@ public final class CloneMain {
             populate(new WorkspaceClone.CloneRequest(remote, base, branch, workspace,
                     new GitCredential(username, secret), username, username + "@" + IDENTITY_DOMAIN,
                     optional(env, "SPIRE_FETCH_BRANCH"), optional(env, "SPIRE_FETCH_REF"))
-                    .withShallowDepth(depthOf(env)), checkpointOf(env), mergedBaseTipOf(env));
+                    .withShallowDepth(depthOf(env)), checkpoint, mergedBaseTipOf(env));
             return 0;
         } catch (CheckpointMissingException missing) {
             outcome.failed("CHECKPOINT_MISSING", missing.getMessage());
@@ -93,7 +96,7 @@ public final class CloneMain {
 
     /**
      * Where a retried build starts (M4): another held run's checkpoint, read from that run's handoff
-     * volume mounted read-only, or null to start from the base.
+     * volume mounted read-only or from the build store, or null to start from the base.
      */
     record Checkpoint(String head, Path bundles, long maxBytes) {}
 
@@ -129,9 +132,8 @@ public final class CloneMain {
     private static Checkpoint checkpointOf(Map<String, String> env) {
         String head = env.get("SPIRE_CHECKPOINT_HEAD");
         if (head == null || head.isBlank()) return null;
-        String cap = env.get("SPIRE_BUNDLE_MAX_BYTES");
         return new Checkpoint(head, Path.of(Env.required(env, "SPIRE_CHECKPOINT_DIR")),
-                cap == null || cap.isBlank() ? DEFAULT_BUNDLE_MAX_BYTES : Long.parseLong(cap));
+                HandoffDirectory.maxBundleBytes(env));
     }
 
     /** Separate from {@link #run} so a test can use a local origin, which the remote rules refuse. */

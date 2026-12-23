@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import * as auth from './auth';
-import { putBuildStore, StaleBuildStoreError, testBuildStore } from './buildStoreApi';
+import { deleteBuildStore, putBuildStore, StaleBuildStoreError, testBuildStore } from './buildStoreApi';
 
 const VALUES = {
   endpoint: 'https://s3.example.com', region: '', bucket: 'test-bucket', path: '', pathStyle: true, accessKey: '',
@@ -21,6 +21,14 @@ it('sends a store with the revision that was read', async () => {
   const fetch = answering(200, '{}');
   await putBuildStore(7, VALUES);
   expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ kind: 'S3', revision: 7, ...VALUES });
+});
+
+it('deletes a place by its id and shows the reason of a refusal', async () => {
+  const fetch = answering(200, '{}');
+  await deleteBuildStore('TEST-id');
+  expect(fetch).toHaveBeenCalledWith('/api/settings/build-store/TEST-id', { method: 'DELETE' });
+  answering(409, 'This build store is selected.');
+  await expect(deleteBuildStore('TEST-id')).rejects.toThrow('This build store is selected.');
 });
 
 it('tells a save or a test that came too late from any other refusal', async () => {

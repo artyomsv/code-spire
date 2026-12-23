@@ -1,4 +1,4 @@
-package dev.codespire.objectstore;
+package dev.codespire.secrets;
 
 import java.net.Inet4Address;
 import java.net.Inet6Address;
@@ -11,8 +11,11 @@ import java.util.Optional;
  * Which addresses a store may have. Loopback, link-local and unspecified addresses are never a store: they reach what
  * listens only for this machine, or its cloud's metadata service. Another address of this machine is not refused. An IPv6
  * address that holds an IPv4 one is judged by the IPv4 one.
+ *
+ * <p>It is here, and not beside the client of the store, because the publisher calls a store too and must not inherit that
+ * client: one rule for both, with the JDK alone.
  */
-final class NetworkAddresses {
+public final class NetworkAddresses {
 
     private static final int IPV4_LENGTH = 4;
 
@@ -28,13 +31,14 @@ final class NetworkAddresses {
     private NetworkAddresses() {
     }
 
-    static boolean isForbidden(InetAddress address) {
+    /** Loopback, link-local or unspecified. */
+    public static boolean isForbidden(InetAddress address) {
         return isThisMachineOrLinkLocal(address)
                 || embeddedIpv4(address).filter(NetworkAddresses::isThisMachineOrLinkLocal).isPresent();
     }
 
     /** RFC 1918, or an IPv6 unique local address ({@code fc00::/7}). */
-    static boolean isPrivate(InetAddress address) {
+    public static boolean isPrivate(InetAddress address) {
         InetAddress judged = embeddedIpv4(address).orElse(address);
         if (judged instanceof Inet4Address) {
             return judged.isSiteLocalAddress();

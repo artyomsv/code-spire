@@ -1,7 +1,7 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 import * as storeApi from '../buildStoreApi';
-import type { BuildStoreSetting, BuildStoreValues, SavedPlace } from '../buildStoreApi';
+import type { BuildStoreSetting, BuildStoreValues, EarlierPlace } from '../buildStoreApi';
 import BuildStoreCard from '../components/BuildStoreCard';
 import { renderWithQuery } from './queryWrapper';
 
@@ -13,8 +13,8 @@ export const ON_S3: BuildStoreSetting = {
   kind: 'S3', endpoint: 'https://s3.example.com', region: 'us-east-1', bucket: 'test-bucket', path: 'builds',
   pathStyle: true, accessKeyEnd: 'WXYZ', secretSet: true, revision: 4, earlier: [],
 };
-export const EARLIER: SavedPlace = {
-  endpoint: 'https://s3.example.com', bucket: 'test-bucket', path: 'old', pathStyle: true, accessKeyEnd: 'AAAA',
+export const EARLIER: EarlierPlace = {
+  id: '00000000-0000-0000-0000-000000000001', waitingBuilds: 0, newestKeptAt: null, endpoint: 'https://s3.example.com', bucket: 'test-bucket', path: 'old', pathStyle: true, accessKeyEnd: 'AAAA',
   secretSet: true,
 };
 

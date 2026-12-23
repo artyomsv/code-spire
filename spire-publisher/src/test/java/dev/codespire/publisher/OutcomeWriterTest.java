@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -209,5 +210,23 @@ class OutcomeWriterTest {
                 "a six-character forge password is what Gitea issues, and this process holds the git "
                         + "WRITE token: " + line);
         assertTrue(line.contains(SecretScrub.REDACTED), line);
+    }
+
+    /** A client can quote the link it tried, and the link is the right to write or read one object. */
+    @Test
+    void aSignedLinkAndTheGitSecretAreBothScrubbed() {
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        String link = "https://store.invalid/TEST-object" + StoreServer.QUERY;
+        OutcomeWriter writer = new OutcomeWriter(new PrintStream(captured, true, StandardCharsets.UTF_8),
+                "TEST-user", "TEST-git-secret").hiding(StoreSettings.secretsIn(
+                        Map.of(StoreSettings.GET_URL, link, StoreSettings.PUT_URL, "https://store.invalid/TEST-put?X-Amz-Signature=TEST0000put",
+                                StoreSettings.KEY, "TEST-data-key")));
+
+        writer.failed("PUBLISHER_FAILED", "GET " + link + " PUT https://store.invalid/TEST-put?X-Amz-Signature=TEST0000put with TEST-data-key and TEST-git-secret");
+
+        String line = captured.toString(StandardCharsets.UTF_8);
+        assertFalse(line.contains("X-Amz-Signature") || line.contains(StoreServer.SIGNATURE)
+                || line.contains("TEST0000put"), line);
+        assertFalse(line.contains("TEST-data-key") || line.contains("TEST-git-secret"), line);
     }
 }

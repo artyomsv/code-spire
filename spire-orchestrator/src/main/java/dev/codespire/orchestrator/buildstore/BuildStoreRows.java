@@ -20,7 +20,8 @@ import java.util.UUID;
 @ApplicationScoped
 class BuildStoreRows {
 
-    private static final String STORE =
+    /** The columns of {@link #row}. */
+    static final String STORE =
             "s.id, s.endpoint, s.region, s.bucket, s.path_prefix, s.path_style, s.access_key_enc, s.secret_key_enc";
 
     @Inject
@@ -34,7 +35,7 @@ class BuildStoreRows {
      * The whole setting, from one statement, so its parts belong together.
      *
      * @param selectedId null when disk is selected
-     * @param places     every place that was ever saved, the selected one too
+     * @param places     every place that was ever saved and not deleted, the selected one too
      */
     record Setting(int revision, UUID selectedId, List<StoreRow> places) {
 
@@ -57,7 +58,7 @@ class BuildStoreRows {
 
     Setting setting() {
         String sql = "SELECT " + STORE + ", c.revision AS setting_revision, c.selected_id"
-                + " FROM build_store_selection c LEFT JOIN build_store s ON TRUE ORDER BY s.created_at, s.id";
+                + " FROM build_store_selection c LEFT JOIN build_store s ON s.deleted_at IS NULL ORDER BY s.created_at, s.id";
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
             requireRow(rs);
@@ -115,6 +116,16 @@ class BuildStoreRows {
         ps.setObject(5, store.id());
     }
 
+    /** For a change that selects nothing: a page that was read before it is refused. */
+    void raiseRevision() {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("UPDATE build_store_selection SET revision = revision + 1")) {
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("failed to raise the revision of the build storage setting", e);
+        }
+    }
+
     /** Selects a place, or disk for null, raises the setting's revision, and retires the place that was selected. */
     void select(UUID id) {
         try (Connection c = dataSource.getConnection()) {
@@ -144,7 +155,32 @@ class BuildStoreRows {
         return List.copyOf(places);
     }
 
-    private static StoreRow row(ResultSet rs) throws SQLException {
+    /** Deletes the keys of a place and keeps its row, whose id every run worker is told. */
+    void delete(UUID id) {
+        String sql = "UPDATE build_store SET deleted_at = now(), updated_at = now(), access_key_enc = NULL,"
+                + " secret_key_enc = NULL WHERE id = ? AND deleted_at IS NULL";
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setObject(1, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("failed to delete a build store", e);
+        }
+    }
+
+    /** Waits for every dispatch that names this place, and holds up the next one. @return whether the place exists */
+    boolean lock(UUID id) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM build_store WHERE id = ? AND deleted_at IS NULL FOR UPDATE")) {
+            ps.setObject(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("failed to lock a build store", e);
+        }
+    }
+
+    static StoreRow row(ResultSet rs) throws SQLException {
         StoreLocation location = new StoreLocation(rs.getString("endpoint"), rs.getString("region"),
                 rs.getString("bucket"), rs.getString("path_prefix"), rs.getBoolean("path_style"));
         return new StoreRow(rs.getObject("id", UUID.class), location,

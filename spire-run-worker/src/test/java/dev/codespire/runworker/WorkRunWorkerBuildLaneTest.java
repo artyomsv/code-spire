@@ -32,6 +32,8 @@ class WorkRunWorkerBuildLaneTest {
     private WorkRunWorker worker(ArmFakeRuntime runtime) {
         WorkRunWorker worker = new WorkRunWorker();
         worker.runtime = runtime;
+        worker.stored = new FakeStoredBuilds();
+        worker.declined = new FakeDeclinedPermits();
         worker.registry = new RunRegistry();
         worker.store = new WorkRunStore() {
             @Override HeldClaim claim(RunCommand.ExecuteWorkRun execution) { return HeldClaim.claimed(List.of()); }

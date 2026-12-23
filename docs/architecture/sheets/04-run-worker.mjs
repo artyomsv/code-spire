@@ -55,6 +55,7 @@ export default {
     lib(6, 'spire-secrets', 'SecretScrub'),
     lib(7, 'spire-encryption', 'Tink'),
     lib(8, 'spire-runtime-k8s', 'pods, policies, secrets'),
+    lib(9, 'spire-object-store', 'one S3 bucket'),
   ],
   edges: [
     e('inbus', 'rw', 'async', 'reads', { ao: 0, bo: -114 }),
@@ -105,7 +106,8 @@ export default {
       ['8. Report', '`LaneResults`', 'Writes the final result to `cs.run-results` and waits for the ack. If the worker stops, the read-only unit is stopped after that, and the next worker removes it.'],
     ] },
     { h: 'Data it owns', p: [
-      'Postgres schema `runworker`, seven migrations: `run_claim`, `run_lease`, `work_run`, `work_publication_revocation`, `work_verify`, and the columns that say when a held build\'s kept work was released, which arm holds it, and when nothing of a check was left.',
+      'Postgres schema `runworker`, eight migrations: `run_claim`, `run_lease`, `work_run`, `work_publication_revocation`, `work_verify`, and the columns that say when a held build\'s kept work was released, which arm holds it, and when nothing of a check was left. V8 adds `build_store`, this worker\'s copy of the build stores, and the object of a held build in `work_run`.',
+      'It reads the build stores from `cs.build-stores` (not drawn). `HeldObjectSweep` deletes the objects of released builds. No build is put in a store yet.',
       'A held build that can no longer be published keeps its work for `SPIRE_RUN_HELD_RETENTION` (7 days), on both arms. Then a sweep removes it.',
       'Secrets never reach the log. `SecretLogFilter` and `SecretScrub` remove every live secret from log lines.',
     ] },

@@ -44,6 +44,29 @@ public interface PublicationRuntime extends RunRuntime {
         // everything is kept
     }
 
+    /**
+     * Sends the work of a finished build to a build store, with a container that this arm starts after the agent's
+     * container has ended. Called before {@link #park}, for a build that has work and whose own containers said nothing
+     * about an upload. It removes nothing.
+     *
+     * @param environment what the upload command reads. It holds secrets: give it to that container only, and log none
+     * @param lines       gets each line that the container writes
+     * @return whether this arm has such a container; the default has none, and the build stays on the disk
+     */
+    default boolean storeKeptWork(RunHandle handle,java.util.Map<String,String> environment,Consumer<String> lines) {
+        return false;
+    }
+
+    /**
+     * Removes the kept work of a build that a build store holds, and keeps the unit findable and its hold. Idempotent:
+     * a caller that died before it wrote the answer down asks again.
+     *
+     * @return whether the work is gone from this arm; the default removes nothing
+     */
+    default boolean dropKeptWork(RunHandle handle,PublicationKey binding) {
+        return false;
+    }
+
     /** Only a held publication is stopped by a cancel that finds it unregistered: any other unit is stopped once its create returns. */
     @Override
     default boolean cancelsWhileCreating(RunHandle handle) {

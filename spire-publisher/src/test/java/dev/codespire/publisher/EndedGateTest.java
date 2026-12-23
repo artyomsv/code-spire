@@ -11,6 +11,8 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,6 +51,77 @@ class EndedGateTest {
         assertEquals(git.agentHead(), lastCheckpointHead());
         assertFalse(lines().contains(PUSHED), lines());
         assertEquals("", remoteHead());
+    }
+
+    /** For the uploader, which has no clone to find it out with. */
+    @Test
+    void aBuildForTheStoreAlsoNamesTheBundleThatIsEnough() throws Exception {
+        git.commitAndBundle("one.txt", "TEST one");
+        git.commitAndBundle("two.txt", "TEST two");
+
+        assertEquals(0, gate(git.handoff, PublicationPolicy.held().forAStore(), List.of()), lines());
+
+        assertTrue(lines().contains(named(git.handoff.resolve("2.bundle"))), lines());
+    }
+
+    /** Its first bundle is whole; the newer one still names the head, and git does not read it, because it has it. */
+    @Test
+    void aCutBundleWithTheSameHeadIsNotTheOneThatIsNamed() throws Exception {
+        git.commitAndBundle("one.txt", "TEST one");
+        Path first = git.handoff.resolve("1.bundle");
+        byte[] whole = Files.readAllBytes(first);
+        Files.write(git.handoff.resolve("2.bundle"), Arrays.copyOf(whole, whole.length - 30));
+
+        assertEquals(0, gate(git.handoff, PublicationPolicy.held().forAStore(), List.of()), lines());
+
+        assertTrue(lines().contains(named(first)), lines());
+    }
+
+    /** The build is as good as before: only the store does not get it. */
+    @Test
+    void aBuildThatCannotBeProvedKeepsItsCheckpoint() throws Exception {
+        git.commitAndBundle("one.txt", "TEST one");
+        PublisherConfig config = config(git.handoff, List.of());
+        try (PublishRepo clone = PublishRepo.cloneBranch(git.originUri(), "main", dir.resolve("clone"), null);
+             StoreBundle bundle = StoreBundle.of(config, PublicationPolicy.held().forAStore(), clone)) {
+            bundle.report("c".repeat(40), outcome());
+            bundle.report(git.agentHead(), StoreBudget.of(Duration.ZERO, () -> 0), outcome());
+        }
+
+        assertEquals("{\"event\":\"store_failed\",\"cause\":\"bundle_not_proved\"}\n"
+                + "{\"event\":\"store_failed\",\"cause\":\"no_time\"}", lines().strip().replace("\r", ""));
+    }
+
+    @Test
+    void theGateBesideAnAgentNamesTheBundleToo() throws Exception {
+        git.commitAndBundle("one.txt", "TEST one");
+        Files.writeString(git.handoff.resolve(PublisherMain.DONE_SENTINEL), "");
+
+        assertEquals(0, PublisherMain.publish(config(git.handoff, List.of()), PublicationPolicy.held().forAStore(),
+                outcome()), lines());
+
+        assertTrue(lines().contains(named(git.handoff.resolve("1.bundle"))), lines());
+    }
+
+    @Test
+    void aBuildForTheDiskNamesNoBundle() throws Exception {
+        git.commitAndBundle("one.txt", "TEST one");
+
+        assertEquals(0, gate(git.handoff, PublicationPolicy.held(), List.of()), lines());
+
+        assertFalse(lines().contains("store"), lines());
+    }
+
+    @Test
+    void anEmptyBuildNamesNoBundle() throws Exception {
+        assertEquals(0, gate(git.handoff, PublicationPolicy.held().allowingEmpty().forAStore(), List.of()), lines());
+
+        assertFalse(lines().contains("store"), lines());
+    }
+
+    private String named(Path bundle) throws Exception {
+        return "{\"event\":\"store_bundle\",\"head\":\"" + git.agentHead() + "\",\"sha256\":\""
+                + StoredHandoffCase.digestOf(bundle) + "\"}";
     }
 
     @Test
@@ -106,10 +179,15 @@ class EndedGateTest {
     }
 
     private int gate(Path handoff, PublicationPolicy policy, List<String> protectedPaths) {
-        PublisherConfig config = new PublisherConfig(git.originUri(), "main", git.base, BRANCH, protectedPaths,
-                10_000_000L, null, handoff, null);
-        return PublisherMain.gateEnded(config, policy,
-                new OutcomeWriter(new PrintStream(output, true, StandardCharsets.UTF_8)));
+        return PublisherMain.gateEnded(config(handoff, protectedPaths), policy, outcome());
+    }
+
+    private PublisherConfig config(Path handoff, List<String> protectedPaths) {
+        return new PublisherConfig(git.originUri(), "main", git.base, BRANCH, protectedPaths, 10_000_000L, null, handoff, null);
+    }
+
+    private OutcomeWriter outcome() {
+        return new OutcomeWriter(new PrintStream(output, true, StandardCharsets.UTF_8));
     }
 
     private String lastCheckpointHead() {

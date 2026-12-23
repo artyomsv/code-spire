@@ -5,6 +5,7 @@ import { workReason } from './components/work-items/workReasons';
 import type { Preparation, WorkBuild, WorkExecution } from './components/work-items/workPreparationApi';
 import type { SeverityCounts } from './severityCounts';
 import type { ReviewRestart } from './reviewRestart';
+import type { RunPublication } from './runPublication';
 
 export type { ModelBadge, PayerModels, SeatCost } from './reviewPayers';
 
@@ -1379,10 +1380,7 @@ export interface RunListEntry {
   cost: RunCost;
   prUrl: string | null;
   prError: string | null;
-  /** Absent on standalone runs and older servers; these are observed held-build facts. */
-  /** stepIndex (0-based) and stepTotal name the plan step a run built (M4 slice 3); null or absent for any other build. */
-  publication?: { workItemId: string; checkpointHead: string | null; readyAt: string | null; activeWallSeconds: number | null;
-    stepIndex?: number | null; stepTotal?: number | null } | null;
+  publication?: RunPublication | null;
   /** Present exactly when a seat paid: the API price of its tokens, or a null figure when none is known. */
   listCost?: RunCost | null;
 }

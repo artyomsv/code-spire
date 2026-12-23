@@ -4,6 +4,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.*;
+import dev.codespire.secrets.WithoutText;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -27,10 +28,13 @@ public class WorkRunWorker {
     @Inject HeldUnitSuccessors successors;
     @Inject HeldBuildUsers users;
     @Inject WorkPublicationClaims publications;
+    @Inject DeclinedPermits declined;
     @Inject RunRuntime runtime;
     @Inject RunFailures failures;
     @Inject RunResultReporter results;
     @Inject RunTranscript transcript;
+    @Inject StoredBuilds stored;
+    @Inject KeptWorkUploads uploads;
     @ConfigProperty(name="spire.run.orphan-stale-after-seconds") long staleAfterSeconds;
     private final ActiveWork<String> active=new ActiveWork<>();
     /** Keys a publication's own credential apart from the build's, under the same run id. */
@@ -43,6 +47,7 @@ public class WorkRunWorker {
             LOG.infof("run %s: the worker is stopping; this build is left for the next one",id);
             return RunExecution.DONE;
         }
+        stored.learn(id,command.store(),command.startStore()); // Before the claim, which names the object only for a store it knows.
         HeldClaim claim=store.claim(command); // No ack until the command and shared M2 execute slot commit together.
         message.ack().toCompletableFuture().join();
         if(claim.isClaimed()) {
@@ -64,6 +69,7 @@ public class WorkRunWorker {
             RunResult result=WorkerStopped.after(()->registry.isAbandoned(id),()->launched(command,claim));
             if(cancelled(id) || store.revoked(command)) result=cancelledResult(command,result);
             result=result.withPayer(command.execution().payer()); // The start names it too, and the broker may refuse the start.
+            result=new StoredWork(this).placed(result);
             store.buildResult(result);
             isStored=true;
             // An empty ready holds no bundle (amendment 3): it supersedes nothing, and nothing can start from it or publish it.
@@ -107,13 +113,18 @@ public class WorkRunWorker {
         if(unit.isEmpty() || !publication.publicationHeld(unit.orElseThrow()))return;
         if(!active.enterAlone(request.runId()))return;
         try {
-            if(!publications.claim(request)) {
-                LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
-                return;
-            }
-            new HeldPublication(this,publication).publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit.orElseThrow());
+            stored.learn(request.runId(),request.store());
+            if(!new StoredWork(this).isUnanswered(request))claimed(request,publication,unit.orElseThrow());
         } finally {active.leave(request.runId());}
         flushResults();
+    }
+
+    private void claimed(RunCommand.PublishWorkRun request,PublicationRuntime publication,RunHandle unit) {
+        if(!publications.claim(request)) {
+            LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
+            return;
+        }
+        new HeldPublication(this,publication).publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
     }
 
     @Scheduled(every="${spire.run.work-recovery:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP,skipExecutionIf=Scheduled.ApplicationNotRunning.class)
@@ -147,6 +158,7 @@ public class WorkRunWorker {
                 LOG.warnf("run %s: retained work recovery deferred (%s)",id,failure.getClass().getSimpleName());
             } finally {active.leave(id);}
         }
+        dropFromDisk(publication);
         for(var held:store.awaitingRelease()) {
             // Only a retired build owes a removal with a failed result: every other owed removal is a publication.
             try {
@@ -157,6 +169,12 @@ public class WorkRunWorker {
             catch(RuntimeException failure){LOG.warnf("run %s: published workspace cleanup deferred (%s)",held.execution().runId(),failure.getClass().getSimpleName());}
         }
         flushResults();
+    }
+
+    /** Its own failure must not hold up the removals that follow it. */
+    private void dropFromDisk(PublicationRuntime publication) {
+        try {new StoredWork(this).dropFromDisk(publication);}
+        catch(RuntimeException failure){LOG.warn("the builds that are in a build store could not be read",WithoutText.of(failure));}
     }
 
     /**
@@ -195,7 +213,7 @@ public class WorkRunWorker {
 
     /** A retried build reads the previous held run's bundles (M4), or starts from the base ({@link CheckpointStart}). */
     RunCommand.ExecuteWorkRun readableStart(RunCommand.ExecuteWorkRun command) {
-        return new CheckpointStart(runtime).readable(command);
+        return new CheckpointStart(runtime,stored).readable(command);
     }
 
     /**
@@ -206,6 +224,7 @@ public class WorkRunWorker {
         for(RunResult result:store.pendingResults()) {
             if(!active.contains(result.runId()) && results.report(result))store.acknowledged(result);
         }
+        for(var unanswered:declined.unreported())if(results.report(unanswered))declined.reported(unanswered);
     }
 
     /**
@@ -215,7 +234,7 @@ public class WorkRunWorker {
      */
     private void releaseRetired(String id,String publicationKey,PublicationRuntime publication) {
         if(!users.endChecks(id,HeldBuildUsers.LIMIT) || registry.isStopping())return; // The removal stays owed.
-        RunHandle handle=localUnit(id).orElse(new RunHandle(id,id));
+        RunHandle handle=unitOf(id);
         if(publication.publicationHeld(handle)){publication.destroyHeld(handle,new PublicationKey(publicationKey));store.released(id);}
         // No unit here: gone when this worker's arm held it. Another arm's worker cannot see it, and records nothing.
         else if(!store.releasedWhenGone(id))return;
@@ -227,7 +246,7 @@ public class WorkRunWorker {
         if(!(held.terminal() instanceof RunResult.RunFinished finished) || finished.pushedRef()==null
                 || finished.agentUnobserved())return;
         String id=held.execution().runId();
-        RunHandle handle=localUnit(id).orElse(new RunHandle(id,id));
+        RunHandle handle=unitOf(id);
         if(publication.publicationHeld(handle))publication.destroyHeld(handle,new PublicationKey(held.execution().work().publicationKey()));
         else if(localUnit(id).isPresent())throw new IllegalStateException("Published resources no longer carry their expected hold");
         store.released(id);
@@ -235,6 +254,9 @@ public class WorkRunWorker {
         LiveSecrets.forget(id);
         LiveSecrets.forget(id+PUBLICATION_SECRETS);
     }
+
+    /** A unit that nothing lists any more is still named by its run: its volumes may be there. */
+    RunHandle unitOf(String id) {return localUnit(id).orElse(new RunHandle(id,id));}
 
     private Optional<RunHandle> localUnit(String id) {
         return runtime.discoverUnits().stream().filter(handle->handle.runId().equals(id)).findFirst();

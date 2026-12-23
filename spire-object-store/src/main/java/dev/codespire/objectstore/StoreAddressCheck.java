@@ -1,5 +1,7 @@
 package dev.codespire.objectstore;
 
+import dev.codespire.secrets.NetworkAddresses;
+
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 

@@ -192,6 +192,22 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   was saved before uses its own keys, and a new path in the selected bucket takes those of the selected place. The card shows
   which one by the end of the access key. A typed key stays in its input and is cleared by a save. No key, no signed link and no text of the store reaches a log
   line or an exception: the client (`spire-object-store`) gives a named cause only.
+- **A finished build in a build store** (ADR-053, artyomsv/code-spire#674; no arm uploads yet). The agent's container gets no link, no key and no way to
+  the store. After it ended, a container of the publisher image encrypts one bundle and sends it. That container gets a signed
+  link to one object and the data key of one build, and never the store's keys: only the run worker holds those, signs the
+  link, and gives it 30 minutes. The object is encrypted before it leaves, with a random key for each build that is stored
+  encrypted in `runworker.work_run`, so who can read the bucket reads no code, and an object of another run does not open. The
+  store's keys go to the run worker encrypted, in each command and on `cs.build-stores`; the broker sees no key. The link and the data
+  key are secrets of a run: `OutcomeWriter` and the log filter remove them, and no exception holds them. A deleted store loses its
+  keys in the orchestrator at once and in each run worker with the next `BuildStoresCurrent` it reads. No other row holds them:
+  every command is saved without its stores. Two copies are not removed by a delete, both encrypted: records in Kafka until
+  their retention ends, and a command in `dlq_entry` after it failed. If one of them is sent again, the run worker refuses a store
+  that it knows as deleted. To be sure, change the keys at the store. Its objects stay in the bucket.
+  The publisher follows an `http` link only to a private address, at the connection itself and with no proxy. Without a proxy it
+  follows an `https` link only to an address that is not loopback, link-local or unspecified. The addresses that it checked are
+  the only ones that its process gets for that name from then on, so a name that changes its answer gains nothing, and the
+  certificate must still be for the name. If the container has a proxy, the `https` link goes through it, because an installation
+  behind a corporate proxy must work; there the certificate proves the name, and the proxy decides which addresses it reaches.
 - **The build storage calls an address that an admin types.** A save checks the host that is really called, which holds the
   bucket when the path style is off. The client's own name lookup refuses loopback, link-local and
   unspecified addresses, also inside an IPv6 address, at every connect, and connects to the addresses it checked, so a name
