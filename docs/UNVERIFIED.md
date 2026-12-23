@@ -139,11 +139,13 @@ guide gives, and on the home cluster. A build waited for a slot, a cancel freed 
 - **Checks and gates of many builds can meet on one node.** Only a unit's proxy pod prefers a node of its own. On the home
   cluster three units ran on three nodes, and every later pod of all of them on one. What that does under load is not known.
 - **The four faults the proof found are fixed and not live-proven** (artyomsv/code-spire#690, 2026-12-23). No worker with the
-  fixes has run a build outside CI. Five limits stay:
+  fixes has run a build outside CI. Six limits stay:
   - The two run pools have their own limit for the blocked-thread warning, the lane's `unprocessed-record-max-age.ms`. The
     publication of an approved build runs on the control channel's threads and still warns after 60 seconds.
-  - An older orchestrator cannot load an item that has recorded `runtime_quota_full`, also after a retry. That was read in
-    the code, not tried.
+  - An older version cannot read a stored `runtime_quota_full` result, nor load an item that has recorded it, also after a
+    retry. That was read in the code, not tried.
+  - A check waits for the watchdog's stop of the same build, one minute at most. A Docker daemon that never answers has no
+    time limit in the client, so that build then has no check and no publication until it answers. Tests with fakes only.
   - A pod on a lost node that is already being deleted counts as stopped, so the watchdog is silent about it.
   - `runtime_quota_full` names a refusal of the checks' claim, pods or policies. The run page reads a full quota from the
     run's failure detail, by the Kubernetes arm's exact words. A quota that refuses for another reason than "exceeded quota"

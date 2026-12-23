@@ -4,10 +4,13 @@ import dev.codespire.contract.work.HarnessPayer;
 import dev.codespire.runtime.RunHandle;
 import jakarta.enterprise.context.ApplicationScoped;
 
+import java.time.Duration;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
@@ -33,6 +36,12 @@ public class RunRegistry {
 
     private final Map<String, LiveRun> live = new ConcurrentHashMap<>();
 
+    /**
+     * Held builds with no owner that the watchdog stops at this moment. Guarded by itself, and never held during a call
+     * to the runtime.
+     */
+    private final Set<String> unownedStops = new HashSet<>();
+
     /** Who says a read-only run's one terminal result. */
     private enum Answer { OPEN, OWN_THREAD, STOP }
 
@@ -51,6 +60,56 @@ public class RunRegistry {
     /** Record a run's sandbox, its harness and its transcript, from the moment the unit exists. */
     public void register(String runId, String harness, RunHandle handle, RunNotes notes) {
         live.put(runId, new LiveRun(handle, harness, notes, false));
+    }
+
+    /**
+     * Record a held build that is used again, unless the watchdog stops what is left of it right now: that stop would
+     * reach the new user's process too. Only a user of this same build waits.
+     *
+     * @param longest how long to wait for that stop; zero asks once
+     * @return false when it did not end in time, or the thread was interrupted: nothing is recorded, and the caller must
+     *         start nothing
+     */
+    boolean registerKept(String runId, LiveRun run, Duration longest) {
+        long deadline = System.nanoTime() + longest.toNanos();
+        synchronized (unownedStops) {
+            while (unownedStops.contains(runId)) {
+                long left = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+                if (left <= 0) {
+                    return false;
+                }
+                try {
+                    unownedStops.wait(left);
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+            live.put(runId, run);
+            return true;
+        }
+    }
+
+    /**
+     * Run {@code stop} for a held build that nobody here executes. {@link #registerKept} lets no user in until it ends.
+     *
+     * @return false when somebody executes the run: nothing was stopped
+     */
+    boolean stopUnowned(String runId, Runnable stop) {
+        synchronized (unownedStops) {
+            if (live.containsKey(runId) || !unownedStops.add(runId)) {
+                return false;
+            }
+        }
+        try {
+            stop.run();
+            return true;
+        } finally {
+            synchronized (unownedStops) {
+                unownedStops.remove(runId);
+                unownedStops.notifyAll();
+            }
+        }
     }
 
     /**

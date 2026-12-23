@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.PublicationKey;
@@ -9,6 +10,7 @@ import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -33,10 +35,13 @@ class HeldStopTest {
         /** How many of the next looks fail. */
         int unreadableLooks;
         RuntimeException cancelFault;
+        /** What happens while the daemon answers a look. */
+        Runnable duringLook = () -> { };
         int cancels;
 
         @Override
         public boolean hasLiveProcess(RunHandle handle) {
+            duringLook.run();
             if (unreadableLooks > 0) {
                 unreadableLooks--;
                 throw new IllegalStateException("TEST-daemon-away");
@@ -175,6 +180,47 @@ class HeldStopTest {
 
         assertEquals(1, arm.cancels);
         assertEquals(List.of(HeldStop.UNKNOWN_BEFORE), said);
+    }
+
+    /** A check of the same build registers and starts its container between the look and the stop. */
+    @Test
+    void aCheckThatStartsDuringTheLookIsNotStopped() {
+        arm.duringLook = () -> {
+            assertTrue(watchdog.registry.registerKept(RUN, user(), Duration.ZERO));
+            arm.isLive = true;
+        };
+
+        watchdog.sweep();
+
+        assertEquals(0, arm.cancels, "the check's process survives");
+        assertTrue(arm.isLive);
+        assertEquals(List.of(), said);
+
+        arm.duringLook = () -> { };
+        watchdog.registry.forget(RUN);
+        watchdog.sweep();
+
+        assertEquals(1, arm.cancels, "the check is over, so what is left is stopped as before");
+        assertEquals(List.of(HeldStop.STOPPED), said);
+    }
+
+    /** The second look may see the new user's process, so it proves nothing about the abandoned one. */
+    @Test
+    void aBuildUsedAgainAfterTheStopIsNotCalledStopped() {
+        arm.isLive = true;
+        arm.duringLook = () -> {
+            if (arm.cancels == 1) {
+                assertTrue(watchdog.registry.registerKept(RUN, user(), Duration.ZERO));
+            }
+        };
+
+        watchdog.sweep();
+
+        assertEquals(List.of(HeldStop.STILL_RUNNING), said);
+    }
+
+    private static RunRegistry.LiveRun user() {
+        return new RunRegistry.LiveRun(new RunHandle(RUN, "TEST-unit"), "TEST-harness", RunNotes.IGNORING, false);
     }
 
     @Test

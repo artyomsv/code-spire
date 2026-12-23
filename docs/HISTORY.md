@@ -4489,7 +4489,7 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     Check, so each review that gets it fails. Switch such a key off, or add credit.
   - No key has a budget until you set one. An API review from before the upgrade names no key, so "Spent by this app" starts
     too low: set the first budget lower, or count on it from the next reset.
-- **Four faults that the proof of parallel builds found (2026-12-23, artyomsv/code-spire#690).** Fixed and tested in CI, not
+- **Four faults that the proof of parallel builds found (2026-12-23, after v0.4.0, artyomsv/code-spire#690).** Fixed and tested in CI, not
   live-proven.
   - **The blocked-thread warning.** The messaging library makes a named pool with the limit of the whole process (60 s) and
     has no setting for another. Vert.x keeps named pools by name and never changes one that exists, so `RunSlotPools` makes
@@ -4499,7 +4499,9 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     before the stop (`PublicationRuntime.hasLiveProcess`), and again after it only when the first look found a live process
     or failed, or the stop was refused. A look decides only what is logged (`HeldStop`), one line for each stop. So silence
     says that nothing ran before the stop and that the stop was accepted. On Docker a refused kill of a container that has
-    ended is no warning.
+    ended is no warning. "Nobody executes this build" and the stop are one step for this worker (`RunRegistry.stopUnowned`),
+    so the stop cannot reach a check or a publication that begins meanwhile. A check of that build waits for it, one minute
+    at most, then says `verify_could_not_run`; a publication starts at the next recovery, 5 seconds later.
   - **A full quota.** The checks of a build report `runtime_quota_full`, which can be accepted or retried like
     `verify_could_not_run`. The head that was prepared is compared first, also when the quota refuses the checks after it: a
     known other head is `checkpoint_missing`, which nobody can accept. The run page reads the quota from the failure detail,
@@ -4509,6 +4511,8 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   Upgrading (no migration and nothing to set):
   - Roll the orchestrator with its dashboard before the run worker. An older orchestrator cannot read `runtime_quota_full`:
     it drops that result, and the item waits until its check limit and 15 minutes are over, then says `verify_could_not_run`.
-  - **No way back once an item has recorded `runtime_quota_full`.** The reason stays in the item's events, and an older
-    orchestrator cannot load an item that has one. To retry or stop the item does not remove it. Then go back only with a
+  - **No way back once a `runtime_quota_full` result is stored.** An orchestrator stores a result before it applies it, and
+    an older one cannot read it: that item waits at its check, and no deadline ends it. After it is applied the reason stays
+    in the item's events, and an older orchestrator cannot load the item. An older run worker cannot read such a result that
+    was not sent yet, and then sends no later one. To retry or stop the item does not remove it. Then go back only with a
     backup of the database from before the upgrade, or to a version that knows the reason.

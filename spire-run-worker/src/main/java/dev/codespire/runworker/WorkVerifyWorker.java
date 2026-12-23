@@ -15,6 +15,7 @@ import jakarta.inject.Inject;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.jboss.logging.Logger;
 
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -33,6 +34,8 @@ public class WorkVerifyWorker {
     private static final Logger LOG = Logger.getLogger(WorkVerifyWorker.class);
     /** SIGKILL and SIGTERM. A list, because a check with no exit code asks it for null. */
     private static final List<Integer> KILL_CODES = Arrays.asList(137, 143);
+    /** For the watchdog to end its stop of this same build; it is a few calls to the runtime. */
+    private static final Duration LONGEST_STOP = Duration.ofMinutes(1);
     private static final VerifyRun COULD_NOT_RUN = new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), false);
     private static final VerifyRun NO_ROOM = new VerifyRun(null, VerifyRun.Prepare.NO_ROOM, List.of(), false);
     private static final VerifyRun NOT_RUN = new VerifyRun(null, VerifyRun.Prepare.PREPARED, List.of(), false);
@@ -47,6 +50,7 @@ public class WorkVerifyWorker {
     @Inject RunRuntime runtime;
     @Inject RunVerificationReporter reporter;
     @Inject RunRegistry registry;
+    Duration longestStop = LONGEST_STOP;
     private final ActiveWork<UUID> active = new ActiveWork<>();
 
     public CompletionStage<Void> execute(Message<RunCommand> message, RunCommand.VerifyWork command) {
@@ -137,7 +141,12 @@ public class WorkVerifyWorker {
     private Observed check(PublicationRuntime publication, Kept kept, RunCommand.VerifyWork command) {
         // The held build is executing again while it is checked: the orphan watchdog stops a held build nobody
         // executes, and that stop reaches the verify container too (review of PR #184, H-1).
-        registry.register(command.runId(), kept.build().execution().harness(), kept.unit(), RunNotes.IGNORING);
+        RunRegistry.LiveRun user = new RunRegistry.LiveRun(kept.unit(), kept.build().execution().harness(), RunNotes.IGNORING, false);
+        if (!registry.registerKept(command.runId(), user, longestStop)) {
+            LOG.warnf("verify %s for %s did not start: the watchdog's stop of this build did not end in time",
+                    command.attemptId(), command.runId());
+            return Observed.untouched(COULD_NOT_RUN);
+        }
         VerifyRun run;
         boolean clean = false;
         try {
@@ -154,6 +163,7 @@ public class WorkVerifyWorker {
     }
 
     private VerifyRun verified(PublicationRuntime publication, Kept kept, RunCommand.VerifyWork command) {
+        if (isStopped(kept.build())) return COULD_NOT_RUN; // Asked once more: the registration may have waited.
         try {
             VerifyRun run = WorkerStopped.after(() -> registry.isAbandoned(command.runId()),
                     () -> publication.verifyHeld(kept.unit(), new PublicationKey(command.work().publicationKey()),
