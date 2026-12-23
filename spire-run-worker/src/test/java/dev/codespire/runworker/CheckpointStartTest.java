@@ -25,16 +25,27 @@ class CheckpointStartTest {
     private boolean found = true;
     private boolean readable = true;
     private boolean answers = true;
+    private RuntimeException listFails;
+    /** Whether the arm frees disks, and so reads a build from a store. No arm does yet. */
+    private boolean drops;
     private final FakeStoredBuilds stored = new FakeStoredBuilds();
 
-    /** An arm that answers the two questions a start asks, and nothing else. */
+    /** An arm that answers the three questions a start asks, and nothing else. */
     private PublicationRuntime arm() {
         return (PublicationRuntime) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[] {PublicationRuntime.class}, (proxy, method, arguments) -> switch (method.getName()) {
-                    case "discoverUnits" -> found ? List.of(new RunHandle(PREVIOUS, "TEST-unit")) : List.of();
+                    case "discoverUnits" -> units();
+                    case "dropsKeptWork" -> drops;
                     case "checkpointReadable" -> answer();
                     default -> throw new UnsupportedOperationException(method.getName());
                 });
+    }
+
+    private List<RunHandle> units() {
+        if (listFails != null) {
+            throw listFails;
+        }
+        return found ? List.of(new RunHandle(PREVIOUS, "TEST-unit")) : List.of();
     }
 
     private boolean answer() {
@@ -87,6 +98,39 @@ class CheckpointStartTest {
         assertFalse(start.gone(retry().requiringCheckpoint()));
     }
 
+    /** Thrown, it would end the build with no result. The launch lists the units again and fails with a cause. */
+    @Test
+    void anArmThatCannotListItsUnitsDecidesNothing() {
+        for (RuntimeException failure : List.of(new RuntimeCallFailedException("TEST the list was refused"),
+                new IllegalStateException("TEST the client of another arm"))) {
+            for (boolean isFreed : List.of(false, true)) {
+                listFails = failure;
+                drops = isFreed;
+                CheckpointStart start = new CheckpointStart(arm(), stored);
+
+                assertFalse(start.isUnanswered(retry()));
+                assertFalse(start.gone(retry().requiringCheckpoint()));
+                assertEquals(PREVIOUS, start.readable(retry()).execution().startFromRunId());
+            }
+        }
+        assertEquals(0, stored.asked);
+    }
+
+    /** The build would mount the disk, so an object in a store cannot start it, and a silent store cannot stop it. */
+    @Test
+    void anArmThatKeepsItsDisksStartsNoBuildFromAStore() {
+        found = false;
+        for (StoreAnswer answer : List.of(StoreAnswer.THERE, StoreAnswer.NO_ANSWER)) {
+            stored.answer = answer;
+            CheckpointStart start = new CheckpointStart(arm(), stored);
+
+            assertFalse(start.isUnanswered(retry()), answer.name());
+            assertTrue(start.gone(retry().requiringCheckpoint()), answer.name());
+            assertNull(start.readable(retry()).execution().startFromRunId(), answer.name());
+        }
+        assertEquals(0, stored.asked);
+    }
+
     @Test
     void aUnitThatIsNotFoundIsNotAskedAbout() {
         found = false;
@@ -95,9 +139,9 @@ class CheckpointStartTest {
         assertTrue(new CheckpointStart(arm(), stored).gone(retry().requiringCheckpoint()));
     }
 
-    /** Its disk may be freed already, so the arm is not asked: it would call the build gone. */
     @Test
-    void aCheckpointInABuildStoreIsReadableWithoutTheDisk() {
+    void aCheckpointInABuildStoreIsReadableWithoutTheDiskOnAnArmThatFreesDisks() {
+        drops = true;
         stored.answer = StoreAnswer.THERE;
         found = false;
         CheckpointStart start = new CheckpointStart(arm(), stored);
@@ -107,9 +151,10 @@ class CheckpointStartTest {
         assertEquals(PREVIOUS, start.readable(retry()).execution().startFromRunId());
     }
 
-    /** Everything still reads the disk, so a store that is down holds up no build that starts from it. */
+    /** A store that is down holds up no build that starts from a disk. */
     @Test
     void aCheckpointOnTheDiskIsReadableWhateverTheStoreSays() {
+        drops = true;
         stored.answer = StoreAnswer.NO_ANSWER;
         CheckpointStart start = new CheckpointStart(arm(), stored);
 
@@ -121,6 +166,7 @@ class CheckpointStartTest {
 
     @Test
     void anObjectThatIsMissingIsGoneUnlessTheDiskStillHasTheBuild() {
+        drops = true;
         stored.answer = StoreAnswer.MISSING;
         CheckpointStart start = new CheckpointStart(arm(), stored);
         assertFalse(start.gone(retry().requiringCheckpoint()));
@@ -137,6 +183,7 @@ class CheckpointStartTest {
 
     @Test
     void aStoreThatGivesNoAnswerHasNotLostTheCheckpoint() {
+        drops = true;
         stored.answer = StoreAnswer.NO_ANSWER;
         stored.pause = java.time.Duration.ZERO;
         found = false;
@@ -149,6 +196,7 @@ class CheckpointStartTest {
 
     @Test
     void aBuildFromTheBaseAsksNothing() {
+        drops = true;
         found = false;
         CheckpointStart start = new CheckpointStart(arm(), stored);
 

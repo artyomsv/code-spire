@@ -69,7 +69,21 @@ class StoredWorkTest {
         assertEquals(List.of(FakeDeclinedPermits.reportOf(base.permit)), base.reported);
     }
 
-    /** Everything still reads the disk, so a store that is down holds up no build that is there. */
+    /** Such an arm publishes from the disk and from nowhere else, so its deliveries work as they did before the stores. */
+    @Test
+    void anArmThatKeepsItsDisksIsNeverHeldBackByASilentStore() {
+        base.builds.answer = StoreAnswer.NO_ANSWER;
+        base.runtime.canDrop = false;
+        base.runtime.diskUnread = new RuntimeCallFailedException("TEST the arm gives no answer");
+
+        base.worker.publish(base.permit);
+
+        assertEquals(1, base.publications);
+        assertEquals(0, base.builds.asked);
+        assertFalse(base.reported.contains(FakeDeclinedPermits.reportOf(base.permit)));
+    }
+
+    /** A store that is down holds up no build that is still on its disk. */
     @Test
     void aBuildThatIsStillOnTheDiskIsPublishedWithoutAskingTheStore() {
         base.builds.answer = StoreAnswer.NO_ANSWER;
@@ -229,6 +243,20 @@ class StoredWorkTest {
 
         assertEquals(0, base.launches);
         assertEquals("RUNTIME_UNAVAILABLE", assertInstanceOf(RunResult.RunFailed.class, base.terminal).cause());
+    }
+
+    /** The launch lists them again and fails with a cause. Without a result the build would be called abandoned later. */
+    @Test
+    void aBuildWhoseEarlierUnitCannotBeListedStillGetsAResult() {
+        base.runtime.canDrop = false;
+        base.runtime.unitsUnread = new RuntimeCallFailedException("TEST the list was refused");
+        base.buildResult = new RunResult.RunFailed(run, "RUNTIME_UNAVAILABLE", "TEST the list was refused", true, null, List.of());
+
+        execute(retry());
+
+        assertEquals(1, base.launches);
+        assertEquals("TEST-previous", base.launched.execution().startFromRunId());
+        assertEquals(base.buildResult, base.terminal);
     }
 
     @Test

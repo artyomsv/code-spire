@@ -46,7 +46,7 @@ function RunDetailPage({ runId }: { runId: string }) {
             {run.status === 'awaiting_delivery' && <p>Build complete. Compute has stopped; the workspace is retained while the work item waits for delivery permission.</p>}
             <RunFields rows={[
               ['Checkpoint', run.publication.checkpointHead],
-              ['Kept in', keptIn(run.publication.heldIn, run.publication.heldWhy)],
+              ['Kept in when finished', keptIn(run.publication.heldIn, run.publication.heldWhy)],
               ['Active compute', run.publication.activeWallSeconds == null ? null : `${run.publication.activeWallSeconds} seconds`],
             ]} />
           </RunCard>}

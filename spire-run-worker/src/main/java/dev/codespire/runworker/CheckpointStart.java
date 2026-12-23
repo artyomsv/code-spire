@@ -5,6 +5,7 @@ import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RuntimeCallFailedException;
+import dev.codespire.secrets.WithoutText;
 import java.util.Optional;
 import org.jboss.logging.Logger;
 
@@ -12,6 +13,9 @@ import org.jboss.logging.Logger;
  * Whether the checkpoint that a held build starts from can be read here, and what the build does when it cannot. A
  * plan step never falls back to the base (M4 slice 3, A2): nothing is launched and nothing is bought. A retried build
  * does: a refused build fails the item, and starting from the base keeps the retry the operator asked for.
+ *
+ * <p>A build store counts only on an arm that frees disks ({@link PublicationRuntime#dropsKeptWork}). Every other arm
+ * mounts the disk of the earlier build, so an object in a store does not help it.
  */
 final class CheckpointStart {
     private static final Logger LOG = Logger.getLogger(CheckpointStart.class);
@@ -35,7 +39,8 @@ final class CheckpointStart {
      */
     boolean isUnanswered(RunCommand.ExecuteWorkRun command) {
         String previous = command.execution().startFromRunId();
-        return previous != null && !isOnDisk(command) && stored.askAgain(previous) == StoreAnswer.NO_ANSWER;
+        return previous != null && readsStores() && !isOnDisk(command)
+                && stored.askAgain(previous) == StoreAnswer.NO_ANSWER;
     }
 
     /** A plan step's required start that cannot be read (decision 11). */
@@ -60,6 +65,9 @@ final class CheckpointStart {
         if (isOnDisk(command)) {
             return true;
         }
+        if (!readsStores()) {
+            return false;
+        }
         return switch (stored.ask(command.execution().startFromRunId())) {
             // No answer after isUnanswered had one: the launch asks again, and fails if there is still none.
             case THERE, NO_ANSWER -> true;
@@ -67,29 +75,37 @@ final class CheckpointStart {
         };
     }
 
-    /** The unit that the build starts from is here, and its arm says that the work it kept is too. */
-    private boolean isOnDisk(RunCommand.ExecuteWorkRun command) {
-        String previous = command.execution().startFromRunId();
-        Optional<RunHandle> unit = runtime.discoverUnits().stream()
-                .filter(handle -> handle.runId().equals(previous)).findFirst();
-        return unit.map(found -> keepsItsWork(command.runId(), found)).orElse(false);
+    private boolean readsStores() {
+        return runtime instanceof PublicationRuntime publication && publication.dropsKeptWork();
     }
 
     /**
-     * An arm that could not answer has not said that the work is gone. The build is launched as it was asked for: the
-     * arm looks again before it makes anything, and a fault there fails the launch as any failed create does. Thrown
-     * from here it would leave the build with no result until recovery called it abandoned.
+     * The unit that the build starts from is here, and its arm says that the work it kept is too.
+     *
+     * <p>An arm that could not list its units, or could not say, has not said that the work is gone. The build is launched
+     * as it was asked for: the arm looks again before it makes anything, and a fault there fails the launch as any failed
+     * create does, so it can be tried again. Thrown from here it would leave the build with no result until recovery called
+     * it abandoned.
      */
-    private boolean keepsItsWork(String runId, RunHandle previous) {
-        if (!(runtime instanceof PublicationRuntime publication)) {
-            return true;
-        }
+    private boolean isOnDisk(RunCommand.ExecuteWorkRun command) {
+        String previous = command.execution().startFromRunId();
         try {
-            return publication.checkpointReadable(previous);
-        } catch (RuntimeCallFailedException unanswered) {
-            LOG.warnf(unanswered, "run %s: the checkpoint of %s could not be read; the launch asks again", runId,
-                    previous.runId());
+            Optional<RunHandle> unit = runtime.discoverUnits().stream()
+                    .filter(handle -> handle.runId().equals(previous)).findFirst();
+            return unit.isPresent() && keepsItsWork(unit.orElseThrow());
+        } catch (RuntimeException unanswered) {
+            LOG.warnf(shown(unanswered), "run %s: the checkpoint of %s could not be read; the launch asks again",
+                    command.runId(), previous);
             return true;
         }
+    }
+
+    private boolean keepsItsWork(RunHandle previous) {
+        return !(runtime instanceof PublicationRuntime publication) || publication.checkpointReadable(previous);
+    }
+
+    /** The text of an arm is safe to log. That of a client library is not. */
+    private static RuntimeException shown(RuntimeException unanswered) {
+        return unanswered instanceof RuntimeCallFailedException ? unanswered : WithoutText.of(unanswered);
     }
 }

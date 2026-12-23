@@ -19,8 +19,9 @@ const CAUSES: Record<string, string> = {
 };
 
 /**
- * Where a finished build is kept, in words. Null while the build is not finished, for a plan step that committed nothing,
- * and for a server that does not say.
+ * Where a build was kept when it finished, in words. Nothing updates it later: a build that is no longer needed is deleted
+ * from there. Null while the build is not finished, for a plan step that committed nothing, and for a server that does not
+ * say.
  */
 export function keptIn(place: string | null | undefined, why: string | null | undefined): string | null {
   if (!place) return null;

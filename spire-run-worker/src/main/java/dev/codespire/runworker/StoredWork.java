@@ -34,16 +34,15 @@ final class StoredWork {
     /**
      * Whether this permit is not taken, because the store that has the build gives no answer. Then nothing is claimed and
      * nothing is cancelled: the orchestrator is told, and sends a new permit later. An object that is gone is no such case:
-     * the publisher reports it.
+     * the publisher reports it. While an arm keeps every disk, this never holds up a delivery.
      */
     boolean isUnanswered(RunCommand.PublishWorkRun request) {
         if (worker.declined.isDeclined(request)) {
             return true; // Its report is sent, or is still owed. The store may answer now, and this permit is taken back.
         }
         Optional<WorkRunStore.Held> held = worker.store.find(request.runId());
-        // A repeated permit of a build that is being published, or was, is the claim's to refuse. A build that is still on
-        // the disk is published from there, and its store may be down meanwhile.
-        if (held.isEmpty() || !"ready".equals(held.orElseThrow().state()) || isOnDisk(request.runId())
+        // A repeated permit of a build that is being published, or was, is the claim's to refuse.
+        if (held.isEmpty() || !"ready".equals(held.orElseThrow().state()) || !needsTheStore(request.runId())
                 || worker.stored.ask(request.runId()) != StoreAnswer.NO_ANSWER || !worker.declined.decline(request)) {
             return false;
         }
@@ -51,12 +50,18 @@ final class StoredWork {
         return true;
     }
 
-    private boolean isOnDisk(String runId) {
+    /**
+     * Only an arm that frees disks publishes from a store. On every other arm the build is on its disk or it is lost, and a
+     * store has nothing to say about that.
+     */
+    private boolean needsTheStore(String runId) {
+        if (!(worker.runtime instanceof PublicationRuntime publication) || !publication.dropsKeptWork()) {
+            return false;
+        }
         try {
-            return worker.runtime instanceof PublicationRuntime publication
-                    && publication.checkpointReadable(worker.unitOf(runId));
+            return !publication.checkpointReadable(worker.unitOf(runId));
         } catch (RuntimeCallFailedException unanswered) {
-            return false; // Then the store is asked.
+            return true; // The disk may be free already.
         }
     }
 

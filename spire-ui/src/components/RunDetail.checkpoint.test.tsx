@@ -58,6 +58,15 @@ it('says why a finished build is on a disk although S3 was selected', async () =
     .toHaveTextContent('Disk, although S3 was selected: the store refused the keys');
 });
 
+// Delivery deletes the build from its disk and its store, and nobody writes the place again.
+it('says of a delivered build where it was kept, not where it is', async () => {
+  show(runView({ status: 'succeeded',
+    publication: { workItemId: 'TEST-work', checkpointHead: 'a'.repeat(40), readyAt: null, activeWallSeconds: null, heldIn: 'STORE', heldWhy: null } }));
+  await loaded();
+  const label = within(screen.getByRole('region', { name: 'Build checkpoint' })).getByText('Kept in when finished');
+  expect(label.nextElementSibling).toHaveTextContent('S3 build store, and a copy on disk');
+});
+
 it('names no plan step for a build that is none', async () => {
   show(runView({ status: 'awaiting_delivery', pushedRef: null, endedAt: null,
     publication: { workItemId: 'TEST-work', checkpointHead: 'a'.repeat(40), readyAt: null, activeWallSeconds: null, stepIndex: null, stepTotal: null } }));

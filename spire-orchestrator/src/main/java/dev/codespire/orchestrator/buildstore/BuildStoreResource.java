@@ -83,9 +83,11 @@ public class BuildStoreResource {
      *
      * @param waitingBuilds builds of work items that have not ended; the place cannot be deleted while there is one
      * @param newestKeptAt  when the last build that was ever kept there finished, or null
+     * @param newestSentAt  when the last run that may have left an object there finished or ended, or null when none did. It
+     *                      can be set while {@code newestKeptAt} is null: an upload that was not confirmed is not recorded
      */
     public record EarlierPlace(UUID id, String endpoint, String bucket, String path, boolean pathStyle, String accessKeyEnd,
-                               boolean secretSet, int waitingBuilds, Instant newestKeptAt) {
+                               boolean secretSet, int waitingBuilds, Instant newestKeptAt, Instant newestSentAt) {
     }
 
     /**
@@ -153,7 +155,7 @@ public class BuildStoreResource {
         StoreRequest request = request(in);
         addressCheck.requireAllowed(request.location());
         Shown saved = settings.useStore(request);
-        LOG.infof("Selected build store %s for finished builds in a later version; they are still kept on disk",
+        LOG.infof("Selected build store %s for copies of finished builds; each build also stays on its disk",
                 saved.selected().id());
         return saved;
     }
@@ -206,7 +208,7 @@ public class BuildStoreResource {
         StoreLocation location = place.location();
         return new EarlierPlace(place.id(), location.endpoint(), location.bucket(), location.pathPrefix(),
                 location.pathStyle(), endOf(place.accessKey()), place.accessKey() != null, place.use().waiting(),
-                place.use().newestKeptAt());
+                place.use().newestKeptAt(), place.use().newestSentAt());
     }
 
     private static String endOf(String accessKey) {

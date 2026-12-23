@@ -75,7 +75,7 @@ it('warns about http and not about https', async () => {
   await open(ON_S3);
   expect(screen.queryByText(/is not encrypted/)).toBeNull();
   typeIn('Address', 'http://10.0.0.7:9000');
-  expect(screen.getByText(/is not encrypted/)).toBeInTheDocument();
+  expect(screen.getByText(/is not encrypted/)).toHaveTextContent('nobody on the network can read them');
 });
 
 it('locks the fields and both buttons while it works, and sends one request', async () => {

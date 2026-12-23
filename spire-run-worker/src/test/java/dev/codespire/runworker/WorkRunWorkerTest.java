@@ -69,35 +69,7 @@ class WorkRunWorkerTest {
         // Answered for the same reason as the store's recordUnit.
         @Override public void recordUnit(String id,String unitId){events.add("lease-unit");}
     };
-    final class Runtime extends RunLauncherTest.FakeRuntime implements PublicationRuntime {
-        @Override public List<RunHandle> discoverUnits(){
-            List<RunHandle> units=new ArrayList<>();
-            if(present)units.add(new RunHandle(command.runId(),"TEST-unit"));
-            if(alsoPresent!=null)units.add(new RunHandle(alsoPresent,"TEST-previous-unit"));
-            return units;
-        }
-        @Override public boolean dropsKeptWork(){return canDrop;}
-        boolean canDrop=true;boolean onDisk;RuntimeException diskUnread;@Override public boolean checkpointReadable(RunHandle run){if(diskUnread!=null)throw diskUnread;return onDisk||!run.runId().equals(command.runId());}
-        boolean drops=true;@Override public boolean dropKeptWork(RunHandle run,PublicationKey key){assertEquals(command.work().publicationKey(),key.value());events.add("drop");return drops;}
-        @Override public boolean publicationHeld(RunHandle run){return (present || volumesSurvive) && held;}
-        /** What the next verify observes; set by a verify test. */
-        dev.codespire.runtime.VerifyRun nextVerify;
-        final List<java.util.UUID> removedVerifies=new java.util.ArrayList<>();
-        @Override public dev.codespire.runtime.VerifyRun verifyHeld(RunHandle run,PublicationKey key,dev.codespire.runtime.VerifyUnitSpec spec,java.util.function.BooleanSupplier mayContinue){
-            if(nextVerify==null)throw new AssertionError("TEST verify was not expected");return nextVerify;}
-        @Override public void removeVerify(RunHandle run,java.util.UUID attempt){removedVerifies.add(attempt);}
-        @Override public RunHandle createHeld(RunUnitSpec spec,PublicationKey key){throw new AssertionError("TEST publication must not create a build");}
-        @Override public Finalization publishHeld(RunHandle run,PublicationKey key,UUID attempt,RunUnitSpec spec,Consumer<String> lines,BooleanSupplier allowed){
-            publications++;assertEquals("publishing",state,"The durable claim must precede publisher IO");
-            assertEquals(command.work().publicationKey(),key.value());assertEquals(permit.permit().deliveryAttemptId(),attempt);
-            cleanedDuringPublish=LiveSecrets.clean("token=TEST-current-publisher-secret");
-            if(!allowed.getAsBoolean())lines.accept("{\"event\":\"failed\",\"cause\":\"PUBLICATION_CANCELLED\"}");else WorkRunWorkerTest.this.publisherLines.forEach(lines);
-            if(lateCancel)WorkRunWorkerTest.this.cancelled=true;
-            return WorkRunWorkerTest.this.finalization;
-        }
-        @Override public void destroyHeld(RunHandle run,PublicationKey key){events.add("destroy");assertNotNull(terminal,"Record final evidence before deleting the workspace");deletions++;present=false;}
-    }
-    final Runtime runtime=new Runtime();final FakeStoredBuilds builds=new FakeStoredBuilds();final FakeDeclinedPermits declined=new FakeDeclinedPermits();
+    final FakeHeldRuntime runtime=new FakeHeldRuntime(this);final FakeStoredBuilds builds=new FakeStoredBuilds();final FakeDeclinedPermits declined=new FakeDeclinedPermits();
     final WorkRunWorker worker=new WorkRunWorker();RunResult buildResult=ready;
     @BeforeEach void wire(){
         // No check runs in these cases; HeldBuildUsersTest and HeldBuildClaimsTest prove the rule on a real database.

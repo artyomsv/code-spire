@@ -1,6 +1,6 @@
 package dev.codespire.runworker;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
@@ -33,15 +33,20 @@ abstract class HeldObjectCase extends BuildStoreCase {
     void deleteRuns() throws SQLException {
         for (String id : ids) {
             for (String table : List.of("work_run", "run_claim", "run_lease")) {
-                execute("DELETE FROM runworker." + table + " WHERE run_id=?", id);
+                changed("DELETE FROM runworker." + table + " WHERE run_id=?", id); // Not every case fills every table.
             }
         }
     }
 
+    /** Sets up one row. A statement that finds no row would leave the case without what it is about. */
     void execute(String sql, String runId) throws SQLException {
+        assertEquals(1, changed(sql, runId), sql);
+    }
+
+    private int changed(String sql, String runId) throws SQLException {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, runId);
-            assertTrue(ps.executeUpdate() >= 0);
+            return ps.executeUpdate();
         }
     }
 

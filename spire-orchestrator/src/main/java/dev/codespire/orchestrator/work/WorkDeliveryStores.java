@@ -16,8 +16,10 @@ import javax.sql.DataSource;
 import org.jboss.logging.Logger;
 
 /**
- * A delivery of a build that is in a build store. While the store gives no answer the delivery waits, with a reason on its
- * row: no permit is sent, and nothing is stopped or cancelled.
+ * A delivery that needs a build store. Only the run worker knows whether the build is still on its disk, so each delivery
+ * sends its first permit without a question. A run worker that can publish only from the store, and gets no answer from it,
+ * gives that permit back. From then on the store is asked here first: while it gives no answer the delivery waits, with a
+ * reason on its row. No permit is sent, and nothing is stopped or cancelled.
  */
 @ApplicationScoped
 public class WorkDeliveryStores {
@@ -38,7 +40,7 @@ public class WorkDeliveryStores {
 
     /** Asked before a permit is made. @return whether this delivery must wait */
     boolean mustWait(UUID attempt, String runId) {
-        Optional<UUID> store = storeOf(runId);
+        Optional<UUID> store = reportedStoreOf(attempt);
         if (store.isEmpty() || health.isAnswering(store.orElseThrow(), runId)) {
             return false;
         }
@@ -56,15 +58,31 @@ public class WorkDeliveryStores {
                 isBack ? "waits" : "is not the one that it asked for, so nothing changed");
     }
 
+    /** The store of a delivery whose permit a run worker gave back. Empty for every other delivery. */
+    private Optional<UUID> reportedStoreOf(UUID attempt) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("SELECT r.held_store_id"
+                + " FROM work_delivery_effect d JOIN factory_run r ON r.run_id = d.run_id WHERE d.attempt_id = ? AND d.reason = ?")) {
+            ps.setObject(1, attempt);
+            ps.setString(2, REASON);
+            return store(ps);
+        } catch (SQLException e) {
+            throw WorkSourceRegistry.database(e);
+        }
+    }
+
     private Optional<UUID> storeOf(String runId) {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("SELECT held_store_id FROM factory_run WHERE run_id = ?")) {
             ps.setString(1, runId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.ofNullable(rs.getObject(1, UUID.class)) : Optional.empty();
-            }
+            return store(ps);
         } catch (SQLException e) {
             throw WorkSourceRegistry.database(e);
+        }
+    }
+
+    private static Optional<UUID> store(PreparedStatement ps) throws SQLException {
+        try (ResultSet rs = ps.executeQuery()) {
+            return rs.next() ? Optional.ofNullable(rs.getObject(1, UUID.class)) : Optional.empty();
         }
     }
 
