@@ -129,14 +129,12 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
         forge.verify(0, postRequestedFor(urlEqualTo(pulls() + "/requested_reviewers")));
     }
 
-    @Test void sameHeadRequiresAFreshCleanRound() throws Exception { continueReview(HEAD, false); }
-    @Test void humanHeadReceivesTheFixForFreshBlockers() throws Exception { continueReview(MOVED, true); }
+    @Test void sameHeadRequiresAFreshCleanRound() throws Exception { continueReview(HEAD); }
+    @Test void humanHeadReceivesTheFixForFreshBlockers() throws Exception { continueReview(MOVED); }
 
-    private void continueReview(String head, boolean blocked) throws Exception {
+    private String postContinue(String head) throws Exception {
         String id = delivered(61);
         reviewedAt(id, HEAD);
-        var old = events.load(review).getLast();
-        String token = runToken();
         control.suspend(id, "scm", "TEST-takeover", "900123", head);
         tip(id, head);
         var before = store.load(id);
@@ -159,7 +157,15 @@ class WorkResumeDeliveredIT extends WorkReviewChecksFixture {
         assertNotEquals(before.progress().attemptId(), resumed.progress().attemptId());
         assertEquals(1, count("SELECT count(*) FROM work_phase_attempt WHERE id=? AND state='completed'", before.progress().attemptId()));
         assertEquals(1, count("SELECT count(*) FROM work_phase_attempt WHERE work_item_id=? AND phase='review' AND state='started'", id));
-        if (blocked) assertNull(resumed.progress().execution().verification());
+        if (!HEAD.equals(head)) assertNull(resumed.progress().execution().verification());
+        return id;
+    }
+
+    private void continueReview(String head) throws Exception {
+        String id = postContinue(head);
+        boolean blocked = MOVED.equals(head);
+        var old = events.load(review).getLast();
+        String token = runToken();
         var broker = new dev.codespire.orchestrator.lifecycle.InMemoryReviewLifecycle(state -> {});
         io.quarkus.test.junit.QuarkusMock.installMockForType(broker.using(events),
                 dev.codespire.orchestrator.lifecycle.ReviewLifecycleService.class);

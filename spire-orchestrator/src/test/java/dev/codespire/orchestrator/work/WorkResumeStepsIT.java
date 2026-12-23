@@ -34,6 +34,14 @@ class WorkResumeStepsIT extends WorkStepsFixture {
     }
 
     @Test void fourStepsNeverGoBackToPlanOnContinue() throws Exception {
+        continueAt("4".repeat(40));
+    }
+
+    @Test void fourStepsSurviveAHumanPushAtTheBuildLimit() throws Exception {
+        continueAt("5".repeat(40));
+    }
+
+    private WorkItemEvent deliveredPlan() throws Exception {
         reviewer = UUID.fromString(providers.create(new ProviderInput("TEST-reviewer-" + UUID.randomUUID(), "github",
                 forge.baseUrl(), "bearer", null, "TEST-secret", "TEST-reviewer", true, List.of(),
                 "TEST-reviewer", null, "REVIEWER")).id());
@@ -50,9 +58,10 @@ class WorkResumeStepsIT extends WorkStepsFixture {
                 progress.attemptId(), true, 0, 0, 0, true, delivered)).status());
         var before = store.load(id);
         assertEquals("review", before.phase());
-        String branch = before.control().branch();
-        String head = delivered.head();
-        control.suspend(id, "scm", "TEST-takeover", "900123", head);
+        return before;
+    }
+
+    private String currentPullRequest(String branch, String head) {
         forge.stubFor(get(urlPathMatching("/repos/" + scope + "/branches/.+"))
                 .willReturn(okJson(mapper.createObjectNode().put("name", branch)
                         .set("commit", mapper.createObjectNode().put("sha", head)).toString())));
@@ -65,7 +74,15 @@ class WorkResumeStepsIT extends WorkStepsFixture {
         }, WorkLandReads.class);
         String requested = "/repos/" + scope + "/pulls/901/requested_reviewers";
         forge.stubFor(post(urlEqualTo(requested)).willReturn(aResponse().withStatus(201).withBody("{}")));
-        var preview = previews.preview(id);
+        return requested;
+    }
+
+    private void continueAt(String head) throws Exception {
+        WorkItemEvent before = deliveredPlan();
+        String id = before.workItemId();
+        control.suspend(id, "scm", "TEST-takeover", "900123", head);
+        String requested = currentPullRequest(before.control().branch(), head);
+        WorkResumePreview.Preview preview = previews.preview(id);
         assertEquals(new ResumeBudget(4, 4, 0), preview.runs());
         var request = new WorkItemControl.ResumeRequest(ResumeOptions.Choice.CONTINUE, preview.revision(), preview.binding(), "TEST-ready");
         var result = control.resume(id, "TEST-admin", request);
@@ -80,7 +97,10 @@ class WorkResumeStepsIT extends WorkStepsFixture {
         assertEquals(before.draft(), after.draft());
         assertEquals(before.steps(), after.steps());
         assertEquals(4, after.steps().index());
-        assertEquals(delivered, after.progress().execution());
+        assertEquals(before.progress().execution().pullRequest(), after.progress().execution().pullRequest());
+        assertEquals(before.control().branch(), after.control().branch());
+        assertEquals(head, after.progress().execution().head());
+        assertEquals("4".repeat(40), after.steps().chainRun().orElseThrow().execution().head());
         assertEquals(4, after.progress().runs());
         assertEquals(4, heldCommands.size());
         assertEquals(1, milestones(id, "OPERATOR_RESUMED"));
