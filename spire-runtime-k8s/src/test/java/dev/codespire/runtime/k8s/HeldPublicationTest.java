@@ -70,6 +70,26 @@ class HeldPublicationTest {
         assertNull(permitOnTheAnchor());
     }
 
+    @Test void parkingAfterRefusalKeepsTheSpentMarkAndOnlyTheCheckpoint() throws Exception {
+        publisherPrints("""
+                {"event":"failed","cause":"PUSH_REJECTED","detail":"INTERNAL"}
+                """);
+        var end = publishing();
+        units.awaitPod(UnitNames.publisherPod(RUN));
+        markEnded(1, "Error");
+        assertTrue(end.get(30, TimeUnit.SECONDS).salvaged());
+        var handle = MockUnits.handle(RUN);
+        units.runtime().park(handle);
+        assertNull(secret());
+        assertNull(pod());
+        assertEquals(PERMIT.toString(), permitOnTheAnchor());
+        assertTrue(units.runtime().checkpointReadable(handle));
+        publish(() -> true);
+        assertNull(pod(), "the spent mark prevents a second writer");
+        client.persistentVolumeClaims().inNamespace(NAMESPACE).withName(UnitNames.handoffClaim(RUN)).delete();
+        assertFalse(units.runtime().checkpointReadable(handle));
+    }
+
     private Finalization publish(BooleanSupplier mayStart) {
         return units.runtime().publishHeld(MockUnits.handle(RUN), HeldMocks.BINDING, PERMIT, TestUnits.permitted(RUN),
                 lines::add, mayStart);

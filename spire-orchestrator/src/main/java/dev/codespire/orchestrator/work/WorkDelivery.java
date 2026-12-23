@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunResult.RunPublicationParked;
 import dev.codespire.contract.port.PullRequestSink;
 import dev.codespire.contract.scm.PullRequestRef;
 import dev.codespire.contract.work.*;
@@ -62,6 +63,79 @@ public class WorkDelivery {
             while(rs.next())ids.add(rs.getObject(1,UUID.class));
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         for(UUID id:ids)advance(id);
+    }
+
+    /** A broker replay can withdraw a lost checkpoint, but never restore one or spend another permit. */
+    public void parked(RunPublicationParked notice) {
+        Effect seen = read(notice.deliveryAttemptId());
+        if (seen == null || !seen.run().equals(notice.runId()) || !seen.item().equals(notice.work().workItemId())
+                || seen.generation() != notice.work().generation()) return;
+        transitions.underLock(seen.item(), (c, history, item) -> {
+            Effect effect = lockDelivery(c, seen);
+            if (effect == null || item.generation() != seen.generation() || !matchesPermit(c, notice)) return null;
+            if ("refused".equals(effect.state())) {
+                if (!notice.available()) WorkRunHoldOutbox.withdraw(c, effect);
+                return null;
+            }
+            var facts = WorkItemTransitions.facts(history);
+            if (!"publishing".equals(effect.state()) || !WorkReviewFixFailure.current(item, effect)
+                    || !WorkReviewFixLifecycle.inProgress(facts)) return null;
+            var execution = item.progress().execution();
+            var request = WorkReviewFixLifecycle.request(facts);
+            UUID fix = request.progress().attemptId();
+            if (!notice.work().equals(execution.build()) || !notice.head().equals(execution.head())
+                    || !notice.runId().equals(execution.runId())
+                    || !notice.reviewedHead().equals(request.progress().execution().head())) return null;
+            try (var ps = c.prepareStatement("""
+                    SELECT review_id FROM work_review_fix
+                    WHERE fix_id=? AND work_item_id=? AND generation=? AND reviewed_head=? AND state='fixing'
+                    """)) {
+                ps.setObject(1, fix);
+                ps.setString(2, effect.item());
+                ps.setLong(3, effect.generation());
+                ps.setString(4, notice.reviewedHead());
+                try (var rows = ps.executeQuery()) {
+                    if (!rows.next()) return null;
+                    WorkReviewFixRows.lock(c, rows.getString(1));
+                }
+            }
+            try (var ps = c.prepareStatement("""
+                    UPDATE work_delivery_effect SET state='refused',reason='review_fix_forge_refused',
+                        parked_fix_id=?,parked_available=?
+                    WHERE attempt_id=? AND state='publishing'
+                      AND EXISTS (SELECT 1 FROM factory_run WHERE run_id=? AND status='awaiting_delivery'
+                          AND checkpoint_head=? AND ended_at IS NULL)
+                      AND NOT EXISTS (SELECT 1 FROM work_run_hold_outbox WHERE run_id=?)
+                    """)) {
+                ps.setObject(1, fix);
+                ps.setBoolean(2, notice.available());
+                ps.setObject(3, effect.attempt());
+                ps.setString(4, effect.run());
+                ps.setString(5, notice.head());
+                ps.setString(6, effect.run());
+                if (ps.executeUpdate() != 1) return null;
+            }
+            String reason = "review_fix_forge_refused";
+            WorkReviewFixRows.handed(c, fix, reason, "INTERNAL");
+            var next = WorkReviewFixLifecycle.handed(item, reason, request.progress().execution());
+            transitions.decide(c, new WorkItemTransitions.Decision(history, next, "delivery-parked:" + effect.attempt()));
+            return null;
+        });
+    }
+
+    private boolean matchesPermit(Connection c, RunPublicationParked notice) throws SQLException, java.io.IOException {
+        try (var ps = c.prepareStatement("SELECT permit FROM work_delivery_effect WHERE attempt_id=?")) {
+            ps.setObject(1, notice.deliveryAttemptId());
+            try (var rows = ps.executeQuery()) {
+                if (!rows.next() || rows.getBytes(1) == null) return false;
+                var command = mapper.readValue(encryption.decrypt(rows.getBytes(1),
+                        "work-delivery-permit:" + notice.deliveryAttemptId()), RunCommand.PublishWorkRun.class);
+                var permit = command.permit();
+                return permit.reviewFix() && notice.runId().equals(command.runId()) && notice.work().equals(permit.work())
+                        && notice.deliveryAttemptId().equals(permit.deliveryAttemptId()) && notice.head().equals(permit.head())
+                        && notice.reviewedHead().equals(permit.expectedRemoteHead());
+            }
+        }
     }
 
     public void advance(UUID id) {

@@ -37,6 +37,35 @@ final class WorkRunHoldOutbox {
                 || WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(item.milestone()) && UNPUBLISHED_HAND_OFFS.contains(item.reason());
     }
 
+    /** Only the hand-off of this exact delivery can leave its build parked. Stop and readmission always revoke. */
+    static void afterDecision(Connection c, WorkItemEvent item) throws SQLException {
+        if ("READMITTED".equals(item.milestone())) {
+            holdRunsAgainOf(c, item.workItemId());
+        } else if (dropsItsBuilds(item)) {
+            if (WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(item.milestone())
+                    && "review_fix_forge_refused".equals(item.reason())) {
+                try (var ps = c.prepareStatement("SELECT 1 FROM work_delivery_effect WHERE attempt_id=? AND parked_available")) {
+                    ps.setObject(1, item.progress().attemptId());
+                    try (var rows = ps.executeQuery()) { if (rows.next()) return; }
+                }
+            }
+            holdRunsOf(c, item.workItemId());
+        }
+    }
+
+    /** Losing storage after the hand-off retires only that run, even if its item has since moved on. */
+    static void withdraw(Connection c, WorkDelivery.Effect effect) throws SQLException {
+        try (var ps = c.prepareStatement("UPDATE work_delivery_effect SET parked_available=false WHERE attempt_id=? AND parked_available")) {
+            ps.setObject(1, effect.attempt());
+            if (ps.executeUpdate() == 0) return;
+        }
+        try (var ps = c.prepareStatement(HOLD_EACH_RUN + " AND run_id=? ON CONFLICT DO NOTHING")) {
+            ps.setString(1, effect.item());
+            ps.setString(2, effect.run());
+            ps.executeUpdate();
+        }
+    }
+
     private static final String HOLD_EACH_RUN = """
             INSERT INTO work_run_hold_outbox(run_id,work_item_id,generation,build_attempt_id,preparation_binding)
             SELECT run_id,work_item_id,generation,attempt_id,preparation_binding FROM work_run_effect
@@ -61,6 +90,11 @@ final class WorkRunHoldOutbox {
     }
 
     private static void insert(Connection connection, String sql, String workItemId) throws SQLException {
+        try (var ps = connection.prepareStatement(
+                "UPDATE work_delivery_effect SET parked_available=false WHERE work_item_id=? AND parked_available")) {
+            ps.setString(1, workItemId);
+            ps.executeUpdate();
+        }
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, workItemId);
             statement.executeUpdate();

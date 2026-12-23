@@ -23,6 +23,9 @@ public class RunResultSaga {
     private static final String MDC_RUN_ID = "runId";
 
     @Inject
+    dev.codespire.orchestrator.work.WorkDelivery delivery;
+
+    @Inject
     FactoryRunProjection projection;
 
     @Inject
@@ -62,6 +65,11 @@ public class RunResultSaga {
         // An observation is no run outcome: it is stored against the seat, and nothing below applies to it.
         if (result instanceof RunCredentialObserved observed) {
             credentials.observed(observed);
+            return;
+        }
+        // Readiness already projected and charged this build. Only the delivery attempt ended.
+        if (result instanceof RunResult.RunPublicationParked parked) {
+            delivery.parked(parked);
             return;
         }
         MDC.put(MDC_RUN_ID, result.runId());

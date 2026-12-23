@@ -12,7 +12,7 @@ import javax.sql.DataSource;
 import java.sql.*;
 import java.util.*;
 
-/** Encrypted execution, topology and two-result outbox. Every paid or publishing claim precedes IO. */
+/** Encrypted execution, topology and independently acknowledged results. Every paid or publishing claim precedes IO. */
 @ApplicationScoped
 public class WorkRunStore {
     @Inject DataSource dataSource;
@@ -24,7 +24,12 @@ public class WorkRunStore {
 
     public record Held(RunCommand.ExecuteWorkRun execution, RunUnitSpec unit, String unitId,
                        String state, RunResult.RunWorkReady ready, RunResult terminal,
-                       RunCommand.PublishWorkRun permit, java.time.Instant updatedAt) {}
+                       RunCommand.PublishWorkRun permit, java.time.Instant updatedAt, boolean parkedChecked) {
+        Held(RunCommand.ExecuteWorkRun execution, RunUnitSpec unit, String unitId, String state,
+             RunResult.RunWorkReady ready, RunResult terminal, RunCommand.PublishWorkRun permit, java.time.Instant updatedAt) {
+            this(execution, unit, unitId, state, ready, terminal, permit, updatedAt, false);
+        }
+    }
 
     public void revoke(RunCommand.HoldWorkRun command) {
         update("INSERT INTO runworker.work_publication_revocation(run_id,binding) VALUES (?,?) ON CONFLICT DO NOTHING",
@@ -134,10 +139,49 @@ public class WorkRunStore {
             throw new IllegalArgumentException("A terminal result is required");
         update("""
                 UPDATE runworker.work_run SET final_result=?,state='finished',release_pending=?,updated_at=now()
-                WHERE run_id=? AND final_result IS NULL
+                WHERE run_id=? AND final_result IS NULL AND state<>'parked'
                 """, encode(result.runId(), "final", result),
                 result instanceof RunResult.RunFinished finished && finished.pushedRef()!=null
                         && !finished.agentUnobserved(), result.runId());
+    }
+
+    /** A single commit spends the permit and queues the refusal. Even a stale observer cannot finish a parked run. */
+    public boolean park(Held held) {
+        var permit = held.permit().permit();
+        if (!permit.reviewFix()) throw new IllegalArgumentException("Only review repairs can be parked");
+        return update("""
+                UPDATE runworker.work_run SET state='parked',parked_result=?,checkpoint_lost=false,
+                    parked_sent_at=NULL,parked_checked_at=NULL,updated_at=now()
+                WHERE run_id=? AND state='publishing' AND permit_id=? AND binding=? AND final_result IS NULL
+                """, notification(held, true), held.execution().runId(), permit.deliveryAttemptId(),
+                permit.work().publicationKey()) == 1;
+    }
+
+    private byte[] notification(Held held, boolean available) {
+        var permit = held.permit().permit();
+        String id = held.execution().runId();
+        return encode(id, "parked", new RunResult.RunPublicationParked(id, permit.work(), permit.deliveryAttemptId(),
+                permit.head(), permit.expectedRemoteHead(), available));
+    }
+
+    /** Retry post-commit runtime cleanup after a crash. Recheck retained storage even after broker acknowledgement. */
+    public void checked(Held held, boolean available) {
+        update("""
+                UPDATE runworker.work_run SET parked_checked_at=now(),checkpoint_lost=NOT ?,
+                    parked_result=CASE WHEN ? THEN parked_result ELSE ? END,
+                    parked_sent_at=CASE WHEN ? THEN parked_sent_at ELSE NULL END
+                WHERE run_id=? AND state='parked' AND permit_id=? AND NOT checkpoint_lost
+                """, available, available, notification(held, false), available, held.execution().runId(),
+                held.permit().permit().deliveryAttemptId());
+    }
+
+    /** A cancellation is the only terminal path out of parking. The removal remains owed across restarts. */
+    public void dropParked(Held held, RunResult cancellation) {
+        String id = held.execution().runId();
+        update("""
+                UPDATE runworker.work_run SET final_result=?,state='finished',release_pending=true,updated_at=now()
+                WHERE run_id=? AND state='parked' AND permit_id=? AND final_result IS NULL
+                """, encode(id, "final", cancellation), id, held.permit().permit().deliveryAttemptId());
     }
 
     public List<Held> unfinished() {
@@ -145,14 +189,18 @@ public class WorkRunStore {
         try (Connection c=dataSource.getConnection(); PreparedStatement ps=c.prepareStatement(
                 """
                 SELECT * FROM runworker.work_run WHERE state IN ('building','publishing')
-                    OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.run_claim c
+                    OR (state='parked' AND held_by=? AND NOT checkpoint_lost
+                        AND (parked_checked_at IS NULL OR parked_checked_at < now() - interval '1 minute'))
+                    OR (state IN ('ready','parked') AND EXISTS (SELECT 1 FROM runworker.run_claim c
                         WHERE c.run_id=work_run.run_id AND c.slot='cancel'))
-                    OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.work_publication_revocation h
+                    OR (state IN ('ready','parked') AND EXISTS (SELECT 1 FROM runworker.work_publication_revocation h
                         WHERE h.run_id=work_run.run_id AND h.binding=work_run.binding))
-                ORDER BY updated_at LIMIT 20
-                """);
-             ResultSet rows=ps.executeQuery()) {
-            while(rows.next())held.add(read(rows));
+                ORDER BY COALESCE(parked_checked_at,updated_at) LIMIT 20
+                """)) {
+            ps.setString(1,arm());
+            try (ResultSet rows=ps.executeQuery()) {
+                while(rows.next())held.add(read(rows));
+            }
         } catch(SQLException e){throw database(e);}
         return List.copyOf(held);
     }
@@ -221,15 +269,19 @@ public class WorkRunStore {
     public List<RunResult> pendingResults() {
         List<RunResult> results = new ArrayList<>();
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT run_id,ready_result,final_result,ready_sent_at,final_sent_at FROM runworker.work_run
+                SELECT run_id,ready_result,final_result,ready_sent_at,final_sent_at,parked_result,parked_sent_at,parked_checked_at,state FROM runworker.work_run
                 WHERE (ready_result IS NOT NULL AND ready_sent_at IS NULL)
                    OR (final_result IS NOT NULL AND final_sent_at IS NULL)
+                   OR (state='parked' AND parked_checked_at IS NOT NULL AND parked_sent_at IS NULL)
                 ORDER BY updated_at LIMIT 20
                 """); ResultSet rows = ps.executeQuery()) {
             while (rows.next()) {
                 String id = rows.getString("run_id");
                 if (rows.getTimestamp("ready_sent_at") == null && rows.getBytes("ready_result") != null)
                     results.add(decode(id, "ready", rows.getBytes("ready_result"), RunResult.class));
+                if ("parked".equals(rows.getString("state")) && rows.getTimestamp("parked_checked_at") != null
+                        && rows.getTimestamp("parked_sent_at") == null)
+                    results.add(decode(id, "parked", rows.getBytes("parked_result"), RunResult.class));
                 if (rows.getTimestamp("final_sent_at") == null && rows.getBytes("final_result") != null)
                     results.add(decode(id, "final", rows.getBytes("final_result"), RunResult.class));
             }
@@ -238,6 +290,13 @@ public class WorkRunStore {
     }
 
     public void acknowledged(RunResult result) {
+        if (result instanceof RunResult.RunPublicationParked parked) {
+            update("""
+                    UPDATE runworker.work_run SET parked_sent_at=now()
+                    WHERE run_id=? AND state='parked' AND permit_id=? AND checkpoint_lost=?
+                    """, parked.runId(), parked.deliveryAttemptId(), !parked.available());
+            return;
+        }
         if (result instanceof RunResult.RunWorkReady) {
             update("UPDATE runworker.work_run SET ready_sent_at=now() WHERE run_id=? AND ready_result IS NOT NULL", result.runId());
         } else {
@@ -251,7 +310,8 @@ public class WorkRunStore {
                 decode(id, "unit", row.getBytes("unit_spec"), RunUnitSpec.class), row.getString("unit_id"), row.getString("state"),
                 decode(id, "ready", row.getBytes("ready_result"), RunResult.RunWorkReady.class),
                 decode(id, "final", row.getBytes("final_result"), RunResult.class),
-                decode(id, "permit", row.getBytes("permit"), RunCommand.PublishWorkRun.class),row.getTimestamp("updated_at").toInstant());
+                decode(id, "permit", row.getBytes("permit"), RunCommand.PublishWorkRun.class),row.getTimestamp("updated_at").toInstant(),
+                row.getTimestamp("parked_checked_at") != null);
     }
 
     byte[] encode(String id, String slot, Object value) {

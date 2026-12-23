@@ -138,7 +138,7 @@ public class WorkPublicationClaims {
     }
 
     private static boolean isFor(WorkRunStore.Held held, WorkPublicationPermit permit) {
-        return "ready".equals(held.state()) && held.ready() != null
+        return "ready".equals(held.state()) && held.permit() == null && held.ready() != null
                 && held.execution().work().equals(permit.work())
                 && held.ready().head().equals(permit.head());
     }
@@ -165,7 +165,8 @@ public class WorkPublicationClaims {
     /** @return false when the permit ended, or was cancelled or revoked, since {@link #isAllowedNow} was asked */
     private boolean publishing(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-                UPDATE runworker.work_run SET state='publishing',permit=?,permit_id=?,updated_at=now() WHERE run_id=? AND
+                UPDATE runworker.work_run SET state='publishing',permit=?,permit_id=?,updated_at=now() WHERE run_id=?
+                  AND state='ready' AND permit_id IS NULL AND
                 """ + ALLOWED_NOW)) {
             ps.setBytes(1, store.encode(request.runId(), "permit", request));
             ps.setObject(2, request.permit().deliveryAttemptId());

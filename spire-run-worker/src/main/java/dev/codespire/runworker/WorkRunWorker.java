@@ -15,7 +15,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 
-/** Held execution and publisher-only resumption, backed by durable claims and two independent result slots. */
+/** Held execution and publisher-only resumption, backed by durable claims and independent result slots. */
 @ApplicationScoped
 public class WorkRunWorker {
     private static final Logger LOG=Logger.getLogger(WorkRunWorker.class);
@@ -130,6 +130,13 @@ public class WorkRunWorker {
                 if("publishing".equals(held.state())) {
                     if(unit.isPresent() && store.claimPublicationRecovery(id,horizon.orElseThrow()))
                         new HeldPublication(this,publication).publish(store.find(id).orElseThrow(),unit.orElseThrow(),true);
+                } else if ("parked".equals(held.state())) {
+                    if (cancelled(id) || store.revoked(held.execution())) {
+                        store.dropParked(held, cancelledResult(held.execution(), held.ready())
+                                .withPayer(held.execution().execution().payer()));
+                    } else {
+                        checkParked(held, unit, publication);
+                    }
                 } else if("ready".equals(held.state()) && (cancelled(id) || store.revoked(held.execution()))) {
                     unit.ifPresent(publication::cancel);
                     store.terminal(cancelledResult(held.execution(),held.ready()));
@@ -157,6 +164,13 @@ public class WorkRunWorker {
             catch(RuntimeException failure){LOG.warnf("run %s: published workspace cleanup deferred (%s)",held.execution().runId(),failure.getClass().getSimpleName());}
         }
         flushResults();
+    }
+
+    /** Only after the last writer ended and its outcome committed may we remove its pod and credentials. */
+    void checkParked(WorkRunStore.Held held, Optional<RunHandle> unit, PublicationRuntime publication) {
+        var retained = unit.filter(publication::publicationHeld);
+        if (!held.parkedChecked()) retained.ifPresent(publication::park);
+        store.checked(held, retained.filter(publication::checkpointReadable).isPresent());
     }
 
     /**
@@ -221,6 +235,7 @@ public class WorkRunWorker {
         else if(!store.releasedWhenGone(id))return;
         leases.release(id);
         LiveSecrets.forget(id);
+        LiveSecrets.forget(id+PUBLICATION_SECRETS);
     }
 
     void releasePublished(WorkRunStore.Held held,PublicationRuntime publication) {

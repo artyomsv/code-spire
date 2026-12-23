@@ -34,7 +34,7 @@ final class HeldPublication {
         try {
             Optional<RunResult> result = observed(held, handle, recovering);
             if (result.isPresent()) {
-                record(held, result.orElseThrow());
+                record(held, handle, result.orElseThrow());
             }
         } catch (WorkerStopped stopped) {
             // The row stays 'publishing' and its lease ages: the next worker observes the same publisher.
@@ -63,9 +63,15 @@ final class HeldPublication {
     }
 
     /** Paid usage and publication evidence are durable before any deletion or send. */
-    private void record(WorkRunStore.Held held, RunResult observed) {
+    private void record(WorkRunStore.Held held, RunHandle handle, RunResult observed) {
         String id = held.execution().runId();
         boolean isStopped = worker.cancelled(id) || worker.store.revoked(held.execution());
+        // Only the leased repair protocol reports INTERNAL after reading the original head back.
+        if (!isStopped && held.permit().permit().reviewFix() && observed instanceof RunResult.RunFailed failed
+                && "PUSH_REJECTED".equals(failed.cause()) && "INTERNAL".equals(failed.detail())) {
+            if (worker.store.park(held)) worker.checkParked(held, Optional.of(handle), publication);
+            return;
+        }
         RunResult result = isStopped ? worker.cancelledResult(held.execution(), observed) : observed;
         worker.store.terminal(result.withPayer(held.execution().execution().payer()));
         worker.releasePublished(worker.store.find(id).orElseThrow(), publication);
@@ -105,7 +111,7 @@ final class HeldPublication {
             }
             return reconcile(held, handle, requested, outcome);
         }
-        if (!end.salvaged() && !"PUSH_REJECTED".equals(cause)) {
+        if (!end.salvaged() && (repair || !"PUSH_REJECTED".equals(cause))) {
             // A restarted publisher may already have written remotely. Keep its claim
             // recoverable until the actual log/exit is observed, even if cancel raced it.
             return Optional.empty();

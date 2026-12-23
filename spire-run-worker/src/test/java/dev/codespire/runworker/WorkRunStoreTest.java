@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 class WorkRunStoreTest {
     @Inject WorkRunStore store;
+    @Inject RunRuntime runtime;
     @Inject WorkPublicationClaims publications;
     @Inject RunClaimStore claims;
     @Inject DataSource dataSource;
@@ -132,6 +133,61 @@ class WorkRunStoreTest {
         assertThrows(IllegalStateException.class,()->store.buildResult(ready(command)));
         assertEquals("building",store.find(command.runId()).orElseThrow().state());
         assertTrue(pending(command.runId()).isEmpty());
+    }
+
+    @Test void aSpentPermitAndItsOutboxSurviveBothCrashWindows() {
+        var command = prepared();
+        String id = command.runId();
+        var ready = ready(command);
+        store.recordUnit(id, "TEST-unit");
+        store.buildResult(ready);
+        store.acknowledged(ready);
+        var original = permit(command, command.work(), ready.head(), Instant.now().minusSeconds(1), Instant.now().plusSeconds(60));
+        var permit = original.permit().onExistingBranch("a".repeat(40), "c".repeat(40)).forReviewFix();
+        var request = new RunCommand.PublishWorkRun(id, permit, original.scmCredential());
+        assertTrue(publications.claim(request));
+        var publishing = store.find(id).orElseThrow();
+        assertTrue(store.park(publishing));
+        assertFalse(store.park(publishing));
+
+        var restarted = new WorkRunStore();
+        restarted.dataSource = dataSource;
+        restarted.mapper = mapper;
+        restarted.encryption = encryption;
+        restarted.runtime = runtime;
+        var parked = restarted.find(id).orElseThrow();
+        assertEquals("parked", parked.state());
+        assertEquals(ready, parked.ready());
+        assertEquals(request, parked.permit());
+        assertEquals("TEST-unit", parked.unitId());
+        assertEquals(unit(id), parked.unit());
+        assertEquals(command, parked.execution());
+        assertFalse(parked.parkedChecked());
+        assertTrue(pending(id).isEmpty(), "storage must be checked before advertising availability");
+        assertFalse(publications.claim(request));
+        assertFalse(restarted.claimPublicationRecovery(id, Instant.now().plusSeconds(60)));
+        assertFalse(restarted.awaitingRelease().contains(parked));
+        var cancelled = new RunResult.RunFailed(id, "CANCELLED", "TEST-stop", false, ready.tokenUsage(), List.of());
+        restarted.terminal(cancelled);
+        assertNull(store.find(id).orElseThrow().terminal());
+
+        restarted.checked(parked, true);
+        var notice = new RunResult.RunPublicationParked(id, command.work(), permit.deliveryAttemptId(),
+                ready.head(), permit.expectedRemoteHead(), true);
+        assertEquals(List.of(notice), pending(id));
+        assertTrue(restarted.pendingResults().contains(notice), "a crash after send repeats the same notification");
+        restarted.acknowledged(notice);
+        assertTrue(pending(id).isEmpty());
+        assertEquals("parked", store.find(id).orElseThrow().state());
+        restarted.checked(parked, false);
+        store.acknowledged(notice);
+        store.checked(parked, true);
+        assertFalse(assertInstanceOf(RunResult.RunPublicationParked.class, pending(id).getFirst()).available());
+        store.revoke(new RunCommand.HoldWorkRun(id, command.work()));
+        restarted.dropParked(parked, cancelled);
+        assertEquals(List.of(cancelled), pending(id));
+        assertTrue(store.awaitingRelease().stream().anyMatch(row -> id.equals(row.execution().runId())));
+        assertFalse(publications.claim(request));
     }
 
     @Test void publicationClaimCommitsThePermitBeforeAnyIo() {

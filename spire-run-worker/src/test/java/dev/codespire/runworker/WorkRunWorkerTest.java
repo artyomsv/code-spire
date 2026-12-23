@@ -46,6 +46,19 @@ class WorkRunWorkerTest {
         @Override public Optional<Held> find(String id){return Optional.of(new Held(stored,retained,"TEST-unit",state,ready,terminal,permit,Instant.now().minusSeconds(120)));}
         @Override public void buildResult(RunResult result){events.add("build-result");pending.add(result);if(!(result instanceof RunResult.RunWorkReady))terminal=result;}
         @Override public void terminal(RunResult result){events.add("terminal");terminal=result;state="finished";pending.add(result);}
+        @Override public boolean park(Held row) {
+            assertEquals("publishing", state);
+            state = "parked";
+            events.add("park");
+            return true;
+        }
+        @Override public void checked(Held row, boolean available) {
+            if (events.contains("checked") && available) return;
+            events.add("checked");
+            pending.add(new RunResult.RunPublicationParked(command.runId(), command.work(),
+                    permit.permit().deliveryAttemptId(), ready.head(), permit.permit().expectedRemoteHead(), available));
+        }
+        @Override public void dropParked(Held row, RunResult result) { terminal(result); }
         @Override public List<RunResult> pendingResults(){return List.copyOf(pending);}
         @Override public void acknowledged(RunResult result){events.add("ack-result");pending.remove(result);}
         @Override public void released(String id){events.add("released");}
@@ -310,11 +323,46 @@ class WorkRunWorkerTest {
         observationLines = List.of("""
                 {"event":"failed","cause":"REMOTE_HEAD_UNCHANGED"}""");
         worker.recover();
-        var result = assertInstanceOf(RunResult.RunFailed.class, terminal);
-        assertEquals("PUSH_REJECTED", result.cause());
-        assertEquals("INTERNAL", result.detail());
-        assertEquals(ready.tokenUsage(), result.tokenUsage());
+        assertNull(terminal);
+        var result = assertInstanceOf(RunResult.RunPublicationParked.class, reported.getFirst());
+        assertTrue(result.available());
+        assertEquals(permit.permit().deliveryAttemptId(), result.deliveryAttemptId());
+        assertEquals(ready.head(), result.head());
+        assertEquals("parked", state);
+        assertEquals(0, deletions);
         assertEquals(0, launches);
+    }
+
+    @Test void exhaustedRepairSurvivesAFailedSendUntilStop() throws Exception {
+        unresolvedRepair();
+        publisherLines = List.of("""
+                {"event":"failed","cause":"PUSH_REJECTED","detail":"INTERNAL"}""");
+        reportAccepted = false;
+        worker.publish(permit);
+        assertEquals("parked", state);
+        assertTrue(events.indexOf("park") < events.indexOf("checked"));
+        reportAccepted = true;
+        worker.recover();
+        assertEquals(2, reported.size());
+        assertEquals(reported.getFirst(), reported.getLast());
+        assertNull(terminal);
+        assertEquals(0, deletions);
+        revoked = true;
+        worker.recover();
+        assertEquals("CANCELLED", assertInstanceOf(RunResult.RunFailed.class, terminal).cause());
+        assertEquals(1, publications);
+        assertEquals(0, launches);
+    }
+
+    @Test void lostStorageWithdrawsAvailabilityWithoutRunningAnotherPublisher() throws Exception {
+        unresolvedRepair();
+        publisherLines = List.of("""
+                {"event":"failed","cause":"PUSH_REJECTED","detail":"INTERNAL"}""");
+        worker.publish(permit);
+        present = false;
+        worker.recover();
+        assertFalse(assertInstanceOf(RunResult.RunPublicationParked.class, reported.getLast()).available());
+        assertEquals(1, publications);
     }
 
     @Test void anUnresolvedRepairIsObservedReadOnlyUntilDeliveryIsKnown() throws Exception {

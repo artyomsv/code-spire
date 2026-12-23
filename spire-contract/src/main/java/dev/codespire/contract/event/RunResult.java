@@ -13,6 +13,7 @@ import java.util.Objects;
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
 @JsonSubTypes({
         @JsonSubTypes.Type(value = RunResult.RunStarted.class, name = "RunStarted"),
+        @JsonSubTypes.Type(value = RunResult.RunPublicationParked.class, name = "RunPublicationParked"),
         @JsonSubTypes.Type(value = RunResult.RunWorkReady.class, name = "RunWorkReady"),
         @JsonSubTypes.Type(value = RunWorkArtifact.class, name = "RunWorkArtifact"),
         @JsonSubTypes.Type(value = RunReviewArtifact.class, name = "RunReviewArtifact"),
@@ -20,7 +21,7 @@ import java.util.Objects;
         @JsonSubTypes.Type(value = RunResult.RunFailed.class, name = "RunFailed"),
         @JsonSubTypes.Type(value = RunCredentialObserved.class, name = "RunCredentialObserved")
 })
-public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
+public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunPublicationParked, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
         RunResult.RunFinished, RunResult.RunFailed, RunCredentialObserved {
 
     String runId();
@@ -56,6 +57,22 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
         public RunStarted withPayer(HarnessPayer member) {
             return new RunStarted(runId, providerRunId, member);
         }
+    }
+
+    /** A spent review permit after INTERNAL refusal and an unchanged destination. Readiness paid for the build.
+     * A subsequent loss of the checkpoint for this attempt can only withdraw availability. */
+    record RunPublicationParked(String runId, dev.codespire.contract.work.WorkRunBinding work,
+                                java.util.UUID deliveryAttemptId, String head, String reviewedHead,
+                                boolean available) implements RunResult {
+        public RunPublicationParked {
+            Objects.requireNonNull(runId);
+            Objects.requireNonNull(work);
+            Objects.requireNonNull(deliveryAttemptId);
+            if (!head.matches("[0-9a-f]{40}") || !reviewedHead.matches("[0-9a-f]{40}"))
+                throw new IllegalArgumentException("Publication requires full commit ids");
+        }
+
+        @Override public RunPublicationParked withPayer(HarnessPayer member) { return this; }
     }
 
     /**
