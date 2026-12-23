@@ -32,7 +32,7 @@ dependencies {
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-    testImplementation("org.wiremock:wiremock:3.13.2")
+    testImplementation("org.wiremock:wiremock:3.13.3")
 
     // The real S3-compatible server that the tests of this module and of the later build storage tasks share.
     testFixturesApi("org.testcontainers:testcontainers:2.0.5")
