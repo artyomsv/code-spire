@@ -359,6 +359,9 @@ first check that the original command has ended and verify the factory author, r
 number, branches and exact head against the confirmed preview. Only then close that request
 manually, leaving its branch in place. Refresh and confirm the reserved choice to finish.
 If the target changed or a merge is possible, leave the item blocked and investigate.
+Save the preview, timestamp and forge activity for the administrator. A push between the final
+read and the close can leave a request closed at another commit. The factory cannot safely
+start the next generation in that case. Do not delete the branch or clear the reservation.
 
 Choose **Start over** if the ticket has changed and you want fresh drafts. Enter a note and choose
 **Resume work**. Before choosing **Confirm restart**, check the new generation, configured base
@@ -416,16 +419,51 @@ a fresh review decision. Once authorized, the reviewer gets a fresh request even
 reviewed commit. A clean review advances normally. Blocking findings follow the usual review fix
 rules. An exhausted build allowance still permits review, but a fix needs another run.
 
+#### Choosing within the run limit
+
 | Choice | What would happen | Minimum build runs |
 |---|---|---|
 | Continue | Keep this generation, approved work, completed steps and usable checkpoints. Keep the pull request open on its current head. | Zero for fresh review or a land decision. One retry for a build plus one per later step. A standalone fix costs one. |
 | Go back to the plan decision | Keep the approved drafts in a new generation. Clear execution and checkpoints. Await approval before rebuilding from the configured base. | One per plan step after approval. |
 | Start over | Start a generation from the current ticket with fresh drafts and approvals. Discard old progress and checkpoints. | Zero for drafting. The new plan determines the total. |
 
-Both restarts leave existing branches intact.
+With five of eight runs spent, three remain. Retrying step two of four can finish exactly
+within that allowance if every build succeeds. Returning to the four-step plan needs four runs
+and is unavailable. With all eight spent, a delivered item can still request review or a land
+decision. A subsequent fix would need another run.
+
+Both restarts leave existing branches intact. During a delivered fix build both are unavailable
+even when the head is unchanged. Continue the original repair if the targets still match.
+If a choice is disabled, read its reason before acting. Restore access to missing evidence,
+check the ticket labels and current policy, and refresh the preview. A missing checkpoint or
+changed base can require a separate restart decision. A refresh cannot restore spent runs.
 Compare the prepared commit with the prepared base's current head to spot base changes.
 Compare the recorded delivered head with the work branch to spot a push. A completed empty step
 still counts as completed. Runs spent carry across generations. Extra retries and fixes use more runs.
+
+#### Live verification of Continue at review
+
+**Pending human verification.** The automated matrix uses a simulated forge and worker.
+For the live check, use a suspended item at review with a delivered pull request. Prefer a
+completed multi-step plan and a previously reviewed head. Record the deployment version,
+repository, item link, operator and UTC time. Keep the branch stable during the check.
+
+1. Open the item and its pull request. Copy the first row below from the dashboard, the
+   preview and the forge. Include the most recent reviewer request or record its absence.
+2. Select **Continue**, enter a note identifying the check and choose **Resume work**.
+   Answer a fresh review approval if required. Stop if a plan or build approval appears.
+3. As soon as review starts, capture the second row before any findings can trigger a fix.
+   Link the new review round or request and the item history showing the resume note.
+
+| Observation (UTC) | Generation | Pull request URL | Work branch and full head SHA | Reviewer request time and round or link | Completed steps | Build runs spent / limit |
+|---|---|---|---|---|---|---|
+| Before | | | | | | |
+| After | | | | | | |
+
+Pass only if a fresh review targets the recorded current head on the same open pull request,
+generation and branch, with unchanged completed steps and no new build. Record discrepancies
+and keep [the live check](../UNVERIFIED.md#suspended-work-recovery-2026-12-23) pending until
+a person records both observations and supporting links.
 
 ## 5. The push gate
 

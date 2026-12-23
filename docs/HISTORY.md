@@ -4759,7 +4759,7 @@ artyomsv/code-spire#682 there is none.
 **To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
 an older one cannot read. A deleted place has no keys, and the older setting page cannot read it. Then use the backup.
 
-## 2026-12-23 — Suspended work preview
+## 2026-12-23 — Resume suspended work or restart from the configured base
 
 Added an administrator read for suspended items after the four-step delivery of artyomsv/code-spire#645.
 It separates the prepared and configured bases from the delivered head, checks current evidence and
@@ -4782,6 +4782,12 @@ no build runs. The new plan must fit the remaining budget.
 V166 records the restart choice, operator, encrypted note, old pull request, branches, observed head
 and closure outcome. A suspended generated item at review or land can now restart after confirmed
 closure. Recovery reads that same pull request. It never sends a second close or deletes a branch.
+
+The regression behind this change followed delivery of artyomsv/code-spire#652. Returning
+to plan approval would have repeated four completed builds. The automated matrix covers
+three choices at review, a delivered fix build and land, each with the original head and a
+human push. Four cases preserve the suspension because a fix holds the pull request.
+The [live review check](factory/AUTONOMY.md#live-verification-of-continue-at-review) remains pending.
 
 ### Draining restart requests after V166
 

@@ -3088,6 +3088,12 @@ account windows in the [live table](factory/REQUEST-BASELINE.md#live-account-com
 
 ## Suspended work recovery (2026-12-23)
 
+**Live proof pending.** Use the [before-and-after recording template](factory/AUTONOMY.md#live-verification-of-continue-at-review).
+`WorkResumeMatrixIT` exercises 18 scenarios with a simulated forge, including four refused
+restarts during delivered fixes. `WorkResumeStepsIT` covers four completed builds at the limit
+and `WorkResumeBuildIT` covers a parked predecessor before publication. These checks cannot
+establish that a real reviewer receives the request.
+
 The administrator preview has not been observed against a live forge. Compare the displayed branch,
 base, pull request and remaining runs with a suspended delivered item and verify that repeated reads
 leave its history and runs unchanged. Continue at delivered review is unverified. A person with dashboard

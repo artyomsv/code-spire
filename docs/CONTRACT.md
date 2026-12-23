@@ -425,23 +425,37 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   null when unknown. `builds.shortfall` compares a known minimum to remaining runs.
 - `CONTINUE` supports delivered review and land, ordinary builds before publication and interrupted review
   or land fix builds. Landed items and uncertain merges still block recovery.
-- `BACK_TO_PLAN` requires a suspended ordinary build, no recorded pull request or delivery attempt,
-  a registered generated draft with both approvals, matching stored contents and bindings, and enough
+- Both restarts support ordinary builds before publication and delivered review or land. An
+  unconfirmed delivery or merge, a competing repair or an interrupted delivered fix blocks
+  restart. Without a pull request there is no close. A previous generation's delivery must
+  have an applied closure before another unpublished restart.
+- For a delivered restart the server verifies delivery and push evidence, repository, factory
+  author, number, URL, both branches, head and unmerged state. V166 stores one reservation per
+  item and generation in `work_restart_close`. Only the reserving command can claim a send.
+  The adapter inspects the target again before closing. The server must observe the same
+  request closed unmerged at the reserved head before applying the new generation. A close
+  notification alone cannot release the hold. The branch stays intact. Successful delivery
+  uses another branch and pull request.
+- During recovery, `reservedRestart` names the only choice that can finish. Preview
+  `closeState` is `uncertain` for a matching open request, `unverified` when identity or
+  outcome cannot be confirmed, or `closed` for confirmed closure. Both fields are null without
+  a pending reservation. A 409 with `restart_close_uncertain` can follow a successful forge
+  write. Refresh the preview and [reconcile the original request](factory/AUTONOMY.md#preview-recovery-after-takeover).
+  Retrying reads the forge without sending another close.
+- `BACK_TO_PLAN` requires a registered generated draft with both approvals, matching stored contents and bindings, and enough
   remaining runs for the whole plan. Confirmation rechecks the preview before POST. The server checks
   the evidence again and records `OPERATOR_RESUMED` with reason `resume_back_to_plan`, administrator,
   note, configured base head and incremented generation. Usage carries over. Old runs are held.
   The new plan gate binds the full preparation including base and build settings. Approval checks
   the base and setup again. The first build uses normal build policy and rechecks the pinned base
-  at dispatch. No draft run or forge closure is requested.
-- `START_OVER` requires a suspended ordinary build with no recorded pull request or delivery attempt,
-  a generated item, enabled intake, specification and plan phases, available draft execution and a
+  at dispatch. No draft run is requested.
+- `START_OVER` requires a generated item, enabled intake, specification and plan phases, available draft execution and a
   confirmed configured base. Confirmation binds the current ticket and base. The server holds old runs
   and records `OPERATOR_RESUMED` with reason `resume_start_over`, administrator, note, observed base head
   and one new generation. The admission ceiling and usage carry over. Execution, cursor, preparation,
   drafts and approvals are cleared. Normal intake and draft policy apply. The specification run reads
   the current ticket and configured base at dispatch. Its commit carries through planning and build.
   Drafting consumes zero build runs. The plan prompt and validation use `WorkProgress.planStepBound`.
-  Neither restart is available for delivered items.
 - Continuing land requires a matching delivery, open pull request, work branch, prepared target and
   current authority. Pending merge observations or uncertain merge effects block it. The generation
   and build count stay fixed. Even under `auto_if_green`, a new land gate binds the current head.

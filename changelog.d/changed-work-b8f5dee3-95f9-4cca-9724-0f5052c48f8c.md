@@ -4,11 +4,13 @@ headline: Resume an interrupted build or request fresh review without repeating 
 - Compare continuing, returning to plan approval and starting over in Recheck and resume.
   See the affected pull request, branch heads, remaining build runs and reasons a choice is unavailable.
   Choose Continue at review and enter a note to request a fresh review on the current head.
-  The generation, completed steps and pull request stay in place.
+  The generation, completed steps and pull request stay in place. Review and land decisions
+  remain available even when no build runs remain.
 - Before publication, check the step, starting commit and minimum remaining builds. Continue retries
   the interrupted step if its starting point is still available and the remaining runs cover the plan.
 - Continue an interrupted review or land fix on the same pull request for one build run.
-  The retry keeps the repair targets, starts at the current branch tip and cannot overwrite a later push.
+  The retry keeps the repair targets and starts at the current branch tip. Both restarts stay
+  unavailable while the fix holds the pull request.
 - Continue at land asks for a new approval on the current commit without spending a build or merging.
   A changed head needs fresh review and passing forge checks before approval.
 - Before publication, confirm a return to plan approval to rebuild from step one on the configured
@@ -18,4 +20,5 @@ headline: Resume an interrupted build or request fresh review without repeating 
   must fit the remaining runs.
 - At suspended review or land, confirm either restart to close the verified old pull request
   once. Its branch and human commits stay intact. A successful rebuild delivers a new pull
-  request. If closure is uncertain, check the original request before finishing the restart.
+  request. If closure is uncertain, verify the original request and refresh the preview to
+  finish the reserved restart. The factory never sends a second close.
