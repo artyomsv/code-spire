@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import * as storeApi from '../buildStoreApi';
+import { testMessage } from './buildStoreForm';
 import { EARLIER, field, ON_S3, open, press, typeIn } from '../test/buildStoreCard';
 
 const DELETE = 'Delete bucket test-bucket, path old at https://s3.example.com';
@@ -35,6 +36,18 @@ it('asks first, says how long to wait, then deletes and keeps what is typed', as
   expect(screen.queryByText(/Somebody else changed/)).toBeNull();
   press('Save build storage');
   await waitFor(() => expect(put).toHaveBeenCalledWith(5, expect.objectContaining({ path: 'typed' })));
+});
+
+it('forgets the test that was made before a delete', async () => {
+  vi.spyOn(storeApi, 'deleteBuildStore').mockResolvedValue({ ...ON_S3, revision: 5 });
+  await open({ ...ON_S3, earlier: [EARLIER] });
+  typeIn('Path', 'typed');
+  press('Test');
+  await screen.findByText(testMessage({ ok: true, cause: null }));
+  press(DELETE);
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+  await screen.findByText('The S3 place is deleted.');
+  expect(screen.queryByText(testMessage({ ok: true, cause: null }))).toBeNull();
 });
 
 it('shows the setting of another admin that the answer to a delete brings', async () => {

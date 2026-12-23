@@ -75,7 +75,7 @@ final class HandoffUpload {
         }
     }
 
-    private Path sealed(KeptWorkCipher cipher, Path bundle, Path target) throws IOException {
+    Path sealed(KeptWorkCipher cipher, Path bundle, Path target) throws IOException {
         try (InputStream content = new TimedStream(Files.newInputStream(bundle), budget::left);
              OutputStream out = Files.newOutputStream(target)) {
             cipher.seal(content, out);

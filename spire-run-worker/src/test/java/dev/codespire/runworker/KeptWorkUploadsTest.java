@@ -207,7 +207,7 @@ class KeptWorkUploadsTest {
     private RunResult launched(RunCommand.ExecuteWorkRun command, SendingRuntime arm, String checkpoint) {
         HeldRunLauncherTest build = new HeldRunLauncherTest();
         build.fixture();
-        arm.publisherLines = List.of(checkpoint, PROVED);
+        arm.publisherLines = List.of(checkpoint, PROVED.replace(HeldBuildFixture.HEAD, HeldRunLauncherTest.HEAD));
         build.launcher.runtime = arm;
         WorkRunWorker worker = new WorkRunWorker();
         worker.runtime = arm;

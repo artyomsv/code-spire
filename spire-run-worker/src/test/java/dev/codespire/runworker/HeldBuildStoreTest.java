@@ -9,6 +9,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.contract.store.SealedBuildStore;
 import dev.codespire.contract.work.WorkPublicationPermit;
+import dev.codespire.encryption.EncryptionService;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import java.nio.charset.StandardCharsets;
@@ -34,6 +35,9 @@ class HeldBuildStoreTest extends HeldBuildCase {
 
     @Inject
     HeldDisks disks;
+
+    @Inject
+    EncryptionService encryption;
 
     /** A deleted store must leave no copy of its keys, not in an encrypted command either. */
     @Test
@@ -65,7 +69,7 @@ class HeldBuildStoreTest extends HeldBuildCase {
             ps.setObject(1, check.attemptId());
             try (ResultSet row = ps.executeQuery()) {
                 assertTrue(row.next());
-                return new String(verifies.encryption.decrypt(row.getBytes(1), "work-verify:" + check.attemptId() + ":command"),
+                return new String(encryption.decrypt(row.getBytes(1), "work-verify:" + check.attemptId() + ":command"),
                         StandardCharsets.UTF_8);
             }
         }
@@ -119,6 +123,18 @@ class HeldBuildStoreTest extends HeldBuildCase {
         assertFalse(declined.decline(permit));
 
         assertEquals(List.of(), reportsOf(held));
+    }
+
+    /** The claim of the same permit holds this lock, so only one of the two happens. */
+    @Test
+    void aRefusalWaitsForWhoeverUsesTheBuild() throws Exception {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        Future<Boolean> refusal;
+        try (LockHolder claim = new LockHolder(held)) {
+            refusal = threads.submit(() -> declined.decline(permitOf(held)));
+            until(() -> claim.waiting() == 1);
+        }
+        assertTrue(refusal.get(30, TimeUnit.SECONDS));
     }
 
     @Test

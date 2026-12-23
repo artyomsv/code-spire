@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -18,6 +19,7 @@ import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 /** The row of a delivery whose build is in a build store: what it keeps, when it is looked at, and who may end it. */
 @QuarkusTest
@@ -99,12 +101,35 @@ class WorkDeliveryStoreIT extends WorkBuildStoreCase {
     void aPermitThatWasTakenBackDoesNotExpire() throws Exception {
         aDeliveryFromAStore();
         delivery.advance(attempt);
+
+        expireAfter(() -> saga.on(unanswered()));
+
+        assertEquals(1, effects(attempt, "state = 'pending' AND reason = 'build_store_unavailable'"));
+        assertTrue(cancelled.isEmpty());
+        assertEquals("active", store.load(permits.getLast().permit().work().workItemId()).workflowStatus());
+    }
+
+    /** By then the delivery has another permit, and that one is still good. */
+    @Test
+    void aNewerPermitDoesNotExpireWithTheOldOne() throws Exception {
+        aDeliveryFromAStore();
+        delivery.advance(attempt);
+
+        expireAfter(() -> execute("UPDATE work_delivery_effect SET permit_expires_at = permit_expires_at + INTERVAL '1 minute'"
+                + " WHERE attempt_id = ?", attempt));
+
+        assertEquals(1, effects(attempt, "state = 'publishing'"));
+        assertTrue(cancelled.isEmpty());
+    }
+
+    /** One pass that finds the permit expired. The change happens after it read the row and before it stops the item. */
+    private void expireAfter(Executable change) {
         Instant expiry = permits.getLast().permit().expiresAt();
-        AtomicBoolean isSaid = new AtomicBoolean();
+        AtomicBoolean isChanged = new AtomicBoolean();
         QuarkusMock.installMockForType(new WorkClock() {
             @Override public Instant now() {
-                if (isSaid.compareAndSet(false, true)) {
-                    saga.on(unanswered());
+                if (isChanged.compareAndSet(false, true)) {
+                    assertDoesNotThrow(change);
                 }
                 return expiry;
             }
@@ -112,9 +137,6 @@ class WorkDeliveryStoreIT extends WorkBuildStoreCase {
 
         delivery.advance(attempt);
 
-        assertTrue(isSaid.get());
-        assertEquals(1, effects(attempt, "state = 'pending' AND reason = 'build_store_unavailable'"));
-        assertTrue(cancelled.isEmpty());
-        assertEquals("active", store.load(permits.getLast().permit().work().workItemId()).workflowStatus());
+        assertTrue(isChanged.get());
     }
 }

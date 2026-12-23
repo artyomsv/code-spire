@@ -92,10 +92,23 @@ class BundleProofTest {
         assertEquals(Optional.empty(), proved("c".repeat(40), TimeLimit.NONE));
     }
 
+    @Test
+    void aBundleOverTheCapIsNotProved() throws Exception {
+        try (PublishRepo clone = PublishRepo.cloneBranch(git.bare.toUri().toString(), "main", scratch(), null);
+             BundleProof proof = BundleProof.beforeAnyBundle(clone, git.base)) {
+            assertEquals(Optional.empty(), proof.digestOfOneThatRebuilds(new BundleProof.Question(git.handoff, git.agentHead(),
+                    Files.size(bundle(1)) - 1, TimeLimit.NONE)));
+        }
+    }
+
     /** The end of the time is said, and it is not the same as a build that cannot be rebuilt. */
     @Test
-    void theProofStopsAtTheEndOfItsTime() {
-        for (int allowed = 0; allowed < 4; allowed++) {
+    void theProofStopsAtTheEndOfItsTime() throws Exception {
+        AtomicInteger questions = new AtomicInteger();
+        assertTrue(proved(git.agentHead(), questions::incrementAndGet).isPresent());
+        // One for the bundle, one for its copy, one for its digest; git asks when it wants to.
+        assertTrue(questions.get() >= 3, "asked " + questions);
+        for (int allowed = 0; allowed < questions.get(); allowed++) {
             TimeLimit time = afterThisMany(allowed);
             assertThrows(OverException.class, () -> proved(git.agentHead(), time), "after " + allowed);
         }

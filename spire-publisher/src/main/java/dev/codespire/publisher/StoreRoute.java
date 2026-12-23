@@ -57,7 +57,7 @@ final class StoreRoute {
     private Hop plain(URI link) throws StoreUnavailableException {
         InetAddress[] found = addressesOf(link);
         for (InetAddress address : found) {
-            if (NetworkAddresses.isForbidden(address) || !NetworkAddresses.isPrivate(address)) {
+            if (!NetworkAddresses.isPrivate(address)) { // Loopback and link-local are not private either.
                 throw new StoreUnavailableException(StoreUnavailableException.ADDRESS_REFUSED);
             }
         }

@@ -122,15 +122,15 @@ class BuildStoreBroadcastTest extends BuildStoreFixture {
 
     @Test
     void aLongListIsSentInParts() {
-        List<SealedBuildStore> many = IntStream.range(0, BuildStoreBroadcast.STORES_IN_ONE + 1)
+        List<SealedBuildStore> many = IntStream.range(0, 21)
                 .mapToObj(number -> new SealedBuildStore(new UUID(0, number), 1, "TEST-sealed")).toList();
-        List<UUID> gone = IntStream.range(0, BuildStoreBroadcast.DELETED_IN_ONE + 1)
+        List<UUID> gone = IntStream.range(0, 1001)
                 .mapToObj(number -> new UUID(1, number)).toList();
 
         List<BuildStoresCurrent> parts = BuildStoreBroadcast.parts(new BuildStoresCurrent(many, gone));
 
-        assertEquals(List.of(BuildStoreBroadcast.STORES_IN_ONE, 1, 0, 0), parts.stream().map(part -> part.stores().size()).toList());
-        assertEquals(List.of(0, 0, BuildStoreBroadcast.DELETED_IN_ONE, 1), parts.stream().map(part -> part.deleted().size()).toList());
+        assertEquals(List.of(20, 1, 0, 0), parts.stream().map(part -> part.stores().size()).toList());
+        assertEquals(List.of(0, 0, 1000, 1), parts.stream().map(part -> part.deleted().size()).toList());
         assertEquals(many, parts.stream().flatMap(part -> part.stores().stream()).toList());
         assertEquals(gone, parts.stream().flatMap(part -> part.deleted().stream()).toList());
         assertEquals(List.of(), BuildStoreBroadcast.parts(new BuildStoresCurrent(List.of(), List.of())));

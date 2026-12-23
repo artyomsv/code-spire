@@ -123,6 +123,17 @@ class HandoffStoreTest extends StoredHandoffCase {
         assertEquals(0, store.requests);
     }
 
+    /** A large bundle takes its time to encrypt, so the time is asked there and not only before the request. */
+    @Test
+    void theEncryptionStopsAtTheEndOfTheTime() throws Exception {
+        Path bundle = Files.writeString(dir.resolve("TEST-copy"), "TEST content");
+        long[] asked = {0};
+        StoreBudget over = StoreBudget.of(Duration.ofNanos(1), () -> asked[0]++);
+
+        assertThrows(StoreUnavailableException.class, () -> new HandoffUpload(upload(), over)
+                .sealed(StoreSettings.toWrite(upload()).cipher(), bundle, dir.resolve("TEST-object")));
+    }
+
     @Test
     void aWrongSettingIsNamedButNotQuoted() throws Exception {
         for (String name : List.of(StoreSettings.PUT_URL, StoreSettings.KEY, StoreSettings.RUN, StoreSettings.BUNDLE)) {

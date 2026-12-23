@@ -27,9 +27,9 @@ public class BuildStoreBroadcast {
     private static final String KEY = "build-stores";
 
     /** A store with its keys is a few kilobytes, and a broker takes a megabyte. */
-    static final int STORES_IN_ONE = 20;
+    private static final int STORES_IN_ONE = 20;
 
-    static final int DELETED_IN_ONE = 1000;
+    private static final int DELETED_IN_ONE = 1000;
 
     @Inject
     SealedBuildStores stores;

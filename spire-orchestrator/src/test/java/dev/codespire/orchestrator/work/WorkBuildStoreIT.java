@@ -110,6 +110,7 @@ class WorkBuildStoreIT extends WorkBuildStoreCase {
         assertNull(runs.find(asked.runId()).orElseThrow().publication().heldIn(), "it is not finished");
         ready(asked, null);
         selectDisk();
+        given().get(SETTING).then().body("earlier[0].waitingBuilds", equalTo(0));
         RunCommand.ExecuteWorkRun plain = dispatch(56);
         ready(plain, null);
 
