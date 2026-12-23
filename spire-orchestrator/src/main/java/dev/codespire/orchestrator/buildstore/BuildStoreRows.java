@@ -1,0 +1,146 @@
+package dev.codespire.orchestrator.buildstore;
+
+import dev.codespire.objectstore.StoreLocation;
+import dev.codespire.orchestrator.buildstore.BuildStoreCipher.SealedKeys;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Types;
+import java.util.Optional;
+import java.util.UUID;
+
+/** The SQL of {@code build_store} and {@code build_store_selection}. */
+@ApplicationScoped
+class BuildStoreRows {
+
+    private static final String STORE =
+            "s.id, s.endpoint, s.region, s.bucket, s.path_prefix, s.path_style, s.access_key_enc, s.secret_key_enc";
+
+    @Inject
+    DataSource dataSource;
+
+    /** One place, with its keys still encrypted. */
+    record StoreRow(UUID id, StoreLocation location, SealedKeys keys) {
+    }
+
+    /**
+     * The whole setting, from one statement, so its parts belong together.
+     *
+     * @param store   empty when builds are kept on disk
+     * @param retired how many other places are kept
+     */
+    record Setting(Optional<StoreRow> store, int revision, int retired) {
+    }
+
+    Setting setting() {
+        String sql = "SELECT " + STORE + ", c.revision AS setting_revision,"
+                + " (SELECT count(*) FROM build_store r WHERE r.retired_at IS NOT NULL) AS retired"
+                + " FROM build_store_selection c LEFT JOIN build_store s ON s.id = c.selected_id";
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            requireRow(rs);
+            Optional<StoreRow> store = rs.getObject("id") == null ? Optional.empty() : Optional.of(row(rs));
+            return new Setting(store, rs.getInt("setting_revision"), rs.getInt("retired"));
+        } catch (SQLException e) {
+            throw new IllegalStateException("failed to read the build storage setting", e);
+        }
+    }
+
+    /** Holds the setting until the transaction ends, so two saves cannot both pass the check of the revision. */
+    int lockRevision() {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("SELECT revision FROM build_store_selection FOR UPDATE");
+             ResultSet rs = ps.executeQuery()) {
+            requireRow(rs);
+            return rs.getInt(1);
+        } catch (SQLException e) {
+            throw new IllegalStateException("failed to lock the build storage setting", e);
+        }
+    }
+
+    /** The row of this address, bucket and path, retired or not. */
+    Optional<StoreRow> at(StoreLocation location) {
+        String sql = "SELECT " + STORE + " FROM build_store s"
+                + " WHERE s.endpoint = ? AND s.bucket = ? AND s.path_prefix = ?";
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, location.endpoint());
+            ps.setString(2, location.bucket());
+            ps.setString(3, location.pathPrefix());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(row(rs)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("failed to read a build store", e);
+        }
+    }
+
+    void insert(StoreRow store) {
+        String sql = "INSERT INTO build_store (region, path_style, access_key_enc, secret_key_enc, id, endpoint, bucket,"
+                + " path_prefix) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            bindChangeable(ps, store);
+            ps.setString(6, store.location().endpoint());
+            ps.setString(7, store.location().bucket());
+            ps.setString(8, store.location().pathPrefix());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("failed to add a build store", e);
+        }
+    }
+
+    /** Saves what may change without making it another place, and brings the row back when it was retired. */
+    void update(StoreRow store) {
+        String sql = "UPDATE build_store SET region = ?, path_style = ?, access_key_enc = ?, secret_key_enc = ?,"
+                + " revision = revision + 1, updated_at = now(), retired_at = NULL WHERE id = ?";
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            bindChangeable(ps, store);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("failed to change a build store", e);
+        }
+    }
+
+    private static void bindChangeable(PreparedStatement ps, StoreRow store) throws SQLException {
+        ps.setString(1, store.location().region());
+        ps.setBoolean(2, store.location().pathStyle());
+        ps.setString(3, store.keys().accessKey());
+        ps.setString(4, store.keys().secretKey());
+        ps.setObject(5, store.id());
+    }
+
+    /** Selects a place, or disk for null, raises the setting's revision, and retires the place that was selected. */
+    void select(UUID id) {
+        try (Connection c = dataSource.getConnection()) {
+            try (PreparedStatement ps = c.prepareStatement("UPDATE build_store SET retired_at = now(), updated_at = now()"
+                    + " WHERE retired_at IS NULL AND id IS DISTINCT FROM ?")) {
+                ps.setObject(1, id, Types.OTHER);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE build_store_selection SET selected_id = ?, revision = revision + 1")) {
+                ps.setObject(1, id, Types.OTHER);
+                ps.executeUpdate();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("failed to select a build store", e);
+        }
+    }
+
+    private static StoreRow row(ResultSet rs) throws SQLException {
+        StoreLocation location = new StoreLocation(rs.getString("endpoint"), rs.getString("region"),
+                rs.getString("bucket"), rs.getString("path_prefix"), rs.getBoolean("path_style"));
+        return new StoreRow(rs.getObject("id", UUID.class), location,
+                new SealedKeys(rs.getString("access_key_enc"), rs.getString("secret_key_enc")));
+    }
+
+    private static void requireRow(ResultSet rs) throws SQLException {
+        if (!rs.next()) {
+            throw new IllegalStateException("build_store_selection has no row");
+        }
+    }
+}
