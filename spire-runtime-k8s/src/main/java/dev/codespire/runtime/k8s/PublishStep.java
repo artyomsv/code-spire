@@ -7,6 +7,9 @@ import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -23,13 +26,18 @@ final class PublishStep {
     static final String CANCELLED = "the run was cancelled before its work was published";
     static final String POD_GONE = "the publisher pod is gone";
     private static final Duration SECOND_CANCEL_READ = Duration.ofSeconds(5);
+    /** What the gate's container reads: the seconds that it may use for the build store. */
+    static final String STORE_BUDGET_SECONDS = "SPIRE_STORE_BUDGET_SECONDS";
+    /** What it also reads: the moment when that work must have ended, however late the gate started. */
+    static final String STORE_UNTIL = "SPIRE_STORE_UNTIL_EPOCH_SECONDS";
+    private static final Duration GATE_RESERVE = Duration.ofSeconds(60);
     /** What a publisher itself exits with; any other code is the cluster's or the JVM's doing. */
     private static final int LAST_OWN_EXIT = 2;
 
     private final KubernetesRuntimeConfig config;
     private final UnitTeardown teardown;
     private final LatePod pods;
-    /** The units this worker created whose agent's work has not been published or gated. */
+    /** The units this worker created whose agent's work has not been published, or not been parked for a held build. */
     private final ConcurrentHashMap<String, UnitContext> held = new ConcurrentHashMap<>();
 
     PublishStep(KubernetesClient client, KubernetesRuntimeConfig config, HandoffStore handoff) {
@@ -46,22 +54,54 @@ final class PublishStep {
         held.remove(runId);
     }
 
-    PublishEnd publish(String runId, Consumer<String> lines) {
-        long deadline = System.nanoTime() + config.publishWindow().toNanos();
-        UnitContext unit = held.remove(runId);
+    /** One pod that follows the agent: of which unit, which pod, and when its time began. */
+    private record Late(UnitContext unit, LatePod.Target target, long began, long deadline) {
+    }
+
+    private Late late(UnitContext unit) {
+        long began = System.nanoTime();
+        return new Late(unit, new LatePod.Target(unit.runId(), LatePublisher.after(unit.spec())), began,
+                began + config.publishWindow().toNanos());
+    }
+
+    /** @param store what a gate that uploads gets beside its environment; empty for every other publisher */
+    PublishEnd publish(String runId, Map<String, String> store, Consumer<String> lines) {
+        UnitContext unit = held.get(runId);
         if (unit == null) {
             return PublishEnd.notStarted(NOT_HELD_HERE);
         }
-        LatePod.Target target = new LatePod.Target(runId, LatePublisher.after(unit.spec()));
+        Late late = late(unit);
+        if (late.target().kind() != LatePublisher.GATE) {
+            held.remove(runId); // It pushes, so nothing may ever make it a second time.
+        }
+        return followed(late, store, lines);
+    }
+
+    /**
+     * The gate of a held build once more, when nobody could read what the first one said. A gate only reads the claim, so a
+     * second one finds what the first one found. It gets no way to a build store, and there is no third. Its time counts
+     * from here, the removal of the first pod included.
+     */
+    PublishEnd gateAgain(String runId, Consumer<String> lines) {
+        UnitContext unit = held.remove(runId);
+        if (unit == null || LatePublisher.after(unit.spec()) != LatePublisher.GATE) {
+            return PublishEnd.notStarted(NOT_HELD_HERE);
+        }
+        Late late = late(unit);
+        return pods.removed(late.target()).map(PublishEnd::notStarted).orElseGet(() -> followed(late, Map.of(), lines));
+    }
+
+    private PublishEnd followed(Late late, Map<String, String> store, Consumer<String> lines) {
+        LatePod.Target target = late.target();
         try {
-            Optional<String> blocked = blocked(runId, deadline);
+            Optional<String> blocked = blocked(target.runId(), late.deadline());
             if (blocked.isPresent()) {
                 return PublishEnd.notStarted(blocked.orElseThrow());
             }
-            pods.create(unit, target.kind());
+            pods.create(late.unit(), target.kind(), withBudget(store, Duration.ofNanos(System.nanoTime() - late.began())));
             // A cancel between the first read and the create found no publisher pod to delete. The seal still runs, so
             // this read may not wait long: after it the publisher may be at work.
-            if (isCancelled(runId, System.nanoTime() + SECOND_CANCEL_READ.toNanos())) {
+            if (isCancelled(target.runId(), System.nanoTime() + SECOND_CANCEL_READ.toNanos())) {
                 return pods.withdrawn(target, CANCELLED);
             }
         } catch (KubernetesClientException refused) {
@@ -69,7 +109,29 @@ final class PublishStep {
         } catch (RuntimeCallFailedException unreadable) {
             return pods.withdrawn(target, unreadable.getMessage());
         }
-        return pods.started(target).orElseGet(() -> pods.ended(target, deadline, lines));
+        return pods.started(target).orElseGet(() -> pods.ended(target, late.deadline(), lines));
+    }
+
+    /**
+     * How long the gate may use for the upload, in two forms, and the gate takes the one that ends first. The seconds count
+     * from the gate's own start: the publish timeout, less what this step already used. They are too many when the pod is
+     * made or starts late. The moment is this step's own deadline, whatever happened before the gate started; the pod's
+     * deadline is later, because it counts from the pod. The reserve is for the gate's last lines and its end.
+     *
+     * <p>The moment is by this worker's clock, and the gate compares it with its node's. A node that is ahead ends the
+     * upload too early, and the build stays on its disk. A node that is behind leaves the seconds. An upload that still
+     * passes the deadline costs no build, because the gate is then made once more ({@link #gateAgain}).
+     */
+    Map<String, String> withBudget(Map<String, String> store, Duration used) {
+        if (store.isEmpty()) {
+            return store;
+        }
+        long left = config.publish().timeout().minus(GATE_RESERVE).minus(used).toSeconds();
+        Map<String, String> environment = new HashMap<>(store);
+        environment.put(STORE_BUDGET_SECONDS, String.valueOf(Math.max(0, left)));
+        Instant until = Instant.now().plus(config.publishWindow()).minus(used).minus(GATE_RESERVE);
+        environment.put(STORE_UNTIL, String.valueOf(until.getEpochSecond()));
+        return environment;
     }
 
     private Optional<String> blocked(String runId, long deadline) {

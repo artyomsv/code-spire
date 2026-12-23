@@ -78,7 +78,7 @@ export default {
     ] },
     { h: 'A held build: gate, park, permit', items: [
       'A work item\'s build is created with its publication binding on the anchor (`dev.codespire/publication-hold`). Its pod U is as for a run that pushes.',
-      'When pod U has ended, the run worker makes pod G `unit-<d>-gate`: `spire-publish-held --agent-ended`. It checks the work, prints the checkpoint and pushes nothing.',
+      'When pod U has ended, the run worker makes pod G `unit-<d>-gate`: `spire-publish-held --agent-ended`. It checks the work, prints the checkpoint, and pushes nothing. With a build store selected it then sends one encrypted copy there: its Secret has the signed link and the key of that one build. When the answer of the gate is lost, the worker removes its pod and makes it once more, without the link and the key. The pod that pushes is never made twice.',
       'Then the unit is parked: every pod, Secret and policy is deleted. The anchor and the claim stay. A build that keeps a pod or a Secret is not reported ready.',
       'A permit writes its id on the anchor, and then makes pod B with `spire-publish-permitted` from the unit that the worker stored. Any worker can do this, also after a restart.',
       'A second call with the same permit reads the pod that exists. A pod that is gone with the permit on the anchor ends the publication as not known, and no second pod is made.',
@@ -99,6 +99,8 @@ export default {
       ['`unit-<d>-publish-policy`', 'pod B', 'No ingress. The same egress as pod P.'],
       ['`unit-<d>-verify-<a>-prepare-policy`', 'the prepare pod of a verify', 'No ingress. The same egress as pod P.'],
       ['`unit-<d>-verify-<a>-checks-policy`', 'the checks pod of a verify', 'No ingress. Egress to DNS only.'],
+      ['`unit-<d>-gate-policy`', 'pod G', 'No ingress. The same egress as pod P.'],
+      ['`runWorker.runs.egress.store`', 'pods P, G, B and the prepare pod', 'A chart value, not a policy: one more egress rule in their policies, to a build store on a private address or in the cluster.'],
       ['`unit-<d>-to-web-policy`', 'pod U', 'Only with a web pod: egress to its own pod W on TCP 8891.'],
       ['`unit-<d>-web-policy`', 'pod W', 'Ingress from its own pod U on TCP 8891. Egress to DNS and to public addresses on TCP 443 and 80, and for a list of hosts to `runWorker.runs.egress.agentCidrs`.'],
     ] },

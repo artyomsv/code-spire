@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * The extra blocks a unit's proxy may reach. They exist for a forge on a private address, so a block inside a private
@@ -10,6 +11,9 @@ import java.util.List;
 final class AllowedCidrs {
 
     private static final int IPV4_BITS = 32;
+
+    /** A plain whole number: no sign, no space, and no leading zero, which some readers take as octal. */
+    private static final Pattern NUMBER = Pattern.compile("0|[1-9][0-9]{0,8}");
 
     /** Link-local (cloud metadata answers on 169.254.169.254) and loopback: no forge lives there. */
     private static final List<String> NEVER_ALLOWED = List.of("169.254.0.0/16", "127.0.0.0/8");
@@ -77,29 +81,25 @@ final class AllowedCidrs {
         if (slash < 0) {
             throw refusal(variable, block, "is not a CIDR block (address/prefix)");
         }
-        try {
-            return Integer.parseInt(block.substring(slash + 1).strip());
-        } catch (NumberFormatException e) {
-            throw refusal(variable, block, "has no numeric prefix length");
+        String prefix = block.substring(slash + 1);
+        if (!NUMBER.matcher(prefix).matches()) {
+            throw refusal(variable, block, "has a prefix length that is not a plain whole number");
         }
+        return Integer.parseInt(prefix);
     }
 
     private static long address(String block, String variable) {
-        String[] octets = block.substring(0, block.indexOf('/')).strip().split("\\.");
+        // -1 keeps an empty last part, so 10.20.30.40. has five parts and is refused.
+        String[] octets = block.substring(0, block.indexOf('/')).split("\\.", -1);
         if (octets.length != 4) {
             throw refusal(variable, block, "is not an IPv4 block");
         }
         long value = 0;
         for (String octet : octets) {
-            try {
-                int part = Integer.parseInt(octet);
-                if (part < 0 || part > 255) {
-                    throw refusal(variable, block, "is not an IPv4 block");
-                }
-                value = (value << 8) | part;
-            } catch (NumberFormatException e) {
+            if (!NUMBER.matcher(octet).matches() || Integer.parseInt(octet) > 255) {
                 throw refusal(variable, block, "is not an IPv4 block");
             }
+            value = (value << 8) | Integer.parseInt(octet);
         }
         return value;
     }

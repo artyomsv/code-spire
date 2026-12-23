@@ -4,6 +4,7 @@ import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunEventRecord;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RunHandle;
+import java.util.Map;
 
 /**
  * What the launcher tells its caller while a run happens.
@@ -68,6 +69,18 @@ public interface RunObserver {
      */
     default boolean mayPublish() {
         return true;
+    }
+
+    /**
+     * What a held build's gate gets beside its own environment, so that it can send the build to a build store. Asked right
+     * before the gate starts, on an arm that gates after the agent. An implementation does not throw: a build that cannot be
+     * sent is still a good build.
+     *
+     * @param seen is told why, when nothing can be sent
+     * @return secrets, for that one container; empty when nothing is sent
+     */
+    default Map<String, String> storeEnvironment(StoreReport seen) {
+        return Map.of();
     }
 
     /**

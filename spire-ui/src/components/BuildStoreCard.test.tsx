@@ -14,7 +14,7 @@ it('starts on disk, with no store fields, nothing to save and a word on what is 
   expect(screen.queryByLabelText('Address')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Test' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Save build storage' })).toBeDisabled();
-  expect(screen.getByText(/every build is still kept on disk/)).toBeInTheDocument();
+  expect(screen.getByText(/everything still reads the disk/)).toBeInTheDocument();
   expect(screen.getByText(/builds that wait already stay where they are/)).toBeInTheDocument();
 });
 
@@ -75,7 +75,7 @@ it('warns about http and not about https', async () => {
   await open(ON_S3);
   expect(screen.queryByText(/is not encrypted/)).toBeNull();
   typeIn('Address', 'http://10.0.0.7:9000');
-  expect(screen.getByText(/is not encrypted/)).toBeInTheDocument();
+  expect(screen.getByText(/is not encrypted/)).toHaveTextContent('nobody on the network can read them');
 });
 
 it('locks the fields and both buttons while it works, and sends one request', async () => {

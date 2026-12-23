@@ -119,6 +119,23 @@ class HeldBuildIT {
         return left;
     }
 
+    /** The claim can be mounted again and the work on it is as it was: this is what a second gate rests on. */
+    @Test
+    void aSecondGateReadsTheSameWork() {
+        String runId = ClusterUnits.runId();
+        RunHandle handle = runtime.createHeld(held(runId, "echo TEST-work > /handoff/work; sleep 3"), BINDING);
+        assertTrue(runtime.salvage(handle).salvaged());
+        assertEquals(PublishEnd.ended(), runtime.publish(handle, lines::add), lines.toString());
+        List<String> second = new ArrayList<>();
+
+        assertEquals(PublishEnd.ended(), runtime.gateAgain(handle, second::add), second.toString());
+
+        assertTrue(second.contains("TEST-command spire-publish-held"), second.toString());
+        assertTrue(second.contains("TEST-handoff TEST-work"), second.toString());
+        runtime.park(handle);
+        assertEquals(List.of(), whatIsNotParked(runId));
+    }
+
     @Test
     void aBuildIsGatedParkedAndThenPublishedByARuntimeThatNeverSawIt() {
         String runId = ClusterUnits.runId();

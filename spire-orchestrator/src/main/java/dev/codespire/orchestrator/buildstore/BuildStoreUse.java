@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.buildstore;
 
+import dev.codespire.contract.store.HeldIn;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
@@ -31,32 +32,48 @@ class BuildStoreUse {
     private static final String WAITING = "(SELECT count(*) FROM factory_run r JOIN work_item w ON w.id = r.work_item_id"
             + " WHERE " + NEEDS_IT + ")";
 
+    /**
+     * A run that was sent with the store may have left an object there that nobody recorded: the store did not confirm it, or
+     * the run failed or was stopped after its upload. Left out is only a run that certainly uploaded nothing: one that got no
+     * keys, one whose run worker cannot upload, and a plan step that committed nothing.
+     */
+    private static final String MAY_HAVE_SENT = "(k.asked_store_id = s.id OR k.held_store_id = s.id)"
+            + " AND k.held_in IS DISTINCT FROM 'NONE' AND (k.held_why IS NULL OR k.held_why NOT IN ('"
+            + SealedBuildStores.Selected.KEYS_UNREADABLE + "', '" + HeldIn.NOT_SUPPORTED + "'))";
+
+    private static final String USES = "SELECT s.id, " + WAITING + " AS waiting, (SELECT max(k.work_ready_at) FROM factory_run k"
+            + " WHERE k.held_store_id = s.id) AS newest, (SELECT max(GREATEST(k.work_ready_at, k.ended_at)) FROM factory_run k"
+            + " WHERE " + MAY_HAVE_SENT + ") AS newest_sent FROM build_store s WHERE s.deleted_at IS NULL";
+
     @Inject
     DataSource dataSource;
 
     /**
      * @param waiting      builds of items that have not ended; the store cannot be deleted while there is one
      * @param newestKeptAt when the last build that was ever kept there finished, or null
+     * @param newestSentAt when the last run that may have left an object there finished or ended, or null when none did
      */
-    record Use(int waiting, Instant newestKeptAt) {
+    record Use(int waiting, Instant newestKeptAt, Instant newestSentAt) {
 
-        static final Use NONE = new Use(0, null);
+        static final Use NONE = new Use(0, null, null);
     }
 
     Map<UUID, Use> all() {
-        String sql = "SELECT s.id, " + WAITING + " AS waiting, (SELECT max(k.work_ready_at) FROM factory_run k"
-                + " WHERE k.held_store_id = s.id) AS newest FROM build_store s WHERE s.deleted_at IS NULL";
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql);
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(USES);
              ResultSet rs = ps.executeQuery()) {
             Map<UUID, Use> uses = new HashMap<>();
             while (rs.next()) {
-                Timestamp newest = rs.getTimestamp("newest");
                 uses.put(rs.getObject("id", UUID.class),
-                        new Use(rs.getInt("waiting"), newest == null ? null : newest.toInstant()));
+                        new Use(rs.getInt("waiting"), instant(rs, "newest"), instant(rs, "newest_sent")));
             }
             return uses;
         } catch (SQLException e) {
             throw new IllegalStateException("failed to read which builds use a build store", e);
         }
+    }
+
+    private static Instant instant(ResultSet rs, String column) throws SQLException {
+        Timestamp at = rs.getTimestamp(column);
+        return at == null ? null : at.toInstant();
     }
 }

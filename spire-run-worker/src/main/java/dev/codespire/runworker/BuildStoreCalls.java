@@ -9,6 +9,7 @@ import dev.codespire.secrets.WithoutText;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.time.Duration;
+import java.util.OptionalLong;
 import java.util.UUID;
 import org.jboss.logging.Logger;
 
@@ -26,12 +27,23 @@ public class BuildStoreCalls {
      * and a store that is down say nothing about the build. Never throws.
      */
     StoreAnswer ask(UUID storeId, String name) {
-        try (ObjectStore store = open(storeId)) {
-            return store.size(name).isPresent() ? StoreAnswer.THERE : StoreAnswer.MISSING;
+        try {
+            return size(storeId, name).isPresent() ? StoreAnswer.THERE : StoreAnswer.MISSING;
         } catch (RuntimeException failure) {
             LOG.warnf(WithoutText.of(failure), "build store %s: it did not say whether a build is there (%s)", storeId,
                     nameOf(failure));
             return StoreAnswer.NO_ANSWER;
+        }
+    }
+
+    /**
+     * The size of the object in the store, empty when the store says that there is none.
+     *
+     * @throws RuntimeException when the store gave no answer; it holds no address and no key
+     */
+    OptionalLong size(UUID storeId, String name) {
+        try (ObjectStore store = open(storeId)) {
+            return store.size(name);
         }
     }
 

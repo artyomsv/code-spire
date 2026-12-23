@@ -24,6 +24,7 @@ import io.fabric8.kubernetes.client.KubernetesClientException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -46,8 +47,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     /** The unit pod's termination grace plus a margin for the last log read. */
     static final Duration DRAIN_WINDOW = Duration.ofSeconds(60);
     static final String CANNOT_BUILD = "kubernetes_cannot_build";
-    /** The Docker arm's stop grace. */
-    static final Duration STOP_GRACE = Duration.ofSeconds(5);
+    static final Duration STOP_GRACE = Duration.ofSeconds(5); // The Docker arm's.
     static final String CANCELLED_BEFORE_START = "the run was cancelled before its unit pod was created";
     static final String CHECKPOINT_GONE = "the checkpoint this build starts from is gone: run ";
     static final String HELD = "Publication is held; ordinary teardown cannot discard run ";
@@ -142,10 +142,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         }
     }
 
-    /**
-     * Follows the container's log from its start and returns when the stream ends, as the Docker arm does. It also
-     * returns when the unit is cancelled or destroyed, and when the calling thread is interrupted.
-     */
+    /** Follows a log from its start until it ends, the unit is cancelled or destroyed, or the thread is interrupted. */
     @Override
     public void attach(RunHandle handle, LogChannel channel, Consumer<String> lines) {
         new LogFollow(client, config.namespace(), attachments).follow(handle.runId(), channel, lines);
@@ -153,8 +150,13 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
 
     /** The publisher pod of a run that pushes, or the gate pod of a held build. */
     @Override
-    public PublishEnd publish(RunHandle handle, Consumer<String> lines) {
-        return publishing.publish(handle.runId(), lines);
+    public PublishEnd publish(RunHandle handle, Map<String, String> lateEnvironment, Consumer<String> lines) {
+        return publishing.publish(handle.runId(), lateEnvironment, lines);
+    }
+
+    @Override
+    public PublishEnd gateAgain(RunHandle handle, Consumer<String> lines) {
+        return publishing.gateAgain(handle.runId(), lines);
     }
 
     @Override
@@ -167,10 +169,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         return config.publishWindow();
     }
 
-    /**
-     * Every pod and every Secret go; the anchor stays, marked first, so the unit is still discoverable
-     * ({@link UnitTeardown#cancel}). The publisher pod of a permit is left to its own deadline.
-     */
+    /** Pods and Secrets go, the marked anchor stays, a permit's publisher pod is left ({@link UnitTeardown#cancel}). */
     @Override
     public void cancel(RunHandle handle) {
         publishing.forget(handle.runId());

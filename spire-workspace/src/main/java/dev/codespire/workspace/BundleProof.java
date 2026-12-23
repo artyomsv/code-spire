@@ -79,12 +79,18 @@ public final class BundleProof implements AutoCloseable {
         return Optional.empty();
     }
 
-    /** JGit checks the pack's own checksum, the commits it builds on, and that no object of the change is missing. */
+    /** For a test: where the files of this proof are. */
+    Path directory() {
+        return directory;
+    }
+
+    /**
+     * JGit checks the pack's own checksum, the commits it builds on, and that no object of the change is missing. The files
+     * go at once: a build can have many bundles, and each one that does not rebuild would leave as much as it holds.
+     */
     private boolean isRebuilt(Path copy, Ref offered, TimeLimit time) throws IOException, GitAPIException {
         Path fresh = Files.createTempDirectory(directory, "rebuilt-");
-        Git.init().setBare(true).setDirectory(fresh.toFile()).call().close();
-        link(forgeObjects, fresh.resolve("objects"));
-        try (Git git = Git.open(fresh.toFile())) {
+        try (Git git = withForgeObjects(fresh)) {
             RefUpdate base = git.getRepository().updateRef(BASE_REF);
             base.setNewObjectId(ObjectId.fromString(baseCommit));
             base.forceUpdate();
@@ -98,7 +104,16 @@ public final class BundleProof implements AutoCloseable {
             Ref rebuilt = git.getRepository().getRefDatabase().exactRef(PROOF_REF);
             git.getRepository().getObjectDatabase().close();
             return rebuilt != null && offered.getObjectId().equals(rebuilt.getObjectId());
+        } finally {
+            ScratchFiles.delete(fresh);
         }
+    }
+
+    /** A new repository that has what the forge sent, and nothing else. */
+    private Git withForgeObjects(Path fresh) throws IOException, GitAPIException {
+        Git.init().setBare(true).setDirectory(fresh.toFile()).call().close();
+        link(forgeObjects, fresh.resolve("objects"));
+        return Git.open(fresh.toFile());
     }
 
     private static ProgressMonitor stoppedBy(TimeLimit time) {

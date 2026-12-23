@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.runtime.LaneWork;
+import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunRuntime;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -113,11 +114,10 @@ public class RunAckBudget {
         // An arm that refuses every kind of build lane work does so before any unit exists, so no record there waits
         // out a unit's start or salvage: its budget is the Docker one. One kind it runs is enough to need the hold.
         boolean refusesTheLane = Arrays.stream(LaneWork.values()).allMatch(work -> runtime.refusalOf(work).isPresent());
-        // Only a pushing run is published after its agent, and only on this lane.
-        Duration publish = runtime.refusalOf(LaneWork.PUSHING_RUN).isPresent() ? Duration.ZERO : runtime.publishWindow();
-        Duration workHold = refusesTheLane ? Duration.ZERO : hold.plus(publish);
+        boolean isHolding = runtime instanceof PublicationRuntime && runtime.refusalOf(LaneWork.HELD_BUILD).isEmpty();
+        Duration workHold = refusesTheLane ? Duration.ZERO : hold;
         if (buildLane.isOn()) {
-            verifyLane(new Budget(wallClock, workHold, drain), new LaneSettings(WORK_CHANNEL,
+            verifyLane(new Budget(wallClock, workHold.plus(afterTheAgent(isHolding)), drain), new LaneSettings(WORK_CHANNEL,
                     Duration.ofMillis(maxAgeMs), pollRecords, queueSizeFactor));
         }
         // The review lane (harness reviews, step 4) under the same rule: a review run holds its pool thread for the
@@ -125,7 +125,7 @@ public class RunAckBudget {
         verifyLane(new Budget(wallClock, hold, drain), new LaneSettings(REVIEW_CHANNEL,
                 Duration.ofMillis(reviewMaxAgeMs), reviewPollRecords, reviewQueueSizeFactor));
         verifyControl(Duration.ofMillis(controlMaxAgeMs), controlPollRecords, controlQueueSizeFactor);
-        if (runtime instanceof dev.codespire.runtime.PublicationRuntime && runtime.refusalOf(LaneWork.HELD_BUILD).isEmpty()) {
+        if (isHolding) {
             verifyPublication(runtime.publishWindow(), Duration.ofMillis(controlMaxAgeMs));
         }
         // The sign-in handler acks on receipt and runs the sign-in on a thread of its own, so its record waits out one
@@ -133,6 +133,17 @@ public class RunAckBudget {
         // (2026-12-01); the control floor keeps a deleted line from bringing that back.
         verifyQuickLane(new LaneSettings(SIGN_IN_CHANNEL, Duration.ofMillis(signInMaxAgeMs), signInPollRecords,
                 signInQueueSizeFactor));
+    }
+
+    /**
+     * What runs after the agent on this lane, and only here: the publisher of a run that pushes, or the gate of a held
+     * build, which may be made a second time ({@link PublicationRuntime#gateAgain}).
+     */
+    private Duration afterTheAgent(boolean isHolding) {
+        if (isHolding) {
+            return runtime.publishWindow().multipliedBy(2);
+        }
+        return runtime.refusalOf(LaneWork.PUSHING_RUN).isPresent() ? Duration.ZERO : runtime.publishWindow();
     }
 
     static final String CONTROL_CHANNEL = "run-control-in";
@@ -237,7 +248,7 @@ public class RunAckBudget {
         if (maxAge.compareTo(needed) < 0) {
             throw new IllegalStateException(lane.channel() + " throttled.unprocessed-record-max-age.ms is "
                     + maxAge.toMillis() + " but a run may take " + wallClock.toSeconds() + "s plus "
-                    + hold.toSeconds() + "s for the runtime to start and salvage its unit, and to publish after it, plus the "
+                    + hold.toSeconds() + "s for the runtime to start and salvage its unit, and to publish or gate it after that, plus the "
                     + "publisher's " + drain.toSeconds() + "s drain plus " + ACK_ALLOWANCE.toSeconds()
                     + "s for the ack to land; the consumer would die on the first run that outlives it "
                     + "and be redelivered to die again on every restart.");

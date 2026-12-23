@@ -10,13 +10,17 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /** A live unit's two log readers, and what they fill: the agent's events and the publisher's report. */
-record LogReaders(Future<?> agent, Future<?> publisher, RunEventFold seen, PublisherOutcome outcome,
-                  LatePublish late) {
+record LogReaders(Future<?> agent, Future<?> publisher, RunEventFold seen, LatePublish late) {
 
     private static final Logger LOG = Logger.getLogger(RunLauncher.class);
 
     /** How long a failed salvage waits for the log readers to deliver what they already hold. */
     private static final Duration READER_GRACE = Duration.ofSeconds(5);
+
+    /** Asked each time, not kept: after a second gate it is another one. */
+    PublisherOutcome outcome() {
+        return late.outcome();
+    }
 
     /**
      * A reader fault after a good salvage is a logging fault, not a run fault: the exit code and

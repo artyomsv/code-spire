@@ -83,12 +83,14 @@ finished build is to go to; `startStore` is the store of the build it starts fro
 with one exception: `ExecuteWorkRun.withExecution` drops `startStore` when the new execution starts from the base. No service saves
 a command with its stores: each row keeps `withStore(null)` or `withoutStores()`, so a deleted store leaves no copy of its keys.
 `RunWorkReady.heldIn` is `HeldIn(kind, storeId, host, why)`: `DISK` or `STORE`. `why` is one word for why the build is on a
-disk although a store was asked for: a cause of the upload such as `unreachable` or `address_refused`, or `bundle_not_proved`, `store_unreadable`, `no_report`, `not_confirmed` or `not_supported`. The orchestrator adds
+disk although a store was asked for: a cause of the upload such as `unreachable` or `address_refused`, or `bundle_not_proved`, `store_unreadable`, `no_report`, `not_confirmed`, `wrong_size` or `not_supported`. The orchestrator adds
 `keys_unreadable` itself when it could not open the saved keys and sent no store. A ready of a plan step that committed nothing
 (`empty`) names no place.
 `RunWorkStoreUnavailable(runId, attemptId, permitIssuedAt)` on `cs.run-results` is no outcome: the run worker asked the store
 before it claimed the permit, got no answer and claimed nothing. The orchestrator takes back that one permit, found by its
-`issuedAt`, and the delivery is `pending` again with the reason `build_store_unavailable`. It never cancels the run. The run worker
+`issuedAt`, and the delivery is `pending` again with the reason `build_store_unavailable`. It never cancels the run. The first permit of
+a delivery is sent without a question to the store, because only the run worker knows whether the build is still on its disk. After
+this message the orchestrator asks the store before it sends another permit. While every arm keeps every disk, no run worker sends it. The run worker
 records the permit as declined, so a second copy of it publishes nothing, and repeats the report until the broker has it.
 
 **Which file goes to the store.** Two containers of the publisher image share the work, because only one of them has a clone
@@ -99,17 +101,28 @@ to prove a bundle with and only the other one has the link:
   the cause `bundle_not_proved`. Neither changes the result of the build.
 - `spire-handoff-store` uploads exactly the file with that SHA-256. It gets no forge credential.
 
+On Kubernetes one container does both: the gate runs there after the agent (`--agent-ended`), and gets the link in its own Secret. It
+proves the bundle and uploads it after its checkpoint lines, and prints `{"event":"stored","bytes":…}` or `store_failed`. Its exit
+code is the one of the check. Without a link it proves nothing.
+It prints the step summary first and, for a build, once more after the last checkpoint, because a log that is full loses its first part.
+A gate that runs after the agent and has no build to report prints `{"event":"nothing_to_publish"}`. So a log without a checkpoint, a refusal, a
+failure or this line is a log that was lost. When the gate's end or its answer cannot be read, the run worker has the
+gate run once more, without a link and without a key (`PublicationRuntime.gateAgain`). The lines of the second one count and those of the first do
+not. The build then stays on its disk, and `why` is the cause that the first gate gave or `no_report`. There is no third gate, and never a second
+publisher that pushes.
+
 Their environment is made for each container by the run worker. An operator sets none of it:
 
 | Variable | Read by | Meaning |
 |---|---|---|
 | `SPIRE_STORE_WANTED` | the held gate | `1`: name the bundle that may go to the store |
 | `SPIRE_STORE_BUNDLE` | `spire-handoff-store` | the SHA-256 from `store_bundle` |
-| `SPIRE_STORE_PUT_URL` | `spire-handoff-store` | a signed link to write one object. A secret |
+| `SPIRE_STORE_PUT_URL` | `spire-handoff-store`, and the held gate on Kubernetes | a signed link to write one object. A secret |
 | `SPIRE_STORE_GET_URL` | `spire-clone`, `spire-verify-prepare`, `spire-publish-permitted` | a signed link to read one object. A secret. Without it the bundles are read from the disk |
 | `SPIRE_STORE_KEY` | all that read or write the object | the data key of this one build. A secret |
 | `SPIRE_STORE_RUN` | all that read or write the object | the run whose work the object is |
-| `SPIRE_STORE_BUDGET_SECONDS` | all that read or write the object | whole seconds for the copy, the encryption and the transfer together; 600 when it is not set |
+| `SPIRE_STORE_BUDGET_SECONDS` | all that read or write the object | whole seconds for the copy, the encryption and the transfer together, for the held gate from its own start; 600 when it is not set |
+| `SPIRE_STORE_UNTIL_EPOCH_SECONDS` | the held gate on Kubernetes | the moment when its work for the store must have ended, in seconds since 1970. The earlier of the two limits counts |
 
 A transfer that fails for any cause but a 404 is `STORE_UNAVAILABLE`; a 404 is `CHECKPOINT_MISSING`. A link with `http` is
 followed only to a private address and never through a proxy. A link with `https` goes through the proxy of the
@@ -253,8 +266,9 @@ in all of these places.
 `endpoint`, `region`, `bucket`, `path`, `pathStyle`, `accessKeyEnd` (the last four characters; null on disk, for a key
 shorter than eight characters and for one that cannot be read), `secretSet` (whether the saved keys can be read), `revision`
 and `earlier`: the places that were selected before, each with `id`, `endpoint`, `bucket`, `path`, `pathStyle`, `accessKeyEnd`,
-`secretSet`, `waitingBuilds` (builds of work items that have not ended) and `newestKeptAt` (when the newest build ever kept
-there finished, or null). `DELETE …/{id}` deletes an earlier place and its keys: 409 with a sentence while it is selected or
+`secretSet`, `waitingBuilds` (builds of work items that have not ended), `newestKeptAt` (when the newest build ever kept
+there finished, or null) and `newestSentAt` (when the last run ended that may have left an object there, or null). An upload that
+was not confirmed, or whose run failed, is in the last one only. `DELETE …/{id}` deletes an earlier place and its keys: 409 with a sentence while it is selected or
 `waitingBuilds` is above 0, 404 when there is no such place. `PUT` takes the same place with `accessKey`, `secretKey` (write-only) and the
 `revision` that was read; an older one is 409 and changes nothing. Both keys empty means the saved ones: those of
 the same place when it was saved before, else those of the selected place for another path in its bucket. They must have been
@@ -262,7 +276,8 @@ saved with the same `pathStyle`, because it decides the host that is called. Els
 (`revision` is needed only for the saved keys, and an older one is 409), saves nothing,
 writes, reads and deletes one small object, asks for one that does not exist, and answers `ok` and `cause`: `unreachable`,
 `tls`, `access_denied`, `no_such_bucket`, `region_mismatch`, `cannot_tell_missing`, `address_refused` or `other`. The
-text of the store is never in an answer. Nothing uses the store yet: every build is still kept on disk.
+text of the store is never in an answer. A run worker on Kubernetes puts an encrypted copy of each finished build in the
+selected place; one on Docker does not yet. Every build is also kept on its disk, and everything still reads the disk.
 
 A key is added with `POST /api/llm-providers/{id}/keys` and changed with `PUT …/keys/{keyId}`: `label`, `apiKey`
 (write-only), `baseUrl`, `budgetMillicents`, `budgetResetDay`. `baseUrl` is the provider's address as the caller saw it,

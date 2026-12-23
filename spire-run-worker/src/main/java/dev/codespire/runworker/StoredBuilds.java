@@ -12,7 +12,7 @@ import java.util.function.BooleanSupplier;
 @ApplicationScoped
 public class StoredBuilds {
 
-    private static final int TRIES = 3;
+    static final int TRIES = 3;
 
     @Inject
     BuildStores stores;
@@ -51,14 +51,14 @@ public class StoredBuilds {
     /** Asks until the store answers, at most three times: a build that would start from this one fails without it. */
     StoreAnswer askAgain(String runId) {
         StoreAnswer answer = ask(runId);
-        for (int tried = 1; tried < TRIES && answer == StoreAnswer.NO_ANSWER && isRested(); tried++) {
+        for (int tried = 1; tried < TRIES && answer == StoreAnswer.NO_ANSWER && isRested(pause); tried++) {
             answer = ask(runId);
         }
         return answer;
     }
 
     /** @return false when the worker stops: then nobody asks again */
-    private boolean isRested() {
+    static boolean isRested(Duration pause) {
         try {
             Thread.sleep(pause);
             return true;

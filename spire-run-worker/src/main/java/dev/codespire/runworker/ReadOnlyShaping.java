@@ -13,8 +13,8 @@ final class ReadOnlyShaping {
     private ReadOnlyShaping() {
     }
 
-    /** A unit's interpreted result, what was observed of it, and when its active time began. */
-    record Interpreted(RunResult result, RunOutcomes.Observed observed, long activeStarted) {
+    /** A unit's interpreted result, what was observed of it, and how long it worked. */
+    record Interpreted(RunResult result, RunOutcomes.Observed observed, long activeWallSeconds) {
     }
 
     /**
@@ -40,8 +40,7 @@ final class ReadOnlyShaping {
         if (launch.wrapper() instanceof RunCommand.ExecuteWorkDraftRun draft) {
             // The named read-only branch (A1), decided before the launcher destroys the unit. A failed salvage returned
             // earlier, through the same unobserved ranking as any run, and preserves the unit for inspection.
-            return new ReadOnlyResults(failures, draft, proxy).of(run.result(), observed.outcome(),
-                    RunLauncher.wallSecondsSince(run.activeStarted()));
+            return new ReadOnlyResults(failures, draft, proxy).of(run.result(), observed.outcome(), run.activeWallSeconds());
         }
         if (ReviewWrappers.reviewOf(launch.wrapper()) instanceof RunCommand.ExecuteReviewRun review) {
             // The same branch for a review's answer (harness reviews, step 4): its unit is destroyed like a draft's. The
@@ -49,8 +48,7 @@ final class ReadOnlyShaping {
             // back to it.
             ReadOnlyResults.Left left = new ReadOnlyResults.Left(observed.outcome(),
                     observed.seen().undeliveredMessage());
-            return new ReadOnlyResults(failures, review, proxy).of(run.result(), left,
-                    RunLauncher.wallSecondsSince(run.activeStarted()));
+            return new ReadOnlyResults(failures, review, proxy).of(run.result(), left, run.activeWallSeconds());
         }
         return run.result();
     }
