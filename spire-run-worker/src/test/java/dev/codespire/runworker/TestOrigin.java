@@ -25,8 +25,13 @@ final class TestOrigin implements AutoCloseable {
     }
 
     static TestOrigin start() throws InterruptedException {
+        return start("bridge");
+    }
+
+    /** @param network the Docker network that the origin joins, and where its callers are */
+    static TestOrigin start(String network) throws InterruptedException {
         String name = "spire-m0-origin-" + UUID.randomUUID().toString().substring(0, 8);
-        TestImages.docker("run", "-d", "--name", name,
+        TestImages.docker("run", "-d", "--name", name, "--network", network,
                 "-e", "ORIGIN_USER=" + USER, "-e", "ORIGIN_SECRET=" + SECRET, TestImages.ORIGIN);
         TestOrigin origin = new TestOrigin(name);
         for (int i = 0; i < 60; i++) {
@@ -41,9 +46,12 @@ final class TestOrigin implements AutoCloseable {
 
     /** The address the run unit's containers use: the default bridge, no port mapping needed. */
     String remoteUri() {
-        String ip = TestImages.docker("inspect", "-f",
+        return "http://" + address() + "/app.git";
+    }
+
+    String address() {
+        return TestImages.docker("inspect", "-f",
                 "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", container);
-        return "http://" + ip + "/app.git";
     }
 
     String baseCommit() {

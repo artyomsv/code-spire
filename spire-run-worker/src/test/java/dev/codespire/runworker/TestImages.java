@@ -62,13 +62,19 @@ final class TestImages {
                 agentContext.resolve("spire-agent-entrypoint.sh"));
         docker("build", "-q", "-t", AGENT, agentContext.toString());
 
-        Path originContext = Files.createTempDirectory("spire-m0-origin-");
-        Files.copy(testDocker.resolve("origin/Dockerfile"), originContext.resolve("Dockerfile"));
-        Files.copy(testDocker.resolve("origin/nginx.conf"), originContext.resolve("nginx.conf"));
-        copyAsLf(testDocker.resolve("origin/entrypoint.sh"), originContext.resolve("entrypoint.sh"));
-        docker("build", "-q", "-t", ORIGIN, originContext.toString());
+        buildOrigin();
 
         built = true;
+    }
+
+    /** The git remote alone, for a test that needs no other image from here. */
+    static void buildOrigin() throws IOException {
+        Path origin = repoRoot().resolve("spire-run-worker/src/test/docker/origin");
+        Path context = Files.createTempDirectory("spire-m0-origin-");
+        Files.copy(origin.resolve("Dockerfile"), context.resolve("Dockerfile"));
+        Files.copy(origin.resolve("nginx.conf"), context.resolve("nginx.conf"));
+        copyAsLf(origin.resolve("entrypoint.sh"), context.resolve("entrypoint.sh"));
+        docker("build", "-q", "-t", ORIGIN, context.toString());
     }
 
     /** A shell script with a CRLF shebang does not run; a Windows checkout can produce one. */
