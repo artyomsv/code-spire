@@ -50,8 +50,16 @@ final class FactoryActivity {
     }
 
     String webhook(String event,String action,long actor,Sender sender,int number,String content) throws Exception {
+        return encode(payload(event,action,number,content),event,actor,sender,number);
+    }
+
+    String botPush(String head,int number) throws Exception {
+        var root=payload("push",null,number,"").put("after",head);
+        return encode(root,"push",Sender.BOT.id,Sender.BOT,number);
+    }
+
+    private String encode(ObjectNode root,String event,long actor,Sender sender,int number) throws Exception {
         var mapper=fixture.mapper;
-        var root=payload(event,action,number,content);
         root.putObject("sender").put("id",actor).put("type",sender.type).put("login",sender.login);
         var raw=signed(event,mapper.writeValueAsBytes(root));
         var ingress=new GitHubIngress(WorkFixture.SECRET,mapper,Set.of("fix"));

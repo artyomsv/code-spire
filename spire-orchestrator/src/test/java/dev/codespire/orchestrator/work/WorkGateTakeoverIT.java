@@ -17,14 +17,31 @@ class WorkGateTakeoverIT extends WorkGateFixture {
         return new FactoryActivity(this,consumer,itemId);
     }
 
+    @Test void externalBotPushInvalidatesAnInFlightResumeWithoutReplacingTheCause() throws Exception {
+        var activity=activityAtLandGate();
+        activity.replay(activity.delivery(FactoryActivity.Action.CONVERSATION,FactoryActivity.Sender.HUMAN,1));
+        var first=store.load(itemId);
+        long revision=store.history(itemId).size();
+        var observed=transitions.observe(first);
+        activity.replay(activity.botPush("c".repeat(40),2));
+        activity.receipts(1,"ignored_bot");
+        assertEquals(revision+1,store.history(itemId).size());
+        var stale=transitions.resumeControlled(itemId,revision,observed,"TEST-operator","TEST-reviewed",HEAD);
+        assertEquals(409,stale.status());
+        assertEquals("work_item_changed",stale.reason());
+        var suspended=store.load(itemId);
+        assertEquals("BRANCH_UPDATED",suspended.milestone());
+        assertEquals(first.control(),suspended.control());
+        assertEquals("suspended",suspended.workflowStatus());
+        assertEquals("human_takeover",suspended.reason());
+    }
+
     @Test void eachHumanBranchUpdateInvalidatesAnInFlightResumeWithoutReplacingTheCause() throws Exception {
         var activity=activityAtLandGate();
         activity.replay(activity.delivery(FactoryActivity.Action.CONVERSATION,FactoryActivity.Sender.HUMAN,1));
         var first=store.load(itemId);
         long revision=store.history(itemId).size();
         var observed=transitions.observe(first);
-        activity.replay(activity.delivery(FactoryActivity.Action.PUSH,FactoryActivity.Sender.BOT,2));
-        assertEquals(revision,store.history(itemId).size());
 
         var push=new IntegrationEvent.RepositoryActivity(event("push","900456").repo(),"push","900456",
                 "refs/heads/"+BRANCH,OLD_HEAD,0,null,null,false);

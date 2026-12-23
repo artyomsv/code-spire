@@ -3108,7 +3108,9 @@ Confirm a failed publication leaves spend intact and a retry delivers the queued
 
 ## Factory takeover during a live scanning review
 
-On a suspended test item, push a new head as a person during resume. Confirm a stale resume
+On a suspended test item, push a new head during resume, first as a person and then
+during a separate attempt as an external bot. Check for one `ignored_bot` receipt after bot delivery
+and replay. Confirm a stale resume
 is refused and the original takeover account and action remain visible.
 
 Pending human verification on a deployed build. Record the build version, factory pull request,

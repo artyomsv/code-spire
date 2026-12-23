@@ -131,31 +131,32 @@ public class WorkItemControl {
             if(interval!=null && !interval.current(c,id))return;
             var history=store.history(id);var item=(WorkItemEvent)history.getLast().payload();
             if(received(c,id,channel,delivery))return;
-            String outcome=receiptOnly(item,activity,identity);
-            if(outcome==null) {
-                // Resume compares history size under this lock. Invalidate a stale head read
-                // while keeping the first takeover and its observed head intact.
-                boolean update=activity.duringTakeover(item);
-                var next=update?item.withMilestone("BRANCH_UPDATED"):decision(item,activity);
-                store.appendDecision(c,history,next,"activity:"+channel+":"+delivery);
-                outcome=update?"already_suspended":next.workflowStatus();
-            }
-            receipt(c,id,channel,delivery,outcome);
+            var result=activityResult(item,activity,identity);
+            if(result.next()!=null)store.appendDecision(c,history,result.next(),"activity:"+channel+":"+delivery);
+            receipt(c,id,channel,delivery,result.outcome());
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         catch(java.io.IOException failure){throw new IllegalStateException("Cannot record work control",failure);}
     }
 
-    private static String receiptOnly(WorkItemEvent item,Activity activity,Identity identity) {
-        if("retired".equals(item.workflowStatus()))return "already_retired";
-        if(activity.retired())return null;
-        if("completed".equals(item.workflowStatus()))return "already_completed";
+    private record ActivityResult(String outcome,WorkItemEvent next) {}
+
+    private static ActivityResult activityResult(WorkItemEvent item,Activity activity,Identity identity) {
+        if("retired".equals(item.workflowStatus()))return new ActivityResult("already_retired",null);
+        if(activity.retired())return new ActivityResult("retired",decision(item,activity));
+        if("completed".equals(item.workflowStatus()))return new ActivityResult("already_completed",null);
         var control=item.control();
         String actor=activity.actor();
         if(identity==Identity.MACHINE || control!=null && ("tracker".equals(activity.channel())
-                ?control.trackerMachine(actor):control.machine(actor)))return "recorded_machine";
-        if(activity.attribution()!=null && activity.attribution().bot())return "ignored_bot";
-        if(activity.duringTakeover(item) && !"push".equals(activity.kind()))return "already_suspended";
-        return null;
+                ?control.trackerMachine(actor):control.machine(actor)))return new ActivityResult("recorded_machine",null);
+        boolean bot=activity.attribution()!=null && activity.attribution().bot();
+        if(activity.duringTakeover(item)) {
+            // Resume compares history size under the item lock. Even an exempt sender can
+            // invalidate its head read. Keep the original takeover control intact.
+            var update="push".equals(activity.kind())?item.withMilestone("BRANCH_UPDATED"):null;
+            return new ActivityResult(bot?"ignored_bot":"already_suspended",update);
+        }
+        if(bot)return new ActivityResult("ignored_bot",null);
+        return new ActivityResult("suspended",decision(item,activity));
     }
 
     private static WorkItemEvent decision(WorkItemEvent item,Activity activity) {

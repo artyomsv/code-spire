@@ -339,7 +339,8 @@ original note. The factory stores no comment text for attribution.
 
 Check the branch before continuing, even if the displayed cause has not changed. Enter a resume
 note and choose **Recheck and resume**. The factory checks the item revision and reads the
-live branch head. A later human push or pull request branch update changes the item revision.
+live branch head. A later push or pull request branch update from a person or an external bot
+changes the item revision without replacing the original takeover cause.
 If resume reports that the item changed, review the new head before trying again. An upgrade leaves existing suspensions in place.
 
 For verified GitHub deliveries, the factory checks the acting sender. A Bot account can perform
