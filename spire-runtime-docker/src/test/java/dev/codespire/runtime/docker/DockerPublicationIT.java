@@ -30,6 +30,8 @@ class DockerPublicationIT {
         RunHandle handle = runtime.createHeld(spec, KEY);
         assertEquals(0, runtime.salvage(handle).exitCode());
         DockerRunRuntime restarted = new DockerRunRuntime();
+        assertTrue(restarted.publicationRetained(handle, KEY));
+        assertFalse(restarted.publicationRetained(handle, OTHER));
         assertTrue(restarted.publicationHeld(handle));
         assertThrows(IllegalStateException.class, () -> restarted.destroy(handle));
         assertEquals(3, containers(handle.runId()).size());
@@ -201,6 +203,7 @@ class DockerPublicationIT {
         for (var container : containers(handle.runId())) runtime.client().removeContainerCmd(container.getId()).withForce(true).exec();
         assertEquals(0, containers(handle.runId()).size());
         assertEquals(2, volumes(handle.runId()).size());
+        assertFalse(new DockerRunRuntime().publicationRetained(handle, KEY));
         assertTrue(new DockerRunRuntime().publicationHeld(handle));
         assertThrows(IllegalStateException.class, () -> runtime.destroy(handle));
         runtime.destroyHeld(handle, KEY);

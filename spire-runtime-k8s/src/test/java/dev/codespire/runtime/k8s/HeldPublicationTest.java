@@ -83,11 +83,11 @@ class HeldPublicationTest {
         assertNull(secret());
         assertNull(pod());
         assertEquals(PERMIT.toString(), permitOnTheAnchor());
-        assertTrue(units.runtime().checkpointReadable(handle));
+        assertTrue(units.runtime().publicationRetained(handle, HeldMocks.BINDING));
         publish(() -> true);
         assertNull(pod(), "the spent mark prevents a second writer");
         client.persistentVolumeClaims().inNamespace(NAMESPACE).withName(UnitNames.handoffClaim(RUN)).delete();
-        assertFalse(units.runtime().checkpointReadable(handle));
+        assertFalse(units.runtime().publicationRetained(handle, HeldMocks.BINDING));
     }
 
     private Finalization publish(BooleanSupplier mayStart) {

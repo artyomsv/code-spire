@@ -171,9 +171,10 @@ public class WorkRunWorker {
 
     /** Only after the last writer ended and its outcome committed may we remove its pod and credentials. */
     void checkParked(WorkRunStore.Held held, Optional<RunHandle> unit, PublicationRuntime publication) {
-        var retained = unit.filter(publication::publicationHeld);
+        var binding = new PublicationKey(held.execution().work().publicationKey());
+        var retained = unit.filter(handle -> publication.publicationRetained(handle, binding));
         if (!held.parkedChecked()) retained.ifPresent(publication::park);
-        store.checked(held, retained.filter(publication::checkpointReadable).isPresent());
+        store.checked(held, retained.isPresent());
     }
 
     /**
@@ -221,7 +222,22 @@ public class WorkRunWorker {
      */
     public void flushResults() {
         for(RunResult result:store.pendingResults()) {
-            if(!active.contains(result.runId()) && results.report(result))store.acknowledged(result);
+            if (active.contains(result.runId())) continue;
+            if (result instanceof RunResult.RunPublicationParked parked && parked.available() && !stillHeld(parked)) continue;
+            if (results.report(result)) store.acknowledged(result);
+        }
+    }
+
+    /** The worker may have died between a successful storage check and broker acknowledgement.
+     * Leave a missing unit for the owning arm's recovery to confirm and report. */
+    private boolean stillHeld(RunResult.RunPublicationParked parked) {
+        try {
+            var binding = new PublicationKey(parked.work().publicationKey());
+            return runtime instanceof PublicationRuntime publication && localUnit(parked.runId())
+                    .filter(handle -> publication.publicationRetained(handle, binding)).isPresent();
+        } catch (RuntimeException failure) {
+            LOG.warnf("run %s: parked storage check deferred (%s)", parked.runId(), failure.getClass().getSimpleName());
+            return false;
         }
     }
 

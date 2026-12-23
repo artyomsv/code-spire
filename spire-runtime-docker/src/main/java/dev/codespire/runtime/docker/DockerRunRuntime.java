@@ -998,6 +998,17 @@ public final class DockerRunRuntime implements PublicationRuntime {
         return resourceLabels(handle.runId()).stream().anyMatch(labels -> labels.containsKey(PUBLICATION_HOLD_LABEL));
     }
 
+    @Override
+    public boolean publicationRetained(RunHandle handle, PublicationKey binding) {
+        // These stopped containers pin the handoff volume and supply the trusted mount layout for publishHeld.
+        for (String role : List.of(AGENT, PUBLISHER)) {
+            if (containerRecordOf(handle.runId(), role)
+                    .filter(container -> binding.value().equals(container.getLabels().get(PUBLICATION_HOLD_LABEL)))
+                    .filter(container -> "exited".equals(container.getState())).isEmpty()) return false;
+        }
+        return true;
+    }
+
     private List<Map<String, String>> resourceLabels(String runId) {
         List<Map<String, String>> labels = new ArrayList<>();
         containersOf(runId).forEach(container -> labels.add(container.getLabels()));

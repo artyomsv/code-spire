@@ -56,6 +56,11 @@ public interface PublicationRuntime extends RunRuntime {
         return true;
     }
 
+    /** A hold can survive loss of the unit. Check the retained checkpoint before reporting availability. */
+    default boolean publicationRetained(RunHandle handle, PublicationKey binding) {
+        return publicationHeld(handle) && checkpointReadable(handle);
+    }
+
     /** Explicit release by the owning control plane; ordinary destroy must refuse held resources. */
     void destroyHeld(RunHandle handle,PublicationKey binding);
 
