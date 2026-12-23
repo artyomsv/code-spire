@@ -8,6 +8,7 @@ import dev.codespire.orchestrator.repository.RepositoryInput;
 import dev.codespire.worksource.*;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -60,6 +61,7 @@ class WorkGateChannelsIT extends WorkPolicyFixture {
     }
 
     @ParameterizedTest @EnumSource(FactoryActivity.Action.class)
+    @TestSecurity(user="TEST-takeover-viewer",roles="spire-viewer")
     void linkedBotPreservesGateAndHumanStillTakesOver(FactoryActivity.Action action) throws Exception {
         landGate();
         var activity=new FactoryActivity(this,consumer,itemId);
@@ -395,6 +397,7 @@ class WorkGateChannelsIT extends WorkPolicyFixture {
         landGate();control.suspend(itemId,"scm","TEST-takeover","900123",HEAD);
         channels.activity(repository,event("approval","900123"),"TEST-too-late");assertEquals("suspended",store.load(itemId).workflowStatus());assertEquals(0,resolved());
     }
+    @TestSecurity(user="TEST-takeover-viewer",roles="spire-viewer")
     @Test void explicitOperatorResumeRequiresVersionAndRefetchesHead()throws Exception {
         landGate();
         var activity=new FactoryActivity(this,consumer,itemId);
