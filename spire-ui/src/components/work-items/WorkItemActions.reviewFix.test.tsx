@@ -1,4 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createQueryClient } from '../../queryClient';
+import { writeLive } from '../../liveCache';
+import { workKeys } from './workQueries';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as gateway from '../../api';
 import * as auth from '../../auth';
@@ -53,4 +57,24 @@ it('explains a refusal without offering to retry the build or push', async () =>
   expect(await screen.findByRole('button', { name: 'Stop' })).toBeDisabled();
   expect(screen.getByText(/forge refused the repair push/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /retry build|push again|re-admit/i })).toBeNull();
+});
+
+it('sends only the current parked opportunity and follows its withdrawal in the live cache', async () => {
+  const client = createQueryClient();
+  const view = { inProgress: false, handedOver: true, stoppable: true, rounds: [] };
+  const offer = { generation: handed.generation, revision: handed.revision, fixId: 'TEST-round', parkedAttemptId: 'TEST-parked' };
+  vi.spyOn(preparation, 'workReviewFixes').mockResolvedValue({ ...view, pushAgain: { ...offer, revision: offer.revision - 1 } });
+  const request = vi.spyOn(preparation, 'pushAgain').mockResolvedValue({ reason: 'review_fix_push_again' });
+  const changed = vi.fn();
+  render(<QueryClientProvider client={client}><WorkItemActions item={{ ...handed, reason: 'review_fix_forge_refused' }}
+    started={() => 4} changed={changed} /></QueryClientProvider>);
+  expect(await screen.findByRole('button', { name: 'Stop' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Push again' })).toBeNull();
+  act(() => writeLive(client, workKeys.reviewFixes(handed.id), { ...view, pushAgain: offer }));
+  expect(screen.getByRole('button', { name: 'Recheck and resume' })).toBeEnabled();
+  fireEvent.click(await screen.findByRole('button', { name: 'Push again' }));
+  await waitFor(() => expect(changed).toHaveBeenCalledWith(expect.any(String), 4));
+  expect(request).toHaveBeenCalledExactlyOnceWith(handed.id, offer);
+  act(() => writeLive(client, workKeys.reviewFixes(handed.id), view));
+  expect(screen.queryByRole('button', { name: 'Push again' })).toBeNull();
 });
