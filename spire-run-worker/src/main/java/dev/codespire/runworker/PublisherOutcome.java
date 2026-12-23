@@ -99,6 +99,8 @@ public final class PublisherOutcome {
 
     private String failureDetail;
 
+    private boolean unchanged;
+
     private boolean failedAfterPush;
 
     private boolean nothingToPublish;
@@ -126,7 +128,11 @@ public final class PublisherOutcome {
 
     /** A permitted repair has only one selected head. Ignore trailing close errors and repeated log pages. */
     void acceptRepair(String line) {
-        if (!publicationReported()) accept(line);
+        if (publicationReported()) return;
+        accept(line);
+        // An older publisher may report a rejection without reconciling its last write.
+        if ("PUSH_REJECTED".equals(failureCause) && "INTERNAL".equals(failureDetail) && !unchanged)
+            failureCause = "REFUSAL_UNRESOLVED";
     }
 
     private void checkpoint(JsonNode node) {
@@ -179,6 +185,7 @@ public final class PublisherOutcome {
                     "CHECKPOINT_MISSING", "CLONE_FAILED", "VERIFY_PREPARE_FAILED" -> cause;
             default -> "PUBLISHER_FAILED";
         };
+        unchanged = node.path("unchanged").isBoolean() && node.path("unchanged").booleanValue();
         failureDetail = switch (failureCause) {
             case "REFUSAL_UNRESOLVED", "PUSH_REJECTED" -> PushFailure.category(node.path("detail").asText(""));
             default -> PushFailure.detail(failureCause, failureCause);

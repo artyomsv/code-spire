@@ -151,6 +151,11 @@ public final class OutcomeWriter {
         write(entry("event", "handoff_file_refused", "file", file, "why", why));
     }
 
+    /** Only the repair loop can attest that it read back the original lease after the final refusal. */
+    void internalRefusalOnOriginalHead() {
+        write(entry("event", "failed", "cause", "PUSH_REJECTED", "detail", "INTERNAL", "unchanged", true));
+    }
+
     public void failed(String cause, String detail) {
         String safe = switch (cause) {
             case "PUSH_REJECTED", "REFUSAL_UNRESOLVED" -> refusalCategory(detail);

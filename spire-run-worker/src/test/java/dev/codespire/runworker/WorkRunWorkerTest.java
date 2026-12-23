@@ -334,10 +334,22 @@ class WorkRunWorkerTest {
         assertEquals(0, launches);
     }
 
-    @Test void exhaustedRepairSurvivesAFailedSendUntilStop() throws Exception {
+    @Test void anInternalCategoryAloneIsNotProofOfNonDelivery() throws Exception {
         unresolvedRepair();
         publisherLines = List.of("""
                 {"event":"failed","cause":"PUSH_REJECTED","detail":"INTERNAL"}""");
+        worker.publish(permit);
+        worker.recover();
+        assertEquals("publishing", state);
+        assertTrue(reported.isEmpty());
+        assertEquals(1, probes);
+        assertEquals(0, deletions);
+    }
+
+    @Test void exhaustedRepairSurvivesAFailedSendUntilStop() throws Exception {
+        unresolvedRepair();
+        publisherLines = List.of("""
+                {"event":"failed","cause":"PUSH_REJECTED","detail":"INTERNAL","unchanged":true}""");
         reportAccepted = false;
         worker.publish(permit);
         assertEquals("parked", state);
@@ -358,7 +370,7 @@ class WorkRunWorkerTest {
     @Test void lostStorageWithdrawsAvailabilityWithoutRunningAnotherPublisher() throws Exception {
         unresolvedRepair();
         publisherLines = List.of("""
-                {"event":"failed","cause":"PUSH_REJECTED","detail":"INTERNAL"}""");
+                {"event":"failed","cause":"PUSH_REJECTED","detail":"INTERNAL","unchanged":true}""");
         worker.publish(permit);
         present = false;
         worker.recover();

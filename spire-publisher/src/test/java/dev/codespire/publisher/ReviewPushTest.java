@@ -67,6 +67,7 @@ class ReviewPushTest implements ReviewPush.Remote {
         assertEquals(List.of(1000L, 2000L), waits);
         assertEquals(3, updates.size());
         assertEquals(4, reads);
+        assertTrue(output.toString().contains("\"unchanged\":true"));
         assertTrue(output.toString().contains("PUSH_REJECTED"));
     }
 
