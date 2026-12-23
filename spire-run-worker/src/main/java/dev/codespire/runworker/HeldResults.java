@@ -10,6 +10,8 @@ import dev.codespire.contract.event.RunResult;
  */
 final class HeldResults {
 
+    static final String NO_CHECKPOINT = "The held build produced no observed checkpoint";
+
     private final RunFailures failures;
 
     private final RunCommand.ExecuteWorkRun work;
@@ -33,7 +35,7 @@ final class HeldResults {
                     .withStartFromHead(command.startFromHead())
                     .withEmpty(outcome.checkpointEmpty());
         }
-        return failures.of(command, "PUBLISHER_FAILED", "The held build produced no observed checkpoint")
+        return failures.of(command, "PUBLISHER_FAILED", NO_CHECKPOINT)
                 .withUsage(finished.tokenUsage());
     }
 

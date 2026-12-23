@@ -3,6 +3,8 @@ package dev.codespire.runtime.k8s;
 import dev.codespire.runtime.RuntimeCallFailedException;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import java.net.HttpURLConnection;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Pattern;
 
 /**
@@ -20,7 +22,7 @@ final class ApiServerFault {
     /** The quota admission plugin's words; a Forbidden with them is a full namespace, not a missing permission. */
     private static final String QUOTA_TEXT = "exceeded quota";
 
-    private static final String QUOTA_EXCEEDED = ", quota_exceeded";
+    private static final String QUOTA_EXCEEDED = "quota_exceeded";
 
     private ApiServerFault() {
     }
@@ -37,10 +39,14 @@ final class ApiServerFault {
             return "the API server could not be reached";
         }
         String reason = fault.getStatus() == null ? null : fault.getStatus().getReason();
-        if (reason == null || !REASON.matcher(reason).matches()) {
-            return "the API server answered " + code;
+        List<String> named = new ArrayList<>();
+        if (reason != null && REASON.matcher(reason).matches()) {
+            named.add(reason);
         }
-        return "the API server answered " + code + " (" + reason + (isQuota(fault) ? QUOTA_EXCEEDED : "") + ")";
+        if (isQuota(fault)) {
+            named.add(QUOTA_EXCEEDED);
+        }
+        return "the API server answered " + code + (named.isEmpty() ? "" : " (" + String.join(", ", named) + ")");
     }
 
     /** Read from the Status message, of which nothing is carried: it names the quota and the namespace's use. */

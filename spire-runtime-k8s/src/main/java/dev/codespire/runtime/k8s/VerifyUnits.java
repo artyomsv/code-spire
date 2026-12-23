@@ -173,7 +173,8 @@ final class VerifyUnits {
 
     /**
      * The asked head is prepared and the prepare credential is gone: now the agent's code may run, unless the build was
-     * revoked or the time limit passed while the checkpoint was prepared. No checks pod is made then.
+     * revoked or the time limit passed while the checkpoint was prepared. No checks pod is made then. Whatever fails from
+     * here on keeps the head: the worker compares it with the asked one before it offers anybody to accept the build.
      */
     VerifyRun check(VerifyUnit unit, String head, VerifyWait.Bounds bounds) {
         if (!bounds.mayContinue().getAsBoolean()) {
@@ -182,7 +183,13 @@ final class VerifyUnits {
         if (bounds.isOver()) {
             return checked(head, new VerifyReport.Checks(List.of(NEVER_RAN), true));
         }
-        return checked(head, checks(unit, bounds));
+        try {
+            return checked(head, checks(unit, bounds));
+        } catch (RuntimeCallFailedException failed) {
+            LOG.warn("the checks of run {} could not run: {}", unit.runId(), failed.getMessage());
+            return failed.isQuotaFull() ? new VerifyRun(head, VerifyRun.Prepare.NO_ROOM, List.of(), false)
+                    : checked(head, new VerifyReport.Checks(List.of(), false));
+        }
     }
 
     /** With the attempt's web proxy first, for checks that may open hosts: a check's first download must find it. */

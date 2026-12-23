@@ -222,6 +222,11 @@ class WorkVerifyWorkerTest {
         assertEquals("runtime_quota_full", only().reason());
         assertEquals(List.of(attempt), removed);
     }
+    @Test void aFullQuotaAfterAnotherHeadIsReportedAsAMissingCheckpoint() {
+        observation = new VerifyRun("c".repeat(40), VerifyRun.Prepare.NO_ROOM, List.of(), false);
+        execute(command);
+        assertEquals("checkpoint_missing", only().reason());
+    }
     @Test void anotherRefusedCallCouldNotRun() {
         runtimeRefusal = new dev.codespire.runtime.RuntimeCallFailedException("TEST refused");
         execute(command);

@@ -2,6 +2,8 @@ package dev.codespire.runworker;
 
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
+import java.util.Objects;
+import java.util.stream.Stream;
 import org.jboss.logging.Logger;
 
 /**
@@ -9,7 +11,8 @@ import org.jboss.logging.Logger;
  * the sweep meets it every time.
  *
  * <p>The stop is asked for at every sweep, whatever the look before it says: a look decides only what is logged, so a
- * wrong one can never leave a process alone. A build with nothing left to stop is passed by in silence.
+ * wrong one can never leave a process alone. A build with nothing left to stop is passed by in silence, and any other
+ * sweep of it says one line.
  */
 final class HeldStop {
 
@@ -20,32 +23,56 @@ final class HeldStop {
     static final String STILL_RUNNING =
             "publication is held, but its abandoned processes are not all known to have stopped; the next sweep tries again";
 
+    static final String UNKNOWN_BEFORE = "publication is held and nothing of it runs now; whether something ran before"
+            + " this stop could not be read";
+
     private final PublicationRuntime runtime;
 
     HeldStop(PublicationRuntime runtime) {
         this.runtime = runtime;
     }
 
+    private enum Sight { LIVE, IDLE, UNKNOWN }
+
+    /** @param fault why the runtime could not say, or null when it did */
+    private record Look(Sight sight, RuntimeException fault) {
+    }
+
     void stop(RunHandle unit) {
-        boolean wasLive = isLive(unit);
+        Look before = look(unit);
+        RuntimeException refused = cancel(unit);
+        if (before.sight() == Sight.IDLE && refused == null) {
+            return;
+        }
+        Look after = look(unit);
+        // One line for one stop, with the fault that explains it best.
+        RuntimeException fault = Stream.of(refused, after.fault(), before.fault())
+                .filter(Objects::nonNull).findFirst().orElse(null);
+        LOG.warn(saying(before, refused, after), fault);
+    }
+
+    private static String saying(Look before, RuntimeException refused, Look after) {
+        if (refused != null || after.sight() != Sight.IDLE) {
+            return STILL_RUNNING;
+        }
+        return before.sight() == Sight.LIVE ? STOPPED : UNKNOWN_BEFORE;
+    }
+
+    /** What the runtime refused, or null. */
+    private RuntimeException cancel(RunHandle unit) {
         try {
             runtime.cancel(unit);
-        } catch (RuntimeException e) {
-            LOG.errorf(e, "the held sandbox could not be stopped (%s)", e.getClass().getSimpleName());
-        }
-        if (wasLive) {
-            LOG.warn(isLive(unit) ? STILL_RUNNING : STOPPED);
+            return null;
+        } catch (RuntimeException refused) {
+            return refused;
         }
     }
 
-    /** A unit that cannot be looked at counts as live: silence would hide it. */
-    private boolean isLive(RunHandle unit) {
+    private Look look(RunHandle unit) {
         try {
-            return runtime.hasLiveProcess(unit);
+            return new Look(runtime.hasLiveProcess(unit) ? Sight.LIVE : Sight.IDLE, null);
         } catch (RuntimeException unreadable) {
-            LOG.warnf("whether the held sandbox still runs could not be read (%s)",
-                    unreadable.getClass().getSimpleName());
-            return true;
+            return new Look(Sight.UNKNOWN, unreadable);
         }
     }
 }

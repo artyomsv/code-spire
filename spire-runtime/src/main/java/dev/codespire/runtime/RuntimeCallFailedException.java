@@ -10,23 +10,25 @@ package dev.codespire.runtime;
  */
 public final class RuntimeCallFailedException extends RuntimeException {
 
-    private final boolean quotaFull;
+    private enum Kind { FAILED, QUOTA_FULL }
+
+    private final Kind kind;
 
     public RuntimeCallFailedException(String message) {
-        this(message, false);
+        this(message, Kind.FAILED);
     }
 
-    private RuntimeCallFailedException(String message, boolean quotaFull) {
+    private RuntimeCallFailedException(String message, Kind kind) {
         super(message, null, false, true);
-        this.quotaFull = quotaFull;
+        this.kind = kind;
     }
 
     /** The runtime refused because its quota has no room. The same call may succeed once there is some. */
     public static RuntimeCallFailedException quotaFull(String message) {
-        return new RuntimeCallFailedException(message, true);
+        return new RuntimeCallFailedException(message, Kind.QUOTA_FULL);
     }
 
     public boolean isQuotaFull() {
-        return quotaFull;
+        return kind == Kind.QUOTA_FULL;
     }
 }

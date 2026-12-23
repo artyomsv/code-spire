@@ -59,10 +59,10 @@ final class HeldUnits {
     /** False for a parked build, and while the only pod at work is the publisher of a permit, which no cancel stops. */
     boolean hasPodAtWork(String runId) {
         try {
-            boolean permitted = anchors.read(runId).flatMap(UnitAnchor::permitOf).isPresent();
+            boolean hasPermit = anchors.read(runId).flatMap(UnitAnchor::permitOf).isPresent();
             List<Pod> pods = client.pods().inNamespace(namespace)
                     .withLabel(UnitNames.UNIT_LABEL, UnitNames.digest(runId)).list().getItems();
-            return StoppablePods.isOneAtWork(pods, new StoppablePods.UnitOfRun(runId, permitted));
+            return StoppablePods.isOneAtWork(pods, new StoppablePods.UnitOfRun(runId, hasPermit));
         } catch (KubernetesClientException refused) {
             throw ApiServerFault.failed("read of the pods of run " + runId, refused);
         }

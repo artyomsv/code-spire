@@ -8,6 +8,7 @@ import io.vertx.core.VertxOptions;
 import io.vertx.core.WorkerExecutor;
 import io.vertx.core.impl.VertxInternal;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
@@ -23,6 +24,11 @@ class RunSlotPoolsTest {
     private static final long PROCESS_LIMIT_MS = 100;
 
     private static final long CHECK_EVERY_MS = 20;
+
+    private static final long RELEASE_WAIT_SECONDS = 30;
+
+    /** For a pool to start its task, for a warning to come, and for Vert.x to close. */
+    private static final long EVENT_WAIT_SECONDS = 10;
 
     private static final String ANOTHER_POOL = "TEST-another-pool";
 
@@ -48,7 +54,7 @@ class RunSlotPoolsTest {
     @AfterEach
     void stop() throws Exception {
         release.countDown();
-        vertx.close().toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
+        vertx.close().toCompletionStage().toCompletableFuture().get(EVENT_WAIT_SECONDS, TimeUnit.SECONDS);
     }
 
     /** As the messaging library asks for a pool: by name and size, with no limit of its own. */
@@ -58,15 +64,17 @@ class RunSlotPoolsTest {
 
     private void occupy(WorkerExecutor pool) throws InterruptedException {
         CountDownLatch started = new CountDownLatch(1);
-        pool.executeBlocking(() -> {
-            started.countDown();
-            return release.await(30, TimeUnit.SECONDS);
-        }, false);
-        assertTrue(started.await(10, TimeUnit.SECONDS), "TEST the pool ran nothing");
+        pool.executeBlocking(() -> holdUntilReleased(started), false);
+        assertTrue(started.await(EVENT_WAIT_SECONDS, TimeUnit.SECONDS), "TEST the pool ran nothing");
+    }
+
+    private boolean holdUntilReleased(CountDownLatch started) throws InterruptedException {
+        started.countDown();
+        return release.await(RELEASE_WAIT_SECONDS, TimeUnit.SECONDS);
     }
 
     private void awaitWarningOf(String thread) throws InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(EVENT_WAIT_SECONDS);
         while (warned.stream().noneMatch(name -> name.startsWith(thread))) {
             assertTrue(System.nanoTime() < deadline, "no warning for " + thread + ", only " + warned);
             Thread.sleep(CHECK_EVERY_MS);
@@ -96,13 +104,25 @@ class RunSlotPoolsTest {
         awaitWarningOf(RunSlotPools.BUILDS);
     }
 
+    /** Vert.x would refuse it and stop the start; the library then says what is wrong, as before. */
+    @Test
+    void aPoolWithNoSlotIsLeftToTheLibrary() {
+        assertEquals(Optional.empty(),
+                RunSlotPools.make(vertx, new RunSlotPools.Pool(RunSlotPools.BUILDS, 0, Duration.ofMinutes(90))));
+    }
+
+    @Test
+    void aPoolWithNoTimeIsLeftToTheLibrary() {
+        assertEquals(Optional.empty(), RunSlotPools.make(vertx, new RunSlotPools.Pool(RunSlotPools.BUILDS, 1, Duration.ZERO)));
+    }
+
     private Set<String> warnedOf(String pool) {
         return warned.stream().filter(name -> name.startsWith(pool)).collect(Collectors.toSet());
     }
 
     private void awaitRelease() {
         try {
-            release.await(30, TimeUnit.SECONDS);
+            release.await(RELEASE_WAIT_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         }

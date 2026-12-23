@@ -28,23 +28,29 @@ class HeldStopTest {
 
     /** Holds one build; a cancel ends its process unless the process does not obey. */
     private static final class Arm extends WatchdogFixture.ListingRuntime implements PublicationRuntime {
-        boolean live;
-        boolean obeys = true;
-        boolean unreadable;
+        boolean isLive;
+        boolean shouldObeyCancel = true;
+        /** How many of the next looks fail. */
+        int unreadableLooks;
+        RuntimeException cancelFault;
         int cancels;
 
         @Override
         public boolean hasLiveProcess(RunHandle handle) {
-            if (unreadable) {
+            if (unreadableLooks > 0) {
+                unreadableLooks--;
                 throw new IllegalStateException("TEST-daemon-away");
             }
-            return live;
+            return isLive;
         }
 
         @Override
         public void cancel(RunHandle handle) {
             cancels++;
-            live = live && !obeys;
+            if (cancelFault != null) {
+                throw cancelFault;
+            }
+            isLive = isLive && !shouldObeyCancel;
         }
 
         @Override
@@ -82,10 +88,13 @@ class HeldStopTest {
 
     private final List<String> said = new ArrayList<>();
 
+    private final List<Throwable> thrown = new ArrayList<>();
+
     private final Handler listener = new Handler() {
         @Override
         public void publish(LogRecord entry) {
             said.add(entry.getMessage());
+            thrown.add(entry.getThrown());
         }
 
         @Override
@@ -127,7 +136,7 @@ class HeldStopTest {
 
     @Test
     void aProcessThatStillRunsIsStoppedAndNamedOnce() {
-        arm.live = true;
+        arm.isLive = true;
 
         watchdog.sweep();
         watchdog.sweep();
@@ -137,8 +146,8 @@ class HeldStopTest {
 
     @Test
     void aProcessThatDoesNotStopIsNamedAtEverySweep() {
-        arm.live = true;
-        arm.obeys = false;
+        arm.isLive = true;
+        arm.shouldObeyCancel = false;
 
         watchdog.sweep();
         watchdog.sweep();
@@ -148,11 +157,43 @@ class HeldStopTest {
 
     @Test
     void aBuildThatCannotBeLookedAtIsStoppedAndNotCalledStopped() {
-        arm.unreadable = true;
+        arm.unreadableLooks = 2;
 
         watchdog.sweep();
 
         assertEquals(1, arm.cancels);
-        assertEquals(HeldStop.STILL_RUNNING, said.getLast());
+        assertEquals(List.of(HeldStop.STILL_RUNNING), said);
+        assertEquals("TEST-daemon-away", thrown.getFirst().getMessage(), "the fault goes with the line");
+    }
+
+    /** Nothing says that a process ran, so nothing may say that one was stopped. */
+    @Test
+    void aBuildThatCouldNotBeReadBeforeTheStopIsNotCalledStopped() {
+        arm.unreadableLooks = 1;
+
+        watchdog.sweep();
+
+        assertEquals(1, arm.cancels);
+        assertEquals(List.of(HeldStop.UNKNOWN_BEFORE), said);
+    }
+
+    @Test
+    void aRefusedStopIsOneLineWithItsFault() {
+        arm.isLive = true;
+        arm.cancelFault = new IllegalStateException("TEST-refused");
+
+        watchdog.sweep();
+
+        assertEquals(List.of(HeldStop.STILL_RUNNING), said);
+        assertEquals(List.of(arm.cancelFault), thrown);
+    }
+
+    @Test
+    void aRefusedStopOfABuildWithNoProcessIsSaidToo() {
+        arm.cancelFault = new IllegalStateException("TEST-refused");
+
+        watchdog.sweep();
+
+        assertEquals(List.of(HeldStop.STILL_RUNNING), said);
     }
 }

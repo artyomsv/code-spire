@@ -10,6 +10,7 @@ import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
+import java.net.HttpURLConnection;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -87,6 +88,15 @@ class HeldLiveProcessTest {
         assertFalse(StoppablePods.isOneAtWork(List.of(leaving), unit));
     }
 
+    /** A verify's pods carry the unit's label too, and a cancel leaves them. */
+    @Test
+    void aRunningPodThatACancelLeavesIsNotLive() {
+        Pod gate = PublisherPod.of(held.unit(RUN), held.disk(), LatePublisher.GATE);
+        Pod checks = new PodBuilder(gate).editMetadata().withName(UnitNames.anchor(RUN) + "-TEST-verify").endMetadata().build();
+
+        assertFalse(StoppablePods.isOneAtWork(List.of(checks), new StoppablePods.UnitOfRun(RUN, false)));
+    }
+
     /** A cancel leaves this pod, so the watchdog must not say that it stopped it. */
     @Test
     void thePublisherOfAPermitIsNotCounted() {
@@ -101,7 +111,7 @@ class HeldLiveProcessTest {
     @Test
     void aReadTheApiServerRefusesIsNoAnswer() {
         server.expect().get().withPath("/api/v1/namespaces/" + NAMESPACE + "/configmaps/" + UnitNames.anchor(RUN))
-                .andReturn(403, "TEST forbidden").always();
+                .andReturn(HttpURLConnection.HTTP_FORBIDDEN, "TEST forbidden").always();
 
         assertThrows(RuntimeCallFailedException.class, this::isLive);
     }

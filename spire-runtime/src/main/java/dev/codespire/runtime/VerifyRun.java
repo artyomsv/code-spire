@@ -7,7 +7,8 @@ import java.util.Objects;
  * What a verify unit observed (M4): whether the checkpoint could be prepared, and each check that ran. An
  * observation, not a verdict; the run worker classifies it into passed, failed or unverified.
  *
- * @param preparedHead the head the prepare container reported, or null when it did not prepare
+ * @param preparedHead the head the prepare container reported, or null when it did not prepare; also set on a
+ *     {@link Prepare#NO_ROOM} that came after it
  * @param timedOut whether the time limit stopped prepare or a check
  */
 public record VerifyRun(String preparedHead, Prepare prepare, List<Check> checks, boolean timedOut) {

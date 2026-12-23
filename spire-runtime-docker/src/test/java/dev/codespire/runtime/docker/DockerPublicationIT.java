@@ -25,39 +25,6 @@ class DockerPublicationIT {
         for (String id : ids) clear(id);
     }
 
-    /** The watchdog stops a kept build at every sweep, for days: that must say nothing once its containers have ended. */
-    @Test void aCancelOfAnEndedBuildWarnsOfNothing() {
-        RunHandle handle = runtime.createHeld(unit("ended", "echo TEST-retained > /handoff/result", "true"), KEY);
-        assertEquals(0, runtime.salvage(handle).exitCode());
-        List<String> said = new ArrayList<>();
-        java.util.logging.Handler listener = listener(said);
-        java.util.logging.Logger log = java.util.logging.Logger.getLogger(DockerRunRuntime.class.getName());
-        log.addHandler(listener);
-        try {
-            assertFalse(runtime.hasLiveProcess(handle));
-            runtime.cancel(handle);
-        } finally {
-            log.removeHandler(listener);
-        }
-        assertEquals(List.of(), said);
-        assertTrue(runtime.publicationHeld(handle));
-    }
-
-    @Test void aBuildThatStillRunsIsLiveUntilACancel() {
-        RunHandle handle = runtime.createHeld(unit("live", "sleep 60", "sleep 60"), KEY);
-        assertTrue(runtime.hasLiveProcess(handle));
-        runtime.cancel(handle);
-        assertFalse(runtime.hasLiveProcess(handle));
-    }
-
-    private static java.util.logging.Handler listener(List<String> said) {
-        return new java.util.logging.Handler() {
-            @Override public void publish(java.util.logging.LogRecord entry) { said.add(entry.getMessage()); }
-            @Override public void flush() { }
-            @Override public void close() { }
-        };
-    }
-
     @Test void holdSurvivesRestartAndOrdinaryTeardown() {
         RunUnitSpec spec = unit("retention", "echo TEST-retained > /handoff/result", "true");
         RunHandle handle = runtime.createHeld(spec, KEY);

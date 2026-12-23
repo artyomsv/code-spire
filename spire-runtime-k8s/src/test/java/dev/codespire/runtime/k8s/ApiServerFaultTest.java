@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.fabric8.kubernetes.api.model.StatusBuilder;
 import io.fabric8.kubernetes.client.KubernetesClientException;
+import java.net.HttpURLConnection;
 import org.junit.jupiter.api.Test;
 
 /** A failed API call as a run's failure detail carries it: a code, a reason, and never the server's own text. */
@@ -26,6 +27,15 @@ class ApiServerFaultTest {
     void anyOtherRefusalKeepsItsCodeAndReasonOnly() {
         assertEquals("the API server answered 403 (Forbidden)",
                 ApiServerFault.describe(forbidden("TEST-raw-status-message")));
+    }
+
+    /** The run page looks for the name, so it may not depend on a reason that the API server can leave out. */
+    @Test
+    void aQuotaRefusalWithNoReasonIsNamedToo() {
+        KubernetesClientException bare = new KubernetesClientException(new StatusBuilder()
+                .withCode(HttpURLConnection.HTTP_FORBIDDEN).withMessage("exceeded quota: TEST-quota").build());
+
+        assertEquals("the API server answered 403 (quota_exceeded)", ApiServerFault.describe(bare));
     }
 
     @Test

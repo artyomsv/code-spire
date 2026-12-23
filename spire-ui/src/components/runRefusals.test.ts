@@ -18,6 +18,8 @@ it('says what to do when the run namespace is full, and only then', () => {
   const full = 'could not create the unit of run TEST-run: the API server answered 403 (Forbidden, quota_exceeded)';
   expect(runRefusal('RUNTIME_UNAVAILABLE', full)).toContain('raise the quota');
   expect(runRefusal('RUNTIME_UNAVAILABLE', 'could not create the unit of run TEST-run: the API server answered 403 (Forbidden)')).toBeNull();
+  expect(runRefusal('RUNTIME_UNAVAILABLE', 'could not create the unit of run TEST-run: the API server answered 403 (quota_exceeded)')).toContain('raise the quota');
+  expect(runRefusal('WORKER_FAILED', `the build's checkpoint was not observed: the publisher pod could not be created: ${full}`)).toContain('raise the quota');
   expect(runRefusal('RUNTIME_UNAVAILABLE', null)).toBeNull();
   expect(runRefusal('AGENT_FAILED', full)).toBeNull();
 });

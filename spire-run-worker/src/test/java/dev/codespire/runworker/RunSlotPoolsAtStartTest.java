@@ -15,6 +15,9 @@ import org.junit.jupiter.api.Test;
 @QuarkusTest
 class RunSlotPoolsAtStartTest {
 
+    /** For a free thread of the pool to answer; it has nothing to do with the limit under test. */
+    private static final long ANSWER_WAIT_SECONDS = 30;
+
     @Inject
     WorkerPoolRegistry library;
 
@@ -31,9 +34,12 @@ class RunSlotPoolsAtStartTest {
     }
 
     private Duration limitOf(String pool) throws Exception {
-        return library.getWorker(pool).getDelegate().executeBlocking(() -> {
-            VertxThread thread = (VertxThread) Thread.currentThread();
-            return Duration.of(thread.maxExecTime(), thread.maxExecTimeUnit().toChronoUnit());
-        }, false).toCompletionStage().toCompletableFuture().get(30, TimeUnit.SECONDS);
+        return library.getWorker(pool).getDelegate().executeBlocking(RunSlotPoolsAtStartTest::limitOfThisThread, false)
+                .toCompletionStage().toCompletableFuture().get(ANSWER_WAIT_SECONDS, TimeUnit.SECONDS);
+    }
+
+    private static Duration limitOfThisThread() {
+        VertxThread thread = (VertxThread) Thread.currentThread();
+        return Duration.of(thread.maxExecTime(), thread.maxExecTimeUnit().toChronoUnit());
     }
 }

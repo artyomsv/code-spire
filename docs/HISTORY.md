@@ -4493,16 +4493,22 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   live-proven.
   - **The blocked-thread warning.** The messaging library makes a named pool with the limit of the whole process (60 s) and
     has no setting for another. Vert.x keeps named pools by name and never changes one that exists, so `RunSlotPools` makes
-    both run pools first, each with its lane's `unprocessed-record-max-age.ms`. Every other thread keeps the 60 s.
-  - **The watchdog and a kept build.** It still asks the runtime to stop a kept build at every sweep. It now looks before and
-    after (`PublicationRuntime.hasLiveProcess`), and the look decides only what is logged (`HeldStop`). On Docker a refused
-    kill of a container that has ended is no warning.
+    both run pools first, each with its lane's `unprocessed-record-max-age.ms`. Other worker
+    pools and event loops keep their own configured limits.
+  - **The watchdog and a kept build.** It still asks the runtime to stop a kept build at every sweep. It now looks
+    before the stop (`PublicationRuntime.hasLiveProcess`), and again after it only when the first look found a live process
+    or failed, or the stop was refused. A look decides only what is logged (`HeldStop`), one line for each stop. So silence
+    says that nothing ran before the stop and that the stop was accepted. On Docker a refused kill of a container that has
+    ended is no warning.
   - **A full quota.** The checks of a build report `runtime_quota_full`, which can be accepted or retried like
-    `verify_could_not_run`. The run page reads the quota from the failure detail that was there before.
+    `verify_could_not_run`. The head that was prepared is compared first, also when the quota refuses the checks after it: a
+    known other head is `checkpoint_missing`, which nobody can accept. The run page reads the quota from the failure detail,
+    and a held build whose gate pod the quota refused now carries that detail.
   - **The Docker socket.** `deploy/README.md`, "Give the container the socket's group". It is text only: no file sets a group.
 
   Upgrading (no migration and nothing to set):
   - Roll the orchestrator with its dashboard before the run worker. An older orchestrator cannot read `runtime_quota_full`:
     it drops that result, and the item waits until its check limit and 15 minutes are over, then says `verify_could_not_run`.
-  - Going back to an older orchestrator: it cannot read an item whose last check says `runtime_quota_full`. Retry or stop
-    such items first.
+  - **No way back once an item has recorded `runtime_quota_full`.** The reason stays in the item's events, and an older
+    orchestrator cannot load an item that has one. To retry or stop the item does not remove it. Then go back only with a
+    backup of the database from before the upgrade, or to a version that knows the reason.

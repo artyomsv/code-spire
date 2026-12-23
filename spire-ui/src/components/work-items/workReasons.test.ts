@@ -69,6 +69,11 @@ describe('verify reasons (M4)', () => {
   });
 });
 
+it('names a full quota without telling a reader of the history to press a button', () => {
+  expect(workReason('runtime_quota_full')).toContain('quota');
+  expect(workReason('runtime_quota_full')).not.toContain('Retry build');
+});
+
 describe('land setup reasons (M4 land)', () => {
   it.each(['land_settings_changed', 'merge_method_invalid', 'ticket_rule_invalid', 'fix_attempts_invalid'])('%s has a sentence', reason => {
     expect(workReason(reason)).not.toBe(reason);

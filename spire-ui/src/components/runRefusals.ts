@@ -8,14 +8,14 @@ const REFUSALS: Record<string, string> = {
 /** A refusal's whole detail: its name, alone from a runtime or after the exception's from the run worker's launcher. */
 const REFUSED = /^(?:Illegal(?:State|Argument)Exception: )?([a-z_]+)$/;
 
-/** The Kubernetes arm's own words for a full quota, and the causes it can end a run with. No other failure is read for them. */
-const QUOTA_FULL = 'the API server answered 403 (Forbidden, quota_exceeded)';
+/** The Kubernetes arm's own words for a full quota, with or without the API server's reason, and the causes it can end a run with. No other failure is read for them. */
+const QUOTA_FULL = /the API server answered 403 \((?:[A-Za-z]+, )?quota_exceeded\)/;
 const QUOTA_CAUSES = ['RUNTIME_UNAVAILABLE', 'SALVAGE_FAILED', 'WORKER_FAILED', 'PUBLISHER_FAILED'];
 const QUOTA_SENTENCE = 'The quota of the run namespace is full, so a part of this run could not start. Free a kept build (approve it, or remove one that was stopped), wait for other runs to end, or raise the quota. A build or a fix is not tried again by itself: start it again.';
 
 /** The whole detail must match: a failure that only mentions a refusal's name failed for another reason. */
 export function runRefusal(cause: string | null, detail: string | null): string | null {
-  if (cause && QUOTA_CAUSES.includes(cause) && detail?.includes(QUOTA_FULL)) return QUOTA_SENTENCE;
+  if (cause && QUOTA_CAUSES.includes(cause) && QUOTA_FULL.test(detail ?? '')) return QUOTA_SENTENCE;
   if (cause !== 'BAD_COMMAND') return null;
   const name = REFUSED.exec(detail ?? '')?.[1];
   return name ? REFUSALS[name] ?? null : null;

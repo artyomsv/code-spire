@@ -59,6 +59,19 @@ class VerifyOutcomesTest {
     @Test void aFullQuotaIsNamed() {
         assertEquals("runtime_quota_full", classify(new VerifyRun(null, VerifyRun.Prepare.NO_ROOM, List.of(), false), "TEST-a").reason());
     }
+    /** A quota refused the checks after another head was prepared: the gate must not offer to accept the asked one. */
+    @Test void aFullQuotaAfterAnotherHeadIsAMissingCheckpoint() {
+        assertEquals("checkpoint_missing", classify(noRoomAfter("c".repeat(40)), "TEST-a").reason());
+        assertEquals("runtime_quota_full", classify(noRoomAfter(head), "TEST-a").reason());
+    }
+    private static VerifyRun noRoomAfter(String prepared) {
+        return new VerifyRun(prepared, VerifyRun.Prepare.NO_ROOM, List.of(), false);
+    }
+    /** The checks could not start for another reason: no check is listed, and the head is compared all the same. */
+    @Test void aHeadWithNoCheckResultsIsComparedFirst() {
+        assertEquals("checkpoint_missing", classify(new VerifyRun("c".repeat(40), VerifyRun.Prepare.PREPARED, List.of(), false), "TEST-a").reason());
+        assertEquals("verify_could_not_run", classify(new VerifyRun(head, VerifyRun.Prepare.PREPARED, List.of(), false), "TEST-a").reason());
+    }
     @Test void aPreparedHeadOtherThanAskedIsNeverPassed() {
         var other = new VerifyRun("c".repeat(40), VerifyRun.Prepare.PREPARED, List.of(exit(0)), false);
         assertEquals("checkpoint_missing", classify(other, "TEST-a").reason());

@@ -9,4 +9,5 @@ refs: artyomsv/code-spire#690
 - A build that waits for a decision is no longer "stopped" again in the log every 5 minutes. A process of it that still
   runs is stopped as before, and named.
 - `deploy/README.md` says which group the run worker's container needs for the Docker socket, and how to find it.
-- Upgrading: update the orchestrator before the run worker. There is nothing to set.
+- Upgrading: update the orchestrator before the run worker. There is nothing to set. Once an item has the new quota
+  reason you cannot go back to an older orchestrator without a database backup from before the upgrade.

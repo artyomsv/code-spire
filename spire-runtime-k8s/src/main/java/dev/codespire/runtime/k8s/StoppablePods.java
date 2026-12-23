@@ -21,11 +21,11 @@ final class StoppablePods {
     }
 
     private static boolean isStopped(UnitOfRun unit, String pod) {
-        boolean isSpared = unit.permitted() && pod.equals(UnitNames.publisherPod(unit.runId()));
+        boolean isSpared = unit.hasPermit() && pod.equals(UnitNames.publisherPod(unit.runId()));
         return !isSpared && names(unit.runId()).contains(pod);
     }
 
-    /** @param permitted whether its anchor carries a permit: a cancel then leaves the publisher pod ({@link PermitSparing}) */
-    record UnitOfRun(String runId, boolean permitted) {
+    /** @param hasPermit whether its anchor carries a permit: a cancel then leaves the publisher pod ({@link PermitSparing}) */
+    record UnitOfRun(String runId, boolean hasPermit) {
     }
 }
