@@ -205,6 +205,19 @@ log and can launch a separate branch read with no permitted head or validity win
 existing forge credential and never runs the build or restarts the write budget. Delivery can still
 accept success after the permit expires. A failed observation leaves the claim pending.
 
+After an internal refusal, the publisher reports `unchanged=true` only after reading the original
+head back. A worker that sees an older report without that evidence must reconcile it. A confirmed
+refusal spends the permit and parks the build in one database update. The worker retains the
+encrypted execution, unit, ready result and permit, including the destination, checkpoint,
+reviewed head, gate inputs and measured usage. No recovery sweep can claim this row for a push.
+
+The worker checks storage before sending the parked result and checks again at minute intervals.
+Docker needs the stopped build containers that hold the checkpoint. Kubernetes keeps the bound
+anchor, spent permit mark and handoff claim while dropping the finished publisher pod and credentials.
+A crash before cleanup leaves the check due. A crash before acknowledgement repeats the notification.
+Loss of storage withdraws availability. Revocation after parking queues removal durably, while
+a publisher with an uncertain write keeps its claim until observation settles the write.
+
 ### 4.3 Why this is safe, one line each
 
 | Property | Why it holds |

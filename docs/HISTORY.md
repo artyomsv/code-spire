@@ -4502,3 +4502,8 @@ commit twice within that permit and checks the reviewed head again in the Git up
 write may already have landed. The worker keeps uncertain claims for read-only recovery, and
 delivery accepts confirmed pushes after expiry. Kubernetes distinguishes explicit revocation
 from the watchdog sweep that preserves a publisher for observation.
+
+A confirmed internal refusal now ends the review delivery attempt while keeping the paid build.
+The worker persists its notification with the parked state and rechecks storage on recovery.
+The orchestrator hands the item over once and keeps Stop available. Lost storage withdraws the
+publication opportunity even when an older notification arrives afterward.

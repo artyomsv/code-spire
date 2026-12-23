@@ -2940,3 +2940,8 @@ The one- and two-second pauses, the lease race, and read-only recovery after a w
 still need live verification on Docker and Kubernetes. Observe the permit deadline, push count,
 destination head and single return to review on a disposable repair. Also check explicit Stop
 during a pause and a failed branch read followed by recovery.
+
+Live proof of parking is pending. On a disposable repair, exhaust retries with the original head
+unchanged. Restart the worker before notification and again after acknowledgement. Verify the
+same retained checkpoint, one charge, one hand-off and no new writer. Check storage loss and Stop
+separately on both runtimes, including cleanup after an in-flight write settles.

@@ -38,6 +38,12 @@ independently of M1 cancellation. Ordinary `ExecuteRun` and standalone /fix reta
 publication path. Readiness and terminal results use `cs.run-results`; transcript facts remain
 on `cs.run-events` and do not become work-item domain events.
 
+A review repair whose last internal refusal left the reviewed head unchanged emits
+`RunPublicationParked(runId, work, deliveryAttemptId, head, reviewedHead, available)` on
+`cs.run-results`. Readiness already accounted for usage. The delivery attempt ends and the run
+stays in `awaiting_delivery`. A later report of lost storage withdraws availability for that attempt.
+Deploy consumers that recognize this result before producers send it.
+
 `RunWorkReady.stepSummary` (M4 slice 8) is the `StepSummary(decisions, alternativesRejected, deviations, deviationsIncomplete)` a build's
 agent wrote to `$SPIRE_STEP_SUMMARY`, reported by the publisher as a `step_summary` line. The step's prompt
 (`StepPrompts.SUMMARY_INSTRUCTIONS`) names the variable, this JSON shape and these limits. The run worker parses it
@@ -410,6 +416,13 @@ takeover after it, until a later head's review clears it, land, a close, a merge
 `readmission_review_fix_pending` (readmit or resume while it holds); Stop ends such an item while it waits at review or
 is suspended. A stop whose fix push delivery confirmed keeps the pushed head. `GET /api/work-items/{id}/review-fixes` returns `inProgress`, `handedOver`, `stoppable` and the
 current generation's batches with their run and verify outcome.
+
+When a review repair exhausts its retries after an internal refusal and confirms the original
+head, the item waits at review with `review_fix_forge_refused`. The round records `INTERNAL`.
+The delivery row links the retained build to the round. Its encrypted permit remains spent.
+The factory still owns the pull request while the build waits. Stop, takeover, retirement and
+a generation change revoke the build. A refusal category alone cannot establish non-delivery.
+
 **A conflict (artyomsv/code-spire#664, V158).** GitHub starts no `pull_request` workflow on a pull request that conflicts
 with its base. The review wait's own read of the pull request stores `review_checks_wait.conflicting` (null until GitHub
 has said; an unknown answer keeps the last one), and the item sweep reads that row, never the forge. With Review `auto`
@@ -883,7 +896,7 @@ active `LlmProvider`/`DiffSource`. Adding a plugin = new bean, no core edit.
 | `cs.review-runs` | Read-only ExecuteReviewRun, keyed by run ID: the run-worker's review lane, never behind a build |
 | `cs.agent-reviews` | `GenerateAgentReview`, keyed by reviewId: the review worker's agent lane, read unordered on its own pool (`SPIRE_REVIEW_AGENT_CONCURRENCY`, default 4) and acked only once the record's work is done: its answer or failure announced, or a live claim of another delivery answering it. A failed read, call or announcement nacks it (`cs.dlq`), and the orchestrator's next replay or re-send asks again; a worker that dies leaves its record for Kafka to deliver again. AgentLaneBudget requires the ack threshold to exceed two calls (a thread's, then its own) plus 300 s. So one review's agents run side by side instead of holding its `cs.commands` partition in turn |
 | `cs.run-control` | CancelRun, SteerRun, PublishWorkRun and HoldWorkRun; each worker consumes control independently |
-| `cs.run-results` | RunStarted, RunWorkReady, RunCredentialObserved and terminal RunFinished/RunWorkArtifact/RunReviewArtifact/RunFailed facts |
+| `cs.run-results` | RunStarted, RunWorkReady, RunPublicationParked, RunCredentialObserved and terminal RunFinished/RunWorkArtifact/RunReviewArtifact/RunFailed facts |
 | `cs.run-events` | Bounded run transcript facts, independent of workflow decisions |
 | `cs.integration` | Retained legacy SCM ingress; new consumers dead-letter it with a provenance repair reason |
 | `cs.commands` | action + record commands |
