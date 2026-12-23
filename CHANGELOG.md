@@ -6,6 +6,71 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.5.0] - 2026-12-23
+
+### Added
+
+- **Settings can hold an S3-compatible store for finished builds, with a Test button** (artyomsv/code-spire#673)
+  - Settings → General has a new card, "Build storage": Disk, which stays the default, or S3. **The setting is only saved and
+    tested for now. Every build still stays on disk, also with S3 selected.** A later release starts to use the bucket.
+  - Test writes, reads and deletes one small file and says in words what is wrong, for example that the key needs the right to
+    list the bucket. `deploy/README.md`, "Build storage", names the rights.
+  - An administrator enters the keys in the app only. They are stored encrypted, and the app shows no more than the last four
+    characters of the access key. For another address, bucket or path-style choice you enter them again.
+  - Upgrading: there is nothing to set. The order is in `docs/HISTORY.md`, "Upgrading from v0.4.0".
+- **Work items show what waits for a build slot, its place in the line, and why** (artyomsv/code-spire#672)
+  - An item that waits for a build slot now says so in the list and on its own page, for example "Waiting for a slot,
+    3rd of 5". Before, it looked the same as an item that runs. The place is a forecast and can change.
+  - When run workers are known and none of them takes factory work, the item says that and names what to check.
+  - The head of the Work items list says how many build slots are in use and how much work waits. An open screen follows
+    without a reload while its live updates run.
+  - All of this starts when a run worker of this version has reported. Until then nothing waits for a slot.
+
+### Changed
+
+- **Builds wait for a free slot in a fair order, and repositories take turns** (artyomsv/code-spire#671)
+  - Work for the run worker now waits until a build slot is free. A check goes first, then a build that continues an item,
+    then a first build, then a specification or a plan. Inside each kind the repository with the fewest runs in hand goes
+    first. Work that waits moves up one kind every 30 minutes. A `/fix` and a run that you start by hand are still sent at once.
+  - The bell says when work waits and no run worker with a build slot has reported for 90 seconds. It also names a run that is
+    still open 90 minutes after its agent started, or after its own start when no agent did; that run no longer counts
+    against the slots (`SPIRE_FACTORY_SLOT_HOLD_LIMIT`, chart value `factory.slotHoldLimit`).
+  - A build that is lost when its run worker restarts keeps its slot until the app notices the loss. On Kubernetes that takes
+    about 10 to 15 minutes by default. On Docker it can take longer, while the agent of that build still runs.
+  - The time limit of a check counts from the moment it is sent, so a check that waited long is not ended early.
+  - Upgrading: update the orchestrator before the run worker, then update every run worker in one go. A worker of an older version does
+    not report its slots. Once a new one has reported, the slots of an older one do not count, and work can wait although that
+    one is free. To go back to an older run worker, stop the new one, wait until the orchestrator has read its last
+    message, empty the table `orchestrator.run_worker`, and check after a minute that it is still empty. The commands and the
+    whole order are in `docs/HISTORY.md`, "Upgrading from v0.4.0".
+
+### Fixed
+
+- **A repair of a merge conflict no longer fails on protected files the base branch changed** (artyomsv/code-spire#694)
+  - When a factory pull request conflicts with its base branch, the merge is now made before the agent starts. The agent only
+    resolves the files that conflict, and the base's own changes to protected files arrive untouched. A repair for land works
+    the same way. When both branches changed the same protected file, a person must resolve the conflict.
+  - When conflict marks are found in the result, nothing is pushed and the run names the files.
+  - A handed-over repair of a review says why: it lists the protected files it changed, or says that the merge is not finished.
+    What the fixer left is shown also when the build was refused.
+  - Recheck tries a failed conflict repair of a review again on the same commit, within the limits of the item. The failed round
+    stays visible beside the new one. When the item says that the fixer left a problem open or did not report on its
+    work, Recheck starts no other repair of that commit: resolve the conflict by hand or stop the item.
+  - Upgrading: let the factory work end first, a conflict repair above all. Then update everything to one version, the
+    orchestrator before the run worker. The steps are in `docs/HISTORY.md`, "Upgrading from v0.4.0".
+- **A full cluster quota is named at the check step, and a waiting build no longer fills the log** (artyomsv/code-spire#690)
+  - When the quota of the run namespace is full, the decision after a build now says so and what makes room: a kept build that is
+    approved or removed, or a higher quota. The run page says the same for a build that could not start. Neither is tried again
+    by itself.
+  - The run worker no longer logs a blocked-thread warning with a stack every 2 seconds while a build or a review runs. It
+    still logs one for a thread that is busy for longer than a run may take, and for every other thread.
+  - A build that waits for a decision is no longer "stopped" again in the log every 5 minutes. A process of it that still
+    runs is stopped as before, and named.
+  - `deploy/README.md` says which group the run worker's container needs for the Docker socket, and how to find it.
+  - Upgrading: update the orchestrator before the run worker. Once a check has ended with the new quota reason you cannot go
+    back to an older orchestrator without a database backup from before the upgrade. The whole order is in `docs/HISTORY.md`,
+    "Upgrading from v0.4.0".
+
 ## [0.4.0] - 2026-12-23
 
 ### Added
