@@ -147,9 +147,10 @@ class FactoryQueueGateIT extends FactoryQueueFixture {
         assertTrue(builds.dispatch(EffectDrain.turn(attempt(items.getFirst()))));
         FactoryQueueView.Found old = view.find();
         FactoryOrder order = new FactoryOrder(old.pending(), old.usage().byRepository(), old.usage().now());
-        FactoryOrder.Pending second = old.pending().stream().filter(row -> row.workItemId().equals(items.getLast())).findFirst().orElseThrow();
-        for (FactoryOrder.Pending next = order.next().orElseThrow(); !next.equals(second);) {
-            next = order.next().orElseThrow();
+        FactoryOrder.Pending second = old.pending().stream().filter(row -> row.workItemId().equals(items.getLast())).findFirst()
+                .orElseThrow(() -> new AssertionError("The second build does not wait in the queue"));
+        for (FactoryOrder.Pending next = nextOf(order); !next.equals(second);) {
+            next = nextOf(order);
         }
 
         checkpoint(heldCommands.getFirst());
@@ -157,6 +158,10 @@ class FactoryQueueGateIT extends FactoryQueueFixture {
         assertEquals(0, slotsInUse());
         assertThrows(NoFreeSlot.class, () -> builds.dispatch(new FactoryTurn(second.attemptId(), now -> order.isStillFirst(second, now))));
         assertEquals(1, heldCommands.size());
+    }
+
+    private static FactoryOrder.Pending nextOf(FactoryOrder order) {
+        return order.next().orElseThrow(() -> new AssertionError("The order ended before it gave the second build"));
     }
 
     @Test

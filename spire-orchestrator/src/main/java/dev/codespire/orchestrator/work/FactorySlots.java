@@ -26,7 +26,7 @@ import org.jboss.logging.Logger;
  * status ever comes (an orchestrator that died between the claim and the send leaves the run {@code queued}). A check
  * gives it back when it is answered, and {@link WorkVerifyDeadline} answers for a silent one.
  *
- * <p>A build that ended keeps its slot until its result is applied, because that makes the row of its check
+ * <p>A build that ended keeps its slot until its item goes on, because that makes the row of its check
  * ({@link WorkItemRunBridge}). Without this a pass between the two gives the slot to a new build, and the check waits
  * behind it. A result that cannot be applied gives the slot back after {@link #HANDOVER_LIMIT}.
  *
@@ -53,9 +53,15 @@ public class FactorySlots {
     /** One bind: the hold limit in seconds. */
     static final String SLOT_ENDS_AT = "COALESCE(r.agent_started_at, r.started_at) + make_interval(secs => ?)";
 
-    /** One bind: the handover limit in seconds. A run that no work item asked for has no effect row and never waits here. */
+    /**
+     * One bind: the handover limit in seconds. The item completes the attempt of the build in the transaction that makes
+     * what comes next: the check, the next step, the delivery or a gate. From then on that row counts, not the build, also
+     * when {@code ready_processed} is not written yet. The late result of a stopped item completes no attempt, and only
+     * {@code ready_processed} ends that one. A run that no work item asked for has no effect row and never waits here.
+     */
     private static final String HANDED_OVER = "SELECT r.repository_id FROM factory_run r JOIN work_run_effect b ON b.run_id = r.run_id"
-            + " WHERE r.status = 'awaiting_delivery' AND NOT b.ready_processed"
+            + " JOIN work_phase_attempt a ON a.id = b.attempt_id"
+            + " WHERE r.status = 'awaiting_delivery' AND NOT b.ready_processed AND a.state = 'started'"
             + " AND now() < r.work_ready_at + make_interval(secs => ?)";
 
     private static final String CAPACITY = "SELECT count(*), COALESCE(sum(build_slots) FILTER"

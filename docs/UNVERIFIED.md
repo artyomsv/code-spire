@@ -93,7 +93,7 @@ a restarted, a stopped and a dead worker did what the claim says.
 
 **What is open.**
 - **A check goes before a new build: repaired after the live proof, in CI only.** 6 of 26 checks had waited behind a new
-  build. A finished build now keeps its slot until its result is applied, for 2 minutes at most. When that takes longer (a
+  build. A finished build now keeps its slot until its item goes on, for 2 minutes at most. When that takes longer (a
   tracker or a forge that does not answer, an orchestrator that is down), a new build can still go first. So can a build that
   has waited 30 minutes or more for each rank between them, by design.
 - **A rolling restart of the run worker.** The old and the new worker count together until the old one reports 0; 1.3 s were seen.

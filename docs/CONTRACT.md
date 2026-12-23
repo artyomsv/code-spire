@@ -96,8 +96,8 @@ no slot for its row ends the sending of that pass, so nothing goes out of order;
 only refused when stale, or answered when they have no commands. The claim of each row asks `FactorySlots` for a free slot after its own
 row and item checks. Capacity is the sum of the slots of the workers seen in the last 90 s. In use are the runs that are
 `queued`, `running` or `dispatch_uncertain` and not reviews, each for at most `spire.factory-slot-hold-limit` (90 min) from its
-agent's start or else its own, the builds at `awaiting_delivery` whose result is not applied yet (`ready_processed`), each for
-at most 2 minutes from `work_ready_at`, because the row of their check comes with it, and the checks that are `sent` or `uncertain`, which their deadline ends. No worker ever seen: no limit.
+agent's start or else its own, the builds at `awaiting_delivery` whose item has not gone on yet (their attempt is `started` and
+`ready_processed` is false), each for at most 2 minutes from `work_ready_at`, because the row of their check comes with it, and the checks that are `sent` or `uncertain`, which their deadline ends. No worker ever seen: no limit.
 A check with no commands needs no slot. A waiting row stays `pending` and nothing about the wait is written to it.
 **What the screens show of it** (artyomsv/code-spire#672). `FactoryQueueView` runs `FactoryOrder.of` over all waiting rows and
 the counts of `FactorySlots`, read as `FactoryQueue` reads them before it sends. `GET /api/factory-queue` (viewer, admin)

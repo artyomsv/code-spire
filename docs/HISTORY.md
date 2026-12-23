@@ -4544,8 +4544,8 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   Upgrading (V160 runs at start, nothing to set):
   - Roll the orchestrator before the run worker. While no worker has reported, all work is sent at once, as before.
   - Upgrade every run worker. An older one beside a new one does not report, so its slots are not counted.
-  - To go back to an older run worker, stop the new one and run `DELETE FROM orchestrator.run_worker;`. Without that no
-    work is sent: the orchestrator knows of a worker and sees none.
+  - To go back to an older run worker, empty `orchestrator.run_worker` after the new one has stopped and its last message was
+    read. Else no work is sent: the orchestrator knows of a worker and sees none. The steps are in "Upgrading from v0.4.0".
   - While the orchestrator itself is replaced, the old one still sends without a limit. That work waits in Kafka, as before.
 - **The line for a build slot on the screens (2026-12-23, artyomsv/code-spire#672).** Part 2 of artyomsv/code-spire#666.
   Tested in CI, and live-proven the same day (the entry "The queue ran live" below). An item that waits looked the same as one that runs. `FactoryQueueView` now gives each item its
@@ -4581,21 +4581,23 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     stored, and the item goes on, which makes the row of the check. The slot was free after the first. The first idea was
     to count a build whose result is stored but not applied. A pass between the first two transactions still found a
     free slot, so the test that stops after each transaction would have failed.
-  - **The repair.** A run at `awaiting_delivery` counts until its result is applied (`ready_processed`), for 2 minutes at most:
-    a tracker that is away would otherwise hold the slot. The screens use the same count. A claim now also reads the waiting rows again
-    under the lock, because a `/fix` or another orchestrator can take the slot that a pass had planned with.
-  - A verification that was applied already is no longer a warning.
+  - **The repair.** A run at `awaiting_delivery` counts until its item goes on or its result is marked as applied
+    (`ready_processed`), for 2 minutes at most: a tracker that is away would otherwise hold the slot. The mark alone was not
+    enough. It is written after the row of the check, so a build and its own check could count together. The screens use the
+    same count. A claim now also reads the waiting rows again under the lock and ranks them with its own time, because a `/fix`
+    or another orchestrator can take the slot that a pass had planned with.
+  - A verification that comes again after it was applied is no longer a warning. Another result for the same check still is.
 
   Upgrading: nothing to do, and no migration.
 
 ## Upgrading from v0.4.0
 
-One order for everything after v0.4.0, up to V162. It was read in the code of both versions, and
-**neither the order nor the query was run**.
+One order for everything after v0.4.0, up to V162. It was read in the code of both versions, and **the order was not run**. A
+test runs the query below on the database schema of this version (`FactoryDrainQueryIT`), not on the one of v0.4.0; it uses only
+tables and columns that v0.4.0 has.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Wait until
-   the query below gives 0 in every row. Builds that wait for a decision may stay. A row that never gets to 0 is an old
-   fault: look at that item.
+   the query below gives 0 in every row. Builds that wait for a decision may stay.
 2. **Make a backup of the database.** An older orchestrator cannot read some of the new reasons, so this is the way back.
 3. **Update the orchestrator, then the dashboard, then the run worker with its publisher image, all to one version.** The
    orchestrator names the agent image, so that image goes with it. With Helm all of this is one `helm upgrade`.
@@ -4604,20 +4606,62 @@ One order for everything after v0.4.0, up to V162. It was read in the code of bo
 
 ```sql
 SET search_path TO orchestrator;
-SELECT 'runs' what, count(*) FROM factory_run WHERE status IN ('queued','running','dispatch_uncertain')
-UNION ALL SELECT 'builds to send', count(*) FROM work_run_effect WHERE state IN ('pending','uncertain') AND result_payload IS NULL
+SELECT 'runs' AS what, count(*) FROM factory_run WHERE status IN ('queued','running','dispatch_uncertain')
+UNION ALL SELECT 'tickets to prepare', count(*) FROM work_item i
+  LEFT JOIN work_item_preparation_attempt a ON a.work_item_id = i.id AND a.generation = i.generation
+  WHERE i.workflow_status = 'awaiting_input' AND COALESCE(a.attempts, 0) < 5
+    AND (i.preparation_mode = 'composed' AND i.reason = 'specification_required'
+      OR i.preparation_mode = 'generated' AND i.reason IN ('specification_to_write','plan_to_write'))
 UNION ALL SELECT 'drafts', count(*) FROM work_prepare_effect WHERE state IN ('pending','uncertain','sent')
-UNION ALL SELECT 'checks', count(*) FROM work_verify_effect WHERE state IN ('pending','uncertain','sent')
-UNION ALL SELECT 'deliveries', count(*) FROM work_delivery_effect WHERE state IN ('pending','publishing','pushed','proposing')
-UNION ALL SELECT 'land fixes', count(*) FROM work_land_effect WHERE state = 'fixing'
-UNION ALL SELECT 'review fixes', count(*) FROM work_review_fix WHERE state = 'fixing';
+UNION ALL SELECT 'builds', count(*) FROM work_run_effect e LEFT JOIN factory_run r ON r.run_id = e.run_id
+  WHERE e.state IN ('pending','uncertain') AND e.result_payload IS NULL
+    OR NOT e.ready_processed AND (e.ready_payload IS NOT NULL OR r.status = 'awaiting_delivery')
+UNION ALL SELECT 'checks', count(*) FROM work_verify_effect WHERE state IN ('pending','uncertain','sent','reported')
+UNION ALL SELECT 'deliveries', count(*) FROM work_delivery_effect e JOIN work_item i ON i.id = e.work_item_id
+  WHERE e.state IN ('pending','publishing','pushed')
+    OR e.state = 'proposing' AND i.workflow_status NOT IN ('suspended','retired')
+UNION ALL SELECT 'reviews', count(*) FROM work_item WHERE phase = 'review' AND workflow_status = 'active'
+  AND (reason IN ('review_in_progress','review_waits_on_conflict','review_fix_waits_for_manual_fix')
+    OR reason <> 'review_blockers_open' AND updated_at > now() - interval '1 hour')
+UNION ALL SELECT 'lands', count(*) FROM work_land_effect e JOIN work_item i ON i.id = e.work_item_id
+  WHERE e.state IN ('pending','checking','waiting_checks','merging','uncertain')
+    AND i.phase = 'land' AND i.workflow_status = 'active';
 ```
+
+What the rows say:
+- Each row counts work that can go on without a person. **A row that does not go to 0 is a fault:** look at that item or run
+  first.
+- `runs` has the review runs of a harness too. `reviews` has the pull requests of the factory: their review can start a fix.
+- A fix of a review or of a land has no row of its own. It is a build, a check, a delivery and a review as any other, and the
+  row of the fix stays in `fixing` after it ended.
+- `tickets to prepare` leaves out a ticket that the factory could not prepare in five tries. It is tried again, 30 minutes
+  later at the latest, so do not repair its cause during the update.
+- `reviews` leaves out a review that is not under way and did not change for an hour.
 
 **Do not switch a work source off to stop the work.** An open item then reads `source_unavailable` and loses its authority.
 
 **Do not set `runWorker.enabled=false`.** The run namespace is a part of the chart under that value, so Helm removes it, with the
 disks of all builds that wait.
 
-**To go back,** stop the new run worker first. An older orchestrator cannot load an item that has recorded `runtime_quota_full`, so
-then only the backup helps. If the orchestrator stays new and only the run worker goes back, run
-`DELETE FROM orchestrator.run_worker;` after the new worker has stopped.
+**To go back with everything,** use the backup. An older orchestrator cannot load an item that has recorded `runtime_quota_full`.
+
+**To go back with the run worker only** (the orchestrator stays new and must be up; these steps were not run). An older run
+worker does not report its slots. When the table `run_worker` has a row and no worker reports, all factory work waits, so the
+table must be empty. The last message of the new worker can come after you emptied it and makes a row again, so
+check two times:
+
+1. Stop the new run worker.
+   - Kubernetes: `kubectl -n <namespace> scale deployment/spire-run-worker --replicas=0`. Wait until
+     `kubectl -n <namespace> get pods -l app.kubernetes.io/component=run-worker` shows no pod.
+   - Compose: `docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env --profile factory stop run-worker`.
+2. Wait until the orchestrator has read all its messages: no line shows a `LAG` above 0.
+   - Kubernetes with the broker of the chart:
+     `kubectl -n <namespace> exec spire-redpanda-0 -- rpk group describe spire-orchestrator-run-worker-status`.
+   - Compose:
+     `docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env exec redpanda rpk group describe spire-orchestrator-run-worker-status`.
+   - Your own broker: ask its tool for the lag of the group `spire-orchestrator-run-worker-status`.
+3. Run `DELETE FROM orchestrator.run_worker;`.
+4. Wait one minute. `SELECT count(*) FROM orchestrator.run_worker;` must give 0, and `GET /api/factory-queue` must give null in
+   `slots`. If not, go back to step 2.
+5. Start the older run worker, with the publisher and proxy images of its own version. On Kubernetes, `kubectl set image`,
+   `kubectl set env` and `--replicas=1` do this for the one Deployment; the next `helm upgrade` puts the new version back.

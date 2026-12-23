@@ -135,11 +135,36 @@ class FactoryOrderTest {
         assertTrue(order.isStillFirst(a1, later(Map.of(A, 1, B, 1), a1, b1)));
 
         FactoryOrder ranks = new FactoryOrder(List.of(row(Kind.CHECK, A, minutes(1)), b1), Map.of(), NOW);
-        assertTrue(ranks.isStillFirst(ranks.next().orElseThrow(), later(Map.of(A, 9))), "a check goes first whatever A has");
+        assertTrue(ranks.isStillFirst(ranks.next().orElseThrow(), later(Map.of(A, 9), b1)), "a check goes first whatever A has");
     }
 
     private static FactoryQueueView.Found later(Map<UUID, Integer> inUse, Pending... rows) {
-        return new FactoryQueueView.Found(new FactorySlots.Usage(true, 9, 0, inUse, NOW), List.of(rows));
+        return found(NOW, inUse, rows);
+    }
+
+    private static FactoryQueueView.Found found(Instant now, Map<UUID, Integer> inUse, Pending... rows) {
+        return new FactoryQueueView.Found(new FactorySlots.Usage(true, 9, 0, inUse, now), List.of(rows));
+    }
+
+    /** The draft moves up one rank two seconds after the pass looked, and is then the older one of two equals. */
+    @Test
+    void aClaimRanksEveryRowWithItsOwnTime() {
+        Pending draft = row(Kind.DRAFT, A, minutes(30).minusSeconds(1));
+        Pending build = row(Kind.FIRST_BUILD, A, minutes(0));
+        Instant claimed = NOW.plusSeconds(2);
+
+        FactoryOrder deferred = new FactoryOrder(List.of(build), Map.of(), NOW);
+        assertEquals(Optional.of(build), deferred.next());
+        assertFalse(deferred.isStillFirst(build, found(claimed, Map.of(), draft, build)), "its read was deferred when the pass looked");
+
+        FactoryOrder waiting = new FactoryOrder(List.of(draft, build), Map.of(), NOW);
+        assertEquals(Optional.of(build), waiting.next());
+        assertTrue(waiting.isStillFirst(build, later(Map.of(), draft, build)));
+        assertFalse(waiting.isStillFirst(build, found(claimed, Map.of(), draft, build)));
+
+        FactoryOrder alone = new FactoryOrder(List.of(draft), Map.of(), NOW);
+        assertEquals(Optional.of(draft), alone.next());
+        assertTrue(alone.isStillFirst(draft, found(claimed, Map.of(), draft, build)), "the picked row moves up too");
     }
 
     /** A build ended while the pass was sending, and its check was not there when the pass looked. */

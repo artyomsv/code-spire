@@ -421,7 +421,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   claim asks `FactorySlots`. A new state that counts as in use needs something that always ends it, and a test of that. Never
   wait for the `factory-queue` lock, and write nothing about the wait into the row. A claim with no slot throws `NoFreeSlot`, which
   ends the pass: never send a row after it, it would go out of order. No `run_worker` row means no limit. A finished build
-  keeps its slot until `ready_processed`, for `HANDOVER_LIMIT` (2 minutes) at most, or a new build goes before its check.
+  keeps its slot until its item completes the attempt, for `HANDOVER_LIMIT` (2 minutes) at most, or a new build goes before its
+  check. A new state of an effect table needs a place in the query of docs/HISTORY.md, "Upgrading from v0.4.0" (`FactoryDrainQueryIT`).
   **The line on the screens** (artyomsv/code-spire#672; live-proven 2026-12-23, same record): `FactoryQueueView` shows the rows and the
   order of the pass; never write a second order in SQL or in the UI. `queue` is null when nothing waits for a slot. A pass sends
   `'*'` after a start, when what a person can see has changed, or when the last notice failed (`FactoryQueueNotices`): add a field that moves by itself, a time for example, and
