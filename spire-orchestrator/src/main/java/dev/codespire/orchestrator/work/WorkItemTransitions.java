@@ -61,7 +61,7 @@ public class WorkItemTransitions {
 
     public Outcome resume(String id,long expectedRevision,boolean readmit) {
         WorkItemEvent item=require(id);
-        return advance(id,expectedRevision,observe(item),readmit,null);
+        return advance(id,expectedRevision,observe(item),readmit,null,item);
     }
 
     Outcome resumeControlled(String id,long expected,Observation observed,String subject,String note,String head) {
@@ -159,12 +159,16 @@ public class WorkItemTransitions {
     }
 
     Outcome advance(String id,long expected,Observation observed,boolean readmit,PhaseResult result) {
+        return advance(id,expected,observed,readmit,result,null);
+    }
+
+    private Outcome advance(String id,long expected,Observation observed,boolean readmit,PhaseResult result,WorkItemEvent seen) {
         return QuarkusTransaction.requiringNew().call(()-> {
             try(Connection c=dataSource.getConnection()) {
                 if(!current(c,observed))return new Outcome(503,"authority_changed_during_read",require(id));
                 lockItem(c,id);
                 var history=store.history(id);WorkItemEvent item=(WorkItemEvent)history.getLast().payload();
-                if(expected>=0 && history.size()!=expected)return new Outcome(409,"work_item_changed",item);
+                if((expected>=0 && history.size()!=expected) || (seen!=null && !seen.equals(item)))return new Outcome(409,"work_item_changed",item);
                 if(!Objects.equals(item.preparation(),observed.preparation()))return new Outcome(503,"artifacts_changed_during_read",item);
                 // Derived here, under the lock, because the decider sees no history (A9).
                 // entered stays how this result's phase was entered; mode moves on with a readmit or a completed step.
@@ -233,6 +237,14 @@ public class WorkItemTransitions {
                 else {
                     next=enterPrepared(c,history,next,false,clock.now(),mode,observed.artifacts());
                     history=store.history(id);
+                }
+                if(seen!=null && !readmit && expected>0 && WorkReviewFixLifecycle.handedOver(item)
+                        && WorkReviewFixLifecycle.REVIEW_FIX_HANDED.equals(item.milestone())) {
+                    var outcome=WorkReviewRecheck.prepare(c,facts(history),observed,next);
+                    if(outcome!=null) {
+                        if(outcome.status()==200)store.appendDecision(c,history,outcome.item(),"review-recheck-limit:"+expected);
+                        return outcome;
+                    }
                 }
                 next=decide(c,new Decision(history,next,"transition:"+UUID.randomUUID()));
                 // The rule travels only when the artifacts are what stopped the item; an authority

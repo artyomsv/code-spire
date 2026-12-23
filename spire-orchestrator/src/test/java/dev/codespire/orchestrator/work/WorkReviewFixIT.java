@@ -88,7 +88,7 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertEquals(200,stop(id).status());stoppedByTheOperator(id);
     }
 
-    /** The item's run limit ends the loop; a Recheck at the same limit hands over again with no second row for the head. */
+    /** The item's run limit ends the loop; a Recheck at the same limit hands over again and retains both decisions. */
     @Test void anItemLimitEndsTheLoop() throws Exception {
         String id=delivered(61,"autonomous-two-runs");
         RunCommand.ExecuteWorkRun fix=firstBatch(id);pushed(id,fix,built(id,fix,FIXED));
@@ -99,7 +99,8 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         assertFalse(reviewFixes.fixing(review),"a person's /fix is answered again");
         assertEquals(200,transitions.resume(id,store.history(id).size(),false).status());observer.advance(id);
         handedAtReview(id,"review_fix_item_limit_reached",FIXED);
-        assertEquals(2,count("SELECT count(*) FROM work_review_fix WHERE work_item_id=?",id),"the limit's row is asked again, not added");
+        assertEquals(3,fixResource.get(id).rounds().size());
+        assertTrue(fixResource.get(id).rounds().get(1).superseded());
     }
 
     /** Option A: a blocking finding the fixer leaves hands the item over; nothing is verified or pushed. */

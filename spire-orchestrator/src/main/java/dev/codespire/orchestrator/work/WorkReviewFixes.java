@@ -30,8 +30,8 @@ import java.util.UUID;
  * or when the fixer leaves a blocking finding.
  *
  * <p>A batch reuses the land fix's path through build and delivery: {@link #current} gives the run dispatcher, the run
- * assembly and delivery the same {@link WorkLandFixes.Fix} a land fix does. One batch is made per item, generation and
- * reviewed head (V152's unique key), so a recheck, a redelivered event or a restart never fixes one head twice.
+ * assembly and delivery the same {@link WorkLandFixes.Fix} a land fix does. V162 protects each reviewed head until an
+ * explicit Recheck supersedes a proven unpublished batch.
  */
 @ApplicationScoped
 public class WorkReviewFixes {
@@ -70,10 +70,9 @@ public class WorkReviewFixes {
             if (!WorkReview.sameAttempt(seen, item))
                 return new WorkItemTransitions.Outcome(409, "work_item_changed", item);
             if (!WorkReview.reviewAuto(item)) return new WorkItemTransitions.Outcome(409, "review_fix_not_auto", item);
-            WorkReviewFixRows.forgetLimitHandOff(c, item, head);
-            if (WorkReviewFixRows.made(c, item, head)) return new WorkItemTransitions.Outcome(200, "review_fix_already_made", item);
             // Taken before the person's /fix is looked for and held until the batch's row commits (FixRunDispatcher).
             WorkReviewFixRows.lock(c, request.reviewId());
+            if (WorkReviewFixRows.made(c, item, head)) return new WorkItemTransitions.Outcome(200, "review_fix_already_made", item);
             WorkReviewFixRows.withdrawStale(c, request.reviewId());
             if (WorkReviewFixRows.manualFixLive(c, request.reviewId())) return new WorkItemTransitions.Outcome(200, MANUAL_FIX_RUNNING, item);
             ReviewFixFindings.Snapshot open = findings.read(c, request.reviewId(), request.rule());
@@ -114,7 +113,6 @@ public class WorkReviewFixes {
         List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
         WorkItemEvent item = facts.getLast();
         String head = item.progress().execution().head();
-        WorkReviewFixRows.forgetLimitHandOff(c, item, head);
         if (repair.cause() == CheckRepair.Cause.CONFLICT_WAIT) WorkReviewFixPush.conflicted(c, facts, repair.reviewId());
         else WorkReviewFixPush.ciFailed(c, facts, repair.reviewId());
         CheckLogNotices.record(c, item, evidence.logs());

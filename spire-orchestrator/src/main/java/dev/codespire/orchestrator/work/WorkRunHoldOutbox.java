@@ -55,13 +55,17 @@ final class WorkRunHoldOutbox {
 
     /** Losing storage after the hand-off retires only that run, even if its item has since moved on. */
     static void withdraw(Connection c, WorkDelivery.Effect effect) throws SQLException {
+        withdraw(c, effect.item(), effect.run(), effect.attempt());
+    }
+
+    static void withdraw(Connection c, String item, String run, java.util.UUID attempt) throws SQLException {
         try (var ps = c.prepareStatement("UPDATE work_delivery_effect SET parked_available=false WHERE attempt_id=? AND parked_available")) {
-            ps.setObject(1, effect.attempt());
+            ps.setObject(1, attempt);
             if (ps.executeUpdate() == 0) return;
         }
         try (var ps = c.prepareStatement(HOLD_EACH_RUN + " AND run_id=? ON CONFLICT DO NOTHING")) {
-            ps.setString(1, effect.item());
-            ps.setString(2, effect.run());
+            ps.setString(1, item);
+            ps.setString(2, run);
             ps.executeUpdate();
         }
     }

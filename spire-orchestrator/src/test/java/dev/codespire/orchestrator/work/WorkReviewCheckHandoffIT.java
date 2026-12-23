@@ -83,7 +83,8 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
         assertEquals("handed", batchColumn(id, 2, "state"));
         assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
         assertEquals("maxRunsPerItem", decide(id, READY).detail());
-        assertEquals(2, fixResource.get(id).rounds().size());
+        assertEquals(3, fixResource.get(id).rounds().size());
+        assertTrue(fixResource.get(id).rounds().get(1).superseded());
         dispatcher.drain();
         assertEquals(commands, heldCommands.size());
         assertEquals(2, store.load(id).progress().runs());

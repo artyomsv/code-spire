@@ -30,14 +30,17 @@ class WorkReviewFixHistoryMigrationTest {
                         VALUES (gen_random_uuid(),'TEST-item',1,901,'TEST-review','TEST-base',
                                 'done',2,'TEST-cipher','TEST-left','TEST-push',1)
                         """);
-                migrate(schema, "156");
+                migrate(schema, "162");
                 verifyHistory(st);
-                SQLException duplicate = assertThrows(SQLException.class, () -> st.executeUpdate("""
+                String replacement = """
                         INSERT INTO work_review_fix(fix_id,work_item_id,generation,pr_number,review_id,reviewed_head,
                                                     state,target_count,targets,target_kind)
                         VALUES (gen_random_uuid(),'TEST-item',1,901,'TEST-review','TEST-base','fixing',1,'TEST-cipher','checks')
-                        """));
-                assertEquals("23505", duplicate.getSQLState());
+                        """;
+                assertEquals("23505", assertThrows(SQLException.class, () -> st.executeUpdate(replacement)).getSQLState());
+                assertEquals(1, st.executeUpdate("UPDATE work_review_fix SET state='handed',fixed_head=NULL,superseded=true WHERE NOT superseded"));
+                assertEquals(1, st.executeUpdate(replacement));
+                assertEquals("23505", assertThrows(SQLException.class, () -> st.executeUpdate(replacement)).getSQLState());
             } finally {
                 c.setSchema(previous);
                 st.execute("DROP SCHEMA " + schema + " CASCADE");
