@@ -4773,4 +4773,7 @@ one retry at the observed branch tip and requires the same tip for publication o
 request. Continue at land opens a new decision on the current head even under automatic policy.
 A changed head goes through fresh review and needs passing forge checks. Approval and dispatch
 both recheck the head. Neither continuation path spends a build to request review or approval.
-Both restarts remain disabled.
+Before publication, an administrator can now confirm a return to plan approval during a generated
+build. The new generation keeps the approved texts and cumulative usage, releases the old checkpoints
+and waits for a mandatory decision on the configured base. Start over and delivered restarts remain
+disabled.

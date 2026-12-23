@@ -424,8 +424,15 @@ Ordinary recheck and readmission outside suspension retain their existing payloa
   `builds.immediate` counts builds on selection. `builds.minimum` includes subsequent steps and is
   null when unknown. `builds.shortfall` compares a known minimum to remaining runs.
 - `CONTINUE` supports delivered review and land, ordinary builds before publication and interrupted review
-  or land fix builds. Other commands report `resume_choice_not_supported`. Landed items and
-  uncertain merges still block recovery.
+  or land fix builds. Landed items and uncertain merges still block recovery.
+- `BACK_TO_PLAN` requires a suspended ordinary build, no recorded pull request or delivery attempt,
+  a registered generated draft with both approvals, matching stored contents and bindings, and enough
+  remaining runs for the whole plan. Confirmation rechecks the preview before POST. The server checks
+  the evidence again and records `OPERATOR_RESUMED` with reason `resume_back_to_plan`, administrator,
+  note, configured base head and incremented generation. Usage carries over. Old runs are held.
+  The new plan gate binds the full preparation including base and build settings. Approval checks
+  the base and setup again. The first build uses normal build policy and rechecks the pinned base
+  at dispatch. No draft run or forge closure is requested. `START_OVER` remains unavailable.
 - Continuing land requires a matching delivery, open pull request, work branch, prepared target and
   current authority. Pending merge observations or uncertain merge effects block it. The generation
   and build count stay fixed. Even under `auto_if_green`, a new land gate binds the current head.

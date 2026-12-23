@@ -11,3 +11,5 @@ headline: Resume an interrupted build or request fresh review without repeating 
   The retry keeps the repair targets, starts at the current branch tip and cannot overwrite a later push.
 - Continue at land asks for a new approval on the current commit without spending a build or merging.
   A changed head needs fresh review and passing forge checks before approval.
+- Before publication, confirm a return to plan approval to rebuild from step one on the configured
+  base. The new generation keeps the approved texts and cumulative usage and drops old checkpoints.

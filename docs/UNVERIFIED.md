@@ -3111,3 +3111,9 @@ build count before and after Continue under approval and automatic policy. Check
 and the new gate has a different ID even with zero builds remaining. Repeat after a human push.
 Confirm fresh review and passing checks on that commit are required, then push again before answering
 and verify the stale answer cannot merge.
+
+Returning to plan approval before publication needs live proof. Suspend a generated build during
+step two and record its generation, artifact digests, parked checkpoint, configured base and usage.
+Cancel at both screens and check that nothing changed. Confirm a restart and verify one new generation,
+unchanged digests and usage, checkpoint release, one fresh plan decision and no draft or forge write.
+Approve and check that the first build starts at step one on the displayed configured commit.

@@ -344,9 +344,22 @@ As an administrator, open **Recheck and resume** on a suspended item. Check the 
 current work branch head, configured base and remaining runs. The same information is available at
 `GET /api/work-items/{id}/resume-preview`. **Continue** is available during ordinary builds
 before publication, delivered review and land, and interrupted review or land fix builds.
-Other phases and both restarts remain unavailable.
+Before publication, **Go back to the plan decision** is also available during an ordinary build
+with a registered, approved generated specification and plan. Start over and delivered restarts
+remain unavailable.
 
-Select **Continue**, explain why work can continue in the resume note and choose **Resume work**.
+To rebuild, select **Go back to the plan decision**, enter a note and choose **Resume work**.
+Check the configured branch and commit, the new generation and the minimum total before choosing
+**Confirm restart**. Cancel at either screen leaves the item suspended. Changed evidence requires
+another selection. The full plan must fit the remaining runs, including steps already built.
+
+Confirmation releases parked checkpoints and clears execution and step progress. The factory keeps
+the stored specification and plan, opens a new plan decision even under automatic policy and spends
+no build runs yet. Check the base and build settings before approving. Step one starts on a new branch
+after plan approval and any required build approval. If the approved texts cannot be verified or
+delivery may have started, the factory refuses reuse without drafting replacements.
+
+To keep progress, select **Continue**, explain why work can continue in the resume note and choose **Resume work**.
 Cancel leaves the suspension in place. If the ticket, policy, revision or head changes, reopen the
 preview and check the new evidence before selecting again. Missing or conflicting evidence must be
 corrected first. A pending review fix or uncertain merge still holds the pull request.
@@ -386,8 +399,8 @@ rules. An exhausted build allowance still permits review, but a fix needs anothe
 | Go back to the plan decision | Keep the approved drafts in a new generation. Clear execution and checkpoints. Await approval before rebuilding from the configured base. | One per plan step after approval. |
 | Start over | Start a generation from the current ticket with fresh drafts and approvals. Discard old progress and checkpoints. | Zero for drafting. The new plan determines the total. |
 
-Either restart would close the old open pull request, preserve its branch and deliver a new pull request
-on success. Compare the prepared commit with the prepared base's current head to spot base changes.
+The available restart has no pull request to close. It leaves existing branches intact.
+Compare the prepared commit with the prepared base's current head to spot base changes.
 Compare the recorded delivered head with the work branch to spot a push. A completed empty step
 still counts as completed. Runs spent carry across generations. Extra retries and fixes use more runs.
 
