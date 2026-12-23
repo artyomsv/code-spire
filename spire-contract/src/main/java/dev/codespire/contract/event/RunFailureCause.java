@@ -210,6 +210,14 @@ public enum RunFailureCause {
             // The agent left conflict marks of the init's base merge, so the gate published nothing.
             Map.entry("MERGE_UNRESOLVED", GATE_REFUSED),
             Map.entry("PUSH_FAILED", PUSH_TRANSPORT_FAILED),
+            // These classify the reported fault only. Held publication still reconciles the
+            // original outcome before deciding whether the commit reached the branch.
+            Map.entry("REFUSAL_UNRESOLVED", PUSH_REJECTED),
+            Map.entry("MOVEMENT_UNRESOLVED", NON_FAST_FORWARD),
+            Map.entry("TRANSPORT_UNRESOLVED", PUSH_TRANSPORT_FAILED),
+            // An unchanged head alone has no more specific cause than PUBLISHER_FAILED.
+            Map.entry("REMOTE_HEAD_UNCHANGED", WORKER_FAILED),
+            Map.entry("HANDOFF_LOST", CHECKPOINT_MISSING),
             Map.entry("PUBLISHER_FAILED", WORKER_FAILED),
             Map.entry("VERIFY_PREPARE_FAILED", CLONE_FAILED));
 

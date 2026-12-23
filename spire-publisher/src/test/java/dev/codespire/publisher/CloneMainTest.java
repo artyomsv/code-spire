@@ -93,7 +93,7 @@ class CloneMainTest {
                 () -> CloneMain.depthOf(Map.of("SPIRE_CLONE_DEPTH", "deep"))).getMessage().contains("not a number"));
     }
 
-    /** A base to merge that is no full sha is refused by name before the clone, never merged as whatever it resolves to. */
+    /** Reject a malformed base before cloning and keep the validation exception out of the report. */
     @Test void aBaseTipThatIsNoFullShaIsCloneFailed() {
         ByteArrayOutputStream captured = new ByteArrayOutputStream();
         Map<String, String> env = Map.of(
@@ -103,13 +103,15 @@ class CloneMainTest {
                 "SPIRE_CLONE_USERNAME", "TEST-user",
                 "SPIRE_CLONE_SECRET", "TEST-secret-value",
                 "SPIRE_WORKSPACE_DIR", dir.resolve("ws").toString(),
-                "SPIRE_MERGED_BASE_TIP", "main");
+                "SPIRE_MERGED_BASE_TIP", "refs/heads/TEST-private-tip");
 
         assertEquals(1, CloneMain.run(env, new PrintStream(captured, true)));
 
         String text = captured.toString();
         assertTrue(text.contains("CLONE_FAILED"), text);
-        assertTrue(text.contains("SPIRE_MERGED_BASE_TIP must be a full sha"), text);
+        assertTrue(text.contains("The operation failed"), text);
+        assertFalse(text.contains("SPIRE_MERGED_BASE_TIP"), text);
+        assertFalse(text.contains("TEST-private-tip"), text);
         assertFalse(Files.exists(dir.resolve("ws")));
     }
 
