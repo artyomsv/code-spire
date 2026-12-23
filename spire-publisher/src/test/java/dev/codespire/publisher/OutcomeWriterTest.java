@@ -210,7 +210,7 @@ class OutcomeWriterTest {
                         + "WRITE token: " + line);
         assertTrue(line.contains(SecretScrub.REDACTED), line);
     }
-<<<<<<< HEAD
+
     @Test
     void onlyAllowlistedRefusalCategoriesReachStdout() {
         ByteArrayOutputStream captured = new ByteArrayOutputStream();
@@ -223,7 +223,7 @@ class OutcomeWriterTest {
         assertTrue(output.contains("INTERNAL"));
         assertTrue(output.contains("UNKNOWN"));
         assertFalse(output.contains("TEST-secret"));
-=======
+    }
 
     /** A client can quote the link it tried, and the link is the right to write or read one object. */
     @Test
@@ -241,6 +241,5 @@ class OutcomeWriterTest {
         assertFalse(line.contains("X-Amz-Signature") || line.contains(StoreServer.SIGNATURE)
                 || line.contains("TEST0000put"), line);
         assertFalse(line.contains("TEST-data-key") || line.contains("TEST-git-secret"), line);
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
     }
 }

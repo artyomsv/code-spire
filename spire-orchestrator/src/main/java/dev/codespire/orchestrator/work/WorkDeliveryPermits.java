@@ -52,7 +52,8 @@ public class WorkDeliveryPermits {
      * @param account the factory account that pushes
      * @param fix     the land fix that is delivered, or null
      */
-    record Wanted(WorkDelivery.Effect effect, WorkItemEvent item, ScmProvider account, WorkLandFixes.Fix fix) {
+    record Wanted(WorkDelivery.Effect effect, WorkItemEvent item, ScmProvider account, WorkLandFixes.Fix fix,
+                  boolean reviewFix, UUID parked) {
     }
 
     /** Claims the delivery. The caller holds the item and the row. @return what is sent to the run worker */
@@ -61,12 +62,13 @@ public class WorkDeliveryPermits {
         RunCommand.PublishWorkRun permitted = permitted(wanted);
         // The wait for a build store stays named until the push: the run worker may have no answer either.
         try (PreparedStatement ps = c.prepareStatement("UPDATE work_delivery_effect SET state='publishing',permit=?,"
-                + "permit_expires_at=?,not_before=NULL,reason=CASE WHEN reason=? THEN reason END WHERE attempt_id=?")) {
+                + "permit_expires_at=?,not_before=NULL,reason=CASE WHEN reason=? THEN reason ELSE ? END WHERE attempt_id=?")) {
             // Without the build store: its keys must be gone when an admin deletes it, and this row stays.
             ps.setBytes(1, encryption.encrypt(mapper.writeValueAsBytes(permitted), AAD + effect.attempt()));
             ps.setTimestamp(2, Timestamp.from(permitted.permit().expiresAt()));
             ps.setString(3, WorkDeliveryStores.REASON);
-            ps.setObject(4, effect.attempt());
+            ps.setString(4, wanted.parked() == null ? null : "retry_dispatch_pending");
+            ps.setObject(5, effect.attempt());
             ps.executeUpdate();
         }
         return permitted.withStore(stores.holding(c, effect.run(), effect.run()).orElse(null));
@@ -85,6 +87,8 @@ public class WorkDeliveryPermits {
         if (wanted.fix() != null) {
             permit = permit.onExistingBranch(wanted.fix().approvedHead(), wanted.fix().baseTip());
         }
+        if (wanted.reviewFix()) permit = permit.forReviewFix();
+        if (wanted.parked() != null) permit = permit.afterParking(wanted.parked());
         ScmProvider account = wanted.account();
         return new RunCommand.PublishWorkRun(effect.run(), permit,
                 credentials.packScm(effect.run(), account.botUsername(), account.secret()));

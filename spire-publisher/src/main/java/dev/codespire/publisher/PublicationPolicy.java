@@ -26,11 +26,10 @@ import java.util.Map;
  */
 record PublicationPolicy(Mode mode, String head, Instant issuedAt, Instant expiresAt, Clock clock,
                          String expectedRemoteHead, String mergedBaseTip, String startHead, boolean emptyAllowed,
-<<<<<<< HEAD
-                         boolean reviewFix) {
+                         boolean forStore, boolean reviewFix) {
     private PublicationPolicy(Mode mode, String head, Instant issuedAt, Instant expiresAt, Clock clock,
-                              String expectedRemoteHead, String mergedBaseTip, String startHead, boolean emptyAllowed) {
-        this(mode, head, issuedAt, expiresAt, clock, expectedRemoteHead, mergedBaseTip, startHead, emptyAllowed, false);
+                              String expectedRemoteHead, String mergedBaseTip, String startHead, boolean emptyAllowed, boolean forStore) {
+        this(mode, head, issuedAt, expiresAt, clock, expectedRemoteHead, mergedBaseTip, startHead, emptyAllowed, forStore, false);
     }
 
     PublicationPolicy forReviewFix() {
@@ -38,12 +37,9 @@ record PublicationPolicy(Mode mode, String head, Instant issuedAt, Instant expir
             throw new IllegalStateException("A review fix needs a permitted existing branch");
         }
         return new PublicationPolicy(mode, head, issuedAt, expiresAt, clock, expectedRemoteHead, mergedBaseTip,
-                startHead, emptyAllowed, true);
+                startHead, emptyAllowed, forStore, true);
     }
 
-=======
-                         boolean forStore) {
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
     enum Mode { AUTOMATIC, HELD, PERMITTED, READ_ONLY }
 
     static PublicationPolicy automatic() {

@@ -4490,41 +4490,6 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - No key has a budget until you set one. An API review from before the upgrade names no key, so "Spent by this app" starts
     too low: set the first budget lower, or count on it from the next reset.
 
-<<<<<<< HEAD
-## 2026-12-23 — Review repair publication refusals
-
-The publisher classifies a refused push before discarding forge diagnostics. The reported internal
-error is a possible temporary fault. Its cause remains unconfirmed.
-Held publication preserves the cause and paid usage. Delivery hands a refused review repair to the
-operator on the reviewed execution. The item and round explain the refusal without recording a stop.
-
-Review-fix permits now identify the repair explicitly. The publisher can retry the same gated
-commit twice within that permit and checks the reviewed head again in the Git update. A refused
-write may already have landed. The worker keeps uncertain claims for read-only recovery, and
-delivery accepts confirmed pushes after expiry. Kubernetes distinguishes explicit revocation
-from the watchdog sweep that preserves a publisher for observation.
-
-A confirmed internal refusal now ends the review delivery attempt while keeping the paid build.
-The worker persists its notification with the parked state and rechecks storage on recovery.
-The orchestrator hands the item over once and keeps Stop available. Lost storage withdraws the
-publication opportunity even when an older notification arrives afterward.
-
-Administrators can now choose Push again for a retained review repair. The command binds the
-item revision, generation, round and spent permit. It issues a new delivery on the same run
-and resumes review on success. The dashboard follows availability through work-item changes.
-
-Explicit Recheck can now replace a parked review repair or one refused by the push gate.
-V162 preserves the old rounds and charges while allowing one current round per reviewed head.
-The new attempt can repair a newly detected conflict even if the earlier run targeted findings.
-
-Recheck recognizes both the reported `fatal error in commit_refs_rules` and the internal-error
-variant in stored 0.3.6 failures that left a repair marked
-as stopped. It checks the historical run, permit and rejection against the branch before
-superseding the round. The original item keeps its history and charges.
-The coordinator repeats a delivery until the worker confirms its claim. V163 records which
-attempt the worker proved unpublished, including a permit that expired before acceptance. Run details hide
-the remote diagnostic. Live verification on artyomsv/code-spire#648 remains pending.
-=======
 - **The base merge of a conflict repair is made by init (2026-12-23, artyomsv/code-spire#694).** The prompt told the agent
   to merge the base and also never to change a protected file. A merge changes every file the base changed, so one agent
   kept the old protected files and the gate refused it, and another did not merge. Now the trusted init merges the exact
@@ -4793,4 +4758,37 @@ artyomsv/code-spire#682 there is none.
 
 **To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
 an older one cannot read. A deleted place has no keys, and the older setting page cannot read it. Then use the backup.
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
+
+## 2026-12-23 — Review repair publication refusals
+
+The publisher classifies a refused push before discarding forge diagnostics. The reported internal
+error is a possible temporary fault. Its cause remains unconfirmed.
+Held publication preserves the cause and paid usage. Delivery hands a refused review repair to the
+operator on the reviewed execution. The item and round explain the refusal without recording a stop.
+
+Review-fix permits now identify the repair explicitly. The publisher can retry the same gated
+commit twice within that permit and checks the reviewed head again in the Git update. A refused
+write may already have landed. The worker keeps uncertain claims for read-only recovery, and
+delivery accepts confirmed pushes after expiry. Kubernetes distinguishes explicit revocation
+from the watchdog sweep that preserves a publisher for observation.
+
+A confirmed internal refusal now ends the review delivery attempt while keeping the paid build.
+The worker persists its notification with the parked state and rechecks storage on recovery.
+The orchestrator hands the item over once and keeps Stop available. Lost storage withdraws the
+publication opportunity even when an older notification arrives afterward.
+
+Administrators can now choose Push again for a retained review repair. The command binds the
+item revision, generation, round and spent permit. It issues a new delivery on the same run
+and resumes review on success. The dashboard follows availability through work-item changes.
+
+Explicit Recheck can now replace a parked review repair or one refused by the push gate.
+V162 preserves the old rounds and charges while allowing one current round per reviewed head.
+The new attempt can repair a newly detected conflict even if the earlier run targeted findings.
+
+Recheck recognizes both the reported `fatal error in commit_refs_rules` and the internal-error
+variant in stored 0.3.6 failures that left a repair marked
+as stopped. It checks the historical run, permit and rejection against the branch before
+superseding the round. The original item keeps its history and charges.
+The coordinator repeats a delivery until the worker confirms its claim. V167 records which
+attempt the worker proved unpublished, including a permit that expired before acceptance. Run details hide
+the remote diagnostic. Live verification on artyomsv/code-spire#648 remains pending.

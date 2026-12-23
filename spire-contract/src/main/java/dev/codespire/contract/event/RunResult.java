@@ -25,13 +25,8 @@ import java.util.Objects;
         @JsonSubTypes.Type(value = RunCredentialObserved.class, name = "RunCredentialObserved"),
         @JsonSubTypes.Type(value = RunWorkStoreUnavailable.class, name = "RunWorkStoreUnavailable")
 })
-<<<<<<< HEAD
 public sealed interface RunResult permits RunResult.RunStarted, RunPublicationClaimed, RunPublicationParked, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
-        RunResult.RunFinished, RunResult.RunFailed, RunCredentialObserved {
-=======
-public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
         RunResult.RunFinished, RunResult.RunFailed, RunCredentialObserved, RunWorkStoreUnavailable {
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
 
     String runId();
 
@@ -318,31 +313,22 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
      */
     record RunFailed(String runId, String cause, String detail, boolean retryable,
                      Map<String, Long> tokenUsage, List<EgressAttempt> egress,
-<<<<<<< HEAD
-                     HarnessPayer payer, java.util.UUID unpublishedAttemptId) implements RunResult {
-
-        public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
-                         List<EgressAttempt> egress, HarnessPayer payer) {
-            this(runId, cause, detail, retryable, tokenUsage, egress, payer, null);
-        }
+                     HarnessPayer payer, StepSummary stepSummary, java.util.UUID unpublishedAttemptId) implements RunResult {
 
         public RunFailed unpublished(java.util.UUID attempt) {
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, attempt);
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, stepSummary, attempt);
         }
-=======
-                     HarnessPayer payer, StepSummary stepSummary) implements RunResult {
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
 
         /** A new failure that names no payer. */
         public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
                          List<EgressAttempt> egress) {
-            this(runId, cause, detail, retryable, tokenUsage, egress, null, null);
+            this(runId, cause, detail, retryable, tokenUsage, egress, null, null, null);
         }
 
         /** A failure as it was before {@code stepSummary}. */
         public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
                          List<EgressAttempt> egress, HarnessPayer payer) {
-            this(runId, cause, detail, retryable, tokenUsage, egress, payer, null);
+            this(runId, cause, detail, retryable, tokenUsage, egress, payer, null, null);
         }
 
         public RunFailed {
@@ -363,34 +349,22 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
 
         /** Rebuild carrying measured usage, enumerating the components once. */
         public RunFailed withUsage(Map<String, Long> usage) {
-<<<<<<< HEAD
-            return new RunFailed(runId, cause, detail, retryable, usage, egress, payer, unpublishedAttemptId);
-=======
-            return new RunFailed(runId, cause, detail, retryable, usage, egress, payer, stepSummary);
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
+            return new RunFailed(runId, cause, detail, retryable, usage, egress, payer, stepSummary, unpublishedAttemptId);
         }
 
         /** Rebuild carrying what the agent asked its egress proxy for, enumerating the components once. */
         public RunFailed withEgress(List<EgressAttempt> attempts) {
-<<<<<<< HEAD
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, attempts, payer, unpublishedAttemptId);
-=======
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, attempts, payer, stepSummary);
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, attempts, payer, stepSummary, unpublishedAttemptId);
         }
 
         @Override
         public RunFailed withPayer(HarnessPayer member) {
-<<<<<<< HEAD
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, member, unpublishedAttemptId);
-=======
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, member, stepSummary);
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, member, stepSummary, unpublishedAttemptId);
         }
 
         /** Rebuild carrying what the agent said it left, enumerating the components once. */
         public RunFailed withStepSummary(StepSummary summary) {
-            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, summary);
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
+            return new RunFailed(runId, cause, detail, retryable, tokenUsage, egress, payer, summary, unpublishedAttemptId);
         }
     }
 }

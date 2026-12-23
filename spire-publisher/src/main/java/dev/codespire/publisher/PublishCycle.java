@@ -46,20 +46,14 @@ public final class PublishCycle {
     private final PublicationPolicy publication;
 
     private final String landingBranch;
-<<<<<<< HEAD
 
     private ReviewPush.Remote remote;
     private ReviewPush.Pause pause = Thread::sleep;
 
-=======
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
     private boolean published;
-<<<<<<< HEAD
     private boolean pushFailed;
 
-=======
     private String checkpoint;
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
     /** Whether any bundle reached this cycle, readable or not: only a run with none may be reported empty. */
     private boolean bundleSeen;
 
@@ -98,7 +92,7 @@ public final class PublishCycle {
         this.outcome = outcome;
         this.publication = publication;
         this.landingBranch = landingBranch;
-<<<<<<< HEAD
+        this.merge = new MergeResolution(repo, baseCommit, publication.mergedBaseTip());
         remote = new GitReviewRemote(repo, credential);
     }
 
@@ -106,9 +100,6 @@ public final class PublishCycle {
         this.remote = remote;
         this.pause = pause;
         return this;
-=======
-        this.merge = new MergeResolution(repo, baseCommit, publication.mergedBaseTip());
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
     }
 
     /**
@@ -311,13 +302,10 @@ public final class PublishCycle {
      * publication that pushed nothing is visible as missing work.
      */
     boolean finish() {
-<<<<<<< HEAD
         if (pushFailed) return false;
-=======
         if (!merge.finish(outcome)) {
             return false;
         }
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
         if (publication.mode() == PublicationPolicy.Mode.PERMITTED && !published) {
             outcome.failed("PERMITTED_HEAD_UNAVAILABLE", "The retained handoff has no publishable permitted head");
             return false;

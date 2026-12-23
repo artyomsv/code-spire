@@ -50,12 +50,8 @@ public final class VerifyPrepareMain {
             handoff = Path.of(Env.required(env, "SPIRE_HANDOFF_DIR"));
             maxBytes = Long.parseLong(Env.required(env, "SPIRE_BUNDLE_MAX_BYTES"));
         } catch (RuntimeException misconfigured) {
-<<<<<<< HEAD
-            new OutcomeWriter(stdout).failed("PUBLISHER_MISCONFIGURED", Env.diagnostic(misconfigured, "The preparation configuration is invalid"));
-=======
             new OutcomeWriter(stdout).hiding(StoreSettings.secretsIn(env))
-                    .failed("PUBLISHER_MISCONFIGURED", misconfigured.getMessage());
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
+                    .failed("PUBLISHER_MISCONFIGURED", Env.diagnostic(misconfigured, "The preparation configuration is invalid"));
             return MISCONFIGURED;
         }
         OutcomeWriter outcome = new OutcomeWriter(stdout, username, secret).hiding(StoreSettings.secretsIn(env));

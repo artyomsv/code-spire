@@ -19,7 +19,8 @@ class WorkReviewRecheck {
 
     private static final Set<String> LIMITS = Set.of("review_fix_item_limit_reached", "review_fix_conflict_limit_reached");
     private static final Set<String> FAILURES = Set.of("review_fix_conflict_run_failed", "review_fix_run_failed",
-            "review_fix_publication_failed", "review_fix_forge_refused");
+            "review_fix_publication_failed", "review_fix_forge_refused",
+            WorkReviewFixRefusal.MERGE_MISSING, WorkReviewFixRefusal.PROTECTED_PATHS);
 
     static boolean legacy(WorkItemEvent item) {
         return "review_fix_stopped".equals(item.reason())
@@ -74,6 +75,8 @@ class WorkReviewRecheck {
             if (limit && "policy_cap_reached".equals(next.reason())) return conflict(item, item.reason());
             return null;
         }
+        if (!mergesBase && (WorkReviewFixRefusal.PROTECTED_PATHS.equals(item.reason())
+                || WorkReviewFixRefusal.MERGE_MISSING.equals(item.reason()))) return null;
         String run = limit ? null : eligibleRun(c, facts, request);
         if (!limit && run == null) return null;
         if (legacy(item) && !evidence.unchanged()) return conflict(item, "publication_unavailable");
@@ -197,6 +200,9 @@ class WorkReviewRecheck {
                 String status = rs.getString(1);
                 gate = rs.getTimestamp(3) != null && ("push_gate_refused".equals(status)
                         || "failed".equals(status) && "GATE_REFUSED".equals(rs.getString(2)));
+                // A failed conflict build never reached publication. deliveriesAgree also requires no delivery row.
+                if ("build".equals(item.progress().attemptPhase()) && "review_fix_conflict_run_failed".equals(item.reason())
+                        && "failed".equals(status) && rs.getTimestamp(3) != null) gate = true;
                 if (rs.getObject(4) != null && !item.progress().attemptId().equals(rs.getObject(4))) return false;
                 confirmed = "failed".equals(status) && rs.getTimestamp(3) != null
                         && item.progress().attemptId().equals(rs.getObject(4));

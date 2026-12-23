@@ -71,7 +71,6 @@ public class RunResultSaga {
             credentials.observed(observed);
             return;
         }
-<<<<<<< HEAD
         if (result instanceof dev.codespire.contract.event.RunPublicationClaimed claimed) {
             delivery.claimed(claimed);
             return;
@@ -79,11 +78,11 @@ public class RunResultSaga {
         // Readiness already projected and charged this build. Only the delivery attempt ended.
         if (result instanceof dev.codespire.contract.event.RunPublicationParked parked) {
             delivery.parked(parked);
-=======
+            return;
+        }
         // No outcome either: the run is as it was, and only its delivery waits.
         if (result instanceof RunWorkStoreUnavailable unanswered) {
             deliveryStores.onUnavailable(unanswered);
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
             return;
         }
         MDC.put(MDC_RUN_ID, result.runId());

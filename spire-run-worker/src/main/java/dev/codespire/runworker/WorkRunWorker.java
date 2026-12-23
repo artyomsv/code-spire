@@ -110,7 +110,7 @@ public class WorkRunWorker {
     public void publish(RunCommand.PublishWorkRun request) {
         if(!(runtime instanceof PublicationRuntime publication))return;
         if (request.permit().reviewFix() && store.find(request.runId())
-                .filter(row -> "publishing".equals(row.state()) && request.equals(row.permit())).isPresent()) {
+                .filter(row -> "publishing".equals(row.state()) && request.withStore(null).equals(row.permit())).isPresent()) {
             acknowledgeClaim(request);
             return;
         }
@@ -122,39 +122,30 @@ public class WorkRunWorker {
         if(unit.isEmpty() || !publication.publicationHeld(unit.orElseThrow()))return;
         if(!active.enterAlone(request.runId()))return;
         try {
-<<<<<<< HEAD
-            if (request.permit().parkedAttemptId() != null && !publication.publicationRetained(unit.orElseThrow(),
-                    new PublicationKey(request.permit().work().publicationKey()))) return;
-            if(!publications.claim(request)) {
-                LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
-                return;
-            }
-            var current = store.find(request.runId()).orElseThrow();
-            if ("publishing".equals(current.state()) && request.equals(current.permit())) {
-                if (request.permit().reviewFix()) acknowledgeClaim(request);
-                new HeldPublication(this, publication).publish(current, unit.orElseThrow());
-            }
-=======
             stored.learn(request.runId(),request.store());
-            if(!new StoredWork(this).isUnanswered(request))claimed(request,publication,unit.orElseThrow());
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
+            if (!new StoredWork(this).isUnanswered(request)) claimed(request, publication, unit.orElseThrow());
         } finally {active.leave(request.runId());}
         flushResults();
     }
 
-<<<<<<< HEAD
-    /** Do not spend the permit waiting for Kafka. Redelivery reads the committed claim again. */
-    private void acknowledgeClaim(RunCommand.PublishWorkRun request) {
-        results.send(new dev.codespire.contract.event.RunPublicationClaimed(request.runId(),
-                request.permit().deliveryAttemptId()));
-=======
-    private void claimed(RunCommand.PublishWorkRun request,PublicationRuntime publication,RunHandle unit) {
+    private void claimed(RunCommand.PublishWorkRun request, PublicationRuntime publication, RunHandle unit) {
+        if (request.permit().parkedAttemptId() != null && !publication.publicationRetained(unit,
+                new PublicationKey(request.permit().work().publicationKey()))) return;
         if(!publications.claim(request)) {
             LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
             return;
         }
-        new HeldPublication(this,publication).publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
+        var current = store.find(request.runId()).orElseThrow();
+        if ("publishing".equals(current.state()) && request.withStore(null).equals(current.permit())) {
+            if (request.permit().reviewFix()) acknowledgeClaim(request);
+            new HeldPublication(this, publication).publish(current, unit);
+        }
+    }
+
+    /** Do not spend the permit waiting for Kafka. Redelivery reads the committed claim again. */
+    private void acknowledgeClaim(RunCommand.PublishWorkRun request) {
+        results.send(new dev.codespire.contract.event.RunPublicationClaimed(request.runId(),
+                request.permit().deliveryAttemptId()));
     }
 
     @Scheduled(every="${spire.run.work-recovery:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP,skipExecutionIf=Scheduled.ApplicationNotRunning.class)
@@ -262,14 +253,8 @@ public class WorkRunWorker {
      * and a check or a permit that the result brings would lose its own. The thread sends it when it has left.
      */
     public void flushResults() {
-<<<<<<< HEAD
         new ParkedPublication(this).flush();
-=======
-        for(RunResult result:store.pendingResults()) {
-            if(!active.contains(result.runId()) && results.report(result))store.acknowledged(result);
-        }
         for(var unanswered:declined.unreported())if(results.report(unanswered))declined.reported(unanswered);
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
     }
 
     /**
@@ -301,14 +286,10 @@ public class WorkRunWorker {
         LiveSecrets.forget(id+PUBLICATION_SECRETS);
     }
 
-<<<<<<< HEAD
-    Optional<RunHandle> localUnit(String id) {
-=======
     /** A unit that nothing lists any more is still named by its run: its volumes may be there. */
     RunHandle unitOf(String id) {return localUnit(id).orElse(new RunHandle(id,id));}
 
-    private Optional<RunHandle> localUnit(String id) {
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
+    Optional<RunHandle> localUnit(String id) {
         return runtime.discoverUnits().stream().filter(handle->handle.runId().equals(id)).findFirst();
     }
 

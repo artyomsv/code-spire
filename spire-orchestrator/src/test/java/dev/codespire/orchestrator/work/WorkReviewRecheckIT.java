@@ -40,7 +40,7 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
         assertEquals(evidence == GateEvidence.STATUS ? "push_gate_refused" : "failed", run.status());
         assertEquals(evidence == GateEvidence.STATUS ? null : "GATE_REFUSED", run.failureCause());
         freshObserver().advance(id);
-        handedAtReview(id, "review_fix_conflict_run_failed", HEAD);
+        handedAtReview(id, evidence == GateEvidence.STATUS ? "review_fix_protected_paths" : "review_fix_conflict_run_failed", HEAD);
         assertNull(fixResource.get(id).pushAgain());
         assertEquals(1, fixResource.get(id).rounds().size());
         int revision = store.history(id).size();

@@ -29,13 +29,8 @@ import java.util.UUID;
  * or when the fixer leaves a blocking finding.
  *
  * <p>A batch reuses the land fix's path through build and delivery: {@link #current} gives the run dispatcher, the run
-<<<<<<< HEAD
  * assembly and delivery the same {@link WorkLandFixes.Fix} a land fix does. V162 protects each reviewed head until an
  * explicit Recheck supersedes a proven unpublished batch.
-=======
- * assembly and delivery the same {@link WorkLandFixes.Fix} a land fix does. A redelivered event or a restart never fixes
- * one head twice ({@link WorkReviewFixHeads}).
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
  */
 @ApplicationScoped
 public class WorkReviewFixes {
@@ -74,14 +69,9 @@ public class WorkReviewFixes {
             if (!WorkReview.sameAttempt(seen, item))
                 return new WorkItemTransitions.Outcome(409, "work_item_changed", item);
             if (!WorkReview.reviewAuto(item)) return new WorkItemTransitions.Outcome(409, "review_fix_not_auto", item);
-<<<<<<< HEAD
-=======
-            WorkReviewFixHeads.release(c, item, head);
-            if (WorkReviewFixHeads.made(c, item, head)) return new WorkItemTransitions.Outcome(200, "review_fix_already_made", item);
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
             // Taken before the person's /fix is looked for and held until the batch's row commits (FixRunDispatcher).
             WorkReviewFixRows.lock(c, request.reviewId());
-            if (WorkReviewFixRows.made(c, item, head)) return new WorkItemTransitions.Outcome(200, "review_fix_already_made", item);
+            if (WorkReviewFixHeads.made(c, item, head)) return new WorkItemTransitions.Outcome(200, "review_fix_already_made", item);
             WorkReviewFixRows.withdrawStale(c, request.reviewId());
             if (WorkReviewFixRows.manualFixLive(c, request.reviewId())) return new WorkItemTransitions.Outcome(200, MANUAL_FIX_RUNNING, item);
             ReviewFixFindings.Snapshot open = findings.read(c, request.reviewId(), request.rule());
@@ -122,10 +112,6 @@ public class WorkReviewFixes {
         List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
         WorkItemEvent item = facts.getLast();
         String head = item.progress().execution().head();
-<<<<<<< HEAD
-=======
-        WorkReviewFixHeads.release(c, item, head);
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
         if (repair.cause() == CheckRepair.Cause.CONFLICT_WAIT) WorkReviewFixPush.conflicted(c, facts, repair.reviewId());
         else WorkReviewFixPush.ciFailed(c, facts, repair.reviewId());
         CheckLogNotices.record(c, item, evidence.logs());
@@ -211,32 +197,21 @@ public class WorkReviewFixes {
      */
     WorkItemTransitions.Outcome blockedBuild(String itemId, WorkItemTransitions.PhaseResult usage, RunResult result) {
         boolean cancelled = result instanceof RunResult.RunFailed failed && "CANCELLED".equals(failed.cause());
-<<<<<<< HEAD
         String category = WorkReviewFixFailure.category(result);
-        if (category == null && !cancelled && !(result instanceof RunResult.RunWorkReady)) return null;
-        if (summary == null && !cancelled && category == null && !rows.anyFixing(itemId, store.load(itemId).generation())) return null;
-=======
         WorkReviewFixReport.Told told = WorkReviewFixReport.Told.by(result, usage);
-        if (!cancelled && !WorkReviewFixRefusal.possible(result) && !told.ready() && told.summary() == null) return null;
+        if (!cancelled && category == null && !WorkReviewFixRefusal.possible(result) && !told.ready() && told.summary() == null) return null;
         // Most builds have a summary or no batch: only a batch's missing summary is a question for the lock.
-        if (!cancelled && told.summary() == null && !rows.anyFixing(itemId, store.load(itemId).generation())) return null;
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
+        if (!cancelled && category == null && told.summary() == null && !rows.anyFixing(itemId, store.load(itemId).generation())) return null;
         return transitions.underLock(itemId, (c, history, item) -> {
             Finished build = finished(c, WorkItemTransitions.facts(history), usage);
-<<<<<<< HEAD
-            if (build == null || category == null && !build.strict() && !usage.successful()) return null;
-            if (category != null) return handBlocked(c, history, new Blocked(build, "review_fix_forge_refused", category));
-            String reason = cancelled ? "review_fix_stopped" : unresolved(c, build, summary);
-            return reason == null ? null : handBlocked(c, history, new Blocked(build, reason, null));
-=======
             if (build == null) return null;
+            if (category != null) return handBlocked(c, history, new Blocked(build, "review_fix_forge_refused", category));
             WorkReviewFixRefusal refusal = WorkReviewFixRefusal.of(result, build.stored());
             // A findings fix that failed has its own path, but one the gate refused says what refused it.
             if (!build.strict() && !usage.successful() && refusal == null) return null;
             String reason = cancelled ? "review_fix_stopped" : unresolved(c, build, told);
             if (reason == null && refusal != null) reason = refusal.reason();
             return reason == null ? null : handBlocked(c, history, new Blocked(build, reason, refusal == null ? null : refusal.note()));
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
         });
     }
 

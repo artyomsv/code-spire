@@ -61,14 +61,9 @@ public class WorkDelivery {
     @Scheduled(every="${spire.work-delivery-interval:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
     public void drain() {
         List<UUID> ids=new ArrayList<>();
-<<<<<<< HEAD
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT attempt_id FROM work_delivery_effect WHERE state NOT IN ('delivered','refused') ORDER BY (attempt_id <= ?), attempt_id LIMIT 20")) {
+        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT attempt_id FROM work_delivery_effect WHERE state NOT IN ('delivered','refused') AND (not_before IS NULL OR not_before<=now()) ORDER BY (attempt_id <= ?), attempt_id LIMIT 20")) {
             ps.setObject(1, cursor);
             try (var rs=ps.executeQuery()) { while(rs.next())ids.add(rs.getObject(1,UUID.class)); }
-=======
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT attempt_id FROM work_delivery_effect WHERE state NOT IN ('delivered','refused') AND (not_before IS NULL OR not_before<=now()) ORDER BY created_at LIMIT 20");ResultSet rs=ps.executeQuery()) {
-            while(rs.next())ids.add(rs.getObject(1,UUID.class));
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         for(UUID id:ids) { cursor = id; advance(id); }
     }
@@ -121,7 +116,6 @@ public class WorkDelivery {
                 if(!"succeeded".equals(run.status()) || !Objects.equals("refs/heads/"+run.branch(),run.pushedRef())) {stop(effect,"publication_failed");return;}
                 if(!state(effect,"pushed",null))return;effect=read(id);
             } else if(!clock.now().isBefore(effect.expires())) {
-<<<<<<< HEAD
                 // A write can have landed before expiry. Keep its claim until the worker reconciles it.
                 if (WorkReviewFixFailure.current(store.load(effect.item()), effect)
                         && WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(store.history(effect.item())))) {
@@ -134,11 +128,8 @@ public class WorkDelivery {
                     }
                     return;
                 }
-                stop(effect,"publication_permit_expired");cancelRefused(effect);return;
-=======
-                if(stopExpired(effect))transport.cancel(effect.run());
+                if(stopExpired(effect))cancelRefused(effect);
                 return;
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
             } else {
                 // A permit is a short lease, not permanent authority. Cancel when a later
                 // observation invalidates it; an already executing push may still win that race.
@@ -306,28 +297,8 @@ public class WorkDelivery {
                     "draft_pr".equals(item.policy().effective().get(WorkPolicy.Phase.DELIVER)));
             if(request!=null && request.draft() && !sink.supportsDrafts()){stopLocked(c,history,item,effect,"draft_pr_unsupported");return null;}
             if("pending".equals(effect.state())) {
-<<<<<<< HEAD
-                // PostgreSQL stores microseconds. Use the same exact boundary in storage and on the wire.
-                var execution=item.progress().execution();Instant issued=clock.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS),expires=permitLifetime.expiryOf(issued);
-                var command=new RunCommand.PublishWorkRun(effect.run(),new WorkPublicationPermit(execution.build(),effect.attempt(),execution.head(),
-                        issued,expires,item.policy().limits().protectedPaths().stream().sorted().toList()),credentials.packScm(effect.run(),account.botUsername(),account.secret()));
-                // The push may land only while the item branch is still at the approved head, and excuses only the base tip the land effect read.
-                if (fix != null) {
-                    var permit = command.permit().onExistingBranch(fix.approvedHead(), fix.baseTip());
-                    if (WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(history))) permit = permit.forReviewFix();
-                    if (parked != null) permit = permit.afterParking(parked);
-                    command = new RunCommand.PublishWorkRun(command.runId(), permit, command.scmCredential());
-                }
-                if (parked != null && command.permit().parkedAttemptId() == null)
-                    throw new IllegalStateException("The repair no longer owns its branch");
-                try(PreparedStatement ps=c.prepareStatement("UPDATE work_delivery_effect SET state='publishing',permit=?,permit_expires_at=?,reason=? WHERE attempt_id=?")) {
-                    ps.setBytes(1,encode(command,"work-delivery-permit:"+effect.attempt()));ps.setTimestamp(2,Timestamp.from(expires));ps.setString(3, parked == null ? null : "retry_dispatch_pending");
-                    ps.setObject(4,effect.attempt());ps.executeUpdate();
-                }
-                return new Claim(command,null,null);
-=======
-                return new Claim(permits.claim(c,new WorkDeliveryPermits.Wanted(effect,item,account,fix)),null,null);
->>>>>>> spire-base-9cc382123615478a8ed22d7093a4ddde61ea5a86
+                return new Claim(permits.claim(c,new WorkDeliveryPermits.Wanted(effect,item,account,fix,
+                        WorkReviewFixLifecycle.inProgress(WorkItemTransitions.facts(history)),parked)),null,null);
             }
             if("proposing".equals(effect.state())) {
                 // A land fix's row holds the pull request its push updated: completing delivery on it is all that is left.
