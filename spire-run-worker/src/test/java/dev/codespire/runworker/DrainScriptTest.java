@@ -52,10 +52,32 @@ class DrainScriptTest {
         worker = new DrainRequests(directory);
     }
 
-    private Process start(String... arguments) throws IOException {
+    private ProcessBuilder call(String... arguments) {
         List<String> command = new ArrayList<>(List.of(SHELL.toString(), scripts.resolve("spire-drain").toString()));
         command.addAll(List.of(arguments));
-        return new ProcessBuilder(command).redirectErrorStream(true).start();
+        return new ProcessBuilder(command).redirectErrorStream(true);
+    }
+
+    private Process start(String... arguments) throws IOException {
+        return call(arguments).start();
+    }
+
+    /** With an {@code mv} that lets the worker take the request first, as when it comes between the script's look and its rename. */
+    private Process startAndLoseTheRename(Path tried) throws IOException {
+        Path mv = scripts.resolve("mv");
+        Files.writeString(mv, """
+                #!/bin/sh
+                request=${1%/*}
+                /bin/mv "$request/ask" "$request/taken"
+                /bin/mv "$@" 2>/dev/null
+                lost=$?
+                echo "$lost" > 'TRIED'
+                exit "$lost"
+                """.replace("TRIED", tried.toString()));
+        assertTrue(mv.toFile().setExecutable(true));
+        ProcessBuilder script = call(LONG);
+        script.environment().merge("PATH", scripts.toString(), (path, first) -> first + ":" + path);
+        return script.start();
     }
 
     private static Ended end(Process script) throws Exception {
@@ -149,6 +171,22 @@ class DrainScriptTest {
         assertEquals(2, ended.code());
         assertTrue(ended.text().contains("did not answer"), ended.text());
         assertEquals(List.of(), worker.take(), "a worker that was only slow would drain later");
+        assertNothingIsLeft();
+    }
+
+    /** The worker drains then, so the script must not say that nobody is asked any more. */
+    @Test
+    void aRequestThatTheWorkerTookInTheLastMomentIsWaitedFor() throws Exception {
+        Path tried = scripts.resolve("tried");
+        Process script = startAndLoseTheRename(tried);
+        BuildSlotsCase.await(() -> Files.exists(tried) && tried.toFile().length() > 0);
+        assertEquals("1", Files.readString(tried).strip(), "guards the guard: the script lost the rename");
+
+        try (Stream<Path> requests = Files.list(directory)) {
+            assertTrue(worker.answer(requests.findFirst().orElseThrow(), WorkerDrain.DRAINED));
+        }
+
+        assertEquals(new Ended(0, ""), end(script));
         assertNothingIsLeft();
     }
 

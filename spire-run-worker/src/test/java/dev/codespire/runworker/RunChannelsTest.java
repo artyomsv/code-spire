@@ -143,7 +143,7 @@ class RunChannelsTest {
         String logged = leaveAll();
 
         assertEquals(List.of(REVIEWS), closed);
-        assertFalse(logged.contains("could not be left"), "a worker with its build lane off is no fault: " + logged);
+        assertFalse(logged.contains("did not close"), "a worker with its build lane off is no fault: " + logged);
     }
 
     @Test
@@ -154,7 +154,7 @@ class RunChannelsTest {
         String logged = leaveAll();
 
         assertEquals(List.of(REVIEWS), closed);
-        assertTrue(logged.contains("could not be left") && logged.contains(BUILDS), logged);
+        assertTrue(logged.contains("did not close cleanly") && logged.contains(BUILDS), logged);
     }
 
     @Test
@@ -165,7 +165,7 @@ class RunChannelsTest {
         String logged = leaveAll();
 
         assertEquals(List.of(REVIEWS), closed);
-        assertFalse(logged.contains("could not be left"), logged);
+        assertFalse(logged.contains("did not close"), logged);
     }
 
     /** A close between the library's look at its consumer and its next read fails the channel for good. */
@@ -176,6 +176,12 @@ class RunChannelsTest {
         leaveAll();
 
         assertEquals(List.of("held", "close while held"), readers.get(BUILDS).calls);
+    }
+
+    /** The other tests here hold for longer. The library marks its consumer closed within this time. */
+    @Test
+    void aWorkerHoldsLongEnoughForTheCloseToBegin() {
+        assertTrue(new RunChannels().hold.toMillis() >= 10, "a close may come between the look and the read");
     }
 
     /** Else what the close breaks would bring this worker's liveness down. */
@@ -195,15 +201,15 @@ class RunChannelsTest {
         assertFalse(channels.hasLeft(REVIEWS), "there is none here");
     }
 
-    /** It is still open, and a failure of it is one. */
+    /** The library reads no more from it, so whatever the broken close reports later must not restart a worker that drains. */
     @Test
-    void aChannelThatCouldNotBeClosedDoesNotCountAsLeft() {
+    void aChannelWhoseCloseFailedCountsAsLeftToo() {
         reader(BUILDS, new IllegalStateException("TEST close"));
         reader(REVIEWS, new TimeoutException());
 
         leaveAll();
 
-        assertFalse(channels.hasLeft(BUILDS));
+        assertTrue(channels.hasLeft(BUILDS));
         assertTrue(channels.hasLeft(REVIEWS), "it closes, only later");
     }
 }

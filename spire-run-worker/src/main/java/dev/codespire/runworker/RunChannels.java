@@ -64,8 +64,9 @@ public class RunChannels {
             } catch (TimeoutException late) {
                 LOG.infof("%s is still closing; the broker gives its partitions away when that ends", channel);
             } catch (RuntimeException failure) {
-                left.remove(channel); // It is still open, so what becomes of it counts again.
-                LOG.errorf(failure, "%s could not be left; this worker still takes its records, and runs none", channel);
+                // It stays in left: the library marks its consumer closed before anything that can fail, and reads no more.
+                LOG.errorf(failure, "%s did not close cleanly; this worker reads nothing more from it, and the broker may give"
+                        + " its partitions away only after a while", channel);
             }
         }
     }

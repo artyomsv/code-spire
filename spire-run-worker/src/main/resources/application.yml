@@ -347,8 +347,8 @@ mp:
         # A control record nobody can read must not stop the ones behind it: a stuck control channel
         # means no run can be cancelled at all, which is the outage this task exists to remove.
         failure-strategy: ignore
-        # Latest, like the other work channels: a new group must not replay yesterday's cancels
-        # against runs that are long finished.
+        # Latest, unlike the channels that bring work: the group is new at each start of a worker, and
+        # must not replay yesterday's cancels against runs that are long finished.
         auto:
           offset:
             reset: latest

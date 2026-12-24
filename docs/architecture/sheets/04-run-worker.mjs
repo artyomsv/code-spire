@@ -92,7 +92,7 @@ export default {
       'It does not parse a review. It hands the answer back as `RunReviewArtifact`.',
     ] },
     { h: 'Three lanes in', wide: true, head: ['Topic', 'Handler', 'Commands', 'How it is read'], rows: [
-      ['`cs.run-commands`', '`RunDispatcher`', '`ExecuteRun`, `ExecuteWorkRun`, `ExecuteWorkDraftRun`, `VerifyWork`', 'Its own pool, without order. One build slot for each run or check, held to its end. `SPIRE_RUN_BUILD_CONCURRENCY`, default 1. It starts at the newest record.'],
+      ['`cs.run-commands`', '`RunDispatcher`', '`ExecuteRun`, `ExecuteWorkRun`, `ExecuteWorkDraftRun`, `VerifyWork`', 'Its own pool, without order. One build slot for each run or check, held to its end. `SPIRE_RUN_BUILD_CONCURRENCY`, default 1. It starts at the oldest record.'],
       ['`cs.review-runs`', '`ReviewRunDispatcher`', '`ExecuteReviewRun`, `ExecuteUntrustedReviewRun`', 'Its own pool, so a review never waits behind a build. `SPIRE_RUN_REVIEW_CONCURRENCY`, default 2. It starts at the oldest record. The init of a review unit clones shallow: `SPIRE_RUN_REVIEW_CLONE_DEPTH`, default 100, and `0` clones everything.'],
       ['`cs.run-control`', '`RunControlListener`', '`CancelRun`, `SteerRun`, `HoldWorkRun`, `PublishWorkRun`', 'Each replica has its own consumer group, so every replica sees every record.'],
     ] },

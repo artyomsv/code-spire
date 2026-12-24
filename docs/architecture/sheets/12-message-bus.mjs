@@ -58,7 +58,7 @@ export default {
       ['`cs.commands`', 'One record at a time. A command can take minutes: two LLM calls and a posting backoff.'],
       ['`cs.agent-reviews`', 'A separate lane, read without order on its own pool, so the agents of one review run side by side. A record is acked only when its answer or its failure is announced. It starts at the oldest record.'],
       ['`cs.review-runs`','A separate lane with its own pool, so a review never waits behind a build. It starts at the oldest record.'],
-      ['`cs.run-commands`', 'Its own pool, without order: as many at a time as there are build slots (`SPIRE_RUN_BUILD_CONCURRENCY`, default 1). It starts at the newest record. The record is acked when the claim is written, not when the run ends.'],
+      ['`cs.run-commands`', 'Its own pool, without order: as many at a time as there are build slots (`SPIRE_RUN_BUILD_CONCURRENCY`, default 1). It starts at the oldest record. The record is acked when the claim is written, not when the run ends.'],
       ['`cs.run-worker-status`', 'One record at a time, from the oldest one. A status that is not newer than the stored one is dropped. A failed store is dropped with a warning: the next status is 30 s away.'],
       ['`cs.build-stores`', 'Each run worker replica has its own consumer group and reads from now. The whole list comes again every 10 minutes, so a missed record costs that long.'],
       ['`cs.run-control`', 'Each run worker replica has its own consumer group. Every replica gets every record, and the one that owns the run acts.'],
