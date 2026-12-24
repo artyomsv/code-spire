@@ -27,11 +27,8 @@ public class WorkItemTransitions {
     @Inject WorkGateAnswers answers;
     @Inject dev.codespire.orchestrator.factory.FixPermissionService permissions;
     @Inject WorkVerifyNotPassed notPassed;
-<<<<<<< HEAD
     @Inject WorkReviewRecheck recheck;
-=======
     @Inject WorkRetryStores retryStores;
->>>>>>> spire-base-2dee6b7ab3958b50a36b4c590238688dacda6401
     public record Observation(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence, WorkArtifacts.Evidence artifacts,WorkPreparation preparation) {
         public Observation(WorkSourceRegistry.Source source,WorkPolicyRegistry.Policy policy,WorkEvidence evidence) {
             this(source,policy,evidence,WorkArtifacts.Evidence.absent(),null);
