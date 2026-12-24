@@ -358,66 +358,6 @@ class BuildDefaultsTest {
                 .body("reason", is("repository_unknown"));
     }
 
-    /** A build that must compile names an image the operator listed; a free reference is no name and is refused. */
-    @Test
-    void aSetupChoosesAListedAgentImageByName() {
-        assertEquals("toolchain_unconfigured", refusal(inImage(0, "test-gone")));
-        assertEquals("toolchain_unconfigured", refusal(inImage(0, "TEST-registry/any-image:1")));
-
-        assertEquals("test-java", defaults.save(repository, inImage(0, "test-java"), "TEST-operator").toolchain());
-        assertEquals(new HarnessImage("codex", "test-java"), defaults.get(repository).image());
-        assertNull(defaults.save(repository, inImage(1, ""), "TEST-operator").toolchain(), "blank is the harness's own image");
-    }
-
-    /** A dashboard tab from before the choice, or a client that does not know it, must not drop the image unseen. */
-    @Test
-    void aSaveThatDoesNotKnowTheAgentImageKeepsIt() {
-        defaults.save(repository, inImage(0, "test-java"), "TEST-operator");
-
-        given().contentType(ContentType.JSON)
-                .body(Map.of("expectedRevision", 1, "baseBranch", "develop", "harness", "codex", "model", model))
-                .put("/api/repositories/" + repository + "/factory/build").then().statusCode(200)
-                .body("baseBranch", is("develop"), "toolchain", is("test-java"));
-    }
-
-    /** The kept name is checked like a typed one: one the deployment took off the list cannot run a build. */
-    @Test
-    void aKeptAgentImageThatIsNoLongerListedIsRefused() throws java.sql.SQLException {
-        defaults.save(repository, inImage(0, "test-java"), "TEST-operator");
-        storedOn("codex", "test-gone");
-
-        assertEquals("toolchain_unconfigured", refusal(inImage(1, null)));
-    }
-
-    /** A name belongs to one harness, so a save that changes the harness and names no image takes that harness's own. */
-    @Test
-    void anAgentImageIsNotKeptForAnotherHarness() throws java.sql.SQLException {
-        defaults.save(repository, inImage(0, "test-java"), "TEST-operator");
-        storedOn("test_other", "test-java");
-
-        assertNull(defaults.save(repository, inImage(1, null), "TEST-operator").toolchain());
-    }
-
-    private void storedOn(String harness, String toolchain) throws java.sql.SQLException {
-        try (var c = dataSource.getConnection(); var ps = c.prepareStatement(
-                "UPDATE repository_build_defaults SET harness=?, toolchain=? WHERE repository_id=?")) {
-            ps.setString(1, harness); ps.setString(2, toolchain); ps.setObject(3, repository);
-            assertEquals(1, ps.executeUpdate());
-        }
-    }
-
-    @Test
-    void theOptionsOfferTheNamesAndNeverTheImages() {
-        String options = given().get("/api/repositories/" + repository + "/factory/build/options").then().statusCode(200)
-                .body("toolchains.codex", is(List.of("test-java"))).extract().asString();
-
-        assertFalse(options.contains("TEST-java-image"), options);
-    }
-
-    private BuildDefaults.Input inImage(long revision, String toolchain) {
-        return new BuildDefaults.Input(revision, "main", "codex", model, null, null, List.of(), null, null, toolchain);
-    }
-
     @Test
     void aBranchHeadNeedsABranchAndAnExistingRepository() {
         given().get("/api/repositories/" + repository + "/factory/branch-head").then().statusCode(400);

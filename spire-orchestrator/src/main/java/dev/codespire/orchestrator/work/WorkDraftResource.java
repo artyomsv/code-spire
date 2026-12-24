@@ -57,9 +57,11 @@ public class WorkDraftResource {
      *     the plan is verified, and the plan decision is the last moment to say so before a run is spent
      * @param toolchain the toolchain image the build setup names now, or null for the harness's own image. As with the
      *     internet setting, a change of it changes the setup's revision, which refuses a draft made before
+     * @param setupChanged whether that has happened: the setup was saved since the draft was made and no build is prepared
+     *     from it yet. Approving it then starts nothing, so the settings above must not be shown as what is approved
      */
     public record View(Written specification, Plan plan, Revisions revisions, String ticketLink, AgentInternet agentInternet,
-                       boolean checksDeclared, String toolchain) {}
+                       boolean checksDeclared, String toolchain, boolean setupChanged) {}
     @Inject BuildDefaults buildDefaults;
 
     @GET
@@ -73,7 +75,14 @@ public class WorkDraftResource {
         BuildDefaults.Defaults setup = buildDefaults.get(item.repositoryId());
         return new View(written(history, item, draft.specification()), plan(history, item, draft),
                 new Revisions(draft.specificationRevisions(), draft.planRevisions()), item.issue().link().toString(),
-                internet.get(item.repositoryId()).setting(), !setup.verifyCommands().isEmpty(), setup.toolchain());
+                internet.get(item.repositoryId()).setting(), !setup.verifyCommands().isEmpty(), setup.toolchain(),
+                setupChanged(item, setup));
+    }
+
+    /** The comparison the plan's dispatch and its registration make. A draft with nothing written names no revision yet. */
+    private static boolean setupChanged(WorkItemEvent item, BuildDefaults.Defaults setup) {
+        return item.preparation() == null && item.draft().specification() != null
+                && item.draft().setupRevision() != setup.revision();
     }
 
     private Written written(List<EventEnvelope> history, WorkItemEvent item, WorkPreparation.Artifact artifact) {

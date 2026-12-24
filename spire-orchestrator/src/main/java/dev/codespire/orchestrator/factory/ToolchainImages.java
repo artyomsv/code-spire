@@ -69,11 +69,14 @@ public class ToolchainImages {
 
     static Map<HarnessImage, String> parse(String text) {
         Map<HarnessImage, String> images = new TreeMap<>(Comparator.comparing(HarnessImage::key));
+        int position = 0;
         for (String entry : text.split(",")) {
+            position++;
             if (entry.isBlank()) continue;
             Matcher read = ENTRY.matcher(entry.strip());
             if (!read.matches()) {
-                throw new IllegalStateException(VARIABLE + " holds '" + entry.strip() + "'. Each entry is harness/name=image, "
+                // By its position, never its text: a pasted registry address can hold a credential, and this is logged.
+                throw new IllegalStateException(VARIABLE + ": entry " + position + " cannot be read. Each entry is harness/name=image, "
                         + "with a name of lower-case letters, digits and '-' that starts with a letter; commas separate entries.");
             }
             if (images.put(new HarnessImage(read.group(1), read.group(2)), read.group(3)) != null) {

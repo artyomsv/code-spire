@@ -130,9 +130,10 @@ class WorkItemPreparingIT extends WorkPlanRunFixture {
         WorkDraftSweep sweep = new WorkDraftSweep();
         sweep.store = store;
         sweep.defaults = defaults;
+        sweep.checks = new BuildSetupChecks() {
+            @Override String draftRefusal(BuildDefaults.Defaults setup) { return "build_defaults_missing"; }
+        };
         sweep.attempts = new WorkPreparationSweep() {
-            @Override String localRefusal(BuildDefaults.Defaults setup) { return "build_defaults_missing"; }
-
             @Override void record(String item, long generation, long expectedRevision, String reason) {
                 written.add(reason);
                 throw new IllegalStateException("TEST-connection lost");

@@ -156,7 +156,9 @@ public class BuildDefaults {
             throw new Refused("harness_unconfigured");
         if (model == null || !DispatchRequestParser.isModelName(model)) throw new Refused("model_name_invalid");
         String payWith = HarnessRefusals.buildSetupPayWith(harness, input.payWith());
-        HarnessImage image = imageToStore(harness, input.toolchain(), input.toolchain() == null ? get(repository) : Defaults.none());
+        // Read before the lock, because the checks below need what a save that names no image or preparation keeps.
+        Defaults before = get(repository);
+        HarnessImage image = imageToStore(harness, input.toolchain(), before);
         checkAgainstTheHarness(image, model, effort);
         if (payWith.equals(dev.codespire.contract.work.PayWith.SUBSCRIPTION)) {
             // A subscription is not priced per token, so the model needs no rates and no catalogue entry
@@ -175,6 +177,9 @@ public class BuildDefaults {
         }
         List<String> commands = verifyCommands(input.verifyCommands());
         String preparation = preparation(input.preparation());
+        // A specification and a plan run in the harness's own image, whatever image the builds run in.
+        if (image.toolchain() != null && GENERATED.equals(preparation == null ? before.preparation() : preparation))
+            checkAgainstTheHarness(new HarnessImage(harness, null), model, effort);
         long timeout = verifyTimeout(input.verifyTimeoutSeconds());
         try (Connection c = dataSource.getConnection()) {
             // Same lock order as the policy save: the repository row first, so a save cannot interleave
@@ -184,8 +189,8 @@ public class BuildDefaults {
                 try (ResultSet rs = ps.executeQuery()) { if (!rs.next()) throw new Refused("repository_unknown"); }
             }
             Defaults stored = get(c, repository, true);
-            // The image was read and checked before the lock. A save that landed in between may have changed it.
-            if (stored.revision() != input.expectedRevision() || !image.equals(imageToStore(harness, input.toolchain(), stored)))
+            // What is kept was read and checked before the lock. A save that landed in between may have changed it.
+            if (stored.revision() != input.expectedRevision() || stored.revision() != before.revision())
                 throw new Refused("build_defaults_changed");
             try (PreparedStatement ps = c.prepareStatement("""
                     INSERT INTO repository_build_defaults(repository_id,base_branch,harness,model,effort,updated_by,pay_with,
