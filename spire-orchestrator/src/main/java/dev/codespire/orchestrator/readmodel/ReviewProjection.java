@@ -468,7 +468,33 @@ public class ReviewProjection {
         broadcast(reviewId);
     }
 
-    public record RetryClaim(String reviewId, String commit, String token, String postState, Timestamp lease) {}
+    public record RetryClaim(String reviewId, String commit, String token, String postState, Timestamp lease,
+                             int revision) {
+        public RetryClaim(String reviewId, String commit, String token, String postState, Timestamp lease) {
+            this(reviewId, commit, token, postState, lease, 0);
+        }
+    }
+
+    /** Only the dispatched revision may yield the next one. Keep failure accounting untouched. */
+    public void pace(dev.codespire.contract.event.IntegrationEvent.PostProgress progress) {
+        update("""
+                UPDATE review_status SET post_revision = post_revision + 1, post_part = ?,
+                       retry_at = ?, post_resume_at = ?, post_wait_reason = 'pacing', updated_at = now()
+                 WHERE review_id = ? AND commit_sha = ? AND run_token = ? AND post_revision = ?
+                   AND post_state = 'pending' AND lower(status) = 'reviewing' AND archived_at IS NULL
+                   AND post_part <= ?
+                """, ps -> {
+            ps.setInt(1, progress.part());
+            ps.setTimestamp(2, Timestamp.from(progress.resumeAt()));
+            ps.setTimestamp(3, Timestamp.from(progress.resumeAt()));
+            ps.setString(4, progress.reviewId());
+            ps.setString(5, progress.commit());
+            ps.setString(6, progress.runToken());
+            ps.setInt(7, progress.dispatchRevision());
+            ps.setInt(8, progress.part());
+        });
+        broadcast(progress.reviewId());
+    }
 
     public List<String> claimDueRetries(Instant now) {
         return claimRuns(now).stream().map(RetryClaim::reviewId).toList();
@@ -482,14 +508,14 @@ public class ReviewProjection {
                      UPDATE review_status SET retry_at = CASE WHEN post_state = 'pending' THEN ?::timestamptz END, updated_at = now()
                       WHERE retry_at IS NOT NULL AND retry_at <= ? AND archived_at IS NULL
                         AND (post_state IS NULL OR post_state = 'pending') AND lower(status) = 'reviewing'
-                      RETURNING review_id, commit_sha, run_token, post_state, retry_at
+                      RETURNING review_id, commit_sha, run_token, post_state, retry_at, post_revision
                      """)) {
             ps.setTimestamp(1, Timestamp.from(now.plusSeconds(120)));
             ps.setTimestamp(2, Timestamp.from(now));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     claimed.add(new RetryClaim(rs.getString(1), rs.getString(2), rs.getString(3),
-                            rs.getString(4), rs.getTimestamp(5)));
+                            rs.getString(4), rs.getTimestamp(5), rs.getInt(6)));
                 }
             }
         } catch (SQLException e) {

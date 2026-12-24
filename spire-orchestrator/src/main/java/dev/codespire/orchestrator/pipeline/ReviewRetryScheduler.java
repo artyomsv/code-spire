@@ -30,6 +30,8 @@ import java.util.Optional;
 @ApplicationScoped
 public class ReviewRetryScheduler {
 
+    java.time.Clock clock = java.time.Clock.systemUTC();
+
     private static final Logger LOG = Logger.getLogger(ReviewRetryScheduler.class);
 
     @Inject
@@ -65,7 +67,7 @@ public class ReviewRetryScheduler {
     @Scheduled(every = "5s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
             skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     void dispatchDueRetries() {
-        for (RetryClaim due : projection.claimRuns(Instant.now())) {
+        for (RetryClaim due : projection.claimRuns(clock.instant())) {
             try {
                 posts.underLock(due.reviewId(), () -> dispatch(due));
             } catch (RuntimeException failure) {
@@ -77,7 +79,7 @@ public class ReviewRetryScheduler {
     private void defer(RetryClaim due, RuntimeException failure) {
         LOG.warnf(failure, "Deferring retry for %s after a dispatch failure", due.reviewId());
         try {
-            projection.rescheduleRetry(due, Instant.now().plusSeconds(5));
+            projection.rescheduleRetry(due, clock.instant().plusSeconds(5));
         } catch (RuntimeException unavailable) {
             LOG.errorf(unavailable, "Could not restore retry for %s", due.reviewId());
         }
@@ -95,7 +97,7 @@ public class ReviewRetryScheduler {
             return;
         }
         if (due.postState() != null) {
-            post(run);
+            post(run, due.revision());
             return;
         }
         ReviewIds.Parsed parsed = ReviewIds.parse(id);
@@ -104,7 +106,7 @@ public class ReviewRetryScheduler {
                         credential, targets.isUntrustedReview(id))));
     }
 
-    private void post(PostRun run) {
+    private void post(PostRun run, int revision) {
         Optional<ActionCommand.PostComments> held;
         try {
             held = posts.heldFor(run);
@@ -121,7 +123,7 @@ public class ReviewRetryScheduler {
             fail(run, "Posting cannot resume because the provider credential is unavailable.");
             return;
         }
-        commands.emit(held.orElseThrow().withScmCredential(credential.orElseThrow()));
+        commands.emit(held.orElseThrow().withDispatchRevision(revision).withScmCredential(credential.orElseThrow()));
         posts.dispatched(run);
     }
 

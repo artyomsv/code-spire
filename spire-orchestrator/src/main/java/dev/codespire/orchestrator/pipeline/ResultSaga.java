@@ -147,6 +147,8 @@ public class ResultSaga {
     @Inject
     VerifyPendingStore verifyPending;
 
+    java.time.Clock postClock = java.time.Clock.systemUTC();
+
     @Inject PostPendingStore postPending; // each post until it is on the forge (V142); null in a test saga: none held
 
     /**
@@ -400,6 +402,7 @@ public class ResultSaga {
                     verifyPending.done(e.reviewId(), e.commit(), e.run());
                 }));
             }
+            case IntegrationEvent.PostProgress e -> delivery().locked(e.reviewId(), () -> delivery().progress(e));
             case CommentsPosted e -> delivery().locked(e.reviewId(), () -> delivery().posted(e));
             case FollowUpGenerated e -> {
                 projection.appendEvent(new EventLine(e.reviewId(), "result", "FollowUpGenerated",
@@ -955,6 +958,7 @@ public class ResultSaga {
             case ContextAssembled e -> e.reviewId();
             case ReviewGenerated e -> e.reviewId();
             case FindingsVerified e -> e.reviewId();
+            case IntegrationEvent.PostProgress e -> e.reviewId();
             case CommentsPosted e -> e.reviewId();
             case FollowUpGenerated e -> e.reviewId();
             case FollowUpPosted e -> e.reviewId();

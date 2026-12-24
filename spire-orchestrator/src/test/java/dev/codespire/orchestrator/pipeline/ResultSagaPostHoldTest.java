@@ -223,6 +223,7 @@ class ResultSagaPostHoldTest {
 
         @Override void underLock(String id, Runnable work) { work.run(); }
         @Override boolean reached(String id, String commit) { return !held.isEmpty(); }
+        @Override boolean revision(PostRun run, int revision) { return revision == 0 && pending(run); }
         @Override boolean pending(PostRun run) { return released.isEmpty() && run.equals(new PostRun(REVIEW_ID, COMMIT, CURRENT_RUN)); }
         @Override int failureAttempt(PostRun run) { return pending(run) ? 1 : 0; }
         @Override void dispatched(PostRun run) { assertTrue(pending(run)); }

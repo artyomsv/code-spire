@@ -56,6 +56,7 @@ import java.util.Optional;
  */
 @ApplicationScoped
 public class ReviewWorker {
+    java.time.Clock postClock = java.time.Clock.systemUTC();
 
     private static final Logger LOG = Logger.getLogger(ReviewWorker.class);
     static final String SUMMARY_KEY = "SUMMARY";
@@ -271,7 +272,7 @@ public class ReviewWorker {
     }
 
     public void postComments(PostComments command) {
-        CommentsPosted result;
+        IntegrationEvent result;
         try {
             if (command.assessment() == null) {
                 result = deliver(command, null);
@@ -280,7 +281,18 @@ public class ReviewWorker {
                 ReviewPartStore.Key key = ReviewPart.primary(command);
                 result = store.exclusive(key, () -> {
                     ReviewPart part = new ReviewPart(mapper, store, key);
-                    return part.receipt.result != null ? part.receipt.result : deliver(command, part);
+                    var state = part.receipt;
+                    if (state.result != null) return state.result.withDispatchRevision(command.dispatchRevision());
+                    if (state.resumeMillis != 0 && (command.dispatchRevision() < state.revision
+                            || postClock.millis() < state.resumeMillis)) {
+                        return progress(command, state);
+                    }
+                    if (command.dispatchRevision() < state.revision) return null;
+                    if (command.dispatchRevision() > state.revision) {
+                        state.revision = command.dispatchRevision();
+                        part.save();
+                    }
+                    return deliver(command, part);
                 });
             }
         } catch (RuntimeException e) {
@@ -292,7 +304,12 @@ public class ReviewWorker {
         if (result != null) results.emit(result);
     }
 
-    private CommentsPosted deliver(PostComments command, ReviewPart part) {
+    private IntegrationEvent.PostProgress progress(PostComments command, ReviewPart.Receipt state) {
+        return new IntegrationEvent.PostProgress(command.reviewId(), command.commit(), command.runToken(),
+                state.current - 1, command.dispatchRevision(), java.time.Instant.ofEpochMilli(state.resumeMillis));
+    }
+
+    private IntegrationEvent deliver(PostComments command, ReviewPart part) {
         WorkerScmClients.Clients clients = scm.forCommand(command);
         DiffSource diffSource = clients.diff();
         CommentSink commentSink = clients.comments();
@@ -315,6 +332,9 @@ public class ReviewWorker {
                             + DeclinedSection.after(command),
                     this::renderInline,
                     (anchor, body) -> {
+                        if (commentSink.reviewLimits().isPresent()) {
+                            return commentSink.postInline(command.repo(), command.prId(), diff.headCommit(), anchor, body);
+                        }
                         CommentRef ref = postInlineWithBackoff(commentSink, command, diff, anchor, body, backoffBudget);
                         pace();
                         return ref;
@@ -323,11 +343,25 @@ public class ReviewWorker {
                     new NativeReviewPost.Ports(idempotency, commentSink, rendering, part), command, diff).run();
             if (nativeOutcome.isPresent()) {
                 NativeReviewPost.Outcome outcome = nativeOutcome.orElseThrow();
-                part.receipt.result = new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
-                        NativeReviewPost.REF_PREFIX + outcome.reviewRef(), outcome.inline(), actOnVerdicts(commentSink, command))
-                        .withPostedReview(outcome.postedVerdict(), outcome.reviewRef(), outcome.reviewUrl())
+                var state = part.receipt;
+                state.inline.addAll(outcome.inline());
+                if (state.pages != null) {
+                    state.pages.addAll(part.current().receipt.overflow);
+                    if (state.current < state.pages.size()) {
+                        state.current++;
+                        state.revision = command.dispatchRevision() + 1;
+                        var due = postClock.instant().plus(commentSink.reviewLimits().orElseThrow().spacing());
+                        state.resumeMillis = due.plusNanos(999_999).toEpochMilli();
+                        part.save();
+                        return progress(command, state);
+                    }
+                }
+                var primary = state.accepted;
+                state.result = new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
+                        NativeReviewPost.REF_PREFIX + primary.reviewRef(), state.inline, actOnVerdicts(commentSink, command))
+                        .withPostedReview(primary.verdict(), primary.reviewRef(), primary.reviewUrl())
                         .withLabelFailure(new VerdictLabels(idempotency, commentSink).apply(command))
-                        .withRunToken(command.runToken());
+                        .withRunToken(command.runToken()).withDispatchRevision(command.dispatchRevision());
                 part.save();
                 return part.receipt.result;
             }
@@ -348,14 +382,15 @@ public class ReviewWorker {
         }
         InlineRecovery.recover(previouslyPosted, posted);
         return new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
-                summaryThreadRef, posted, outcomes).withRunToken(command.runToken());
+                summaryThreadRef, posted, outcomes).withRunToken(command.runToken()).withDispatchRevision(command.dispatchRevision());
     }
 
     /** A PostComments, or its summary, that failed on its one attempt. */
     private void emitPostCommentsFailed(PostComments command, Throwable cause) {
         results.emit(new ReviewFailed(command.reviewId(), command.commit(), "post-comments",
                 "Review posting failed.", WorkerFailures.isRetryable(cause), 1,
-                WorkerFailures.isCredentialRejected(cause)).withRunToken(command.runToken()));
+                WorkerFailures.isCredentialRejected(cause)).withRunToken(command.runToken())
+                .withDispatchRevision(command.dispatchRevision()));
     }
 
     // --- reconciliation thread actions (ADR-019) ---

@@ -38,15 +38,21 @@ final class PostDelivery {
         return true;
     }
 
+    void progress(dev.codespire.contract.event.IntegrationEvent.PostProgress progress) {
+        if (store != null && progress.runToken() != null && progress.resumeAt() != null) {
+            saga.projection.pace(progress);
+        }
+    }
+
     void failed(ReviewFailed failure) {
         PostRun run = new PostRun(failure.reviewId(), failure.commit(), failure.runToken());
-        if (store == null) return;
+        if (store == null || !store.revision(run, failure.dispatchRevision())) return;
         int attempt = store.failureAttempt(run);
         if (attempt == 0) return;
         int budget = saga.maxAttempts();
         saga.projection.appendEvent(run.reviewId(), "result", "ReviewFailed", "failed at post-comments");
         if (failure.retryable() && attempt < budget && saga.workerCredentials.packForReview(run.reviewId()).isPresent()) {
-            Instant due = Instant.now().plus(saga.reviewPolicy.retryDelay(attempt + 1));
+            Instant due = saga.postClock.instant().plus(saga.reviewPolicy.retryDelay(attempt + 1));
             store.schedule(run, attempt + 1, due);
         } else {
             String note = failure.retryable() && attempt >= budget
@@ -69,7 +75,7 @@ final class PostDelivery {
             project(e);
             return;
         }
-        if (!store.pending(run)) return;
+        if (!store.revision(run, e.dispatchRevision()) || !store.pending(run)) return;
         var state = saga.lifecycle.currentState(e.reviewId());
         if (!state.isReviewing() || !e.commit().equals(state.currentCommit())) return;
         store.complete(run, () -> project(e));

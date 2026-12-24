@@ -21,6 +21,12 @@ import java.util.Optional;
  */
 public interface CommentSink {
 
+    record ReviewLimits(int inlineGroups, int bodyBytes, java.time.Duration spacing) {}
+
+    default Optional<ReviewLimits> reviewLimits() {
+        return Optional.empty();
+    }
+
     ScmType type();
 
     CommentRef postSummary(RepoRef repo, long prId, String bodyMd);

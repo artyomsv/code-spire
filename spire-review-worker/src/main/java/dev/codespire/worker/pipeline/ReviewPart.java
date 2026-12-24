@@ -29,6 +29,13 @@ final class ReviewPart {
         public String uncertainAnchor;
         public boolean finished;
         public CommentsPosted result;
+        // The primary owns the queue and the accumulated thread references. Individual parts own their receipts.
+        public List<ReviewPlan.Page> pages;
+        public int current = 1;
+        public int revision;
+        public long resumeMillis;
+        public List<CommentsPosted.PostedInline> inline = new java.util.ArrayList<>();
+        public List<ReviewPlan.Page> overflow = List.of();
     }
 
     private final ObjectMapper mapper;
@@ -50,6 +57,16 @@ final class ReviewPart {
         } catch (JsonProcessingException invalid) {
             throw new IllegalStateException("Unreadable review delivery");
         }
+    }
+
+    ReviewPart current() {
+        if (receipt.current == 1) return this;
+        return new ReviewPart(mapper, store, new ReviewPartStore.Key(
+                key.reviewId(), key.head(), key.token(), receipt.current));
+    }
+
+    int number() {
+        return key.part();
     }
 
     void save() {

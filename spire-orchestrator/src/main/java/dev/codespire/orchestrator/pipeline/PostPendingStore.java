@@ -53,7 +53,7 @@ public class PostPendingStore {
 
     void dispatched(PostRun run) {
         update(run, """
-                UPDATE review_status SET retry_at = NULL
+                UPDATE review_status SET retry_at = NULL, post_wait_reason = NULL, post_resume_at = NULL
                  WHERE review_id = ? AND commit_sha = ? AND run_token = ? AND post_state = 'pending'
                 """, ps -> {});
     }
@@ -62,7 +62,7 @@ public class PostPendingStore {
     void done(PostRun run) {
         update(run, """
                 WITH finished AS (
-                    UPDATE review_status SET post_state = 'posted', retry_at = NULL,
+                    UPDATE review_status SET post_state = 'posted', retry_at = NULL, post_wait_reason = NULL, post_resume_at = NULL,
                            status = 'completed', stage = %d, updated_at = now()
                      WHERE review_id = ? AND commit_sha = ? AND run_token = ? AND post_state = 'pending'
                     RETURNING review_id, commit_sha, run_token
@@ -75,7 +75,7 @@ public class PostPendingStore {
     boolean schedule(PostRun run, int attempt, java.time.Instant due) {
         return update(run, """
                 WITH target AS (SELECT ?::text AS id, ?::text AS head, ?::text AS token)
-                UPDATE review_status SET attempt = ?, retry_at = ?, note = 'Review posting failed. Retrying.',
+                UPDATE review_status SET post_revision = post_revision + 1, attempt = ?, retry_at = ?, note = 'Review posting failed. Retrying.',
                        updated_at = now()
                   FROM target WHERE review_id = target.id AND commit_sha = target.head
                    AND run_token = target.token AND post_state = 'pending' AND archived_at IS NULL
@@ -89,6 +89,7 @@ public class PostPendingStore {
         return update(run, """
                 WITH target AS (SELECT ?::text AS id, ?::text AS head, ?::text AS token)
                 UPDATE review_status SET post_state = 'failed', status = 'failed', retry_at = NULL,
+                       post_wait_reason = NULL, post_resume_at = NULL,
                        note = ?, error_detail = NULL, updated_at = now()
                   FROM target WHERE review_id = target.id AND commit_sha = target.head
                    AND run_token = target.token AND post_state = 'pending'
@@ -100,17 +101,23 @@ public class PostPendingStore {
              PreparedStatement ps = c.prepareStatement("""
                      SELECT 1 FROM review_status WHERE review_id = ? AND commit_sha = ?
                        AND run_token IS NOT DISTINCT FROM ? AND post_state IS NOT DISTINCT FROM ?
-                       AND archived_at IS NULL AND retry_at IS NOT DISTINCT FROM ? AND lower(status) = 'reviewing'
+                       AND post_revision = ? AND archived_at IS NULL AND retry_at IS NOT DISTINCT FROM ? AND lower(status) = 'reviewing'
                      """)) {
             new PostRun(claim.reviewId(), claim.commit(), claim.token()).bind(ps);
             ps.setString(4, claim.postState());
-            ps.setTimestamp(5, claim.lease());
+            ps.setInt(5, claim.revision());
+            ps.setTimestamp(6, claim.lease());
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next();
             }
         } catch (SQLException e) {
             throw new IllegalStateException("Could not check retry claim", e);
         }
+    }
+
+    boolean revision(PostRun run, int revision) {
+        return run.token() != null && exists(run, "post_state = 'pending' AND run_token = ? AND archived_at IS NULL "
+                + "AND lower(status) = 'reviewing' AND post_revision = " + revision);
     }
 
     boolean reached(String reviewId, String commit) {

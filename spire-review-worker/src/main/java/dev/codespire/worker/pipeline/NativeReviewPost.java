@@ -12,14 +12,11 @@ import dev.codespire.contract.scm.PostedReview;
 import dev.codespire.contract.scm.ReviewSubmission;
 import dev.codespire.contract.scm.ReviewSubmission.InlineComment;
 import dev.codespire.contract.scm.ScmApiException;
-import dev.codespire.diff.Anchors;
 import dev.codespire.worker.pipeline.ReviewPart.Group;
 import org.jboss.logging.Logger;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -58,7 +55,9 @@ final class NativeReviewPost {
     record Outcome(String reviewRef, ReviewVerdict postedVerdict, List<CommentsPosted.PostedInline> inline, String reviewUrl) {
     }
 
+    private final ReviewPart primary;
     private final ReviewPart part;
+    private final CommentSink.ReviewLimits limits;
     private final ReviewPart.Receipt receipt;
     private final List<Finding> failed = new ArrayList<>();
     private final CommentIdempotencyStore idempotency;
@@ -71,7 +70,9 @@ final class NativeReviewPost {
         this.idempotency = ports.idempotency();
         this.sink = ports.sink();
         this.rendering = ports.rendering();
-        this.part = ports.part();
+        this.primary = ports.part();
+        this.part = primary.current();
+        this.limits = sink.reviewLimits().orElse(null);
         this.receipt = part.receipt;
         this.command = command;
         this.diff = diff;
@@ -85,9 +86,16 @@ final class NativeReviewPost {
         List<CommentsPosted.PostedInline> inline = settleInline(review);
         if (!receipt.finished) {
             if (receipt.bodyOnly) {
-                sink.updateReviewBody(command.repo(), command.prId(), review.reviewRef(), body(review.verdict()));
+                String updated = body(review.verdict());
+                if (primary.receipt.pages != null) {
+                    var pages = new ReviewPlan(command, rendering, limits)
+                            .update(updated, failed, primary.receipt.pages.size());
+                    updated = pages.removeFirst().body();
+                    receipt.overflow = pages;
+                }
+                sink.updateReviewBody(command.repo(), command.prId(), review.reviewRef(), updated);
             }
-            if (Boolean.FALSE.equals(command.reviewerMayApprove())) dismissQuietly(review.reviewRef());
+            if (part.number() == 1 && Boolean.FALSE.equals(command.reviewerMayApprove())) dismissQuietly(review.reviewRef());
             receipt.finished = true;
             part.save();
         }
@@ -95,14 +103,21 @@ final class NativeReviewPost {
     }
 
     private boolean legacy() {
-        return command.runToken() == null || command.runToken().isBlank();
+        return part.number() == 1 && (command.runToken() == null || command.runToken().isBlank());
     }
 
     private void prepare() {
         if (receipt.groups != null) return;
         receipt.unanchored = new ArrayList<>();
-        receipt.groups = List.copyOf(resolveAnchors(receipt.unanchored).values());
-        receipt.posting = command.verdict();
+        if (part.number() == 1) {
+            receipt.groups = ReviewPlan.resolve(command, diff, receipt.unanchored);
+            if (limits != null) {
+                receipt.pages = new ReviewPlan(command, rendering, limits).plan(receipt.groups, receipt.unanchored);
+                receipt.unanchored = List.of();
+            }
+        }
+        if (primary.receipt.pages != null) receipt.groups = page().groups();
+        receipt.posting = part.number() == 1 ? command.verdict() : ReviewVerdict.COMMENT;
         // Untagged commands can reuse the old resettable slots. Tagged runs identify old reviews
         // by the exact remote run header, since a local REVIEW mark alone cannot identify the run.
         if (legacy()) {
@@ -123,7 +138,7 @@ final class NativeReviewPost {
 
     private PostedReview findOrPost() {
         List<InlineComment> comments = receipt.groups.stream()
-                .map(group -> new InlineComment(group.anchor(), inlineBody(group))).toList();
+                .map(group -> new InlineComment(group.anchor(), ReviewPlan.inline(group, rendering))).toList();
         PostedReview accepted = receipt.accepted;
         if (accepted != null && (receipt.bodyOnly || complete(accepted)) && (!legacy() || receipt.finished)) {
             return accepted;
@@ -165,28 +180,8 @@ final class NativeReviewPost {
         });
     }
 
-    private Map<String, Group> resolveAnchors(List<Finding> unanchored) {
-        Map<String, Group> anchored = new LinkedHashMap<>();
-        for (Finding finding : command.findings().findings()) {
-            Optional<InlineAnchor> resolved = Anchors.resolveLine(
-                    diff.files(), finding.path(), finding.range().startLine(), finding.range().endLine());
-            if (resolved.isEmpty()) {
-                unanchored.add(finding);
-                continue;
-            }
-            InlineAnchor anchor = resolved.orElseThrow();
-            anchored.computeIfAbsent(anchor.anchorKey(), key -> new Group(anchor, new ArrayList<>())).findings().add(finding);
-        }
-        return anchored;
-    }
-
-    /**
-     * The comment for one anchor, escaped once and whole: escaped one finding at a time, a fence one finding leaves open
-     * is closed by the next, and HTML that was code on its own is markup in the shared comment (review of PR 364, M-3).
-     */
-    private String inlineBody(Group entry) {
-        return MarkdownHtmlEscape.outsideCode(
-                String.join(FINDING_SEPARATOR, entry.findings().stream().map(rendering.inline()).toList()));
+    private ReviewPlan.Page page() {
+        return primary.receipt.pages.get(part.number() - 1);
     }
 
     private ReviewSubmission submission(ReviewVerdict posting, List<InlineComment> comments) {
@@ -195,7 +190,10 @@ final class NativeReviewPost {
 
     /** The verdict in words when the posted verdict is COMMENT and the assessment is not (D3, D6). */
     private String body(ReviewVerdict posting) {
-        String rendered = withRunMarker(rendering.summary().render(receipt.unanchored, failed), command.runToken());
+        if (part.number() > 1) return page().body();
+        String rendered = receipt.pages == null
+                ? withRunMarker(rendering.summary().render(receipt.unanchored, failed), command.runToken())
+                : page().body();
         return posting == ReviewVerdict.COMMENT && command.assessment() != ReviewVerdict.COMMENT
                 ? withVerdictLine(rendered, command.assessment()) : rendered;
     }
@@ -207,11 +205,15 @@ final class NativeReviewPost {
      * reuse the earlier run's review (spire-test PR 55, 2026-10-16). No token: no marker (D10).
      */
     static String withRunMarker(String body, String runToken) {
+        return withRunMarker(body, runToken, 1);
+    }
+
+    static String withRunMarker(String body, String runToken, int part) {
         if (runToken == null || runToken.isBlank()) {
             return body;
         }
         int end = body.indexOf('\n');
-        String marker = " <!-- code-spire-run:" + runToken + " --> <!-- code-spire-part:1 -->";
+        String marker = " <!-- code-spire-run:" + runToken + " --> <!-- code-spire-part:" + part + " -->";
         return end < 0 ? body + marker : body.substring(0, end) + marker + body.substring(end);
     }
 
@@ -246,6 +248,8 @@ final class NativeReviewPost {
     /** Only a definitive rejection moves this anchor to the updated body. Unknown outcomes need a GET. */
     private String fallback(Group group, String reviewRef) {
         String marker = "<!-- code-spire-inline:" + reviewRef + " -->";
+        String text = marker + "\n" + ReviewPlan.inline(group, rendering);
+        if (limits != null && ReviewPlan.bytes(text) > limits.bodyBytes()) return null;
         if (receipt.uncertainAnchor != null) {
             Optional<String> found = sink.findInline(command.repo(), command.prId(), command.commit(), group.anchor(), marker);
             if (found.isPresent()) return found.orElseThrow();
@@ -253,7 +257,7 @@ final class NativeReviewPost {
         receipt.uncertainAnchor = group.anchor().anchorKey();
         part.save();
         try {
-            return rendering.poster().post(group.anchor(), marker + "\n" + inlineBody(group)).thread().value();
+            return rendering.poster().post(group.anchor(), text).thread().value();
         } catch (RuntimeException e) {
             if (WorkerFailures.unwrap(e) instanceof ScmApiException api && api.status() == 422) return null;
             throw e;
