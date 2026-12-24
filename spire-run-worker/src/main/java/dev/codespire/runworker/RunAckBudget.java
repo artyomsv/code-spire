@@ -4,6 +4,7 @@ import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunRuntime;
 import io.quarkus.runtime.StartupEvent;
+import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
@@ -105,7 +106,8 @@ public class RunAckBudget {
             defaultValue = "" + DEFAULT_QUEUE_FACTOR)
     int signInQueueSizeFactor;
 
-    void check(@Observes StartupEvent event) {
+    /** Before the messaging channels start, so a worker that is refused takes no run from the one that goes on. */
+    void check(@Observes @Priority(WorkerDrain.BEFORE_THE_CHANNELS) StartupEvent event) {
         if (buildLane.isOn()) {
             verifyLane(buildBudget(), new LaneSettings(WORK_CHANNEL,
                     Duration.ofMillis(maxAgeMs), pollRecords, queueSizeFactor));

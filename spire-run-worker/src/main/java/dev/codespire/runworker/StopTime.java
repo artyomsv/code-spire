@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import io.quarkus.runtime.StartupEvent;
+import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import java.time.Duration;
@@ -43,7 +44,8 @@ public class StopTime {
     @ConfigProperty(name = "spire.run.drain-seconds")
     long drainSeconds;
 
-    void check(@Observes StartupEvent event) {
+    /** Before the messaging channels start, so a worker that is refused takes no run from the one that goes on. */
+    void check(@Observes @Priority(WorkerDrain.BEFORE_THE_CHANNELS) StartupEvent event) {
         verify(budget, drainAnswer(drainSeconds), List.of(
                 new PoolStop(Duration.ofMillis(reviewTimeoutMs), Duration.ofMillis(reviewIntervalMs)),
                 new PoolStop(Duration.ofMillis(buildTimeoutMs), Duration.ofMillis(buildIntervalMs))));

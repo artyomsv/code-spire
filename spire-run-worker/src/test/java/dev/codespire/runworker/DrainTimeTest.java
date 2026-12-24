@@ -9,6 +9,7 @@ import jakarta.annotation.Priority;
 import jakarta.interceptor.Interceptor;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
@@ -16,6 +17,9 @@ import org.junit.jupiter.api.Test;
 class DrainTimeTest {
 
     private static final long LONGEST_RUN = 1000;
+
+    private static final Path CHART = Path.of(System.getProperty("spire.repoRoot"),
+            "deploy/helm/spire/templates/run-worker.yaml");
 
     private static void starts(long seconds) {
         DrainTime time = new DrainTime();
@@ -54,7 +58,8 @@ class DrainTimeTest {
         IllegalStateException refused = assertThrows(IllegalStateException.class, () -> starts(DrainTime.MOST + 1));
 
         assertTrue(refused.getMessage().contains("99999 or less"), refused.getMessage());
-        assertTrue(Files.readString(DrainScriptTest.SCRIPT).contains("from 1 to " + DrainTime.MOST), "one limit in both");
+        assertTrue(Files.readString(DrainScriptTest.SCRIPT).contains("from 1 to " + DrainTime.MOST), "the script's limit");
+        assertTrue(Files.readString(CHART).contains("from 0 to " + DrainTime.MOST + "."), "the chart's limit");
     }
 
     @Test

@@ -443,7 +443,8 @@ runWorker:
 - One more review slot needs the first five rows, and no claim and no storage.
 - The cluster itself must have that much free. The quota is a limit and reserves nothing.
 - With `runWorker.drainSeconds: 0` there is no second run worker at work, and half of the column "Add" is enough. The render then asks
-  for each slot once, and not for the self-check.
+  for each slot once, and not for the self-check. But a deploy still starts the new worker beside the old one, and its self-check makes four pods. With a
+  quota of exactly the smallest values, deploy when nothing runs. Or add 4 pods, 200m and 256Mi of requests, and 2 CPUs and 1Gi of limits.
 - The render refuses a quota that is too small for the slots of both run workers, one seat sign-in and the four pods of the new
   worker's self-check. It names each key and the smallest value
   that fits. It reads only these forms: pods and claims as `14`, CPU as `2` or `500m`, memory and storage as `5Gi` or
@@ -466,7 +467,8 @@ runWorker:
 **A build that waits or failed keeps its claim.** It keeps it while it waits for your decision, and for
 `runWorker.runs.heldRetention` (7 days) after it failed or was stopped. So size `persistentvolumeclaims` and
 `requests.storage` for the builds that may wait, not only for those that run: one claim of
-`runWorker.runs.disk.size` for each of them, on top of the two for each slot. A full quota fails a new run with
+`runWorker.runs.disk.size` for each of them, on top of the two for each build slot, or the four
+with a drain (`runWorker.drainSeconds` above 0). With one build slot the default of 13 claims has room for 9 such builds. A full quota fails a new run with
 `quota_exceeded`, and a check with `runtime_quota_full`. Neither waits for room, and a build, a `/fix` or a check is not tried again by itself.
 
 **Let the run worker finish before you update or restart it.** A restart loses every running build, `/fix` and check, and with
@@ -545,8 +547,9 @@ A new worker that refuses to start is never ready, so the old one goes on.
 - **`runWorker.drainSeconds: 0` switches the drain off.** A deploy then loses running builds, as a restart does, and the smaller quota is enough. Set it
   while nothing runs: the pod that is replaced still drains with its own number. A missing value is 0 too, so after `helm upgrade --reuse-values` from an
   older chart nothing drains.
-- **A scale to 0 and the drain of a node wait too.** Before `helm uninstall`, scale the run worker to 0 and wait until its pod is gone,
-  because an uninstall takes away the rights that the worker needs to finish. A cluster or a tool that gives a pod less time than this still loses its builds.
+- **A scale to 0 and the drain of a node wait too.** Before `helm uninstall`, `runWorker.enabled: false`, or a change of `runWorker.runs.namespace` or
+  `runWorker.runs.createNamespace`, scale the run worker to 0 and wait until its pod is gone. Each of them takes away the rights that the worker needs to
+  finish. When the chart made the run namespace, the disks of builds that wait for a decision go with it. A cluster or a tool that gives a pod less time than this still loses its builds.
 - **The pod's own token must outlive the drain.** Kubernetes does not renew the token of a pod that is ending. So the chart asks for one
   that lives six times as long as the whole ending, 34200 seconds. If your API server gives tokens a shorter life
   (`--service-account-max-token-expiration`), a drain can lose its rights in the middle, and its builds with them.
@@ -965,7 +968,7 @@ comes from `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` (600 s, set in `runWorker.extraEnv`).
   also land that long after a stop. If that is not enough, stop the item and build it again with **Disk** selected.
 - **A store that goes silent just after a build was sent** still ends that build. A later plan step then opens the verify gate again. A retry
   of the first build, or of an item without plan steps, fails the item; Readmit builds again from the base.
-- **Keep the quota.** A waiting build needs no claim, but each build slot still needs two while it works. Leave room for builds whose
+- **Keep the quota.** A waiting build needs no claim, but each build slot still needs two while it works, or four with a drain (`runWorker.drainSeconds` above 0). Leave room for builds whose
   upload failed.
 - **A store with `http://` keeps each disk longer.** The disk goes only after the link of the upload has ended, 45 minutes or more after the
   build was stored, and after the run worker has read and opened the whole object. Until then the build counts in the quota. With `https://` the disk goes at once.

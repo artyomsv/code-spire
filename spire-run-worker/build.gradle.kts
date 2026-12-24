@@ -83,6 +83,10 @@ tasks.test {
     inputs.file(rootProject.layout.projectDirectory.file("deploy/helm/spire/values.yaml"))
         .withPropertyName("chartValues")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    // DrainTimeTest compares the chart's longest drain with the worker's.
+    inputs.file(rootProject.layout.projectDirectory.file("deploy/helm/spire/templates/run-worker.yaml"))
+        .withPropertyName("chartRunWorker")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     // TestImages builds an agent from this script. Undeclared, a change to it takes the old result from the cache.
     inputs.file(rootProject.layout.projectDirectory.file("deploy/agent/spire-agent-entrypoint.sh"))
         .withPropertyName("agentEntrypoint")

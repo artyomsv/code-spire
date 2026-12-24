@@ -118,7 +118,11 @@ sidecar, so this is a little more than needed.
 With runWorker.drainSeconds above 0 all of that but the sign-in is counted twice, because a deploy lets the old run
 worker finish beside the new one. The new one is ready first, so for a moment both can fill their slots, and a /fix waits
 for no slot at all. The four pods of the new worker's self-check are counted then too: they run while the old one is
-still full. Without a drain they are not, because they come before the worker takes its first run.
+still full.
+
+Without a drain the self-check is not counted, although the new worker makes its pods beside an old one that may be busy.
+Such a quota was always accepted, and helm upgrade --reuse-values must go on with it. deploy/README.md, "Several builds at
+a time", says when to deploy with the smallest quota.
 
 What is not counted:
 - The gate and publisher pod of a run in its slot, and a check's pods. They come after the agent's pod and are no larger.

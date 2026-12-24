@@ -863,6 +863,20 @@ check_run_drain() {   # check_run_drain <rendered with the run worker on>
     fi
 }
 
+# A drain that is too short for a run must reach the worker, which refuses it and names the number it needs. Kubernetes
+# refuses a token of less than 600 s, and the pod would then never start.
+check_run_short_drain() {
+    local value life
+    for value in 1 39; do
+        life="$(deployment "$(run_on --set runWorker.drainSeconds="$value")" spire-run-worker | sed -n 's/^ *expirationSeconds: \([0-9][0-9]*\)$/\1/p')"
+        if [ "$life" = 600 ]; then
+            pass "with a drain of $value s the token lives 600 s, the least that Kubernetes gives"
+        else
+            fail "with a drain of $value s the token lives '$life' s, expected 600"
+        fi
+    done
+}
+
 # No drain: the pod and the quota of a chart that had none. A missing value is that too, because helm upgrade
 # --reuse-values brings the older chart's values, and its quota with them.
 check_run_no_drain() {
@@ -891,7 +905,7 @@ check_run_no_drain() {
     quota pods=14 requests.cpu=2 requests.memory=5Gi limits.cpu=17 limits.memory=18Gi \
         persistentvolumeclaims=13 requests.storage=26Gi
     fits "the older chart's default quota with no drainSeconds" "${QUOTA_ARGS[@]}" --set runWorker.drainSeconds=null
-    for value in -1 abc 1.5 1000000; do
+    for value in -1 abc 1.5 100000; do
         too_small "a drain of $value" "runWorker.drainSeconds is \"$value\"; it must be a whole number of seconds" \
             --set runWorker.drainSeconds="$value"
     done
@@ -1398,6 +1412,7 @@ check_run_worker() {
     check_run_namespace "$out"
     check_run_worker_pod "$out"
     check_run_drain "$out"
+    check_run_short_drain
     check_run_no_drain
     check_run_slots
     check_run_quota_fits
@@ -1872,7 +1887,9 @@ self_test() {
     breaks "the cluster's default token beside a drain" check_run_drain 'default token of the cluster is not mounted' "$rw" \
         's/automountServiceAccountToken: {{ eq \$drain 0 }}/automountServiceAccountToken: true/' || broken=1
     breaks "a token that ends in a drain" check_run_drain 'less than five times' "$rw" \
-        's/{{ mul 6 \$grace }}/3607/' || broken=1
+        's/{{ max 600 (mul 6 \$grace) }}/3607/' || broken=1
+    breaks "a token that Kubernetes refuses" check_run_short_drain 'drain of 1 s the token lives .366. s' "$rw" \
+        's/{{ max 600 (mul 6 \$grace) }}/{{ mul 6 $grace }}/' || broken=1
     breaks "a token where no client looks" check_run_drain 'where the Kubernetes client looks' "$rw" \
         's/mountPath: \/var\/run\/secrets\/kubernetes\.io\/serviceaccount/mountPath: \/TEST/' || broken=1
     breaks "a token with no certificate beside it" check_run_drain "server's certificate is beside" "$rw" \
@@ -1884,9 +1901,11 @@ self_test() {
     breaks "a missing drain time that is refused" check_run_no_drain 'drainSeconds null with the smallest quota .* was refused' "$rw" \
         '/\$value := \.Values\.runWorker\.drainSeconds/{n;s/{{- if kindIs "invalid" \$value -}}/{{- if false -}}/}' || broken=1
     breaks "a negative drain" check_run_no_drain 'a drain of -1 is not refused' "$rw" \
-        's/\^(0|\[1-9\]\[0-9\]{0,5})\$/^-?(0|[1-9][0-9]{0,5})$/' || broken=1
+        's/\^(0|\[1-9\]\[0-9\]{0,4})\$/^-?(0|[1-9][0-9]{0,4})$/' || broken=1
     breaks "a drain in words" check_run_no_drain 'a drain of abc is not refused' "$rw" \
-        's/\^(0|\[1-9\]\[0-9\]{0,5})\$/^(0|[1-9][0-9]{0,5}|abc)$/' || broken=1
+        's/\^(0|\[1-9\]\[0-9\]{0,4})\$/^(0|[1-9][0-9]{0,4}|abc)$/' || broken=1
+    breaks "a drain longer than the script takes" check_run_no_drain 'a drain of 100000 is not refused' "$rw" \
+        's/\^(0|\[1-9\]\[0-9\]{0,4})\$/^(0|[1-9][0-9]{0,5})$/' || broken=1
     breaks "a hook without a drain" check_run_no_drain 'the pod has no hook' "$rw" \
         '/volumeMounts:/,/lifecycle:/s/^          lifecycle:$/          {{- end }}\n          {{- if true }}\n          lifecycle:/' || broken=1
     breaks "a token of its own without a drain" check_run_no_drain 'the pod has no token of its own' "$rw" \

@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.quarkus.runtime.StartupEvent;
+import jakarta.annotation.Priority;
+import jakarta.interceptor.Interceptor;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -56,5 +59,13 @@ class StopTimeTest {
     @Test
     void aPoolWithTheLibrarysOwnValuesIsRefused() {
         assertThrows(IllegalStateException.class, () -> starts(1, SHIPPED, LIBRARY));
+    }
+
+    @Test
+    void aWorkerThatIsRefusedHasTakenNoRun() throws NoSuchMethodException {
+        Priority priority = StopTime.class.getDeclaredMethod("check", StartupEvent.class).getParameters()[0]
+                .getAnnotation(Priority.class);
+
+        assertTrue(priority.value() < Interceptor.Priority.LIBRARY_BEFORE);
     }
 }
