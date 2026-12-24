@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import org.jboss.logging.Logger;
 
 /**
@@ -60,6 +61,9 @@ public class StoredReads {
     @Inject
     RunRuntime runtime;
 
+    @Inject
+    PublicationPlaces places;
+
     /**
      * How a link is used.
      *
@@ -71,15 +75,39 @@ public class StoredReads {
 
     /** What rebuilds the checkpoint for a check; empty when that reads the disk. The budget ends well before the check does. */
     Optional<Map<String, String>> forCheck(String heldRunId, Duration limit) {
-        return forReader(heldRunId, new Use(limit.plus(CHECK_START), atMost(CHECK_BUDGET, limit.dividedBy(2))));
+        if (!isReadFromStore(heldRunId, PublicationRuntime::isWholeOnDisk)) {
+            return Optional.empty();
+        }
+        return Optional.of(link(heldRunId, new Use(limit.plus(CHECK_START), atMost(CHECK_BUDGET, limit.dividedBy(2)))));
     }
 
     /** What the publisher of a permit gets; empty when it reads the disk. */
     Optional<Map<String, String>> forPublisher(String heldRunId, Instant permitEnd) {
+        if (!isPublishedFromStore(heldRunId)) {
+            return Optional.empty();
+        }
         Duration left = Duration.between(Instant.now(), permitEnd);
         Duration open = left.isNegative() ? Duration.ZERO : left;
-        return forReader(heldRunId, new Use(open.plus(runtime.publishWindow()).plus(LEAST),
-                atMost(PUBLISHER_BUDGET, open.dividedBy(2))));
+        return Optional.of(link(heldRunId, new Use(open.plus(publishWindow()).plus(LEAST),
+                atMost(PUBLISHER_BUDGET, open.dividedBy(2)))));
+    }
+
+    private Duration publishWindow() {
+        return runtime instanceof PublicationRuntime publication ? publication.storedPublishWindow() : runtime.publishWindow();
+    }
+
+    /**
+     * On an arm that keeps no mark of a publication the place is chosen once for a permit and kept in the build's row. A
+     * later look could give the other place, and a publisher that read the first one may have pushed already.
+     */
+    private boolean isPublishedFromStore(String heldRunId) {
+        boolean isKeptInItsRow = runtime instanceof PublicationRuntime publication && !publication.unitOutlivesItsWork()
+                && stored.confirmed(heldRunId).isPresent();
+        if (!isKeptInItsRow) {
+            return isReadFromStore(heldRunId, PublicationRuntime::isWholeOnDisk);
+        }
+        return places.once(heldRunId, () -> isReadFromStore(heldRunId, PublicationRuntime::isWholeOnDisk)
+                ? PublicationPlaces.Place.STORE : PublicationPlaces.Place.DISK) == PublicationPlaces.Place.STORE;
     }
 
     /**
@@ -88,16 +116,12 @@ public class StoredReads {
      */
     RunUnitSpec started(RunUnitSpec unit) {
         Optional<String> previous = unit.init().mounts().stream().map(Mount::run).filter(run -> run != null).findFirst();
-        if (previous.isEmpty()) {
+        if (previous.isEmpty() || !isReadFromStore(previous.orElseThrow(), PublicationRuntime::checkpointReadable)) {
             return unit;
         }
-        Optional<Map<String, String>> store =
-                forReader(previous.orElseThrow(), new Use(runtime.unitHoldWindow().plus(LEAST), CLONE_BUDGET));
-        if (store.isEmpty()) {
-            return unit;
-        }
+        Map<String, String> store = link(previous.orElseThrow(), new Use(runtime.fetchWindow().plus(LEAST), CLONE_BUDGET));
         try {
-            return withStore(unit, store.orElseThrow());
+            return withStore(unit, store);
         } catch (RuntimeException failure) {
             throw notMade(previous.orElseThrow(), failure);
         }
@@ -119,14 +143,11 @@ public class StoredReads {
     }
 
     /**
-     * What a reader gets beside its own environment, or empty when it reads the disk.
+     * What a reader of the store gets beside its own environment.
      *
-     * @throws UnitNotStartedException when the store has the build and no link could be made; it names no address
+     * @throws UnitNotStartedException when no link could be made; it names no address
      */
-    private Optional<Map<String, String>> forReader(String heldRunId, Use use) {
-        if (!isReadFromStore(heldRunId)) {
-            return Optional.empty();
-        }
+    private Map<String, String> link(String heldRunId, Use use) {
         try {
             HeldObject object = objects.find(heldRunId).orElseThrow();
             SignedLink link = calls.readLink(object.storeId(), object.name(), use.life());
@@ -134,7 +155,7 @@ public class StoredReads {
                     StoreSecrets.KEY, object.dataKey(), StoreSecrets.RUN, object.runId(),
                     BUDGET, Long.toString(use.budget().toSeconds()));
             StoreSecrets.register(heldRunId, environment);
-            return Optional.of(environment);
+            return environment;
         } catch (RuntimeException failure) {
             throw notMade(heldRunId, failure);
         }
@@ -146,22 +167,23 @@ public class StoredReads {
      *
      * <p>Over plain {@code http} the disk comes first: until it is freed, nobody has opened the object, and somebody on the
      * way may have replaced it with one of the same size ({@link StoredBuilds#mayReplaceTheDisk}).
+     *
+     * @param onDisk what this reader needs of the disk: a clone needs less of a unit than a check or a publisher
      */
-    private boolean isReadFromStore(String heldRunId) {
+    private boolean isReadFromStore(String heldRunId, BiPredicate<PublicationRuntime, RunHandle> onDisk) {
         if (!(runtime instanceof PublicationRuntime publication) || !publication.dropsKeptWork()) {
             return false;
         }
         if (stored.confirmed(heldRunId).isEmpty()) {
             return false;
         }
-        return (stored.isWhole(heldRunId) && !stored.isPlain(heldRunId)) || !isOnDisk(publication, heldRunId);
-    }
-
-    private static boolean isOnDisk(PublicationRuntime publication, String heldRunId) {
+        if (stored.isWhole(heldRunId) && !stored.isPlain(heldRunId)) {
+            return true;
+        }
         try {
-            return publication.checkpointReadable(new RunHandle(heldRunId, heldRunId));
+            return !onDisk.test(publication, new RunHandle(heldRunId, heldRunId));
         } catch (RuntimeCallFailedException unanswered) {
-            return false; // The disk may be gone, and a pod would wait for it. The store has the build.
+            return true; // The disk may be gone, and a pod would wait for it. The store has the build.
         }
     }
 

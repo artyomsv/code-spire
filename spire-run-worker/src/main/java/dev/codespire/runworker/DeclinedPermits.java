@@ -153,14 +153,19 @@ public class DeclinedPermits {
         }
     }
 
-    /** The only writer of a build that waits and has a permit: {@link #clearGivenBack} reads that as "nothing was pushed". */
+    /**
+     * The only writer of a build that waits and has a permit: {@link #clearGivenBack} reads that as "nothing was pushed". A
+     * claim of an older worker wrote no time of the permit.
+     */
     private static boolean waitsAgain(Connection c, RunCommand.PublishWorkRun request) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
                 UPDATE runworker.work_run SET state='ready',updated_at=now()
                 WHERE run_id=? AND permit_id=? AND state='publishing'
+                    AND (permit_issued_at IS NULL OR permit_issued_at=?)
                 """)) {
             ps.setString(1, request.runId());
             ps.setObject(2, request.permit().deliveryAttemptId());
+            ps.setTimestamp(3, Timestamp.from(request.permit().issuedAt()));
             return ps.executeUpdate() == 1;
         }
     }

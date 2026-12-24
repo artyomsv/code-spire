@@ -47,6 +47,9 @@ public class KeptWorkUploads {
     @Inject
     BuildStoreCalls calls;
 
+    @Inject
+    EnterpriseEnvironmentConfig enterprise;
+
     /** How long a second and a third question wait. Not final: a test does not wait. */
     Duration pause = Duration.ofSeconds(2);
 
@@ -123,7 +126,9 @@ public class KeptWorkUploads {
             if (bundle.isEmpty()) {
                 return Optional.of(NOT_PROVED);
             }
-            Map<String, String> environment = new HashMap<>(environmentOf(object, LINK_LIFE));
+            // The company's CA and proxy first, so that they can replace nothing that the upload is told.
+            Map<String, String> environment = new HashMap<>(enterprise.environment().environment());
+            environment.putAll(environmentOf(object, LINK_LIFE));
             environment.put("SPIRE_STORE_BUNDLE", bundle.orElseThrow());
             environment.put("SPIRE_BUNDLE_MAX_BYTES", Long.toString(RunUnitBuilder.BUNDLE_MAX_BYTES));
             if (!isTried(runtime, kept, Map.copyOf(environment))) {
@@ -168,6 +173,7 @@ public class KeptWorkUploads {
         if (!isTried) {
             LiveSecrets.forget(runId + LiveSecrets.STORE); // No container was told them.
         }
+        WorkerStopped.check(kept.isAbandoned()); // The upload can take minutes, and a stop cuts the wait for it.
         return isTried;
     }
 

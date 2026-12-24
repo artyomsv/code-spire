@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import dev.codespire.contract.store.SealedBuildStore;
 import dev.codespire.objectstore.HostLookup;
 import dev.codespire.objectstore.StoreAddressCheck;
+import dev.codespire.runtime.RuntimeType;
 import dev.codespire.secrets.WithoutText;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -59,6 +60,11 @@ public class StoredBuilds {
     /** The object of a build that its store confirmed. */
     Optional<HeldObject.Place> confirmed(String runId) {
         return objects.confirmed(runId);
+    }
+
+    /** @see HeldObjects#isKeptBy */
+    boolean isKeptBy(String runId, RuntimeType arm) {
+        return objects.isKeptBy(runId, arm);
     }
 
     /** Asks the store that has the build of this run, once. */

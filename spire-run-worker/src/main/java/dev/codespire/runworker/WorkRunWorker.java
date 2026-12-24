@@ -30,6 +30,7 @@ public class WorkRunWorker {
     @Inject HeldBuildUsers users;
     @Inject WorkPublicationClaims publications;
     @Inject DeclinedPermits declined;
+    @Inject PublicationPlaces places;
     @Inject RunRuntime runtime;
     @Inject RunFailures failures;
     @Inject RunResultReporter results;
@@ -114,8 +115,8 @@ public class WorkRunWorker {
 
     public void publish(RunCommand.PublishWorkRun request) {
         if(!(runtime instanceof PublicationRuntime publication))return;
-        Optional<RunHandle> unit=localUnit(request.runId());
-        if(unit.isEmpty() || !publication.publicationHeld(unit.orElseThrow()))return;
+        Optional<RunHandle> unit=units().publishable(request.runId());
+        if(unit.isEmpty())return;
         if(!active.enterAlone(request.runId()))return;
         boolean isClaimed;
         try {
@@ -147,7 +148,7 @@ public class WorkRunWorker {
             String id=held.execution().runId();
             if(registry.isExecuting(id) || !active.enterAlone(id))continue;
             try {
-                var unit=localUnit(id);
+                var unit=units().usable(id);
                 if("publishing".equals(held.state())) {
                     if(unit.isPresent() && store.claimPublicationRecovery(id,horizon.orElseThrow()))
                         new HeldPublication(this,publication).publish(store.find(id).orElseThrow(),unit.orElseThrow());
@@ -170,7 +171,6 @@ public class WorkRunWorker {
             // As in publish. Only its own answer: a silent broker holds up each send for its whole limit.
             if("publishing".equals(held.state())) {flush(id::equals);new HeldPublication(this,publication).cleanUp(id);}
         }
-        dropFromDisk(publication);
         for(var held:store.awaitingRelease()) {
             // Only a retired build owes a removal with a failed result: every other owed removal is a publication.
             try {
@@ -181,6 +181,7 @@ public class WorkRunWorker {
             catch(RuntimeException failure){LOG.warnf("run %s: published workspace cleanup deferred (%s)",held.execution().runId(),failure.getClass().getSimpleName());}
         }
         flushResults();
+        dropFromDisk(publication); // Last: a store that hangs must not hold up a removal or a report.
     }
 
     /** Its own failure must not hold up the removals that follow it. */
@@ -262,7 +263,7 @@ public class WorkRunWorker {
         String id=held.execution().runId();
         RunHandle handle=unitOf(id);
         if(publication.publicationHeld(handle))publication.destroyHeld(handle,new PublicationKey(held.execution().work().publicationKey()));
-        else if(localUnit(id).isPresent())throw new IllegalStateException("Published resources no longer carry their expected hold");
+        else if(units().local(id).isPresent())throw new IllegalStateException("Published resources no longer carry their expected hold");
         store.released(id);
         leases.release(id);
         LiveSecrets.forget(id);
@@ -270,11 +271,9 @@ public class WorkRunWorker {
     }
 
     /** A unit that nothing lists any more is still named by its run: its volumes may be there. */
-    RunHandle unitOf(String id) {return localUnit(id).orElse(new RunHandle(id,id));}
+    RunHandle unitOf(String id) {return units().local(id).orElse(new RunHandle(id,id));}
 
-    private Optional<RunHandle> localUnit(String id) {
-        return runtime.discoverUnits().stream().filter(handle->handle.runId().equals(id)).findFirst();
-    }
+    private HeldUnits units() {return new HeldUnits(runtime,stored);}
 
     boolean cancelled(String id) {return registry.wasCancelled(id) || claims.taken(id,RunDispatcher.CANCEL_SLOT);}
 
@@ -293,7 +292,6 @@ public class WorkRunWorker {
         var held=store.find(command.runId());
         if(held.isEmpty() || !held.orElseThrow().execution().work().equals(command.work()))return;
         registry.cancel(command.runId());
-        if(runtime instanceof PublicationRuntime publication)
-            localUnit(command.runId()).filter(publication::publicationHeld).ifPresent(publication::cancel);
+        units().cancel(command.runId());
     }
 }
