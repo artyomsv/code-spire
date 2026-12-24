@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.orchestrator.factory.RunLaunch;
+import dev.codespire.orchestrator.factory.RunTarget;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
@@ -10,8 +11,8 @@ import jakarta.inject.Inject;
 public class WorkRunTransport {
     @Inject RunLaunch launch;
     public boolean available() { return true; }
-    public RunLaunch.Outcome dispatch(RunCommand.ExecuteWorkRun command) {
+    public RunLaunch.Outcome dispatch(RunCommand.ExecuteWorkRun command, RunTarget target) {
         if(!available())throw new IllegalStateException("Item publication hold is unavailable");
-        return launch.launch(command);
+        return launch.launch(command, target);
     }
 }

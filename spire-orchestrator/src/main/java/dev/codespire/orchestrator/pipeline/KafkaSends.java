@@ -22,13 +22,26 @@ public final class KafkaSends {
 
     private static final Duration ACK_TIMEOUT = Duration.ofSeconds(10);
 
+    /**
+     * Where a record goes.
+     *
+     * @param key       the record's key, also when the partition is given
+     * @param partition the partition, or null: the producer then picks it from the key
+     */
+    public record Address(String key, Integer partition) {
+    }
+
     private KafkaSends() {
     }
 
     public static <T> void sendAndAwait(Emitter<T> emitter, String key, T payload, String description) {
+        sendAndAwait(emitter, new Address(key, null), payload, description);
+    }
+
+    public static <T> void sendAndAwait(Emitter<T> emitter, Address address, T payload, String description) {
         CompletableFuture<Void> ack = new CompletableFuture<>();
         emitter.send(Message.of(payload,
-                Metadata.of(OutgoingKafkaRecordMetadata.<String>builder().withKey(key).build()),
+                Metadata.of(metadata(address)),
                 () -> {
                     ack.complete(null);
                     return CompletableFuture.<Void>completedFuture(null);
@@ -38,6 +51,15 @@ public final class KafkaSends {
                     return CompletableFuture.<Void>completedFuture(null);
                 }));
         awaitAck(ack, description);
+    }
+
+    private static OutgoingKafkaRecordMetadata<String> metadata(Address address) {
+        OutgoingKafkaRecordMetadata.OutgoingKafkaRecordMetadataBuilder<String> metadata =
+                OutgoingKafkaRecordMetadata.<String>builder().withKey(address.key());
+        if (address.partition() != null) {
+            metadata.withPartition(address.partition());
+        }
+        return metadata.build();
     }
 
     /**

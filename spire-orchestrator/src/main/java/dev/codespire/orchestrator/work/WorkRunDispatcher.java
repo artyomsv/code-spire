@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.work.*;
 import dev.codespire.orchestrator.factory.*;
 import io.quarkus.narayana.jta.QuarkusTransaction;
@@ -26,6 +27,9 @@ public class WorkRunDispatcher {
     @Inject WorkRetryStores retryStores;
     @Inject StaleManualFixes manualFixes;
 
+    /** A claimed build and the worker it goes to, as the claim wrote it down. */
+    private record Claimed(RunCommand.ExecuteWorkRun command,RunTarget target) {}
+
     /** @return whether the build holds a slot now: it was sent, or nobody can say that it was not
      *  @throws NoFreeSlot when the build may go and no slot is free for it */
     public boolean dispatch(FactoryTurn turn) {
@@ -38,10 +42,10 @@ public class WorkRunDispatcher {
         if(retryStores.holdsBack(itemId,attempt) || manualFixes.holdsBack(itemId))return false;
         WorkItemEvent read=store.load(itemId);
         var observed=transitions.observe(read);
-        WorkRunAssembly.Prepared prepared=QuarkusTransaction.requiringNew().call(()->claim(itemId,turn,read,observed));
-        if(prepared==null)return false;
+        Claimed claimed=QuarkusTransaction.requiringNew().call(()->claim(itemId,turn,read,observed));
+        if(claimed==null)return false;
         RunLaunch.Outcome outcome;
-        try { outcome=transport.dispatch(prepared.command()); }
+        try { outcome=transport.dispatch(claimed.command(),claimed.target()); }
         catch(RuntimeException unknown) { outcome=new RunLaunch.Uncertain(new IllegalStateException("Item dispatch outcome is unknown",unknown)); }
         String state=switch(outcome){case RunLaunch.Dispatched ignored->"sent";case RunLaunch.DefiniteMiss ignored->"pending";case RunLaunch.Uncertain ignored->"uncertain";};
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("UPDATE work_run_effect SET state=?,reason=? WHERE attempt_id=? AND state='uncertain'")) {
@@ -49,7 +53,7 @@ public class WorkRunDispatcher {
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         return !"pending".equals(state);
     }
-    private WorkRunAssembly.Prepared claim(String id,FactoryTurn turn,WorkItemEvent read,WorkItemTransitions.Observation observed) {
+    private Claimed claim(String id,FactoryTurn turn,WorkItemEvent read,WorkItemTransitions.Observation observed) {
         UUID attempt=turn.attemptId();
         try(Connection c=dataSource.getConnection()) {
             if(!transitions.current(c,observed))return null;
@@ -84,7 +88,7 @@ public class WorkRunDispatcher {
             WorkLandFixes.Fix fix=landFixes.current(c,history).orElse(null);
             // Here and no earlier, so that a build which may not run is refused with no slot free. Here and no later, so
             // that the key and the seat are chosen when the build goes out.
-            slots.requireFree(c,turn);
+            RunTarget target=slots.requireFree(c,turn);
             try { prepared=assembly.assemble(c,observed.source(),item,observed.artifacts(),fix); }
             catch(IllegalStateException | jakarta.ws.rs.BadRequestException unavailable) {
                 // The assembly names the rule that refused. Collapsing every cause into one word left an
@@ -94,10 +98,11 @@ public class WorkRunDispatcher {
             if(!runs.queued(prepared.row(),"Prepared work item "+item.issue().issueKey(),item.repositoryId())) {
                 refuse(c,attempt,"run_already_recorded");return null;
             }
-            try(PreparedStatement ps=c.prepareStatement("UPDATE factory_run SET work_item_id=?,work_phase_attempt_id=?,asked_store_id=?,held_why=? WHERE run_id=? AND (work_item_id IS NULL OR (work_item_id=? AND work_phase_attempt_id=?))")) {
+            try(PreparedStatement ps=c.prepareStatement("UPDATE factory_run SET work_item_id=?,work_phase_attempt_id=?,asked_store_id=?,held_why=?,dispatched_to=? WHERE run_id=? AND (work_item_id IS NULL OR (work_item_id=? AND work_phase_attempt_id=?))")) {
                 ps.setString(1,id);ps.setObject(2,attempt);
                 ps.setObject(3,prepared.store()==null?null:prepared.store().id(),Types.OTHER);ps.setString(4,prepared.store()==null?null:prepared.store().why());
-                ps.setString(5,prepared.command().runId());ps.setString(6,id);ps.setObject(7,attempt);
+                ps.setString(5,target.workerId());
+                ps.setString(6,prepared.command().runId());ps.setString(7,id);ps.setObject(8,attempt);
                 if(ps.executeUpdate()!=1)throw new IllegalStateException("Run association already exists");
             }
             // A plan step's required start (M4 slice 3, A2): its ready must name it, and its loss is recorded against it.
@@ -115,7 +120,7 @@ public class WorkRunDispatcher {
             WorkControl control=new WorkControl(prepared.command().runId(),prepared.command().work(),prepared.command().execution().branch(),factoryActor,reviewerActor,null,null,null,
                     item.control()==null?null:item.control().trackerActor());
             store.appendDecision(c,history,item.controlled(control).withMilestone("BUILD_DISPATCH_CLAIMED"),"build-claim:"+attempt);
-            return prepared;
+            return new Claimed(prepared.command(),target);
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         catch(java.io.IOException failure){throw new IllegalStateException("Cannot persist build dispatch",failure);}
     }

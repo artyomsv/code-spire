@@ -22,7 +22,7 @@ class RunLaunchReviewTest {
         List<String> lanes = new ArrayList<>();
         RunLaunch launch = new RunLaunch();
         launch.emitter = new RunCommandEmitter() {
-            @Override public void dispatch(RunCommand command) { lanes.add("run-commands-out"); }
+            @Override public void dispatch(RunCommand command, RunTarget target) { lanes.add("run-commands-out"); }
             @Override public void dispatchReview(RunCommand command) { lanes.add("review-runs-out"); }
             @Override public void control(RunCommand command) { lanes.add("run-control-out"); }
         };

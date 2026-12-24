@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.orchestrator.factory.RunTarget;
 import dev.codespire.orchestrator.work.FactoryOrder.Kind;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
@@ -81,6 +82,19 @@ class FactoryQueueKindsIT extends WorkStepsFixture {
         workerWithSlots(1);
         assertTrue(drafts.dispatch(EffectDrain.turn(attempt)));
         assertEquals(1, slotsInUse());
+    }
+
+    @Test
+    void aSpecificationGoesToTheWorkerThatItsRowNames() throws Exception {
+        String id = started("autonomous", 95);
+        workerWithSlots(1);
+        executeWith("UPDATE run_worker SET partitions='{4}'");
+
+        assertTrue(drafts.dispatch(EffectDrain.turn(store.load(id).progress().attemptId())));
+
+        assertEquals(new RunTarget("TEST-run-worker", 4), targets.get(draftRuns.getLast().runId()));
+        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE run_id=? AND dispatched_to='TEST-run-worker'",
+                draftRuns.getLast().runId()));
     }
 
     /** A rate limit ends by itself: it waits for the reset and is not one of the failed reads that stop an item. */

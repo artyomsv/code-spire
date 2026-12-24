@@ -10,6 +10,7 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.WorkGate;
 import dev.codespire.orchestrator.factory.RunCommandEmitter;
 import dev.codespire.orchestrator.factory.RunResultSaga;
+import dev.codespire.orchestrator.factory.RunTarget;
 import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
@@ -42,7 +43,7 @@ class WorkItemOverIT extends WorkPreparedFixture {
     void keepControlCommands() {
         QuarkusMock.installMockForType(new RunCommandEmitter() {
             @Override
-            public void dispatch(RunCommand command) {
+            public void dispatch(RunCommand command, RunTarget target) {
                 RunCommand.ExecuteWorkRun held = assertInstanceOf(RunCommand.ExecuteWorkRun.class, command);
                 heldCommands.add(held);
                 dispatched.add(held.execution());
