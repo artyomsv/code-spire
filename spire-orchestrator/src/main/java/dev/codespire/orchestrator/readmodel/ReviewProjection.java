@@ -2178,7 +2178,8 @@ public class ReviewProjection {
                              String findingsJson, String openFindingsJson, String reconciliationJson,
                              String note, String errorDetail, int attempt, Instant createdAt,
                              Instant updatedAt, String prState, Instant archivedAt,
-                             boolean degraded, String postedVerdict, String postedReviewRef, String postedReviewUrl) {
+                             boolean degraded, String postedVerdict, String postedReviewRef, String postedReviewUrl,
+                             Integer runRound) {
         private ReviewSummary toSummary(LedgerSummary ledger, OpenFindingCounts openCounts, UntypedSummary read) {
             return new ReviewSummary(id, workspace, slug, slug, pr, title, author, authorId, branch, base, sha,
                     htmlUrl, providerType, status, stage, openCounts.open(), openCounts.openBlockers(),
@@ -2348,7 +2349,7 @@ public class ReviewProjection {
                 rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("updated_at").toInstant(),
                 rs.getString("pr_state"), instantOrNull(rs.getTimestamp("archived_at")),
                 rs.getBoolean("degraded"), rs.getString("posted_verdict"), rs.getString("posted_review_ref"),
-                rs.getString("posted_review_url"));
+                rs.getString("posted_review_url"), rs.getObject("run_round", Integer.class));
     }
 
     /** NULL means live, so it must stay null — {@code getTimestamp} yields null and only the
@@ -2388,7 +2389,7 @@ public class ReviewProjection {
                 parts.events(), r.prState, r.archivedAt, r.degraded, verdictSlug(r.postedVerdict), reviewUrl(r),
                 openCounts.blocking(parts.rule()), parts.rule().level().name(),
                 restarts.viewOf(r.id, restartSettings.orDefault().maximum()).orElse(null), deferredFindings.viewsOf(r.id),
-                parts.waitsOnConflict());
+                parts.waitsOnConflict(), r.runRound());
     }
 
     /** Decrypt the stored error detail (AAD = reviewId); tolerate a legacy plaintext value. */

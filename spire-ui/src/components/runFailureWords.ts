@@ -30,8 +30,10 @@ const CREDENTIAL_CODES = ['CREDENTIAL_REJECTED', 'CREDENTIAL_RATE_LIMITED', 'ALL
 
 /** Where the credential of a run is changed, or null when the cause is neither the credential nor the vendor's account. */
 export function credentialSettingsPath(run: RunView, failure: RunFailure): string | null {
-  // The vendor refuses an account with an error of its own, which arrives as a model that gave no answer.
-  const isVendorsAnswer = failure.code === 'MODEL_UNAVAILABLE' && !!(failure.reportedCode || failure.message);
+  // The vendor refuses an account with an error of its own. It arrives as a model that gave no answer, or, once the agent
+  // has said anything, as an agent that stopped; there only a code tells a refusal from an error of the agent itself.
+  const isVendorsAnswer = failure.code === 'MODEL_UNAVAILABLE' ? !!(failure.reportedCode || failure.message)
+    : failure.code === 'AGENT_FAILED' && !!failure.reportedCode;
   if (!isVendorsAnswer && !CREDENTIAL_CODES.includes(failure.code)) return null;
   return `/settings/ai-providers?tab=${run.credentialAuthMode === 'SUBSCRIPTION' ? 'harnesses' : 'keys'}`;
 }

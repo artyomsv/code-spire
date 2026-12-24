@@ -62,6 +62,16 @@ class CodexOutcomesTest {
         assertEquals("", outcome.reported().code(), "a plain text names no code, and none is made up");
     }
 
+    /** The dashboard offers the way to the credential for a reported code, and never reads the joined line for it. */
+    @Test
+    void aFailedSignInIsReportedWithACodeOfItsOwn() {
+        TerminalOutcome outcome = adapter.classify(CodexLogin.LOGIN_FAILED, RunEventSummary.of(List.of()));
+
+        assertEquals(FailureCause.HARNESS_EXIT_NONZERO, outcome.cause().orElseThrow());
+        assertEquals(new ReportedFailure("codex_login_failed", "Codex could not sign in with the run's credential.", ""),
+                outcome.reported());
+    }
+
     @Test
     void aRunThatReportedNothingHasNoParts() {
         assertEquals(ReportedFailure.NONE, outcomeAfter(AGENT_SPOKE).reported());

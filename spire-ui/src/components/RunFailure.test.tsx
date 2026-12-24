@@ -121,7 +121,17 @@ describe('the way to the credential', () => {
   });
 
   it.each([
+    ['the vendor refused after the agent had spoken', 'TEST_restricted'],
+    ['the harness could not sign in', 'codex_login_failed'],
+  ])('is shown when %s', (_name, reportedCode) => {
+    show(failedRun({ failure: failure({ code: 'AGENT_FAILED', reportedCode }) }));
+
+    expect(settings()).toBeInTheDocument();
+  });
+
+  it.each([
     ['a model that only gave no answer', failure({ message: null, reportedCode: null })],
+    ['an agent that stopped with no code', failure({ code: 'AGENT_FAILED', reportedCode: null })],
     ['another cause', failure({ code: 'SANDBOX_LOST' })],
   ])('is left out for %s', (_name, value) => {
     show(failedRun({ failure: value }));

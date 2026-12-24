@@ -288,6 +288,7 @@ public class FactoryRunProjection {
      *               kept for inspection — the container label was the documented workaround
      *               precisely because this used to be discarded.
      * @param failure the same failure in words and in parts, null for a run with no failure cause
+     * @param reviewRound the round of the review this run answers, null for a run that is no review run
      */
     public record RunView(String runId, String status, String pushedRef,
                           List<RunResult.BlockedChange> blocked,
@@ -299,7 +300,7 @@ public class FactoryRunProjection {
                           String baseBranch, String baseCommit, String branch, String pushedAs,
                           String reviewId, String findingRef, String taskSummary,
                           Instant startedAt, Instant endedAt, RunCost cost, RunSpend spend, RunPublication publication,
-                          RunFailure failure) {
+                          RunFailure failure, Integer reviewRound) {
     }
 
     /**
@@ -1425,7 +1426,7 @@ public class FactoryRunProjection {
                 SELECT r.status, r.pushed_ref, r.blocked_changes, r.failure_cause, r.failure_detail, r.failure_facts, r.unit_id,
                        r.pr_url, r.pr_error, r.agent_started_at, r.kind, r.harness, r.model, r.provider_type,
                        r.workspace, r.slug, r.subject, r.attempt, r.base_branch, r.base_commit, r.branch, r.pushed_as,
-                       r.review_id, r.finding_ref, r.task_summary, r.started_at, r.ended_at,
+                       r.review_id, r.review_round, r.finding_ref, r.task_summary, r.started_at, r.ended_at,
                        r.work_item_id, r.checkpoint_head, r.work_ready_at, r.active_wall_seconds,
                        r.step_index, w.step_total, r.held_in, r.held_why, r.asked_store_id,
                        h.label AS credential_label, h.type AS credential_type, h.auth_mode AS credential_auth_mode
@@ -1465,6 +1466,7 @@ public class FactoryRunProjection {
                 rs.getString("task_summary"), instant(rs, "started_at"), instant(rs, "ended_at"),
                 spend.cost(), spend, RunPlaces.publicationOf(rs),
                 RunFailure.of(new RunFailure.Row(rs.getString("failure_cause"), rs.getString("failure_facts"),
-                        RunKind.valueOf(rs.getString("kind")), rs.getString("pushed_ref"))));
+                        RunKind.valueOf(rs.getString("kind")), rs.getString("pushed_ref"))),
+                rs.getObject("review_round", Integer.class));
     }
 }

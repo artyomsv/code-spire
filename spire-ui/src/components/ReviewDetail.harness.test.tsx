@@ -143,10 +143,10 @@ describe('ReviewDetail harness run', () => {
   });
 
   const failedRun = runView({ runId: HARNESS_RUN, kind: 'REVIEW', status: 'failed', reviewId: review.id,
-    baseCommit: 'abc1234def', failureCause: 'MODEL_UNAVAILABLE', failureDetail: 'TEST-joined',
+    baseCommit: 'abc1234def', reviewRound: 2, failureCause: 'MODEL_UNAVAILABLE', failureDetail: 'TEST-joined',
     failure: { code: 'MODEL_UNAVAILABLE', title: 'TEST title', reportedCode: null, message: 'TEST vendor message',
       sessionId: null, requestId: null, pushed: false, agentMayHaveSpent: true } });
-  const failedReview: ReviewDetailData = { ...review, status: 'failed', note: 'TEST-note', errorDetail: 'TEST-error detail' };
+  const failedReview: ReviewDetailData = { ...review, status: 'failed', runRound: 2, note: 'TEST-note', errorDetail: 'TEST-error detail' };
 
   /** The run page and the review page explain one failure in the same words. */
   it('a failed review shows why its run failed, beside its own error', async () => {
@@ -164,7 +164,9 @@ describe('ReviewDetail harness run', () => {
 
   it.each([
     ['cannot be read', () => vi.spyOn(api, 'getRun').mockRejectedValue(new Error('TEST-down'))],
-    ['is of another commit', () => vi.spyOn(api, 'getRun').mockResolvedValue({ ...failedRun, baseCommit: 'fff0000' })],
+    // The same commit: round 2 was refused before it started a run, so the newest run is round 1's.
+    ['is of an earlier round', () => vi.spyOn(api, 'getRun').mockResolvedValue({ ...failedRun, reviewRound: 1 })],
+    ['names no round', () => vi.spyOn(api, 'getRun').mockResolvedValue({ ...failedRun, reviewRound: undefined })],
   ])('a run that %s leaves the review its own explanation', async (_name, answer) => {
     vi.mocked(api.fetchReviewDetail).mockResolvedValue(failedReview);
     vi.mocked(api.getRuns).mockResolvedValue(runPage([failedRun]));

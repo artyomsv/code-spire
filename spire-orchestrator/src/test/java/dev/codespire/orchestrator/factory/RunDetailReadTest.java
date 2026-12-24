@@ -118,6 +118,15 @@ class RunDetailReadTest {
                 .body("failure.message", nullValue()).body("failure.pushed", nullValue());
     }
 
+    /** The review page compares the run's round with the review's: a re-run keeps the commit, so only the round tells them apart. */
+    @Test
+    void aReviewRunNamesItsRoundAndAnotherRunNamesNone() {
+        String review = queueApiReview("TEST-slot-round");
+
+        given().get("/api/runs/{runId}", review).then().statusCode(200).body("reviewRound", equalTo(1));
+        given().get("/api/runs/{runId}", queue()).then().statusCode(200).body("reviewRound", nullValue());
+    }
+
     /** A retried dispatch is a new try: the parts of the old failure go with its cause. */
     @Test
     void theFactsAreClearedWithTheCause() throws Exception {

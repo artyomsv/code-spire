@@ -304,6 +304,7 @@ export interface ReviewDetail
   errorDetail: string | null; // technical error behind a terminal failure (e.g. the LLM provider's message)
   events: ReviewEvent[];
   restart?: ReviewRestart | null; // only for a failed review; absent from an orchestrator before V139
+  runRound?: number | null; // the round this review is on (V121); null on an older row, absent from an older server
   deferred?: DeferredFinding[]; // new findings the rounds did not post (V147); absent from an older orchestrator
 }
 
@@ -1374,6 +1375,8 @@ export interface RunView extends RunListEntry {
   failureDetail: string | null;
   /** Absent from an older server, null for a run with no failure cause. */
   failure?: RunFailure | null;
+  /** The round of the review a review run answers; null for any other run, absent from an older server. */
+  reviewRound?: number | null;
   spend: RunSpend;
 }
 

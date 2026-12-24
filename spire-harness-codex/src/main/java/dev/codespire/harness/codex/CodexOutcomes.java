@@ -27,6 +27,9 @@ final class CodexOutcomes {
 
     private static final Pattern SESSION_ID = Pattern.compile("[A-Za-z0-9-]{1,64}");
 
+    /** This module's own code for a sign-in that failed: Codex never ran, so it reported none. The dashboard reads it. */
+    static final String LOGIN_FAILED_CODE = "codex_login_failed";
+
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private CodexOutcomes() {
@@ -46,7 +49,8 @@ final class CodexOutcomes {
             // never started, so nothing about the model or the work item is implicated. The first
             // live dispatch spent its diagnosis on the model because this case had no name.
             return TerminalOutcome.failure(FailureCause.HARNESS_EXIT_NONZERO,
-                    "codex login failed with the run's credential (a key or a sign-in file), so the harness never ran");
+                    "codex login failed with the run's credential (a key or a sign-in file), so the harness never ran",
+                    new ReportedFailure(LOGIN_FAILED_CODE, "Codex could not sign in with the run's credential.", ""));
         }
         ReportedFailure reported = reported(seen);
         if (!seen.sawAnyOutput()) {
