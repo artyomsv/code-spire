@@ -9,6 +9,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -69,6 +70,28 @@ class WorkItemListQuery {
             }
         }
         return preparing;
+    }
+
+    /**
+     * Why the last automatic try of each item's present generation failed; an item with no such try is absent. Read beside
+     * {@link #preparing} on one connection, or an answer could call an item prepared and name its failure at once.
+     */
+    Map<String, WorkPreparationSweep.Health> preparationHealth(Connection connection, List<String> ids) throws SQLException {
+        Map<String, WorkPreparationSweep.Health> health = new HashMap<>();
+        try (PreparedStatement query = connection.prepareStatement("""
+                SELECT a.work_item_id, a.reason, a.attempts, a.last_at, a.retry_after
+                  FROM work_item_preparation_attempt a
+                  JOIN work_item i ON i.id = a.work_item_id AND i.generation = a.generation
+                 WHERE a.work_item_id = ANY(?::text[])""")) {
+            query.setArray(1, connection.createArrayOf("text", ids.toArray()));
+            try (ResultSet rows = query.executeQuery()) {
+                while (rows.next()) {
+                    health.put(rows.getString(1), new WorkPreparationSweep.Health(rows.getString(2), rows.getInt(3),
+                            rows.getTimestamp(4).toInstant(), rows.getTimestamp(5).toInstant()));
+                }
+            }
+        }
+        return health;
     }
 
     /** The repository a key names, or null. {@code UUID.fromString} also reads shortened groups, which name none. */

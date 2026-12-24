@@ -54,6 +54,34 @@ class WorkItemListIT extends WorkFixture {
         assertUnrestricted(all, List.of(other, newer, older));
     }
 
+    /** Where the projection says an item waits. */
+    private record Wait(String mode, String phase, String reason) {
+    }
+
+    /** What each row counts as is written out here, so a wrong rule in the list cannot also be the expectation. */
+    @Test
+    void theStepsTheFactoryTakesByItselfCountAsPreparing() throws Exception {
+        Map<String, Integer> all = baselineCounts();
+        awaiting(1, new Wait("composed", "spec", "specification_required"));
+        awaiting(2, new Wait("generated", "spec", "specification_to_write"));
+        awaiting(3, new Wait("generated", "plan", "plan_to_write"));
+        awaiting(4, new Wait("generated", "plan", "plan_invalid"));
+        awaiting(5, new Wait("generated", "spec", "specification_required"));
+
+        String items = "/api/work-items?repo=" + repository;
+        page(items, 5, Map.of("preparing", 3, "awaiting_input", 2));
+        page(items + "&status=preparing", 3, Map.of("preparing", 3, "awaiting_input", 2));
+        all.merge("preparing", 3, Integer::sum);
+        all.merge("awaiting_input", 2, Integer::sum);
+        page("/api/work-items?status=preparing&limit=1", all.get("preparing"), all);
+    }
+
+    private void awaiting(int number, Wait wait) throws SQLException {
+        String id = seed(source, number, "awaiting_input");
+        executeWith("UPDATE work_item SET preparation_mode = ?, phase = ?, reason = ? WHERE id = ?",
+                wait.mode(), wait.phase(), wait.reason(), id);
+    }
+
     /** {@code UUID.fromString} reads a key without its leading zeros; the API never issues that spelling. */
     @Test
     void aShortenedRepositoryKeyMatchesNothing() throws Exception {
@@ -82,6 +110,7 @@ class WorkItemListIT extends WorkFixture {
                 .body("total", equalTo(total)).body("counts", equalTo(counts));
     }
 
+    /** Rows other tests left behind. What this class adds to them is always counted by hand. */
     private Map<String, Integer> baselineCounts() throws SQLException {
         Map<String, Integer> counts = new HashMap<>();
         try (Connection connection = dataSource.getConnection();

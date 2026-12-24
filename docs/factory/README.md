@@ -112,7 +112,8 @@ One status is made by the list and is not a workflow status: `preparing`. It hol
 `awaiting_input` items whose next step the factory takes by itself: a ticket to copy as a task, a
 specification to write, or a plan to write after the profile approved the specification. They are
 filtered and counted as `preparing` and never as `awaiting_input`, so **Running** shows them and
-**Needs you** does not. When the last try of that step failed, the item is `awaiting_input` again.
+**Needs you** does not. When the last try to start that step failed, the item is `awaiting_input` again
+and `preparationHealth` says why.
 Each row, and `GET /api/work-items/{id}`, says the same in `preparing`; `workflowStatus` keeps the
 workflow's own status. An open gate is never `preparing`, also when its phase is `auto`: such a gate
 opens only because a person must decide.

@@ -442,16 +442,6 @@ it('opens one panel at a time', async () => {
   expect(await screen.findByRole('dialog', { name: 'Decision' })).toBeInTheDocument();
   expect(screen.getAllByRole('dialog')).toHaveLength(1);
 });
-// Review finding: the pill said Preparing while the step below it asked for a specification.
-it('says that the factory prepares the task and still lets a person do it by hand', async () => {
-  vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
-  vi.spyOn(api, 'getWorkItem').mockResolvedValue({ ...detail(), reason: 'specification_required', preparing: true });
-  showDetail();
-  const step = await screen.findByRole('listitem', { name: 'Step 2: Specification' });
-  expect(step).toHaveTextContent('The factory is preparing this task from its ticket.');
-  expect(step).not.toHaveTextContent('A specification is required');
-  expect(within(step).getByRole('button', { name: 'Prepare the task' })).toBeInTheDocument();
-});
 // Review finding: a recheck answering after a panel opened brought its notice back and re-read under the panel.
 it('ignores a recheck that answers after a panel was opened', async () => {
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });

@@ -6,9 +6,13 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import io.restassured.path.json.JsonPath;
 import jakarta.inject.Inject;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 import static io.restassured.RestAssured.given;
@@ -114,8 +118,70 @@ class WorkItemPreparingIT extends WorkPlanRunFixture {
         draftSweep.sweep();
 
         assertState(store.load(id), "spec", "awaiting_input", "specification_to_write");
-        assertEquals("preparation_failed", copySweep.health(id, 1).map(WorkPreparationSweep.Health::reason).orElse(null));
+        assertEquals("preparation_failed", resource.get(id).preparationHealth().reason());
         assertNeedsPerson(id, "awaiting_input");
+    }
+
+    /** A reason that could not be written stays the reason of the next try; it does not turn into an unknown fault. */
+    @Test
+    void aReasonThatCannotBeWrittenIsNotReplacedByAnother() throws Exception {
+        String id = admit("autonomous", 177);
+        List<String> written = new ArrayList<>();
+        WorkDraftSweep sweep = new WorkDraftSweep();
+        sweep.store = store;
+        sweep.defaults = defaults;
+        sweep.attempts = new WorkPreparationSweep() {
+            @Override String localRefusal(BuildDefaults.Defaults setup) { return "build_defaults_missing"; }
+
+            @Override void record(String item, long generation, long expectedRevision, String reason) {
+                written.add(reason);
+                throw new IllegalStateException("TEST-connection lost");
+            }
+        };
+
+        assertThrows(IllegalStateException.class, () -> sweep.start(id));
+
+        assertEquals(List.of("build_defaults_missing"), written);
+    }
+
+    /** A try that fails between two reads of one answer is in both of them or in neither. */
+    @Test
+    void anAnswerNeverCallsAnItemPreparedAndNamesItsFailure() throws Exception {
+        String id = admit("autonomous", 178);
+        int revision = store.history(id).size();
+        QuarkusMock.installMockForType(new WorkItemListQuery() {
+            @Override Set<String> preparing(Connection connection, List<String> ids) throws SQLException {
+                Set<String> preparing = super.preparing(connection, ids);
+                copySweep.record(id, 1, revision, "source_unavailable");
+                return preparing;
+            }
+        }, WorkItemListQuery.class);
+
+        JsonPath before = list("active,preparing");
+        assertEquals(List.of(true), before.getList("items.preparing"));
+        assertNull(before.get("items[0].preparationHealth"));
+
+        JsonPath after = list(NEEDS_PERSON);
+        assertEquals(List.of(false), after.getList("items.preparing"));
+        assertEquals("source_unavailable", after.getString("items[0].preparationHealth.reason"));
+    }
+
+    /** The failure belongs to the generation it happened in: a new one starts with nobody asked and no reason shown. */
+    @Test
+    void aFailureOfAnEarlierGenerationAsksNobody() throws Exception {
+        String id = admit("autonomous", 179);
+        copySweep.record(id, 1, store.history(id).size(), "source_unavailable");
+        assertNeedsPerson(id, "awaiting_input");
+
+        given().contentType("application/json")
+                .body(Map.of("expectedRevision", store.history(id).size(), "readmit", true, "regenerate", true))
+                .post("/api/work-items/" + id + "/resume").then().statusCode(200);
+
+        assertState(store.load(id), "spec", "awaiting_input", "specification_to_write");
+        assertEquals(2, store.load(id).generation());
+        assertEquals(1, count("SELECT count(*) FROM work_item_preparation_attempt WHERE work_item_id=? AND generation=1", id));
+        assertPreparing(id, 179);
+        assertNull(resource.get(id).preparationHealth());
     }
 
     /** The plan phase is auto here, and the gate still waits for a person: the mode alone may not hide it. */
