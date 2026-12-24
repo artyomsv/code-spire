@@ -27,8 +27,23 @@ class GitHubIngressActivityTest {
         root.putObject("review").put("id",17).put("state",state);return root;
     }
     @Test void ordinaryReviewCommentIsHumanActivityNotAnApproval()throws Exception {
-        var activity=(RepositoryActivity)events(review("commented"),"pull_request_review").getFirst();
+        var activity=(RepositoryActivity)events(summary("TEST looks odd, see /fix"),"pull_request_review").getFirst();
         assertEquals("comment",activity.kind());assertEquals("17",activity.commentId());assertFalse(activity.fixCommand());
+        assertNull(activity.command());
+    }
+    ObjectNode summary(String body)throws Exception {
+        var root=review("commented");((ObjectNode)root.path("review")).put("body",body);return root;
+    }
+    /** GitHub sends this beside every inline comment, which has its own delivery. */
+    @Test void aCommentReviewWithoutABodyIsNoActivityOfItsOwn()throws Exception {
+        assertTrue(events(review("commented"),"pull_request_review").isEmpty(),"no body");
+        assertTrue(events(summary(null),"pull_request_review").isEmpty(),"null body");
+        assertTrue(events(summary(" \n"),"pull_request_review").isEmpty(),"blank body");
+        assertEquals(1,events(review("approved"),"pull_request_review").size(),"an approval needs no body");
+    }
+    @Test void aCommandInAReviewSummaryIsCarried()throws Exception {
+        var activity=(RepositoryActivity)events(summary("/fix TEST-finding"),"pull_request_review").getFirst();
+        assertEquals("comment",activity.kind());assertEquals("fix",activity.command());
     }
     @Test void submittedApprovalCarriesOnlyAReferenceForLiveReread()throws Exception {
         var activity=(RepositoryActivity)events(review("approved"),"pull_request_review").getFirst();

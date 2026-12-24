@@ -326,6 +326,9 @@ wrote, and a WireMock GitHub.
 - **Jira.** The reply and the commands stand in `{noformat}` blocks. Copying from them was not tried.
 - **The comment that opens a decision.** Only a specification, a plan and a preparation post one. The other decisions post nothing on the
   ticket: there a person uses the word alone or copies the command from the dashboard.
+- **A reply in a review thread on GitHub.** That GitHub sends a review without a body beside each inline comment is known from its
+  behaviour, not from a delivery captured here. The factory ignores that review, so a plain inline comment pauses work only when
+  the webhook also sends "Pull request review comments".
 - **An unreadable permission.** A command on the pull request no longer suspends work then. A real outage was not seen.
 
 **What would settle it.** On a test repository, for each tracker: open a plan decision, copy the command from the comment, and

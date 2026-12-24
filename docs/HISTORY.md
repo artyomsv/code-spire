@@ -4896,8 +4896,11 @@ On Kubernetes a store that is not on a public address on port 443 or 80 needs `r
 "Build storage"). Without it no build fails: it stays on its disk, and the run page says that the store did not answer.
 
 **A comment on a ticket no longer pauses work** (artyomsv/code-spire#614). If people used a comment to stop an item, tell them to use the
-dashboard or a comment on the pull request. The gateway and the orchestrator may be updated in either order: until both are
-new, the word `/approve` alone is not answered, and the complete command works. To go back with the orchestrator, let the ticket
+dashboard or a comment on the pull request. The gateway and the orchestrator may be updated in either order, but use
+the new forms only when both are new. While the orchestrator is the older one, each ticket comment that is not the complete command
+still pauses the item and closes its open decision, `/approve` alone too. While the gateway is the older one, `/approve` alone
+answers nothing, and a command on the pull request can still pause the item: each one other than `/fix`, and `/fix` in a
+review thread on GitHub. The complete command on the ticket works all the time. To go back with the orchestrator, let the ticket
 replies be sent first: an older one treats a waiting `reply` row as a phase comment.
 
 **The topic `cs.build-stores` is new.** The orchestrator writes it, and each run worker reads it with a consumer group of its own, whose

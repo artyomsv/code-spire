@@ -52,12 +52,21 @@ final class GitHubActivity {
         };
     }
 
+    /**
+     * GitHub also reports each inline comment, a reply in a thread included, as a submitted review in state
+     * {@code commented} without a body. The comment has its own delivery, which carries its command or its takeover, so
+     * the empty review says nothing more: read as a comment it would pause the work that a {@code /fix} asks for.
+     */
     private List<IntegrationEvent> review(String action) {
         if (!"submitted".equals(action) && !"dismissed".equals(action)) return List.of();
         JsonNode review = root.path("review");
         String kind = "commented".equalsIgnoreCase(review.path("state").asText()) ? "comment" : "approval";
+        String body = review.path("body").asText("");
+        boolean submittedComment = "submitted".equals(action) && "comment".equals(kind);
+        if (submittedComment && body.isBlank()) return List.of();
         String description = "submitted".equals(action) ? "submitted a review" : "dismissed a review";
-        return List.of(onPull(kind, review.path("id").asText(null)).withAttribution(attribution(description)));
+        return List.of(onPull(kind, review.path("id").asText(null)).withAttribution(attribution(description))
+                .withCommand(submittedComment ? SlashCommand.word(body) : null));
     }
 
     private RepositoryActivity onPull(String kind, String reviewId) {

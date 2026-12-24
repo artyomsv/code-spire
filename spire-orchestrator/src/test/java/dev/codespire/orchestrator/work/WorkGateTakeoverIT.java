@@ -192,6 +192,19 @@ class WorkGateTakeoverIT extends WorkGateFixture {
         assertEquals(0,replies());
     }
 
+    /** One reply in a finding's thread reaches the factory twice: as an inline comment and as a review without a body. */
+    @Test void aFixInAFindingsThreadIsNotATakeover() throws Exception {
+        var activity=activityAtLandGate();
+        int size=store.history(itemId).size();
+        activity.replay(activity.webhook(new Webhook("pull_request_review_comment","created","/fix"),FactoryActivity.Sender.HUMAN,1));
+        activity.nothingToDeliver(new Webhook("pull_request_review","submitted",""),FactoryActivity.Sender.HUMAN,2);
+        activity.receipts(1,"authorized_fix");
+        activity.replay(activity.webhook(new Webhook("pull_request_review","submitted","/review"),FactoryActivity.Sender.HUMAN,3));
+        activity.receipts(1,"authorized_command");
+        assertEquals(size,store.history(itemId).size());
+        assertEquals("OPEN",store.load(itemId).gate().state());
+    }
+
     private static Webhook comment(String text) {return new Webhook("issue_comment","created",text);}
 
     @Test void classifiedReviewsStillRequireLiveHumanApprovalOnTheBoundHead() throws Exception {

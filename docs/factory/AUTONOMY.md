@@ -332,6 +332,10 @@ Ordinary words never answer a decision, and no comment on the ticket suspends th
 "Recorded" is a receipt of the delivery. The state, the generation, the open decision and the reservation do not change.
 A deleted or moved ticket is not a comment: it still retires the item in every state.
 
+**Jira Cloud** sends no signed comments, so the factory reads them itself, and only while an item is at work or waits. A comment on a
+completed, retired or idle `not_eligible` item is not read, and neither is one written before the item last became
+active. Such a comment gets no receipt and no reply. A comment on another Jira product is never read.
+
 **A refused command** gets one reply on the ticket with the reason and, while a decision that a ticket can answer is open,
 the right command to copy. Reasons are a command that is not complete, a decision that is answered, expired or not of this item, another
 generation or artifact, no open decision, more than one, a comment that is not newer than the decision or that has no
@@ -397,6 +401,10 @@ from a person with push access leave the item as it is (artyomsv/code-spire#621)
 factory says so on the ticket and gives the right command. If the forge does not answer when the factory asks for the
 person's access, the command is recorded and gets no authority, and work goes on. A person who is known to have no push
 access has no commands, so such a comment is a comment like any other.
+
+GitHub reports a comment in a review thread twice: as the comment and as a review without a text. The factory reads the
+comment and ignores the empty review, so the FACTORY webhook must send **Pull request review comments**. A command in the summary
+of a review does not pause work either, but the reviewer does not read summaries: write it as a comment.
 
 A comment on the **ticket** is never a takeover: see [Comments and commands on the ticket](#comments-and-commands-on-the-ticket).
 
