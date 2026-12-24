@@ -68,6 +68,21 @@ class DockerKeptWorkGuardsIT {
         assertEquals(other, units.byRole(run.runId(), DockerKeptWork.UPLOAD).orElseThrow().getId());
     }
 
+    /** It has ended, and its name is all that it shares with an upload of this build. */
+    @Test
+    void aForeignContainerWithTheNameOfTheUploadStays() {
+        RunHandle run = units.finished("guard-foreign");
+        String other = units.runtime.client().createContainerCmd(StoredUnits.ALPINE)
+                .withName(DockerRunRuntime.volumeName(run.runId(), "store")).withCmd("true")
+                .withLabels(Map.of(DockerRunRuntime.RUN_ID_LABEL, run.runId(), DockerRunRuntime.ROLE_LABEL, DockerKeptWork.UPLOAD,
+                        DockerRunRuntime.PUBLICATION_HOLD_LABEL, StoredUnits.OTHER.value())).exec().getId();
+        foreign.add(other);
+
+        assertThrows(IllegalStateException.class, () -> upload(run, "true"));
+
+        assertEquals(other, units.byRole(run.runId(), DockerKeptWork.UPLOAD).orElseThrow().getId());
+    }
+
     @Test
     void aBuildThatNobodyHoldsIsNotSent() {
         RunHandle run = units.runtime.create(units.unit("guard-unheld", "true", "true"));
