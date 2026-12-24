@@ -30,8 +30,8 @@ public class RunCommandEmitter {
      * cancels has already finished. Publishing control on the work topic is therefore not a
      * near-equivalent shortcut; it is the no-op the separate topic exists to remove.
      *
-     * <p>Awaits the ack like {@link #dispatch}, so an operator's cancel that never reached the broker
-     * is a 5xx rather than a 202 for a run that keeps going.
+     * <p>Awaits the ack like {@link #dispatch}, so an operator's steer that never reached the broker is a 5xx. The cancel
+     * of a run is stored first, so it answers 202 and {@link RunCancels} sends it again.
      */
     @Inject
     @Channel("run-control-out")
