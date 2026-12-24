@@ -14,6 +14,7 @@ import ReviewCostCard from './ReviewCostCard';
 import { PrStateIcon } from './ReviewIcons';
 import HarnessRunLink from './HarnessRunLink';
 import DeferredFindingsCard from './DeferredFindingsCard';
+import ReviewRunFailure from './ReviewRunFailure';
 
 /** The link comes from the forge API; only a web address is rendered as one. */
 const isWebAddress = (url: string) => /^https?:\/\//i.test(url);
@@ -136,6 +137,7 @@ export default function ReviewDetail() {
       <div className="grid2" style={{ marginTop: 18 }}>
         <div>
           {findingsCard(r)}
+          <ReviewRunFailure review={r} />
           <DeferredFindingsCard findings={r.deferred} />
           {/* The socket reports stage progress; the assembled context itself lives in the worker
               behind its own endpoint, so the card has to be told when there is something to

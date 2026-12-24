@@ -107,6 +107,11 @@ class HeldRunLauncherTest {
         runtime.publisherLines=List.of();var result=assertInstanceOf(RunResult.RunFailed.class,launch());
         assertEquals("PUBLISHER_FAILED",result.cause());assertTrue(result.detail().contains("no observed checkpoint"));assertEquals(Map.of("INPUT",7L),result.tokenUsage());
     }
+    /** A held build's publisher has no permit, so its silence settles the push, which an ordinary run's does not. */
+    @Test void aFailedHeldBuildWithASilentPublisherPushedNothing(){
+        runtime.publisherLines=List.of();runtime.finalization=Finalization.salvaged(3,"TEST exit");
+        assertEquals(false,assertInstanceOf(RunResult.RunFailed.class,launch()).facts().pushed());
+    }
     /** The held publisher's empty checkpoint at the base (M4 slice 3, §6.7). */
     static final String EMPTY_CHECKPOINT="{\"event\":\"checkpoint\",\"head\":\""+"b".repeat(40)+"\",\"changed\":[],\"empty\":true}";
     @Test void anEmptyCheckpointIsReady(){

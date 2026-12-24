@@ -226,7 +226,7 @@ final class HeldPublication {
         String id = held.execution().runId();
         Earlier earlier = earlierOf(held, handle);
         if (earlier == Earlier.NOT_KNOWN) {
-            return Optional.of(failed(held, NOT_KNOWN));
+            return Optional.of(failed(held, NOT_KNOWN, null));
         }
         if (earlier == Earlier.NEVER_STARTED) {
             // A thread of the last worker may start it right now: then its mark is there, and the next recovery reads that.
@@ -251,7 +251,7 @@ final class HeldPublication {
             }
             // It was here a moment ago. When it is gone now, nobody saw whether it had been started.
             return earlier == Earlier.A_PUBLISHER && isPublisherGone(held, handle)
-                    ? Optional.of(failed(held, NOT_KNOWN)) : givenBack(held, NOT_MADE, worker.declined::giveBack);
+                    ? Optional.of(failed(held, NOT_KNOWN, null)) : givenBack(held, NOT_MADE, worker.declined::giveBack);
         }
         if (!end.salvaged()) {
             // A restarted publisher may already have written remotely. Keep its claim
@@ -266,13 +266,14 @@ final class HeldPublication {
         if (outcome.failureCause().filter(STORE_UNAVAILABLE::equals).isPresent() && publication.takesBackPermits()) {
             return givenBack(held, outcome.failureDetail(), worker.declined::giveBack);
         }
-        return Optional.of(failed(held,
-                outcome.failureCause().orElse("Publication was not observed") + ": " + outcome.failureDetail()));
+        return Optional.of(failed(held, outcome.failureCause().orElse("Publication was not observed") + ": "
+                + outcome.failureDetail(), outcome.pushed()));
     }
 
-    private RunResult failed(WorkRunStore.Held held, String detail) {
-        return worker.failures.ofPublication(held.execution().execution(), held.permit(), "PUBLISHER_FAILED", detail)
-                .withUsage(held.ready().tokenUsage());
+    /** @param pushed whether a commit reached the forge, or null when nobody can say */
+    private RunResult failed(WorkRunStore.Held held, String detail, Boolean pushed) {
+        return PushFacts.of(worker.failures.ofPublication(held.execution().execution(), held.permit(), "PUBLISHER_FAILED", detail)
+                .withUsage(held.ready().tokenUsage()), pushed);
     }
 
     private HeldStart startOf(WorkRunStore.Held held, Publisher publisher, Earlier earlier) {

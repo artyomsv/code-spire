@@ -287,6 +287,8 @@ public class FactoryRunProjection {
      * @param unitId the sandbox's own id, null until the worker creates one. The route to a unit
      *               kept for inspection — the container label was the documented workaround
      *               precisely because this used to be discarded.
+     * @param failure the same failure in words and in parts, null for a run with no failure cause
+     * @param reviewRound the round of the review this run answers, null for a run that is no review run
      */
     public record RunView(String runId, String status, String pushedRef,
                           List<RunResult.BlockedChange> blocked,
@@ -297,7 +299,8 @@ public class FactoryRunProjection {
                           String workspace, String slug, String subject, int attempt,
                           String baseBranch, String baseCommit, String branch, String pushedAs,
                           String reviewId, String findingRef, String taskSummary,
-                          Instant startedAt, Instant endedAt, RunCost cost, RunSpend spend, RunPublication publication) {
+                          Instant startedAt, Instant endedAt, RunCost cost, RunSpend spend, RunPublication publication,
+                          RunFailure failure, Integer reviewRound) {
     }
 
     /**
@@ -347,6 +350,7 @@ public class FactoryRunProjection {
      * filter separately against rows differing on the other two — swap two at the call site and it
      * turns red.
      *
+     * @param kind one {@link RunKind} or several with commas between them ({@link RunKindFilter})
      * @param page which rows; {@link PageParams} holds the bounds every list shares
      */
     public record RunFilter(String status, String kind, String reviewId, PageParams page) {
@@ -403,7 +407,7 @@ public class FactoryRunProjection {
      */
     private static final String FILTER = """
              WHERE (CAST(? AS text) IS NULL OR r.status = ?)
-               AND (CAST(? AS text) IS NULL OR r.kind = ?)
+               AND (CAST(? AS text) IS NULL OR r.kind = ANY(string_to_array(?, ',')))
                AND (CAST(? AS text) IS NULL OR r.review_id = ?)""";
     private static final String PAGE_IDS_SQL = "SELECT r.run_id FROM factory_run r " + FILTER
             + " ORDER BY r.started_at DESC, r.run_id DESC LIMIT ? OFFSET ?";
@@ -846,7 +850,7 @@ public class FactoryRunProjection {
                    -- what remains true is stated plainly: a re-arm CAN change what the run does.
                    -- The wall clock keeps the larger of the two commands' (review quality 6c, review of PR #495):
                    -- either may be the one that runs, so REVIEW_STUCK waits for the longer.
-                   SET status = EXCLUDED.status, failure_cause = NULL, failure_detail = NULL,
+                   SET status = EXCLUDED.status, failure_cause = NULL, failure_detail = NULL, failure_facts = NULL,
                        ended_at = NULL,
                        harness_credential_id = CASE WHEN factory_run.harness_credential_id IS NOT DISTINCT FROM EXCLUDED.harness_credential_id
                                  AND factory_run.credential_version IS NOT DISTINCT FROM EXCLUDED.credential_version
@@ -1128,7 +1132,7 @@ public class FactoryRunProjection {
         update("""
                 UPDATE factory_run SET status='awaiting_delivery',work_ready_at=COALESCE(work_ready_at,now()),
                     checkpoint_head=COALESCE(checkpoint_head,?),active_wall_seconds=COALESCE(active_wall_seconds,?),
-                    failure_cause=NULL,failure_detail=NULL,ended_at=NULL
+                    failure_cause=NULL,failure_detail=NULL,failure_facts=NULL,ended_at=NULL
                 WHERE run_id=? AND (checkpoint_head IS NULL OR checkpoint_head=?)
                   AND EXISTS (SELECT 1 FROM work_run_effect e WHERE e.run_id=factory_run.run_id
                       AND e.work_item_id=? AND e.generation=? AND e.attempt_id=? AND e.preparation_binding=?)
@@ -1144,7 +1148,7 @@ public class FactoryRunProjection {
     /** A read-only run's answer (a draft or a review): it finished with nothing pushed. */
     private void answered(String runId, long activeWallSeconds) {
         update("UPDATE factory_run SET status = ?, pushed_ref = NULL, active_wall_seconds = ?, failure_cause = NULL,"
-                        + " failure_detail = NULL, ended_at = now() WHERE run_id = ? AND " + LIVE,
+                        + " failure_detail = NULL, failure_facts = NULL, ended_at = now() WHERE run_id = ? AND " + LIVE,
                 runId, SUCCEEDED, activeWallSeconds, runId);
     }
 
@@ -1180,7 +1184,7 @@ public class FactoryRunProjection {
         // thereby stop the row hearing the start.
         // Keep the first observed start, including when recovering a dispatch state. A late start
         // must not invent a timestamp on a terminal run, so it belongs in this guarded update.
-        update("UPDATE factory_run SET status = ?, failure_cause = NULL, failure_detail = NULL, ended_at = NULL"
+        update("UPDATE factory_run SET status = ?, failure_cause = NULL, failure_detail = NULL, failure_facts = NULL, ended_at = NULL"
                         + ", agent_started_at = COALESCE(agent_started_at, now())"
                         + " WHERE run_id = ? AND (status IN (?, ?) OR (status = ? AND failure_cause IN (?, ?)))",
                 runId, RUNNING, runId, QUEUED, DISPATCH_UNCERTAIN, FAILED, DISPATCH_FAILED,
@@ -1190,7 +1194,7 @@ public class FactoryRunProjection {
     private void finished(RunResult.RunFinished finished) {
         if (finished.refused()) {
             update("UPDATE factory_run SET status = ?, blocked_changes = ?, failure_cause = NULL, failure_detail = NULL,"
-                            + " ended_at = now() WHERE run_id = ? AND " + LIVE,
+                            + " failure_facts = NULL, ended_at = now() WHERE run_id = ? AND " + LIVE,
                     finished.runId(), PUSH_GATE_REFUSED, BlockedChanges.toJson(finished.blocked()),
                     finished.runId());
             return;
@@ -1207,7 +1211,7 @@ public class FactoryRunProjection {
             status = SUCCEEDED;
         }
         update("UPDATE factory_run SET status = ?, pushed_ref = ?, failure_cause = NULL, failure_detail = NULL,"
-                        + " ended_at = now() WHERE run_id = ? AND " + LIVE,
+                        + " failure_facts = NULL, ended_at = now() WHERE run_id = ? AND " + LIVE,
                 finished.runId(), status, finished.pushedRef(), finished.runId());
     }
 
@@ -1230,9 +1234,9 @@ public class FactoryRunProjection {
         // glance. The worker relabels the killed agent's exit to CANCELLED for exactly this reason;
         // writing FAILED here threw that away and told whoever stopped the run that it broke.
         String status = cause == RunFailureCause.CANCELLED ? CANCELLED : FAILED;
-        update("UPDATE factory_run SET status = ?, failure_cause = ?, failure_detail = ?, ended_at = now()"
-                        + " WHERE run_id = ? AND " + LIVE,
-                failed.runId(), status, cause.name(), detail, failed.runId());
+        update("UPDATE factory_run SET status = ?, failure_cause = ?, failure_detail = ?, failure_facts = ?,"
+                        + " ended_at = now() WHERE run_id = ? AND " + LIVE,
+                failed.runId(), status, cause.name(), detail, RunFailure.toJson(failed.facts()), failed.runId());
     }
 
     /** Keeps the producer's own spelling readable when this version does not know it. */
@@ -1420,10 +1424,10 @@ public class FactoryRunProjection {
         // The credential names WHO paid for this run and how it is billed. Its secret is never
         // selected here; the label, type and auth mode are the operator metadata that name the key.
         String sql = """
-                SELECT r.status, r.pushed_ref, r.blocked_changes, r.failure_cause, r.failure_detail, r.unit_id,
+                SELECT r.run_id, r.status, r.pushed_ref, r.blocked_changes, r.failure_cause, r.failure_detail, r.failure_facts, r.unit_id,
                        r.pr_url, r.pr_error, r.agent_started_at, r.kind, r.harness, r.model, r.provider_type,
                        r.workspace, r.slug, r.subject, r.attempt, r.base_branch, r.base_commit, r.branch, r.pushed_as,
-                       r.review_id, r.finding_ref, r.task_summary, r.started_at, r.ended_at,
+                       r.review_id, r.review_round, r.finding_ref, r.task_summary, r.started_at, r.ended_at,
                        r.work_item_id, r.checkpoint_head, r.work_ready_at, r.active_wall_seconds,
                        r.step_index, w.step_total, r.held_in, r.held_why, r.asked_store_id,
                        h.label AS credential_label, h.type AS credential_type, h.auth_mode AS credential_auth_mode
@@ -1441,26 +1445,10 @@ public class FactoryRunProjection {
                 // PgJDBC keeps each PreparedStatement's ResultSet independent. The spend query
                 // deliberately shares this connection without advancing or replacing rs.
                 RunSpend spend = RunSpendReader.read(c, runId);
-                return Optional.of(readView(runId, rs, spend));
+                return Optional.of(RunViewRows.read(rs, spend));
             }
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to read run " + runId, e);
         }
-    }
-
-    /** One canonical construction site: no shorter constructor can silently drop detail fields. */
-    private static RunView readView(String runId, ResultSet rs, RunSpend spend) throws SQLException {
-        return new RunView(runId, rs.getString("status"), rs.getString("pushed_ref"),
-                BlockedChanges.fromJson(rs.getString("blocked_changes")),
-                rs.getString("failure_cause"), rs.getString("failure_detail"),
-                rs.getString("unit_id"), rs.getString("pr_url"), rs.getString("pr_error"),
-                instant(rs, "agent_started_at"), rs.getString("kind"), rs.getString("harness"),
-                rs.getString("model"), rs.getString("credential_label"), rs.getString("credential_type"),
-                rs.getString("credential_auth_mode"), rs.getString("provider_type"), rs.getString("workspace"),
-                rs.getString("slug"), rs.getString("subject"), rs.getInt("attempt"),
-                rs.getString("base_branch"), rs.getString("base_commit"), rs.getString("branch"),
-                rs.getString("pushed_as"), rs.getString("review_id"), rs.getString("finding_ref"),
-                rs.getString("task_summary"), instant(rs, "started_at"), instant(rs, "ended_at"),
-                spend.cost(), spend, RunPlaces.publicationOf(rs));
     }
 }
