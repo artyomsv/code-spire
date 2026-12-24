@@ -21,7 +21,7 @@ class HarnessKeyHealthTest extends HarnessPoolFixture {
         UUID key = member("health");
 
         assertEquals(1, health.of("codex").members());
-        assertEquals(0, health.of("claude-code").members(), "an OpenAI key pays no Claude Code run");
+        assertEquals(0, health.of("claude_code").members(), "an OpenAI key pays no Claude Code run");
         assertNull(column(key, "last_used_at"));
     }
 }
