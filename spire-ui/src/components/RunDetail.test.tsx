@@ -145,6 +145,17 @@ it('shows runtime, definition, delivery and the task summary with a working copy
   expect(clipboard).toHaveBeenCalledExactlyOnceWith('TEST copy me');
 });
 
+it('shows a failure in the words the server sends', async () => {
+  show(runView({ status: 'failed', failureCause: 'AGENT_FAILED', failureDetail: 'TEST-detail', failure: {
+    code: 'AGENT_FAILED', title: 'TEST title', reportedCode: null, message: 'TEST see https://vendor.example.invalid/help.',
+    sessionId: 'TEST-session', requestId: null, pushed: null, agentMayHaveSpent: true } }));
+  await loaded();
+  const region = within(screen.getByRole('region', { name: 'Failure' }));
+  expect(region.getByText('TEST title')).toBeInTheDocument();
+  expect(region.getByRole('link', { name: 'https://vendor.example.invalid/help' })).toBeInTheDocument();
+  expect(region.getByRole('button', { name: 'Copy the session id' })).toBeInTheDocument();
+});
+
 it('refetches exactly once for this runs push and never for another run', async () => {
   show();
   await loaded();

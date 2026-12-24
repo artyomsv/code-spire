@@ -1336,6 +1336,23 @@ export interface RunSpend {
   listCost?: RunCost | null;
 }
 
+/**
+ * A failed run's cause in words, and what is known beside it. Each part is null when nobody recorded it, which is every
+ * part of a run from before they were recorded. `message` is the vendor's own text and is not trusted.
+ */
+export interface RunFailure {
+  code: string;
+  title: string;
+  reportedCode: string | null;
+  message: string | null;
+  sessionId: string | null;
+  requestId: string | null;
+  /** Whether a commit of the run reached the forge; null when it is not known. */
+  pushed: boolean | null;
+  /** False only for a cause that is always before the agent's first model call. */
+  agentMayHaveSpent: boolean;
+}
+
 /** Rich detail read model; the list's common fields retain the same names and meaning. */
 export interface RunView extends RunListEntry {
   // Which pool member paid for this run. Null on a run dispatched before a credential was recorded.
@@ -1355,6 +1372,8 @@ export interface RunView extends RunListEntry {
   taskSummary: string | null;
   blocked: { path: string; kind: string }[];
   failureDetail: string | null;
+  /** Absent from an older server, null for a run with no failure cause. */
+  failure?: RunFailure | null;
   spend: RunSpend;
 }
 

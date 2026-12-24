@@ -5,7 +5,7 @@ import ReviewDetail from './ReviewDetail';
 import * as api from '../api';
 import type { ReviewDetail as ReviewDetailData } from '../api';
 import { renderWithQuery } from '../test/queryWrapper';
-import { runPage, runRow } from '../test/liveRuns';
+import { runPage, runRow, runView } from '../test/liveRuns';
 import { FakeSocket } from '../test/fakeSocket';
 import { useReviewChanges } from '../useReviewChanges';
 
@@ -140,6 +140,42 @@ describe('ReviewDetail harness run', () => {
 
     expect((await runLine(RECONCILE_RUN)).textContent).toContain('Re-review');
     expect(screen.getAllByRole('link').some(link => link.getAttribute('href') === runHref(HARNESS_RUN))).toBe(false);
+  });
+
+  const failedRun = runView({ runId: HARNESS_RUN, kind: 'REVIEW', status: 'failed', reviewId: review.id,
+    baseCommit: 'abc1234def', failureCause: 'MODEL_UNAVAILABLE', failureDetail: 'TEST-joined',
+    failure: { code: 'MODEL_UNAVAILABLE', title: 'TEST title', reportedCode: null, message: 'TEST vendor message',
+      sessionId: null, requestId: null, pushed: false, agentMayHaveSpent: true } });
+  const failedReview: ReviewDetailData = { ...review, status: 'failed', note: 'TEST-note', errorDetail: 'TEST-error detail' };
+
+  /** The run page and the review page explain one failure in the same words. */
+  it('a failed review shows why its run failed, beside its own error', async () => {
+    vi.mocked(api.fetchReviewDetail).mockResolvedValue(failedReview);
+    vi.mocked(api.getRuns).mockResolvedValue(runPage([failedRun]));
+    vi.spyOn(api, 'getRun').mockResolvedValue(failedRun);
+
+    renderPage();
+
+    const card = await screen.findByRole('region', { name: 'Why the run failed' });
+    expect(card).toHaveTextContent('TEST title');
+    expect(card).toHaveTextContent('TEST vendor message');
+    expect(screen.getByText('TEST-error detail')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['cannot be read', () => vi.spyOn(api, 'getRun').mockRejectedValue(new Error('TEST-down'))],
+    ['is of another commit', () => vi.spyOn(api, 'getRun').mockResolvedValue({ ...failedRun, baseCommit: 'fff0000' })],
+  ])('a run that %s leaves the review its own explanation', async (_name, answer) => {
+    vi.mocked(api.fetchReviewDetail).mockResolvedValue(failedReview);
+    vi.mocked(api.getRuns).mockResolvedValue(runPage([failedRun]));
+    const read = answer();
+
+    renderPage();
+
+    await waitFor(() => expect(read).toHaveBeenCalledWith(HARNESS_RUN));
+    await act(async () => { await Promise.allSettled(read.mock.results.map(result => result.value)); });
+    expect(screen.getByText('TEST-error detail')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Why the run failed' })).toBeNull();
   });
 
   /** A fix run of the same review is not the review's own run: it is never linked as one. */
