@@ -135,8 +135,8 @@ price on the Runs page. And one upgrade from v0.5.0 with both variables set.
 check commands run on the real build.
 
 **What tests hold it.** The name is offered, saved, refused when it is not listed, copied into the preparation, bound, and sent as the
-image of the build (`ToolchainImagesTest`, `HarnessCataloguesTest`, `BuildDefaultsTest`, `WorkPreparationToolchainIT`, `WorkRunDispatchTest`,
-`WorkPreparationInternetTest`). A check runs in the image of its build. The proxy reaches a JVM as `JAVA_TOOL_OPTIONS` (`RunUnitSpecWebTest`,
+image of the build (`ToolchainImagesTest`, `HarnessCataloguesTest`, `BuildDefaultsToolchainTest`, `WorkPreparationToolchainIT`, `WorkPlanToolchainIT`,
+`WorkRunDispatchTest`, `WorkPreparationInternetTest`). A setup whose specification is written first needs a model that both images run. A check runs in the image of its build. The proxy reaches a JVM as `JAVA_TOOL_OPTIONS` (`RunUnitSpecWebTest`,
 `RunUnitSpecTest`). The limits reach the units and the chart's quota (`AgentLimitsTest`, `render.sh`).
 
 **Not proven.**
@@ -147,9 +147,10 @@ image of the build (`ToolchainImagesTest`, `HarnessCataloguesTest`, `BuildDefaul
 - **The host lists** in deploy/README.md are from memory of the two tools, not from a run. The Sites list of one real run settles them.
 - **Maven behind the proxy.** Its own HTTP client may not read `http.proxyHost`. Gradle is documented to read it; neither was run here.
 - **Memory.** That this repository needs more than 4 GiB is read from its `gradle.properties`, not measured. No run used raised limits.
-- **The model list is shown for the harness's own image.** The save and the build check the list of the chosen image, so an own image with an
-  older CLI can refuse a model that the form offers.
-- **A corporate CA** does not reach a JVM, and nothing tells the operator except a failed download.
+- **Two images with different models.** The form, the save and the preparation read the list of the chosen image. This is tested with stand-in
+  lists; no two real images with different lists were used.
+- **A corporate CA**, or a corporate proxy used with no proxy of the run between, does not reach a JVM, and nothing tells the operator
+  except a failed download.
 - **A rolling update of two orchestrators** in which the older one reads a task prepared with an agent image was not tried.
 
 ## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)

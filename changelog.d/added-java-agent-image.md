@@ -10,6 +10,6 @@ refs: artyomsv/code-spire#634
   (the Java image by default when the chart deploys the run worker).
 - The memory and the CPUs of an agent and of a check command can be set: `SPIRE_RUN_AGENT_MEMORY_MIB` and `SPIRE_RUN_AGENT_CPU_MILLIS`, or
   `runWorker.runs.limits` in the chart. The chart refuses a quota that is too small for them.
-- An agent that goes through a proxy now also gives it to programs on a JVM, so `./gradlew` can download what the repository's list
+- An agent that goes through the run's own proxy now also gives it to programs on a JVM, so `./gradlew` can download what the repository's list
   of hosts allows.
 - The hosts to open, the memory a Java build needs and the cost are in deploy/README.md, "Builds that compile Java".

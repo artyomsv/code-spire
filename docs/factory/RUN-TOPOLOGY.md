@@ -1076,8 +1076,9 @@ directories.
    memory limit, and a large clone could OOM the publisher before it filled the mount. Only the agent's
    `/tmp` is a memory-backed `emptyDir` (`medium: Memory`, `sizeLimit`), as on Docker. A volume past its
    `sizeLimit` does not give `ENOSPC`: the kubelet evicts the pod, and the run ends `SANDBOX_LOST` with its
-   logs gone. The agent's real memory headroom is between 2 GiB (a full `/tmp`) and its limit, 4 GiB unless the
-   operator raised it (`SPIRE_RUN_AGENT_MEMORY_MIB`, chart `runWorker.runs.limits.memory`).
+   logs gone. What `/tmp` holds, up to 2 GiB, is taken from the agent's memory limit (`SPIRE_RUN_AGENT_MEMORY_MIB`, chart
+   `runWorker.runs.limits.memory`). At the default of 4 GiB a full `/tmp` leaves about 2 GiB; a lower limit can be used up
+   before `/tmp` reaches its own size.
 
    On **Docker** it covers `/tmp` only. Two things were measured rather than assumed:
    `--storage-opt size=` needs xfs with `pquota` and so fails at container creation on Docker

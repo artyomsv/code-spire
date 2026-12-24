@@ -4804,9 +4804,10 @@ the repository's build setup: harness, model, thinking level and payment, a subs
 
 - If your cluster reads its images from a registry of your own, copy the new image there, or set
   `factory.toolchainImages.codex.java25` to `null`. Otherwise the run worker logs, every ten minutes, that it cannot read it.
+- With `image.tag: latest` the chart leaves it out, because a run needs an image with a version. Give the image a value to list it.
 - Choose no agent image while an older orchestrator still runs: it does not know the field, and it would compute another binding
   for that task. To go back to an older orchestrator, first let the tickets prepared with an agent image end.
-- An agent behind a proxy now has `JAVA_TOOL_OPTIONS`. A repository whose own scripts read that variable sees a new value.
+- An agent behind the run's egress or web proxy now has `JAVA_TOOL_OPTIONS`. A repository whose own scripts read that variable sees a new value.
 - The chart refuses `SPIRE_RUN_AGENT_CPU_MILLIS` and `SPIRE_RUN_AGENT_MEMORY_MIB` in `runWorker.extraEnv`; set `runWorker.runs.limits`.
 - Migration V171 only adds an empty column. The numbers V165 to V168 and V170 may be missing: they were kept for other changes.
 

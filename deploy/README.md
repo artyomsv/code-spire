@@ -297,7 +297,12 @@ harness and satisfy `docs/factory/AGENT-IMAGE-CONTRACT.md`.
 **2. Choose it.** Repositories → Factory → How it builds → Agent image. The choice is part of what a person approves with the plan. Every build
 of that ticket uses it: each plan step, a retry, a fix, and the check commands. A later change in the build setup changes only tickets
 prepared after it. The other runs keep the harness's own image: reviews, replies, specifications, plans, `/fix` and runs started by hand.
-When a name is taken off the list, a build that needs it does not start (`toolchain_unconfigured`).
+When a name is taken off the list, a build that needs it does not start (`toolchain_unconfigured`). List the name again, or choose another
+image in the build setup and prepare the ticket again: **Prepare again from the ticket** for a copied ticket, Readmit with **Regenerate
+specification and plan** for one that the factory wrote. A changed build setup alone does not change a prepared ticket.
+
+The model must run in the chosen image, and the form offers that image's models. When the factory writes the specification and the plan,
+the model and its level must also run in the harness's own image, because those two runs use it.
 
 **3. Open the package hosts.** Repositories → Factory → What it may open → a list of hosts. The same list serves the agent and the check commands.
 Hosts can change; the run page's Sites list names each host that was refused.
@@ -311,11 +316,14 @@ Hosts can change; the run page's Sites list names each host that was refused.
 Listing `github.com` lets the agent reach every public repository there. Leave the three GitHub hosts out when the wrapper finds its
 distribution without them.
 
-A JVM does not read `HTTPS_PROXY`. So when an agent or a check goes through a proxy, it also gets `JAVA_TOOL_OPTIONS` with `http.proxyHost`,
+A JVM does not read `HTTPS_PROXY`. So an agent or a check that goes through the run's own egress or web proxy also gets `JAVA_TOOL_OPTIONS` with `http.proxyHost`,
 `https.proxyHost`, their ports and `http.nonProxyHosts`. Every JVM then prints "Picked up JAVA_TOOL_OPTIONS" on its error output; that line is
 not a fault. A build script that sets `JAVA_TOOL_OPTIONS` itself replaces it and downloads nothing. If Maven still cannot download, try
 `-Dmaven.resolver.transport=wagon`: some versions of its own HTTP client do not read these properties (not measured). A corporate CA
 bundle (`SPIRE_RUN_CA_BUNDLE_PATH`) does not reach a JVM either: put the CA in the trust store of your own image.
+A corporate proxy that an agent or a check uses directly, with no proxy of the run between (Docker, with `SPIRE_RUN_EGRESS_MODE` off, or a check
+of a repository with no choice under "What it may open"), is not translated for a JVM: only programs that read `HTTPS_PROXY` use it. Set the JVM's
+proxy in your own image, or choose a list of hosts.
 
 **4. Give it room.** A run has 2 CPUs and 4 GiB. `/tmp` is in memory, up to 2 GiB, and counts against that. The checks have the same limits.
 
@@ -580,7 +588,8 @@ What the chart renders when enabled:
   with no version; an image you set wins, and `null` renders nothing for that name.
 - `factory.toolchainImages`, a map from harness name to name to image, rendered as `SPIRE_FACTORY_TOOLCHAIN_IMAGES` on the
   orchestrator: the agent images with a toolchain that a repository may choose ("Builds that compile Java", above). A name with no
-  value is the registry's `spire-agent-<harness>-<name>` at the chart's tag when the run worker is enabled.
+  value is the registry's `spire-agent-<harness>-<name>` at the chart's tag when the run worker is enabled, and is left out when that tag
+  is `latest`. A changed list restarts the orchestrator.
 
 To turn it on:
 
