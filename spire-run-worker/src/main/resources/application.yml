@@ -594,6 +594,12 @@ mp:
 # one is what stops them starting, which surfaces as a connection refused rather than as config.
 "%test":
   quarkus:
+    kafka:
+      devservices:
+        # The broker of the shipped installs, not the Dev Service's own choice, which nobody deploys. TestBrokerTest holds
+        # the version against the chart and both compose files.
+        provider: redpanda
+        image-name: redpandadata/redpanda:v26.1.12
     oidc:
       # Build-time disable. `tenant-enabled: false` is NOT enough — the tenant still demands an
       # auth-server-url and the app fails to BOOT. Authorization itself stays ON: the suites carry a
