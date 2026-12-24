@@ -4748,6 +4748,7 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     can take minutes. `WorkInHand` counts from before the claim.
   - **The plan was attacked before the code.** The build context left the script out, which would have broken all four service images. A drain that ended with work left
     answered like one that was done: now it says why. And a file from before a restart could have drained the new process.
+  - **A run that a stop cut now says that nothing was pushed,** and so does a build that was abandoned before it was ready. Before, both said that it was not known.
 
   Upgrading: nothing to set. See "Upgrading from v0.5.0".
 

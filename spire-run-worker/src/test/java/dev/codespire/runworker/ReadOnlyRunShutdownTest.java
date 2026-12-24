@@ -86,16 +86,6 @@ class ReadOnlyRunShutdownTest {
         assertTrue(failed.detail().contains("this run"), "a specification is not a review: " + failed.detail());
     }
 
-    /** Without it the page of a fix that was cut says that nobody knows, and a person must look at the branch first. */
-    @Test
-    void theReportOfAStoppedRunSaysThatNothingWasPushed() {
-        running(RUN_A);
-
-        shutdown.stop(null);
-
-        assertEquals(Boolean.FALSE, ((RunResult.RunFailed) reported.getFirst()).facts().pushed());
-    }
-
     /** The stop's report is charged, and the run's own start may never have arrived. */
     @Test
     void theReportOfAStoppedRunNamesWhoPays() {

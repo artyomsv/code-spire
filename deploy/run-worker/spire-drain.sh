@@ -21,15 +21,15 @@ start=$(date +%s)
 while :; do
     end_when_answered
     waited=$(( $(date +%s) - start ))
-    if [ "$waited" -ge "$1" ]; then
-        echo "the run worker still has work after $1 s; its log names it" >&2
-        exit 1
-    fi
-    if [ "$waited" -ge "$answer_within" ] && [ ! -e "$dir/spire-draining" ]; then
+    if [ ! -e "$dir/spire-draining" ] && { [ "$waited" -ge "$answer_within" ] || [ "$waited" -ge "$1" ]; }; then
         # Else a worker that was only slow would drain later, when nobody expects it.
         rm -f "$dir/spire-drain"
         echo "the run worker did not answer; it is not asked any more" >&2
         exit 2
+    fi
+    if [ "$waited" -ge "$1" ]; then
+        echo "the run worker still has work after $1 s; its log names it" >&2
+        exit 1
     fi
     sleep 1
 done

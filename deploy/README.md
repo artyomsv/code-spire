@@ -469,18 +469,20 @@ On Docker:
 docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env --profile factory exec run-worker spire-drain 4260
 ```
 
-The number is how many seconds to wait at most. 4260 is the longest that one run can take at the default time limits; without a build
-store 3600 is enough. If you raised a time limit of the runs, raise it here too. The command ends with one of these:
+The number is how many seconds to wait at most. 4260 covers one run at the default time limits with one image pull; without a build
+store 3600 is enough. A run can take longer, for example when it waits for a check or pulls several images. The command then ends
+with 1: call it again before you update. If you raised a time limit of the runs, raise it here too. The command ends with one of these:
 
 | Exit code | Means | Do |
 |---|---|---|
 | 0 | nothing is left | update or restart at once |
 | 1 | the worker is not drained. The text says why: the time is over, or the worker cannot go on | when the time is over, run the command again to wait longer, or accept the loss. The worker's log names the runs |
-| 2 | the worker did not answer in 10 seconds. The command took its question back, so the worker does not drain later | look at its log. A worker that is still starting does not answer yet: run the command again |
+| 2 | the worker did not answer in 10 seconds, or in the time you gave when that is shorter. The command took its question back, so the worker does not drain later | look at its log. A worker that is still starting does not answer yet: run the command again |
 
 - **A drain cannot be taken back.** A drained worker takes nothing until it starts again. If you do not update, run the same
   `docker compose` command with `restart run-worker` in place of `exec run-worker spire-drain 4260`.
-- After exit code 1 with a reason of the worker, such as a heartbeat that it cannot write, another call shows the same reason at once.
+- When the reason after exit code 1 is a heartbeat that the worker cannot write, the worker also stops by itself, usually within about
+  30 seconds, and Docker starts it again. The runs in hand are lost and the new worker takes new work, so ask for the drain again before the update.
   When the text says that nothing was drained, the worker still takes new work.
 - After exit code 0 you can ask again at any time. If a delivery began meanwhile, the command waits for it. Give the worker a second to see it.
 - With one worker, all factory work and reviews wait until the new one starts. The bell can show `FACTORY_NO_RUN_WORKER`
@@ -497,6 +499,8 @@ store 3600 is enough. If you raised a time limit of the runs, raise it here too.
   ```
 
 - A `/fix` that you ask for in a drain of more than 30 minutes may be reported as failed and still run in the new worker. Ask for it after the update.
+- A check that was sent just as the drain began, and that waits longer than its own time limit plus 15 minutes, is reported as
+  `verify_could_not_run`. A person must then answer its gate. The next worker may still run the old check, and its result is ignored.
 - The stop itself does not change: work that is left when the container stops is lost, as before.
 
 On Kubernetes, update the run worker when no build runs. The chart does not use the drain yet.

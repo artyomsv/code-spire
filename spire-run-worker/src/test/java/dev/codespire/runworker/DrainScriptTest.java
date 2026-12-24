@@ -111,6 +111,14 @@ class DrainScriptTest {
     }
 
     @Test
+    void aShortTimeWithoutAnAnswerTakesTheQuestionBackToo() throws Exception {
+        Ended ended = end(start("1"));
+
+        assertEquals(2, ended.code(), ended.text());
+        assertTrue(!isAsked(), "a worker that was only slow would drain later");
+    }
+
+    @Test
     void anythingButANumberOfSecondsIsRefused() throws Exception {
         for (String[] wrong : List.of(new String[0], new String[] { "" }, new String[] { "5m" }, new String[] { "-1" })) {
             assertEquals(64, end(start(wrong)).code(), String.join(" ", wrong));

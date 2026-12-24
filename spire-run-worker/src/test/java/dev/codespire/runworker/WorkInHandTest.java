@@ -5,6 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.quarkus.runtime.ShutdownEvent;
+import jakarta.annotation.Priority;
+import jakarta.enterprise.event.Observes;
+import java.lang.reflect.Parameter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -119,6 +123,15 @@ class WorkInHandTest {
         String logged = LoggedText.of(WorkInHand.class, () -> hand.logLeft(null));
 
         assertTrue(logged.contains("TEST-run") && logged.contains("sign-in TEST-sign-in"), logged);
+    }
+
+    /** An ended run is no longer in hand, so a later log would name nothing. */
+    @Test
+    void theStopIsObservedBeforeTheRunsEnd() throws NoSuchMethodException {
+        Parameter event = WorkInHand.class.getDeclaredMethod("logLeft", ShutdownEvent.class).getParameters()[0];
+
+        assertTrue(event.isAnnotationPresent(Observes.class), "nothing calls it");
+        assertEquals(RunWorkerStatusReporter.BEFORE_THE_RUNS_END, event.getAnnotation(Priority.class).value());
     }
 
     @Test

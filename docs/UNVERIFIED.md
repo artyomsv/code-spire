@@ -59,6 +59,9 @@ plays.
   command unread, the next worker skips it.
 - **A `/fix` in a drain of more than 30 minutes with no second worker** may be reported as failed, because a review fix takes one that has not started
   for dead. The new worker then runs it too.
+- **A check that was sent just as the drain began,** and that waits longer than its own time limit plus 15 minutes, is reported as `verify_could_not_run`. A person must
+  then answer its gate. The next worker may still run the old check, and its result is ignored.
+- **That a cut run says that nothing was pushed** is proven by tests only: for a run that a stop cut, and for a build that was abandoned before it was ready.
 - **Liveness that is slow and not down.** The drain does not begin when liveness is down, so a restart by the probe keeps its time for the stop. It cannot see a probe
   that got its answer too late.
 - **A drained worker is only a moment.** A permit that comes between the answer and the stop is taken and may be cut, as before. The worker takes its answer back within

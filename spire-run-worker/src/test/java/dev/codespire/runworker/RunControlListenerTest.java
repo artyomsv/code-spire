@@ -234,10 +234,9 @@ class RunControlListenerTest {
         listener.harnesses = new HarnessRegistry() {
             @Override
             public dev.codespire.harness.HarnessAdapter forName(String name) {
-                // HONOURS ITS ARGUMENT. The fake this replaces returned the harness for any name
-                // at all, null included, which made the real registry's null-rejection
-                // unreachable from this suite -- so the two-read race that produced that null
-                // passed all sixteen cases here while escaping the channel in production.
+                // HONOURS ITS ARGUMENT. The fake this replaces returned the harness for any name, null included, which
+                // made the real registry's null-rejection unreachable from this suite -- so the two-read race that
+                // produced that null passed all sixteen cases here while escaping the channel in production.
                 if (!HARNESS.equals(name)) {
                     throw new IllegalArgumentException("a run must name its harness: " + name);
                 }
