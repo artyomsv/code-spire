@@ -4,9 +4,9 @@ package dev.codespire.contract.event;
  * What is known about a failed run beside its cause, each fact on its own, so no reader takes the joined detail apart
  * (artyomsv/code-spire#626). Every component may be null: null means that nobody said it, never that it did not happen.
  *
- * <p>The text is the harness's or the vendor's own and is not trusted. The worker removes the run's credentials before it
- * builds this record; the bounds are here, so no writer can go round them. A text that is too long is cut. An identifier
- * that is too long is dropped, because a part of one names nothing.
+ * <p>The text is the harness's or the vendor's own and is not trusted. The worker removes credentials and email addresses
+ * before it builds this record; the bounds are here, so no writer can go round them. A text that is too long is cut. An
+ * identifier that is too long is dropped, because a part of one names nothing.
  *
  * @param code      the error code as the harness reported it
  * @param message   the vendor's message as it wrote it
@@ -18,7 +18,7 @@ public record RunFailureFacts(String code, String message, String sessionId, Str
 
     public static final int MAX_CODE_CHARS = 120;
 
-    /** Half of what the harness modules keep of one line, so a credential that was cut there is cut off here. */
+    /** The only cut of a message: the harness modules hand it over whole, because no scrub finds half of a credential. */
     public static final int MAX_MESSAGE_CHARS = 1_000;
 
     public static final int MAX_ID_CHARS = 200;

@@ -90,7 +90,7 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
                         String startFromHead, boolean empty, List<EgressAttempt> egress,
                         HarnessPayer payer, HeldIn heldIn) implements RunResult {
         public RunWorkReady {
-            egress = egressOrNone(egress);
+            egress = RunResultRules.egress(egress);
             RunResultRules.requireIdentity(runId, work, head);
             changedPaths = RunResultRules.paths(changedPaths);
             tokenUsage = RunResultRules.usage(tokenUsage);
@@ -184,10 +184,6 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
         }
     }
 
-    private static List<EgressAttempt> egressOrNone(List<EgressAttempt> egress) {
-        return egress == null ? List.of() : List.copyOf(egress);
-    }
-
     /**
      * A finished run.
      *
@@ -241,14 +237,11 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
 
         public RunFinished {
             Objects.requireNonNull(runId, "runId");
-            egress = egressOrNone(egress);
+            egress = RunResultRules.egress(egress);
             changedPaths = List.copyOf(Objects.requireNonNull(changedPaths, "changedPaths"));
             blocked = List.copyOf(Objects.requireNonNull(blocked, "blocked"));
             tokenUsage = RunResultRules.usage(tokenUsage);
-            if (pushedRef != null && !blocked.isEmpty()) {
-                throw new IllegalArgumentException(
-                        "a run cannot have both pushed and been refused: " + pushedRef + " / " + blocked);
-            }
+            RunResultRules.requireOneEnd(pushedRef, blocked);
         }
 
         /** Whether the harness reported usage at all. Never infer this from a count. */
@@ -325,15 +318,17 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
             this(runId, cause, detail, retryable, tokenUsage, egress, payer, null, null);
         }
 
+        /** A failure as it was before {@code facts}. */
+        public RunFailed(String runId, String cause, String detail, boolean retryable, Map<String, Long> tokenUsage,
+                         List<EgressAttempt> egress, HarnessPayer payer, StepSummary stepSummary) {
+            this(runId, cause, detail, retryable, tokenUsage, egress, payer, stepSummary, null);
+        }
+
         public RunFailed {
             Objects.requireNonNull(runId, "runId");
-            egress = egressOrNone(egress);
+            egress = RunResultRules.egress(egress);
             tokenUsage = RunResultRules.usage(tokenUsage);
-            if (cause == null || cause.isBlank()) {
-                // "read the logs" is not a failure cause (FR-F9). A failure with no named cause
-                // reaches an operator as a row that says only that something went wrong.
-                throw new IllegalArgumentException("a failed run must name its cause");
-            }
+            RunResultRules.requireCause(cause);
         }
 
         /** Whether the harness reported usage at all. Never infer this from a count. */

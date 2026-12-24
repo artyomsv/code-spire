@@ -1,7 +1,5 @@
 package dev.codespire.contract.event;
 
-import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -181,49 +179,6 @@ public enum RunFailureCause {
      */
     UNCLASSIFIED(false, true, "The run failed for a reason this version does not know");
 
-    /**
-     * Every alias that maps onto a value, from the vocabularies that reach the wire.
-     *
-     * <p>The harness names a failure in its own terms and the publisher in its own; both are older
-     * than this set and neither should be forced to adopt it, because each is meaningful inside its
-     * own module. The translation belongs here, where the wire vocabulary is defined.
-     */
-    private static final Map<String, RunFailureCause> ALIASES = Map.ofEntries(
-            // spire-harness FailureCause: the agent's own words for "ran, did not deliver".
-            Map.entry("PROVIDER_ERROR", MODEL_UNAVAILABLE),
-            Map.entry("NO_MODEL_RESPONSE", MODEL_UNAVAILABLE),
-            Map.entry("HARNESS_EXIT_NONZERO", AGENT_FAILED),
-            Map.entry("TIMED_OUT", AGENT_TIMEOUT),
-            Map.entry("OUT_OF_MEMORY", SANDBOX_LOST),
-            Map.entry("EVICTED", SANDBOX_LOST),
-            Map.entry("SANDBOX_UNREACHABLE", SANDBOX_LOST),
-            Map.entry("PUSH_GATE_REFUSED", GATE_REFUSED),
-            // spire-publisher outcome JSON.
-            // Held publication failed its authority/head gate after the build already ran.
-            // Repeating the same permit cannot repair either refusal; measured usage still counts.
-            Map.entry("PUBLICATION_PERMIT_EXPIRED", GATE_REFUSED),
-            Map.entry("PERMITTED_HEAD_UNAVAILABLE", GATE_REFUSED),
-            // M4 land fix: the item branch moved after approval, read before the push; a stale parent by name.
-            Map.entry("REMOTE_HEAD_MOVED", NON_FAST_FORWARD),
-            // M4 land fix: the permit's merged base tip cannot excuse the base's paths, so the gate cannot pass it.
-            Map.entry("BASE_TIP_UNAVAILABLE", GATE_REFUSED),
-            // The agent left conflict marks of the init's base merge, so the gate published nothing.
-            Map.entry("MERGE_UNRESOLVED", GATE_REFUSED),
-            Map.entry("PUSH_FAILED", PUSH_TRANSPORT_FAILED),
-            Map.entry("PUBLISHER_FAILED", WORKER_FAILED),
-            Map.entry("VERIFY_PREPARE_FAILED", CLONE_FAILED));
-
-    /**
-     * Canonical names and aliases in one lookup.
-     *
-     * <p>{@code toUnmodifiableMap} throws on a duplicate key, so an alias that shadows a canonical
-     * name fails at class initialisation rather than quietly winning at runtime.
-     */
-    private static final Map<String, RunFailureCause> BY_WIRE_VALUE = Stream.concat(
-                    Stream.of(values()).map(cause -> Map.entry(cause.name(), cause)),
-                    ALIASES.entrySet().stream())
-            .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
-
     private final boolean retryable;
 
     private final boolean agentMayHaveSpent;
@@ -302,7 +257,7 @@ public enum RunFailureCause {
         if (wireValue == null || wireValue.isBlank()) {
             return UNCLASSIFIED;
         }
-        return BY_WIRE_VALUE.getOrDefault(wireValue.strip().toUpperCase(Locale.ROOT), UNCLASSIFIED);
+        return RunFailureWireNames.causeOf(wireValue).orElse(UNCLASSIFIED);
     }
 
     /** The names a writer may legitimately produce, for a check that wants to enumerate them. */

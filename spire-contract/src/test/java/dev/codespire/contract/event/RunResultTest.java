@@ -154,6 +154,17 @@ class RunResultTest {
         assertEquals("TEST-detail", older.detail());
     }
 
+    /** Each older constructor still makes a failure; the facts it does not name are null. */
+    @Test
+    void theConstructorsFromBeforeTheFactsStayValid() {
+        HarnessPayer payer = new HarnessPayer("TEST-member-id", 3);
+        RunResult.RunFailed failed = new RunResult.RunFailed("TEST-run", "WORKER_FAILED", "TEST", true, null, List.of(),
+                payer, null);
+
+        assertNull(failed.facts());
+        assertEquals(payer, failed.payer());
+    }
+
     @Test
     void anExecuteRunNeverPrintsACredential() {
         // A record prints every component, and log.info("dispatching {}", command) is the obvious
