@@ -201,7 +201,12 @@ final class WorkReviewCheckRead {
             unique.putIfAbsent(id, new Job(job.name(), id, job.aggregated()));
             schedule(id, job.name(), "failure");
         }
+        if (!unique.isEmpty()) verifyPaths();
         return List.copyOf(unique.values());
+    }
+
+    private synchronized void verifyPaths() {
+        if (checkout == null) checkout = submit(() -> RelatedCheckFacts.from(source.fetchDiagnosticPaths(ask.repo(), ask.head())));
     }
 
     /** All-checks grouping can only reuse direct jobs. No sibling reads or recursive coverage. */
@@ -242,7 +247,6 @@ final class WorkReviewCheckRead {
         for (Job job : related) {
             String message = message(diagnostics(job.id()));
             if (CheckDiagnostics.UNAVAILABLE.equals(message)) continue;
-            if (checkout == null) checkout = submit(() -> RelatedCheckFacts.from(source.fetchDiagnosticPaths(ask.repo(), ask.head())));
             RelatedCheckFacts files = await(checkout, deadline);
             if (files == null) {
                 incomplete();

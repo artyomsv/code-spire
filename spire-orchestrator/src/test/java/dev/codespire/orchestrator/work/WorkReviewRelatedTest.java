@@ -271,6 +271,11 @@ class WorkReviewRelatedTest {
                 () -> source.read(Duration.ofMillis(500)));
         assertEquals(INSUFFICIENT, evidence.outcome());
         assertEquals(new CheckLogNotice(HEAD, LOG_KIB, 2, 1, 811_008L), evidence.logs());
+        source.tail = new LogTail("WorkGateChannelsIT FAILED", true);
+        WorkReviewChecks.Evidence located = assertTimeoutPreemptively(Duration.ofSeconds(3),
+                () -> source.read(Duration.ofMillis(500)));
+        assertEquals(READY, located.outcome());
+        assertTrue(located.targets().getFirst().message().contains("WorkGateChannelsIT FAILED"));
     }
 
     @Test void repeatedContributorsCanExceedTheRenderedLimitEvenWithinTheJobBudget() {
