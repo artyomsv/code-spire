@@ -37,6 +37,10 @@ final class ReviewPlan {
     static List<Group> resolve(PostComments command, Diff diff, List<Finding> unanchored) {
         var anchored = new LinkedHashMap<String, Group>();
         for (Finding finding : command.findings().findings()) {
+            if (finding.range() == null || finding.path() == null) {
+                unanchored.add(finding);
+                continue;
+            }
             var resolved = Anchors.resolveLine(diff.files(), finding.path(), finding.range().startLine(),
                     finding.range().endLine());
             if (resolved.isEmpty()) {
@@ -102,7 +106,9 @@ final class ReviewPlan {
     private void entries(String heading, List<Finding> findings) {
         boolean first = true;
         for (Finding finding : findings) {
-            String line = "- `" + finding.path() + ":" + finding.range().startLine() + "` — "
+            String place = finding.path() == null ? "" : DroppedFindingsNote.codeSpan(finding.path()
+                    + (finding.range() == null ? "" : ":" + finding.range().startLine())) + " — ";
+            String line = "- " + place
                     + rendering.inline().apply(finding) + "\n";
             // A code span or fence may cross a page break. Escape markup independently of that context.
             line = line.replace("<", "&lt;");

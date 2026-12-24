@@ -315,6 +315,44 @@ class ReviewWorkerTest {
         assertEquals(1, sink.reviewPosts.size());
     }
 
+    private void restartPoster() {
+        var restarted = new ReviewWorker();
+        restarted.scm = worker.scm;
+        restarted.mapper = new ObjectMapper();
+        restarted.idempotency = idempotency;
+        restarted.results = worker.results;
+        worker = restarted;
+    }
+
+    @Test
+    void anOlderUncertainSubmissionIsReconciledBeforeApplyingTheCeiling() {
+        sink.nativeReviews = true;
+        diffText = NEW_FILE_DIFF.replace("+1,3", "+1,51") + "+added\n".repeat(48);
+        var findings = java.util.stream.IntStream.rangeClosed(1, 51)
+                .mapToObj(i -> finding("src/New.java", i)).toList();
+        var command = nativeCommand(findings, ReviewVerdict.APPROVE, true).withRunToken("upgrade");
+        sink.loseResponse = true;
+        worker.postComments(command);
+        assertInstanceOf(ReviewFailed.class, emitted.getLast());
+        restartPoster();
+        sink.bounded = true;
+        worker.postComments(command.withDispatchRevision(1));
+        assertEquals(51, lastCommentsPosted().inline().size());
+        assertEquals(1, sink.reviewPosts.size());
+
+        sink.bounded = false;
+        sink.reviewFailures.add(new BitbucketApiException(503, "POST", "/reviews"));
+        var missed = command.withRunToken("miss");
+        worker.postComments(missed);
+        assertInstanceOf(ReviewFailed.class, emitted.getLast());
+        restartPoster();
+        sink.bounded = true;
+        at(START);
+        worker.postComments(missed.withDispatchRevision(1));
+        assertInstanceOf(IntegrationEvent.PostProgress.class, emitted.getLast());
+        assertEquals(50, sink.reviewPosts.getLast().comments().size());
+    }
+
     @Test
     void boundedReviewKeepsSharedAnchorsAndSettlesOnlyAfterThePacedContinuation() {
         sink.nativeReviews = sink.bounded = true;
@@ -324,6 +362,7 @@ class ReviewWorkerTest {
         for (int i = 1; i <= 51; i++) findings.add(finding("src/New.java", i));
         findings.add(new Finding("src/New.java", new LineRange(51, 51), Severity.BLOCKER, "urgent", null));
         findings.add(finding("missing", 99));
+        findings.add(new Finding(null, null, Severity.INFO, "no location", null));
         var command = postCommand(oneStillOpenVerdict("prior"), findings, null)
                 .withVerdict(ReviewVerdict.REQUEST_CHANGES, ReviewVerdict.REQUEST_CHANGES, true)
                 .withRunToken("paced");
@@ -337,7 +376,9 @@ class ReviewWorkerTest {
         assertTrue(shared.contains("msg 51") && shared.indexOf("urgent") > shared.indexOf("msg 51"));
         assertEquals(1, first.comments().get(1).anchor().newLine().intValue());
         assertTrue(first.bodyMd().contains("msg 99"));
+        assertTrue(first.bodyMd().contains("no location"));
         assertTrue(sink.repliedThreads.isEmpty());
+        restartPoster();
         var next = command.withDispatchRevision(1);
         at(wait.resumeAt().minusMillis(1));
         worker.postComments(next);

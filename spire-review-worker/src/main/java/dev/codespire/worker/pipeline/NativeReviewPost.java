@@ -86,6 +86,8 @@ final class NativeReviewPost {
         List<CommentsPosted.PostedInline> inline = settleInline(review);
         if (!receipt.finished) {
             if (receipt.bodyOnly) {
+                // A body-only receipt from before bounded posting already owns all of its anchors.
+                if (limits != null && primary.receipt.pages == null) planPrimary(new ArrayList<>());
                 String updated = body(review.verdict());
                 if (primary.receipt.pages != null) {
                     var pages = new ReviewPlan(command, rendering, limits)
@@ -111,10 +113,7 @@ final class NativeReviewPost {
         receipt.unanchored = new ArrayList<>();
         if (part.number() == 1) {
             receipt.groups = ReviewPlan.resolve(command, diff, receipt.unanchored);
-            if (limits != null) {
-                receipt.pages = new ReviewPlan(command, rendering, limits).plan(receipt.groups, receipt.unanchored);
-                receipt.unanchored = List.of();
-            }
+            if (limits != null) planPrimary(receipt.groups);
         }
         if (primary.receipt.pages != null) receipt.groups = page().groups();
         receipt.posting = part.number() == 1 ? command.verdict() : ReviewVerdict.COMMENT;
@@ -136,9 +135,18 @@ final class NativeReviewPost {
         part.save();
     }
 
-    private PostedReview findOrPost() {
-        List<InlineComment> comments = receipt.groups.stream()
+    private void planPrimary(List<Group> groups) {
+        receipt.pages = new ReviewPlan(command, rendering, limits).plan(groups, receipt.unanchored);
+        receipt.unanchored = List.of();
+    }
+
+    private List<InlineComment> comments() {
+        return receipt.groups.stream()
                 .map(group -> new InlineComment(group.anchor(), ReviewPlan.inline(group, rendering))).toList();
+    }
+
+    private PostedReview findOrPost() {
+        List<InlineComment> comments = comments();
         PostedReview accepted = receipt.accepted;
         if (accepted != null && (receipt.bodyOnly || complete(accepted)) && (!legacy() || receipt.finished)) {
             return accepted;
@@ -159,6 +167,14 @@ final class NativeReviewPost {
                         accepted.reviewUrl() == null ? remote.reviewUrl() : accepted.reviewUrl());
             }
         } else if (accepted == null) {
+            // A worker upgrade may find an unsettled single-review V7 checkpoint. Keep the original
+            // lookup above intact. Only a definitive miss allows us to repartition the frozen groups.
+            if (limits != null && primary.receipt.pages == null) {
+                planPrimary(receipt.groups);
+                receipt.groups = page().groups();
+                part.save();
+                comments = comments();
+            }
             accepted = new ReviewPostLadder(sink, command, this::submission, part).post(comments);
             if (accepted == null) return null;
         }
