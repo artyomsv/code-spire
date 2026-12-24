@@ -2,13 +2,8 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.*;
 import dev.codespire.contract.work.*;
-import dev.codespire.contract.scm.PullRequestRef;
-import dev.codespire.orchestrator.provider.ProviderInput;
-import dev.codespire.orchestrator.repository.RepositoryInput;
 import dev.codespire.worksource.*;
-import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
-import jakarta.inject.Inject;
 import org.junit.jupiter.api.*;
 import java.util.*;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
@@ -16,18 +11,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** The real aggregate, authority reads and PostgreSQL projections; the forge is TEST WireMock. */
 @QuarkusTest
-class WorkGateChannelsIT extends WorkPolicyFixture {
-    @Inject WorkGateChannels channels;
-    @Inject WorkItemControl control;
-    @Inject WorkActivityConsumer consumer;
-    @Inject dev.codespire.orchestrator.factory.FixPermissionService permissions;
-    UUID reviewer;
-    String recordedFactory="900001";
-    static final String HEAD="b".repeat(40),OLD_HEAD="a".repeat(40),BRANCH="TEST-work-branch";
-
-    @AfterEach void deleteReviewer() throws Exception {
-        if(reviewer!=null){execute("DELETE FROM repository_account WHERE account_id=?",reviewer);execute("DELETE FROM scm_provider WHERE id=?",reviewer);}
-    }
+class WorkGateChannelsIT extends WorkGateFixture {
     WorkGate planGate() throws Exception {
         configureClamp();var running=startSpecification();assertEquals(200,transitions.complete(itemId,completed(running)).status());
         var item=store.load(itemId);assertEquals("waiting_approval",item.workflowStatus());return item.gate();
@@ -44,7 +28,6 @@ class WorkGateChannelsIT extends WorkPolicyFixture {
                 key,signal);
     }
     String command(WorkGate gate) {return "/approve "+gate.id()+" "+gate.generation()+" "+(gate.artifact()==null?"-":gate.artifact());}
-    long resolved() {return store.history(itemId).stream().map(e->(WorkItemEvent)e.payload()).filter(e->"GATE_RESOLVED".equals(e.milestone())).count();}
 
     @Test void ordinaryApprovingWordsCannotAnswerAnOtherwiseEligibleGate() throws Exception {
         var gate=planGate();assertTrue(sources.get(source).orElseThrow().allowedActors().contains("900123"));
@@ -88,31 +71,6 @@ class WorkGateChannelsIT extends WorkPolicyFixture {
         assertEquals("suspended",store.load(itemId).workflowStatus());
     }
 
-    WorkGate landGate() throws Exception {
-        reviewer=UUID.fromString(providers.create(new ProviderInput("TEST-reviewer-"+UUID.randomUUID(),"github",forge.baseUrl(),
-                "bearer",null,"TEST-review-token","900002",true,List.of(),"TEST-renamed-reviewer",null,"REVIEWER")).id());
-        var repo=repositories.get(repository).orElseThrow();
-        repositories.update(repository,repo.revision(),new RepositoryInput("github",forge.baseUrl(),repo.workspace(),repo.slug(),true,reviewer,account));
-        configureClamp();intake.accept(signed("900123"));var item=store.load(itemId);
-        var binding=new WorkRunBinding(itemId,item.generation(),UUID.randomUUID(),"c".repeat(64));
-        var execution=new WorkExecution("TEST-run",binding,HEAD,UUID.randomUUID(),new PullRequestRef(42,forge.baseUrl()+"/"+scope+"/pull/42",false),"TEST-review");
-        var gate=new WorkGate(UUID.randomUUID(),1,"OPEN","land",item.generation(),store.history(itemId).size()+1,item.policyRevision(),item.authority(),HEAD,
-                java.time.Instant.now(),java.time.Instant.now().plusSeconds(3600),null,null,null,null);
-        append(item.decision(item.policyRevision(),item.authority(),item.policy(),"land","waiting_approval","approval_required","GATE_OPENED",gate,item.progress().withExecution(execution))
-                .controlled(new WorkControl("TEST-run",binding,BRANCH,recordedFactory,"900002",null,null,null)));
-        approval("APPROVED",HEAD);
-        forge.stubFor(get(urlEqualTo("/repos/"+scope+"/collaborators/TEST-person/permission")).willReturn(okJson("{\"permission\":\"write\",\"user\":{\"id\":900123}}")));
-        return gate;
-    }
-    void approval(String state,String head) {
-        String review="{\"id\":17,\"state\":\""+state+"\",\"commit_id\":\""+head+"\",\"user\":{\"id\":900123,\"type\":\"User\"}}";
-        forge.stubFor(get(urlEqualTo("/repos/"+scope+"/pulls/42/reviews/17")).willReturn(okJson(review)));
-        forge.stubFor(get(urlEqualTo("/repos/"+scope+"/pulls/42/reviews?per_page=100&page=1")).willReturn(okJson("["+review+"]")));
-        forge.stubFor(get(urlEqualTo("/repos/"+scope+"/pulls/42")).willReturn(okJson("{\"number\":42,\"state\":\"open\",\"merged\":false,\"head\":{\"ref\":\""+BRANCH+"\",\"sha\":\""+HEAD+"\"},\"base\":{\"ref\":\"main\"}}")));
-    }
-    IntegrationEvent.RepositoryActivity event(String kind,String actor) {
-        return new IntegrationEvent.RepositoryActivity(sources.get(source).orElseThrow().repository(),kind,actor,"refs/heads/"+BRANCH,HEAD,42,"17",null,false);
-    }
     void reviewerApproval(String state,String head) {
         String review="{\"id\":17,\"state\":\""+state+"\",\"commit_id\":\""+head+"\",\"user\":{\"id\":900002,\"type\":\"User\"}}";
         forge.stubFor(get(urlEqualTo("/repos/"+scope+"/pulls/42/reviews/17")).willReturn(okJson(review)));
@@ -288,24 +246,6 @@ class WorkGateChannelsIT extends WorkPolicyFixture {
         landGate();control.suspend(itemId,"scm","TEST-takeover","900123",HEAD);
         channels.activity(repository,event("approval","900123"),"TEST-too-late");assertEquals("suspended",store.load(itemId).workflowStatus());assertEquals(0,resolved());
     }
-    @Test void explicitOperatorResumeRequiresVersionAndRefetchesHead()throws Exception {
-        landGate();control.suspend(itemId,"scm","TEST-takeover","900123",HEAD);
-        forge.stubFor(get(urlEqualTo("/repos/"+scope+"/branches/"+BRANCH)).willReturn(okJson("{\"name\":\""+BRANCH+"\",\"commit\":{\"sha\":\""+HEAD+"\"}}")));
-        long version=store.history(itemId).size();
-        assertEquals(409,control.resume(itemId,version+1,"TEST-operator","TEST-reviewed current head").status());
-        assertEquals("suspended",store.load(itemId).workflowStatus());
-        assertEquals(200,control.resume(itemId,version,"TEST-operator","TEST-reviewed current head").status());
-        var resumed=store.load(itemId);assertEquals(2,resumed.generation());assertEquals("TEST-operator",resumed.control().operator());
-        assertEquals(HEAD,resumed.control().observedHead());assertEquals("TEST-reviewed current head",resumed.control().note());
-        forge.verify(getRequestedFor(urlEqualTo("/repos/"+scope+"/branches/"+BRANCH)));
-    }
-    @Test void retiredItemNeverResumes()throws Exception {
-        landGate();control.retire(itemId,"TEST-retired","TEST-confirmed deleted");
-        assertEquals("retired",store.load(itemId).workflowStatus());
-        assertEquals(409,control.resume(itemId,store.history(itemId).size(),"TEST-operator","TEST-retry").status());
-        assertEquals(409,transitions.resume(itemId,store.history(itemId).size(),true).status());
-        assertEquals("retired",store.load(itemId).workflowStatus());
-    }
     @Test void resumeRequiresOperatorNote() throws Exception {
         landGate();control.suspend(itemId,"scm","TEST-takeover","900123",HEAD);
         assertThrows(jakarta.ws.rs.BadRequestException.class,()->control.resume(itemId,store.history(itemId).size(),"TEST-operator"," "));
@@ -315,10 +255,6 @@ class WorkGateChannelsIT extends WorkPolicyFixture {
         landGate();control.suspend(itemId,"scm","TEST-takeover","900123",HEAD);
         assertThrows(jakarta.ws.rs.BadRequestException.class,()->control.resume(itemId,store.history(itemId).size()," ","TEST resume"));
         assertEquals("suspended",store.load(itemId).workflowStatus());
-    }
-    void append(WorkItemEvent item) {
-        QuarkusTransaction.requiringNew().run(()->{try(var c=dataSource.getConnection()){store.appendDecision(c,store.history(itemId),item,"TEST-fixture");}
-            catch(Exception failure){throw new IllegalStateException(failure);}});
     }
     IntegrationEvent.RepositoryActivity push(String actor,String name)throws Exception {
         var root=mapper.createObjectNode().put("ref","refs/heads/"+BRANCH).put("after",HEAD);

@@ -25,7 +25,7 @@ ManualCommandReceived(repo: dev.codespire.contract.scm.RepoRef, prId: long, comm
 PullRequestClosed(repo: dev.codespire.contract.scm.RepoRef, prId: long, reason: dev.codespire.contract.event.IntegrationEvent$CloseReason)
 PullRequestEventReceived(repo: dev.codespire.contract.scm.RepoRef, prId: long, action: dev.codespire.contract.event.IntegrationEvent$PrAction, title: java.lang.String, description: java.lang.String, sourceBranch: java.lang.String, targetBranch: java.lang.String, headCommit: java.lang.String, author: dev.codespire.contract.scm.Author, htmlUrl: java.lang.String, providerType: java.lang.String, fromFork: java.lang.Boolean)
 PushReceived(repo: dev.codespire.contract.scm.RepoRef, ref: java.lang.String, commits: java.util.List<java.lang.String>)
-RepositoryActivity(repo: dev.codespire.contract.scm.RepoRef, kind: java.lang.String, actorId: java.lang.String, branch: java.lang.String, head: java.lang.String, prId: long, reviewId: java.lang.String, commentId: java.lang.String, fixCommand: boolean, mergedBy: java.lang.String)
+RepositoryActivity(repo: dev.codespire.contract.scm.RepoRef, kind: java.lang.String, actorId: java.lang.String, branch: java.lang.String, head: java.lang.String, prId: long, reviewId: java.lang.String, commentId: java.lang.String, fixCommand: boolean, mergedBy: java.lang.String, attribution: dev.codespire.contract.event.ActivityAttribution)
 ReviewFailed(reviewId: java.lang.String, commit: java.lang.String, phase: java.lang.String, error: java.lang.String, retryable: boolean, attempt: int, credentialRejected: boolean, llmKeyId: java.lang.String)
 ReviewGenerated(reviewId: java.lang.String, prId: long, commit: java.lang.String, result: dev.codespire.contract.review.ReviewResult, verdicts: java.util.List<dev.codespire.contract.review.FindingVerdict>, reconcileUsage: dev.codespire.contract.review.ModelUsage, run: java.lang.Integer)
 TurnCapNotified(reviewId: java.lang.String, threadRef: dev.codespire.contract.scm.ThreadRef, commentId: java.lang.String)
@@ -108,6 +108,9 @@ RepositoryRegistration(registrationId: java.util.UUID, revision: long, providerT
 # RepositoryDelivery
 RepositoryDelivery(repositoryId: java.util.UUID, registrationId: java.util.UUID, registrationRevision: long, providerType: java.lang.String, forgeOrigin: java.lang.String, eventKind: dev.codespire.contract.event.RepositoryEventKind, deliveryId: java.lang.String, event: dev.codespire.contract.event.IntegrationEvent)
 
+# ActivityAttribution
+ActivityAttribution(bot: boolean, login: java.lang.String, action: java.lang.String)
+
 # WorkRunBinding
 WorkRunBinding(workItemId: java.lang.String, generation: long, buildAttemptId: java.util.UUID, preparationBinding: java.lang.String)
 
@@ -127,7 +130,10 @@ WorkAcceptance(gateId: java.util.UUID, resolver: java.lang.String, note: java.la
 PullRequestRef(number: long, url: java.lang.String, draft: java.lang.Boolean)
 
 # WorkControl
-WorkControl(runId: java.lang.String, build: dev.codespire.contract.work.WorkRunBinding, branch: java.lang.String, factoryActor: java.lang.String, reviewerActor: java.lang.String, operator: java.lang.String, note: java.lang.String, observedHead: java.lang.String, trackerActor: java.lang.String)
+WorkControl(runId: java.lang.String, build: dev.codespire.contract.work.WorkRunBinding, branch: java.lang.String, factoryActor: java.lang.String, reviewerActor: java.lang.String, operator: java.lang.String, note: java.lang.String, observedHead: java.lang.String, trackerActor: java.lang.String, takeover: dev.codespire.contract.work.WorkControl$Takeover)
+
+# Takeover
+Takeover(login: java.lang.String, action: java.lang.String)
 
 # WorkVerification
 WorkVerification(attemptId: java.util.UUID, head: java.lang.String, outcome: dev.codespire.contract.work.WorkVerification$Outcome, reason: java.lang.String, checks: java.util.List<dev.codespire.contract.work.WorkVerification$CheckResult>)
