@@ -109,6 +109,33 @@ class PostPendingStoreIT {
     }
 
     @Test
+    void aClaimSurvivesLostDispatchAndCannotRescheduleAReplacement() {
+        String id = reviewId();
+        PostComments sent = start(id);
+        PostRun run = PostRun.of(sent);
+        assertTrue(store.hold(sent));
+        store.dispatched(run);
+        assertEquals(1, store.failureAttempt(run));
+        java.time.Instant due = java.time.Instant.now().plusSeconds(3600);
+        assertTrue(store.schedule(run, 2, due));
+        assertEquals(0, store.failureAttempt(run));
+        ReviewProjection.RetryClaim first = claim(id, due.plusSeconds(1));
+        assertTrue(store.current(first));
+        assertEquals("pending", first.postState());
+        ReviewProjection.RetryClaim recovered = claim(id, due.plusSeconds(125));
+        assertFalse(store.current(first));
+        assertTrue(store.current(recovered));
+        start(id);
+        projection.rescheduleRetry(recovered, due);
+        assertFalse(store.current(recovered));
+        assertFalse(projection.claimDueRetries(due.plusSeconds(300)).contains(id));
+    }
+
+    private ReviewProjection.RetryClaim claim(String id, java.time.Instant now) {
+        return projection.claimRuns(now).stream().filter(row -> row.reviewId().equals(id)).findFirst().orElseThrow();
+    }
+
+    @Test
     void missingAndDamagedRowsStillBelongToPosting() throws Exception {
         String id = reviewId();
         PostComments sent = start(id);

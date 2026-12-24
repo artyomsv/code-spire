@@ -24,7 +24,7 @@ import java.util.Optional;
  * already sent its post, into that {@code PostComments} again.
  *
  * <p>Because the wait lives in the database rather than on a thread, a retry survives an orchestrator
- * restart, and {@link ReviewProjection#claimRuns} clears the due time in the same statement that
+ * restart, and {@link ReviewProjection#claimRuns} leases a post or clears a pre-post retry in the statement that
  * reads it — so overlapping sweeps, or replicas, cannot dispatch one attempt twice.
  */
 @ApplicationScoped
@@ -122,6 +122,7 @@ public class ReviewRetryScheduler {
             return;
         }
         commands.emit(held.orElseThrow().withScmCredential(credential.orElseThrow()));
+        posts.dispatched(run);
     }
 
     private void fail(PostRun run, String note) {

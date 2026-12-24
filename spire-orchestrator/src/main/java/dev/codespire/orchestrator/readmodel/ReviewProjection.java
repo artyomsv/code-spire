@@ -448,7 +448,7 @@ public class ReviewProjection {
         broadcast(reviewId);
     }
 
-    public record RetryClaim(String reviewId, String commit, String token, String postState) {}
+    public record RetryClaim(String reviewId, String commit, String token, String postState, Timestamp lease) {}
 
     public List<String> claimDueRetries(Instant now) {
         return claimRuns(now).stream().map(RetryClaim::reviewId).toList();
@@ -459,15 +459,17 @@ public class ReviewProjection {
         List<RetryClaim> claimed = new ArrayList<>();
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
-                     UPDATE review_status SET retry_at = NULL, updated_at = now()
+                     UPDATE review_status SET retry_at = CASE WHEN post_state = 'pending' THEN ?::timestamptz END, updated_at = now()
                       WHERE retry_at IS NOT NULL AND retry_at <= ? AND archived_at IS NULL
                         AND (post_state IS NULL OR post_state = 'pending') AND lower(status) = 'reviewing'
-                      RETURNING review_id, commit_sha, run_token, post_state
+                      RETURNING review_id, commit_sha, run_token, post_state, retry_at
                      """)) {
-            ps.setTimestamp(1, Timestamp.from(now));
+            ps.setTimestamp(1, Timestamp.from(now.plusSeconds(120)));
+            ps.setTimestamp(2, Timestamp.from(now));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    claimed.add(new RetryClaim(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)));
+                    claimed.add(new RetryClaim(rs.getString(1), rs.getString(2), rs.getString(3),
+                            rs.getString(4), rs.getTimestamp(5)));
                 }
             }
         } catch (SQLException e) {
@@ -489,13 +491,14 @@ public class ReviewProjection {
         update("""
                 UPDATE review_status SET retry_at = ?, updated_at = now() WHERE review_id = ?
                   AND commit_sha = ? AND run_token IS NOT DISTINCT FROM ? AND post_state IS NOT DISTINCT FROM ?
-                  AND retry_at IS NULL AND archived_at IS NULL AND lower(status) = 'reviewing'
+                  AND retry_at IS NOT DISTINCT FROM ? AND archived_at IS NULL AND lower(status) = 'reviewing'
                 """, ps -> {
             ps.setTimestamp(1, Timestamp.from(dueAt));
             ps.setString(2, run.reviewId());
             ps.setString(3, run.commit());
             ps.setString(4, run.token());
             ps.setString(5, run.postState());
+            ps.setTimestamp(6, run.lease());
         });
     }
 

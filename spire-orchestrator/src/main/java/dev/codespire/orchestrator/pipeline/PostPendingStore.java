@@ -99,10 +99,11 @@ public class PostPendingStore {
              PreparedStatement ps = c.prepareStatement("""
                      SELECT 1 FROM review_status WHERE review_id = ? AND commit_sha = ?
                        AND run_token IS NOT DISTINCT FROM ? AND post_state IS NOT DISTINCT FROM ?
-                       AND archived_at IS NULL AND retry_at IS NULL AND lower(status) = 'reviewing'
+                       AND archived_at IS NULL AND retry_at IS NOT DISTINCT FROM ? AND lower(status) = 'reviewing'
                      """)) {
             new PostRun(claim.reviewId(), claim.commit(), claim.token()).bind(ps);
             ps.setString(4, claim.postState());
+            ps.setTimestamp(5, claim.lease());
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next();
             }

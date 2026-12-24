@@ -118,7 +118,7 @@ class ReviewRetrySchedulerTest {
     void transientStorageFailureRestoresOnlyTheClaimedRun() {
         readFailure = new IllegalStateException("database offline");
         scheduler(Optional.empty()).dispatchDueRetries();
-        assertEquals(List.of(new RetryClaim(REVIEW_ID, COMMIT, RUN_TOKEN, phase)), deferred);
+        assertEquals(List.of(new RetryClaim(REVIEW_ID, COMMIT, RUN_TOKEN, phase, null)), deferred);
         assertTrue(emitted.isEmpty());
         assertTrue(failures.isEmpty());
     }
@@ -168,7 +168,7 @@ class ReviewRetrySchedulerTest {
         return new ReviewProjection() {
             @Override
             public List<RetryClaim> claimRuns(Instant now) {
-                return List.of(new RetryClaim(REVIEW_ID, COMMIT, RUN_TOKEN, phase));
+                return List.of(new RetryClaim(REVIEW_ID, COMMIT, RUN_TOKEN, phase, null));
             }
 
             @Override
@@ -182,6 +182,7 @@ class ReviewRetrySchedulerTest {
         return new PostPendingStore() {
             @Override void underLock(String id, Runnable work) { work.run(); }
             @Override boolean current(RetryClaim due) { return token.equals(due.token()); }
+            @Override void dispatched(PostRun run) { assertEquals(RUN_TOKEN, run.token()); }
             @Override void done(PostRun run) { released.add(run.reviewId()); }
 
             @Override
