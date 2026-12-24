@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.HarnessSignInCommand;
@@ -136,5 +137,61 @@ class DrainAtTheDispatchersTest {
         worker.onCommand(message(SignInWorkerFixture.start(SignInWorkerFixture.SIGN_IN)));
 
         assertTrue(worker.hand.isEmpty());
+    }
+
+    @Test
+    void aSignInThatNoThreadTookGivesItsPermitBack() {
+        HarnessSignInWorker worker = signIns.worker();
+        worker.threads = task -> { throw new IllegalStateException("TEST no thread"); };
+        for (int i = 0; i < HarnessSignInWorker.START_PERMITS; i++) {
+            starts(worker);
+        }
+        List<Runnable> begun = new ArrayList<>();
+        worker.threads = begun::add;
+
+        starts(worker);
+
+        assertEquals(1, begun.size(), "this worker would start no sign-in until it is started again");
+    }
+
+    /** An error is no failure that anybody reports, and the drain would wait for this sign-in for ever. */
+    @Test
+    void aSignInThatEndsWithAnErrorIsNotInHand() {
+        HarnessSignInWorker worker = signIns.worker();
+        signIns.runtime.onStart = steps -> { throw new AssertionError("TEST error"); };
+        worker.threads = task -> assertThrows(AssertionError.class, task::run);
+
+        starts(worker);
+
+        assertTrue(worker.hand.isEmpty());
+    }
+
+    /** The orchestrator sends it again. A record that nobody acks grows old and fails the channel. */
+    @Test
+    void aSignInThatIsOneTooManyIsAcked() {
+        HarnessSignInWorker worker = signIns.worker();
+        worker.threads = task -> { };
+
+        for (int i = 0; i <= HarnessSignInWorker.START_PERMITS; i++) {
+            starts(worker);
+        }
+
+        assertEquals(HarnessSignInWorker.START_PERMITS + 1, acks.get());
+    }
+
+    @Test
+    void aSignInThatComesDuringAStopIsAckedAndDoesNotBegin() {
+        HarnessSignInWorker worker = signIns.worker();
+        worker.threads = task -> { throw new AssertionError("a sign-in began in a stop"); };
+        worker.units.stopAll();
+
+        starts(worker);
+
+        assertEquals(1, acks.get());
+        assertTrue(worker.hand.isEmpty());
+    }
+
+    private void starts(HarnessSignInWorker worker) {
+        worker.onCommand(message(SignInWorkerFixture.start(SignInWorkerFixture.SIGN_IN))).toCompletableFuture().join();
     }
 }

@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -145,6 +146,34 @@ class WorkerDrainTest {
 
         assertEquals("", answer());
         assertEquals(2, done.size(), "the drain does not begin again: " + done);
+    }
+
+    /** It looks each second, so what it says at each look would fill the log. */
+    @Test
+    void anAnswerIsTakenBackOnceForEachPublication() throws IOException {
+        ask();
+        drain.look();
+        assertEquals("", lookedAndLogged(), "nothing came after the end");
+
+        hand.during("TEST-publication", () -> {
+            assertTrue(lookedAndLogged().contains("has work again"), "guards the guard: this log is read");
+            assertEquals("", lookedAndLogged());
+        });
+    }
+
+    private String lookedAndLogged() {
+        return LoggedText.of(WorkerDrain.class, drain::look);
+    }
+
+    /** The script takes a file that it sees for the whole answer, so half of one must never be there. */
+    @Test
+    void anAnswerThatCannotBeWrittenIsNotThereAndEndsNoLook() throws IOException {
+        Files.createDirectory(directory.resolve(WorkerDrain.ENDED + ".part"));
+        ask();
+
+        assertDoesNotThrow(drain::look);
+
+        assertFalse(has(WorkerDrain.ENDED));
     }
 
     @Test
