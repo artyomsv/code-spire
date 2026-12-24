@@ -9,10 +9,10 @@ import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -101,13 +101,25 @@ class WorkTicketReplyOutboxIT extends WorkTicketCommandFixture {
             } catch (SQLException failure) { throw new IllegalStateException(failure); }
         });
         UUID draft = WorkSourceEffects.draftId(attempt);
-        String read = path + "/comments?per_page=100&page=1";
-        forge.stubFor(get(urlEqualTo(read)).willReturn(aResponse().withStatus(503).withFixedDelay(3000)));
-        FutureTask<Boolean> sending = new FutureTask<>(() -> effects.dispatch(draft));
+        CountDownLatch reading = new CountDownLatch(1);
+        CountDownLatch takenOver = new CountDownLatch(1);
+        WorkSourceEffects outbox = outbox(new SilentTracker() {
+            @Override public Set<Capability> capabilities() { return Set.of(Capability.COMMENT); }
+            @Override public String comment(WorkIssueLocation issue, String text, String key) {
+                return WorkSourceException.beforeWrite(() -> {
+                    reading.countDown();
+                    await().until(() -> takenOver.getCount() == 0);
+                    throw new WorkSourceException("TEST-outage");
+                });
+            }
+        });
+        FutureTask<Boolean> sending = new FutureTask<>(() -> outbox.dispatch(draft));
         Thread.ofVirtual().start(sending);
-        await().atMost(Duration.ofSeconds(5)).until(() -> !forge.findAll(getRequestedFor(urlEqualTo(read))).isEmpty());
+        assertTrue(reading.await(10, TimeUnit.SECONDS));
 
         control.suspend(itemId, "scm", "TEST-takeover-" + attempt, "900123", null);
+        assertEquals("uncertain", effects.status(draft).state(), "the takeover came while the row was claimed, and passed over it");
+        takenOver.countDown();
 
         assertFalse(sending.get(15, TimeUnit.SECONDS));
         assertEquals("refused", effects.status(draft).state());
@@ -137,14 +149,8 @@ class WorkTicketReplyOutboxIT extends WorkTicketCommandFixture {
     void aTrackerThatTakesNoCommentsGetsNone() throws Exception {
         WorkGate gate = planGate();
         says(70305, "/approve looks good", gate.openedAt().plusSeconds(1));
-        WorkSourceEffects other = new WorkSourceEffects();
-        other.dataSource = dataSource;
-        other.store = store;
-        other.mapper = mapper;
-        other.encryption = encryption;
-        other.sources = new SilentTracker();
 
-        assertFalse(other.dispatch(replyTo(itemId, 70305)));
+        assertFalse(outbox(new SilentTracker()).dispatch(replyTo(itemId, 70305)));
 
         assertEquals("refused", effects.status(replyTo(itemId, 70305)).state());
         assertEquals("comment_unsupported", effects.status(replyTo(itemId, 70305)).reason());
@@ -156,18 +162,27 @@ class WorkTicketReplyOutboxIT extends WorkTicketCommandFixture {
                 "TEST-ended", "GATE_SUPERSEDED", gate.resolve("SUPERSEDED", null, "TEST-ended", null), item.progress()));
     }
 
-    /** The real registration, and a client that can do nothing. */
-    private final class SilentTracker extends WorkSourceRegistry {
-        @Override public Optional<Source> get(UUID id) { return sources.get(id); }
-        @Override public WorkSource client(Source source) {
-            return new WorkSource() {
-                @Override public Set<Capability> capabilities() { return Set.of(); }
-                @Override public WorkPage<WorkIssueLocation> candidates(String cursor) { throw new AssertionError("candidates"); }
-                @Override public Fetch fetch(WorkIssueLocation issue) { throw new AssertionError("fetch"); }
-                @Override public WorkPage<LabelEvent> labelEvents(WorkIssueLocation issue, String cursor) { throw new AssertionError("labels"); }
-                @Override public String comment(WorkIssueLocation issue, String text, String key) { throw new AssertionError("comment"); }
-                @Override public void transition(WorkIssueLocation issue, String status, String key) { throw new AssertionError("transition"); }
-            };
-        }
+    /** The outbox on the real rows and registration, with this client as the tracker. */
+    private WorkSourceEffects outbox(WorkSource tracker) {
+        WorkSourceEffects outbox = new WorkSourceEffects();
+        outbox.dataSource = dataSource;
+        outbox.store = store;
+        outbox.mapper = mapper;
+        outbox.encryption = encryption;
+        outbox.sources = new WorkSourceRegistry() {
+            @Override public Optional<Source> get(UUID id) { return sources.get(id); }
+            @Override public WorkSource client(Source source) { return tracker; }
+        };
+        return outbox;
+    }
+
+    /** A client that can do nothing. */
+    private static class SilentTracker implements WorkSource {
+        @Override public Set<Capability> capabilities() { return Set.of(); }
+        @Override public WorkPage<WorkIssueLocation> candidates(String cursor) { throw new AssertionError("candidates"); }
+        @Override public Fetch fetch(WorkIssueLocation issue) { throw new AssertionError("fetch"); }
+        @Override public WorkPage<LabelEvent> labelEvents(WorkIssueLocation issue, String cursor) { throw new AssertionError("labels"); }
+        @Override public String comment(WorkIssueLocation issue, String text, String key) { throw new AssertionError("comment"); }
+        @Override public void transition(WorkIssueLocation issue, String status, String key) { throw new AssertionError("transition"); }
     }
 }
