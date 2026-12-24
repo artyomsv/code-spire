@@ -108,7 +108,8 @@ final class HeldBuildRows {
     /**
      * Whether this worker still has something to say about a run: a stored result that the broker has not taken, a permit
      * that went back, or the end of a publication that it claimed. A publisher may have pushed before anybody recorded it.
-     * Its recovery reads that end within seconds, unless another worker took the publication over.
+     * Its recovery takes that publication back within seconds, also when it failed before a publisher was started, unless
+     * another worker took it over.
      */
     static boolean isUnsent(Connection c, String runId, String ownerId) throws SQLException {
         return isPublishedBy(c, runId, ownerId)

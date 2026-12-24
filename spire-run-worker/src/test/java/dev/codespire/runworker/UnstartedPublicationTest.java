@@ -58,6 +58,30 @@ class UnstartedPublicationTest extends HeldBuildCase {
 
         fixture.builds.recover();
 
+        assertItsEndIsReported();
+    }
+
+    /** The answer to its claim did not come, so nothing marked this worker's own lease as over. */
+    @Test
+    void itEndsAlsoWhenThisWorkerHoldsItsLease() throws SQLException {
+        execute("UPDATE runworker.run_lease SET preserved_at=NULL,heartbeat_at=now()+interval '2 days' WHERE run_id=?",
+                held.runId());
+        fixture.builds.leases = new WorkspaceLeases() {
+            @Override public Optional<Instant> staleBefore(Duration staleAfter) {
+                return Optional.of(longAfterThePermit());
+            }
+
+            @Override public void preserve(String runId) {
+                leases.preserve(runId); // The lease is of the worker that claimed the permit, and that is this one.
+            }
+        };
+
+        fixture.builds.recover();
+
+        assertItsEndIsReported();
+    }
+
+    private void assertItsEndIsReported() {
         assertEquals("finished", rowOf(held).state());
         assertEquals("PUBLISHER_FAILED", failureOf(held).cause());
         assertEquals(Boolean.FALSE, failureOf(held).facts().pushed(), "no publisher was started, so a person may be told that");

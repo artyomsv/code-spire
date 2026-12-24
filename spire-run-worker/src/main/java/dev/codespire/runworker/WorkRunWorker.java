@@ -176,6 +176,9 @@ public class WorkRunWorker {
         try {
             var unit=units().recoverable(held,places);
             if("publishing".equals(held.state())) {
+                // No thread here publishes it: this one entered it alone. A lease of this worker is what a failure left, and it
+                // would be kept fresh for ever. A stop leaves its lease to age, for the next worker.
+                if(!registry.isStopping())leases.preserve(id);
                 if(unit.isEmpty())new UnstartedPublication(this,publication).endWhenOver(held,horizon);
                 else if(store.claimPublicationRecovery(id,horizon))
                     new HeldPublication(this,publication).publish(store.find(id).orElseThrow(),unit.orElseThrow());

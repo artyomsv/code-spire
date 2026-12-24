@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -107,10 +108,36 @@ class DrainDuringRecoveryTest extends HeldBuildCase {
         assertTrue(fixture.builds.hand.isEmpty(), "a drain would never end");
     }
 
+    /** Its lease is this worker's own, and nothing else marks it as over: the heartbeat would keep it fresh for ever. */
     @Test
     void aDrainWaitsForAPublicationThatFailedAfterItsClaim() {
+        RunCommand.ExecuteWorkRun held = failedAfterItsClaim();
+        assertEquals(unsent(held), fixture.builds.hand.names());
+
+        fixture.builds.recover();
+
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(held).terminal());
+        assertTrue(fixture.builds.hand.isEmpty(), "a drain would never end");
+    }
+
+    /** The next worker takes it when the lease is old. This one may be cut at any moment. */
+    @Test
+    void aStoppingWorkerDoesNotTakeAFailedPublicationBack() {
+        RunCommand.ExecuteWorkRun held = failedAfterItsClaim();
+        fixture.builds.registry.stop();
+
+        fixture.builds.recover();
+
+        assertEquals("publishing", rowOf(held).state());
+        assertFalse(leases.find(held.runId()).orElseThrow().preserved());
+        assertEquals(List.of(), fixture.events, "no publisher was asked for");
+    }
+
+    /** The claim is committed, and its answer does not come back. */
+    private RunCommand.ExecuteWorkRun failedAfterItsClaim() {
         RunCommand.ExecuteWorkRun held = fixture.waiting();
         runs.acknowledged(HeldBuildFixture.ready(held));
+        WorkPublicationClaims real = fixture.builds.publications;
         fixture.builds.publications = new WorkPublicationClaims() {
             @Override
             public boolean claim(RunCommand.PublishWorkRun request) {
@@ -120,8 +147,10 @@ class DrainDuringRecoveryTest extends HeldBuildCase {
         };
 
         assertThrows(IllegalStateException.class, () -> fixture.builds.publish(permitOf(held)));
-
-        assertEquals(unsent(held), fixture.builds.hand.names());
+        fixture.builds.publications = real;
+        assertEquals("publishing", rowOf(held).state());
+        assertFalse(leases.find(held.runId()).orElseThrow().preserved(), "the case this test is for");
+        return held;
     }
 
     @Test
