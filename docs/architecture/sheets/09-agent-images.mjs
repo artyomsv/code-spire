@@ -79,5 +79,10 @@ export default {
       'The Claude Code flags were measured on CLI 2.1.319 and again on 2.1.345. A CLI upgrade must run the canary tests again.',
       'Both images are built from `deploy/agent`, on `node:22-trixie-slim`.',
     ] },
+    { h: 'An image with a toolchain', items: [
+      '`spire-agent-codex-java25` is the Codex image with JDK 25, for a repository that builds Java. The repository\'s wrapper brings Gradle or Maven.',
+      'The operator lists such images by name in `SPIRE_FACTORY_TOOLCHAIN_IMAGES`. A repository\'s build setup picks a name, never an image reference.',
+      'The name is part of the approved preparation. Each build of the item and its check commands run in that image; reviews, drafts and `/fix` do not.',
+    ] },
   ],
 };
