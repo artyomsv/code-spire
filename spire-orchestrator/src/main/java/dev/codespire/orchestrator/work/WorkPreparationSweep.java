@@ -284,7 +284,8 @@ public class WorkPreparationSweep {
                 + "- Plan: one step, built from " + winner.harness() + " on " + winner.model()
                 + (winner.toolchain() == null ? "" : " in the agent image " + winner.toolchain()) + "\n"
                 + "- Starts from `" + winner.baseBranch() + "` at `" + winner.baseCommit() + "`\n\n"
-                + "Editing this ticket does not change what was prepared; prepare it again to pick up an edit." + WorkDraftComments.internet(winner.agentInternet());
+                + "Editing this ticket does not change what was prepared; prepare it again to pick up an edit." + WorkDraftComments.internet(winner.agentInternet())
+                + WorkGateCommand.invitation(prepared.gate(), UntrustedText.Markup.of(prepared.issue().ref().type()));
         try { effects.enqueue(UUID.randomUUID(), id, revision, WorkSourceEffects.Kind.COMMENT, text); }
         catch (RuntimeException failure) {
             // The preparation stands. A missing comment is worth a log line, not an undone registration.

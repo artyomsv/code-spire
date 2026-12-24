@@ -168,12 +168,14 @@ public class WorkDraftTransitions {
         store.appendDecision(locked.c(), locked.history(), next, "draft-written:" + result.attempt());
         String opened = WorkDraftComments.internet(internet.get(locked.c(), item.repositoryId()).setting());
         PlanReview review = specification ? null : PlanReview.inspect(next, validated.plan().steps());
-        comments.enqueue(locked.c(), next, markup -> specification ? WorkDraftComments.specification(text, sha256, markup)
-                : WorkDraftComments.plan(validated.plan(), sha256, markup, review) + opened);
         List<EventEnvelope> history = store.history(item.workItemId());
         WorkItemEvent after = WorkDraftLifecycle.afterWritten(next,
                 new WorkItemLifecycle.GateOpening(history.size(), clock.now(), UUID.randomUUID()),
                 review != null && !review.findings().isEmpty());
+        // The comment names the decision it opens, so it is written once the gate is known, in this same transaction.
+        WorkGate gate = after.gate();
+        comments.enqueue(locked.c(), next, markup -> (specification ? WorkDraftComments.specification(text, sha256, markup)
+                : WorkDraftComments.plan(validated.plan(), sha256, markup, review) + opened) + WorkGateCommand.invitation(gate, markup));
         if ("DRAFT_APPROVED".equals(after.milestone())) {
             store.appendDecision(locked.c(), history, after, "draft-approved:" + result.attempt());
             after = registration.afterApproval(locked.c(), store.history(item.workItemId()), after);

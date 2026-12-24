@@ -18,17 +18,18 @@ import java.util.concurrent.*;
 /**
  * One durable write claim. Uncertain outcomes are inspected, never blindly sent a second time.
  *
- * <p>Two classes of row (M4 land, spec §7.7, A1). A {@code phase} row is bound to the revision and phase that
+ * <p>Four classes of row (M4 land, spec §7.7, A1). A {@code phase} row is bound to the revision and phase that
  * enqueued it and to that phase's current policy mode. A {@code post_land} row is the ticket after land: enqueued
  * with WORK_ITEM_LANDED and sent whatever the item's phase or status afterwards, checked against the repository's
  * ticket rule instead of a phase mode. A {@code draft} row (M4 slice 3) is a written specification or plan on the
  * ticket: bound to the generation and the draft attempt, sent like a post-land comment whatever the item does next, and
- * refused by a takeover or a new generation.
+ * refused by a takeover or a new generation. A {@code reply} row tells a person why their command did nothing: sent as a
+ * draft row is, and kept through a takeover.
  */
 @ApplicationScoped
 public class WorkSourceEffects {
     private static final org.jboss.logging.Logger LOG=org.jboss.logging.Logger.getLogger(WorkSourceEffects.class);
-    static final String PHASE="phase", POST_LAND="post_land", DRAFT="draft";
+    static final String PHASE="phase", POST_LAND="post_land", DRAFT="draft", REPLY="reply";
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
     @Inject WorkSourceRegistry sources;
@@ -99,13 +100,29 @@ public class WorkSourceEffects {
 
     /** On the caller's connection, in the transaction that records the artifact; a redelivery finds its {@link #draftId row}. */
     void enqueueDraft(Connection c, DraftComment row) throws SQLException {
-        UUID id = draftId(row.attempt());
+        enqueueComment(c, draftId(row.attempt()), row.itemId(), DRAFT, row.text());
+    }
+
+    /** The reply to a refused command: the item, the delivery it answers, and the text to post. */
+    record CommandReply(String itemId, String channel, String delivery, String text) {}
+
+    /** On the caller's connection, in the transaction that writes the delivery's receipt. */
+    void enqueueReply(Connection c, CommandReply row) throws SQLException {
+        enqueueComment(c, replyId(row.itemId(), row.channel(), row.delivery()), row.itemId(), REPLY, row.text());
+    }
+
+    /** One reply per delivery. */
+    static UUID replyId(String itemId, String channel, String delivery) {
+        return UUID.nameUUIDFromBytes(("command-reply:"+itemId+":"+channel+":"+delivery).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private void enqueueComment(Connection c, UUID id, String itemId, String effectClass, String text) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
                 INSERT INTO work_tracker_outbox(effect_id,work_item_id,generation,item_revision,phase,payload,effect_class)
-                SELECT ?,id,generation,revision,phase,?,'draft' FROM work_item WHERE id=?
+                SELECT ?,id,generation,revision,phase,?,? FROM work_item WHERE id=?
                 ON CONFLICT(effect_id) DO NOTHING
                 """)) {
-            ps.setObject(1,id); ps.setBytes(2,encode(id,new Intent(Kind.COMMENT,row.text()))); ps.setString(3,row.itemId());
+            ps.setObject(1,id); ps.setBytes(2,encode(id,new Intent(Kind.COMMENT,text))); ps.setString(3,effectClass); ps.setString(4,itemId);
             ps.executeUpdate();
         }
     }
@@ -166,8 +183,8 @@ public class WorkSourceEffects {
         WorkSourceRegistry.Source source=sources.get(item.sourceId()).orElseThrow();
         if(!source.enabled()) { mark(id,effect.state(),effect.state().equals("pending")?"refused":"uncertain",null,"source_unavailable");return false; }
         if(effect.state().equals("uncertain")) return recover(effect,item,source);
-        // A draft comment is sent as a post-land comment is: only the generation must still match.
-        if(POST_LAND.equals(effect.effectClass()) || DRAFT.equals(effect.effectClass())) return dispatchPostLand(effect,item,source);
+        // A draft comment or a reply is sent as a post-land comment is: only the generation must still match.
+        if(Set.of(POST_LAND,DRAFT,REPLY).contains(effect.effectClass())) return dispatchPostLand(effect,item,source);
         Optional<WorkPolicy.Phase> phase=phase(item.phase());
         // A phase row on an item past its phases (complete) has no mode to check; it is refused, never thrown on every pass.
         if(phase.isEmpty() || phase(effect.phase()).isEmpty()) { mark(id,"pending","refused",null,"unknown_phase");return false; }

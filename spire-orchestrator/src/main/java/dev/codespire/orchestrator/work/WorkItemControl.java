@@ -99,9 +99,22 @@ public class WorkItemControl {
             if(accounts.resolve(repository,role).map(account->actor.equals(account.botAccountId())).orElse(false))return true;
         return false;
     }
-    void trackerActivity(String id,dev.codespire.worksource.WorkSourceActivity activity,WorkActivityPoller.Interval interval) {
-        String actor=activity.retired()?null:activity.actorId();
-        change(id,new Activity("tracker",activity.id(),actor,null,activity.retired(),null,null),interval);
+    /** The tracker says the ticket was deleted or moved. */
+    void trackerRetired(String id,String delivery,WorkActivityPoller.Interval interval) {
+        change(id,new Activity("tracker",delivery,null,null,true,null,null),interval);
+    }
+    /**
+     * A comment on the ticket is recorded and changes nothing (artyomsv/code-spire#614): only a push to the branch or an
+     * activity on the pull request is a takeover.
+     */
+    void trackerComment(String id,String delivery,String outcome,WorkActivityPoller.Interval interval) {
+        QuarkusTransaction.requiringNew().run(()->{
+            try(Connection c=dataSource.getConnection()) {
+                WorkItemTransitions.lockItem(c,id);
+                if(interval!=null && !interval.current(c,id))return;
+                receipt(c,id,"tracker",delivery,outcome);
+            }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
+        });
     }
 
     private record Activity(String channel,String delivery,String actor,String head,boolean retired,ActivityAttribution attribution,String kind) {
@@ -202,9 +215,10 @@ public class WorkItemControl {
             ps.setString(1,id);ps.setString(2,channel);ps.setString(3,delivery);try(var rs=ps.executeQuery()){return rs.next();}
         }
     }
-    static void receipt(Connection c,String id,String channel,String delivery,String outcome)throws SQLException {
+    /** @return whether this call recorded the delivery; false when it already had a receipt */
+    static boolean receipt(Connection c,String id,String channel,String delivery,String outcome)throws SQLException {
         try(var ps=c.prepareStatement("INSERT INTO work_activity_receipt(work_item_id,channel,delivery_id,outcome) VALUES (?,?,?,?) ON CONFLICT DO NOTHING")) {
-            ps.setString(1,id);ps.setString(2,channel);ps.setString(3,delivery);ps.setString(4,outcome);ps.executeUpdate();
+            ps.setString(1,id);ps.setString(2,channel);ps.setString(3,delivery);ps.setString(4,outcome);return ps.executeUpdate()==1;
         }
     }
 }

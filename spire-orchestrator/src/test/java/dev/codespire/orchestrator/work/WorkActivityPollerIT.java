@@ -188,20 +188,20 @@ class WorkActivityPollerIT extends WorkPolicyFixture {
             execute("UPDATE factory_run SET status='succeeded',ended_at=now() WHERE run_id=?",run);
         }
         refuse("plan",ended,progress);
-        activities.add(WorkSourceActivity.comment("TEST-current","900123","Human takeover").at(Instant.now()));
+        activities.add(WorkSourceActivity.comment("TEST-current","900123","Current comment").at(Instant.now()));
         refuse("plan",ended,progress);
         poller.poll(itemId);
-        assertEquals("suspended",store.load(itemId).workflowStatus());
+        assertEquals("not_eligible",store.load(itemId).workflowStatus());
         assertEquals(0,count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=? AND delivery_id='TEST-gap'",itemId));
         assertEquals(1,count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=? AND delivery_id='TEST-current'",itemId));
     }
 
-    @Test void anOldResponseCannotSupersedeAGateOpenedDuringTheRead() {
+    @Test void anOldResponseCannotSupersedeAGateOpenedDuringTheRead() throws Exception {
         var item=store.load(itemId);
         var gate=item.gate();
         var progress=item.progress().reserve(false);
         UUID replacement=UUID.randomUUID();
-        activities.add(WorkSourceActivity.comment("TEST-old","900123","Human comment").at(Instant.now()));
+        activities.add(WorkSourceActivity.comment("TEST-old","900123","/approve").at(Instant.now()));
         duringRead=()->{
             refuse("plan",gate.resolve("SUPERSEDED",null,"TEST-ended",null),progress);
             refuse("plan",new WorkGate(replacement,1,"OPEN",gate.phase(),gate.generation(),
@@ -211,6 +211,7 @@ class WorkActivityPollerIT extends WorkPolicyFixture {
         poller.poll(itemId);
         assertEquals(replacement,store.load(itemId).gate().id());
         assertEquals("OPEN",store.load(itemId).gate().state());
+        assertEquals(0,count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=?",itemId));
         duringRead=()->{};
         poller.poll(itemId);
         assertEquals("OPEN",store.load(itemId).gate().state());
@@ -233,10 +234,11 @@ class WorkActivityPollerIT extends WorkPolicyFixture {
         assertEquals(1,store.history(itemId).stream().map(e->(WorkItemEvent)e.payload()).filter(e->"GATE_RESOLVED".equals(e.milestone())).count());
         assertNotEquals("suspended",store.load(itemId).workflowStatus());assertEquals(2,reads);
     }
-    @Test void idleCommentCannotSupersedeGateOpenedAfterAdmission() {
-        activities.add(WorkSourceActivity.comment("TEST-idle","900123","Human comment").at(whileIdle));
+    @Test void idleCommentCannotSupersedeGateOpenedAfterAdmission() throws Exception {
+        activities.add(WorkSourceActivity.comment("TEST-idle","900123","/approve").at(whileIdle));
         poller.poll(itemId);
         assertEquals("OPEN",store.load(itemId).gate().state());
+        assertEquals(0,count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=?",itemId));
         activities.add(answer(Instant.now()));
         poller.poll(itemId);
         assertEquals(1,store.history(itemId).stream().map(e->(WorkItemEvent)e.payload())
