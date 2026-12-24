@@ -76,12 +76,18 @@ public final class GitHubWorkSource implements WorkSource {
             return new WorkPage<>(candidates, next(response, Set.of(path, numericPath), page));
         } catch (WorkSourceException safe) {
             throw safe; // a fixed reason from this adapter, so the scanner's warning tells pagination from access
-        } catch (RuntimeException failure) { throw unavailable("GitHub issue candidates could not be read completely.", failure); }
+        } catch (RuntimeException failure) {
+            throw new WorkSourceException("GitHub issue candidates could not be read completely.", AccessLost.ofTickets(failure));
+        }
     }
 
     @Override public WorkIssueLocation resolve(String issueKey) {
         if (issueKey == null || !issueKey.matches("[1-9][0-9]*")) throw unavailable("Enter an issue number in this source.");
-        JsonNode node = read.getEvidence("/repos/" + scope.name() + "/issues/" + issueKey).body();
+        JsonNode node;
+        try { node = read.getEvidence("/repos/" + scope.name() + "/issues/" + issueKey).body(); }
+        catch (RuntimeException failure) {
+            throw new WorkSourceException("The GitHub issue is unavailable; check the selected account and scope.", AccessLost.ofTickets(failure));
+        }
         if (node.has("pull_request")) throw unavailable("An artifact must be a tracker ticket, not a pull request.");
         WorkIssueLocation found = location(node);
         if (!issueKey.equals(found.issueKey())) throw unavailable("The resolved issue number changed.");
@@ -107,7 +113,8 @@ public final class GitHubWorkSource implements WorkSource {
                     response.path("state").asText(""), current, TrackerTime.parse(response.path("updated_at").asText(""))));
         } catch (RuntimeException failure) {
             // A 404 can hide a private issue; a 410 can mean disabled issues. Neither proves deletion.
-            return new Fetch.Unavailable("GitHub ticket is unavailable or no longer matches this source; check account access and scope.", accessLost(failure));
+            return new Fetch.Unavailable("GitHub ticket is unavailable or no longer matches this source; check account access and scope.",
+                    AccessLost.ofTickets(failure));
         }
     }
 

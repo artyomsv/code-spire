@@ -175,7 +175,7 @@ is every row in the line, and `workers` are those seen in the last 90 s. Each an
 item's names, land row, preparation health and settings are read a moment later. `GET /api/work-items` (each row) and
 `GET /api/work-items/{id}` have `title`, the ticket's title as it was last observed, from the same snapshot; it is null until then,
 when it cannot be decrypted, when the source's account or its token has changed since, while the source, its repository or its account is
-switched off, and while the tracker refuses that account the ticket or its repository. A refusal is noticed when the tracker is read: each scan pass
+switched off, and while the tracker refuses that account the ticket or its repository. A refusal is noticed when the tracker is read, and a refused ticket makes that client ask the ticket list once: each scan pass
 reads 3 tickets again that its list left out (`WorkTitleRecheck`). The list then shows `issueKey`; the item's page shows
 the title that `GET /api/work-items/{id}/tracker` reads, and `issueKey` when that read gives none (artyomsv/code-spire#643). Both have `queue: {position, waiting, reason}`. `position` counts from 1 over every kind and repository.
 `reason` is `no_run_worker` when workers are known and give no slot, else `waiting_for_slot`; it is derived at each read. `queue` is

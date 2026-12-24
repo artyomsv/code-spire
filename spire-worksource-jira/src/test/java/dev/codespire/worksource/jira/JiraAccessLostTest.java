@@ -31,9 +31,10 @@ class JiraAccessLostTest {
         api.stop();
     }
 
+    /** {@code lost} is for a read of a ticket or of the list, {@code lostElsewhere} for a read of anything else. */
     @ParameterizedTest
-    @CsvSource({"401,true", "403,true", "404,true", "410,true", "429,false", "503,false"})
-    void everyReadSaysWhetherAccessIsLost(int status, boolean lost) {
+    @CsvSource({"401,true,true", "403,true,true", "404,true,true", "410,true,false", "429,false,false", "503,false,false"})
+    void everyReadSaysWhetherAccessIsLost(int status, boolean lost, boolean lostElsewhere) {
         api.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(status)));
         api.stubFor(get(urlEqualTo(PROJECT)).willReturn(okJson("{\"id\":\"10001\",\"key\":\"TEST\"}")));
         api.stubFor(get(urlEqualTo("/rest/api/2/serverInfo")).willReturn(okJson("{\"deploymentType\":\"Cloud\"}")));
@@ -43,11 +44,12 @@ class JiraAccessLostTest {
 
         assertEquals(lost, assertInstanceOf(WorkSource.Fetch.Unavailable.class, source.fetch(issue)).accessLost());
         assertEquals(lost, assertThrows(WorkSourceException.class, () -> source.listedIssues(null)).accessLost());
-        assertEquals(lost, assertThrows(WorkSourceException.class, () -> source.activities(issue, null)).accessLost());
+        assertEquals(lost, assertThrows(WorkSourceException.class, () -> source.resolve("TEST-42")).accessLost());
+        assertEquals(lostElsewhere, assertThrows(WorkSourceException.class, () -> source.activities(issue, null)).accessLost());
         assertEquals(lost, assertThrows(WorkSourceException.class, () -> source.findComment(issue, "TEST-text", "TEST-effect")).accessLost());
 
         api.stubFor(get(urlEqualTo(PROJECT)).willReturn(aResponse().withStatus(status)));
-        assertEquals(lost, assertThrows(WorkSourceException.class, this::open).accessLost());
+        assertEquals(lostElsewhere, assertThrows(WorkSourceException.class, this::open).accessLost());
     }
 
     private JiraWorkSource open() {

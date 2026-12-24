@@ -1517,10 +1517,13 @@ forge for the title of every row on every visit, and a read that was slow or fai
   again. The check is made at each read, so changing an account locks no item. An edit that keeps the token keeps the titles, and a source that
   returns to an account whose token did not change shows what that same token saw.
 - **It is not shown where the live read would be refused.** While the source, its repository or its account is switched off, the title counts as
-  none. When the tracker itself answers 401, 404, 410 (GitHub, when Issues are switched off), or a 403 that is no rate limit, the titles that this read covers are hidden: all of the source for
+  none. When the tracker itself answers 401, 404, or a 403 that is no rate limit, or 410 for a ticket or the ticket list (GitHub, when Issues are switched off), the titles that this read covers are hidden: all of the source for
   its repository, project or ticket list, one for a ticket. `WorkTitleAccess` sees this around the one client that every tracker read uses, and a later successful
   read of the same thing shows them again. A rate limit, a timeout and a server fault hide nothing, because they say nothing about access. The
   label audit alone hides nothing: the ticket is always read again right after it, and that answer decides.
+- **A refused ticket makes the same client ask the list, once.** A scan with a pending batch reads the next ticket and not the list. With GitHub Issues
+  switched off that ticket answers 410 at each scan, while the repository still answers, so nothing would tell that all tickets are refused. The list decides:
+  when it is refused too, all titles of the source are hidden; when it answers, for example because only that ticket was deleted, only that one is.
 - **A ticket that the list leaves out is read again in its turn.** A list says nothing about a ticket that it omits, for example a GitLab issue made
   confidential. So after each scan pass that ended normally `WorkTitleRecheck` reads 3 tickets that the pass did not return, the one checked longest ago
   first, with the source's own client. A refusal hides the title and a good answer stores the present one; nothing else changes. The number is

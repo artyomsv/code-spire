@@ -12,6 +12,7 @@ import io.quarkus.test.security.TestSecurity;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -21,6 +22,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static io.restassured.RestAssured.given;
@@ -94,20 +96,97 @@ class WorkTitleAccessTest extends WorkItemTitleFixture {
     @ValueSource(ints = {404, 410})
     void aRefusedTicketHidesItsOwnTitleUntilItIsReadAgain(int status) throws Exception {
         discoverIdle();
-        String other = copyItem(itemId);
-        try (Connection c = dataSource.getConnection()) {
-            titles.refresh(c, Map.of(other, seen("TEST-other-title", 0)));
-        }
+        String other = otherTitle();
         StubMapping refusal = answer(path, aResponse().withStatus(status));
 
         given().get("/api/work-items/" + itemId + "/tracker").then().statusCode(503);
 
-        try (Connection c = dataSource.getConnection()) {
-            assertEquals(Map.of(other, "TEST-other-title"), titles.read(c, List.of(itemId, other)));
-        }
+        assertEquals(Map.of(other, "TEST-other-title"), shown(other));
 
         forge.removeStub(refusal);
         given().get("/api/work-items/" + itemId + "/tracker").then().statusCode(200);
+
+        assertEquals(TITLE, title());
+    }
+
+    /** 403: a token that lost only its right to read issues. The repository itself still answers in both cases. */
+    @ParameterizedTest
+    @ValueSource(ints = {403, 410})
+    void aPendingBatchStillFindsThatEveryTicketIsRefused(int status) throws Exception {
+        discoverIdle();
+        String other = otherTitle();
+        stagePending();
+        StubMapping ticketRefusal = answer(path, aResponse().withStatus(status));
+        StubMapping listRefusal = answer(listing(), aResponse().withStatus(status));
+        forge.resetRequests();
+
+        assertFalse(scanner.scan(source));
+
+        assertEquals(Map.of(), shown(other));
+        assertEquals(1, reads(path));
+        assertEquals(1, reads(listing()));
+        assertEquals(1, pendingTickets());
+
+        forge.removeStub(ticketRefusal);
+        forge.removeStub(listRefusal);
+        assertTrue(scanner.scan(source), "the batch goes on");
+        assertTrue(scanner.scan(source), "the next pass reads the list");
+        assertEquals(TITLE, title());
+    }
+
+    /** A deleted ticket: its own 410, and a list that answers. */
+    @Test
+    void aPendingTicketThatIsRefusedAloneHidesNoOtherTitle() throws Exception {
+        discoverIdle();
+        String other = otherTitle();
+        stagePending();
+        answer(path, aResponse().withStatus(410));
+        forge.resetRequests();
+
+        assertFalse(scanner.scan(source));
+
+        assertEquals(Map.of(other, "TEST-other-title"), shown(other));
+        assertEquals(1, reads(listing()));
+    }
+
+    /** The list cannot be read for another reason than access, so nothing is known about the other tickets. */
+    @ParameterizedTest
+    @ValueSource(ints = {429, 503})
+    void aListThatFailsAfterARefusedTicketHidesNoOtherTitle(int status) throws Exception {
+        discoverIdle();
+        String other = otherTitle();
+        answer(path, aResponse().withStatus(410));
+        answer(listing(), aResponse().withStatus(status));
+
+        given().get("/api/work-items/" + itemId + "/tracker").then().statusCode(503);
+
+        assertEquals(Map.of(other, "TEST-other-title"), shown(other));
+    }
+
+    /** One client asks the list once, however many of its tickets are refused. */
+    @Test
+    void aClientAsksTheListOnce() throws Exception {
+        discoverIdle();
+        answer(path, aResponse().withStatus(410));
+        WorkSource client = sources.client(sources.get(source).orElseThrow());
+        forge.resetRequests();
+
+        assertTrue(client.fetch(issue).accessLost());
+        assertTrue(client.fetch(issue).accessLost());
+
+        assertEquals(1, reads(listing()));
+    }
+
+    /** GitHub answers 410 for more than issues. Only a ticket or the list says something about tickets. */
+    @Test
+    void goneSomewhereElseHidesNothing() throws Exception {
+        discoverIdle();
+        answer(path + "/comments?per_page=100&page=1", aResponse().withStatus(410));
+        WorkSource client = sources.client(sources.get(source).orElseThrow());
+        assertThrows(RuntimeException.class, () -> client.findComment(issue, "TEST-text", "TEST-effect"));
+
+        answer("/repos/" + scope, aResponse().withStatus(410));
+        assertFalse(scanner.scan(source));
 
         assertEquals(TITLE, title());
     }
@@ -175,6 +254,39 @@ class WorkTitleAccessTest extends WorkItemTitleFixture {
             if (Modifier.isStatic(method.getModifiers())) continue;
             assertDoesNotThrow(() -> WorkTitleAccess.Watched.class.getDeclaredMethod(method.getName(), method.getParameterTypes()));
         }
+    }
+
+    /** Another item of the source with a title of its own. */
+    private String otherTitle() throws SQLException {
+        String other = copyItem(itemId);
+        try (Connection c = dataSource.getConnection()) {
+            titles.refresh(c, Map.of(other, seen("TEST-other-title", 0)));
+        }
+        return other;
+    }
+
+    private Map<String, String> shown(String other) throws SQLException {
+        try (Connection c = dataSource.getConnection()) {
+            return titles.read(c, List.of(itemId, other));
+        }
+    }
+
+    /** A new policy makes the scan read the listed ticket itself; that read fails once, so the ticket stays pending. */
+    private void stagePending() throws SQLException {
+        execute("UPDATE work_repository_policy SET revision=revision+1 WHERE repository_id=?", repository);
+        StubMapping outage = answer(path, aResponse().withStatus(503));
+        assertFalse(scanner.scan(source));
+        forge.removeStub(outage);
+        assertEquals(1, pendingTickets());
+        assertEquals(TITLE, title());
+    }
+
+    private long pendingTickets() throws SQLException {
+        return count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source);
+    }
+
+    private int reads(String url) {
+        return forge.findAll(getRequestedFor(urlEqualTo(url))).size();
     }
 
     private String listing() {

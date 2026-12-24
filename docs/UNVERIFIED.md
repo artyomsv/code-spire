@@ -177,7 +177,7 @@ failed pass or behind a rate limit. `WorkItems.list.test.tsx`: the server's titl
 - **Closed tickets.** On GitHub the scan lists open tickets only. So scans leave the item of a closed ticket that has no title with its
   number, until a label delivery observes it or the ticket is opened again. A title that it has is read again in its turn, as below.
 - **Access that is taken away in the tracker.** A title is hidden when the source gets another account, or its account another bot or a new
-  token (`WorkItemTitleAccountTest`), and while the tracker refuses a read: 401, 404, 410, or a 403 that is no rate limit (`WorkTitleAccessTest`, with a
+  token (`WorkItemTitleAccountTest`), and while the tracker refuses a read: 401, 404, a 403 that is no rate limit, or a 410 of a ticket or of the list (`WorkTitleAccessTest`, with a
   stand-in for GitHub; `GitLabAccessLostTest` and `JiraAccessLostTest` hold only that those adapters report it). What is not seen is access that is
   taken away until something reads the tracker:
   - until the next scan of the source, about 5 minutes, the last titles stay;
@@ -189,10 +189,15 @@ failed pass or behind a rate limit. `WorkItems.list.test.tsx`: the server's titl
     there it is normally one or two passes. It is longer when a pass has many pages (one page, or ten tickets that need a read, every 30 seconds), when more
     than ten sources share the scan (one source every 30 seconds), and by one pass after each restart. Opening the item's page checks the ticket at once.
     **The cost** is 3 requests for each pass and 1 to open the source (2 for Jira): at most about 48 an hour for one source, 60 for Jira. A pass
-    with nothing to read again costs none. The normal counting of forge requests sees them;
+    in which a ticket is refused asks the list once more. A pass with nothing to read again costs none. The normal counting of forge requests sees them;
   - a round stops at the first answer that is neither the ticket nor a refusal of it, because the adapters do not say which of those is a rate limit.
     So one ticket that always fails, for example one that was transferred to another repository, ends its round early each time its turn comes, and
     its last title stays;
+  - **a ticket that the tracker refuses for ever while it is pending in a scan** (deleted after the list named it, before it was read) stays pending, and the
+    source's scan does not go on. That was so before this change. While it lasts, no pass ends, so the tickets that a list leaves out are not
+    checked either and a rename is not seen. Each try, about every 30 seconds, now also asks the list, so a source-wide refusal is still found;
+- **A refused ticket stays hidden until a read of it, or a list that names it, succeeds.** A closed GitHub ticket that was read while Issues were
+  switched off is in no list and has no turn in `WorkTitleRecheck`, so its title comes back when its page is opened or its label changes.
 - **After a change of the account or its token** every item of the source shows its number until the ticket is observed again. On GitHub the scans
   do not observe closed tickets, as above.
 - **A source that is switched off,** or whose repository or account is. Its items show their number. Their last titles are back when it is

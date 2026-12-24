@@ -15,6 +15,7 @@ import java.util.regex.Pattern;
 
 /** Project-scoped GitLab issue evidence; label definitions and issue authors grant no authority. */
 public final class GitLabWorkSource implements WorkSource {
+    private static final String UNAVAILABLE = "Tracker evidence is unavailable; check the selected account and scope.";
     private final GitLabIssueClient read;
     private final PinnedJsonWriter write;
     private final ObjectMapper mapper;
@@ -53,7 +54,7 @@ public final class GitLabWorkSource implements WorkSource {
     @Override public WorkPage<WorkIssueLocation> candidates(String cursor) {
         int page = page(cursor);
         String path = projectPath() + "/issues";
-        PinnedJsonResponse response = evidence(read, path + "?state=all&scope=all&order_by=created_at&sort=asc&per_page=100&page=" + page);
+        PinnedJsonResponse response = ticketEvidence(read, path + "?state=all&scope=all&order_by=created_at&sort=asc&per_page=100&page=" + page);
         requireArray(response.body());
         List<WorkIssueLocation> result = new ArrayList<>();
         for (JsonNode issue : response.body()) result.add(location(issue));
@@ -61,7 +62,7 @@ public final class GitLabWorkSource implements WorkSource {
     }
     @Override public WorkIssueLocation resolve(String issueKey) {
         if (issueKey == null || !issueKey.matches("[1-9][0-9]*")) throw failure("Enter an issue number in this source.");
-        WorkIssueLocation found = location(evidence(read, projectPath() + "/issues/" + issueKey).body());
+        WorkIssueLocation found = location(ticketEvidence(read, projectPath() + "/issues/" + issueKey).body());
         if (!issueKey.equals(found.issueKey())) throw failure("The resolved issue number changed.");
         return found;
     }
@@ -69,7 +70,7 @@ public final class GitLabWorkSource implements WorkSource {
     @Override public Fetch fetch(WorkIssueLocation issue) {
         try {
             requireIssue(issue);
-            JsonNode node = evidence(read, issuePath(issue)).body();
+            JsonNode node = ticketEvidence(read, issuePath(issue)).body();
             WorkIssueLocation found = location(node);
             if (!found.ref().equals(issue.ref())) return new Fetch.Unavailable("The issue identity changed.");
             requireArray(node.path("labels"));
@@ -219,7 +220,12 @@ public final class GitLabWorkSource implements WorkSource {
     private static void requireArray(JsonNode node) { if (!node.isArray()) throw failure("Expected a complete array response."); }
     private static dev.codespire.http.PinnedJsonResponse evidence(GitLabIssueClient client, String path) {
         try { return client.getEvidence(path); }
-        catch (RuntimeException unavailable) { throw new WorkSourceException("Tracker evidence is unavailable; check the selected account and scope.", AccessLost.causedBy(unavailable)); }
+        catch (RuntimeException unavailable) { throw new WorkSourceException(UNAVAILABLE, AccessLost.causedBy(unavailable)); }
+    }
+    /** A read of one ticket or of the ticket list, where a 410 is a refusal too. */
+    private static dev.codespire.http.PinnedJsonResponse ticketEvidence(GitLabIssueClient client, String path) {
+        try { return client.getEvidence(path); }
+        catch (RuntimeException unavailable) { throw new WorkSourceException(UNAVAILABLE, AccessLost.ofTickets(unavailable)); }
     }
     private static WorkSourceException failure(String reason) { return new WorkSourceException(reason); }
 }

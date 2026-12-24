@@ -37,15 +37,30 @@ class AccessLostTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {401, 403, 404, 410})
+    @ValueSource(ints = {401, 403, 404})
     void aRefusalIsMarked(int status) {
-        assertTrue(AccessLost.causedBy(failureOf(aResponse().withStatus(status))));
+        RuntimeException failure = failureOf(aResponse().withStatus(status));
+
+        assertTrue(AccessLost.causedBy(failure));
+        assertTrue(AccessLost.ofTickets(failure));
+    }
+
+    /** What a 410 says depends on what was read, which only the caller knows. */
+    @Test
+    void goneIsARefusalOfTicketsAlone() {
+        RuntimeException failure = failureOf(aResponse().withStatus(410));
+
+        assertFalse(AccessLost.causedBy(failure));
+        assertTrue(AccessLost.ofTickets(failure));
     }
 
     @ParameterizedTest
     @ValueSource(ints = {400, 429, 500, 502, 503})
     void anotherFailureIsNot(int status) {
-        assertFalse(AccessLost.causedBy(failureOf(aResponse().withStatus(status))));
+        RuntimeException failure = failureOf(aResponse().withStatus(status));
+
+        assertFalse(AccessLost.causedBy(failure));
+        assertFalse(AccessLost.ofTickets(failure));
     }
 
     /** GitHub answers a rate limit with 403. */

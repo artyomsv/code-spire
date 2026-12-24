@@ -8,6 +8,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.jboss.logging.Logger;
@@ -16,6 +17,9 @@ import org.jboss.logging.Logger;
  * Hides stored ticket titles that the tracker no longer lets the account read (artyomsv/code-spire#643, ADR-043). A refused
  * read hides the titles it covers, the source's or the ticket's, and a later successful read of the same thing shows them
  * again. A rate limit, a timeout and a server fault say nothing about access and change nothing.
+ *
+ * <p>A refused ticket does not say whether the others are refused too, for example because GitHub Issues are switched off, and
+ * a scan with a pending batch does not read the list. So a refused ticket makes the same client ask the list, once.
  */
 @ApplicationScoped
 class WorkTitleAccess {
@@ -80,6 +84,7 @@ class WorkTitleAccess {
     final class Watched implements WorkSource {
         private final WorkSourceRegistry.Source source;
         private final WorkSource tracker;
+        private final AtomicBoolean listAsked = new AtomicBoolean();
 
         private Watched(WorkSourceRegistry.Source source, WorkSource tracker) {
             this.source = source;
@@ -95,9 +100,21 @@ class WorkTitleAccess {
 
         @Override public Fetch fetch(WorkIssueLocation issue) {
             Fetch read = tracker.fetch(issue);
-            if (read.accessLost()) markTicket(source, Ticket.of(issue), true);
-            else if (read instanceof Fetch.Found) markTicket(source, Ticket.of(issue), false);
+            if (read.accessLost()) {
+                markTicket(source, Ticket.of(issue), true);
+                askTheList();
+            } else if (read instanceof Fetch.Found) markTicket(source, Ticket.of(issue), false);
             return read;
+        }
+
+        private void askTheList() {
+            if (!listAsked.compareAndSet(false, true)) return;
+            try {
+                listedIssues(null);
+            } catch (RuntimeException failure) {
+                // A refusal is recorded by now, and any other failure says nothing. The caller asked for the ticket only.
+                LOG.debugf("The ticket list of work source %s gave no answer after a refused ticket", source.id());
+            }
         }
 
         /** Marks nothing: {@link WorkEvidence} always reads the ticket itself next, and that answer decides. */
