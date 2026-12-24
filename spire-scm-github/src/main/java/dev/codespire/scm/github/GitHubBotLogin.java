@@ -29,7 +29,7 @@ final class GitHubBotLogin {
             return brokered; // brokered from the registry — no per-fetch lookup needed
         }
         try {
-            return read();
+            return client.getJson("/user").path("login").asText("");
         } catch (RuntimeException transientFailure) {
             LOG.log(System.Logger.Level.WARNING, "the bot's login could not be read, so its messages will not be"
                     + " attributed to it: " + reason(transientFailure));
@@ -62,7 +62,7 @@ final class GitHubBotLogin {
         }
     }
 
-    /** From the configured forge only: a name from another host would miss the bot's own review. */
+    /** For the look-up only. From the configured forge: a name from another host would miss the bot's own review. */
     private String read() {
         return TimedCall.within(LIMIT, "GET /user", () -> client.getIdentityJson("/user")).path("login").asText("");
     }
