@@ -340,6 +340,11 @@ public class ReviewWorker {
         DiffSource diffSource = clients.diff();
         CommentSink commentSink = clients.comments();
         PullRequest pr = diffSource.fetchPullRequest(command.repo(), command.prId());
+        if (!pr.open() || (command.dispatchRevision() > 0 && !pr.openAt(command.commit()))) {
+            return new ReviewFailed(command.reviewId(), command.commit(), "post-comments",
+                    "Pull request is no longer open on this head.", false, 1)
+                    .withRunToken(command.runToken()).withDispatchRevision(command.dispatchRevision());
+        }
         if (!Commits.matches(pr.headCommit(), command.commit())) {
             LOG.infof("Abandoning PostComments for %s: PR head moved past %s",
                     command.reviewId(), command.commit());

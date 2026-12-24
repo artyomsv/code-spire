@@ -71,6 +71,10 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
                     : List.of();
             // Guarded by commit==currentCommit: a stale failure from a
             // superseded run must never fail the current run (CONTRACT §6).
+            case RecordCommand.ResumePosting c -> state.status() == Status.FAILED
+                    && "post-comments".equals(state.failurePhase()) && state.round() == c.round()
+                    && c.round() > 0 && Objects.equals(c.commit(), state.currentCommit())
+                    ? List.of(new DomainEvent.ReviewPostingResumed(c.commit(), c.round())) : List.of();
             case RecordFailure c -> currentRun(state, c.commit()) && !c.retryable()
                     ? List.of(new ReviewFailedTerminally(c.commit(), c.phase()))
                     : List.of();
@@ -118,7 +122,8 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
 
     /** A failed run starts again as a new round, only while the review still stands at that very failure. */
     private static List<DomainEvent> decideRestart(RestartReview c, ReviewState state) {
-        boolean stands = state.status() == Status.FAILED && Objects.equals(c.commit(), state.currentCommit())
+        boolean stands = state.status() == Status.FAILED && !"post-comments".equals(state.failurePhase())
+                && Objects.equals(c.commit(), state.currentCommit())
                 && state.round() == c.round();
         return stands ? List.of(new ReviewRequested(c.commit(), RestartReview.TRIGGER)) : List.of();
     }
@@ -179,6 +184,8 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
                         Set.copyOf(reviewed), e.summaryCommentId(), state.threads());
             }
             case ReviewFailedTerminally e -> with(state, Status.FAILED, state.currentCommit(),
+                    state.reviewedCommits(), state.summaryCommentId(), state.threads()).withFailurePhase(e.phase());
+            case DomainEvent.ReviewPostingResumed e -> with(state, Status.REVIEWING, e.commit(),
                     state.reviewedCommits(), state.summaryCommentId(), state.threads());
             case ReviewCancelled e -> with(state, Status.CANCELLED, state.currentCommit(),
                     state.reviewedCommits(), state.summaryCommentId(), state.threads()).withCancelReason(e.reason());
@@ -197,7 +204,7 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
                                     Map<String, ThreadState> threads) {
         return new ReviewState(s.reviewId(), s.repo(), s.prId(), status, currentCommit,
                 reviewed, summaryCommentId, threads, s.raisedFindingComments(), s.round(), s.cancelReason(),
-                s.runTrigger());
+                s.runTrigger(), status == Status.FAILED ? s.failurePhase() : null);
     }
 
     private static String lastCommentOf(ReviewState s, String thread) {
@@ -223,6 +230,6 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
         raised.add(commentId);
         return new ReviewState(s.reviewId(), s.repo(), s.prId(), s.status(), s.currentCommit(),
                 s.reviewedCommits(), s.summaryCommentId(), s.threads(), Set.copyOf(raised), s.round(), s.cancelReason(),
-                s.runTrigger());
+                s.runTrigger(), s.failurePhase());
     }
 }

@@ -52,6 +52,23 @@ class ReviewLifecycleRestartTest {
         assertTrue(decider.decide(new RestartReview("c1", 1), restarted).isEmpty());
     }
 
+    @Test
+    void resumeReplaysOnlyTheFailedPostingRound() {
+        var resume = new dev.codespire.contract.command.RecordCommand.ResumePosting("c1", 1);
+        ReviewState started = reviewing("c1");
+        ReviewState failed = decider.evolve(started, new DomainEvent.ReviewFailedTerminally("c1", "post-comments"));
+        assertTrue(decider.decide(new RestartReview("c1", 1), failed).isEmpty());
+        assertTrue(decider.decide(resume, failed("c1")).isEmpty());
+        assertTrue(decider.decide(resume, decider.evolve(started, new ReviewCancelled("STOPPED"))).isEmpty());
+        assertTrue(decider.decide(resume, failed.nextRound().withFailurePhase("post-comments")).isEmpty());
+        var events = decider.decide(resume, failed);
+        assertEquals(List.of(new DomainEvent.ReviewPostingResumed("c1", 1)), events);
+        ReviewState resumed = fold(failed, events);
+        assertEquals(started, resumed);
+        assertTrue(decider.decide(resume, resumed).isEmpty());
+        assertTrue(decider.decide(resume, decider.evolve(resumed, new DomainEvent.ReviewCompleted("c1", "r"))).isEmpty());
+    }
+
     private ReviewState reviewing(String head) {
         ReviewState initial = ReviewState.initial();
         return fold(initial, decider.decide(new RequestReview(head, "TEST", false), initial));

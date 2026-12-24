@@ -73,6 +73,10 @@ public sealed interface RecordCommand {
     record RecordFailure(String commit, String phase, boolean retryable) implements RecordCommand {
     }
 
+    /** The held command and failure revision are checked under the round lock before this reaches the aggregate. */
+    record ResumePosting(String commit, int round) implements RecordCommand {
+    }
+
     record OpenThread(ThreadRef threadRef, String parentCommentId) implements RecordCommand {
     }
 

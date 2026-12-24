@@ -80,7 +80,8 @@ public class GitLabDiffSource implements DiffSource, IdentitySource {
                 mr.path("target_branch").asText(""),
                 headSha(mr.path("diff_refs")),
                 author(mr.path("author")),
-                mr.path("web_url").asText(""));
+                mr.path("web_url").asText(""),
+                "opened".equals(mr.path("state").asText()));
     }
 
     @Override

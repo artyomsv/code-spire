@@ -286,9 +286,22 @@ class LargeReviewDeliveryTest {
         };
     }
 
+    private boolean open = true;
+    private String liveHead = HEAD;
+
+    @Test
+    void aClosedOrMovedPullRequestCannotReceiveAResumedWrite() {
+        open = false;
+        assertFalse(assertInstanceOf(ReviewFailed.class, dispatch(1)).retryable());
+        open = true;
+        liveHead = "other";
+        assertFalse(assertInstanceOf(ReviewFailed.class, dispatch(2)).retryable());
+        assertTrue(github.accepted.isEmpty());
+    }
+
     private WorkerScmClients clients() {
         DiffSource source = mock(DiffSource.class);
-        PullRequest pr = new PullRequest(REPO, 412, "TEST", "", "topic", "main", HEAD, null, null);
+        PullRequest pr = new PullRequest(REPO, 412, "TEST", "", "topic", "main", liveHead, null, null, open);
         when(source.fetchPullRequest(REPO, 412)).thenReturn(pr);
         when(source.fetchDiff(REPO, 412, HEAD)).thenReturn(new Diff(HEAD, UnifiedDiffParser.parse(DIFF), false));
         return new WorkerScmClients() {

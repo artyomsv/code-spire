@@ -83,7 +83,8 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
                 pr.path("base").path("ref").asText(""),
                 (pr.path("head").path("sha").asText("")),
                 Author.of(user.path("id").asText(""), login, login),
-                pr.path("html_url").asText(""));
+                pr.path("html_url").asText(""),
+                "open".equals(pr.path("state").asText()));
     }
 
     /**
