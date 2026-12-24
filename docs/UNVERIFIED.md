@@ -85,6 +85,9 @@ store ends no item at a check, at a delivery, at a later plan step and at Retry 
 
 **What is open.**
 - **What ran live** (2026-12-24, docs/factory/S3-STORAGE-ACCEPTANCE.md, a stand-in agent, local kind, a MinIO in the same cluster over `https` and `http`): checks, deliveries and Retry build from the store, a silent store, new keys, another bucket and another place. Still open: a public or cloud store.
+- **An old network policy that does not go.** A next try of a delivery makes the publisher's policy again, waits 20 seconds at most for the old one to go, and then goes on
+  with the old one. Some network plugins hold a policy with a finalizer (the one of AWS is said to; not checked). When the time is over is tested on a stand-in for the Kubernetes API only. An old policy that
+  goes during the push may cut it, and the end is then not known.
 - **A restart of the run worker during a delivery.** Seen live: the next worker takes a publication over only after 10 minutes, and the permit lives 5. The item stopped with `publication_permit_expired`. The rule is older than the store. Not repaired.
 - **A known fault: a store that goes silent just after a retry was sent.** The orchestrator refuses Retry build and sends no waiting build while the store is silent, and
   one answer counts for a minute. When the store goes silent after that and the run worker's own question gets no answer, a retry of the first build, or of an item without plan
@@ -506,7 +509,7 @@ rows and the answers against a real database, the card with fake reads.
 - **The rights in the guide** (`deploy/README.md`) worked as a policy at MinIO and as SeaweedFS rights, not at AWS. MinIO says "access denied" for a bucket that is not there too.
 - **A proxy.** The client ignores the machine's proxy settings. An installation whose only way out is a proxy gets "did not answer".
 
-**What would settle it.** Test and save on a real AWS bucket with the policy of the guide and on one self-hosted store over TLS.
+**What would settle it.** Test and save on a real AWS bucket with the policy of the guide, and on a store with a public certificate.
 
 ---
 

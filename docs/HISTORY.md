@@ -5228,10 +5228,14 @@ Two faults were found and repaired:
 
 - **The item page did not name a silent store.** `WorkItemSnapshot` now reads the reason from `work_delivery_effect`, and `V182` makes a change of it send a
   notice, so an open page follows it.
-- **A corrected store rule did not reach a waiting delivery.** `LatePod` kept a network policy that was already there. It now deletes it and makes it
-  again. It does not patch, because the chart's Role has no such right.
+- **A corrected store rule did not reach a waiting delivery.** `LatePod` kept a network policy that was already there. For a permitted publication it is now deleted and
+  made again (`LatePolicy`). It is not patched, because the chart's Role has no such right. A plugin can hold the old one with a finalizer, so the create is tried
+  for 20 seconds, and then the publisher goes on with the old one. This happens before the permit is marked: a worker that stops in the wait must not leave a mark
+  with no pod. A second gate keeps the policy of the first.
 
 The trap: an object that is "already there" was taken for the same object. That holds while one worker with one configuration makes it, and an upgrade
 between two tries breaks it.
 
 **Upgrade:** roll the run worker for the second repair. `V182` runs by itself.
+
+**Merge order.** V181 belongs to artyomsv/code-spire#744 and must be merged first. Flyway runs without out-of-order: a database that ran V182 refuses to start when V181 arrives later.

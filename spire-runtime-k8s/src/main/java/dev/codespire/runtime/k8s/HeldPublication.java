@@ -98,14 +98,14 @@ final class HeldPublication {
     private Optional<Finalization> created(Permit permit, Call call) {
         String runId = permit.runId();
         LatePod.Target target = new LatePod.Target(runId, LatePublisher.PERMITTED);
-        Optional<Finalization> refused = refusedBeforeTheMark(runId, call);
+        UnitContext unit = new UnitContext(permit.publication(), config, UnitAnchor.ownerOf(permit.anchor()));
+        Optional<Finalization> refused = refusedBeforeTheMark(runId, call).or(() -> withoutNetwork(unit));
         if (refused.isPresent()) {
             return refused;
         }
         try {
             anchors.markPermit(runId, permit.id());
-            pods.create(new UnitContext(permit.publication(), config, UnitAnchor.ownerOf(permit.anchor())),
-                    LatePublisher.PERMITTED);
+            pods.create(unit, LatePublisher.PERMITTED);
         } catch (KubernetesClientException notMade) {
             PublishEnd end = pods.withdrawn(target,
                     "the publisher pod could not be created: " + ApiServerFault.describe(notMade));
@@ -173,6 +173,19 @@ final class HeldPublication {
                     + ApiServerFault.describe(unreadable)));
         } catch (RuntimeCallFailedException unreadable) {
             return Optional.of(Finalization.faulted(unreadable.getMessage()));
+        }
+    }
+
+    /** Before the mark too: this can wait, and a worker that stops then must leave a permit that is tried again. */
+    private Optional<Finalization> withoutNetwork(UnitContext unit) {
+        try {
+            pods.openNetwork(unit, LatePublisher.PERMITTED);
+            return Optional.empty();
+        } catch (KubernetesClientException refused) {
+            return Optional.of(Finalization.faulted("the publisher's network policy could not be made: "
+                    + ApiServerFault.describe(refused)));
+        } catch (RuntimeCallFailedException interrupted) {
+            return Optional.of(Finalization.faulted(interrupted.getMessage()));
         }
     }
 

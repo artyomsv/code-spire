@@ -59,7 +59,7 @@ is moved yet).**
 - **Only an admin deletes a store,** and not while an open work item needs it. A list that does not name a store removes
   nothing: only its id among the deleted ones does. The keys are in the setting and in the run worker's copy, and in no other row, so a delete removes them. Time alone deletes nothing, because a ready build waits with no limit.
 
-**Amended 2026-12-23 (artyomsv/code-spire#682, step 2: the write side on Kubernetes; built, tested in CI on kind, not live-proven).**
+**Amended 2026-12-23 (artyomsv/code-spire#682, step 2: the write side on Kubernetes; live-proven 2026-12-24).**
 - **The gate of a held build sends it.** It has the clone that proves the bundle, it runs after the agent has ended, and it is the
   last pod of the build. It prints its checkpoint first, then uploads, and ends with the exit code that the check gave. So an
   upload that fails, hangs or runs out of time changes nothing about the build: it is ready on its disk, and says why.

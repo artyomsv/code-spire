@@ -17,7 +17,7 @@ TLS store. "TLS" below means a certificate of a test authority that was put into
 - **Store:** MinIO `RELEASE.2025-09-07T16-13-09Z` with two buckets. Each key had the policy of deploy/README.md for one bucket. The address was in turn
   `https://` and `http://`, both private.
 - **The agent:** a stand-in, a script in the place of the Codex program. It calls no model.
-- **The items:** 34 tickets of artyomsv/spire-test-2 whose titles start with `TEST`, preparation `composed`, reviews and land switched off. They made 38 builds, four of them after Retry build.
+- **The items:** 34 tickets of artyomsv/spire-test-2 whose titles start with `TEST`, preparation `composed`, reviews and land switched off. They made 37 builds, three of them after Retry build. A fourth retry failed before it started.
 - **The settings** were changed with the requests that the Build storage card makes, not by hand in the card.
 - **The evidence:** the store's own list of requests, the rows of the database, each object of the run namespace or of the Docker daemon as it
   came and went, and the logs. Each fault of the store was caused, not waited for.
@@ -72,7 +72,7 @@ One machine, a store on the same machine, few samples. They are no promise for a
 - Two small builds took 64 s and 80 s, because the cluster itself was slow at that time.
 - Of each gate, about 10 s go to the start of its pod and the check of its network, with a disk too.
 - A store that gave no answer added about 4.5 minutes to the build on Kubernetes. The build holds its slot during that time.
-- **Disk:** at one moment 9 builds waited with 6 claims. Four were builds on disk and two were in the `http` store and still in their 45 minutes. The three in the `https` store had no claim.
+- **Disk:** at one moment 10 builds waited with 6 claims. Four were builds on disk and two were in the `http` store and still in their 45 minutes. The four in the `https` store had no claim.
 - On Docker the upload container ran for about 3 s.
 
 ## Faults found

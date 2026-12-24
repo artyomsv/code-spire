@@ -101,6 +101,7 @@ final class PublishStep {
             if (blocked.isPresent()) {
                 return PublishEnd.notStarted(blocked.orElseThrow());
             }
+            pods.openNetwork(late.unit(), target.kind());
             pods.create(late.unit(), target.kind(), withBudget(store, Duration.ofNanos(System.nanoTime() - late.began())));
             // A cancel between the first read and the create found no publisher pod to delete. The seal still runs, so
             // this read may not wait long: after it the publisher may be at work.
