@@ -76,20 +76,24 @@ public class LlmTimeoutBudget {
     /** Posts of one review that a PostComments may make: the full review, then one for each of two refusals. */
     public static final int REVIEW_POSTS_PER_COMMAND = 3;
 
-    /**
-     * How long after an unconfirmed post a look for the review may start. No look starts after it, but the last one
-     * may end after it: its requests are reads, and like every read of the command they are in the part of
-     * {@link #NON_LLM_OVERHEAD_MS} that is not sleep.
-     */
+    /** How long after an unconfirmed post a look for the review may start. No look starts after it; the last may end later. */
     public static final long REVIEW_LOOK_MS = 60_000L;
 
     /**
-     * What is allowed for one PostComments: the fetches and the posting sleep of {@link #NON_LLM_OVERHEAD_MS}, each post of
-     * the review at its own limit, and the look for one that was not confirmed (artyomsv/code-spire#727). It makes no
-     * model call and a command with model calls posts no review, so a record needs the longer of the two, not the sum.
+     * Paged reads of reviews that a PostComments may make, each up to {@link CommentSink#REVIEW_READ_TIMEOUT}: the look
+     * before the post, the read of the posted threads, the last look for an unconfirmed review, and the dismissal.
+     */
+    static final int REVIEW_READS_PER_COMMAND = 4;
+
+    /**
+     * What is allowed for one PostComments: the fetches, the posting sleep and the body update of
+     * {@link #NON_LLM_OVERHEAD_MS}, each post of the review and each paged read at its own limit, and the time in which
+     * looks may start (artyomsv/code-spire#727). It makes no model call and a command with model calls posts no review, so
+     * a record needs the longer of the two, not the sum.
      */
     static final long POST_COMMAND_MS = NON_LLM_OVERHEAD_MS
-            + REVIEW_POSTS_PER_COMMAND * CommentSink.REVIEW_POST_TIMEOUT.toMillis() + REVIEW_LOOK_MS;
+            + REVIEW_POSTS_PER_COMMAND * CommentSink.REVIEW_POST_TIMEOUT.toMillis()
+            + REVIEW_READS_PER_COMMAND * CommentSink.REVIEW_READ_TIMEOUT.toMillis() + REVIEW_LOOK_MS;
 
     /**
      * Past this multiple of what a command needs, the threshold stops working as a health check.

@@ -116,14 +116,16 @@ class LlmTimeoutBudgetTest {
 
     /**
      * The post of a review has a longer limit than a read (artyomsv/code-spire#727). With a short model timeout the
-     * PostComments is the longest command, and the threshold must cover its posts, its looks and its sleep.
+     * PostComments is the longest command, and the threshold must cover its posts, its paged reads, its looks and its sleep.
      */
     @Test
     void aShortModelTimeoutStillLeavesRoomForThePostOfAReview() {
         long posts = LlmTimeoutBudget.REVIEW_POSTS_PER_COMMAND
                 * dev.codespire.contract.port.CommentSink.REVIEW_POST_TIMEOUT.toMillis();
+        long reads = 4 * dev.codespire.contract.port.CommentSink.REVIEW_READ_TIMEOUT.toMillis();
         assertTrue(LlmTimeoutBudget.POST_COMMAND_MS
-                >= LlmTimeoutBudget.POSTING_BUDGET_FLOOR_MS + posts + LlmTimeoutBudget.REVIEW_LOOK_MS);
+                > LlmTimeoutBudget.POSTING_BUDGET_FLOOR_MS + posts + reads + LlmTimeoutBudget.REVIEW_LOOK_MS);
+        assertEquals(780_000L, LlmTimeoutBudget.POST_COMMAND_MS, "the number .env.example and HISTORY.md name");
         assertEquals(LlmTimeoutBudget.POST_COMMAND_MS, LlmTimeoutBudget.needed(30, SERIAL));
         assertNotNull(LlmTimeoutBudget.refusalFor(30, (int) LlmTimeoutBudget.POST_COMMAND_MS, SERIAL));
         assertNull(LlmTimeoutBudget.refusalFor(30, (int) LlmTimeoutBudget.POST_COMMAND_MS + 1, SERIAL));

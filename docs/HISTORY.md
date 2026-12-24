@@ -4912,7 +4912,7 @@ and a harness review ask, so there is no second list of refusals for money.
 - A save of the switch is answered also when the check of what is missing fails (`checked` is false). Before, a committed save gave a 500.
 - Not live-proven (docs/UNVERIFIED.md, "`/fix` as a repository setting").
 
-## 2026-12-24 — A Re-run gets every try, and a lost answer no longer loses a posted review
+## 2026-12-24 — A Re-run gets every try, and the worker looks for a review whose post was not confirmed
 
 See artyomsv/code-spire#727, seen on artyomsv/code-spire#720. A review used its 10 tries, and a person's Re-run took that count
 over. The post of the Re-run's review lasted longer than the 10 seconds that every GitHub request had. GitHub had
@@ -4922,15 +4922,24 @@ saved the review with its 56 inline comments, but the answer was lost, no try wa
   attempt, so the first run's charges and the Re-run's stay apart.
 - After a post that the forge did not confirm, the worker looks for the review by its run marker in the same command
   (`UncertainPost`). A review it finds completes the round, and no second one is posted. A look that fails is never
-  read as "no review". For that reason a failed look-up of the bot's login now fails the look too.
-- The post of a review may take 60 seconds. The ack budget of the review worker counts the longer of its two kinds of
-  command: the one with model calls, or the post of a review, for which it allows 540 seconds.
+  read as "no review". For that reason a look-up of the bot's login that may work later, or that answers without a login,
+  fails the look too. When GitHub refuses it for good (401, 403 without a rate limit, 404), the login stays unknown, no
+  review can be found, and the next try posts another one, as before.
+- A review that GitHub shows only after the last look still fails the round when no try is left.
+- A review that GitHub confirmed is kept when its comments cannot be read. Its findings are then listed in its body as
+  not posted inline.
+- The worker keeps whether a review was sent with its comments or as a body only (`ReviewForm`). Before, a review
+  without visible comments was always read as body-only, and its comments were posted again one by one.
+- The post of a review may take 60 seconds, and all pages of one look at the reviews together 60 seconds. The ack budget
+  of the review worker counts the longer of its two kinds of command: the one with model calls, or the post of a review,
+  for which it allows 780 seconds.
 
 This is recovery for a review that is posted in one request. The parts of a large review, a smaller post after a
 refusal and "Retry posting" are artyomsv/code-spire#721.
 
-**Upgrading.** No migration, and any order is safe. With the default settings there is nothing to set. The review worker
-now refuses to start when `SPIRE_KAFKA_ACK_MAX_AGE_MS` is 540000 or less. Before, a `SPIRE_LLM_TIMEOUT_SECONDS` below 120
+**Upgrading.** No migration, and any order of the services is safe. Stop the old review worker before the new one starts: it does
+not know the slot `REVIEW_FORM`, and when it takes over a half-finished post it reports that slot as a comment thread. With the default settings there is nothing to set. The review worker
+now refuses to start when `SPIRE_KAFKA_ACK_MAX_AGE_MS` is 780000 or less. Before, a `SPIRE_LLM_TIMEOUT_SECONDS` below 240
 allowed such a value.
 
 ## Work-item subscription prices

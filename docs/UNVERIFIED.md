@@ -215,11 +215,11 @@ labelled one, and check that the forge request count of a list visit is zero. Th
 
 ## A review whose post was not confirmed (2026-12-24, artyomsv/code-spire#727)
 
-**The claim.** A review that GitHub saved without confirming it completes its round, with its verdict and the threads GitHub shows, also on
-the last try. A person's Re-run starts with every try.
+**The claim.** A review that GitHub saved without confirming it completes its round when a look finds it, with its verdict and the
+threads GitHub shows, also on the last try. A person's Re-run starts with every try.
 
-**What tests hold it.** `ReviewWorkerTest` for the look, against a stand-in for the forge. `GitHubReviewSinkTest` for the time
-limits and the read-back, against WireMock. `RerunFreshTriesIT` and `RerunChargeIdentityIT` for the tries and the charges, with
+**What tests hold it.** `ReviewWorkerUncertainPostTest` and `UncertainPostTest` for the look, against a stand-in for the forge.
+`GitHubUncertainReviewTest` for the time limits and the read-back, against WireMock. `RerunFreshTriesIT` and `RerunChargeIdentityIT` for the tries and the charges, with
 a real database.
 
 **What is open.**
@@ -228,7 +228,7 @@ a real database.
 - **How soon GitHub shows a saved review.** The looks begin 2, 6 and 14 seconds after the failure, plus the time of the looks
   before. A review that appears later is found by the next try. After the last try nothing looks again, and the review stays
   on the pull request unknown to Spire.
-- **A review found without all its comments.** After the last look it is taken as it is. The findings whose comments were not
+- **A review found or confirmed without all its comments.** After the last look it is taken as it is, also when a try is left. The findings whose comments were not
   visible are listed in its body as not posted inline. Their comments may appear on GitHub later, and Spire does not know their
   threads.
 - **A last try whose looks all fail.** The round fails, and its error says that the review may be there. A Re-run then posts

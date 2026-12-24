@@ -1,0 +1,116 @@
+package dev.codespire.worker.pipeline;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.contract.command.ActionCommand;
+import dev.codespire.contract.command.ActionCommand.PostComments;
+import dev.codespire.contract.event.IntegrationEvent;
+import dev.codespire.contract.event.IntegrationEvent.CommentsPosted;
+import dev.codespire.contract.port.CommentSink;
+import dev.codespire.contract.port.DiffSource;
+import dev.codespire.contract.port.ScmType;
+import dev.codespire.contract.review.Finding;
+import dev.codespire.contract.review.LineRange;
+import dev.codespire.contract.review.ModelUsage;
+import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.contract.review.ReviewVerdict;
+import dev.codespire.contract.review.Severity;
+import dev.codespire.contract.scm.Author;
+import dev.codespire.contract.scm.Diff;
+import dev.codespire.contract.scm.PullRequest;
+import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.diff.UnifiedDiffParser;
+import dev.codespire.worker.adapters.WorkerScmClients;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+
+/** One review with one finding, delivered to a real worker over fakes; its claims live from one delivery to the next. */
+final class UncertainPostFixture {
+
+    static final String KEY_A2 = "src/A.java:2:NEW";
+    private static final RepoRef REPO = new RepoRef("TEST-ws", "TEST-repo");
+    private static final String REVIEW_ID = "review::TEST-ws/TEST-repo#9";
+    private static final String COMMIT = "TEST-commit";
+    private static final String DIFF = """
+            diff --git a/src/A.java b/src/A.java
+            --- a/src/A.java
+            +++ b/src/A.java
+            @@ -1,2 +1,2 @@
+             line1
+            -old2
+            +new2
+            """;
+
+    final List<IntegrationEvent> emitted = new ArrayList<>();
+    final UncertainForge sink = new UncertainForge();
+    private final InMemoryIdempotency idempotency = new InMemoryIdempotency();
+
+    /** Delivers the command once, to a worker that posts through {@code forge}. */
+    void postOneFinding(CommentSink forge) {
+        Finding finding = new Finding("src/A.java", new LineRange(2, 2), Severity.INFO, "TEST message", null);
+        worker(forge).postComments(new PostComments(REVIEW_ID, REPO, 9, COMMIT,
+                new ReviewResult(List.of(finding), "summary", ModelUsage.of("TEST-MODEL", 0, 0)), null)
+                .withVerdict(ReviewVerdict.REQUEST_CHANGES, ReviewVerdict.REQUEST_CHANGES, true).withRunToken("run-2"));
+    }
+
+    CommentsPosted lastCommentsPosted() {
+        return assertInstanceOf(CommentsPosted.class, emitted.getLast());
+    }
+
+    /** What each finished slot of the review holds. */
+    Map<String, String> marks() {
+        return idempotency.postedFor(REVIEW_ID, COMMIT);
+    }
+
+    /** The finding's slot is claimed but not finished, as after a crash. */
+    void forgetTheThread() {
+        idempotency.markPosted(REVIEW_ID, COMMIT, KEY_A2, null);
+    }
+
+    private ReviewWorker worker(CommentSink forge) {
+        ReviewWorker worker = new ReviewWorker();
+        worker.mapper = new ObjectMapper();
+        worker.rateLimitBudgetSeconds = 180;
+        worker.uncertain = new UncertainPost(0, System::nanoTime); // looks without the waits
+        worker.idempotency = idempotency;
+        worker.results = new ResultsEmitter() {
+            @Override
+            public void emit(IntegrationEvent event) {
+                emitted.add(event);
+            }
+        };
+        worker.scm = new WorkerScmClients() {
+            @Override
+            public Clients forCommand(ActionCommand command) {
+                return new Clients(new OneFileDiff(), forge);
+            }
+        };
+        return worker;
+    }
+
+    private static final class OneFileDiff implements DiffSource {
+        @Override
+        public ScmType type() {
+            return ScmType.GITHUB;
+        }
+
+        @Override
+        public String apiHost() {
+            return "api.example.invalid";
+        }
+
+        @Override
+        public PullRequest fetchPullRequest(RepoRef repo, long prId) {
+            return new PullRequest(repo, prId, "TEST pr", "TEST", "feature/t", "main",
+                    COMMIT, Author.of("TEST-id", "test", "Test"), "https://example.invalid");
+        }
+
+        @Override
+        public Diff fetchDiff(RepoRef repo, long prId, String commit) {
+            return new Diff(commit, UnifiedDiffParser.parse(DIFF), false);
+        }
+    }
+}

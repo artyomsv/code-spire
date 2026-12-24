@@ -1066,11 +1066,14 @@ design is [the GitHub reviews specification](superpowers/specs/2026-10-15-github
   *Amended 2026-12-24 (artyomsv/code-spire#727):* when the post is not confirmed (no answer, a server error, or an
   accepted post whose answer could not be used), the worker looks for the review by its run marker in the same
   command, up to 3 times, before it reports a failure. No look starts later than 60 seconds after the failure; the
-  last one may end later. So a review saved on the last try completes
-  its round, with the verdict and the threads that the forge holds. A look that fails is not "no review": the failure
-  then says that the review may be on the pull request, and the next try looks before it posts. The post of a review
-  may take 60 seconds (`CommentSink.REVIEW_POST_TIMEOUT`); every other GitHub request keeps 10.
-  `LlmTimeoutBudget` counts the three posts and the looks.
+  last one may end later. So a review saved on the last try can complete its round, if a look finds it. A look that
+  fails is not "no review": the failure then says that the review may be on the pull request, and the next try looks
+  before it posts. A review that the forge confirmed, but whose comments cannot be read, is kept
+  (`CommentSink.ReviewThreadsUnread`). The worker keeps in the slot `REVIEW_FORM` whether the review was sent with its
+  comments or as a body only, so comments that the forge shows late are not posted a second time. The post of a review
+  may take 60 seconds (`CommentSink.REVIEW_POST_TIMEOUT`), and all pages of one look together 60
+  (`REVIEW_READ_TIMEOUT`); every single GitHub read keeps its limit of 10. `LlmTimeoutBudget` counts the posts, the
+  paged reads and the looks.
 - **The factory asks.** After a delivered PR is ready, the factory requests the reviewer bot once per
   attempt and PR, with a receipt; a refusal is a receipt, never a wait.
 

@@ -1,6 +1,8 @@
 package dev.codespire.worker.pipeline;
 
+import dev.codespire.contract.port.CommentSink.ReviewThreadsUnread;
 import dev.codespire.contract.scm.PostedReview;
+import dev.codespire.contract.scm.ReviewSubmission.InlineComment;
 import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.worker.adapters.LlmTimeoutBudget;
 import org.jboss.logging.Logger;
@@ -8,37 +10,44 @@ import org.jboss.logging.Logger;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
-import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
- * Settles the post of a review that the forge did not confirm (artyomsv/code-spire#727): the answer was lost, so the
- * review may be on the pull request. It looks a few times, because the forge may still be saving it, and answers the
- * review it found. A look that fails says nothing about the review, so it is never read as "not there".
+ * Settles a review that the forge did not confirm, or confirmed without its threads (artyomsv/code-spire#727). It looks a
+ * few times, because the forge may still be saving it, and answers the review it found. A look that fails says nothing
+ * about the review, so it is never read as "not there", and it never takes back a review that is known to be there.
+ *
+ * <p>What it logs, and a failure it makes, never holds a forge message: that can quote a part of the forge's answer.
  */
 final class UncertainPost {
 
     private static final Logger LOG = Logger.getLogger(UncertainPost.class);
 
     static final int LOOKS = 3;
+    private static final long FIRST_WAIT_MS = 2_000;
     private static final int REQUEST_TIMEOUT = 408;
 
-    /** One look-up by the run marker, and whether what it found has every thread. */
-    record Search(String reviewId, Supplier<Optional<PostedReview>> look, Predicate<PostedReview> complete) {
+    /** One look-up by the run marker, and the comments the review was sent with. */
+    record Search(String reviewId, List<InlineComment> comments, Supplier<Optional<PostedReview>> look) {
     }
 
     private final long firstWaitMs;
     private final LongSupplier nanoTime;
 
-    /** @param firstWaitMs the wait before the first look; each next one is twice as long. 0 waits never (tests) */
-    UncertainPost(long firstWaitMs) {
-        this(firstWaitMs, System::nanoTime);
+    UncertainPost() {
+        this(FIRST_WAIT_MS, System::nanoTime);
     }
 
-    /** @param nanoTime the clock the limit on the looks is read from (tests) */
+    /**
+     * For tests.
+     *
+     * @param firstWaitMs the wait before the first look; each next one is twice as long. 0 waits never
+     * @param nanoTime    the clock the limit on the looks is read from
+     */
     UncertainPost(long firstWaitMs, LongSupplier nanoTime) {
         this.firstWaitMs = firstWaitMs;
         this.nanoTime = nanoTime;
@@ -50,6 +59,9 @@ final class UncertainPost {
      */
     static boolean mayBeSaved(Throwable failure) {
         for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof ReviewThreadsUnread) {
+                return true;
+            }
             if (t instanceof ScmApiException api) {
                 return api.status() >= 500 || api.status() == REQUEST_TIMEOUT || api.status() / 100 == 2;
             }
@@ -61,62 +73,106 @@ final class UncertainPost {
     }
 
     /**
-     * The review the forge holds. A found one that still lacks threads is looked at again, and taken as it is after the
-     * last look. A look whose wait would end after the limit is not made, so none starts after it.
+     * The review the forge holds. A known one that still lacks threads is looked at again, and taken as it is after the
+     * last look. No look starts after {@link LlmTimeoutBudget#REVIEW_LOOK_MS}.
      *
-     * @throws RuntimeException {@code failure} itself when the forge answered that it holds none; a retryable failure
-     *                          that says the review may be there when the last look could not be read
+     * @throws RuntimeException a retryable failure when no look found it: the next try looks before it posts
      */
     PostedReview settle(RuntimeException failure, Search search) {
-        LOG.infof("review %s: the forge did not confirm the post (%s) — looking for the review",
-                search.reviewId(), failure.getMessage());
+        LOG.infof("review %s: the forge did not confirm the review with its threads (%s) — looking for it",
+                search.reviewId(), reason(failure));
         long deadline = nanoTime.getAsLong() + Duration.ofMillis(LlmTimeoutBudget.REVIEW_LOOK_MS).toNanos();
-        PostedReview held = null;
-        RuntimeException unread = null;
+        Looks looks = new Looks(search, failure);
         long waitMs = firstWaitMs;
-        for (int look = 1; look <= LOOKS && startsInTime(waitMs, deadline); look++, waitMs *= 2) {
-            pause(waitMs, failure);
-            try {
-                Optional<PostedReview> found = search.look().get();
-                unread = null;
-                if (found.isPresent()) {
-                    held = found.orElseThrow();
-                    if (search.complete().test(held)) {
-                        break;
-                    }
-                }
-            } catch (RuntimeException e) {
-                LOG.warnf(e, "review %s: look %d of %d for the posted review failed", search.reviewId(), look, LOOKS);
-                unread = e;
+        for (int look = 1; look <= LOOKS && waited(waitMs, deadline); look++, waitMs *= 2) {
+            looks.look(look);
+            if (looks.whole()) {
+                break;
             }
         }
-        if (held != null) {
-            LOG.infof("review %s: found the unconfirmed review %s", search.reviewId(), held.reviewRef());
-            return held;
+        return looks.held(failure);
+    }
+
+    /** Waits before a look; false when the look would start after the deadline or the worker stops. */
+    private boolean waited(long waitMs, long deadline) {
+        if (!startsInTime(waitMs, deadline)) {
+            return false;
         }
-        if (unread == null) {
-            throw failure;
+        if (waitMs <= 0) {
+            return true;
         }
-        UncheckedIOException unknown = new UncheckedIOException("The review may already be on the pull request: its post"
-                + " was not confirmed (" + failure.getMessage() + "), and the forge could not be read to check",
-                new IOException(failure.getMessage(), failure));
-        unknown.addSuppressed(unread);
-        throw unknown;
+        try {
+            Thread.sleep(waitMs);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false; // the worker stops: the next delivery looks before it posts
+        }
+        return startsInTime(0, deadline); // the thread may wake up late
     }
 
     private boolean startsInTime(long waitMs, long deadline) {
         return deadline - nanoTime.getAsLong() > Duration.ofMillis(waitMs).toNanos();
     }
 
-    private static void pause(long waitMs, RuntimeException failure) {
-        if (waitMs <= 0) {
-            return;
+    /** The kind of a failure and the forge's status, never its message. */
+    private static String reason(RuntimeException failure) {
+        return failure instanceof UncheckedIOException io && io.getCause() != null
+                ? io.getCause().getClass().getSimpleName() : LabelFailureReason.of(failure);
+    }
+
+    /** What the looks of one search have learned. */
+    private static final class Looks {
+
+        private final Search search;
+        private PostedReview held;
+        private RuntimeException unread;
+
+        Looks(Search search, RuntimeException failure) {
+            this.search = search;
+            if (WorkerFailures.unwrap(failure) instanceof ReviewThreadsUnread confirmed) {
+                held = confirmed.review();
+            }
         }
-        try {
-            Thread.sleep(waitMs);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw failure; // the worker stops: the next delivery looks before it posts
+
+        void look(int number) {
+            try {
+                search.look().get().ifPresent(this::keep);
+                unread = null;
+            } catch (RuntimeException e) {
+                if (e instanceof ReviewThreadsUnread confirmed) {
+                    keep(confirmed.review());
+                }
+                unread = e;
+                LOG.warnf("review %s: look %d of %d for the posted review failed: %s", search.reviewId(), number, LOOKS,
+                        reason(e));
+            }
+        }
+
+        private void keep(PostedReview found) {
+            if (held == null || found.inlineThreads().size() >= held.inlineThreads().size()) {
+                held = found;
+            }
+        }
+
+        /** Whether the review is known with a thread for each of its comments. */
+        boolean whole() {
+            return held != null && search.comments().stream()
+                    .allMatch(comment -> held.inlineThreads().containsKey(comment.anchor().anchorKey()));
+        }
+
+        PostedReview held(RuntimeException failure) {
+            if (held != null) {
+                LOG.infof("review %s: the forge holds the review %s", search.reviewId(), held.reviewRef());
+                return held;
+            }
+            if (unread == null && WorkerFailures.isRetryable(WorkerFailures.unwrap(failure))) {
+                throw failure;
+            }
+            String message = unread == null
+                    ? "The forge did not confirm the post of the review (" + reason(failure) + "), and no look found it"
+                    : "The review may already be on the pull request: its post was not confirmed (" + reason(failure)
+                            + "), and the forge could not be read to check (" + reason(unread) + ")";
+            throw new UncheckedIOException(message, new IOException(message));
         }
     }
 }

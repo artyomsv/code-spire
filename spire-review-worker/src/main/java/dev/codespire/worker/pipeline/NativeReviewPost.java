@@ -49,8 +49,8 @@ final class NativeReviewPost {
     record Rendering(BodyRenderer summary, Function<Finding, String> inline, InlinePoster poster) {
     }
 
-    /** The stores and the forge this path goes through. */
-    record Ports(CommentIdempotencyStore idempotency, CommentSink sink, Rendering rendering) {
+    /** The stores and the forge this path goes through, and how it settles a review the forge did not confirm. */
+    record Ports(CommentIdempotencyStore idempotency, CommentSink sink, Rendering rendering, UncertainPost uncertain) {
     }
 
     record Outcome(String reviewRef, ReviewVerdict postedVerdict, List<CommentsPosted.PostedInline> inline, String reviewUrl) {
@@ -71,6 +71,8 @@ final class NativeReviewPost {
     private final CommentIdempotencyStore idempotency;
     private final CommentSink sink;
     private final Rendering rendering;
+    private final Ports ports;
+    private final ReviewForm form;
     private final PostComments command;
     private final Diff diff;
 
@@ -78,6 +80,8 @@ final class NativeReviewPost {
         this.idempotency = ports.idempotency();
         this.sink = ports.sink();
         this.rendering = ports.rendering();
+        this.ports = ports;
+        this.form = new ReviewForm(idempotency, command);
         this.command = command;
         this.diff = diff;
     }
@@ -127,17 +131,28 @@ final class NativeReviewPost {
     private Posted marked(String postedRef, Plan plan) {
         return find(plan).orElseGet(() -> {
             PostedReview held = ReviewMark.parse(postedRef);
-            return new Posted(held, postedWithoutItsComments(held, plan.comments()));
+            return new Posted(held, form.owesComments(held, plan.comments()));
         });
     }
 
+    /** The review an earlier attempt left. One whose threads cannot be read is there: it is settled, not posted again. */
     private Optional<Posted> find(Plan plan) {
-        return sink.findReview(command.repo(), command.prId(), command.commit(), submission(command.verdict(), plan, plan.comments()))
-                .map(review -> new Posted(review, postedWithoutItsComments(review, plan.comments())));
+        Optional<PostedReview> found;
+        try {
+            found = look(plan);
+        } catch (CommentSink.ReviewThreadsUnread unread) {
+            found = Optional.of(ports.uncertain().settle(unread,
+                    new UncertainPost.Search(command.reviewId(), plan.comments(), () -> look(plan))));
+        }
+        return found.map(review -> new Posted(review, form.owesComments(review, plan.comments())));
+    }
+
+    private Optional<PostedReview> look(Plan plan) {
+        return sink.findReview(command.repo(), command.prId(), command.commit(), submission(command.verdict(), plan, plan.comments()));
     }
 
     private ReviewPostLadder ladder(Plan plan) {
-        return new ReviewPostLadder(sink, command, (posting, comments) -> submission(posting, plan, comments));
+        return new ReviewPostLadder(ports, command, (posting, comments) -> submission(posting, plan, comments));
     }
 
     /** The body update the ladder owes (D7) or a failed inline post needs, then the hold release (D11). */
@@ -151,15 +166,6 @@ final class NativeReviewPost {
         if (Boolean.FALSE.equals(command.reviewerMayApprove())) {
             dismissQuietly(reviewRef);
         }
-    }
-
-    /**
-     * A review found on the forge that carries none of the comments this run would post was left by an
-     * attempt that took the body-only ladder (D7) and died before finishing it: the findings still go
-     * one by one, as that ladder would have posted them.
-     */
-    private static boolean postedWithoutItsComments(PostedReview review, List<InlineComment> comments) {
-        return !comments.isEmpty() && review.inlineThreads().isEmpty();
     }
 
     private Map<String, Anchored> resolveAnchors(List<Finding> unanchored) {
