@@ -1475,6 +1475,8 @@ forge, by the stored kind, host and repository, and when that kind of forge give
 GitLab does not, and a Jira project can have other readers. A reply on the pull request itself was not built: the command keeps its receipt, and the
 dashboard shows the decision. A reply with the same restriction was rejected. Each tracker states the restriction in its own way, the
 factory's account may not be allowed to set it, and a reply that loses it on the way discloses the command.
+The readers of a comment can change while its reply waits, so the answer from the time of the command is not enough: `WorkSource.reply` names the
+comment, and its adapter asks the tracker last, just before the write. Only a clear yes posts. A tracker that cannot restrict one comment (GitHub) is not asked, which costs it no request.
 
 All three channels enter `ResolveGate` and persist `GATE_RESOLVED`. Tracker answers require an exact
 `/approve <gate-id> <generation> <artifact>` or `/reject` command (`-` explicitly binds an absent

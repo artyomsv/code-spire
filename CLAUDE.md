@@ -575,10 +575,11 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   thread (`WorkLandThreadStep` holds the claim), or Stop land and a second orchestrator cannot stop it. `land_blocked` carries `MergeBlocks`; a rule that could not be read goes to `unread`,
   never treat it as met (docs/UNVERIFIED.md, "A land that names what blocks it").
 
-- **Commands on the ticket** (artyomsv/code-spire#621, artyomsv/code-spire#614, V173; built, not live-proven). No ticket comment suspends an
+- **Commands on the ticket** (artyomsv/code-spire#621, artyomsv/code-spire#614, V175; built, not live-proven). No ticket comment suspends an
   item (`WorkTicketCommands`); a refused command gets one `reply` outbox row (`WorkCommandReplies`), written with its receipt, and none when the comment
   is restricted or its readers are not known (`unrestricted`, false by default; only an adapter sets it). `WorkCommandReplies.ticketMayAnswer` is the one rule for who may be answered: a
-  command on a pull request only on a ticket of the same GitHub repository. Never queue a reply past it. A
+  command on a pull request only on a ticket of the same GitHub repository. Never queue a reply past it. Its readers can change
+  while the reply waits: `WorkSource.reply` names the comment (`reply_comment_id`) and the adapter asks the tracker last, just before the write. Never post a reply through `comment`. A
   command word is recognised by `SlashCommand` only: add a new command there, or it counts as a takeover on the pull
   request. `/approve` alone binds the one open gate and needs a comment 30 s newer than it (`CLOCK_ALLOWANCE`). A comment offers a command only
   through `WorkInvitation`, which the outbox drops when the gate ended: never put a gate's values into its text. A command other than `/fix`

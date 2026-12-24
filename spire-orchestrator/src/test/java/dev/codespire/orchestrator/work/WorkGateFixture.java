@@ -79,7 +79,8 @@ abstract class WorkGateFixture extends WorkPolicyFixture {
         forge.stubFor(get(urlEqualTo("/repos/"+scope+"/pulls/42")).willReturn(okJson("{\"number\":42,\"state\":\"open\",\"merged\":false,\"head\":{\"ref\":\""+BRANCH+"\",\"sha\":\""+HEAD+"\"},\"base\":{\"ref\":\"main\"}}")));
     }
     IntegrationEvent.RepositoryActivity event(String kind,String actor) {
-        return new IntegrationEvent.RepositoryActivity(sources.get(source).orElseThrow().repository(),kind,actor,"refs/heads/"+BRANCH,HEAD,42,"17",null,false);
+        return new IntegrationEvent.RepositoryActivity(sources.get(source).orElseThrow().repository(),kind,actor,"refs/heads/"+BRANCH,HEAD,42,"17",
+                "comment".equals(kind)?"70017":null,false);
     }
     void append(WorkItemEvent item) {
         QuarkusTransaction.requiringNew().run(()->{try(var c=dataSource.getConnection()){store.appendDecision(c,store.history(itemId),item,"TEST-fixture");}

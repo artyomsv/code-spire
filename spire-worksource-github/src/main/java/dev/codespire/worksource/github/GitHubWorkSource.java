@@ -146,6 +146,8 @@ public final class GitHubWorkSource implements WorkSource {
         if (found != null) return found;
         return write.comment(issue.issueKey(), text, effectId);
     }
+    /** GitHub has no comment that only some readers of the issue or of the pull request can read, so it is not asked. */
+    @Override public String reply(WorkIssueLocation issue, Reply reply) { return comment(issue, reply.text(), reply.effectId()); }
     @Override public String findComment(WorkIssueLocation issue, String text, String effectId) {
         try { return findCommentBody(issue,text,effectId); }
         catch (RuntimeException failure) { throw unavailable("GitHub comment recovery is unavailable; check the selected account and scope.", failure); }

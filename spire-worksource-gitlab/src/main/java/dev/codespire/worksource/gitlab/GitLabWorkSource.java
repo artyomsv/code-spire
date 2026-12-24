@@ -11,6 +11,7 @@ import dev.codespire.worksource.*;
 import java.net.URI;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 
 /** Project-scoped GitLab issue evidence; label definitions and issue authors grant no authority. */
@@ -110,9 +111,15 @@ public final class GitLabWorkSource implements WorkSource {
     }
 
     @Override public String comment(WorkIssueLocation issue, String text, String effectId) {
-        String body = WorkEffectMarker.body(text, effectId);
-        String found = WorkSourceException.beforeWrite(() -> findComment(issue, text, effectId));
-        return found == null ? id(post(issuePath(issue) + "/notes", json(Map.of("body", body))).path("id")) : found;
+        return write(issue, new Reply(null, text, effectId), () -> true);
+    }
+    @Override public String reply(WorkIssueLocation issue, Reply reply) {
+        return write(issue, reply, () -> GitLabCommentReaders.unrestrictedNow(read, issuePath(issue), reply.commentId()));
+    }
+    private String write(WorkIssueLocation issue, Reply said, BooleanSupplier wanted) {
+        String body = WorkEffectMarker.body(said.text(), said.effectId());
+        return CommentWrite.once(() -> findComment(issue, said.text(), said.effectId()), wanted,
+                () -> id(post(issuePath(issue) + "/notes", json(Map.of("body", body))).path("id")));
     }
     @Override public String findComment(WorkIssueLocation issue, String text, String effectId) {
         requireFetched(issue);

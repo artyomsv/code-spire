@@ -29,7 +29,7 @@ class WorkCommandRepliesTest {
 
     /** The reply as the ticket shows it while the decision still stands. */
     private static String reply(String word, String reason, WorkGate gate) {
-        return reply(new WorkCommandReplies.Refusal("TEST-item", "tracker", "TEST-1", word, reason, true), gate, NOW);
+        return reply(new WorkCommandReplies.Refusal("TEST-item", "tracker", "TEST-1", word, reason, "70001"), gate, NOW);
     }
 
     private static String reply(WorkCommandReplies.Refusal refusal, WorkGate gate, Instant now) {
@@ -64,7 +64,7 @@ class WorkCommandRepliesTest {
     void aDecisionAtItsDeadlineHasNoCommand() {
         assertTrue(WorkGateCommand.answerable(gate("OPEN"), DEADLINE.minusMillis(1)));
         assertFalse(WorkGateCommand.answerable(gate("OPEN"), DEADLINE));
-        WorkCommandReplies.Refusal late = new WorkCommandReplies.Refusal("TEST-item", "tracker", "TEST-1", "approve", "gate_expired", true);
+        WorkCommandReplies.Refusal late = new WorkCommandReplies.Refusal("TEST-item", "tracker", "TEST-1", "approve", "gate_expired", "70001");
         assertFalse(reply(late, gate("OPEN"), DEADLINE).contains(GATE.toString()));
     }
 

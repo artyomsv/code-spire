@@ -20,18 +20,19 @@ public class WorkTicketComments {
     /** A written artifact's comment: the item, the draft attempt that wrote it, and what to post. */
     record Draft(String itemId, UUID attempt, WorkSourceEffects.Intent comment) {}
 
-    /** The reply to a refused command: the item, the delivery it answers, and what to post. */
-    record Reply(String itemId, String channel, String delivery, WorkSourceEffects.Intent comment) {}
+    /** The reply to a refused command: the item, the delivery and the comment it answers, and what to post. */
+    record Reply(String itemId, String channel, String delivery, String commentId, WorkSourceEffects.Intent comment) {}
 
-    private record Row(UUID id, String itemId, String effectClass, WorkSourceEffects.Intent comment) {}
+    /** @param answers the comment a reply answers; null for a draft */
+    private record Row(UUID id, String itemId, String effectClass, String answers, WorkSourceEffects.Intent comment) {}
 
     void draft(Connection c, Draft draft) throws SQLException {
-        insert(c, new Row(WorkSourceEffects.draftId(draft.attempt()), draft.itemId(), WorkSourceEffects.DRAFT, draft.comment()));
+        insert(c, new Row(WorkSourceEffects.draftId(draft.attempt()), draft.itemId(), WorkSourceEffects.DRAFT, null, draft.comment()));
     }
 
     void reply(Connection c, Reply reply) throws SQLException {
         UUID id = replyId(reply.itemId(), reply.channel(), reply.delivery());
-        insert(c, new Row(id, reply.itemId(), WorkSourceEffects.REPLY, reply.comment()));
+        insert(c, new Row(id, reply.itemId(), WorkSourceEffects.REPLY, reply.commentId(), reply.comment()));
     }
 
     /** One reply per delivery. */
@@ -41,14 +42,15 @@ public class WorkTicketComments {
 
     private void insert(Connection c, Row row) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-                INSERT INTO work_tracker_outbox(effect_id,work_item_id,generation,item_revision,phase,payload,effect_class)
-                SELECT ?,id,generation,revision,phase,?,? FROM work_item WHERE id=?
+                INSERT INTO work_tracker_outbox(effect_id,work_item_id,generation,item_revision,phase,payload,effect_class,reply_comment_id)
+                SELECT ?,id,generation,revision,phase,?,?,? FROM work_item WHERE id=?
                 ON CONFLICT(effect_id) DO NOTHING
                 """)) {
             ps.setObject(1, row.id());
             ps.setBytes(2, effects.encode(row.id(), row.comment()));
             ps.setString(3, row.effectClass());
-            ps.setString(4, row.itemId());
+            ps.setString(4, row.answers());
+            ps.setString(5, row.itemId());
             ps.executeUpdate();
         }
     }

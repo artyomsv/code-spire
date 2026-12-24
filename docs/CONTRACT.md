@@ -27,6 +27,7 @@ A comment activity on `cs.work-integration` carries `answer` (a complete command
 comment is `/approve` or `/reject` alone) and `occurredAt`, never the text. `command` is absent from an older gateway: a complete
 command still works, and any other comment is recorded. `unrestricted` is true only when the adapter knows that every reader of the
 ticket can read the comment; false or absent, the command keeps its effect and its receipt and gets no reply. A refused command queues a `reply` row in `work_tracker_outbox`
+with the id of its comment, and `WorkSource.reply` posts it only while that comment is still open to every reader of the ticket
 (docs/factory/AUTONOMY.md, "Comments and commands on the ticket").
 VERIFY runs since M4 slice 1 (ADR-046), and LAND on GitHub since M4 slice 2 (ADR-048, below);
 manual artifact acceptance does not invent an executor completion. Tracker status never supplies workflow status.

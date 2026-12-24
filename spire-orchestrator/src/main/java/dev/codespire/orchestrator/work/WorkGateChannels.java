@@ -96,7 +96,7 @@ public class WorkGateChannels {
             receipt(item.workItemId(),"scm",delivery,"command_permission_unknown");
         } else if(SlashCommand.answers(word))
             replies.refuse(new WorkCommandReplies.Refusal(item.workItemId(),"scm",delivery,word,"command_on_pull_request",
-                    typed.unrestricted()),null);
+                    typed.unrestricted()?activity.commentId():null),null);
         // The reviewer's own webhook runs a command in a comment and answers there. It reads no review summary, so one
         // written there runs nothing.
         else receipt(item.workItemId(),"scm",delivery,fix?"authorized_fix":"authorized_command");

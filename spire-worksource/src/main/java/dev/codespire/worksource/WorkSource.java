@@ -60,6 +60,19 @@ public interface WorkSource {
     String comment(WorkIssueLocation issue, String text, String effectId);
     void transition(WorkIssueLocation issue, String transitionId, String effectId);
 
+    /** What to write about {@code commentId}, a comment that people wrote on the ticket or on its pull request. */
+    record Reply(String commentId, String text, String effectId) {}
+
+    /**
+     * Writes a comment as {@link #comment} does, but only when everyone who can read the ticket can read the answered comment
+     * now. The tracker is asked after every other read, just before the write: a comment can be restricted or deleted
+     * while its answer waits. A tracker that cannot restrict a single comment asks nothing.
+     *
+     * @return the id of the written comment, or null when the readers are limited, not known, or the comment is gone. Then
+     *     nothing was written and it must not be tried again. A fault that may pass is thrown, as for a comment.
+     */
+    default String reply(WorkIssueLocation issue, Reply reply) { return null; }
+
     /** Read-only recovery after an uncertain write. Absence never authorizes an automatic resend. */
     default String findComment(WorkIssueLocation issue, String text, String effectId) {
         throw new WorkSourceException("Comment recovery is unavailable");

@@ -70,7 +70,7 @@ public class WorkTicketCommands {
         // The factory's own account never gets a reply, or two factories on one ticket could answer each other.
         if (machine) control.trackerComment(receipt(comment, "command_refused:" + refusal), comment.interval());
         else replies.refuse(new WorkCommandReplies.Refusal(comment.id(), CHANNEL, comment.activity().id(), comment.word(), refusal,
-                comment.activity().unrestricted()), comment.interval());
+                comment.activity().unrestricted() ? comment.activity().id() : null), comment.interval());
     }
 
     /** The receipt of a comment that is no command of an allowed person on an item the factory started; null when it is one. */

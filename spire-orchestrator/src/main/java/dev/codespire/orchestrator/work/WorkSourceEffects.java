@@ -24,12 +24,15 @@ import java.util.*;
  * ticket rule instead of a phase mode. A {@code draft} row (M4 slice 3) is a written specification or plan on the
  * ticket: bound to the generation and the draft attempt, sent like a post-land comment whatever the item does next, and
  * refused by a takeover or a new generation. A {@code reply} row tells a person why their command did nothing: sent as a
- * draft row is, and kept through a takeover.
+ * draft row is, and kept through a takeover. It is sent only while everyone who reads the ticket can read the comment
+ * it answers, which the tracker says just before the write ({@link WorkSource#reply}).
  */
 @ApplicationScoped
 public class WorkSourceEffects {
     private static final org.jboss.logging.Logger LOG=org.jboss.logging.Logger.getLogger(WorkSourceEffects.class);
     static final String PHASE="phase", POST_LAND="post_land", DRAFT="draft", REPLY="reply";
+    /** The reason of a reply that will never be sent, because not everyone may read the comment it answers. */
+    static final String COMMENT_NOT_OPEN="comment_not_open";
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
     @Inject WorkSourceRegistry sources;
@@ -47,7 +50,7 @@ public class WorkSourceEffects {
     /** A phase decision's row: its identity, and the item at the revision that decided it. */
     record PhaseRow(UUID id, String itemId, long revision, Intent intent) {}
     public record Status(UUID id, String state, String remoteId, String reason) {}
-    private record Pending(UUID id, String item, long generation, long revision, String phase, Intent intent, String state, String effectClass) {}
+    private record Pending(UUID id, String item, long generation, long revision, String phase, Intent intent, String state, String effectClass, String answers) {}
     /** A post-land row: the landed item, the revision WORK_ITEM_LANDED holds, and what to send. */
     record PostLand(WorkItemEvent landed, long revision, Intent intent) {}
     /** The item an effect writes to and the source whose tracker it is written through. */
@@ -206,6 +209,8 @@ public class WorkSourceEffects {
 
     private boolean send(Pending effect,Ticket ticket,Claim claim) {
         UUID id=effect.id();
+        boolean reply=effect.effectClass().equals(REPLY);
+        if(reply && effect.answers()==null) { mark(id,"pending","refused",null,COMMENT_NOT_OPEN);return false; }
         // Building a client can read the tracker. A failure here wrote nothing, so the row stays pending and the sweep tries it again.
         WorkSource client=WorkEffectAttempt.bounded(()->sources.client(ticket.source()));
         boolean comment=effect.intent().kind()==Kind.COMMENT;
@@ -221,9 +226,11 @@ public class WorkSourceEffects {
         if(value==null)return false;
         try {
             String remote=WorkEffectAttempt.bounded(()-> {
+                if(reply)return client.reply(ticket.item().issue(),new WorkSource.Reply(effect.answers(),value,id.toString()));
                 if(comment)return client.comment(ticket.item().issue(),value,id.toString());
                 client.transition(ticket.item().issue(),value,id.toString());return "transition-confirmed";
             });
+            if(reply && remote==null) { mark(id,"uncertain","refused",null,COMMENT_NOT_OPEN);return false; }
             return mark(id,"uncertain","sent",remote,null);
         }catch(RuntimeException failure) {
             if(failure instanceof WorkSourceException known && known.nothingWritten())
@@ -265,10 +272,10 @@ public class WorkSourceEffects {
         return Arrays.stream(WorkPolicy.Phase.values()).filter(phase->phase.name().equalsIgnoreCase(name)).findFirst();
     }
     private Pending load(UUID id) {
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT work_item_id,generation,item_revision,phase,payload,state,effect_class FROM work_tracker_outbox WHERE effect_id=?")) {
+        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT work_item_id,generation,item_revision,phase,payload,state,effect_class,reply_comment_id FROM work_tracker_outbox WHERE effect_id=?")) {
             ps.setObject(1,id);try(ResultSet rs=ps.executeQuery()) {
                 if(!rs.next())return null;
-                return new Pending(id,rs.getString(1),rs.getLong(2),rs.getLong(3),rs.getString(4),mapper.readValue(encryption.decrypt(rs.getBytes(5),aad(id)),Intent.class),rs.getString(6),rs.getString(7));
+                return new Pending(id,rs.getString(1),rs.getLong(2),rs.getLong(3),rs.getString(4),mapper.readValue(encryption.decrypt(rs.getBytes(5),aad(id)),Intent.class),rs.getString(6),rs.getString(7),rs.getString(8));
             }
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         catch(java.io.IOException invalid){throw new IllegalStateException("Cannot decode tracker effect",invalid);}

@@ -31,7 +31,7 @@ class WorkReplyReadersTest {
     private static final Tickets JIRA = new Tickets(WorkSourceType.JIRA, ELSEWHERE, "20002", "TEST");
 
     private static WorkCommandReplies.Refusal comment(String channel, boolean unrestricted) {
-        return new WorkCommandReplies.Refusal("TEST-item", channel, "TEST-1", "reject", "TEST-reason", unrestricted);
+        return new WorkCommandReplies.Refusal("TEST-item", channel, "TEST-1", "reject", "TEST-reason", unrestricted ? "70001" : null);
     }
 
     private static boolean pullRequestAnswered(Tickets tickets, ScmType forge) {

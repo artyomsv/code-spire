@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.contract.event.ActivityCommand;
+import dev.codespire.contract.event.IntegrationEvent.RepositoryActivity;
 import dev.codespire.contract.work.WorkGate;
 import io.quarkus.test.junit.QuarkusTest;
 import java.time.Instant;
@@ -64,6 +65,20 @@ class WorkRestrictedCommentIT extends WorkTicketCommandFixture {
         channels.activity(repository, event("comment", ALLOWED).withCommand(ActivityCommand.readByEveryone("approve")), "TEST-ordinary");
         assertEquals(2, refusedOnThePullRequest());
         assertEquals(1, replies());
+    }
+
+    /** Nobody could ask the tracker about such a comment before the reply is posted. */
+    @Test
+    void aCommandOnThePullRequestWithoutACommentIdIsRecordedWithNoReply() throws Exception {
+        landGate();
+        RepositoryActivity known = event("comment", ALLOWED);
+        RepositoryActivity unnamed = new RepositoryActivity(known.repo(), known.kind(), known.actorId(), known.branch(), known.head(),
+                known.prId(), known.reviewId(), null, false);
+
+        channels.activity(repository, unnamed.withCommand(ActivityCommand.readByEveryone("approve")), "TEST-unnamed");
+
+        assertEquals(1, refusedOnThePullRequest());
+        assertEquals(0, replies());
     }
 
     /** A private repository can have its tickets in a project that more people read. */

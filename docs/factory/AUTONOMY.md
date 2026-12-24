@@ -355,6 +355,9 @@ reply never quotes the comment. The factory never replies to its own account, an
 **A comment that only some people can read gets no reply** (artyomsv/code-spire#621). Everyone who can read the ticket can read a reply,
 and the reply names the command. So when the comment is restricted, or the factory cannot tell who may read it, its command does what it does
 in any comment, or is refused with its receipt, and the ticket says nothing. The person sees the state on the dashboard.
+A reply can wait, for example while the tracker is down. So the factory asks Jira and GitLab about the comment once more, just before it posts. When
+the comment is restricted or deleted by then, when its GitLab issue became confidential, or when the tracker refuses to show it, the reply is never sent. An outage only
+delays it. A comment that is restricted or deleted after the reply was posted keeps its reply; a person must delete that.
 
 **A command on the pull request** gets its reply on the ticket, so the ticket must have the same readers. That is so only when the ticket is an
 issue of the same GitHub repository. In every other case the command is refused with its receipt, does not suspend the item, and nothing is

@@ -20,7 +20,8 @@ import javax.sql.DataSource;
  *
  * <p>Everyone who can read the ticket can read the reply, and it names the command. So a reply is queued only when the
  * ticket's readers are known to be able to read the comment: {@link #ticketMayAnswer} is the one place that decides it, for
- * every caller. Any other command keeps its receipt and gets no reply.
+ * every caller. Any other command keeps its receipt and gets no reply. The comment can lose readers while the reply waits,
+ * so the reply names it and {@link dev.codespire.worksource.WorkSource#reply} asks the tracker again just before the write.
  */
 @ApplicationScoped
 public class WorkCommandReplies {
@@ -33,9 +34,10 @@ public class WorkCommandReplies {
     /**
      * @param word the command as {@link SlashCommand} names it
      * @param channel where the comment was written: {@link WorkTicketCommands#CHANNEL} for the ticket itself
-     * @param unrestricted whether everyone who reads that place can read the comment, as its adapter read it
+     * @param openComment the id of the comment when everyone who reads that place can read it, as its adapter read it; null
+     *                    when its readers are limited or not known, or its id is not
      */
-    record Refusal(String itemId, String channel, String delivery, String word, String reason, boolean unrestricted) {}
+    record Refusal(String itemId, String channel, String delivery, String word, String reason, String openComment) {}
 
     /** Where the reply is read: the tracker's markup, and the moment the decision is judged at. */
     record Reader(UntrustedText.Markup markup, Instant now) {}
@@ -52,7 +54,8 @@ public class WorkCommandReplies {
                 WorkItemEvent item = store.load(id);
                 if (!ticketMayAnswer(refusal, item.issue().ref(), source)) return;
                 Reader reader = new Reader(UntrustedText.Markup.of(item.issue().ref().type()), clock.now());
-                comments.reply(c, new WorkTicketComments.Reply(id, refusal.channel(), refusal.delivery(), reply(refusal, item.gate(), reader)));
+                comments.reply(c, new WorkTicketComments.Reply(id, refusal.channel(), refusal.delivery(), refusal.openComment(),
+                        reply(refusal, item.gate(), reader)));
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
     }
@@ -62,7 +65,7 @@ public class WorkCommandReplies {
      * pull request only when both are in one repository of one forge, where the same people read both.
      */
     static boolean ticketMayAnswer(Refusal refusal, WorkIssueRef ticket, WorkSourceRegistry.Source source) {
-        if (!refusal.unrestricted()) return false;
+        if (refusal.openComment() == null) return false;
         return WorkTicketCommands.CHANNEL.equals(refusal.channel())
                 || source.type().pullRequestsHaveTheReadersOfTickets() && ticketIsInTheRepository(ticket, source);
     }

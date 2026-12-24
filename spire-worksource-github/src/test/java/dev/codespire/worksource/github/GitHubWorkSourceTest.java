@@ -156,6 +156,17 @@ class GitHubWorkSourceTest extends GitHubWorkSourceFixture {
         assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-comment","TEST-effect"));
         api.verify(0,postRequestedFor(urlEqualTo(path+"/comments")));
     }
+    /** No comment on GitHub has readers of its own, so a reply costs the requests of an ordinary comment. */
+    @Test void aReplyCostsNoMoreThanAComment() {
+        api.stubFor(post(urlEqualTo(path+"/comments")).willReturn(okJson("{\"id\":70001}")));
+        api.resetRequests();
+        assertEquals("70001",source.comment(issue,"TEST-comment","TEST-effect"));
+        int comment=api.getAllServeEvents().size();
+        api.resetRequests();
+        assertEquals("70001",source.reply(issue,new WorkSource.Reply("17","TEST-comment","TEST-effect")));
+        assertEquals(comment,api.getAllServeEvents().size());
+        api.verify(1,postRequestedFor(urlEqualTo(path+"/comments")));
+    }
     /** Only a failed read before the write proves that nothing was written. */
     @Test void onlyAFailureBeforeTheWriteSaysNothingWasWritten() {
         api.stubFor(post(urlEqualTo(path+"/comments")).willReturn(aResponse().withStatus(500)));
