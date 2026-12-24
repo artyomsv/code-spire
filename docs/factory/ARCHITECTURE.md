@@ -285,7 +285,7 @@ repository ownership and immutable legacy mapping evidence remain.
 
 | Table | Holds | Notes |
 |---|---|---|
-| `work_item` | run bookkeeping per `(work_source, repo, issue_id)` | **not** an issues mirror — no body, no status of the ticket itself; its title is kept encrypted for the screens (V172, ADR-043) |
+| `work_item` | run bookkeeping per `(work_source, repo, issue_id)` | **not** an issues mirror — no body, no status of the ticket itself; its title and the names of its labels are kept encrypted for the screens and their search (V172, V180, ADR-043) |
 | `work_item_gate` | one row per open or resolved approval | expiry timestamp, resolver, channel |
 | `factory_run` | read model: status, harness, model, base/branch, `pushed_as`/`pushed_ref`, blocked changes, queue/agent-start/end timestamps, failure cause + detail, and what the run is FOR (kind, review_id, finding_ref — V54, which FR-F32 counts) | **delivered** (V43 + V45/V47/V49–V54 + V58). V58 records the first observed agent start; historic starts stay null. No `phase` and no `runtime` column — both were sketched here and neither was built; workflow phases arrive with M4 |
 | `run_event` | bounded transcript | TTL'd; encrypted where it may quote source (ADR-011 boundary) |

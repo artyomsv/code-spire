@@ -5,6 +5,7 @@ import dev.codespire.worksource.WorkSourceType;
 import io.quarkus.arc.ClientProxy;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -43,6 +44,33 @@ class WorkTitleRecheckBusyTest extends WorkScanFixture {
         checked.addAll(checkedInOneWindow(quiet));
 
         assertEquals(Set.copyOf(quiet), checked);
+    }
+
+    /** No list names the quiet tickets after a refusal of the source ended, so only their turn shows them, inside the same budget. */
+    @Test
+    void hiddenTicketsComeBackInTheirTurnWhileTheScanSpendsItsFullShare() throws Exception {
+        List<Integer> quiet = IntStream.rangeClosed(11, 16).boxed().toList();
+        lists(tickets(quiet));
+        assertTrue(scanner.scan(source));
+        assertEquals(6, shown(quiet));
+        ObjectNode[] busy = tickets(IntStream.range(0, BUSY_TICKETS).map(number -> 101 + number).boxed().toList());
+        lists(busy);
+        listsChanged(busy);
+        expectFullPass();
+        execute("UPDATE work_source SET titles_refused_at=now() WHERE id=?", source);
+
+        checkedInOneWindow(quiet);
+        assertEquals(0, shown(quiet), "the list answered, and it named none of them");
+        checkedInOneWindow(quiet);
+        assertEquals(WorkTitleRecheck.TICKETS_PER_PASS, shown(quiet));
+        checkedInOneWindow(quiet);
+        assertEquals(6, shown(quiet));
+    }
+
+    private int shown(List<Integer> numbers) throws SQLException {
+        try (Connection c = dataSource.getConnection()) {
+            return titles.read(c, numbers.stream().map(this::id).toList()).size();
+        }
     }
 
     /** The scan before began in the old window and the scan after begins in the new one, so neither sees a window start. */

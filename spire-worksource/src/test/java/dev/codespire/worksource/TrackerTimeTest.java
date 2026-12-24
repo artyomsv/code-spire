@@ -27,5 +27,8 @@ class TrackerTimeTest {
         Instant changed = Instant.parse("2026-09-13T12:00:00Z");
         WorkTicket ticket = new WorkTicket(null, "TEST-title", "TEST-body", "open", java.util.Set.of(), changed);
         assertEquals(new TicketTitle("TEST-title", changed), ticket.observedTitle());
+        Instant start = Instant.parse("1970-01-01T00:00:01Z");
+        assertEquals(new TicketTitle("TEST-title", changed, java.util.Set.of("TEST-label"), start),
+                ticket.startedAt(start).observedTitle().labelled(java.util.Set.of("TEST-label")));
     }
 }

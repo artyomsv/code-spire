@@ -1,5 +1,6 @@
 import type { ChipFilter } from '../api';
 import RepositoryFilter, { type RepositoryChoice } from './RepositoryFilter';
+import SearchField from './SearchField';
 
 export type { ChipFilter };
 
@@ -46,18 +47,7 @@ export default function ReviewsFilters({
 }: Props) {
   return (
     <div className="filters">
-      <div className="search">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-          <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.4" />
-          <path d="M11 11l3 3" stroke="currentColor" strokeWidth="1.4" />
-        </svg>
-        <input
-          placeholder="repo, PR #, author, sha…"
-          aria-label="Filter reviews"
-          value={query}
-          onChange={(e) => onQueryChange(e.target.value)}
-        />
-      </div>
+      <SearchField label="Filter reviews" placeholder="repo, PR #, author, sha…" value={query} onChange={onQueryChange} />
       <RepositoryFilter {...repository} />
       <div className="chips" id="chips">
         {CHIPS.map((c) => (

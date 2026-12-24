@@ -162,7 +162,8 @@ class WorkItemChangeTriggersTest extends WorkFixture {
 
     @ParameterizedTest
     @ValueSource(strings = {"activity poll", "slot reservation", "scanner cursor", "source health", "tracker retry",
-            "land re-check", "provider health", "unchanged row", "ticket changed elsewhere", "ticket title checked"})
+            "land re-check", "provider health", "unchanged row", "ticket changed elsewhere", "ticket title checked",
+            "ticket read", "ticket seen", "ticket list refused"})
     void bookkeepingAloneNotifiesNothing(String write) throws Exception {
         Write bookkeeping = bookkeeping(write);
         try (NoticeTap tap = NoticeTap.listen()) {
@@ -184,6 +185,12 @@ class WorkItemChangeTriggersTest extends WorkFixture {
             case "ticket changed elsewhere" -> new Write("UPDATE work_item SET title_changed_at=now() WHERE id=?", itemId);
             // WorkItemTitles, for every listed or read ticket of a scan (V172).
             case "ticket title checked" -> new Write("UPDATE work_item SET title_checked_at=now() WHERE id=?", itemId);
+            // WorkItemTitles, for every read that gives the stored title and labels again (V180).
+            case "ticket read" -> new Write("UPDATE work_item SET title_read_at=now(),labels_read_at=now(),labels_changed_at=now() WHERE id=?", itemId);
+            // WorkTitleAccess, for every read. The title is shown before and after; WorkTitleVisibilityTest has the other case.
+            case "ticket seen" -> new Write("UPDATE work_item SET title_seen_at=now() WHERE id=?", itemId);
+            // A refusal that began before the item's last good read, so it hides nothing.
+            case "ticket list refused" -> new Write("UPDATE work_source SET titles_refused_at='1970-01-01T00:00:00Z' WHERE id=?", source);
             // WorkItemStore.reserve.
             case "slot reservation" -> new Write("UPDATE work_item SET slot_reserved=NOT slot_reserved WHERE id=?", itemId);
             // WorkSourceScanner, every 30 seconds per source.

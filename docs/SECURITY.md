@@ -96,10 +96,13 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
 - A viewer therefore sees the reviews list and any review's detail, timeline, threads and assembled
   context, plus the attention panel — and no configuration screen at all. The dashboard hides what it
   cannot use, but the refusal is the API's: hiding is a courtesy, `@RolesAllowed` is the control.
-- A viewer also sees the work items with their stored ticket titles (V172, ADR-043). A title is hidden while the tracker refuses the
-  bot's account. A ticket that the tracker only leaves out of its list, for example a GitLab issue made confidential, keeps its title until
+- A viewer also sees the work items with their stored ticket titles (V172, ADR-043). A title is hidden from the moment the tracker refuses the
+  bot's account the ticket or its repository, until that account has seen the ticket again. A repository that comes back is not enough. A ticket that the tracker only leaves out of its list, for example a GitLab issue made confidential, keeps its title until
   a read of that ticket is refused. Each scan pass reads 3 such tickets again, the one checked longest ago first, so the worst delay is about the
-  number of shown titles of the source, divided by 3, times 5 minutes: 28 hours for 1000 titles. The scan leaves room for these reads in its request budget, so a busy source has about the same delay (31 hours for 1000 titles). There is no such read while the source waits for a rate limit (`docs/UNVERIFIED.md`, "Ticket titles on work items").
+  number of stored titles of the source, hidden ones too, divided by 3, times 5 minutes: 28 hours for 1000 titles. The scan leaves room for these reads in its request budget, so a busy source has about the same delay (31 hours for 1000 titles). There is no such read while the source waits for a rate limit (`docs/UNVERIFIED.md`, "Ticket titles on work items").
+  The names of the ticket's labels are stored and hidden with the title (V180). The search of that list finds a title or a label only while they may be shown, so it does
+  not tell what a hidden one was. The searched words can quote a ticket. They travel in the body of `POST /api/work-items/search`, so the log of nginx, of an Ingress or of
+  another proxy, which has the address of a request, does not have them. That POST changes nothing, takes JSON only and has the roles of the list.
 - **The dashboard grants nothing by default.** Every privileged control is gated on a role the session
   is known to hold, so the shell opens with nothing administrative offered and adds it once `/api/me`
   answers — never the reverse. `hasRole(null, …)` is `false`, and guarded routes have a third state

@@ -133,6 +133,20 @@ abstract class WorkSourceParityCases extends WorkFixture {
             assertEquals(Map.of(itemId,expected),titles.read(c,List.of(itemId)));
         }
     }
+    @Test void aScanStoresTheLabelNamesOfTheTicket() throws Exception {
+        assertTrue(scanner.scan(source));
+        try(java.sql.Connection c=dataSource.getConnection()) {assertEquals(Map.of(itemId,Set.of(LABEL)),titles.labels(c,List.of(itemId)));}
+    }
+    /** The scan does not read such a ticket (artyomsv/code-spire#638), so the list page is what has its labels. */
+    @Test void aListedTicketThatIsNotReadStillGivesItsLabelNames() throws Exception {
+        legacyIdle(issue);
+        ObjectNode unmapped=ticket();
+        (jira()?(ObjectNode)unmapped.get("fields"):unmapped).putArray("labels").add("TEST-unmapped");
+        listOnly(unmapped);
+        assertTrue(scanner.scan(source));
+        assertEquals(0,forge.findAll(getRequestedFor(urlPathEqualTo(path))).size());
+        try(java.sql.Connection c=dataSource.getConnection()) {assertEquals(Map.of(itemId,Set.of("TEST-unmapped")),titles.labels(c,List.of(itemId)));}
+    }
     /** For example a GitLab issue made confidential: the project and its list still answer, and the ticket is refused. */
     @Test void aTicketThatTheListLeavesOutAndTheTrackerRefusesLosesItsTitle() throws Exception {
         assertTrue(scanner.scan(source));WorkItemEvent before=store.load(itemId);

@@ -4,7 +4,6 @@ import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.*;
 import dev.codespire.orchestrator.factory.WorkItemCostReader.Costs;
 import dev.codespire.orchestrator.web.ListPage;
-import dev.codespire.orchestrator.web.PageParams;
 import dev.codespire.worksource.*;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
@@ -13,11 +12,13 @@ import jakarta.ws.rs.core.MediaType;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
+import org.jboss.logging.Logger;
 
 @Path("/api/work-items")
 @RolesAllowed({"spire-viewer", "spire-admin"})
 @Produces(MediaType.APPLICATION_JSON)
 public class WorkItemResource {
+    private static final Logger LOG = Logger.getLogger(WorkItemResource.class);
     @Inject WorkItemSnapshot snapshot;
     @Inject WorkItemStore store;
     @Inject WorkRefusalAnswers refusals;
@@ -163,30 +164,38 @@ public class WorkItemResource {
         }
     }
 
-    public static class WorkItemListParams {
-        @QueryParam("offset") String offset;
-        @QueryParam("limit") String limit;
-        @QueryParam("status") String status;
-        @QueryParam("repo") String repo;
-
-        // Grouped filters such as "Needs you" name several workflow statuses.
-        String[] statuses() {
-            if (status == null || status.isBlank()) return null;
-            String[] values = Arrays.stream(status.split(",")).map(String::trim)
-                    .filter(value -> !value.isEmpty()).distinct().toArray(String[]::new);
-            if (values.length == 0 || values.length > 10)
-                throw new BadRequestException("Name between one and ten workflow statuses");
-            return values;
-        }
-    }
-
     @GET
     public ListPage<View> list(@BeanParam WorkItemListParams params) {
-        PageParams page = PageParams.parse(params.offset, params.limit);
-        var moment = snapshot.page(new WorkItemSnapshot.Query(page, params.statuses(), params.repo));
+        return listed(params.query(null));
+    }
+
+    /** The list, searched. It changes nothing; it is a POST because an address is logged and a body is not (docs/SECURITY.md). */
+    @POST @Path("/search")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public ListPage<View> search(WorkItemSearchRequest request) {
+        if (request == null) throw new BadRequestException("Name what to search for");
+        return listed(request.query());
+    }
+
+    private ListPage<View> listed(WorkItemSnapshot.Query query) {
+        var moment = snapshot.page(query);
         ListPage<WorkItemSnapshot.Facts> items = moment.read();
-        return new ListPage<>(items.items().stream().map(item -> view(item, moment.places())).toList(), items.total(),
+        return new ListPage<>(items.items().stream().map(item -> listed(item, moment.places())).toList(), items.total(),
                 items.offset(), items.limit(), items.counts());
+    }
+
+    /** One row of the list. A search shows the item's row when no view can be made of its history, whatever is wrong with it. */
+    private View listed(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places) {
+        UnreadableWorkItem fallback = facts.fallback();
+        if (fallback == null) return view(facts, places);
+        if (!facts.events().isEmpty()) {
+            try { return UnreadableWorkItem.whole(view(facts, places)); }
+            catch (RuntimeException damaged) {
+                // Without the exception: its message can quote the event.
+                LOG.warnf("Work item %s has a damaged history (%s), so a search shows its row alone", facts.id(), damaged.getClass().getSimpleName());
+            }
+        }
+        return fallback.view(facts, sourceOf(fallback.sourceId()).repository().full());
     }
 
     @GET @Path("/{id}")
@@ -203,7 +212,7 @@ public class WorkItemResource {
         List<EventEnvelope> events = facts.events();
         if (events.isEmpty()) throw new NotFoundException();
         WorkItemEvent item = (WorkItemEvent) events.getLast().payload();
-        WorkSourceRegistry.Source source = sources.get(item.sourceId()).orElseThrow(NotFoundException::new);
+        WorkSourceRegistry.Source source = sourceOf(item.sourceId());
         WorkPolicy.Profile selected = item.policy().selected();
         return new View(id, item.sourceId(), item.repositoryId(), source.repository().full(), item.issue().issueKey(), item.issue().link().toString(),
                 item.generation(), item.phase(), item.workflowStatus(), item.reason(),
@@ -214,6 +223,10 @@ public class WorkItemResource {
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 facts.preparationHealth(),land.of(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
                 item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing(),DeliveredPullRequest.of(events),facts.title());
+    }
+
+    private WorkSourceRegistry.Source sourceOf(UUID id) {
+        return sources.get(id).orElseThrow(NotFoundException::new);
     }
 
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;

@@ -28,12 +28,42 @@ the same title encrypts to other bytes and any other value of the column sends a
 does not replace the title. It is in the clear and sends no notice.
 `title_account` (`<scm_provider.id>:<bot_account_id>:<SHA-256 of the encrypted token>`, in the clear) names the account and the token that saw the
 title. A title is served only while the source reads its tracker with both; after a change of either it counts as none until the ticket is observed again.
-`work_item.title_refused` and `work_source.titles_refused` (V172) are true while the tracker refuses the present account the ticket, or the whole
-repository or project (401, 404, a 403 that is no rate limit, or a 410 of a ticket or of the ticket list). The title stays stored and is not served until a later read succeeds (`WorkTitleAccess`). It is
-not served either while the source, its repository or its account is switched off. On GitHub the scan lists open tickets only, so scans leave the NULL title of a closed
+The title is not served either after the tracker refused the present account the ticket, or the whole
+repository or project (401, 404, a 403 that is no rate limit, or a 410 of a ticket or of the ticket list), until that account has seen the ticket again. It stays stored; the times of V180 below decide. It is
+not served while the source, its repository or its account is switched off. On GitHub the scan lists open tickets only, so scans leave the NULL title of a closed
 ticket until a label delivery observes the ticket or it is opened again.
 `work_item.title_checked_at` (V172) is when a scan's list or a read of the ticket last answered for the title, or when its last check failed for another
-reason than access. After each scan pass `WorkTitleRecheck` reads the 3 shown titles with the oldest time that the pass did not return, or it does so before a scan when a new window of the scan's request budget begins or the last check is 5 minutes ago. It is in the clear and sends no notice.
+reason than access. After each scan pass `WorkTitleRecheck` reads the 3 tickets with a stored title and the oldest time that the pass did not return, or it does so before a scan when a new window of the scan's request budget begins or the last round is 5 minutes ago. A hidden title has its turn too. A refusal also moves this time. It is in the clear and sends no notice.
+
+V180 adds `work_item.labels` (BYTEA, artyomsv/code-spire#644, ADR-043 amended): the names of all labels of the ticket when it was last observed, a JSON array,
+**Tink-encrypted**, AAD `work-item:<id>:labels`. It is no part of a decision: the policy still reads the labels, and who added them, from the tracker. The same reads that give the title give
+the labels (the scan's list where it names them all, else the full read of the ticket), so `title_account`, `title_checked_at` and the three times of the next paragraph hold for both, and `WorkItemTitles` is the only reader and writer. Unchanged labels keep their bytes; changed ones send a `work_item_changed`
+notice, so an open search runs again. NULL until the ticket is observed after the upgrade; there is no backfill. An empty array says that the ticket has no label.
+
+**When a title and its labels are shown** (V180, `TitleReadOrder`). `work_item.title_seen_at` is the newest good read of the ticket, `work_item.title_refused_at` the newest refusal of
+it, and `work_source.titles_refused_at` the newest refusal of the whole source. They are served only while the first is later than both others (SQL function `title_shown`). A list that names
+the ticket is a good read of it; a list that leaves it out says nothing about it. So a source that comes back shows each ticket only when the account has seen it again. Each time is
+when the read began, by the database's clock, and only moves forward, so two reads can be noted in any order; of two that began together the refusal wins. They replace the flags `title_refused` and
+`titles_refused` of V172, which V180 drops: what was shown at the upgrade stays shown, and the rest waits for its next good read. `-infinity` says never.
+
+**Which read replaces a stored value** (V180). `work_item.title_read_at` and `labels_read_at` are when the read that gave the title, or the labels, began. `labels_changed_at` is for the labels what
+`title_changed_at` is for the title. A read replaces only what it carries, and only when it is older in neither time. So a read of the ticket that stores nothing, or a list without labels, discards no labels.
+All these times are in the clear. A time sends a `work_item_changed` notice only when it shows or hides a title.
+
+The search of the list (artyomsv/code-spire#644) adds no index or hash. `WorkItemSearch` reads `id` and `issue_key` of every item that the
+status and repository filters select (never one that is `left_out`), then decrypts in memory, 500 items at a time and in the snapshot of the list: first the titles,
+then, for the items still not found, the label names. The words are
+never sent to the database. What cannot be decrypted is passed over. **The cost of one search that finds nothing,** which is the most:
+
+| Items that the filters select | SQL statements of the search | Titles decrypted | Label lists decrypted | Estimate, not measured |
+|---|---|---|---|---|
+| 600 | 5: 1 for the items, 2 for titles, 2 for labels | up to 600 | up to 600 | 0.02 to 0.05 s |
+| 10,000 | 41: 1 for the items, 20 for titles, 20 for labels | up to 10,000 | up to 10,000 | 0.2 to 0.8 s |
+
+The estimate assumes 10 to 40 µs for each value. The page itself, its counts and the queue cost what they cost without a
+search. An item that its number finds is not decrypted, and one that its title finds needs no labels. The search runs again after
+each pause in the typing and at each change notice, once for each open screen that has it. Each one holds a database connection while it runs, so
+`WorkItemSearchSlots` lets 4 run at the same time in one orchestrator. One more waits up to 3 seconds without a connection and is then refused with a 503.
 
 V65–V71 add staged source pages and recoverable tracker effects, clamp and gate projections,
 phase attempts and reservations, prepared artifact references, run dispatch/result inboxes and
@@ -813,7 +843,7 @@ includes the account platform separately from the source type.
 ## 8. Encryption at the data layer (recap, see SECURITY.md)
 - **Encrypted:** `event_log.payload`, `snapshot.state` (Tink AES-GCM envelope, `key_id`, rotation);
   **S3 objects** (client-side Tink before upload); `review_finding.message`/`suggestion` (may quote source);
-  `work_item.title` (AAD `work-item:<id>:title`, V172).
+  `work_item.title` (AAD `work-item:<id>:title`, V172) and `work_item.labels` (AAD `work-item:<id>:labels`, V180).
 - **Cleartext (queryable):** read-model status/counts/ids/branch names, severities, timeline summaries.
 - **Encrypted credentials:** machine accounts in `scm_provider.auth_secret` (AAD
   `provider:<id>`); vendor API keys and seats in `harness_credential.api_key` (AAD `harness-credential:<id>`, V159);

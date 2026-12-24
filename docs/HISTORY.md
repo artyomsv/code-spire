@@ -4841,7 +4841,7 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V179 and run worker V9 (artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#638, artyomsv/code-spire#643, artyomsv/code-spire#655, artyomsv/code-spire#675, artyomsv/code-spire#621, artyomsv/code-spire#626). **This order was not run.** It comes from
+For everything after v0.5.0, up to orchestrator V180 and run worker V9 (artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#638, artyomsv/code-spire#643, artyomsv/code-spire#644, artyomsv/code-spire#655, artyomsv/code-spire#675, artyomsv/code-spire#621, artyomsv/code-spire#626). **This order was not run.** It comes from
 reading the code of both versions.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
@@ -4857,7 +4857,7 @@ reading the code of both versions.
    on Docker. That is too short for a build in a bucket, and an older orchestrator does not wait: it stops the item with `publication_permit_expired`. While the orchestrator is
    the older one, the dashboard cannot delete an earlier place. Then look that the run worker has one pod again. If not, scale it to 1.
    Helm 4 may refuse because of the scale by hand; then add `--force-conflicts`. This was not tried.
-5. **Check, then allow work again.** The orchestrator logged V179 and the run worker V9. The run worker is Ready, and
+5. **Check, then allow work again.** The orchestrator logged V180 and the run worker V9. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
 **`/fix` is a switch of each repository now** (Settings → Repositories, on the Factory tab, step 8), off for a new repository. It runs on
@@ -4883,7 +4883,7 @@ the repository's build setup: harness, model, thinking level, agent image and pa
   for that task. To go back to an older orchestrator, first let the tickets prepared with an agent image end.
 - An agent behind the run's egress or web proxy now has `JAVA_TOOL_OPTIONS`. A repository whose own scripts read that variable sees a new value.
 - The chart refuses `SPIRE_RUN_AGENT_CPU_MILLIS` and `SPIRE_RUN_AGENT_MEMORY_MIB` in `runWorker.extraEnv`; set `runWorker.runs.limits`.
-- Migration V171 only adds an empty column. The numbers V165 to V168, V170 and V173 may be missing: they were kept for other changes.
+- Migration V171 only adds an empty column. The numbers V165 to V168, V170, V173, V176 and V177 may be missing: they were kept for other changes.
 
 **The active time of a build on Kubernetes is shorter now,** also with Disk selected: the start and the work of its gate pod no longer count. So
 the "Active compute" of a run and the time that a ticket has used are a little lower for new builds than for old ones. Docker did not
@@ -5123,3 +5123,37 @@ pushed the first, so its `failed` line now says `pushedBefore`. A vendor's messa
 credentials, so its shapes are looked for too, before any cut. A seat with a line that has no amount is "not known" and
 not "no tokens were billed". Twenty replies in a review once hid its run, so the runs list now takes several kinds. Open
 points are in [UNVERIFIED.md](UNVERIFIED.md).
+
+## 2026-12-24 — A search on the Work items list
+
+An item among hundreds could be found only by going through the pages (artyomsv/code-spire#644). The list now has a search field. The server looks in the
+ticket number, the stored title and the names of the ticket's labels, of every item that the status and repository filters select, not only on the page.
+The words are in the dashboard's address (`?q=`), as on Reviews, and the filter counts ignore them there and here.
+
+Titles and labels are encrypted, so the orchestrator decrypts them in memory for each search.
+They come through the reader that the screens use, so a title that is hidden because the tracker refuses access cannot be guessed word by word.
+The cost at 600 and at 10,000 items is in [DATA-MODEL.md](DATA-MODEL.md).
+
+What the first review changed:
+
+- **The labels came from the item's newest event,** which has only those that a policy maps, and a damaged event could stop the search. V180 now keeps the names of all labels,
+  encrypted, with the title and by its rules.
+- **The words were in the query of a request.** The access log can leave a query out, but the error log of nginx cannot. They are now in the body of
+  `POST /api/work-items/search`, so no log on the way has them.
+- **One item with a damaged history stopped a search** that brought it onto the page. It is now shown by its row, with that reason. The second review
+  found that an event which can be read and lacks a field still stopped it, so the row now also stands in when the view cannot be made.
+- **A slow read could show again what a newer refusal had hidden** (second review). A read counts by when it began now, and so does a refusal.
+- **Two flags and one time could not say who may see a title** (third review). A repository that came back showed the stored labels of a ticket that the account could no longer read; a refusal that was noted
+  during a newer good read hid what that read saw; and opening an item's page could discard new labels. One rule replaces them: a title and its labels are shown when the account has seen the ticket after every
+  refusal (ADR-043). The stored values have times of their own.
+- **A search holds a connection while it decrypts,** and a change notice repeats it for every open screen. Four run at a time; one more waits without a connection, then gets a 503.
+- **The search box lost words** that were typed back right after a button had dropped them, and the pager could turn a page of the earlier words.
+
+**Upgrading** (orchestrator V180 runs at start, nothing to set): an existing item is found by its labels after the next full scan of its source. That is the first scan when V179
+arrives with the same update, and otherwise at most about six hours later. The labels of closed GitHub tickets come later ([UNVERIFIED.md](UNVERIFIED.md)). After the tracker refused a
+repository, a ticket shows its number until a list names it, which is the next full scan for an open one that did not change, or until its turn comes, 3 in each round.
+
+**Merge order.** V175, V178 and V179 are on master. V180 comes after them, and Flyway runs without out-of-order: a change that merges after this one takes a number above V180.
+No migration on master has the number V176 or V177.
+
+Not live-proven: [UNVERIFIED.md](UNVERIFIED.md), "Search on the Work items list".

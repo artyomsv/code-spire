@@ -1,22 +1,22 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router';
-import { AlertTriangle, ListTodo } from 'lucide-react';
-import { getWorkItemRepositories, getWorkItems, type WorkItemPage, type WorkWorkflowStatus } from '../../api';
+import { useSearchParams } from 'react-router';
+import { ListTodo } from 'lucide-react';
+import { getWorkItems, type WorkItemPage, type WorkWorkflowStatus } from '../../api';
 import { canAdminister } from '../../auth';
 import { formatEventTime } from '../../format';
 import { useMe } from '../../hooks/useMe';
 import { PAGE_SIZE, useListParams, type ListParams } from '../../hooks/useListParams';
 import Pager from '../Pager';
-import RepositoryFilter from '../RepositoryFilter';
 import { fetchWorkSources, rescanWorkSource } from './workSourcesApi';
 import { workReason } from './workReasons';
-import { FILTERS, filterById, nextAction, type NextAction } from './workJourney';
+import { FILTERS, filterById } from './workJourney';
 import { useWorkItemChanges } from './useWorkItemChanges';
 import type { QueuePlace } from './factoryQueueApi';
 import { queueText } from './workQueue';
 import { workKeys } from './workQueries';
 import BuildSlots from './BuildSlots';
+import WorkItemFilters from './WorkItemFilters';
 import WorkItemTable from './WorkItemTable';
 import DecisionPanel from './DecisionPanel';
 import PastDecisions from './PastDecisions';
@@ -53,20 +53,19 @@ export function WorkflowStatus({ status, queue }: WorkflowStatusProps) {
   return <span className={`pill ${state.tone}`}>{state.label}</span>;
 }
 
-function countOf(page: WorkItemPage | null, statuses: string[]): number | null {
-  if (!page?.counts) return null;
-  const counts = page.counts;
-  return (statuses.length ? statuses : Object.keys(counts)).reduce((sum, status) => sum + (counts[status] ?? 0), 0);
-}
-
 function useWorkItemPage(list: ListParams<string>) {
-  const { offset, repo, clampTo } = list;
+  const { offset, repo, q, clampTo } = list;
   const filter = filterById(list.filter);
   const query = useQuery({
-    queryKey: workKeys.list(filter.id, offset, repo),
-    queryFn: () => getWorkItems({ offset, limit: PAGE_SIZE, statuses: filter.statuses, repo }),
+    queryKey: workKeys.list({ filterId: filter.id, offset, repo, q }),
+    queryFn: () => getWorkItems({ offset, limit: PAGE_SIZE, statuses: filter.statuses, repo, q: q || undefined }),
+    // While only the words change, the last page stays: without its banner the search box would move under the typing.
+    placeholderData: (last, lastQuery) => {
+      const key = lastQuery?.queryKey;
+      return key && key[2] === filter.id && key[4] === repo && key[5] !== q ? last : undefined;
+    },
   });
-  const total = query.data?.total;
+  const total = query.isPlaceholderData ? undefined : query.data?.total;
   useEffect(() => { if (total !== undefined) clampTo(total); }, [total, clampTo]);
   return query;
 }
@@ -141,81 +140,44 @@ interface ListProps {
   page: WorkItemPage | null;
 }
 
-interface WaitingTicketProps {
-  issueKey: string;
-  /** Two repositories can have the same ticket number, so both the text and the button's name carry it. */
-  repository: string;
-  /** The title the server keeps; absent until a scan or a delivery stores one. */
-  title?: string | null;
-  action: NextAction;
-}
-
-/**
- * One ticket of the banner. The ticket and what to do about it are separate elements: written as one sentence, a ticket
- * titled as a fault read as a fault the dashboard reported (artyomsv/code-spire#613).
- */
-function WaitingTicket({ issueKey, repository, title, action }: WaitingTicketProps) {
-  return <li>
-    <span className="attn-ticket"><span className="prov-sub">Ticket {issueKey} · {repository}</span>{title && <q>{title}</q>}</span>
-    <Link className="btn sm" to={action.to} aria-label={`${action.label}, ticket ${issueKey} in ${repository}`}>{action.label}</Link>
-  </li>;
-}
-
-function WorkFilters({ list, page }: ListProps) {
-  const { filter, setFilter } = list;
-  const repositories = useQuery({
-    queryKey: workKeys.repositories(),
-    queryFn: getWorkItemRepositories,
-  });
-  const needs = countOf(page, filterById('needs-you').statuses);
-  const actions = page?.items.flatMap(row => {
-    const action = nextAction(row, list.repo);
-    return action ? [<WaitingTicket key={row.id} issueKey={row.issueKey} repository={row.repository}
-      title={row.title} action={action} />] : [];
-  });
-  return <>
-    {needs !== null && needs > 0 && <div className="attn" role="region" aria-label="Needs you">
-      <AlertTriangle size={17} aria-hidden="true" />
-      <div className="grow">
-        <b>{needs === 1 ? '1 item needs you' : `${needs} items need you`}</b>
-        {actions && actions.length > 0 && <ul className="attn-items">{actions.slice(0, 3)}</ul>}
-      </div>
-      {filter !== 'needs-you' && <button className="btn sm" type="button" onClick={() => setFilter('needs-you')}>Show them</button>}
-    </div>}
-    <div className="chips work-filters" role="group" aria-label="Filter work items">
-      <RepositoryFilter listed={repositories.data ?? []} chosen={list.repo} onChoose={list.setRepo} />
-      {FILTERS.map(entry => { const count = countOf(page, entry.statuses);
-        return <button key={entry.id} type="button" className={entry.id === filter ? 'chip on' : 'chip'} aria-pressed={entry.id === filter} onClick={() => setFilter(entry.id)}>
-          {entry.label}{count !== null && <span className="n">{count}</span>}</button>; })}
-    </div>
-    {repositories.error && <p className="prov-error" role="alert">{String(repositories.error)}</p>}
-  </>;
-}
-
 interface ResultsProps extends ListProps {
   loading: boolean;
+  /** The page on screen answers the words before these, so it cannot say that nothing matches. */
+  outdated: boolean;
   error: Error | null;
+  onRetry: () => void;
 }
 
-function WorkResults({ list, page, loading, error }: ResultsProps) {
-  if (!page && !error) return <p className="prov-note" role="status" aria-busy="true">Loading work items…</p>;
+function emptyWords({ q, filter }: ListParams<string>) {
+  if (q) return { title: 'No work items match this search.', text: 'The search covers ticket numbers, titles and labels, within the chosen filter and repository.' };
+  if (filter !== 'all') return { title: 'No work items match this filter.', text: 'Choose another filter to see more items.' };
+  return { title: 'No work items yet.', text: 'Registered sources admit tickets after a scan or label event.' };
+}
+
+function WorkResults({ list, page, loading, outdated, error, onRetry }: ResultsProps) {
+  if ((!page && !error) || (outdated && page?.items.length === 0)) return <p className="prov-note" role="status" aria-busy="true">Loading work items…</p>;
   const rows = page?.items ?? [];
+  const empty = emptyWords(list);
   return <>
-    {error && <p className="prov-error" role="alert">{String(error)}</p>}
+    {error && <p className="prov-error" role="alert">
+      {String(error)}{' '}
+      <button className="btn-ghost sm" type="button" disabled={loading} onClick={onRetry}>Try again</button>
+    </p>}
     {page && <>
       {rows.length === 0 ? <div className="wh-empty">
         <div className="wh-empty-icon"><ListTodo size={22} aria-hidden="true" /></div>
-        <div className="wh-empty-title">{list.filter === 'all' ? 'No work items yet.' : 'No work items match this filter.'}</div>
-        <p className="wh-empty-text">{list.filter === 'all' ? 'Registered sources admit tickets after a scan or label event.' : 'Choose another filter to see more items.'}</p>
-      </div> : <WorkItemTable repo={list.repo} rows={rows} busy={loading} />}
-      <Pager offset={page.offset} limit={page.limit} total={page.total} shown={rows.length} onOffset={list.setOffset} />
+        <div className="wh-empty-title">{empty.title}</div>
+        <p className="wh-empty-text">{empty.text}</p>
+      </div> : <WorkItemTable repo={list.repo} q={list.q} rows={rows} busy={loading} />}
+      {/* The last page of other words: its total and its offset say nothing about the pages of these. */}
+      {!outdated && <Pager offset={page.offset} limit={page.limit} total={page.total} shown={rows.length} onOffset={list.setOffset} />}
     </>}
   </>;
 }
 
 export default function WorkItems() {
   const [params, setParams] = useSearchParams();
-  // A new filter closes the decision panel and past decisions, as it always did.
+  // A new filter closes the decision panel and past decisions, as it always did; a search leaves them open.
   const list = useListParams({ filters: FILTER_IDS, fallback: 'all', resetKeys: ['decide', 'history'] });
   const query = useWorkItemPage(list);
   const refresh = useRefresh();
@@ -225,8 +187,9 @@ export default function WorkItems() {
 
   return <section className="content"><div className="card">
     <WorkItemsHeader query={query} refresh={refresh} />
-    <WorkFilters list={list} page={page} />
-    <WorkResults list={list} page={page} loading={query.isFetching} error={query.error} />
+    <WorkItemFilters list={list} page={page} />
+    <WorkResults list={list} page={page} loading={query.isFetching} outdated={query.isPlaceholderData} error={query.error}
+      onRetry={() => void query.refetch()} />
     {deciding && <DecisionPanel key={deciding} itemId={deciding} title={null} onClose={() => without('decide')}
       onDecided={message => { refresh.setNotice(message); without('decide'); refresh.reread(); }} />}
     {params.get('history') && <PastDecisions onClose={() => without('history')} />}

@@ -193,6 +193,37 @@ image of the build (`ToolchainImagesTest`, `HarnessCataloguesTest`, `BuildDefaul
 
 ---
 
+## Search on the Work items list (2026-12-24, artyomsv/code-spire#644)
+
+**The claim.** A search finds an item by its ticket number, a part of its title or the name of any of its labels, over the whole list and within the chosen filter and
+repository, and it finds nothing that the list hides.
+
+**What tests hold it.** `WorkItemSearchIT`, on a real Postgres with encrypted titles and labels: each of the three, the filters and their counts, pages,
+hidden titles and labels, plain wildcards, damaged rows, an item whose history cannot be read or whose event lacks a field, a busy server, the role and the length limit. `WorkItemLabelsTest`: the stored bytes and
+their AAD, a label that no policy maps, no new bytes and no notice for unchanged labels, incomplete and late reads. `WorkSourceParityCases`: a scan of each tracker stores the labels.
+`WorkTitleReadOrderTest` and `WorkTitleVisibilityTest`, with the order set by hand: a good read and a refusal of the ticket or of the source that overlap, in both orders; a source that comes back and
+leaves out a ticket; a read without labels beside an older one with them; and a notice only when something is shown or hidden. `WorkItemSearchTest`: portions of 500 and what is not decrypted. `WorkItemSearchSlotsTest`: a waiting search has no connection.
+`WorkItems.search.test.tsx` and `useListParams.test.tsx`: the field, the address, the typing pause, the pages and the retry.
+
+**What is open.**
+- **Nothing ran live,** and no browser showed the search box. V180 ran on no real database.
+- **The time is an estimate.** No test has more than a few items in a database. The table in docs/DATA-MODEL.md counts operations; its times were not measured.
+  The limits, 4 searches and a wait of 3 seconds, are chosen and not measured. They hold for one orchestrator. A search that newer words replaced still runs
+  to its end on the server.
+- **Labels of existing items** are found when the ticket is observed after the upgrade. A list of changes leaves out an unchanged ticket, so it gets its labels from the next full pass (the first scan
+  when V179 arrives with the same upgrade, else at most about six hours later). A scan does not read a ticket without a factory label, so the list page is all that has its labels. A full GitHub pass lists open tickets only: a closed one gets its labels when its turn
+  comes in `WorkTitleRecheck` (3 in each round, see "Ticket titles on work items"), when a label is added or removed, or when it is opened again. A closed ticket that has no title
+  has no turn there.
+- **A label that was added or removed** is seen at the next observation of the ticket, normally within about 5 minutes. A label that the tracker renames counts as changed only
+  when the ticket is read again; whether a rename moves the ticket's own time does not matter, because equal times still compare the names.
+- **Words in logs.** That no log line has the words follows from the request, which has them in its body only, and is read from the code. No test reads a log.
+- **Migration order.** V180 comes after V175, V178 and V179, which are on master. A later change needs a number above V180 (docs/HISTORY.md, "Merge order" of the search).
+
+**What would settle it.** On a deployment with some hundred items: search for a number, a word and a label that no policy uses, and read the time of the request in the
+browser. Then repeat it on a copy with 10,000 items, and look in the logs of the dashboard container and of the orchestrator for the words.
+
+---
+
 ## Ticket titles on work items (2026-12-24, artyomsv/code-spire#643)
 
 **The claim.** The Work items list shows each ticket's title without a forge read, a renamed ticket normally shows its new title after
@@ -203,10 +234,10 @@ notice.
 rename that only the list knows, a rename that only the ticket read knows, no new bytes and no notice for an unchanged title, a title that cannot be
 decrypted, a row that another transaction holds, a page that is stored after a newer read, and a title that cannot be encrypted or written.
 `WorkSourceParityCases`: a scan of each tracker stores the title, and hides it when the list leaves the ticket out and the ticket answers 404.
-`WorkTitleRecheckTest`: tickets that a scan pass did not return are read again, three for each pass, the one checked longest ago first, and none after a
+`WorkTitleRecheckTest`: tickets that a scan pass did not return are read again, three for each pass, the one checked longest ago first, also hidden ones, and none after a
 failed pass, behind a rate limit or without room in the scan's request budget. What was left out goes first in the next window of that budget, also
 while a pass is paused or fails. `WorkTitleRecheckBusyTest`: a source that spends its full share in every window still checks its other tickets in turn, within the budget,
-and a window that begins in the middle of a scan does not cost the round. `WorkItems.list.test.tsx`: the server's title and no tracker read.
+and a window that begins in the middle of a scan does not cost the round; hidden tickets come back in the same rounds. `WorkItems.list.test.tsx`: the server's title and no tracker read.
 
 **What is open.**
 - **Nothing ran live.** V172 ran on no real database, and no real rename was followed.
@@ -222,7 +253,7 @@ and a window that begins in the middle of a scan does not cost the round. `WorkI
   - a ticket that a list only leaves out gives no refusal: a deleted one, or a GitLab issue made confidential while its project and list still
     answer 200. After each scan pass that ended normally, `WorkTitleRecheck` reads 3 tickets of the source again that the pass did not return, the
     one checked longest ago first. A refusal hides the title; any other answer sends the ticket to the end of the line.
-    **The worst delay** is about the number of shown titles of the source, divided by 3, times the time between two passes, which is about
+    **The worst delay** is about the number of stored titles of the source, hidden ones and those of deleted tickets too, divided by 3, times the time between two passes, which is about
     5 minutes: 30 titles give 50 minutes, 1000 give 28 hours. A busy source is not much slower: 30 titles take about an hour, 1000 about 31 hours. While
     its pass is open or fails, a round goes before the first scan that starts 5 minutes or more after the last round ended, or earlier when a new window of the budget
     has begun. A scan starts every 30 seconds, so that is a round every 5 and a half minutes. With a tracker so slow that a scan or a round takes longer than 30 seconds,
@@ -242,10 +273,12 @@ and a window that begins in the middle of a scan does not cost the round. `WorkI
     its last title stays;
   - **a ticket that the tracker refuses for ever while it is pending in a scan** (deleted after the list named it, before it was read) leaves the pass after
     three tries, about 30 seconds apart. Until then only the rounds that go before a scan check titles. Each try also asks the list once, so a source-wide refusal is still found;
-- **A refused ticket stays hidden until a read of it, or a list that names it, succeeds.** A closed GitHub ticket that was read while Issues were
-  switched off is in no list and has no turn in `WorkTitleRecheck`, so its title comes back when its page is opened or its label changes.
+- **A refused ticket stays hidden until a read of it, or a list that names it, succeeds.** That holds for every ticket of a refused source. A list of changes names only what changed, so after a refusal of the
+  source an open ticket that did not change comes back at the next full pass, at most about six hours later, or earlier in its turn in `WorkTitleRecheck`. A closed GitHub ticket is in no
+  list, so it waits for its turn, with the delay above, or until its page is opened. One short refusal of a repository with 1000 closed tickets hides their titles for up to 28 hours, 31 when it is
+  busy. While the source waits for a rate limit there are no turns, so nothing comes back.
 - **After a change of the account or its token** every item of the source shows its number until the ticket is observed again. On GitHub the scans
-  do not observe closed tickets, as above.
+  do not observe closed tickets, so those wait for their turn, as above.
 - **A source that is switched off,** or whose repository or account is. Its items show their number. Their last titles are back when it is
   switched on, and items that never had one get it at the next scan.
 - **Migration order.** V165 to V168 are held by other open changes. A database that ran V172 first refuses to start when one of them
