@@ -474,31 +474,29 @@ public sealed interface IntegrationEvent {
         public enum Outcome { LABELLED, STALE, FAILED }
     }
 
-    /**
-     * @param credentialRejected the provider refused the credential (not a transient fault), so the orchestrator can
-     *                           flag it for the operator instead of leaving a dead token inferred from repeated failures
-     * @param llmKeyId           the pool id of the API key a failed {@code generate} was sent with, not a secret, so
-     *                           that key is checked and not the one the round uses by now; null for any other phase and
-     *                           from an older worker
-     */
-    record ReviewFailed(String reviewId, String commit, String phase, String error,
-                        boolean retryable, int attempt, boolean credentialRejected, String llmKeyId)
+    /** runToken identifies a posting failure. Older workers and other phases leave it null. */
+    record ReviewFailed(String reviewId, String commit, String phase, String error, boolean retryable,
+                        int attempt, boolean credentialRejected, String llmKeyId, String runToken)
             implements IntegrationEvent {
-
-        /** Every failure that is not about an API key. */
+        public ReviewFailed(String reviewId, String commit, String phase, String error,
+                            boolean retryable, int attempt, boolean credentialRejected, String llmKeyId) {
+            this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, llmKeyId, null);
+        }
         public ReviewFailed(String reviewId, String commit, String phase, String error,
                             boolean retryable, int attempt, boolean credentialRejected) {
             this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, null);
         }
 
-        /** Call sites and in-flight records from before the credential signal existed. */
         public ReviewFailed(String reviewId, String commit, String phase, String error,
                             boolean retryable, int attempt) {
             this(reviewId, commit, phase, error, retryable, attempt, false);
         }
 
         public ReviewFailed withLlmKeyId(String keyId) {
-            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, keyId);
+            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, keyId, runToken);
+        }
+        public ReviewFailed withRunToken(String token) {
+            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, llmKeyId, token);
         }
     }
 

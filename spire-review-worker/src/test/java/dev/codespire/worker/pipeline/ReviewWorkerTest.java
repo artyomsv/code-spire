@@ -818,9 +818,9 @@ class ReviewWorkerTest {
     @Test
     void summaryFailureEmitsReviewFailedAndNoCommentsPosted() {
         sink.failSummary = true;
-        worker.postComments(postCommand(List.of(finding("src/A.java", 2))));
-
+        worker.postComments(postCommand(List.of(finding("src/A.java", 2))).withRunToken("TEST-run"));
         ReviewFailed failed = assertInstanceOf(ReviewFailed.class, emitted.getLast());
+        assertEquals("TEST-run", failed.runToken());
         assertEquals("post-comments", failed.phase());
         assertTrue(failed.retryable(), "a 503 on the summary is transient");
         assertTrue(emitted.stream().noneMatch(CommentsPosted.class::isInstance));

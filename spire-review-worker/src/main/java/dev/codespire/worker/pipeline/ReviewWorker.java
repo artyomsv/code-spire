@@ -344,8 +344,8 @@ public class ReviewWorker {
     /** A PostComments, or its summary, that failed on its one attempt. */
     private void emitPostCommentsFailed(PostComments command, Throwable cause) {
         results.emit(new ReviewFailed(command.reviewId(), command.commit(), "post-comments",
-                cause.getMessage(), WorkerFailures.isRetryable(cause), 1,
-                WorkerFailures.isCredentialRejected(cause)));
+                "Review posting failed.", WorkerFailures.isRetryable(cause), 1,
+                WorkerFailures.isCredentialRejected(cause)).withRunToken(command.runToken()));
     }
 
     // --- reconciliation thread actions (ADR-019) ---
