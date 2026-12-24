@@ -236,6 +236,24 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
         assertEquals(1, removed.size(), "it is gone already");
     }
 
+    /** The next pass sends the next answers, so a daemon that is silent must not hold this one up for each build. */
+    @Test
+    void aPassEndsAtTheFirstPublisherThatStays() {
+        List<UUID> asked = new ArrayList<>();
+        fixture.runtime.takesBack = attempt -> {
+            asked.add(attempt);
+            throw new IllegalStateException("TEST daemon refused");
+        };
+        assertTrue(declined.giveBack(permit));
+        RunCommand.PublishWorkRun other = permitOf(fixture.waiting());
+        assertTrue(publications.claim(other));
+        assertTrue(declined.giveBack(other));
+
+        new LeftPublishers(fixture.builds, fixture.runtime).remove();
+
+        assertEquals(1, asked.size());
+    }
+
     /** It may push now, or has pushed and nobody wrote it down. */
     @Test
     void aPassLeavesThePublisherOfAClaimedPermit() {
