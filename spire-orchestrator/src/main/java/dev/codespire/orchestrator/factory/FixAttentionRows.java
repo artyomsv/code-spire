@@ -27,15 +27,20 @@ public class FixAttentionRows {
     @Inject
     FixReadiness readiness;
 
-    public void collect(Connection c, List<AttentionView> rows) throws SQLException {
-        FixReadiness.Sweep sweep = readiness.sweep();
-        for (FixSetup setup : FixSetups.switchedOn(c)) {
-            problem(sweep, setup).ifPresent(why -> rows.add(new AttentionView(CODE, Severity.WARNING, setup.repository().label(),
-                    "/fix is switched on for this repository, but it cannot run. " + why, "/settings/repositories")));
+    /** Never throws: the panel is evaluated whole, so a fault here would hide every other warning too. */
+    public void collect(Connection c, List<AttentionView> rows) {
+        try {
+            FixReadiness.Sweep sweep = readiness.sweep();
+            for (FixSetup setup : FixSetups.switchedOn(c)) {
+                problem(sweep, setup).ifPresent(why -> rows.add(new AttentionView(CODE, Severity.WARNING, setup.repository().label(),
+                        "/fix is switched on for this repository, but it cannot run. " + why, "/settings/repositories")));
+            }
+        } catch (SQLException | RuntimeException fault) {
+            LOG.warn("The attention rows of /fix were skipped, because they could not be read", fault);
         }
     }
 
-    /** A read that fails says nothing about the repository, and it must not take the other rows of the panel with it. */
+    /** A read that fails says nothing about the repository, and the next repository is still asked. */
     private static Optional<String> problem(FixReadiness.Sweep sweep, FixSetup setup) {
         try {
             return sweep.problem(setup);
