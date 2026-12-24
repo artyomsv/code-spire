@@ -27,7 +27,7 @@ export const buildSetup = (overrides: Partial<import('./buildDefaultsApi').Build
 export const internetSetup = (overrides: Partial<import('./agentInternetApi').AgentInternetSetting> = {}): import('./agentInternetApi').AgentInternetSetting => ({
   revision: 0, mode: 'installed', hosts: [], updatedBy: null, updatedAt: null, ...overrides });
 export const fixSetup = (overrides: Partial<import('./fixSettingsApi').FixSetting> = {}): import('./fixSettingsApi').FixSetting => ({
-  revision: 0, enabled: false, problem: null, updatedBy: null, updatedAt: null, ...overrides });
+  revision: 0, enabled: false, problem: null, checked: true, updatedBy: null, updatedAt: null, ...overrides });
 export const landSetup = (overrides: Partial<import('./landSettingsApi').LandSettings> = {}): import('./landSettingsApi').LandSettings => ({
   revision: 0, mergeMethod: 'merge', ticketRule: 'comment', fixAttempts: 3, updatedBy: null, updatedAt: null, ...overrides });
 export const issueHook: WebhookRepoView = { id: 'TEST-hook', repositoryId: repository.id, eventKind: 'ISSUE', sourceId: 'TEST-source', forgeOrigin: repository.forgeOrigin,

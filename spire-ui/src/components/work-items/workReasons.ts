@@ -71,7 +71,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   fix_settings_required: 'The request to save /fix was empty. Reload the page and try again.',
   fix_setting_invalid: 'Choose whether /fix is on or off.',
   repository_unknown: 'That repository is not registered.',
-  human_takeover: 'A person acted on this item, so the factory stopped working on it. Look at what was done, then use Recheck and resume.',
+  human_takeover: 'A person acted on this item, so the factory stopped working on it.',
   operator_identity_required: 'Your sign-in did not carry a verified identity, so this change was not saved.',
   branch_head_unconfirmed: 'The forge did not confirm this branch. Check the branch name, and that the repository account can read it.',
   artifacts_registered: 'The prepared task references were registered.',

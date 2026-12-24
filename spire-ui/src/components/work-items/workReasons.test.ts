@@ -200,3 +200,8 @@ describe('harness refusal reasons (harness reviews 3b)', () => {
     expect(workReason('subscription_not_signed_in')).toContain('No subscription seat');
   });
 });
+
+// Resume is offered only in some states (WorkItemActions), so the sentence must not send a reader to a button that is not there.
+it('human_takeover names no action', () => {
+  expect(workReason('human_takeover')).not.toMatch(/resume/i);
+});

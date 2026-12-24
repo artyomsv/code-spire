@@ -16,7 +16,8 @@ import { agentInternet, agentInternetKey, type AgentInternetSetting } from './ag
 import LandStep from './LandStep';
 import { landSettings, landSettingsKey, type LandSettings } from './landSettingsApi';
 import FixStep from './FixStep';
-import { fixSettings, fixSettingsKey, type FixSetting } from './fixSettingsApi';
+import FixStepUnread from './FixStepUnread';
+import { fixSettings, fixSettingsKey } from './fixSettingsApi';
 import { policyKeys } from '../../work-items/workQueries';
 import { invalidateLive } from '../../../liveCache';
 
@@ -26,7 +27,7 @@ interface Props {
   webhooks: { hooks: WebhookRepoView[]; unavailable: boolean; changed: (hooks: WebhookRepoView[]) => void };
 }
 
-interface Loaded { sources: sourcesApi.WorkSource[]; profiles: policyApi.Profile[]; policy: policyApi.Policy; build: BuildDefaults; internet: AgentInternetSetting; land: LandSettings; fix: FixSetting }
+interface Loaded { sources: sourcesApi.WorkSource[]; profiles: policyApi.Profile[]; policy: policyApi.Policy; build: BuildDefaults; internet: AgentInternetSetting; land: LandSettings }
 
 /**
  * Everything that lets a ticket start work on one repository, in the order it has to exist. Each part
@@ -49,13 +50,15 @@ export default function RepositoryFactory({ repository, accounts, webhooks }: Pr
   const internetRead = useQuery({ queryKey: agentInternetKey(repository.id), queryFn: () => agentInternet(repository.id) });
   const landRead = useQuery({ queryKey: landSettingsKey(repository.id), queryFn: () => landSettings(repository.id) });
   const fixRead = useQuery({ queryKey: fixSettingsKey(repository.id), queryFn: () => fixSettings(repository.id) });
-  const failure = sourcesRead.error ?? profilesRead.error ?? policyRead.error ?? buildRead.error ?? internetRead.error ?? landRead.error ?? fixRead.error;
+  const failure = sourcesRead.error ?? profilesRead.error ?? policyRead.error ?? buildRead.error ?? internetRead.error ?? landRead.error
+    // Before its first answer the /fix step says it itself: nothing in the other steps needs that answer.
+    ?? (fixRead.data === undefined ? null : fixRead.error);
   const error = failure ? String(failure) : '';
-  // Shown once all seven answered. A re-read that fails afterwards keeps them on screen and says so above them.
+  // Shown once all six answered. A re-read that fails afterwards keeps them on screen and says so above them.
   const data: Loaded | null = sourcesRead.data !== undefined && profilesRead.data !== undefined && policyRead.data !== undefined
-    && buildRead.data !== undefined && internetRead.data !== undefined && landRead.data !== undefined && fixRead.data !== undefined
+    && buildRead.data !== undefined && internetRead.data !== undefined && landRead.data !== undefined
     ? { sources: sourcesRead.data.filter(source => source.repositoryId === repository.id), profiles: profilesRead.data,
-      policy: policyRead.data, build: buildRead.data, internet: internetRead.data, land: landRead.data, fix: fixRead.data } : null;
+      policy: policyRead.data, build: buildRead.data, internet: internetRead.data, land: landRead.data } : null;
 
   const reload = () => { for (const queryKey of keys) invalidateLive(client, queryKey); };
   const changed = (message?: string) => { setOpen(null); setNotice(message ?? ''); reload(); };
@@ -77,7 +80,8 @@ export default function RepositoryFactory({ repository, accounts, webhooks }: Pr
       <BuildStep key={`build:${data.build.revision}`} repositoryId={repository.id} defaults={data.build} reload={reload} {...shared} />
       <InternetStep key={`internet:${data.internet.revision}`} repositoryId={repository.id} setting={data.internet} reload={reload} {...shared} />
       <LandStep key={`land:${data.land.revision}`} repositoryId={repository.id} settings={data.land} reload={reload} {...shared} />
-      <FixStep key={`fix:${data.fix.revision}`} repositoryId={repository.id} setting={data.fix} reload={reload} {...shared} />
+      {fixRead.data === undefined ? <FixStepUnread repositoryId={repository.id} failure={fixRead.error} />
+        : <FixStep key={`fix:${fixRead.data.revision}`} repositoryId={repository.id} setting={fixRead.data} reload={reload} {...shared} />}
     </ol>
   </div>;
 }

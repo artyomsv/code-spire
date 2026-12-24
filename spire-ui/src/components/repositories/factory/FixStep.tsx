@@ -27,7 +27,7 @@ export default function FixStep({ repositoryId, setting, open, setOpen, changed,
   const editing = open === 'fix';
   const client = useQueryClient();
   // The form speaks for what is ticked, the card for what is saved.
-  const problem = (editing ? enabled : setting.enabled) ? setting.problem : null;
+  const on = editing ? enabled : setting.enabled;
 
   /** From the saved switch each time: a tick that was cancelled must not wait in the form for the next Save. */
   function edit() { setEnabled(setting.enabled); setError(''); setOpen('fix'); }
@@ -45,12 +45,13 @@ export default function FixStep({ repositoryId, setting, open, setOpen, changed,
   return <FactoryStep number={8} question="Fix on a comment" term="/fix" state={editing ? 'editing' : 'done'}
     actions={!editing && <button className="btn-ghost sm" type="button" disabled={open !== null} onClick={edit}>Change</button>}>
     <div className="factory-row"><b>{setting.enabled ? 'on' : 'off'}</b></div>
-    <p className="factory-note">A person with push access answers a review finding with /fix, and an agent fixes it on the pull request’s branch.
+    <p className="factory-note">A person answers a review finding with /fix, and an agent fixes it on the pull request’s branch. Push access
+      allows a person to use it, unless this repository allows or denies that person by name.
       It uses the build setup of step 5: its harness, model, thinking level and payment.</p>
     {editing && <fieldset className="form-lock factory-form" aria-label="Set whether /fix may run" disabled={saving}>
       <label className="field-check"><input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} />
         <span>Allow /fix on this repository</span></label>
-      {problem && <Problem text={problem} />}
+      {on && <Problem setting={setting} />}
       {error && <p className="prov-error" role="alert">{error}</p>}
       {error.includes('Reload it') && <div className="prov-actions">
         <button className="btn-ghost sm" type="button" onClick={reload}>Reload the saved setting</button></div>}
@@ -58,10 +59,13 @@ export default function FixStep({ repositoryId, setting, open, setOpen, changed,
         <button className="btn" type="button" disabled={saving} onClick={() => void submit()}>{saving ? 'Saving…' : 'Save /fix'}</button>
         <button className="btn-ghost" type="button" disabled={saving} onClick={() => setOpen(null)}>Cancel</button></div>
     </fieldset>}
-    {!editing && problem && <Problem text={problem} />}
+    {!editing && on && <Problem setting={setting} />}
   </FactoryStep>;
 }
 
-function Problem({ text }: { text: string }) {
-  return <p className="prov-error" role="status">Every /fix is refused now. {text}</p>;
+function Problem({ setting }: { setting: FixSetting }) {
+  if (!setting.checked) {
+    return <p className="factory-note" role="status">Whether a /fix can run now could not be read. Reload the page to check again.</p>;
+  }
+  return setting.problem ? <p className="prov-error" role="status">Every /fix is refused now. {setting.problem}</p> : null;
 }

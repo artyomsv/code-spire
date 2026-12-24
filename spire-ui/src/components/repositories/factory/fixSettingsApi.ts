@@ -5,8 +5,10 @@ import { workRefusal } from '../../work-items/workReasons';
 export interface FixSetting {
   revision: number;
   enabled: boolean;
-  /** Why a `/fix` would be refused now, as a sentence. The server gives it with the switch off too. */
+  /** The first thing a person must repair before a `/fix` can run, as a sentence. A limit that ends by itself is not one. */
   problem: string | null;
+  /** False when the server could not find that out, so a null `problem` says nothing. */
+  checked: boolean;
   updatedBy: string | null;
   updatedAt: string | null;
 }

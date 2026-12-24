@@ -37,6 +37,19 @@ describe('whether /fix may run', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
+  it('says when nobody could read whether a fix can run, and only while the switch is on', () => {
+    const on = showStep(fixSetup({ revision: 1, enabled: true, checked: false }), null);
+    expect(screen.getByRole('status')).toHaveTextContent('could not be read');
+    on.unmount();
+    showStep(fixSetup({ revision: 2, checked: false }), null);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('names the exceptions to push access', () => {
+    showStep(fixSetup(), null);
+    expect(screen.getByText(/unless this repository allows or denies that person by name/)).toBeInTheDocument();
+  });
+
   it('saves against the revision it loaded, also when a fix cannot run yet', async () => {
     const saved = vi.spyOn(fix, 'saveFixSettings').mockResolvedValue(fixSetup({ revision: 4, enabled: true, problem: PROBLEM }));
     showStep(fixSetup({ revision: 3, problem: PROBLEM }));
