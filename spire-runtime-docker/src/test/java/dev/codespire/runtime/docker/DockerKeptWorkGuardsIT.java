@@ -118,7 +118,7 @@ class DockerKeptWorkGuardsIT {
         assertEquals(List.of("no-new-privileges"), host.getSecurityOpts());
         assertEquals(64L << 20, host.getMemory());
         assertEquals(500_000_000L, host.getNanoCPUs());
-        assertEquals(TaskLimits.HELPER, host.getPidsLimit());
+        assertEquals(TaskLimits.STANDARD, host.getPidsLimit());
     }
 
     /** The caller writes the removal down when this returns, and then nobody would remove the rest. */

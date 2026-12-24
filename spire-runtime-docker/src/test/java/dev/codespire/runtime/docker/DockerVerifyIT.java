@@ -26,7 +26,8 @@ class DockerVerifyIT {
     /** The questions whether a check may go on: one before anything is made, one before each start, and one before each check is made. */
     static final int BEFORE_THE_PREPARE = 2;
     static final int BEFORE_THE_CHECK = 3;
-    final DockerRunRuntime runtime = new DockerRunRuntime();
+    static final long AGENT_TASKS = 1000;
+    final DockerRunRuntime runtime = new DockerRunRuntime(null, DockerRunRuntime.DEFAULT_EGRESS_IMAGE, AGENT_TASKS);
     final List<String> ids = new ArrayList<>();
     final UUID attempt = UUID.randomUUID();
 
@@ -88,8 +89,8 @@ class DockerVerifyIT {
         RunHandle held = held("threads", "true");
         runtime.verifyHeld(held, KEY, verify(held, Duration.ofSeconds(60), "true"), () -> true);
 
-        assertEquals(TaskLimits.DEFAULT_AGENT, threadLimitOf(held.runId(), "-check-0"));
-        assertEquals(TaskLimits.HELPER, threadLimitOf(held.runId(), "-prepare"));
+        assertEquals(AGENT_TASKS, threadLimitOf(held.runId(), "-check-0"));
+        assertEquals(TaskLimits.STANDARD, threadLimitOf(held.runId(), "-prepare"));
     }
 
     @Test void aMissingCheckpointIsReportedFromThePrepareExitCode() {

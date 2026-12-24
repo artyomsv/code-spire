@@ -39,9 +39,6 @@ class SandboxControlsTest {
     /** What the builder sets today; the point is that removing any of them fails here. */
     private static final long PIDS_LIMIT = 512;
 
-    /** The agent builds the repository: Gradle and its test JVMs need more threads than 512. */
-    private static final long AGENT_PIDS_LIMIT = 4096;
-
     private static final long MEMORY_BYTES = 4L * 1024 * 1024 * 1024;
 
     private static final long NANO_CPUS = 2_000_000_000L;
@@ -98,7 +95,7 @@ class SandboxControlsTest {
         for (ContainerSpec container : List.of(spec.init(), spec.agent(), spec.publisher())) {
             HostConfig host = runtime.hostConfigFor(spec, container);
 
-            assertEquals(container == spec.agent() ? AGENT_PIDS_LIMIT : PIDS_LIMIT, host.getPidsLimit());
+            assertEquals(PIDS_LIMIT, host.getPidsLimit());
             assertEquals(MEMORY_BYTES, host.getMemory());
             assertEquals(NANO_CPUS, host.getNanoCPUs());
         }

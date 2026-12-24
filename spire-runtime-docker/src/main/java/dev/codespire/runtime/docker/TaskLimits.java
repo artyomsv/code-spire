@@ -8,14 +8,11 @@ package dev.codespire.runtime.docker;
  */
 final class TaskLimits {
 
-    /** The containers that run this project's own code: clone, prepare and publisher. */
-    static final long HELPER = 512;
-
     /**
-     * The agent and the check commands, when the deployment names no other number. They build the repository, and Gradle
-     * with its test JVMs needed 555 on this one (artyomsv/code-spire#634).
+     * The containers that run this project's own code (clone, prepare and publisher), and the agent and the check commands
+     * when the deployment names no other number for them.
      */
-    static final long DEFAULT_AGENT = 4096;
+    static final long STANDARD = 512;
 
     private TaskLimits() {
     }

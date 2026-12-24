@@ -184,7 +184,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
     }
 
     public DockerRunRuntime(RegistryCredential registry, String egressImage) {
-        this(registry, egressImage, TaskLimits.DEFAULT_AGENT);
+        this(registry, egressImage, TaskLimits.STANDARD);
     }
 
     /** @param agentTaskLimit how many processes and threads an agent or a check command may have */
@@ -540,7 +540,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
                 .withNanoCPUs(spec.nanoCpus())
                 // Memory and CPU alone do not bound an unconfined agent. A fork bomb exhausts the
                 // host pid_max; a privilege escalation or a raw socket is available by default.
-                .withPidsLimit(container == spec.agent() ? agentTaskLimit : TaskLimits.HELPER)
+                .withPidsLimit(container == spec.agent() ? agentTaskLimit : TaskLimits.STANDARD)
                 .withSecurityOpts(List.of("no-new-privileges"))
                 .withCapDrop(Capability.ALL)
                 // salvage() must be able to read the exit code, and an auto-removed container has

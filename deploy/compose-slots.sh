@@ -32,7 +32,7 @@ expect() {   # expect <compose file> <what> <reviews>/<builds>/<memory>/<cpu>/<t
 
 for file in compose.yml compose.ghcr.yml; do
     cat "$DEPLOY/.env.example" > "$ENV_FILE"
-    expect "$file" "the default" 2/1/4096/2000/4096
+    expect "$file" "the default" 2/1/4096/2000/512
     printf '\nSPIRE_RUN_REVIEW_CONCURRENCY=3\nSPIRE_RUN_BUILD_CONCURRENCY=4\nSPIRE_RUN_AGENT_MEMORY_MIB=8192\nSPIRE_RUN_AGENT_CPU_MILLIS=4000\nSPIRE_RUN_AGENT_MAX_TASKS=2048\n' >> "$ENV_FILE"
     expect "$file" "a number set in the env file" 3/4/8192/4000/2048
 done

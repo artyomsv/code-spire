@@ -338,8 +338,9 @@ proxy in your own image, or choose a list of hosts.
 | Docker | `SPIRE_RUN_AGENT_MEMORY_MIB` (4096) | `SPIRE_RUN_AGENT_CPU_MILLIS` (2000) |
 | Kubernetes | `runWorker.runs.limits.memory` (4Gi) | `runWorker.runs.limits.cpu` (2) |
 
-On Docker an agent or a check may also have `SPIRE_RUN_AGENT_MAX_TASKS` (4096) processes and threads. The fast tests of this repository
-needed 555. All programs of a host share one number (`cat /proc/sys/kernel/pid_max`), so lower the limit on a small host. Too few threads show as
+On Docker an agent or a check may also have `SPIRE_RUN_AGENT_MAX_TASKS` (512) processes and threads. **Set it to 4096 for
+Java builds:** the fast tests of this repository needed 555. All programs of a host share one number (`cat /proc/sys/kernel/pid_max`), so slots
+times the limit must stay well below it. Too few threads show as
 `unable to create native thread`. On Kubernetes the cluster sets this limit.
 
 The limits are for every run of the run worker, not for one repository. On Kubernetes raise the quota in the same change, or the render

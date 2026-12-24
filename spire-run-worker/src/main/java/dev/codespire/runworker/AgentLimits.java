@@ -21,7 +21,7 @@ public class AgentLimits {
 
     static final int MIN_CPU_MILLIS = 500;
 
-    /** What every container had before a Java build needed more. */
+    /** What the containers of a run have that build nothing. */
     static final int MIN_TASKS = 512;
 
     @ConfigProperty(name = "spire.run.agent-memory-mib")
@@ -32,7 +32,7 @@ public class AgentLimits {
 
     /** Docker only: a cluster limits the processes of a pod itself. */
     @ConfigProperty(name = "spire.run.agent-max-tasks")
-    int maxTasks = 4096;
+    int maxTasks = 512;
 
     /** Refused at startup: a run that is killed for memory minutes later names nothing. */
     void onStart(@Observes StartupEvent event) {

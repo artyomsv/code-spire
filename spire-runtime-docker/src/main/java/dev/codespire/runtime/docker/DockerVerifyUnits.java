@@ -204,7 +204,7 @@ final class DockerVerifyUnits {
                 .withBinds(DockerRunRuntime.bindsOf(spec.runId(), spec.enterprise().mounts(), container))
                 .withMemory(spec.memoryBytes())
                 .withNanoCPUs(spec.nanoCpus())
-                .withPidsLimit(TaskLimits.HELPER)
+                .withPidsLimit(TaskLimits.STANDARD)
                 .withSecurityOpts(List.of("no-new-privileges"))
                 .withCapDrop(Capability.ALL)
                 .withAutoRemove(false);
