@@ -147,29 +147,10 @@ public class WorkRunWorker {
         for(var held:store.unfinished()) {
             String id=held.execution().runId();
             if(registry.isExecuting(id) || !active.enterAlone(id))continue;
-            try {
-                var unit=units().recoverable(held,places);
-                if("publishing".equals(held.state())) {
-                    if(unit.isEmpty())new UnstartedPublication(this,publication).endWhenOver(held,horizon.orElseThrow());
-                    else if(store.claimPublicationRecovery(id,horizon.orElseThrow()))
-                        new HeldPublication(this,publication).publish(store.find(id).orElseThrow(),unit.orElseThrow());
-                } else if("ready".equals(held.state()) && (cancelled(id) || store.revoked(held.execution()))) {
-                    unit.ifPresent(publication::cancel);
-                    store.terminal(cancelledResult(held.execution(),held.ready()));
-                } else if("building".equals(held.state()) && held.updatedAt().isBefore(horizon.orElseThrow())) {
-                    // Death before the ready commit is uncertainty, never permission to rebuild.
-                    // Stop any remaining compute; preserve its held workspace and report unknown usage.
-                    // Not when the build became ready after this pass listed it, or when a worker has it in hand.
-                    // Nothing was pushed: only a ready build gets a permit.
-                    store.abandonBuild(PushFacts.of(failures.of(held.execution().execution(),RunFailureCause.SALVAGE_FAILED.name(),
-                            "The worker stopped before recording build readiness; its unpublished workspace is retained"),false),
-                            horizon.orElseThrow(),()->unit.ifPresent(found->HeldUnits.stopForCertain(publication,found)));
-                }
-            } catch(RuntimeException failure) {
-                LOG.warnf("run %s: retained work recovery deferred (%s)",id,failure.getClass().getSimpleName());
-            } finally {active.leave(id);}
-            // As in publish. Only its own answer: a silent broker holds up each send for its whole limit.
-            if("publishing".equals(held.state())) {flush(id::equals);new HeldPublication(this,publication).cleanUp(id);}
+            if(!"publishing".equals(held.state())) {settle(held,publication,horizon.orElseThrow());continue;}
+            // In hand from the claim to the sent answer, for a drain. Only its own answer: a silent broker holds up each send.
+            hand.during(id,()->{settle(held,publication,horizon.orElseThrow());flush(id::equals);});
+            new HeldPublication(this,publication).cleanUp(id);
         }
         for(var held:store.awaitingRelease()) {
             // Only a retired build owes a removal with a failed result: every other owed removal is a publication.
@@ -184,6 +165,32 @@ public class WorkRunWorker {
         try {new LeftPublishers(this,publication).remove();} // After the reports, as in publish.
         catch(RuntimeException failure){LOG.warn("the publishers that were left could not be read",WithoutText.of(failure));}
         new StoredWork(this).dropFromDisk(publication); // Last: a store that hangs must not hold up a removal or a report.
+    }
+
+    /** The caller entered {@code held} as active, and this leaves it. */
+    private void settle(WorkRunStore.Held held,PublicationRuntime publication,Instant horizon) {
+        String id=held.execution().runId();
+        try {
+            var unit=units().recoverable(held,places);
+            if("publishing".equals(held.state())) {
+                if(unit.isEmpty())new UnstartedPublication(this,publication).endWhenOver(held,horizon);
+                else if(store.claimPublicationRecovery(id,horizon))
+                    new HeldPublication(this,publication).publish(store.find(id).orElseThrow(),unit.orElseThrow());
+            } else if("ready".equals(held.state()) && (cancelled(id) || store.revoked(held.execution()))) {
+                unit.ifPresent(publication::cancel);
+                store.terminal(cancelledResult(held.execution(),held.ready()));
+            } else if("building".equals(held.state()) && held.updatedAt().isBefore(horizon)) {
+                // Death before the ready commit is uncertainty, never permission to rebuild.
+                // Stop any remaining compute; preserve its held workspace and report unknown usage.
+                // Not when the build became ready after this pass listed it, or when a worker has it in hand.
+                // Nothing was pushed: only a ready build gets a permit.
+                store.abandonBuild(PushFacts.of(failures.of(held.execution().execution(),RunFailureCause.SALVAGE_FAILED.name(),
+                        "The worker stopped before recording build readiness; its unpublished workspace is retained"),false),
+                        horizon,()->unit.ifPresent(found->HeldUnits.stopForCertain(publication,found)));
+            }
+        } catch(RuntimeException failure) {
+            LOG.warnf("run %s: retained work recovery deferred (%s)",id,failure.getClass().getSimpleName());
+        } finally {active.leave(id);}
     }
 
     /**
