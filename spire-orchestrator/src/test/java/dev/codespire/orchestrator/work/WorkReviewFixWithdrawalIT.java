@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.contract.event.RunFailureFacts;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.work.WorkItemEvent;
@@ -194,6 +195,41 @@ class WorkReviewFixWithdrawalIT extends WorkReviewChecksFixture {
 
         runEnded(manual, "cancelled");
         dispatchedFix();
+    }
+
+    /** The reviewed head is not the pull request's any more, so the batch would pay for a build that it cannot push. */
+    @Test
+    void aWithdrawnFixThatPushedHandsTheItemOverBeforeAnythingIsSpent() throws Exception {
+        String id = heldByABlocker();
+        String manual = staleManualFix();
+        observer.advance(id);
+        long wall = store.load(id).progress().wallSeconds();
+        saga.on(new RunResult.RunStarted(manual, "TEST-unit"));
+        runs.apply(new RunResult.RunFinished(manual, "refs/heads/TEST-branch", List.of("TEST-file"), List.of(), Map.of(), false,
+                List.of()));
+
+        fixIsHeldBack();
+
+        handedAtReview(id, StaleManualFixes.PUSHED, HEAD);
+        assertEquals("handed", batchColumn(id, 1, "state"));
+        assertEquals(1, count("SELECT count(*) FROM work_run_effect WHERE work_item_id=? AND state='refused' AND reason=?", id,
+                StaleManualFixes.PUSHED), "it holds no slot and no place in the queue");
+        assertEquals(wall, store.load(id).progress().wallSeconds());
+    }
+
+    /** Its result was too large for the broker, and the short one that came instead says that it pushed. */
+    @Test
+    void aWithdrawnFixThatFailedAfterItsPushHandsTheItemOverToo() throws Exception {
+        String id = heldByABlocker();
+        String manual = staleManualFix();
+        observer.advance(id);
+        saga.on(new RunResult.RunStarted(manual, "TEST-unit"));
+        runs.apply(new RunResult.RunFailed(manual, "RESULT_UNPUBLISHABLE", "TEST too large", false, null, List.of())
+                .withFacts(RunFailureFacts.NONE.withPushed(true)));
+
+        fixIsHeldBack();
+
+        handedAtReview(id, StaleManualFixes.PUSHED, HEAD);
     }
 
     /** The start of one of two is stored while the batch looks at them: then the other keeps its place too. */

@@ -292,7 +292,7 @@ public class WorkReviewFixes {
             if (!"review".equals(item.phase()) || !"active".equals(item.workflowStatus())
                     || !waitedForManualFix(WorkItemTransitions.facts(history), item) || WorkReviewFixRows.manualFixLive(c, reviewId)
                     || !Objects.equals(item.progress().attemptId(), seen.progress().attemptId())) return null;
-            WorkItemEvent next = WorkReviewFixLifecycle.handed(item, "review_fix_manual_fix_pushed", item.progress().execution());
+            WorkItemEvent next = WorkReviewFixLifecycle.handed(item, StaleManualFixes.PUSHED, item.progress().execution());
             store.appendDecision(c, history, next, "review-fix-manual:" + item.progress().attemptId());
             return new WorkItemTransitions.Outcome(200, next.reason(), next);
         });

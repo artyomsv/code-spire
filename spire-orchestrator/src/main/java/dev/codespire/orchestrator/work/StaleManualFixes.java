@@ -1,15 +1,20 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkReviewFixLifecycle;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.orchestrator.factory.RunCancels;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.io.IOException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import javax.sql.DataSource;
 import org.jboss.logging.Logger;
 
@@ -23,13 +28,17 @@ import org.jboss.logging.Logger;
  * Then {@link #holdsBack} sends the cancels, and the batch's run is not dispatched before the broker has all of them.
  *
  * <p>A worker can still start such a run when none was up to read the cancel. Its start opens the row again, the cancel is
- * sent once more, and a batch that was not dispatched yet waits for the end of that run.
+ * sent once more, and a batch that was not dispatched yet waits for the end of that run. When that run pushed all the same,
+ * the batch's head is not the pull request's any more, so nothing is built and the item goes to its operator.
  */
 @ApplicationScoped
 public class StaleManualFixes {
 
     /** A condition on {@code factory_run}. */
     static final String STALE = "status = 'queued' AND agent_started_at IS NULL AND started_at < now() - interval '30 minutes'";
+
+    /** The operator hears the same as for a {@code /fix} that the review waited for. */
+    static final String PUSHED = "review_fix_manual_fix_pushed";
 
     private static final Logger LOG = Logger.getLogger(StaleManualFixes.class);
 
@@ -43,6 +52,12 @@ public class StaleManualFixes {
 
     @Inject
     RunCancels cancels;
+
+    @Inject
+    WorkItemStore store;
+
+    /** Whether the last look before the dispatch lets the batch's run go. */
+    enum LastLook { MAY_GO, WAITS, HANDED_OVER }
 
     private record Withdrawn(String runId, boolean isCancelSent, boolean isEnded) {
     }
@@ -85,6 +100,42 @@ public class StaleManualFixes {
             }
         }
         return false;
+    }
+
+    /**
+     * Asked again under the item's lock, in the transaction that would send the batch's run: {@link #holdsBack} was asked
+     * before the forge was, and a worker's answer may have come since. A withdrawn run that pushed ends the batch here, with
+     * nothing spent. An end that says nothing of a push lets the batch go: its own push expects the reviewed head.
+     */
+    LastLook lastLook(Connection c, List<EventEnvelope> history) throws SQLException, IOException {
+        List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
+        if (!WorkReviewFixLifecycle.inProgress(facts)) {
+            return LastLook.MAY_GO;
+        }
+        WorkItemEvent requested = WorkReviewFixLifecycle.request(facts);
+        UUID fixId = requested.progress().attemptId();
+        LastLook look = lookAt(c, fixId);
+        if (look == LastLook.HANDED_OVER) {
+            WorkReviewFixRows.handed(c, fixId, PUSHED, null);
+            store.appendDecision(c, history, WorkReviewFixLifecycle.handed(facts.getLast(), PUSHED, requested.progress().execution()),
+                    "review-fix-manual:" + fixId);
+        }
+        return look;
+    }
+
+    private static LastLook lookAt(Connection c, UUID fixId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT bool_or(r.ended_at IS NULL), bool_or(r.pushed_ref IS NOT NULL"
+                + " OR r.failure_facts LIKE '%\"pushed\":true%') FROM work_review_fix f JOIN factory_run r ON r.review_id = f.review_id"
+                + " AND r.kind = 'FIX' JOIN run_cancel c ON c.run_id = r.run_id AND c.requested_at >= f.created_at"
+                + " WHERE f.fix_id = ? AND f.state = 'fixing'")) {
+            ps.setObject(1, fixId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                boolean isWorking = rs.getBoolean(1);
+                boolean isPushed = rs.getBoolean(2);
+                return isWorking ? LastLook.WAITS : isPushed ? LastLook.HANDED_OVER : LastLook.MAY_GO;
+            }
+        }
     }
 
     private List<Withdrawn> withdrawnFor(String itemId) {

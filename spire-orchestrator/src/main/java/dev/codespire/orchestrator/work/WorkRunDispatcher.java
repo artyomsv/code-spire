@@ -66,6 +66,10 @@ public class WorkRunDispatcher {
             if(!Objects.equals(read.preparation(),item.preparation()))return null;
             // A step's prompt carries every earlier step's summary: it waits, still pending, until those are stored (PR 287, M-1).
             if(WorkStepSummaries.unacknowledgedStep(c,item))return null;
+            // Before any refusal and before a slot is asked for: such a batch has nothing to build, and holds no slot.
+            StaleManualFixes.LastLook look=manualFixes.lastLook(c,history);
+            if(look==StaleManualFixes.LastLook.HANDED_OVER)refuse(c,attempt,StaleManualFixes.PUSHED);
+            if(look!=StaleManualFixes.LastLook.MAY_GO)return null;
             // Intake may have observed a newer policy while this effect was pending. Compare against
             // the decision which admitted this attempt, not that newer observational projection.
             WorkItemEvent admitted=history.stream().map(event->(WorkItemEvent)event.payload())
