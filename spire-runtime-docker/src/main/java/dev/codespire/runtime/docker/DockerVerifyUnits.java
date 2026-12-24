@@ -107,6 +107,9 @@ final class DockerVerifyUnits {
         createVolume(spec, labels);
 
         String prepareId = prepareContainer(spec, labels);
+        // Whoever takes the check over removes what it finds. After this answer that is also this container, and then its
+        // start fails; what was made later never starts, and this worker removes it.
+        if (!mayContinue.getAsBoolean()) return new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), false);
         Exit prepared = runToExit(prepareId, deadline);
         if (prepared.code() == null) return new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), prepared.timedOut());
         if (prepared.code() == PREPARE_CHECKPOINT_MISSING) return new VerifyRun(null, VerifyRun.Prepare.CHECKPOINT_MISSING, List.of(), false);
@@ -133,6 +136,7 @@ final class DockerVerifyUnits {
                 checks.add(new VerifyRun.Check(null, 0, List.of()));
                 break;
             }
+            if (!mayContinue.getAsBoolean()) break; // As before the start of the prepare container; its image may have been pulled.
             Exit exit = runToExit(id, deadline);
             checks.add(new VerifyRun.Check(exit.code(), Duration.ofNanos(System.nanoTime() - started).toMillis(), tailOf(id)));
             if (exit.timedOut()) return new VerifyRun(head, VerifyRun.Prepare.PREPARED, checks, true);

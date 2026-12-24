@@ -22,6 +22,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -130,16 +131,19 @@ class VerifyRemovalTest {
         return name;
     }
 
-    /** An attempt never runs twice, so what a new attempt finds is another attempt's leftover. */
+    /** The other one may be newer, and at work: a worker that was slow must not take its credential and its pods. */
     @Test
-    void aNewAttemptStartsByRemovingWhatAnotherAttemptLeft() {
+    void anAttemptThatStartsLeavesAnotherOneAlone() {
         verify.seedAttempt(OTHER);
         verify.seedSecret(OTHER);
+        List<String> ofTheOther = verify.left();
+        assertFalse(ofTheOther.isEmpty(), "the case this test is for");
         CompletableFuture<VerifyRun> verifying = verify.verifying(THIS, () -> true);
 
         verify.units.awaitPod(VerifyMocks.preparePod());
 
-        assertFalse(anyOf(VerifyMocks.OTHER_ATTEMPT), verify.left().toString());
+        assertTrue(verify.left().containsAll(ofTheOther), verify.left().toString());
+        assertNotNull(verify.secret(VerifyMocks.OTHER_ATTEMPT), "the other attempt lost its credential");
         verify.prepareEnds(VerifyUnits.CHECKPOINT_MISSING);
         assertEquals(VerifyRun.Prepare.CHECKPOINT_MISSING, VerifyMocks.resultOf(verifying).prepare());
     }
@@ -189,7 +193,20 @@ class VerifyRemovalTest {
         assertEquals(before, verify.left());
     }
 
-    /** It was taken over while it removed an older attempt's leftovers, which can take a minute. */
+    /** The one that took it over deletes the claim, so a pod that is made now would never start. */
+    @Test
+    void aCheckThatLostItsRowAfterItsClaimMakesNoCredentialAndNoPod() {
+        AtomicInteger questions = new AtomicInteger();
+
+        VerifyRun run = VerifyMocks.resultOf(verify.verifying(THIS, () -> questions.incrementAndGet() <= 2));
+
+        assertEquals(VerifyRun.Prepare.FAILED, run.prepare());
+        assertEquals(1, verify.left().size(), verify.left().toString());
+        assertTrue(verify.left().getFirst().startsWith("PersistentVolumeClaim/"), verify.left().toString());
+        assertNull(verify.secret());
+    }
+
+    /** It was taken over while it removed what was left, which can take a minute. */
     @Test
     void aCheckThatLostItsRowDuringTheRemovalMakesNothing() {
         AtomicBoolean asked = new AtomicBoolean();

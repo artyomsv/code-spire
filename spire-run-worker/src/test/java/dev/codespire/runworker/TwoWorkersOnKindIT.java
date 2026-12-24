@@ -24,11 +24,11 @@ import org.junit.jupiter.api.Test;
 class TwoWorkersOnKindIT extends BuildStoreKindCase {
 
     /**
-     * The arm asks twice before it makes anything, and then at each look at the prepare pod. So this look is the first after
+     * The arm asks twice before it makes anything, once after it made the claim, and then at each look at the prepare pod. So this look is the first after
      * the pod and its Secret were made. The container still waits for the pod's seal, and a stop now takes its Secret away.
      * Later there is no Secret to lose, and the test would pass without the guard.
      */
-    private static final int FIRST_LOOK_AT_THE_PREPARE_POD = 3;
+    private static final int FIRST_LOOK_AT_THE_PREPARE_POD = 4;
 
     /** The builds that the sweep asked about, each of them while its check ran. */
     private final List<String> asked = new ArrayList<>();
