@@ -12,7 +12,7 @@ class PostingFailureTest {
     void progressAndFinalReceiptsRetainTheDispatchRevision() throws Exception {
         var mapper = new ObjectMapper().registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
         var progress = new IntegrationEvent.PostProgress("review", "head", "run", 2, 7,
-                java.time.Instant.parse("2026-12-24T12:00:00Z"));
+                java.time.Instant.parse("2026-12-24T12:00:00Z"), true);
         assertEquals("review", EventKeys.of(progress));
         var posted = new IntegrationEvent.CommentsPosted("review", 1, "head", "review:7",
                 java.util.List.of(), java.util.List.of()).withDispatchRevision(8).withRunToken("run");

@@ -299,12 +299,18 @@ public class ReviewWorker {
             return revision > state.result.dispatchRevision() ? state.result.withDispatchRevision(revision) : state.result;
         }
         if (state.failure != null && revision == state.failure.dispatchRevision()) return state.failure;
-        if (state.failure != null && postClock.millis() < state.resumeMillis) return null;
+        // A scheduler clock ahead of ours may dispatch before the worker deadline. Return
+        // the outstanding wait without spending another attempt or losing the dispatch.
+        if (state.failure != null && revision > state.failure.dispatchRevision()
+                && revision >= state.revision && postClock.millis() < state.resumeMillis) {
+            state.revision = revision + 1;
+            part.save();
+        }
         if (state.resumeMillis != 0 && (revision < state.revision || postClock.millis() < state.resumeMillis)) {
             return progress(command, state);
         }
         if (revision < state.revision) return null;
-        if (revision > state.revision) {
+        if (revision > state.revision || state.failure != null) {
             state.revision = revision;
             state.failure = null;
             part.save();
@@ -325,7 +331,8 @@ public class ReviewWorker {
 
     private IntegrationEvent.PostProgress progress(PostComments command, ReviewPart.Receipt state) {
         return new IntegrationEvent.PostProgress(command.reviewId(), command.commit(), command.runToken(),
-                state.current - 1, command.dispatchRevision(), java.time.Instant.ofEpochMilli(state.resumeMillis));
+                state.current - 1, command.dispatchRevision(), java.time.Instant.ofEpochMilli(state.resumeMillis),
+                state.failure != null && state.failure.contentCreationLimited());
     }
 
     private IntegrationEvent deliver(PostComments command, ReviewPart part) {

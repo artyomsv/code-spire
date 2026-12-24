@@ -337,6 +337,11 @@ class ReviewWorkerTest {
             worker.postComments(command);
             assertEquals(failure, emitted.getLast());
             worker.postComments(command.withDispatchRevision(1));
+            var early = assertInstanceOf(IntegrationEvent.PostProgress.class, emitted.getLast());
+            assertTrue(early.contentCreationLimited());
+            assertEquals(START.plusSeconds(7200), early.resumeAt());
+            assertEquals(0, early.part());
+            assertEquals(1, early.dispatchRevision());
             var writes = WireMock.postRequestedFor(WireMock.urlEqualTo(reviews));
             server.verify(1, writes);
             assertEquals(3, worker.mapper.readTree(server.findAll(writes).getFirst().getBody()).path("comments").size());
@@ -349,7 +354,7 @@ class ReviewWorkerTest {
                         [{"id":%d,"pull_request_review_id":%d,"path":"src/New.java","line":%d,"side":"RIGHT"}]
                         """.formatted(i, id, i))));
                 at(START.plusSeconds(7200 + (i - 1) * 60));
-                worker.postComments(command.withDispatchRevision(i));
+                worker.postComments(command.withDispatchRevision(i + 1));
                 server.verify(1, writes);
                 var accepted = worker.mapper.readTree(server.findAll(writes).getFirst().getBody());
                 assertEquals(i == 1 ? "APPROVE" : "COMMENT", accepted.path("event").asText());

@@ -480,7 +480,7 @@ public class ReviewProjection {
         update("""
                 UPDATE review_status SET post_revision = post_revision + 1, post_part = ?,
                        retry_at = greatest(post_resume_at, ?), post_resume_at = greatest(post_resume_at, ?),
-                       post_wait_reason = 'pacing', updated_at = now()
+                       post_wait_reason = ?, updated_at = now()
                  WHERE review_id = ? AND commit_sha = ? AND run_token = ? AND post_revision = ?
                    AND post_state = 'pending' AND lower(status) = 'reviewing' AND archived_at IS NULL
                    AND post_part <= ?
@@ -488,11 +488,12 @@ public class ReviewProjection {
             ps.setInt(1, progress.part());
             ps.setTimestamp(2, Timestamp.from(progress.resumeAt()));
             ps.setTimestamp(3, Timestamp.from(progress.resumeAt()));
-            ps.setString(4, progress.reviewId());
-            ps.setString(5, progress.commit());
-            ps.setString(6, progress.runToken());
-            ps.setInt(7, progress.dispatchRevision());
-            ps.setInt(8, progress.part());
+            ps.setString(4, progress.contentCreationLimited() ? "content_creation" : "pacing");
+            ps.setString(5, progress.reviewId());
+            ps.setString(6, progress.commit());
+            ps.setString(7, progress.runToken());
+            ps.setInt(8, progress.dispatchRevision());
+            ps.setInt(9, progress.part());
         });
         broadcast(progress.reviewId());
     }

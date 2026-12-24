@@ -526,7 +526,11 @@ public sealed interface IntegrationEvent {
     }
 
     record PostProgress(String reviewId, String commit, String runToken, int part, int dispatchRevision,
-                        java.time.Instant resumeAt) implements IntegrationEvent {
+                        java.time.Instant resumeAt, boolean contentCreationLimited) implements IntegrationEvent {
+        public PostProgress(String reviewId, String commit, String runToken, int part, int dispatchRevision,
+                            java.time.Instant resumeAt) {
+            this(reviewId, commit, runToken, part, dispatchRevision, resumeAt, false);
+        }
     }
 
     /**
