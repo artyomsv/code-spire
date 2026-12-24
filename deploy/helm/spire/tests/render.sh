@@ -965,7 +965,7 @@ fits() {   # fits <description> <helm args...>
     if out="$(run_on "$@")"; then
         pass "$what is accepted"
     else
-        fail "$what was refused: $(printf '%s\n' "$out" | tail -1)"
+        fail "$what was refused: $(printf '%s\n' "$out" | tr '\n' ' ')"
     fi
 }
 
