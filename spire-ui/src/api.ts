@@ -7,8 +7,10 @@ import type { WorkItemDetail } from './components/work-items/workItemDetailTypes
 import type { SeverityCounts } from './severityCounts';
 import type { ReviewRestart } from './reviewRestart';
 import type { RunPublication } from './runPublication';
+import type { RunCost, RunEvent, RunFailure, RunSpend } from './runTypes';
 
 export type { ModelBadge, PayerModels, SeatCost } from './reviewPayers';
+export type { RunCost, RunEvent, RunFailure, RunSpend } from './runTypes';
 
 export type WorkWorkflowStatus = 'not_eligible' | 'awaiting_input' | 'capability_unavailable' | 'active' | 'waiting_approval' | 'stopped' | 'suspended' | 'retired' | 'completed' | 'failed';
 export type { WorkItemSummary } from './components/work-items/workItemTypes';
@@ -1257,17 +1259,6 @@ export type RunStatus =
 export type RunKind = 'BUILD' | 'FIX' | 'SPEC' | 'PLAN' | 'REVIEW' | 'RECONCILE' | 'FOLLOWUP';
 
 /**
- * What a run cost, or the honest statement that nobody knows.
- *
- * `millicents` is null when unknown — not charged yet, not priceable, or no usage reported. The
- * server refuses to collapse that into zero (ADR-023) and `formatCost` renders it as an em dash,
- * so the distinction survives all the way to the screen.
- */
-export interface RunCost {
-  millicents: number | null;
-}
-
-/**
  * One row of the runs list. `reviewId` is set for a fix and for a review run (`REVIEW`, `RECONCILE`, `FOLLOWUP`);
  * `findingRef` only for a fix. Both are null for anything else.
  *
@@ -1330,30 +1321,6 @@ export const runKeys = {
   list: (params: RunPageParams) => ['runs', 'list', params] as const,
 };
 
-export interface RunSpend {
-  priced: number;
-  unpricedLines: number;
-  tokensByType: Record<string, number>;
-  listCost?: RunCost | null;
-}
-
-/**
- * A failed run's cause in words, and what is known beside it. Each part is null when nobody recorded it, which is every
- * part of a run from before they were recorded. `message` is the vendor's own text and is not trusted.
- */
-export interface RunFailure {
-  code: string;
-  title: string;
-  reportedCode: string | null;
-  message: string | null;
-  sessionId: string | null;
-  requestId: string | null;
-  /** Whether a commit of the run reached the forge; null when it is not known. */
-  pushed: boolean | null;
-  /** False only for a cause that is always before the agent's first model call. */
-  agentMayHaveSpent: boolean;
-}
-
 /** Rich detail read model; the list's common fields retain the same names and meaning. */
 export interface RunView extends RunListEntry {
   // Which pool member paid for this run. Null on a run dispatched before a credential was recorded.
@@ -1385,15 +1352,6 @@ export async function getRun(runId: string): Promise<RunView | null> {
   if (res.status === 404) return null;
   if (!res.ok) return throwResponse(res, 'Failed to load run');
   return res.json();
-}
-
-export interface RunEvent {
-  runId: string;
-  sequence: number;
-  at: string;
-  kind: string;
-  text: string;
-  error: boolean;
 }
 
 export async function getRunTranscript(runId: string): Promise<RunEvent[]> {

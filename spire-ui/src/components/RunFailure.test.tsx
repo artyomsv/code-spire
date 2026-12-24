@@ -89,10 +89,11 @@ describe('the consequence', () => {
   it.each<[string, Partial<RunView>, string]>([
     ['a known cost', { cost: { millicents: 7000 } }, 'Nothing was pushed. $0.070 was charged.'],
     ['a review run', { kind: 'REVIEW', cost: { millicents: 7000 } }, '$0.070 was charged under its review.'],
-    ['a seat', { spend: { ...none, listCost: { millicents: 5 } } }, 'A subscription paid for this run, so no tokens were billed.'],
+    ['a seat', { cost: { millicents: 0 }, spend: { ...none, listCost: { millicents: 5 } } }, 'A subscription paid for this run, so no tokens were billed.'],
     ['a seat with no known API price', { credentialAuthMode: 'SUBSCRIPTION', cost: { millicents: 0 } }, 'A subscription paid for this run'],
-    ['a seat with no usage', { credentialAuthMode: 'SUBSCRIPTION' }, 'A subscription paid for this run'],
-    ['no price', { spend: { ...none, unpricedLines: 1 } }, 'What was charged is not known, because a price is missing.'],
+    ['a seat with no record', { credentialAuthMode: 'SUBSCRIPTION' }, 'What was charged is not known.'],
+    ['a seat beside a line with no amount', { credentialAuthMode: 'SUBSCRIPTION', spend: { ...none, unpricedLines: 1, listCost: { millicents: 5 } } }, 'What was charged is not known.'],
+    ['a line with no amount', { spend: { ...none, priced: 7000, unpricedLines: 1 } }, 'What was charged is not known.'],
     ['no record', {}, 'What was charged is not known.'],
     ['a cause before the agent', { failure: failure({ agentMayHaveSpent: false }) }, 'Nothing was charged, because the agent did not start.'],
     ['a push', { failure: failure({ pushed: true }) }, 'A commit of this run was pushed to its branch.'],
@@ -123,6 +124,7 @@ describe('the way to the credential', () => {
   it.each([
     ['the vendor refused after the agent had spoken', 'TEST_restricted'],
     ['the harness could not sign in', 'codex_login_failed'],
+    ['the vendor answered with a status of a refused credential', '403'],
   ])('is shown when %s', (_name, reportedCode) => {
     show(failedRun({ failure: failure({ code: 'AGENT_FAILED', reportedCode }) }));
 
@@ -131,6 +133,10 @@ describe('the way to the credential', () => {
 
   it.each([
     ['a model that only gave no answer', failure({ message: null, reportedCode: null })],
+    ['a message with no code', failure({ message: 'TEST billing account is restricted', reportedCode: null })],
+    ['a connection that failed', failure({ reportedCode: 'connection_failed' })],
+    ['a code that only holds the letters of one', failure({ reportedCode: 'TEST_accounting' })],
+    ['an agent whose connection failed', failure({ code: 'AGENT_FAILED', reportedCode: 'connection_failed' })],
     ['an agent that stopped with no code', failure({ code: 'AGENT_FAILED', reportedCode: null })],
     ['another cause', failure({ code: 'SANDBOX_LOST' })],
   ])('is left out for %s', (_name, value) => {
@@ -159,6 +165,14 @@ describe('a vendor message', () => {
     ['another host than the one it reads as', 'https://exаmple.invalid/x'],
     ['an address the cut went through', 'https://a.example.invalid/settin…'],
     ['no host', 'https://'],
+    ['a redacted part', 'https://a.example.invalid/[redacted]/settings'],
+    ['a redacted part with a space in it', 'https://a.example.invalid/[redacted email]'],
+    ['a zero-width space', 'https://a.example.invalid/x\u200b.other'],
+    ['a byte order mark', 'https://a.example.invalid/x\ufeffy'],
+    ['a text direction mark', 'https://a.example.invalid/\u202egnp.x'],
+    ['a soft hyphen', 'https://a.example.invalid/x\u00ady'],
+    ['a filler nobody sees', 'https://a.example.invalid/x\u3164y'],
+    ['a control character', 'https://a.example.invalid/x\u0007y'],
   ])('leaves %s as text', (_name, text) => {
     expect(links(`TEST see ${text} now`)).toEqual([]);
   });
@@ -167,6 +181,7 @@ describe('a vendor message', () => {
     ['(see https://a.example.invalid/x).', 'https://a.example.invalid/x'],
     ['"https://a.example.invalid/x"', 'https://a.example.invalid/x'],
     ['https://a.example.invalid/x_(y)', 'https://a.example.invalid/x_(y)'],
+    ['(see https://a.example.invalid/x_(y)).', 'https://a.example.invalid/x_(y)'],
     ['https://a.example.invalid/x?y=1&z=2, then', 'https://a.example.invalid/x?y=1&z=2'],
   ])('finds the address in %s', (text, href) => {
     expect(links(text)).toEqual([href]);

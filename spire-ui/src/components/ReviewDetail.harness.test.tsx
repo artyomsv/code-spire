@@ -107,14 +107,14 @@ describe('ReviewDetail harness run', () => {
     renderPage();
 
     expect((await runLine(HARNESS_RUN)).textContent).toContain('Review');
-    expect(api.getRuns).toHaveBeenCalledWith({ reviewId: review.id, limit: 20 });
+    expect(api.getRuns).toHaveBeenCalledWith({ reviewId: review.id, kind: 'REVIEW,RECONCILE', limit: 1 });
   });
 
   it('the review page shows no run link for an API review', async () => {
     renderPage();
 
     expect(await screen.findByText('TEST harness review')).toBeInTheDocument();
-    await waitFor(() => expect(api.getRuns).toHaveBeenCalledWith({ reviewId: review.id, limit: 20 }));
+    await waitFor(() => expect(api.getRuns).toHaveBeenCalledWith({ reviewId: review.id, kind: 'REVIEW,RECONCILE', limit: 1 }));
     expect(screen.getAllByRole('link').some(link => (link.getAttribute('href') ?? '').startsWith('/runs/'))).toBe(false);
   });
 
@@ -160,6 +160,18 @@ describe('ReviewDetail harness run', () => {
     expect(card).toHaveTextContent('TEST title');
     expect(card).toHaveTextContent('TEST vendor message');
     expect(screen.getByText('TEST-error detail')).toBeInTheDocument();
+  });
+
+  /** The refusal says what to do about the review; the run says what the vendor answered. Neither replaces the other. */
+  it('a refused review keeps its refusal beside why its run failed', async () => {
+    vi.mocked(api.fetchReviewDetail).mockResolvedValue({ ...failedReview, status: 'refused', note: 'TEST-refusal' });
+    vi.mocked(api.getRuns).mockResolvedValue(runPage([failedRun]));
+    vi.spyOn(api, 'getRun').mockResolvedValue(failedRun);
+
+    renderPage();
+
+    expect(await screen.findByRole('region', { name: 'Why the run failed' })).toHaveTextContent('TEST vendor message');
+    expect(screen.getByText('TEST-refusal')).toBeInTheDocument();
   });
 
   it.each([
