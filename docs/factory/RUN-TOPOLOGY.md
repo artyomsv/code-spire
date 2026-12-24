@@ -399,7 +399,9 @@ gives those commands to the next worker. Runs, checks and sign-ins end in their 
 Only the cancel of a sign-in waits for the next worker, because it comes on the topic that starts one.
 The drain ends when nothing is in hand (`WorkInHand`), or early when the lease heartbeat is past its limit. The worker makes `/tmp/spire-drain` at its start for its own user alone, and uses no link and no directory of
 another user. Each call of the script has a directory of its own in there for its question and its answer (`DrainRequests`), so a call that comes later is judged again and waits for a publication that began meanwhile. A channel that the worker left does not count in its
-liveness. The operator runs the drain on Docker; the chart does not call it yet.
+liveness. The operator runs the drain on Docker. On
+Kubernetes the pod's `preStop` hook runs it, so a deploy waits for the old worker's runs while the new worker takes new work. The chart gives it
+`runWorker.drainSeconds` (5640), the worker refuses to start when that is shorter than its longest run (`DrainTime`), and 0 switches it off.
 
 What a worker can still owe when a run is over, and whether the drain waits for it:
 
@@ -429,7 +431,7 @@ until the run ends, for one day at most, because a worker reads `cs.run-control`
 and it reports nothing. The next worker reports a check on its first recovery sweep, and a build or a `/fix` when its
 lease is old. One case is different: a `/fix` whose result is decided is waited for like a finished review, because its
 unit is removed next and nothing else names the run. The worker refuses to start when the budget and that wait do not
-fit in the 60 s before the kill: with the shipped pool settings the budget must be below 53 seconds.
+fit in the 60 s before the kill: with the shipped pool settings the budget must be below 53 seconds, and below 49.5 with a drain.
 
 The review lane takes the same `execute` and `cancel` claims as the build lane, so a redelivered command
 starts no second unit and a cancel that arrives before the start stops it ever starting. It reads from `earliest`,
