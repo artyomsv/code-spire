@@ -4647,6 +4647,10 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     A crash in the give-back could end the item, so the row is written before the arm is touched. A link that cannot be signed could hide a
     publisher that had pushed, so the worker still looks for that one. A claim on a dead node looks whole, so the store is asked first.
   - **A plain request to a proxy writes the whole address to its log,** with the signature in it. So the clone opens a tunnel for `http`.
+  - **The review of the pull request found that a size proves little.** With `http` somebody on the network can use the upload link to put other bytes of the same size there.
+    So the disk stays until that link has ended and the worker has opened the whole object, and the disk is read first until then.
+  - **It also found a retry that ended its item during an outage.** Retry build is now refused with its gate open while the store is silent, and a
+    build that waits for a slot is not sent.
 
   Upgrading: follow "Upgrading from v0.5.0". The older run worker must be gone before the new one starts.
 
@@ -4798,7 +4802,8 @@ or a space, also after a comma in the variable. An older one accepted `010.20.30
 succeeds and the new pod does not start. Its message names the variable and the block.
 
 **With Disk selected there is nothing to set.** With S3 selected on Kubernetes, the first build after the update is the first one
-in the bucket, and its disk is deleted. Builds that already wait stay on their disks.
+in the bucket, and its disk is deleted: at once with an `https://` store, and 45 minutes or more later with an `http://` one, so leave room in the quota for
+those disks. Builds that already wait stay on their disks.
 A store that is not on a public address on port 443 or 80 needs `runWorker.runs.egress.store` in the same update (deploy/README.md,
 "Build storage"). Without it no build fails: it stays on its disk, and the run page says that the store did not answer.
 

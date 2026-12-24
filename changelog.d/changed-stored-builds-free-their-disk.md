@@ -4,8 +4,11 @@ refs: artyomsv/code-spire#683
 ---
 - With S3 selected, the disk of a finished build is deleted as soon as the bucket has the whole build. Checks, later steps, retries and
   deliveries then read the bucket. A build whose upload failed stays on its disk, as before.
+- With an `http://` bucket the disk is deleted later, 45 minutes or more after the build was stored. The app first waits until the upload link has ended,
+  and then checks that all of the build can be read. Leave room in the quota for these disks, or use `https://`.
 - The bucket then has the only copy. Do not delete it or its objects while builds wait, and set no rule that deletes objects by age.
-- When the bucket does not answer, a delivery waits until it does, a check says that it could not run, and a later plan step can be
-  retried. Press Retry build for a first build only when the bucket answers: else the item fails, and Readmit builds again from the base.
+- When the bucket does not answer, a delivery waits until it does, a check says that it could not run, and the next plan step
+  waits. Retry build says that the bucket does not answer, and the decision stays open so that you can press it again later.
+  An `/approve` comment on the ticket is not taken either; write it again later.
 - Upgrading on Kubernetes: stop the old run worker and wait until its pod is gone, before you update. Going back to an older version needs
   steps too. Both are in docs/HISTORY.md, "Upgrading from v0.5.0".

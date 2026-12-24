@@ -205,7 +205,13 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   hosts, so while the clone runs, it may also reach the forge on the store's port. The proxy closes before the agent starts. The network rule for a store
   (`runWorker.runs.egress.store`) is on the proxy pod, the gate, the publisher and the pod that prepares a check, and never on the
   agent's pod, a web proxy or the checks. The object is encrypted before it leaves, with a random key for each build that is stored
-  encrypted in `runworker.work_run`, so who can read the bucket reads no code, and an object of another run does not open. The
+  encrypted in `runworker.work_run`, so who can read the bucket reads no code, and an object of another run does not open.
+  **With an `http` store anybody on the network path can read a signed link:** a node that carries the traffic, the fetch proxy, and the network of the store. Such a
+  person can use it until it ends. A GET link downloads that one encrypted object; a PUT link replaces that one object. Neither lists the bucket, deletes, or
+  reaches another object, and the data key is never on the wire. The tunnel of the clone (`CONNECT`) only keeps the link out of the proxy's log. `https` avoids all
+  of this. `http` is an administrator's choice, for a private address only. So that a replaced object cannot cost a build, the disk of a build in an `http` store goes only
+  after the PUT link has ended and the run worker has opened the whole object with the key of the build. Until then readers use the disk. This has a limit: a store checks a link when an
+  upload starts, so somebody who starts one just before the end and is still sending it 15 minutes later can replace the only copy. That build is then lost; its code is not read. The
   store's keys go to the run worker encrypted, in each command and on `cs.build-stores`; the broker sees no key. The link and the data
   key are secrets of a run: `OutcomeWriter` and the log filter remove them, and no exception holds them. A deleted store loses its
   keys in the orchestrator at once and in each run worker with the next `BuildStoresCurrent` it reads. No other row holds them:

@@ -807,16 +807,22 @@ The ready says `heldIn` = the store only after the run worker has seen the objec
 disk and why, and the claim stays.
 
 **A build without a claim** (artyomsv/code-spire#683). When the store has the build, the worker deletes the claim right after the ready is saved, and writes
-`handoff_dropped_at`. The unit is then its anchor alone, which carries the hold and the permit. Its readers mount no claim of it:
+`handoff_dropped_at`. With an `http` store it waits until the link of the upload has ended, 45 minutes or more, and then opens the whole object first; until then the readers use the disk. The unit is then its anchor alone, which carries the hold and the permit. Its readers mount no claim of it:
 
 | Reader | How it reaches the store | When the store is silent |
 |---|---|---|
-| the clone of a build that starts from it | through the fetch proxy of its pod P, which gets the store as a second host and port | the build fails with `STORE_UNAVAILABLE`, never from the base |
+| the clone of a build that starts from it | through the fetch proxy of its pod P, which gets the store as a second host and port | the build is not sent (below). When the store goes silent later, the run fails with `RUNTIME_UNAVAILABLE` before its clone or in it, and never starts from the base |
 | the prepare pod of a check | directly, by the rule for a store | the check could not run |
 | pod B of a permit | directly, by the same rule | the permit is given back and the build waits |
 
+**The orchestrator asks first.** Before it takes Retry build, and before it sends a build that starts from a stored one, it asks the store of that build
+(`WorkRetryStores`). No answer refuses the retry with `build_store_silent` and leaves its gate open, or leaves the waiting build `pending`; the rows behind it are
+sent. Nothing asks for a land fix or a review fix, which clone the branch. `RUNTIME_UNAVAILABLE` is the cause of a run that could not start.
+`STORE_UNAVAILABLE` is what a container writes when it could not read the store, so it can be in the detail of the run only when the clone ran.
+
 A stored build that starts from another stored one mounts nothing in the seal of pod P either, so the scheduler is free. To give a permit back the
-arm clears it on the anchor and then removes pod B, for up to 60 s. It refuses while pod B still runs. The next permit first removes an ended pod B
+arm clears it on the anchor and then removes pod B, for up to 60 s. It refuses while pod B still runs. The report goes to the orchestrator after that. When it could not be
+done, the next permit does it before it is claimed, and is not taken when it fails again. The next permit also removes an ended pod B
 that has no permit on the anchor, and stops when that one still runs. The four pods with trusted code
 (proxy, gate, publisher, prepare) get one more egress rule when the chart names `runWorker.runs.egress.store`.
 

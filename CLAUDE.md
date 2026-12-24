@@ -590,11 +590,13 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   must say `nothing_to_publish`, or it costs a second one. The rule for a store
   (`StorePeer`, chart `runWorker.runs.egress.store`) is in `UnitPolicies.towardsTheWeb` only: never add it to `openedWeb`. Docker does not upload yet.
   **Step 3, the readers and the freed disk on Kubernetes** (artyomsv/code-spire#683; not live-proven): `StoredReads` is the one place that says where a build is
-  read (store, else disk, else store) and that makes a link, for one container just before it starts. Never read a held build another way, and never put its
-  environment into a saved unit. The claim goes after the ready is stored and the store gave the same size again (`StoredWork.dropNow`, the sweep); the anchor stays. A
-  unit without a claim mounts nothing of the build (`UnitRefusals`). The clone reaches the store through its fetch proxy at an address that the worker checked, and `http` as
-  `CONNECT` only (`ConnectRelay`), or the link is in the proxy's log. A publisher that says `STORE_UNAVAILABLE` (exit 1; exit 3 is a 404, a lost build; the cause decides) gives its permit back: row first
-  (`DeclinedPermits.giveBack`), then the mark, then the pod (`takeBackPermit`). An end that nobody read is never given back. Upgrade: the old run
+  read (store, else disk, else store; with an `http` store the disk first) and that makes a link, for one container just before it starts. Never read a held build another way, and never put its
+  environment into a saved unit. The claim goes after the ready is stored and the store gave the same size again (`StoredWork.dropNow`, the sweep); the anchor stays. With an `http` store the size
+  proves nothing while a PUT link can still be used by somebody on the network: the claim goes only after the link has ended and the worker has opened the whole object (an upload that began before the end and is still sent 15 minutes later is not excluded). A
+  unit without a claim mounts nothing of the build (`UnitRefusals`). The clone reaches the store through its fetch proxy. An `http` link goes to the IPv4 address that the worker checked, as
+  `CONNECT` only (`ConnectRelay`), or the link is in the proxy's log; an `https` link is asked for by its host name, and the certificate proves the store. A publisher that says `STORE_UNAVAILABLE` (exit 1; exit 3 is a 404, a lost build; the cause decides) gives its permit back: row first
+  (`DeclinedPermits.giveBack`), then the mark, then the pod (`takeBackPermit`), and only then the report goes out. An end that nobody read is never given back. A build that starts from a stored one waits
+  in the orchestrator while that store is silent (`WorkRetryStores`): Retry build is refused `build_store_silent` with its gate open (a tracker comment too, with a receipt: never let that 503 throw there). Never ask a store under the item lock. Upgrade: the old run
   worker must be gone first, and a rollback must wait (docs/HISTORY.md, "Upgrading from v0.5.0").
 
 **Limits that remain:**

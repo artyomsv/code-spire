@@ -36,26 +36,38 @@ evidence would settle it**.
 ## Finished builds in a store, step 3: the readers and the freed disk (2026-12-24, artyomsv/code-spire#683)
 
 **The claim.** On Kubernetes a build that is in the store has no disk, and a check, the next build and the publisher read it from the store. A silent
-store ends no item at a check, at a delivery and at a later plan step.
+store ends no item at a check, at a delivery, at a later plan step and at Retry build, apart from the short time that is named below.
 
 **What tests hold it.**
 - **On a cluster** (`StoredBuildOnKindIT`, for the kind jobs of CI with Calico and with Cilium): the claim is deleted; then a check, a build that starts
   from it, a permit while the store is frozen, and the next permit that pushes, with a SeaweedFS over `http`. The agent is a script and the tables are in memory.
 - **Against stand-ins:** the order of the drop and of the give-back on a real database, and the unit objects on a stand-in for the Kubernetes API.
+- **In the orchestrator, on a real database with a stand-in for the store's answer:** `WorkRetryStoreIT`, `WorkStepRetryStoreIT` and `WorkLandFixRetryStoreIT`.
 
 **What is open.**
 - **`https` through the fetch proxy, and a store in the same cluster.** Only `http` to a private address ran on a cluster.
-- **A known fault: Retry build while the store is down.** A retry of the first build, or of an item without plan steps, then fails with
-  `RUNTIME_UNAVAILABLE`, and the item fails with it. The build in the bucket is released after the retention, and Readmit builds from the base. A
-  first build that cannot start for another cause failed its item before this change too. This is not repaired; deploy/README.md warns about it.
+- **A known fault: a store that goes silent just after a retry was sent.** The orchestrator refuses Retry build and sends no waiting build while the store is silent, and
+  one answer counts for a minute. When the store goes silent after that and the run worker's own question gets no answer, a retry of the first build, or of an item without plan
+  steps, fails with `RUNTIME_UNAVAILABLE`, and the item fails with it. The build in the bucket is released after the retention, and Readmit builds from
+  the base. A first build that cannot start for another cause failed its item before this change too.
+- **A retry that waits although its disk is there.** The orchestrator does not know whether the disk is still there, so a silent store holds the retry back then too. The gate is
+  open meanwhile and can expire. The queue on the screen does not say that a build waits for a store; the orchestrator's log has the warning.
+  An `/approve` comment on the ticket is refused once and is not tried again; nothing on the ticket says so.
+- **The disk of a build in an `http` store.** That it goes only after the link has ended and the object has opened is tested with stand-ins for the clock and the
+  store. The whole wait never ran against a real store, and nobody replaced an object there.
+- **A slow upload with somebody else's `http` link.** Not closed: an upload that began before the link ended and is still being sent after the 15 minutes
+  can replace the object when the disk is gone. Nobody measured how long a store lets such an upload run. The build then does not open. `https` avoids it.
+- **A clean-up after a give-back that takes long.** The report to the orchestrator waits for it, up to about 2 minutes. The permit goes on to
+  expire meanwhile. When it expires first, the item stops with `publication_permit_expired`. Nothing is pushed.
 - **A corporate proxy.** The line `Upstream none` with an address is tested as text and not with tinyproxy.
-- **The log of the fetch proxy.** That it holds no link is tested with a stand-in for the proxy, which sees only `CONNECT`. No test reads the real log.
+- **The log of the fetch proxy.** That it holds no link is tested with a stand-in for the proxy: the `CONNECT` request line, which is what the proxy logs, has the address and the port only. The
+  tunnel then carries the signed `http` request in clear text, so the proxy itself could read it. No test reads the real log.
 - **A run worker outside the cluster** that gets another address for the store's name than the pods would. The clone gets the worker's address.
 - **A dead node and a silent store at once.** A claim that is bound to a dead node looks whole, so the reader may wait for it and fail.
 - **An object that does not open.** The publisher calls it unavailable, not lost. The delivery then tries again about once a minute, with one
   publisher pod each time, and the bell stays on until a person stops the item.
-- **A publisher pod that the cluster removes between the commit of the give-back and the next permit.** The mark on the anchor may still be there, so its end is not known
-  and the item stops. Nothing is pushed twice.
+- **A clean-up that failed after a give-back,** or a worker that died before it. The next permit clears the old mark before it is claimed. This is
+  tested with a stand-in for the arm, and never ran on a cluster.
 - **The upgrade and the rollback in docs/HISTORY.md** come from reading the code.
 - **No live run** (artyomsv/code-spire#676).
 

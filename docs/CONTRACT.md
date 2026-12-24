@@ -92,7 +92,8 @@ store before any push (artyomsv/code-spire#683). The orchestrator takes back tha
 `issuedAt`, and the delivery is `pending` again with the reason `build_store_unavailable`. It never cancels the run. The first permit of
 a delivery is sent without a question to the store, because only the run worker knows whether the build is still on its disk. After
 this message the orchestrator asks the store before it sends another permit. Only an arm that frees disks sends it, so today the one on Kubernetes. The run worker
-records the permit as declined, so a second copy of it publishes nothing, and repeats the report until the broker has it.
+records the permit as declined, so a second copy of it publishes nothing, and repeats the report until the broker has it. For a permit that was
+claimed, the report goes out only after the publisher's pod and the mark of the permit were cleaned up, or that try has ended.
 
 **Which file goes to the store.** Two containers of the publisher image share the work, because only one of them has a clone
 to prove a bundle with and only the other one has the link:
@@ -134,7 +135,9 @@ Their environment is made for each container by the run worker. An operator sets
 
 A transfer that fails for any cause but a 404 is `STORE_UNAVAILABLE`; a 404 is `CHECKPOINT_MISSING`. A link with `http` is
 followed only to a private address. It never goes through a proxy as a plain request. With `SPIRE_STORE_ADDRESS` it goes through the
-clone's proxy as a tunnel to that address (`CONNECT`), so the proxy does not see the link. A link with `https` goes through the proxy of the
+clone's proxy as a tunnel to that address (`CONNECT`), so the
+request line of the `CONNECT`, which is what the proxy logs, has the address and the port only. The tunnel then carries the signed request in clear text: the proxy and
+the network between the pods and the store could read it. A link with `https` goes through the proxy of the
 container if there is one. Without one it goes to an address that was checked, and never to loopback or a link-local address.
 
 `ExecuteWorkDraftRun(runId, execution, draft)` (M4 slice 3) is a specification or plan run, also on
@@ -153,7 +156,8 @@ pushed ref, charges it under the run's kind, and neither proposes it nor hands i
 **What may be sent** (artyomsv/code-spire#671). `FactoryQueue` looks at every waiting draft, build and check each
 `spire.work-run-interval`, in the order of `FactoryOrder`: a check, a build that continues an item (a later step, a retry,
 a land fix, a review fix), a first build, a draft; then the repository with the fewest in use; then the oldest. A row
-moves up one rank for each 30 minutes it has waited. A row counts for its repository only when it took a slot. The claim
+moves up one rank for each 30 minutes it has waited. A row counts for its repository only when it took a slot. A build that starts from an earlier one stays
+`pending` while the build store that has the earlier one gives no answer (`WorkRetryStores`), and the rows behind it are sent. The claim
 counts and reads the waiting rows again under a lock, so a row that another orchestrator's work or a newer check moved back takes no slot. The first claim that finds
 no slot for its row ends the sending of that pass, so nothing goes out of order; the checks that are left are then
 only refused when stale, or answered when they have no commands. The claim of each row asks `FactorySlots` for a free slot after its own
@@ -386,6 +390,9 @@ from the base once a chain run exists (decision 11). A later step's `RunFailed` 
 `checkpoint_missing` for `CHECKPOINT_MISSING`, which also records the required start in `lost`. Retry of a step with no
 start left is refused `step_checkpoint_lost` and the gate stays open with Stop. Step 1's failure is still
 `failed / phase_failed`.
+Retry build at a verify gate, of a plan step or of an item without steps, is refused with 503 `build_store_silent` while the build store that has the
+build it starts from gives no answer (artyomsv/code-spire#683). The gate stays open and the item does not change. "There is no such object" is an answer.
+An `/approve` comment on the ticket gets the receipt `gate_answer:build_store_silent` and is not tried again, so later comments are read; the person comments again.
 A step's build whose head is the step's start head (the last changed step's head, or the base while none changed)
 completed empty, whether or not the ready said so (A3): `STEP_EMPTY`, no verify, and the step counts. Its result holds
 a bundle only when it started from a checkpoint, so an empty step from the base leaves the next step starting from the

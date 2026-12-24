@@ -440,7 +440,7 @@ To see every build that waits, also those in the bucket:
 | `quota_exceeded` in a run's failure | the quota has no room for another claim or pod | let waiting builds finish; free the claim of a stopped one (below); raise `runWorker.runs.quota`; lower `heldRetention`. Then start the work again |
 | `runtime_quota_full` at the verify gate | the same, for the checks of a build | the same, then Retry build |
 | `HANDOFF_LOST` | the build's disk is gone (its node on node-bound storage, or a deleted claim) | the item is built again; use network storage |
-| `CHECKPOINT_MISSING` | a plan step could not read the build before it; or a delivery found that the object is gone from the bucket | after a plan step, Retry build starts from the base; after a delivery, the item is built again |
+| `CHECKPOINT_MISSING` | a plan step could not read the build before it; or a delivery found that the object is gone from the bucket | after a plan step, Retry build starts from the base. After a delivery nothing is built again by itself: the run fails with `PUBLISHER_FAILED`, with this word in its detail, and the item stops with `publication_failed` until you act. Readmit builds it again from the base |
 | `verify_could_not_run` | the checks could not start; only the run worker's log names why | read that log, then Retry build |
 | `publication_permit_expired` | the publisher pod did not push in time | raise `factory.publicationPermitSeconds`; see Slow storage |
 
@@ -764,11 +764,15 @@ Docker does not use the bucket yet.
 - **The bucket then has the only copy.** Do not delete the bucket or its objects while builds wait, and set no rule that deletes objects by age.
   A bucket that is gone answers as a build that is gone: the build is lost and must be made again.
 - **When the store is down,** a delivery waits and goes on when the store answers. A check says that it could not run, and can be
-  repeated. A later plan step that cannot read the store opens the verify gate, and Retry build tries it again.
-- **Press Retry build only when the store answers.** A retry of the first build, or of an item without plan steps, that cannot read the
-  store fails the item. Readmit then builds again from the base, and the build in the bucket is not used.
+  repeated. **Retry build** is refused, says that the store gives no answer, and the decision stays open; press it again later. The next plan
+  step, and a retry that already waits for a slot, are sent when the store answers. One answer of the store counts for a minute.
+  An `/approve` comment on the ticket is not taken then, and nothing on the ticket says so: write a new comment when the store answers. `/reject` works as always.
+- **A store that goes silent just after a build was sent** still ends that build. A later plan step then opens the verify gate again. A retry
+  of the first build, or of an item without plan steps, fails the item; Readmit builds again from the base.
 - **Keep the quota.** A waiting build needs no claim, but each build slot still needs two while it works. Leave room for builds whose
   upload failed.
+- **A store with `http://` keeps each disk longer.** The disk goes only after the link of the upload has ended, 45 minutes or more after the
+  build was stored, and after the run worker has read and opened the whole object. Until then the build counts in the quota. With `https://` the disk goes at once.
 - **A run worker on Kubernetes that this chart did not install** needs `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS=300` on the orchestrator. Its own
   default is 30, which is too short for a pod that starts and reads the store.
 
@@ -834,7 +838,9 @@ runWorker:
   `SPIRE_ENCRYPTION_KEYSET`.
 - `http://` works only for a private address, and for a build that starts from another one only for an IPv4 address. The builds are encrypted before they leave the pod, so nobody on the network can read
   them. The rest of each request is not hidden: the address, the size, the access key without its secret, and the signed link. Who sees a
-  link can use it while it is valid, to replace that one object. An object that was replaced does not open with the key of the build.
+  link can use it while it is valid, to download that one encrypted object or to replace it. An object that was replaced does not open with the
+  key of the build, so the disk of the build stays until the link has ended and the object has opened. An upload that somebody started with the link just before
+  its end, and that is still being sent 15 minutes later, can replace the object after that. Use `https://` if you can: it hides the link.
 - The orchestrator calls the store directly. It uses no proxy, and it refuses loopback (`localhost`), link-local and unspecified
   addresses. With "Path-style address" off it calls `<bucket>.<address>`, so that name must lead to the store. A store in the same Compose project is reached by its service name.
 - Another address, bucket or path is another place. The old one is kept with its keys, so do not delete the old bucket.
