@@ -79,9 +79,9 @@ could ask for a drain. `RunCancelsTest` and `RunCancelSweepTest` send the stored
   The orchestrator and the worker each compare it with their own clock, so clocks that are far apart still move it. An older orchestrator sends no end, and the worker then
   counts from the time of the message. A run worker of an older version still runs the check.
 - **A drain while the broker is away** waits for each result that this worker still has to send, until the time of the caller is over. The stop then comes. The next worker sends the stored
-  results: builds, publications and checks. The result of a `/fix`, a draft or a review run is kept in memory only (`OwedResults`) and sent again every 5 seconds, so the stop loses it, and the
+  results: builds, publications and checks. The result of a `/fix`, a draft or a review run is kept in memory only (`OwedResults`) and sent again, one try every 5 seconds until the broker takes one, so the stop loses it, and the
   worker's log names the run. A result that the broker refuses for good is tried until the worker stops. It holds no other
-  result back, but it keeps a drain open until the time of the caller is over. No test runs this with a real broker that goes away.
+  result back, but it keeps a drain open until the time of the caller is over, on Kubernetes for 94 minutes. No test runs this with a real broker that goes away.
 - **A seat sign-in whose result the broker did not take** does not keep the drain open: the orchestrator ends a silent sign-in by itself, and the person signs in again.
 - **That a cut run says that nothing was pushed** is proven by tests only: for a run that a stop cut, and for a build that was abandoned before it was ready.
 - **Liveness that is slow and not down.** The drain does not begin when liveness is down, so a restart by the probe keeps its time for the stop. It cannot see a probe
