@@ -25,17 +25,36 @@ public final class SecretShapes {
 
     private static final String VALUE = "[^\\s\"',;&]";
 
+    /** A whole value with no quote around it; an escaped quote belongs to the quoted rule. */
+    private static final String UNQUOTED = "(?!\\\\[\"'])" + VALUE + "++";
+
+    /** Between a name and its value; the name can end in a quote, which a JSON text inside a JSON text escapes. */
+    private static final String NAME_END = "\\\\?[\"']?\\s{0,3}";
+
+    /** The rest of a quoted value: up to the quote that opened it (group 2), or to the end when a cut took that quote. */
+    private static final String QUOTED = "(?:\\\\{3}[\"']|(?!\\2)(?:\\\\[\\s\\S]|[^\\\\]))++";
+
+    /** The marks that end the sentence around an address. Bounded, because it is asked at every character. */
+    private static final String SENTENCE_END = "[)'.,;:!?\\]}*]{0,4}+(?:[\\s\"<>]|\\z)";
+
     private static final List<Pattern> SHAPES = List.of(
             // A name and a password in an address.
             shape("([a-z][a-z0-9+.-]{1,15}://)[^\\s/?#@]{1,500}@"),
             // The query and the fragment of an address: a signature or a token travels there.
-            shape("(https?://[^\\s?#]{1,2000}+[?#])[^\\s\"'<>)]++"),
-            shape("(\\bauthorization[\"']?\\s{0,3}[:=]).*"),
-            shape("(\\b(?:bearer|basic)\\s{1,3})(?=\\S{0,200}\\d)[\\w.+/=~-]{8,}+"),
-            shape("((?:password|passwd)[\"']?\\s{0,3}[:=]\\s{0,3}[\"']?)" + VALUE + "++"),
-            shape("(" + SECRET + "[\"']?\\s{0,3}=\\s{0,3}[\"']?)" + VALUE + "++"),
+            shape("(https?://[^\\s?#]{1,2000}+[?#])(?:(?!" + SENTENCE_END + ")[^\\s\"<>])++"),
+            shape("(\\bauthorization" + NAME_END + "[:=]).*"),
+            // A bearer value can be letters only. "Bearer authentication is required" is a sentence.
+            shape("(\\bbearer\\s{1,3}[\"']?)(?!(?:authentication|authorization|credentials?)\\b)[\\w.+/=~-]{8,}+"),
+            // "Basic" starts many sentences, so its value needs a digit or the mixed case of Base64.
+            shape("(\\bbasic\\s{1,3}[\"']?)(?=[\\w.+/=~-]{0,200}(?:\\d|(?-i:[a-z][A-Z])))[\\w.+/=~-]{8,}+"),
+            // A quoted value goes whole, before the rules below, which end at the first space or separator.
+            shape("((?:password|passwd|" + SECRET + ")" + NAME_END + "[:=]\\s{0,3}(\\\\?[\"']))" + QUOTED),
+            // A cookie header holds several pairs.
+            shape("(\\bcookie\\s{0,3}:\\s{0,3})(?=[^\\s\"'=;]{1,100}=).*"),
+            shape("((?:password|passwd)" + NAME_END + "[:=]\\s{0,3})" + UNQUOTED),
+            shape("(" + SECRET + NAME_END + "=\\s{0,3})" + UNQUOTED),
             // After a colon a value needs a digit: "invalid_api_key: The key was refused" is a sentence.
-            shape("(" + SECRET + "[\"']?\\s{0,3}:\\s{0,3}[\"']?)(?=" + VALUE + "{0,200}\\d)" + VALUE + "{6,}+"),
+            shape("(" + SECRET + NAME_END + ":\\s{0,3})(?=" + VALUE + "{0,200}\\d)" + VALUE + "{6,}+"),
             // Keys and tokens by the prefix their vendor gives them.
             shape("(\\b)(?:gh[a-z]_|github_pat_|glpat-|sk-|xox[a-z]-|AKIA|eyJ)[\\w.+/=-]{8,}+"),
             // Anything else as long as a token, with a digit in it. A UUID and a request id are shorter.

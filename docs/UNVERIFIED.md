@@ -378,7 +378,8 @@ run worker), what was pushed (`OutcomeWriterTest`, `FailureFactsSurviveTest`), t
 - The code and the message are scrubbed whole and cut after that. The joined detail of a Codex failure is still cut to
   400 characters before the scrub, so the first part of a credential that this cut goes through can stay in it.
 - The shapes of a credential in `SecretShapes` (`spire-secrets`) are best effort. They were written from the known prefixes of vendors, and a
-  short secret of an unknown shape in a vendor's message is not found.
+  short secret of an unknown shape in a vendor's message is not found. A quoted value goes whole; of an unquoted password with a
+  space in it only the first word does, because nothing shows where it ends.
 - The link to Settings → AI providers for a vendor's refusal is chosen by words in its code. Which codes real vendors send
   is not measured, and an unknown one shows no link.
 - A `/fix` answers nothing in its thread when it is refused and when its run fails. A refusal is an entry on the review's

@@ -61,7 +61,8 @@ class FailureTextTest {
 
     /** One harness line can be 64 KiB of text the agent chose, and the worker is shared: every shape stays linear. */
     @ParameterizedTest
-    @ValueSource(strings = {"a", "a1", "https://", "a@", "token:", "a.", "sk-"})
+    @ValueSource(strings = {"a", "a1", "https://", "a@", "token:", "a.", "sk-",
+        "https://a?b)", "https://a?))", "token=\"", "token=\"\\", "bearer ", "cookie: a="})
     void aLongHostileLineIsCleanedInTime(String piece) {
         String hostile = piece.repeat(64 * 1024 / piece.length());
 
