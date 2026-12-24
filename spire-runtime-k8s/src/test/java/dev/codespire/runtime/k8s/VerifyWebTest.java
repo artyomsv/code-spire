@@ -208,6 +208,7 @@ class VerifyWebTest {
 
         verify.units.runtime().removeVerify(MockUnits.handle(VerifyMocks.RUN), VerifyMocks.OTHER_ATTEMPT);
 
+        assertNull(verify.pod(dead.webPod()), "left() reads the same list as the removal, so it cannot see a pod that both miss");
         assertEquals(List.of(), verify.left());
         assertNull(client.secrets().inNamespace(VerifyMocks.NAMESPACE)
                 .withName(VerifyPods.webSecret(dead).getMetadata().getName()).get());
