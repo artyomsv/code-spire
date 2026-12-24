@@ -45,6 +45,14 @@ class TerminalOutcomeTest {
     }
 
     @Test
+    void aFailureCarriesWhatTheHarnessReportedAndNothingWhenItSaidNothing() {
+        ReportedFailure reported = new ReportedFailure("TEST_code", "TEST message", "TEST-session");
+
+        assertEquals(reported, TerminalOutcome.failure(FailureCause.PROVIDER_ERROR, "detail", reported).reported());
+        assertEquals(ReportedFailure.NONE, TerminalOutcome.failure(FailureCause.PROVIDER_ERROR, "detail").reported());
+    }
+
+    @Test
     void neitherHalfMayBeNull() {
         assertThrows(NullPointerException.class,
                 () -> new TerminalOutcome(true, null, "detail"));

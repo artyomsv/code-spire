@@ -242,7 +242,7 @@ public class RunLauncher {
         RunResult result = EgressResults.attach(decided, sidecars.egress());
         RunResult settled = new UnitRelease(runtime, live.command().runId()).settle(new UnitRelease.Ending(live.handle(),
                 live.watchers().observer(), finalization, live.launch(), outcome.stored()), result, failures);
-        return new HeldResults(failures, live.launch().work()).explained(settled, outcome);
+        return new EndedRun(live.launch(), readers.late(), outcome).explained(settled, failures);
     }
 
     /**
@@ -279,7 +279,7 @@ public class RunLauncher {
                 Finalization.faulted(e.getClass().getSimpleName() + ": " + e.getMessage()),
                 sidecars.egress(), sidecars.modelProxy());
         RunResult result = EgressResults.attach(new RunOutcomes(failures).unobserved(live.launch(), observed), sidecars.egress());
-        return new HeldResults(failures, live.launch().work()).explained(result, observed.outcome());
+        return new EndedRun(live.launch(), readers.late(), observed.outcome()).explained(result, failures);
     }
 
     /** The result of a salvaged or unobserved unit: interpreted, then shaped for a held build or a read-only unit. */

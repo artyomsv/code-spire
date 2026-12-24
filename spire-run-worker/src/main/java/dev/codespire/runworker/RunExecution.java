@@ -238,7 +238,7 @@ final class RunExecution {
         String unknown = RunFailureCause.SALVAGE_FAILED.name().equals(failed.cause()) ? ": " + failed.detail() : "";
         return lane.failures().of(execute, RunFailureCause.CANCELLED.name(),
                 "cancelled while running; the agent reported " + failed.cause() + unknown)
-                .withUsage(failed.tokenUsage()).withEgress(failed.egress());
+                .withUsage(failed.tokenUsage()).withEgress(failed.egress()).withFacts(failed.facts());
     }
 
     /**

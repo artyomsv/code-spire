@@ -51,6 +51,19 @@ class FixRunDispatcherKeyKindTest extends FixRunDispatcherFixture {
                 + " Some keys were refused outright and will not come back without a new key.", refused.why());
     }
 
+    /** The words of the run page and of the review page, so one cause does not read as two. */
+    @Test
+    void aFixRunWhoseKeysWereAllRefusedSaysItInTheWordsOfTheCause() {
+        selection = new HarnessCredentialPool.Selection.AllRejected(2);
+
+        FixRunDispatcher.Refused refused = assertInstanceOf(FixRunDispatcher.Refused.class, dispatch());
+
+        assertEquals("No harness credential was available [ALL_CREDENTIALS_EXHAUSTED]: every one that could pay for a fix run"
+                + " was refused by its provider, and nothing recovers on its own. An operator must replace them in"
+                + " Settings → AI providers.", refused.why());
+        assertEquals(List.of(), launched);
+    }
+
     @Test
     void aFixRunWhoseKeysWaitForACheckIsRefusedWithWhatToPress() {
         selection = new HarnessCredentialPool.Selection.AddressChanged(1);

@@ -25,15 +25,16 @@ import java.util.UUID;
  */
 @ApplicationScoped
 class WorkItemListQuery {
-    private static final String EVERY_REPOSITORY = " FROM work_item WHERE TRUE";
+    private static final String EVERY_REPOSITORY = " FROM work_item WHERE NOT left_out";
     /** A plain equality, so a generic prepared plan can use the index V155 adds. */
-    private static final String ONE_REPOSITORY = " FROM work_item WHERE repository_id = ?";
+    private static final String ONE_REPOSITORY = " FROM work_item WHERE repository_id = ? AND NOT left_out";
     /** The status the list gives an item that waits for the factory's own next step and for nobody else. */
     static final String PREPARING = "preparing";
     /**
      * What {@link WorkPreparationSweep} and {@link WorkDraftSweep} select: the wait before a task is composed, before a
-     * specification is written, and between a specification its profile approved and the plan. An attempt row says that
-     * the last try failed, so such an item is a person's again. An open gate is never here: no profile answers one.
+     * specification is written, and between a specification its profile approved and the plan. An attempt row with a counted
+     * try says that one failed, so such an item is a person's again. A row with none is a wait for a rate limit, which ends
+     * by itself (artyomsv/code-spire#638). An open gate is never here: no profile answers one.
      */
     private static final String UNDER_PREPARATION = """
             (workflow_status = 'awaiting_input'
@@ -41,7 +42,8 @@ class WorkItemListQuery {
                   OR preparation_mode = 'generated' AND (phase = 'spec' AND reason = 'specification_to_write'
                                                          OR phase = 'plan' AND reason = 'plan_to_write'))
              AND NOT EXISTS (SELECT 1 FROM work_item_preparation_attempt a
-                              WHERE a.work_item_id = work_item.id AND a.generation = work_item.generation))""";
+                              WHERE a.work_item_id = work_item.id AND a.generation = work_item.generation
+                                AND a.attempts > 0))""";
     /** The status an item is filtered and counted by: its workflow status, or {@link #PREPARING}. */
     static final String LIST_STATUS = "CASE WHEN " + UNDER_PREPARATION + " THEN '" + PREPARING + "' ELSE workflow_status END";
     private static final String STATUSES = " AND (?::text[] IS NULL OR " + LIST_STATUS + " = ANY(?::text[]))";
@@ -73,11 +75,12 @@ class WorkItemListQuery {
     }
 
     /**
-     * Why the last automatic try of each item's present generation failed; an item with no such try is absent. Read beside
+     * Why each item's present generation is not prepared yet: its last try failed, or it waits for a rate limit and
+     * {@code attempts} is 0. An item with neither is absent. Read beside
      * {@link #preparing} on one connection, or an answer could call an item prepared and name its failure at once.
      */
-    Map<String, WorkPreparationSweep.Health> preparationHealth(Connection connection, List<String> ids) throws SQLException {
-        Map<String, WorkPreparationSweep.Health> health = new HashMap<>();
+    Map<String, WorkPreparationAttempts.Health> preparationHealth(Connection connection, List<String> ids) throws SQLException {
+        Map<String, WorkPreparationAttempts.Health> health = new HashMap<>();
         try (PreparedStatement query = connection.prepareStatement("""
                 SELECT a.work_item_id, a.reason, a.attempts, a.last_at, a.retry_after
                   FROM work_item_preparation_attempt a
@@ -86,7 +89,7 @@ class WorkItemListQuery {
             query.setArray(1, connection.createArrayOf("text", ids.toArray()));
             try (ResultSet rows = query.executeQuery()) {
                 while (rows.next()) {
-                    health.put(rows.getString(1), new WorkPreparationSweep.Health(rows.getString(2), rows.getInt(3),
+                    health.put(rows.getString(1), new WorkPreparationAttempts.Health(rows.getString(2), rows.getInt(3),
                             rows.getTimestamp(4).toInstant(), rows.getTimestamp(5).toInstant()));
                 }
             }

@@ -53,6 +53,14 @@ class WorkItemIntakeIT extends WorkSourceParityCases {
         assertEquals(200,list("200",null).limit(),"the old 100-row ceiling is gone");
         assertThrows(jakarta.ws.rs.BadRequestException.class,()->list("201",null));
     }
+    /** Without a hint nothing says who applied the label, so the delivery leaves the item as it is. */
+    @Test void aDeliveryWithoutAHintWhoseAuditFailedChangesNothing() throws Exception {
+        intake.accept(signed("900123"));
+        forge.stubFor(get(urlEqualTo(path+"/timeline?per_page=100&page=1")).willReturn(aResponse().withStatus(503)));
+        assertNull(intake.reconcile(sources.get(source).orElseThrow(),issue,null,"TEST-no-hint"));
+        assertEquals(1,store.history(itemId).size());
+        assertEquals("tracker_unavailable",sources.get(source).orElseThrow().health());
+    }
     @Test void aRescanUsesTheSamePolicyAndDoesNotDuplicateTheItem() throws Exception {
         intake.accept(signed("900123"));
         forge.stubFor(get(urlEqualTo("/repos/"+scope+"/issues?state=open&sort=created&direction=asc&per_page=100&page=1"))

@@ -1,10 +1,6 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.WorkItemIds;
-import dev.codespire.contract.work.WorkControl;
-import dev.codespire.contract.work.WorkItemEvent;
-import dev.codespire.contract.work.WorkItemLifecycle;
-import dev.codespire.contract.work.WorkPolicy;
 import dev.codespire.worksource.*;
 import dev.codespire.worksource.WorkSource.ListedIssue;
 import io.quarkus.narayana.jta.QuarkusTransaction;
@@ -12,12 +8,19 @@ import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.*;
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
 import javax.sql.DataSource;
 import org.jboss.logging.Logger;
 
-/** Durable coordinate pages; each reconciliation and checkpoint commit in the same transaction. */
+/**
+ * Durable coordinate pages; each reconciliation and checkpoint commit in the same transaction.
+ *
+ * <p>The list decides what is read: a ticket itself is read only when the list shows a factory label, when the list does
+ * not state its labels, or when it has an item already, so a removed label is still seen. {@link WorkScanPass} says from
+ * which time the list is asked, and {@link WorkScanWaits} when the scan stops for its budget or for the forge's limit.
+ */
 @ApplicationScoped
 public class WorkSourceScanner {
     private static final Logger LOG = Logger.getLogger(WorkSourceScanner.class);
@@ -27,12 +30,17 @@ public class WorkSourceScanner {
     @Inject WorkItemStore store;
     @Inject WorkItemTitles titles;
     @Inject WorkTitleRecheck titleRecheck;
-    private record Candidate(UUID batch, int position, WorkIssueLocation issue) {}
+    @Inject WorkScanWaits waits;
+    @Inject WorkIdleItems idle;
+    @Inject WorkScanBatch batch;
+    @Inject WorkScanRecovery recovery;
+    private final WorkScanClients clients = new WorkScanClients();
     private static final int MAX_ITEMS_PER_SWEEP = 10;
 
+    /** A person asks for a scan: the next pass lists every open ticket, not only the changed ones. */
     public void request(UUID source) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "UPDATE work_source SET scan_requested=true WHERE id=?")) {
+                "UPDATE work_source SET scan_requested=true,scan_full_requested_at=now() WHERE id=?")) {
             ps.setObject(1, source);
             if (ps.executeUpdate() != 1) throw new IllegalArgumentException("Source is not registered");
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
@@ -42,8 +50,10 @@ public class WorkSourceScanner {
     public void sweep() {
         List<UUID> ids = new ArrayList<>();
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT id FROM work_source WHERE enabled AND (scan_requested OR checked_at IS NULL OR checked_at < now()-interval '5 minutes')
-                ORDER BY checked_at NULLS FIRST,id LIMIT 1
+                SELECT s.id FROM work_source s JOIN scm_provider a ON a.id=s.account_id
+                 WHERE s.enabled AND (s.scan_requested OR s.checked_at IS NULL OR s.checked_at < now()-interval '5 minutes')
+                    AND (s.scan_resume_at IS NULL OR s.scan_resume_at <= now() OR s.scan_bot<>a.bot_account_id)
+                ORDER BY s.checked_at NULLS FIRST,s.id LIMIT 1
                 """); ResultSet rs = ps.executeQuery()) { while (rs.next()) ids.add(rs.getObject(1, UUID.class)); }
         catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         ids.forEach(this::scan);
@@ -52,14 +62,21 @@ public class WorkSourceScanner {
     public boolean scan(UUID id) {
         WorkSourceRegistry.Source source = sources.get(id).orElseThrow();
         if (!source.enabled()) { sources.health(id, "source_unavailable"); return false; }
+        if (waits.waits(source)) return false;
+        // Its reads may have met the rate limit, and a stopping server ends here.
+        if (titleRecheck.beforeScan(id) && (Thread.currentThread().isInterrupted() || waits.waits(source))) return false;
         long policyRevision = policies.get(source.repositoryId()).revision();
-        boolean scanned = pending(source) == null ? scanPage(source, policyRevision) : reconcilePending(source, policyRevision);
+        boolean scanned = batch.next(source) == null ? scanPage(source, policyRevision) : reconcilePending(source, policyRevision);
         if (scanned) titleRecheck.afterScan(id);
         return scanned;
     }
 
     private boolean scanPage(WorkSourceRegistry.Source source, long policyRevision) {
-        FutureTask<WorkPage<ListedIssue>> task = new FutureTask<>(() -> sources.client(source).listedIssues(source.cursor()));
+        WorkScanPass pass = WorkScanPass.open(dataSource, source, policyRevision);
+        clients.drop(source.id());
+        if (pass.first() && pass.since() == null) idle.leaveOutAll(source.id());
+        waits.spent(source.id(), 1 + clientCost(source));
+        FutureTask<WorkPage<ListedIssue>> task = new FutureTask<>(() -> client(source).listedIssues(source.cursor(), pass.since()));
         Thread.ofVirtual().start(task);
         WorkPage<ListedIssue> page;
         try {
@@ -67,6 +84,9 @@ public class WorkSourceScanner {
         } catch (Exception failure) {
             task.cancel(true);
             Throwable cause = failure instanceof ExecutionException && failure.getCause() != null ? failure.getCause() : failure;
+            Instant retryAt = WorkSourceException.retryAtOf(cause);
+            if (retryAt != null) return rateLimited(source, retryAt);
+            clients.drop(source.id());
             String reason = candidateFailure(cause);
             sources.health(source.id(), "scan_unavailable");
             if (reason == null) {
@@ -82,7 +102,7 @@ public class WorkSourceScanner {
         if (page.items().size() > 100) return unavailable(source.id(), "Candidate page exceeds 100 items");
         if (page.nextCursor() != null && page.nextCursor().equals(source.cursor()))
             return unavailable(source.id(), "Candidate page repeated the current cursor");
-        return switch (stage(source, policyRevision, page)) {
+        return switch (stage(source, policyRevision, new Listed(pass, page))) {
             case STALE -> false;
             case ADVANCED -> true;
             case PENDING -> reconcilePending(source, policyRevision);
@@ -113,6 +133,17 @@ public class WorkSourceScanner {
         }
     }
 
+    /** The page's client; it counts as a request only when it has to be built. */
+    private WorkSource client(WorkSourceRegistry.Source source) { return clients.client(source, sources::client); }
+
+    private int clientCost(WorkSourceRegistry.Source source) { return clients.holds(source) ? 0 : source.type().requestsToOpen(); }
+
+    private boolean rateLimited(WorkSourceRegistry.Source source, Instant retryAt) {
+        waits.rateLimited(source, retryAt);
+        LOG.infof("Work source %s waits: the tracker's rate limit refused a read, and it answers again at %s", source.id(), retryAt);
+        return false;
+    }
+
     private boolean unavailable(UUID id, String reason) {
         sources.health(id, "scan_unavailable");
         LOG.warnf("Work source %s scan_unavailable: %s", id, reason);
@@ -122,16 +153,56 @@ public class WorkSourceScanner {
     private boolean reconcilePending(WorkSourceRegistry.Source source, long policyRevision) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
         for (int count = 0; count < MAX_ITEMS_PER_SWEEP; count++) {
-            Candidate candidate = pending(source);
+            WorkScanBatch.Candidate candidate = batch.next(source);
             if (candidate == null) return true;
             if (Thread.currentThread().isInterrupted()) return false;
-            WorkEvidence observation = WorkEvidence.collect(() -> sources.client(source), candidate.issue(), null);
-            if (observation.failure() != null) return unavailable(source.id(), "Evidence collection failed: " + observation.failure());
-            if (!commit(source, policyRevision, candidate, observation)) return false;
+            // Before the first one too: listing the page may have spent the last of the budget.
+            if (waits.waits(source)) return true;
+            int cost = clientCost(source);
+            WorkEvidence observation = read(source, candidate);
+            // A stopping server is not a ticket that cannot be read.
+            if (Thread.currentThread().isInterrupted()) return false;
+            waits.spent(source.id(), cost + observation.reading().requests());
+            // The tracker refuses everyone now, so this ticket keeps its place and its tries.
+            if (observation.retryAt() != null) return rateLimited(source, observation.retryAt());
+            if (observation.failure() != null) {
+                batch.setAside(source, candidate);
+                // A stopped item's ticket may be gone for good, which says nothing about the source.
+                if (!candidate.stopped()) {
+                    clients.drop(source.id());
+                    return unavailable(source.id(), "Evidence collection failed: " + observation.failure());
+                }
+            } else if (!committed(source, policyRevision, candidate, observation)) return false;
+            else {
+                WorkScanRecovery.Tried tried = recovery.resume(source, observation);
+                waits.spent(source.id(), tried.requests());
+                // The item is still stopped, so the pass after the reset reads it again.
+                if (tried.retryAt() != null) return rateLimited(source, tried.retryAt());
+            }
             // Finish at a durable candidate boundary. One bounded observation may reach this deadline.
             if (System.nanoTime() >= deadline) return true;
         }
         return true;
+    }
+
+    /**
+     * One ticket, read once. A listed ticket whose audit did not answer is still recorded, and holds the pass's time, so it
+     * is listed again. For the ticket of a stopped item, which no list names again, that is a failed read. An audit that is
+     * too long holds nothing: another read of it ends at the same page.
+     */
+    private WorkEvidence read(WorkSourceRegistry.Source source, WorkScanBatch.Candidate candidate) {
+        WorkEvidence observation = WorkEvidence.collect(() -> client(source), candidate.issue(), null);
+        return candidate.stopped() ? observation.orReadAgain() : observation;
+    }
+
+    /** {@link #commit}; a ticket whose commit fails is set aside before the failure goes on. */
+    private boolean committed(WorkSourceRegistry.Source source, long policyRevision, WorkScanBatch.Candidate candidate, WorkEvidence observation) {
+        try { return commit(source, policyRevision, candidate, observation); }
+        catch (RuntimeException failure) {
+            try { batch.setAside(source, candidate); }
+            catch (RuntimeException second) { failure.addSuppressed(second); }
+            throw failure;
+        }
     }
 
     private record Scope(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy) {
@@ -142,7 +213,10 @@ public class WorkSourceScanner {
 
     private enum Stage { STALE, ADVANCED, PENDING }
 
-    private Stage stage(WorkSourceRegistry.Source source, long policyRevision, WorkPage<ListedIssue> page) {
+    /** One page and the pass it belongs to. */
+    private record Listed(WorkScanPass pass, WorkPage<ListedIssue> page) {}
+
+    private Stage stage(WorkSourceRegistry.Source source, long policyRevision, Listed listed) {
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
                 var policy = currentPolicy(c, source, policyRevision);
@@ -153,27 +227,35 @@ public class WorkSourceScanner {
                     }
                 }
                 Scope scope = new Scope(source, policy);
-                List<WorkIssueLocation> pending = toVerify(c, scope, page);
+                WorkPage<ListedIssue> page = listed.page();
+                var pending = toVerify(c, scope, page);
                 titles.refresh(c, listedTitles(scope, page));
+                if (listed.pass().first()) {
+                    listed.pass().begin(c, source.id());
+                    WorkScanBatch.addStopped(c, source, pending);
+                }
                 if (pending.isEmpty()) {
-                    advance(c, source.id(), page.nextCursor());
+                    batch.advance(c, source.id(), page.nextCursor());
                     return Stage.ADVANCED;
                 }
-                writeBatch(c, new Batch(source.id(), page.nextCursor()), pending);
+                batch.write(c, new WorkScanBatch.Page(source.id(), page.nextCursor(), pending));
                 return Stage.PENDING;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
     }
 
-    private List<WorkIssueLocation> toVerify(Connection c, Scope scope, WorkPage<ListedIssue> page) throws SQLException {
+    private List<WorkScanBatch.Staged> toVerify(Connection c, Scope scope, WorkPage<ListedIssue> page) throws SQLException {
         var source = scope.source();
-        List<WorkIssueLocation> pending = new ArrayList<>();
+        List<WorkScanBatch.Staged> pending = new ArrayList<>();
         for (ListedIssue candidate : page.items()) {
             var issue = candidate.issue();
             var ref = issue.ref();
             if (ref.type() != source.type() || !ref.origin().equals(source.origin())
                     || !ref.projectId().equals(source.projectId())) throw new WorkSourceException("Candidate is outside the source.");
-            if (!unchangedIdle(c, scope, candidate)) pending.add(issue);
+            // The list can rule a factory label out, never in: who applied one is read from the ticket's own audit.
+            boolean isUnlabelled = candidate.completeLabels()
+                    .map(labels -> Collections.disjoint(labels, scope.policy().mappings().keySet())).orElse(false);
+            if (!isUnlabelled || idle.isKnown(c, scope.id(issue))) pending.add(new WorkScanBatch.Staged(issue, false));
         }
         return pending;
     }
@@ -186,88 +268,16 @@ public class WorkSourceScanner {
         return listed;
     }
 
-    private record Batch(UUID sourceId, String nextCursor) {}
-
-    private static void writeBatch(Connection c, Batch page, List<WorkIssueLocation> pending) throws SQLException {
-        UUID sourceId = page.sourceId();
-        String nextCursor = page.nextCursor();
-        UUID batch = UUID.randomUUID();
-        try (PreparedStatement ps = c.prepareStatement("UPDATE work_source SET scan_batch=?,scan_next_cursor=?,scan_requested=true WHERE id=?")) {
-            ps.setObject(1,batch); ps.setString(2,nextCursor); ps.setObject(3,sourceId); ps.executeUpdate();
-        }
-        int position = 0;
-        for (WorkIssueLocation issue : pending) {
-            try (PreparedStatement ps = c.prepareStatement("INSERT INTO work_scan_candidate(source_id,batch_id,position,issue_id,issue_key,tracker_url) VALUES (?,?,?,?,?,?)")) {
-                ps.setObject(1,sourceId); ps.setObject(2,batch); ps.setInt(3,position++); ps.setString(4,issue.ref().issueId());
-                ps.setString(5,issue.issueKey()); ps.setString(6,issue.link().toString()); ps.executeUpdate();
-            }
-        }
-    }
-
-    private static boolean matchesIdleProjection(Connection c, Scope scope, WorkIssueLocation issue) throws SQLException {
-        var source = scope.source();
-        try (var ps = c.prepareStatement("""
-                SELECT 1 FROM work_item w WHERE w.id=? AND w.source_id=? AND w.repository_id=?
-                    AND w.issue_id=? AND w.issue_key=? AND w.tracker_url=? AND w.profile_id IS NULL
-                    AND w.policy_revision=? AND w.workflow_status='not_eligible' AND NOT
-                """ + WorkActivityPoller.NEEDS_ACTIVITY)) {
-            ps.setString(1, scope.id(issue));
-            ps.setObject(2, source.id());
-            ps.setObject(3, source.repositoryId());
-            ps.setString(4, issue.ref().issueId());
-            ps.setString(5, issue.issueKey());
-            ps.setString(6, issue.link().toString());
-            ps.setLong(7, scope.policy().revision());
-            try (var rows = ps.executeQuery()) { return rows.next(); }
-        }
-    }
-
-    // Only a negative list result is useful. A mapped name can have a new applier on every scan.
-    private boolean unchangedIdle(Connection c, Scope scope, ListedIssue candidate) throws SQLException {
-        var policy = scope.policy();
-        if (!candidate.completeLabels().map(labels -> Collections.disjoint(labels, policy.mappings().keySet()))
-                .orElse(false)) return false;
-        var issue = candidate.issue();
-        if (!matchesIdleProjection(c, scope, issue)) return false;
-        var source = scope.source();
-        String id = scope.id(issue);
-        WorkItemEvent item;
-        try {
-            item = store.latest(id);
-        } catch (RuntimeException unreadable) {
-            // Reconciliation reads the stream again after earlier candidates have committed.
-            return false;
-        }
-        if (item == null) return false;
-        // Require the entire decision to match a never-admitted item under today's authority.
-        // This also rules out ignored labels, earlier admissions, gates and execution progress.
-        var empty = WorkPolicy.select(List.of(), source.allowedActors(), policy.mappings(), policy.ceiling(), null);
-        var idle = WorkItemLifecycle.reconcile(id, source.id(), source.repositoryId(), issue, policy.revision(),
-                WorkItemTransitions.authority(source), empty, null);
-        if (item.control() != null) {
-            // Registration pins the tracker bot even on an idle item.
-            idle = idle.controlled(new WorkControl(null, null, null, null, null, null, null, null, item.control().trackerActor()));
-        }
-        return idle.equals(item);
-    }
-
-    private boolean commit(WorkSourceRegistry.Source source, long policyRevision, Candidate candidate, WorkEvidence evidence) {
+    private boolean commit(WorkSourceRegistry.Source source, long policyRevision, WorkScanBatch.Candidate candidate, WorkEvidence evidence) {
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
                 if (currentPolicy(c, source, policyRevision) == null) return false;
-                Candidate current = pending(c, source);
-                if (!candidate.equals(current)) return false;
+                if (!candidate.equals(batch.next(c, source))) return false;
                 String delivery = "scan-" + candidate.batch() + "-" + candidate.position();
                 if (store.reconcile(source, policyRevision, evidence, delivery) == null) throw new IllegalStateException("Scan authority changed");
-                try (PreparedStatement ps = c.prepareStatement("DELETE FROM work_scan_candidate WHERE source_id=? AND batch_id=? AND position=?")) {
-                    ps.setObject(1,source.id()); ps.setObject(2,candidate.batch()); ps.setInt(3,candidate.position());
-                    if (ps.executeUpdate() != 1) throw new IllegalStateException("Scan checkpoint changed");
-                }
-                if (pending(c,source) == null) {
-                    try (PreparedStatement ps = c.prepareStatement("SELECT scan_next_cursor FROM work_source WHERE id=?")) {
-                        ps.setObject(1,source.id()); try (ResultSet rs = ps.executeQuery()) { rs.next(); advance(c,source.id(),rs.getString(1)); }
-                    }
-                }
+                // Its labels have no applier until the audit answers, so the next pass must ask again.
+                if (evidence.reading().auditFailed()) WorkScanPass.incomplete(c, source.id());
+                batch.done(c, source, candidate);
                 return true;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
@@ -278,23 +288,5 @@ public class WorkSourceScanner {
                 || !source.accountId().equals(current.accountId()) || !source.allowedActors().equals(current.allowedActors())) return null;
         var policy = policies.get(c, source.repositoryId(), true);
         return policy.revision() == revision ? policy : null;
-    }
-    private Candidate pending(WorkSourceRegistry.Source source) {
-        try (Connection c = dataSource.getConnection()) { return pending(c,source); }
-        catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-    }
-    private Candidate pending(Connection c, WorkSourceRegistry.Source source) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT batch_id,position,issue_id,issue_key,tracker_url FROM work_scan_candidate WHERE source_id=? ORDER BY position LIMIT 1")) {
-            ps.setObject(1,source.id()); try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) return null;
-                return new Candidate(rs.getObject(1,UUID.class),rs.getInt(2),new WorkIssueLocation(
-                        new WorkIssueRef(source.type(),source.origin(),source.projectId(),rs.getString(3)),rs.getString(4),java.net.URI.create(rs.getString(5))));
-            }
-        }
-    }
-    private void advance(Connection c, UUID source, String next) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("UPDATE work_source SET scan_cursor=?,scan_requested=?,scan_batch=NULL,scan_next_cursor=NULL,health='healthy',checked_at=now() WHERE id=?")) {
-            ps.setString(1,next); ps.setBoolean(2,next != null); ps.setObject(3,source); ps.executeUpdate();
-        }
     }
 }

@@ -162,6 +162,10 @@ public final class PublisherMain {
                 exitCode = 1;
             } else {
                 bundle.report(cycle.checkpoint(), outcome);
+                if (mode == PublicationPolicy.Mode.AUTOMATIC && watcher.sawNone()) {
+                    // Said, so a failed run can say that nothing was pushed. Silence can also be a lost log.
+                    outcome.nothingToPublish();
+                }
             }
         } catch (IOException | GitAPIException | InterruptedException | RuntimeException e) {
             // The process boundary: every failure that reaches here is reported on stdout as the

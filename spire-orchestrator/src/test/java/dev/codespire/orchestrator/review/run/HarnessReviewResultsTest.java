@@ -190,7 +190,8 @@ class HarnessReviewResultsTest {
         fixture.results().accept(failed("CREDENTIAL_RATE_LIMITED"), ROUND_ONE);
 
         ReviewFailed failure = assertInstanceOf(ReviewFailed.class, fixture.outcomes.getFirst());
-        assertTrue(failure.error().contains("Harness review run failed: CREDENTIAL_RATE_LIMITED"), failure.error());
+        assertTrue(failure.error().contains("Harness review run failed: "
+                + "The credential of the run reached a limit of the model vendor [CREDENTIAL_RATE_LIMITED]"), failure.error());
         assertTrue(fixture.refusals.isEmpty(), fixture.refusals.toString());
     }
 
@@ -199,7 +200,8 @@ class HarnessReviewResultsTest {
         fixture.results().accept(failed("HARNESS_EXIT_NONZERO", "exit 1; codex reported: TEST prompt flagged"), ROUND_ONE);
 
         ReviewFailed failure = assertInstanceOf(ReviewFailed.class, fixture.outcomes.getFirst());
-        assertEquals("Harness review run failed: HARNESS_EXIT_NONZERO (exit 1; codex reported: TEST prompt flagged)",
+        assertEquals("Harness review run failed: The agent stopped with an error [AGENT_FAILED]"
+                + " (exit 1; codex reported: TEST prompt flagged)",
                 failure.error());
     }
 
@@ -208,7 +210,7 @@ class HarnessReviewResultsTest {
         fixture.results().accept(failed("HARNESS_EXIT_NONZERO", null), ROUND_ONE);
 
         ReviewFailed failure = assertInstanceOf(ReviewFailed.class, fixture.outcomes.getFirst());
-        assertEquals("Harness review run failed: HARNESS_EXIT_NONZERO", failure.error());
+        assertEquals("Harness review run failed: The agent stopped with an error [AGENT_FAILED]", failure.error());
     }
 
     @Test

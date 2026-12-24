@@ -143,8 +143,7 @@ class WorkDraftAdmissionIT extends WorkPreparedFixture {
     void aScannedTicketLabelledLaterIsDrafted() throws Exception {
         preparingWith(BuildDefaults.GENERATED);
         String id = observe(62, null);
-        assertEquals("not_eligible", store.load(id).workflowStatus());
-        assertNull(store.load(id).admittedProfile());
+        assertNull(store.load(id), "a ticket with no factory label has no item yet");
 
         observe(62, "TEST-autonomous");
 

@@ -8,6 +8,14 @@ origin and external scope; a webhook hint is not proof of complete current-label
 `WorkItemIntake` and the scanner fetch the current issue and bounded audit evidence through
 the explicitly selected source account. Unknown attribution grants nothing, even with an
 otherwise allowed actor hint. Actor membership and missing identity have separate reasons.
+A ticket whose current labels map to no profile and that has no item gets none (artyomsv/code-spire#638).
+A read that the tracker refused for its rate limit is `tracker_rate_limited` and carries the time of the
+reset (`WorkSourceException.retryAt`, `Fetch.Unavailable.retryAt`): preparation, the draft start and the
+draft dispatch wait for it, at most six times in a row and 65 minutes each, before it counts as a failure. A draft
+dispatch then stops the item with `tracker_rate_limit_persisted`; the other two back off, and never try again before the reset.
+An item that waits as `tracker_unavailable`, `tracker_rate_limited` or `tracker_changed_during_read` goes on after the next
+good read of its ticket by the scan, as a recheck would move it. A label history longer than 20 pages or 2000 events is
+`label_audit_too_long`, which another read does not change, so the scan does not repeat it.
 
 `WorkItemLifecycle` is the sole work-event decider. `WorkItemEvent` is stored and decoded as
 its own type, outside the review `DomainEvent` and `IntegrationEvent` hierarchies. One JTA
@@ -183,7 +191,7 @@ item's names, land row, preparation health and settings are read a moment later.
 `GET /api/work-items/{id}` have `title`, the ticket's title as it was last observed, from the same snapshot; it is null until then,
 when it cannot be decrypted, when the source's account or its token has changed since, while the source, its repository or its account is
 switched off, and while the tracker refuses that account the ticket or its repository. A refusal is noticed when the tracker is read, and a refused ticket makes that client ask the ticket list once: each scan pass
-reads 3 tickets again that its list left out (`WorkTitleRecheck`). The list then shows `issueKey`; the item's page shows
+reads 3 tickets again that its list left out (`WorkTitleRecheck`), a list of changes leaves out the unchanged ones too. The list then shows `issueKey`; the item's page shows
 the title that `GET /api/work-items/{id}/tracker` reads, and `issueKey` when that read gives none (artyomsv/code-spire#643). Both have `queue: {position, waiting, reason}`. `position` counts from 1 over every kind and repository.
 `reason` is `no_run_worker` when workers are known and give no slot, else `waiting_for_slot`; it is derived at each read. `queue` is
 null when the item has no waiting row, when no worker ever reported, and when the item's first row is one of those at the
@@ -250,6 +258,24 @@ never lost and a later round on a head seen before is still admitted.
 `x-request-id`, `openai-request-id` or `request-id` (the first of them; `[A-Za-z0-9_-]{1,128}`, never a value holding
 the credential). The run worker keeps the last id of each route, and the detail of a run its agent failed ends with the
 last one on a model call, `; last model request: <id>`. An old run worker ignores the line.
+
+**What is known of a failure, in parts (artyomsv/code-spire#626).** `RunFailed.facts` is `RunFailureFacts(code, message,
+sessionId, requestId, pushed)`: the error code and the message as the harness reported them, the harness's session, the
+request id above, and whether a commit of the run reached the forge. Each part is null when nobody recorded it, and
+`pushed` is null for "not known": a publisher whose end was not seen is never "nothing was pushed". A publisher that failed
+says on its `failed` line whether it had pushed before (`pushedBefore`); a line without the field is "not known". `detail`
+is the older summary of the same failure, cut and joined for a person: a consumer reads `facts` and never a fact out of
+`detail`. The run worker removes control characters from each part, then the run's credentials; from the code and the
+message it also removes what looks like another credential, an email address, or the query of an address (`FailureText`).
+The record then bounds them (code 120, message 1,000, each id 200 characters; a longer id is dropped, not cut). The message is the
+vendor's text and is not trusted. A worker from before this field sends none, and the orchestrator stores them as JSON in
+`factory_run.failure_facts` (V178). `GET /api/runs/{id}` serves them as `failure`, with the cause's title
+(`RunFailureCause.title`), which is made at each read, so an old row has it too. A review
+run also has `reviewRound`, and the review page shows the failure only when it equals the review's `runRound`: a re-run
+keeps the commit and can be refused before it starts a run. That page asks for its newest run with
+`GET /api/runs?reviewId=…&kind=REVIEW,RECONCILE&limit=1`: `kind` takes one kind or several with commas between them, and
+one unknown kind refuses the request. The publisher of an ordinary run that
+ends with no bundle prints `{"event":"nothing_to_publish"}` beside its agent as well as after it.
 
 **A vendor limit on a run's credential (PR #485, 2026-12-02).** The model proxy writes one more log line kind,
 `spire-limit <route> <status> at=<epochSeconds> [<name>=<number> ...]`: for every 429, and for another status only when

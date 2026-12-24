@@ -1,61 +1,164 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.worksource.*;
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 /**
  * Complete audit and two matching current-label reads, bounded as one remote observation.
  *
- * @param title the ticket's title at the second read, or null when it was not read; ticket text, so never log it
+ * @param title the ticket's title at the second read, or null when the observation failed; ticket text, so never log it
  */
-public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, String failure, TicketTitle title) {
+public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, String failure, TicketTitle title, Reading reading) {
+    /** Failures that a later read may not repeat: an outage, a rate limit, or labels that moved while they were read. */
+    static final Set<String> TRANSIENT = Set.of("tracker_unavailable", "tracker_changed_during_read", WorkRateWait.REASON);
+    /** The ticket's history is longer than one observation reads. Reading it again gives the same answer. */
+    static final String AUDIT_TOO_LONG = "label_audit_too_long";
     private static final int MAX_AUDIT_PAGES = 20;
     private static final int MAX_AUDIT_EVENTS = 2000;
+
+    /** How far the audit got that says who applied each label. */
+    enum Audit {
+        ANSWERED,
+        /** This source has none. */
+        NONE,
+        /** It did not answer although this source has one, so a later read can attribute labels that this one could not. */
+        FAILED,
+        /** It answered, and it goes on after the last page that one observation reads. */
+        TOO_LONG
+    }
+
+    /**
+     * How the remote reads went, beside what they found.
+     *
+     * @param retryAt when the tracker answers again; null when no rate limit refused a read
+     * @param requests how many requests the observation sent, answered or not
+     */
+    record Reading(Instant retryAt, Audit audit, int requests) {
+        static final Reading NONE = new Reading(null, Audit.ANSWERED, 0);
+
+        boolean auditFailed() { return audit == Audit.FAILED; }
+    }
+
     public WorkEvidence { labels = List.copyOf(labels); }
 
     public WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, String failure) {
-        this(issue, labels, failure, null);
+        this(issue, labels, failure, null, Reading.NONE);
+    }
+
+    /** When a tracker that refused this observation for its rate limit answers again; null for any other result. */
+    Instant retryAt() { return reading.retryAt(); }
+
+    /**
+     * The same observation for a caller that decides from it and is not followed by another read of the ticket. A label
+     * audit that did not answer, or not to its end, is then no answer at all: taken as labels nobody applied, it would
+     * stop a labelled ticket that no list of changes names again, and give a change of policy as the reason.
+     */
+    WorkEvidence orUnanswered() {
+        return failure == null && reading.audit() == Audit.TOO_LONG ? failed(issue, AUDIT_TOO_LONG, reading) : orReadAgain();
+    }
+
+    /**
+     * The same observation for a caller that records what the ticket shows. Only an audit that a later read may answer is
+     * no answer; one that is too long is recorded, and its item says that nobody could name who applied the label.
+     */
+    WorkEvidence orReadAgain() {
+        return failure == null && reading.auditFailed() ? failed(issue, "tracker_unavailable", reading) : this;
+    }
+
+    private static WorkEvidence failed(WorkIssueLocation issue, String failure, Reading reading) {
+        return new WorkEvidence(issue, List.of(), failure, null, reading);
+    }
+
+    private static Instant retryAt(WorkSource.Fetch fetch) {
+        return fetch instanceof WorkSource.Fetch.Unavailable unavailable ? unavailable.retryAt() : null;
     }
 
     public static WorkEvidence collect(Supplier<WorkSource> factory, WorkIssueLocation issue, LabelEvent hint) {
-        FutureTask<WorkEvidence> task = new FutureTask<>(() -> read(factory.get(), issue, hint));
+        Request request = new Request(issue, hint, new AtomicInteger());
+        FutureTask<WorkEvidence> task = new FutureTask<>(() -> read(factory.get(), request));
         Thread.ofVirtual().start(task);
         try { return task.get(20, TimeUnit.SECONDS); }
         catch (Exception failure) {
             task.cancel(true);
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
-            return new WorkEvidence(issue, List.of(), "tracker_unavailable");
+            return request.unavailable(WorkSourceException.retryAtOf(failure.getCause()));
         }
     }
 
     static WorkEvidence read(WorkSource source, WorkIssueLocation requested, LabelEvent hint) {
-        WorkSource.Fetch first = source.fetch(requested);
-        if (!(first instanceof WorkSource.Fetch.Found before)) return new WorkEvidence(requested, List.of(), "tracker_unavailable");
-        if (!requested.ref().equals(before.ticket().location().ref())) return new WorkEvidence(requested, List.of(), "issue_identity_changed");
-        List<LabelEvent> history = new ArrayList<>();
+        return read(source, new Request(requested, hint, new AtomicInteger()));
+    }
+
+    /** What is asked, and how many requests that sent so far. A read that is cut off still knows what it cost. */
+    private record Request(WorkIssueLocation issue, LabelEvent hint, AtomicInteger sent) {
+        WorkSource.Fetch fetch(WorkSource source, WorkIssueLocation location) {
+            boolean listAsked = WorkTitleAccess.hasAskedTheList(source);
+            sent.incrementAndGet();
+            WorkSource.Fetch read = source.fetch(location);
+            if (!listAsked && WorkTitleAccess.hasAskedTheList(source)) sent.incrementAndGet();
+            return read;
+        }
+
+        WorkPage<LabelEvent> labelEvents(WorkSource source, WorkIssueLocation location, String cursor) {
+            sent.incrementAndGet();
+            return source.labelEvents(location, cursor);
+        }
+
+        Reading reading(Instant retryAt, Audit audit) { return new Reading(retryAt, audit, sent.get()); }
+
+        /** An observation that did not answer: named for the rate limit when the tracker said when to come back. */
+        WorkEvidence unavailable(Instant retryAt) {
+            return failed(issue, retryAt == null ? "tracker_unavailable" : WorkRateWait.REASON, reading(retryAt, Audit.ANSWERED));
+        }
+    }
+
+    /** @param retryAt when a rate limit refused the audit; its events then count for nothing */
+    private record Audited(List<LabelEvent> events, Audit end, Instant retryAt) {}
+
+    private static WorkEvidence read(WorkSource source, Request request) {
+        WorkSource.Fetch first = request.fetch(source, request.issue());
+        if (!(first instanceof WorkSource.Fetch.Found before)) return request.unavailable(retryAt(first));
+        WorkIssueLocation location = before.ticket().location();
+        if (!request.issue().ref().equals(location.ref()))
+            return failed(request.issue(), "issue_identity_changed", request.reading(null, Audit.ANSWERED));
+        Audited audited = audit(source, request, location);
+        // A limit is not an audit that cannot be had: labels must not lose their applier for it.
+        if (audited.retryAt() != null) return request.unavailable(audited.retryAt());
+        WorkSource.Fetch second = request.fetch(source, location);
+        if (!(second instanceof WorkSource.Fetch.Found after)) return request.unavailable(retryAt(second));
+        Reading reading = request.reading(null, audited.end());
+        if (!location.ref().equals(after.ticket().location().ref())
+                || !before.ticket().currentLabels().equals(after.ticket().currentLabels()))
+            return failed(request.issue(), "tracker_changed_during_read", reading);
+        boolean complete = audited.end() == Audit.ANSWERED;
+        // A verified hint can explain an unknown label, but cannot complete a missing audit page.
+        if (!complete && request.hint() != null) audited.events().addFirst(request.hint());
+        return new WorkEvidence(after.ticket().location(), LabelReconciler.reconcile(
+                request.issue().ref(), after.ticket().currentLabels(), audited.events(), complete), null, after.ticket().observedTitle(), reading);
+    }
+
+    private static Audited audit(WorkSource source, Request request, WorkIssueLocation location) {
+        List<LabelEvent> events = new ArrayList<>();
         Set<String> cursors = new HashSet<>();
         String cursor = null;
-        boolean complete = false;
         try {
             for (int page = 0; page < MAX_AUDIT_PAGES; page++) {
-                WorkPage<LabelEvent> result = source.labelEvents(before.ticket().location(), cursor);
-                history.addAll(result.items());
-                if (history.size() > MAX_AUDIT_EVENTS) break;
+                WorkPage<LabelEvent> result = request.labelEvents(source, location, cursor);
+                events.addAll(result.items());
+                if (events.size() > MAX_AUDIT_EVENTS) return new Audited(events, Audit.TOO_LONG, null);
                 cursor = result.nextCursor();
-                if (cursor == null) { complete = true; break; }
-                if (!cursors.add(cursor)) break;
+                if (cursor == null) return new Audited(events, Audit.ANSWERED, null);
+                // A page that names itself as the next one is a wrong answer, and not a long history.
+                if (!cursors.add(cursor)) return new Audited(events, Audit.FAILED, null);
             }
-        } catch (RuntimeException unavailable) { complete = false; }
-        WorkSource.Fetch second = source.fetch(before.ticket().location());
-        if (!(second instanceof WorkSource.Fetch.Found after)) return new WorkEvidence(requested, List.of(), "tracker_unavailable");
-        if (!before.ticket().location().ref().equals(after.ticket().location().ref())
-                || !before.ticket().currentLabels().equals(after.ticket().currentLabels()))
-            return new WorkEvidence(requested, List.of(), "tracker_changed_during_read");
-        // A verified hint can explain an unknown label, but cannot complete a missing audit page.
-        if (!complete && hint != null) history.addFirst(hint);
-        return new WorkEvidence(after.ticket().location(), LabelReconciler.reconcile(
-                requested.ref(), after.ticket().currentLabels(), history, complete), null, after.ticket().observedTitle());
+            return new Audited(events, Audit.TOO_LONG, null);
+        } catch (RuntimeException unavailable) {
+            boolean hasAudit = source.capabilities().contains(WorkSource.Capability.LABEL_AUDIT);
+            return new Audited(events, hasAudit ? Audit.FAILED : Audit.NONE, WorkSourceException.retryAtOf(unavailable));
+        }
     }
 }

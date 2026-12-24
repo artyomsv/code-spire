@@ -188,7 +188,10 @@ class WorkItemChangeTriggersTest extends WorkFixture {
             case "slot reservation" -> new Write("UPDATE work_item SET slot_reserved=NOT slot_reserved WHERE id=?", itemId);
             // WorkSourceScanner, every 30 seconds per source.
             case "scanner cursor" -> new Write("UPDATE work_source SET scan_cursor=?,scan_requested=?,scan_batch=NULL,scan_next_cursor=NULL,"
-                    + "health='healthy',checked_at=now() WHERE id=?", "TEST-cursor-" + UUID.randomUUID(), false, source);
+                    + "health='healthy',checked_at=now(),scan_pass_started_at=now(),scan_pass_since=now(),scan_pass_basis='TEST-basis',"
+                    + "scan_incomplete=NOT scan_incomplete,scan_watermark=now(),scan_watermark_basis='TEST-basis',scan_full_at=now(),"
+                    + "scan_full_requested_at=now(),scan_bot='TEST-bot',"
+                    + "scan_resume_at=now(),scan_spent=scan_spent+1,scan_spent_since=now() WHERE id=?", "TEST-cursor-" + UUID.randomUUID(), false, source);
             // WorkSourceRegistry health.
             case "source health" -> new Write("UPDATE work_source SET health=?,checked_at=now() WHERE id=?", "TEST-unhealthy", source);
             // WorkSourceEffects.touch: a failed tracker row deferred.

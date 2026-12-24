@@ -99,7 +99,7 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
 - A viewer also sees the work items with their stored ticket titles (V172, ADR-043). A title is hidden while the tracker refuses the
   bot's account. A ticket that the tracker only leaves out of its list, for example a GitLab issue made confidential, keeps its title until
   a read of that ticket is refused. Each scan pass reads 3 such tickets again, the one checked longest ago first, so the worst delay is about the
-  number of shown titles that the list leaves out, divided by 3, times 5 minutes: 28 hours for 1000 closed GitHub tickets (`docs/UNVERIFIED.md`, "Ticket titles on work items").
+  number of shown titles of the source, divided by 3, times 5 minutes: 28 hours for 1000 titles. The scan leaves room for these reads in its request budget, so a busy source has about the same delay (31 hours for 1000 titles). There is no such read while the source waits for a rate limit (`docs/UNVERIFIED.md`, "Ticket titles on work items").
 - **The dashboard grants nothing by default.** Every privileged control is gated on a role the session
   is known to hold, so the shell opens with nothing administrative offered and adds it once `/api/me`
   answers — never the reverse. `hasRole(null, …)` is `false`, and guarded routes have a third state

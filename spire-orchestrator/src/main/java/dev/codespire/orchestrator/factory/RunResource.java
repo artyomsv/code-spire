@@ -28,7 +28,6 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import org.jboss.logging.Logger;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -629,7 +628,7 @@ public class RunResource {
     @GET
     @RolesAllowed({"spire-viewer", "spire-admin"})
     public ListPage<FactoryRunProjection.RunListEntry> list(@BeanParam RunListParams params) {
-        return projection.page(new FactoryRunProjection.RunFilter(knownStatus(params.status), knownKind(params.kind),
+        return projection.page(new FactoryRunProjection.RunFilter(knownStatus(params.status), RunKindFilter.of(blankToNull(params.kind)),
                 blankToNull(params.reviewId), PageParams.parse(params.offset, params.limit)));
     }
 
@@ -671,20 +670,6 @@ public class RunResource {
         }
         throw DispatchRequestParser.badRequest("unknown run status '" + value + "'; one of "
                 + FactoryRunProjection.STATUSES);
-    }
-
-    /** And a kind RunKind names, for the same reason. */
-    private static String knownKind(String kind) {
-        String value = blankToNull(kind);
-        if (value == null) {
-            return null;
-        }
-        try {
-            return RunKind.valueOf(value.toUpperCase(Locale.ROOT)).name();
-        } catch (IllegalArgumentException notAKind) {
-            throw DispatchRequestParser.badRequest("unknown run kind '" + value + "'; one of "
-                    + Arrays.toString(RunKind.values()));
-        }
     }
 
     /**
