@@ -97,7 +97,8 @@ class GitHubWorkSourceTest extends GitHubWorkSourceFixture {
         api.stubFor(get(urlEqualTo(listing(2) + since)).willReturn(okJson("[]")));
         java.time.Instant changed = java.time.Instant.parse("2026-12-24T10:00:00.987Z");
         var first = source.listedIssues(null, changed);
-        assertEquals(List.of(WorkSource.ListedIssue.known(issue, Set.of("TEST-suggest"))), first.items());
+        TicketTitle title = new TicketTitle("TEST-ticket", java.time.Instant.parse("2026-09-13T12:00:00Z"));
+        assertEquals(List.of(WorkSource.ListedIssue.known(issue, Set.of("TEST-suggest")).titled(title)), first.items());
         assertNull(source.listedIssues(first.nextCursor(), changed).nextCursor());
     }
     @Test void aRateLimitNamesWhenTheTrackerAnswersAgain() {

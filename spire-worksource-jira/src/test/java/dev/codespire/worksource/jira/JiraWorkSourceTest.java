@@ -139,13 +139,14 @@ class JiraWorkSourceTest {
         api.verify(getRequestedFor(urlPathEqualTo(path)).withHeader("Authorization",equalTo("Basic "+Base64.getEncoder().encodeToString("TEST-account@example.invalid:TEST-token".getBytes(java.nio.charset.StandardCharsets.UTF_8)))));
     }
     @Test void aSearchForChangesStartsBeforeTheTimeInEveryAccountZoneAndStatesTheLabelsAndTheTitle() {
-        ObjectNode unclear=ticket().put("id","50002").put("key","TEST-43");((ObjectNode)unclear.path("fields")).remove("labels");
-        ObjectNode result=mapper.createObjectNode().put("isLast",true);result.putArray("issues").add(ticket()).add(unclear);
+        ObjectNode changed=ticket();((ObjectNode)changed.path("fields")).put("updated","2026-12-24T13:00:00.000+0200");
+        ObjectNode unclear=changed.deepCopy().put("id","50002").put("key","TEST-43");((ObjectNode)unclear.path("fields")).remove("labels");
+        ObjectNode result=mapper.createObjectNode().put("isLast",true);result.putArray("issues").add(changed).add(unclear);
         api.stubFor(get(urlPathEqualTo("/rest/api/2/search/jql"))
                 .withQueryParam("jql",equalTo("project = 10001 AND updated >= \"2026-12-23 22:00\" ORDER BY created ASC, key ASC"))
                 .withQueryParam("fields",equalTo("id,key,project,summary,labels,updated")).willReturn(okJson(result.toString())));
         var listed=source.listedIssues(null,java.time.Instant.parse("2026-12-24T10:00:59Z")).items();
-        TicketTitle title=new TicketTitle("TEST-ticket",java.time.Instant.parse("2026-09-13T12:00:00Z"));
+        TicketTitle title=new TicketTitle("TEST-ticket",java.time.Instant.parse("2026-12-24T11:00:00Z"));
         assertEquals(WorkSource.ListedIssue.known(issue,Set.of("TEST-old","TEST-auto")).titled(title),listed.getFirst());
         assertEquals(Optional.empty(),listed.getLast().completeLabels());assertEquals(title,listed.getLast().title());
     }
