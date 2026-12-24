@@ -48,10 +48,6 @@ public class AgentLimits {
             throw new IllegalStateException("SPIRE_RUN_AGENT_CPU_MILLIS (spire.run.agent-cpu-millis) is " + cpuMillis
                     + "; it must be at least " + MIN_CPU_MILLIS + ".");
         }
-        if (maxTasks < MIN_TASKS) {
-            throw new IllegalStateException("SPIRE_RUN_AGENT_MAX_TASKS (spire.run.agent-max-tasks) is " + maxTasks
-                    + "; it must be at least " + MIN_TASKS + ".");
-        }
     }
 
     long memoryBytes() {
@@ -62,8 +58,16 @@ public class AgentLimits {
         return cpuMillis * 1_000_000L;
     }
 
-    /** Read it here and not from the field: another bean holds a proxy of this one, whose fields keep the defaults. */
+    /**
+     * Refused here and not at every startup: only the Docker arm asks for it, and a number that Kubernetes never uses must
+     * not stop a worker there. Read it here and not from the field: another bean holds a proxy of this one, whose fields
+     * keep the defaults.
+     */
     long taskLimit() {
+        if (maxTasks < MIN_TASKS) {
+            throw new IllegalStateException("SPIRE_RUN_AGENT_MAX_TASKS (spire.run.agent-max-tasks) is " + maxTasks
+                    + "; it must be at least " + MIN_TASKS + ".");
+        }
         return maxTasks;
     }
 }
