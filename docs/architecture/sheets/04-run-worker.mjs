@@ -120,7 +120,7 @@ export default {
       'On Kubernetes a build store on a private address, on another port than 443 or 80, or in the cluster needs `runWorker.runs.egress.store`. The worker then opens it in the policy of its four trusted pods (proxy, gate, publisher, and the prepare pod of a verify), and never for an agent or its checks (sheet 16). The chart and the worker both refuse a wrong value.',
       'On Kubernetes it runs a cluster self-check before it takes a run (sheet 16). A cluster that fails it stops the startup.',
       'It pulls a unit image only when the daemon does not have it. A new image version needs a pin or a manual pull.',
-      'The memory and CPU limits of an agent and of a check command are settings: `SPIRE_RUN_AGENT_MEMORY_MIB` (4096) and `SPIRE_RUN_AGENT_CPU_MILLIS` (2000). The chart checks its quota against them.',
+      'The memory and CPU limits of an agent and of a check command are settings: `SPIRE_RUN_AGENT_MEMORY_MIB` (4096) and `SPIRE_RUN_AGENT_CPU_MILLIS` (2000). The chart checks its quota against them. On Docker `SPIRE_RUN_AGENT_MAX_TASKS` (512) limits their processes and threads.',
       'The publisher, egress proxy and model proxy images are settings of this service (`SPIRE_PUBLISHER_IMAGE`, `SPIRE_RUN_EGRESS_IMAGE`, `SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`).',
       'It must hold the same Tink keyset as the orchestrator to decrypt the credentials in a command.',
     ] },

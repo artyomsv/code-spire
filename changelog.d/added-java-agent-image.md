@@ -3,7 +3,6 @@ headline: A build can run in an agent image with a JDK, so Java is compiled and 
 refs: artyomsv/code-spire#634
 ---
 - The new image `spire-agent-codex-java25` is the Codex agent with JDK 25. Gradle and Maven come from the repository's own wrapper.
-  No live build has run in it yet.
 - Repositories → Factory → How it builds has a new choice, Agent image. The agent and the check commands of every build of a ticket then
   run in that image, and so does a `/fix`. The approval of a plan shows it and covers it. With no choice nothing changes.
 - The deployment lists the names: `SPIRE_FACTORY_TOOLCHAIN_IMAGES` on Docker (none by default), `factory.toolchainImages` in the chart

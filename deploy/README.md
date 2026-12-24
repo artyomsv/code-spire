@@ -281,7 +281,8 @@ remote or rootless one and drop the socket mount.
 The harness's own agent image holds Node and git and no JDK. So by default an agent writes Java that it cannot compile, and a check
 command such as `./gradlew test` ends with `tool_missing` or a failure. The image `spire-agent-codex-java25` is the same agent with
 JDK 25, `curl` and `unzip`. Gradle and Maven are not in it: the repository's own wrapper (`./gradlew`, `./mvnw`) downloads the version
-the repository names. **No live build has run in this image yet** (docs/UNVERIFIED.md, "The Java agent image").
+the repository names. This repository was built in it on Docker (docs/factory/JAVA-BUILDS-ACCEPTANCE.md); what was not tried is in
+docs/UNVERIFIED.md, "The Java agent image".
 
 **1. List the image.** A repository can choose only a name that the deployment lists. Nobody can type an image reference in the
 dashboard, because the image runs beside the factory's credentials.
