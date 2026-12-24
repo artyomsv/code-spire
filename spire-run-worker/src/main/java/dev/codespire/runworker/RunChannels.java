@@ -1,0 +1,93 @@
+package dev.codespire.runworker;
+
+import io.smallrye.mutiny.TimeoutException;
+import io.smallrye.reactive.messaging.kafka.KafkaClientService;
+import io.smallrye.reactive.messaging.kafka.KafkaConsumer;
+import io.smallrye.reactive.messaging.kafka.impl.ReactiveKafkaConsumer;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.jboss.logging.Logger;
+
+/**
+ * Takes this worker out of the consumer groups that bring new work. The broker then gives their partitions to another
+ * worker, and with them each record that this one read and did not ack.
+ *
+ * <p>A pause would not do: a paused channel keeps its partition, and a record that waits in it ages until the channel
+ * fails. The close commits what was acked, so nothing must be waited for first. A closed channel does not come back.
+ */
+@ApplicationScoped
+public class RunChannels {
+
+    static final List<String> OF_NEW_WORK =
+            List.of(RunAckBudget.WORK_CHANNEL, RunAckBudget.REVIEW_CHANNEL, RunAckBudget.SIGN_IN_CHANNEL);
+
+    /** A read that is under way ends within the library's poll timeout, one second. */
+    private static final Duration READ_ENDS = Duration.ofSeconds(2);
+
+    /**
+     * Longer than the library needs to mark the consumer closed, which is the first thing its close does. Not much longer:
+     * a commit that the library starts in this time is lost, and the next worker is then given a record that was acked.
+     */
+    private static final Duration HOLD = Duration.ofMillis(20);
+
+    private static final Logger LOG = Logger.getLogger(RunChannels.class);
+
+    @Inject
+    KafkaClientService clients;
+
+    /** Never throws: a channel that cannot be left must not keep the others, or the rest of the drain. */
+    void leaveAll() {
+        for (String channel : OF_NEW_WORK) {
+            try {
+                leave(channel);
+            } catch (TimeoutException late) {
+                LOG.infof("%s is still closing; the broker gives its partitions away when that ends", channel);
+            } catch (RuntimeException failure) {
+                LOG.errorf(failure, "%s could not be left; this worker still takes its records, and runs none", channel);
+            }
+        }
+    }
+
+    /** The channel does not exist when its lane is off ({@link BuildLane}). */
+    void leave(String channel) {
+        KafkaConsumer<Object, Object> consumer = clients.getConsumer(channel);
+        if (consumer == null) {
+            return;
+        }
+        // The public interface has no close. LeaveGroupTest holds this against the version in use.
+        ReactiveKafkaConsumer<?, ?> reader = (ReactiveKafkaConsumer<?, ?>) consumer;
+        holdItsReads(reader);
+        reader.close();
+        LOG.infof("%s is closed: this worker left its consumer group", channel);
+    }
+
+    /**
+     * The library looks whether its consumer is closed, and then queues the next read. A close between the two makes that
+     * read fail, and the channel's liveness is then down for good. Both steps run on the polling thread, so the close
+     * comes while that thread is held.
+     */
+    private static void holdItsReads(ReactiveKafkaConsumer<?, ?> reader) {
+        CountDownLatch held = new CountDownLatch(1);
+        reader.runOnPollingThread(client -> {
+            held.countDown();
+            pause(HOLD);
+        }).subscribe().with(done -> { }, closedAlready -> held.countDown());
+        try {
+            held.await(READ_ENDS.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void pause(Duration time) {
+        try {
+            Thread.sleep(time);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}
