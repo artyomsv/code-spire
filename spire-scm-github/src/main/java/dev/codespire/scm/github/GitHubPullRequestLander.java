@@ -155,6 +155,14 @@ public final class GitHubPullRequestLander implements PullRequestLander {
                 text(pull.path("mergeable_state")), checks);
     }
 
+    /** {@link GitHubMergeBlocks}: each rule is read on its own, and one that cannot be read is named as unread. */
+    @Override
+    public MergeBlocks blocks(RepoRef repo, long pullRequest, LandState state) {
+        requirePullRequest(pullRequest);
+        return new GitHubMergeBlocks(client, new GitHubMergeBlocks.Target(repo, pullRequest, state.baseBranch()),
+                () -> readForReview(new ReviewRead(repo, pullRequest, state.headSha(), CheckScope.REQUIRED))).read();
+    }
+
     @Override
     public AllowedMethods allowedMethods(RepoRef repo) {
         JsonNode repository = client.getIdentityJson(repoPath(repo));

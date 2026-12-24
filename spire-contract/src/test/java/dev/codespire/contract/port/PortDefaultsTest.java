@@ -26,6 +26,14 @@ class PortDefaultsTest {
                 "a provider that cannot list a folder reports no rule files");
     }
 
+    /** artyomsv/code-spire#655: a forge that cannot say what blocks a merge says that nothing was read, never "nothing blocks". */
+    @Test
+    void aLanderThatCannotSayWhatBlocksReportsEveryRuleUnread() {
+        PullRequestLander.MergeBlocks blocks = PullRequestLander.MergeBlocks.unreadable();
+        assertEquals(java.util.List.of(), blocks.found());
+        assertEquals(java.util.List.of(PullRequestLander.BlockRule.values()), blocks.unread());
+    }
+
     @Test
     void commentSinkResolveDefaultsToUnsupportedAndUpdateThrows() {
         CommentSink sink = new CommentSink() {
