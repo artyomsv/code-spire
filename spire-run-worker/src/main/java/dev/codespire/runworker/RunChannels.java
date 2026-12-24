@@ -8,6 +8,8 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.jboss.logging.Logger;
@@ -35,7 +37,8 @@ public class RunChannels {
      * <ul>
      *   <li>A commit. The next worker is then given a record that was acked, and its claim refuses it.</li>
      *   <li>The question for the saved place, which comes with the first record since the partition was assigned. The
-     *       channel's liveness is then down until the restart. The record is not lost, and the drain goes on.</li>
+     *       library then calls the channel failed for good. {@link LeftChannelsAreNoFailure} keeps that out of the
+     *       liveness. The record is not lost, and the drain goes on.</li>
      * </ul>
      *
      * <p>Both can be queued during the read that is under way when the hold is asked for, so for about a second and not
@@ -48,6 +51,11 @@ public class RunChannels {
     @Inject
     KafkaClientService clients;
 
+    /** A test holds longer, so that a slow host cannot end the hold before the close. */
+    Duration hold = HOLD;
+
+    private final Set<String> left = ConcurrentHashMap.newKeySet();
+
     /** Never throws: a channel that cannot be left must not keep the others, or the rest of the drain. */
     void leaveAll() {
         for (String channel : OF_NEW_WORK) {
@@ -56,9 +64,15 @@ public class RunChannels {
             } catch (TimeoutException late) {
                 LOG.infof("%s is still closing; the broker gives its partitions away when that ends", channel);
             } catch (RuntimeException failure) {
+                left.remove(channel); // It is still open, so what becomes of it counts again.
                 LOG.errorf(failure, "%s could not be left; this worker still takes its records, and runs none", channel);
             }
         }
+    }
+
+    /** Whether this worker closed the channel itself, or closes it now. Nothing that it reports after that is a failure. */
+    boolean hasLeft(String channel) {
+        return left.contains(channel);
     }
 
     /** The channel does not exist when its lane is off ({@link BuildLane}). */
@@ -70,20 +84,21 @@ public class RunChannels {
         // The public interface has no close. LeaveGroupTest holds this against the version in use.
         ReactiveKafkaConsumer<?, ?> reader = (ReactiveKafkaConsumer<?, ?>) consumer;
         holdItsReads(reader);
+        left.add(channel); // Before the close: a call that it breaks may fail at once.
         reader.close();
         LOG.infof("%s is closed: this worker left its consumer group", channel);
     }
 
     /**
      * The library looks whether its consumer is closed, and then queues the next read. A close between the two makes that
-     * read fail, and the channel's liveness is then down for good. Both steps run on the polling thread, so the close
+     * read fail, and the library then calls the channel failed. Both steps run on the polling thread, so the close
      * comes while that thread is held.
      */
-    private static void holdItsReads(ReactiveKafkaConsumer<?, ?> reader) {
+    private void holdItsReads(ReactiveKafkaConsumer<?, ?> reader) {
         CountDownLatch held = new CountDownLatch(1);
         reader.runOnPollingThread(client -> {
             held.countDown();
-            pause(HOLD);
+            pause(hold);
         }).subscribe().with(done -> { }, closedAlready -> held.countDown());
         try {
             held.await(READ_ENDS.toMillis(), TimeUnit.MILLISECONDS);

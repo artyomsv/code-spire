@@ -19,9 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -42,13 +40,15 @@ class RunChannelsTest {
 
     private final RunChannels channels = new RunChannels();
 
-    /** The library's consumer without a client: only the two calls that a leave makes are answered. */
-    private final class Reader extends ReactiveKafkaConsumer<String, String> {
+    /**
+     * The library's consumer without a client: only the two calls that a leave makes are answered. A close that comes while
+     * the polling thread is held says so.
+     */
+    private class Reader extends ReactiveKafkaConsumer<String, String> {
         private final String channel;
         private final RuntimeException failure;
         final List<String> calls = new CopyOnWriteArrayList<>();
-        /** How long the polling thread was held. */
-        final CompletableFuture<Duration> hold = new CompletableFuture<>();
+        private volatile boolean isHeld;
 
         Reader(String channel, RuntimeException failure) {
             super(Map.of(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, "example.invalid:9092",
@@ -65,15 +65,15 @@ class RunChannelsTest {
         public Uni<Void> runOnPollingThread(java.util.function.Consumer<Consumer<String, String>> action) {
             return Uni.createFrom().voidItem().invoke(() -> {
                 calls.add("held");
-                long begun = System.nanoTime();
+                isHeld = true;
                 action.accept(null);
-                hold.complete(Duration.ofNanos(System.nanoTime() - begun));
+                isHeld = false;
             }).runSubscriptionOn(Infrastructure.getDefaultExecutor());
         }
 
         @Override
         public void close() {
-            calls.add("close");
+            calls.add(isHeld ? "close while held" : "close");
             if (failure != null) {
                 throw failure;
             }
@@ -116,6 +116,7 @@ class RunChannelsTest {
     }
 
     private String leaveAll() {
+        channels.hold = Duration.ofSeconds(5); // The close waits for no hold here.
         channels.clients = new Clients(readers);
         return LoggedText.of(RunChannels.class, channels::leaveAll);
     }
@@ -174,17 +175,35 @@ class RunChannelsTest {
 
         leaveAll();
 
-        assertEquals(List.of("held", "close"), readers.get(BUILDS).calls);
+        assertEquals(List.of("held", "close while held"), readers.get(BUILDS).calls);
     }
 
-    /** A hold that ends at once protects nothing: the next read is queued before the close has begun. */
+    /** Else what the close breaks would bring this worker's liveness down. */
     @Test
-    void theReadsStayHeldWhileTheCloseBegins() throws Exception {
-        reader(BUILDS, null);
+    void aChannelCountsAsLeftBeforeItsClose() {
+        List<Boolean> asked = new ArrayList<>();
+        readers.put(BUILDS, new Reader(BUILDS, null) {
+            @Override
+            public void close() {
+                asked.add(channels.hasLeft(BUILDS));
+            }
+        });
 
         leaveAll();
 
-        Duration hold = readers.get(BUILDS).hold.get(10, TimeUnit.SECONDS);
-        assertTrue(hold.toMillis() >= 10, "held for " + hold);
+        assertEquals(List.of(true), asked);
+        assertFalse(channels.hasLeft(REVIEWS), "there is none here");
+    }
+
+    /** It is still open, and a failure of it is one. */
+    @Test
+    void aChannelThatCouldNotBeClosedDoesNotCountAsLeft() {
+        reader(BUILDS, new IllegalStateException("TEST close"));
+        reader(REVIEWS, new TimeoutException());
+
+        leaveAll();
+
+        assertFalse(channels.hasLeft(BUILDS));
+        assertTrue(channels.hasLeft(REVIEWS), "it closes, only later");
     }
 }
