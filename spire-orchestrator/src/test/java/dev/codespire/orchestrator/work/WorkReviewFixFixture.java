@@ -31,8 +31,13 @@ abstract class WorkReviewFixFixture extends WorkLandFixture {
     @BeforeEach void capturePublications() {
         QuarkusMock.installMockForType(new WorkPublicationTransport(){
             @Override public RunLaunch.Outcome publish(RunCommand.PublishWorkRun command){publications.add(command);return new RunLaunch.Dispatched();}
-            @Override public void withdraw(String runId){cancels.add(runId);if(controlFails)throw new IllegalStateException("TEST broker away");withdrawn.add(runId);}
         },WorkPublicationTransport.class);
+    }
+    @Override void onControl(RunCommand command) {
+        if(!(command instanceof RunCommand.CancelRun cancel)){super.onControl(command);return;}
+        cancels.add(cancel.runId());
+        if(controlFails)throw new IllegalStateException("TEST broker away");
+        withdrawn.add(cancel.runId());
     }
 
     static Finding blocker(String message) {return new Finding("TEST-file",null,Severity.BLOCKER,message,null);}
@@ -59,6 +64,11 @@ abstract class WorkReviewFixFixture extends WorkLandFixture {
         int before=heldCommands.size();drainFix();
         assertEquals(before+1,heldCommands.size(),"one fix run is dispatched");
         return heldCommands.getLast();
+    }
+    /** The batch has its place in the queue, and its run is not sent. */
+    void fixIsHeldBack() {
+        int before=heldCommands.size();drainFix();
+        assertEquals(before,heldCommands.size(),"it would run beside a /fix that a worker may still start");
     }
     /** The fix reports its checkpoint and verify passes it. @return the deliver attempt */
     UUID built(String id,RunCommand.ExecuteWorkRun fix,String head) {
@@ -127,8 +137,9 @@ abstract class WorkReviewFixFixture extends WorkLandFixture {
         return fixRun;
     }
     /** No batch took its place, so it is the only fix there is: its command must still run. */
-    void stillWaits(String fixRun) {
+    void stillWaits(String fixRun) throws Exception {
         assertEquals(List.of(),cancels,"a worker would refuse it");
+        assertEquals(0,count("SELECT count(*) FROM run_cancel WHERE run_id=?",fixRun),"it would be sent later");
         assertEquals("queued",runs.find(fixRun).orElseThrow().status());
     }
     String runToken() throws Exception {

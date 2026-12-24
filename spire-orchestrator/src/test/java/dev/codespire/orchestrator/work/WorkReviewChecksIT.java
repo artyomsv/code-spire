@@ -227,8 +227,9 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         queuedSince(manual, 31);
         observer.advance(id);
         assertEquals("failed", runs.find(manual).orElseThrow().status());
-        assertEquals(List.of(manual), withdrawn, "its command may still be on the topic");
         assertEquals("build", store.load(id).phase());
+        dispatchedFix();
+        assertEquals(List.of(manual), withdrawn, "its command may still be on the topic");
         assertEquals("checks", batchColumn(id, 1, "target_kind"));
     }
 

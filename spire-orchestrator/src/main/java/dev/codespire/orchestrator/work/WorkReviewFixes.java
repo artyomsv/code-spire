@@ -138,9 +138,9 @@ public class WorkReviewFixes {
         String limit = item.progress().limitReachedKeepingExecution(item.policy().limits());
         String overLimit = batch.base() == null ? "review_fix_item_limit_reached" : "review_fix_conflict_limit_reached";
         WorkItemEvent requested = WorkReviewFixLifecycle.requested(item);
-        // The last question before the batch: a cancel cannot be taken back, so a /fix that no batch replaces keeps its place.
+        // The last question before the batch, and in its transaction: a /fix that no batch replaces keeps its place.
         if (limit == null && transitions.begins(requested, history.size() + 1, clock.now(), WorkItemLifecycle.EntryMode.REVIEW_FIX)
-                && !rows.withdrawStale(c, batch.reviewId())) return new WorkItemTransitions.Outcome(200, MANUAL_FIX_RUNNING, item);
+                && !WorkReviewFixRows.withdrawStale(c, batch.reviewId())) return new WorkItemTransitions.Outcome(200, MANUAL_FIX_RUNNING, item);
         rows.insert(c, new WorkReviewFixRows.Row(fixId, item, batch.reviewId(), head, limit == null ? "fixing" : "handed",
                 limit == null ? null : overLimit, limit, batch.targets(), batch.sameModel(), batch.kind(), batch.base()));
         if (limit != null) {

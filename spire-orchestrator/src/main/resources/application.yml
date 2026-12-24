@@ -646,6 +646,7 @@ spire:
     seat-renewal-interval: "off"
     work-verify-deadline-interval: "off"
     work-run-interval: "off"
+    run-cancel-interval: "off"
     work-delivery-interval: "off"
     work-land-interval: "off"
     work-pr-state-interval: "off"

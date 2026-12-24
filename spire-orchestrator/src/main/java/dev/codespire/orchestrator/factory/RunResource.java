@@ -86,11 +86,14 @@ public class RunResource {
     RunLaunch launch;
 
     /**
-     * Still injected for CONTROL. Cancel and steer publish to a different topic and record no row
-     * state on failure, so they have nothing to share with the dispatch leg and did not move.
+     * Still injected for a steer, which rides the control topic and records no row state on failure, so it has nothing to
+     * share with the dispatch leg and did not move. A cancel is stored first ({@link RunCancels}).
      */
     @Inject
     RunCommandEmitter emitter;
+
+    @Inject
+    RunCancels cancels;
 
     @Inject
     FactoryConfig config;
@@ -496,9 +499,9 @@ public class RunResource {
      * must pass over both quietly. This can see the row: an unknown run is 404 and a finished one is
      * 409, answered synchronously, instead of an operator watching a timeline that never changes.
      *
-     * <p>202, not 204: the broker has acknowledged the command, and the run stopping is what happens
-     * afterwards. A 2xx here means the instruction was accepted for delivery, never that the sandbox
-     * is already down.
+     * <p>202, not 204: the cancel is stored, and the run stopping is what happens afterwards. A 2xx here means that the
+     * instruction is kept and sent until the run ends ({@link RunCancels}), also when no run worker is up or the broker
+     * is away, never that the sandbox is already down.
      */
     @POST
     @Path("/{runId:.+}/cancel")
@@ -506,8 +509,8 @@ public class RunResource {
     public Response cancel(@PathParam("runId") String runId, Map<String, Object> body) {
         requireLive(runId, "cancelled");
         String reason = text(body, "reason", "an operator cancelled this run");
-        emitter.control(new RunCommand.CancelRun(runId, reason));
-        LOG.infof("run %s: a cancel was published to the control topic", runId);
+        cancels.request(runId, reason);
+        LOG.infof("run %s: a cancel was stored", runId);
         return Response.accepted().build();
     }
 

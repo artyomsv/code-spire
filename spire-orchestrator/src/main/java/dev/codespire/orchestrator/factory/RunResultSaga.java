@@ -27,6 +27,9 @@ public class RunResultSaga {
     FactoryRunProjection projection;
 
     @Inject
+    RunCancels cancels;
+
+    @Inject
     RunCharges charges;
 
     @Inject
@@ -80,6 +83,8 @@ public class RunResultSaga {
             // and so is a review answer naming a call its row does not store (harness reviews, step 4).
             if(!workItems.acceptsBinding(result) || !drafts.acceptsBinding(result) || !reviewRuns.acceptsBinding(result))return;
             projection.apply(result);
+            // A cancel that was sent before this worker was there reached nobody (artyomsv/code-spire#678).
+            if (result instanceof RunResult.RunStarted) cancels.started(result.runId());
             // AFTER the projection, deliberately. The run's outcome is the fact an operator is
             // waiting on; the ledger write is best-effort and says so if it fails, so ordering it
             // first would let a ledger outage delay a terminal status that is already known.

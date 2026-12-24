@@ -249,17 +249,18 @@ class WorkReviewFixIT extends WorkReviewFixFixture {
         queuedSince(fixRun,31);observer.advance(id);
         assertEquals("build",store.load(id).phase(),store.load(id).reason());
         assertEquals("failed",runs.find(fixRun).orElseThrow().status());
+        assertEquals(List.of(),cancels,"the broker is not waited for under the locks of the item and the review");
+        dispatchedFix();
         assertEquals(List.of(fixRun),withdrawn,"its command may still be on the topic, and a worker would run it beside the batch");
     }
 
     /** Without its cancel a worker could still run it, so nothing begins beside it. */
-    @Test void aFixWhoseCancelIsNotSentIsStillWaitedFor() throws Exception {
+    @Test void theBatchIsNotSentBeforeTheCancelOfTheFixIs() throws Exception {
         String id=delivered(61);reviewedAt(id,HEAD,blocker("TEST unresolved blocker"));
-        String fixRun=queueManualFix();queuedSince(fixRun,31);controlFails=true;observer.advance(id);
-        assertEquals(WorkReviewFixes.MANUAL_FIX_RUNNING,store.load(id).reason());
-        assertEquals("queued",runs.find(fixRun).orElseThrow().status());
-        controlFails=false;observer.advance(id);
+        String fixRun=staleManualFix();controlFails=true;observer.advance(id);
         assertEquals("build",store.load(id).phase(),store.load(id).reason());
+        fixIsHeldBack();
+        controlFails=false;dispatchedFix();
         assertEquals(List.of(fixRun),withdrawn);
     }
 

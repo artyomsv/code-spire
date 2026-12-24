@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.event.RunResult;
@@ -13,11 +14,14 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -147,18 +151,17 @@ class WorkReviewFixWithdrawalIT extends WorkReviewChecksFixture {
 
         observer.advance(id);
 
-        assertEquals(WorkReviewFixes.MANUAL_FIX_RUNNING, store.load(id).reason());
-        assertTrue(fixResource.get(id).rounds().isEmpty());
-        assertEquals("queued", runs.find(manual).orElseThrow().status());
-        controlFails = false;
-        freshObserver().advance(id);
         assertEquals("build", store.load(id).phase(), store.load(id).reason());
         assertEquals("failed", runs.find(manual).orElseThrow().status());
+        fixIsHeldBack();
+        controlFails = false;
+        dispatchedFix();
+        assertEquals(List.of(manual), withdrawn);
     }
 
-    /** Each try can wait for the broker, under the locks of the item and the review. */
+    /** One of them given up and the other not would lose the first, with no batch in its place. */
     @Test
-    void theFirstCancelThatIsNotSentIsTheLastTry() throws Exception {
+    void severalAreGivenUpWithTheBatchAndNoneOfThemIsForgotten() throws Exception {
         String id = heldByABlocker();
         String older = queueManualFix();
         String newer = staleManualFix();
@@ -167,42 +170,69 @@ class WorkReviewFixWithdrawalIT extends WorkReviewChecksFixture {
 
         observer.advance(id);
 
-        assertEquals(List.of(older), cancels);
-        assertEquals("queued", runs.find(newer).orElseThrow().status());
-        assertEquals(WorkReviewFixes.MANUAL_FIX_RUNNING, store.load(id).reason());
+        assertEquals("build", store.load(id).phase(), store.load(id).reason());
+        for (String manual : List.of(older, newer)) {
+            assertEquals("failed", runs.find(manual).orElseThrow().status());
+        }
+        fixIsHeldBack();
+        assertEquals(1, cancels.size(), "each more would wait for the same broker");
+        controlFails = false;
+        dispatchedFix();
+        assertEquals(Set.of(older, newer), Set.copyOf(withdrawn));
     }
 
-    /** Else a start that is told during the send is overwritten, and a run that works is marked failed. */
+    /** No worker was up to read its cancel, and the next one took its command. */
     @Test
-    void aFixIsLockedWhileItsCancelIsSent() throws Exception {
-        heldByABlocker();
+    void theBatchWaitsForAWithdrawnFixThatAWorkerStarted() throws Exception {
+        String id = heldByABlocker();
         String manual = staleManualFix();
-        List<Boolean> free = new ArrayList<>();
+        observer.advance(id);
+        saga.on(new RunResult.RunStarted(manual, "TEST-unit"));
+        assertEquals(List.of(manual), withdrawn, "the worker that has it now is told");
+
+        fixIsHeldBack();
+
+        runEnded(manual, "cancelled");
+        dispatchedFix();
+    }
+
+    /** The start of one of two is stored while the batch looks at them: then the other keeps its place too. */
+    @Test
+    void aFixThatStartsMeanwhileKeepsTheOther() throws Exception {
+        heldByABlocker();
+        String waiting = staleManualFix();
+        String starting = staleManualFix();
+        try (ExecutorService other = Executors.newSingleThreadExecutor(); Connection start = dataSource.getConnection()) {
+            start.setAutoCommit(false);
+            try (PreparedStatement ps = start.prepareStatement(
+                    "UPDATE factory_run SET status = 'running', agent_started_at = now() WHERE run_id = ?")) {
+                ps.setString(1, starting);
+                assertEquals(1, ps.executeUpdate());
+            }
+            Future<Boolean> mayStart = other.submit(this::asksForItsPlace);
+            untilSomebodyWaitsForTheRow();
+            start.commit();
+
+            assertFalse(mayStart.get(30, TimeUnit.SECONDS));
+        }
+        stillWaits(waiting);
+    }
+
+    /** As the batch asks it, in a transaction that commits. */
+    private boolean asksForItsPlace() throws SQLException {
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
-            new StaleManualFixes(new WorkPublicationTransport() {
-                @Override
-                public void withdraw(String runId) {
-                    free.add(isFree(runId));
-                }
-            }).withdraw(c, review);
-            c.rollback();
+            boolean mayStart = WorkReviewFixRows.withdrawStale(c, review);
+            c.commit();
+            return mayStart;
         }
-
-        assertEquals(List.of(false), free);
-        assertTrue(isFree(manual), "guards the guard: the row is there, and nothing else locks it");
     }
 
-    /** Whether another transaction could change the run now. */
-    private boolean isFree(String runId) {
-        try (Connection c = dataSource.getConnection();
-                PreparedStatement ps = c.prepareStatement("SELECT 1 FROM factory_run WHERE run_id = ? FOR UPDATE SKIP LOCKED")) {
-            ps.setString(1, runId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
-            }
-        } catch (SQLException unread) {
-            throw new IllegalStateException("the run " + runId + " could not be read", unread);
+    private void untilSomebodyWaitsForTheRow() throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (count("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%factory_run%'") == 0) {
+            assertTrue(System.nanoTime() < deadline, "nobody waited for the row in 30 s");
+            Thread.sleep(20);
         }
     }
 

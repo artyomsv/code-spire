@@ -30,7 +30,6 @@ public class WorkReviewFixRows {
     @Inject DataSource dataSource;
     @Inject EncryptionService encryption;
     @Inject ObjectMapper mapper;
-    @Inject WorkPublicationTransport transport;
 
     /** One batch as the item's journey shows it. */
     public record Batch(UUID id, int round, long pullRequest, String reviewedHead, String fixedHead, String state, String reason,
@@ -82,14 +81,22 @@ public class WorkReviewFixRows {
     }
 
     /**
-     * Cancels each {@code /fix} of a person that was recorded and never started ({@link StaleManualFixes}), for a batch that
-     * takes its place now. Caller holds {@link #lock}.
+     * Gives up each {@code /fix} of a person that was recorded and never started ({@link StaleManualFixes}), for a batch that
+     * the same transaction records. All of them or none: one that has started, or is recent, holds the batch back, and then
+     * the others keep their place. Each row is locked first, so none can start between the look and the end of the
+     * transaction. Caller holds {@link #lock}, so no new one comes.
      *
      * @return whether the batch may start: no {@code /fix} of the review can still push
      */
-    boolean withdrawStale(Connection c, String reviewId) throws SQLException {
-        new StaleManualFixes(transport).withdraw(c, reviewId);
-        return !manualFixLive(c, reviewId); // Asked again: one may have started since, or its cancel was not sent.
+    static boolean withdrawStale(Connection c, String reviewId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM factory_run WHERE kind = 'FIX' AND review_id = ? ORDER BY run_id FOR UPDATE")) {
+            ps.setString(1, reviewId);
+            ps.execute();
+        }
+        if (manualFixHolds(c, reviewId)) return false;
+        StaleManualFixes.withdraw(c, reviewId);
+        return true;
     }
 
     /** Whether a {@code /fix} holds a batch back. One that a batch may withdraw does not: that is asked when a batch starts. */
