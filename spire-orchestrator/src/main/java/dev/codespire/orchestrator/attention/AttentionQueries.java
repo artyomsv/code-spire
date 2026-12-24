@@ -80,6 +80,10 @@ public class AttentionQueries {
     @Inject
     ForgeApiLimitAttentionRows forgeApiLimitRows;
 
+    /** A repository whose /fix is switched on and would be refused. */
+    @Inject
+    dev.codespire.orchestrator.factory.FixAttentionRows fixRows;
+
     /** In {@link AttentionOrder}: blockers, then review problems, then newest first, then code and subject. */
     public List<AttentionView> collect() {
         List<AttentionView> rows = new ArrayList<>();
@@ -91,6 +95,7 @@ public class AttentionQueries {
             dev.codespire.orchestrator.repository.RepositoryAttentionRows.collect(c, rows);
             dev.codespire.orchestrator.work.WorkAttentionRows.collect(c, rows);
             buildDefaultsPricingRows(c, rows);
+            fixRows.collect(c, rows);
             llmRows.repositoryRows(c, rows);
             ProviderKeyAttentionRows.collect(c, rows);
             reviewRows.collect(c, rows);

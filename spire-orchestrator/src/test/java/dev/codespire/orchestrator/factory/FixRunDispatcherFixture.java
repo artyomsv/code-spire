@@ -4,6 +4,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.caps.CapRefusal;
+import dev.codespire.contract.work.PayWith;
 import dev.codespire.orchestrator.caps.SpendGate;
 import dev.codespire.orchestrator.llm.LlmModelPricer;
 import dev.codespire.orchestrator.provider.ScmProvider;
@@ -45,9 +46,13 @@ abstract class FixRunDispatcherFixture {
             new HarnessCredentialPool.Selection.Chosen(new HarnessCredentialPool.PoolMember(
                     CREDENTIAL_ID, "pool-1", "openai", "https://example.invalid",
                     "TEST-harness-key-do-not-print", SECRET_VERSION));
-    String configuredHarness = "codex";
-    String configuredModel = "TEST-model";
+    boolean switchedOn = true;
+    BuildDefaults.Defaults setup = buildSetup("codex", null, PayWith.API_KEY);
     boolean priceable = true;
+
+    /** The seat a fix paid with a subscription gets; empty when every seat rests until {@link #SEAT_BACK}. */
+    Optional<HarnessCredentialPool.PoolMember> seat = Optional.empty();
+    static final java.time.Instant SEAT_BACK = java.time.Instant.parse("2027-01-01T00:00:00Z");
     Optional<FindingProjection.FixSpec> spec = Optional.of(new FindingProjection.FixSpec(
             77L, "src/Foo.java", 44, 48, "HIGH", "correctness",
             "the lock is taken in the opposite order here", "take them in the declared order"));
@@ -60,6 +65,8 @@ abstract class FixRunDispatcherFixture {
     final List<String> claimsChecked = new ArrayList<>();
     final List<String> plannedFor = new ArrayList<>();
     final List<Optional<String>> keyKindsAsked = new ArrayList<>();
+    final List<String> handedOver = new ArrayList<>();
+    final List<String> capsAsked = new ArrayList<>();
 
     /** The repository's internet setting; null is as installed. */
     dev.codespire.contract.work.AgentInternet internet;
@@ -69,13 +76,19 @@ abstract class FixRunDispatcherFixture {
 
     FixRunDispatcher dispatcher() {
         FixRunDispatcher dispatcher = new FixRunDispatcher();
-        dispatcher.catalogues = new HarnessCatalogues() {
-            // The real one reads the database; this plain unit test answers what the worker last read.
+        dispatcher.fixes = new FixSettings() {
             @Override
-            public String imageFor(String harness) {
-                return pinned != null ? pinned : "spire-agent-codex:1";
+            public Settings get(UUID repository) {
+                return new Settings(1, switchedOn, "TEST-operator", null);
             }
         };
+        dispatcher.builds = new BuildDefaults() {
+            @Override
+            public Defaults get(UUID repository) {
+                return setup;
+            }
+        };
+        dispatcher.funding = funding();
         dispatcher.plans = new FixDispatch() {
             @Override
             public Plan plan(String reviewId, String threadRef, RepoRef repo) {
@@ -143,7 +156,6 @@ abstract class FixRunDispatcherFixture {
                 return new Settings(1, internet, "TEST-operator", null);
             }
         };
-        dispatcher.pool = pool();
         dispatcher.credentials = new RunCredentials() {
             @Override
             public String packScm(String runId, String username, String secret) {
@@ -152,33 +164,11 @@ abstract class FixRunDispatcherFixture {
 
             @Override
             public String packHarness(String runId, String apiKey) {
+                handedOver.add(apiKey);
                 return "TEST-packed-harness:" + runId;
             }
         };
         dispatcher.config = config();
-        dispatcher.pricer = new LlmModelPricer() {
-            @Override
-            public boolean isPriceable(String model) {
-                return priceable;
-            }
-            // Overridden as well, because the dispatcher now asks THIS one. Left to the real method it
-            // would open a database from a plain unit test — the seventh instance of that trap.
-            @Override
-            public java.util.List<dev.codespire.contract.review.TokenType> unpricedTypes(String model, String harness) {
-                return priceable ? java.util.List.of() : java.util.List.of(dev.codespire.contract.review.TokenType.OUTPUT);
-            }
-        };
-        // The dispatcher asks the catalogue whether the model is still offered. Left unset, the real
-        // registry would open a database from a plain unit test — the trap CLAUDE.md names.
-        dispatcher.models = new dev.codespire.orchestrator.llm.LlmModelRegistry() {
-            @Override public boolean isDisabled(String model) { return false; }
-        };
-        dispatcher.spendGate = new SpendGate() {
-            @Override
-            public Decision decide() {
-                return cap;
-            }
-        };
         dispatcher.launch = new RunLaunch() {
             @Override
             public Outcome launch(RunCommand.ExecuteRun command) {
@@ -190,16 +180,67 @@ abstract class FixRunDispatcherFixture {
         return dispatcher;
     }
 
-    private HarnessCredentialPool pool() {
-        return new HarnessCredentialPool() {
-            // The only method this path reaches; left to the real one it would open a database.
+    /** The real funding rules over fakes, so a fix is refused and paid as a build is. */
+    private RunFunding funding() {
+        RunFunding funding = new RunFunding();
+        funding.pool = new HarnessCredentialPool() {
+            // Both picks overridden; left to the real ones they would open a database.
             @Override
             public Selection select(Optional<String> keyKind) {
                 order.add("credential");
                 keyKindsAsked.add(keyKind);
                 return selection;
             }
+
+            @Override
+            public Optional<PoolMember> selectSubscription(String harness) {
+                order.add("seat");
+                return seat;
+            }
         };
+        funding.seatRests = new SeatRestStore() {
+            @Override
+            public PoolHealth seatHealth(String harness) {
+                return new PoolHealth(1, 0, 1, SEAT_BACK, 0, null, 0);
+            }
+        };
+        funding.catalogues = new HarnessCatalogues() {
+            // The real one reads the database; this plain unit test answers what the worker last read.
+            @Override
+            public Admission admit(String harness, String model, String effort) {
+                return new Admission("TEST-refused".equals(effort) ? "effort_not_offered" : null,
+                        pinned != null ? pinned : "spire-agent-codex:1");
+            }
+        };
+        funding.pricer = new LlmModelPricer() {
+            @Override
+            public List<dev.codespire.contract.review.TokenType> unpricedTypes(String model, String harness) {
+                return priceable ? List.of() : List.of(dev.codespire.contract.review.TokenType.OUTPUT);
+            }
+        };
+        funding.models = new dev.codespire.orchestrator.llm.LlmModelRegistry() {
+            @Override public boolean isDisabled(String model) { return false; }
+        };
+        funding.spend = new SpendGate() {
+            @Override
+            public Decision decide() {
+                capsAsked.add("cap");
+                return cap;
+            }
+        };
+        return funding;
+    }
+
+    static BuildDefaults.Defaults buildSetup(String harness, String effort, String payWith) {
+        return new BuildDefaults.Defaults(3, "main", harness, "TEST-model", effort, payWith, List.of(),
+                BuildDefaults.DEFAULT_VERIFY_SECONDS, "TEST-operator", null, BuildDefaults.COMPOSED);
+    }
+
+    /** A signed-in seat whose stored file holds a refresh token, which no agent may get. */
+    static HarnessCredentialPool.PoolMember signedInSeat() {
+        return new HarnessCredentialPool.PoolMember(CREDENTIAL_ID, "TEST-seat", "codex", "https://example.invalid",
+                "{\"tokens\":{\"access_token\":\"TEST-access\",\"refresh_token\":\"TEST-refresh\",\"account_id\":\"TEST-account\"}}",
+                SECRET_VERSION);
     }
 
     private FactoryConfig config() {
@@ -223,14 +264,15 @@ abstract class FixRunDispatcherFixture {
             @Override
             public Fix fix() {
                 return new Fix() {
+                    // Only the upgrade reads these two; a fix that asked them would run on the old configuration.
                     @Override
                     public Optional<String> harness() {
-                        return Optional.ofNullable(configuredHarness);
+                        throw new AssertionError("a fix runs on the build setup");
                     }
 
                     @Override
                     public Optional<String> model() {
-                        return Optional.ofNullable(configuredModel);
+                        throw new AssertionError("a fix runs on the build setup");
                     }
                 };
             }
@@ -262,8 +304,9 @@ abstract class FixRunDispatcherFixture {
         selection = new HarnessCredentialPool.Selection.Chosen(new HarnessCredentialPool.PoolMember(
                 CREDENTIAL_ID, "pool-1", "openai", "https://example.invalid",
                 "TEST-harness-key-do-not-print", SECRET_VERSION));
-        configuredHarness = "codex";
-        configuredModel = "TEST-model";
+        switchedOn = true;
+        setup = buildSetup("codex", null, PayWith.API_KEY);
+        seat = Optional.empty();
         priceable = true;
         spec = Optional.of(new FindingProjection.FixSpec(77L, "src/Foo.java", 44, 48, "HIGH",
                 "correctness", "the lock is taken in the opposite order here",
@@ -273,5 +316,8 @@ abstract class FixRunDispatcherFixture {
         order.clear();
         claimsChecked.clear();
         plannedFor.clear();
+        keyKindsAsked.clear();
+        handedOver.clear();
+        capsAsked.clear();
     }
 }

@@ -252,6 +252,15 @@ public class HarnessCredentialPool {
         }
     }
 
+    /** What the keys of one kind could pay now, without picking one. For a screen: a pick is a write. */
+    public PoolHealth keyHealth(Optional<String> keyKind) {
+        try (Connection c = dataSource.getConnection()) {
+            return PoolHealth.read(c, keyKind);
+        } catch (SQLException e) {
+            throw new IllegalStateException("The harness credential pool could not be read", e);
+        }
+    }
+
     /** Whether any enabled, unrejected seat is signed in for this harness — the question a build setup asks. */
     public boolean hasSubscription(String harness) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""

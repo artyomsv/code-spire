@@ -523,10 +523,9 @@ spire:
     # gets it whole). Startup refuses one below the base or above wall-clock-seconds; keep the run worker's
     # SPIRE_RUN_MAX_WALL_CLOCK_SECONDS at or above it (review quality increment 6c).
     review-wall-clock-max-seconds: ${SPIRE_FACTORY_REVIEW_WALL_CLOCK_MAX_SECONDS:1800}
-    # What a /fix run uses, since nobody types it. NO DEFAULTS on purpose: an operator who has
-    # not named both has not turned /fix on, and the command says which key is missing rather
-    # than picking a harness and a price on their behalf. Both are refused at dispatch, before a
-    # row is written or a token moves -- the same place an unconfigured agent image is refused.
+    # Not a setting any more: /fix is a switch of each repository (Settings -> Repositories, Factory tab) and runs on
+    # its build setup. Read ONCE, at the first start after the upgrade: with both set, every repository that exists gets
+    # the switch on (FixSwitchUpgrade). For one release only; remove both keys with that class.
     fix:
       harness: ${SPIRE_FACTORY_FIX_HARNESS:}
       model: ${SPIRE_FACTORY_FIX_MODEL:}

@@ -7,7 +7,6 @@ import dev.codespire.contract.scm.*;
 import dev.codespire.orchestrator.caps.*;
 import dev.codespire.orchestrator.factory.*;
 import dev.codespire.orchestrator.ingress.ManualRegisterResource;
-import dev.codespire.orchestrator.llm.LlmModelPricer;
 import dev.codespire.orchestrator.pipeline.*;
 import dev.codespire.orchestrator.prompt.PromptSampleRenderer;
 import dev.codespire.orchestrator.provider.*;
@@ -196,8 +195,14 @@ class RepositoryResolverCutoverTest extends RepositoryFixture {
     private FixRunDispatcher fixDispatcher() throws Exception {
         FixRunDispatcher fix = new FixRunDispatcher();
         set(fix, "reviews", reviews); set(fix, "runs", runs); set(fix, "machineAccounts", machines);
-        set(fix, "spendGate", new SpendGate() {
-            @Override public Decision decide() { return Decision.of(CapRefusal.allow()); }
+        set(fix, "fixes", new dev.codespire.orchestrator.factory.FixSettings() {
+            @Override public Settings get(UUID repository) { return new Settings(1, true, "TEST-operator", null); }
+        });
+        set(fix, "builds", new dev.codespire.orchestrator.factory.BuildDefaults() {
+            @Override public Defaults get(UUID repository) {
+                return new Defaults(1, "main", "codex", "TEST-model", null, "API_KEY", List.of(), DEFAULT_VERIFY_SECONDS,
+                        "TEST-operator", null, COMPOSED);
+            }
         });
         set(fix, "plans", new FixDispatch() {
             @Override public Plan plan(String id, String thread, RepoRef target) {
@@ -207,27 +212,12 @@ class RepositoryResolverCutoverTest extends RepositoryFixture {
             // The real one takes a database lock: the factory never owns these pull requests (artyomsv/code-spire#623).
             @Override public boolean ownedByFactory(String reviewId) { return false; }
         });
-        set(fix, "pricer", new LlmModelPricer() {
-            @Override public boolean isPriceable(String model) { return true; }
-            // The dispatcher asks this one now; the real method would reach a database from a unit test.
-            @Override public java.util.List<dev.codespire.contract.review.TokenType> unpricedTypes(String model, String harness) { return java.util.List.of(); }
-        });
-        // Answers what the worker last read; the real one would reach a database from a unit test.
-        set(fix, "catalogues", new dev.codespire.orchestrator.factory.HarnessCatalogues() {
-            @Override public String imageFor(String harness) { return "TEST-image"; }
-        });
-        set(fix, "models", new dev.codespire.orchestrator.llm.LlmModelRegistry() {
-            @Override public boolean isDisabled(String model) { return false; }
-        });
         set(fix, "config", new FactoryConfig() {
             public Map<String, String> agentImage() { return Map.of("codex", "TEST-image"); }
             public long wallClockSeconds() { return 1; }
             public long reviewWallClockSeconds() { return 1; }
             @Override public long reviewWallClockMaxSeconds() { return 1800; }
-            public Fix fix() { return new Fix() {
-                public Optional<String> harness() { return Optional.of("codex"); }
-                public Optional<String> model() { return Optional.of("TEST-model"); }
-            }; }
+            public Fix fix() { throw new AssertionError("a fix runs on the build setup"); }
         });
         return fix;
     }
