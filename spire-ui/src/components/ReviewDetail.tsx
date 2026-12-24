@@ -2,7 +2,8 @@ import { useCallback, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { invalidateLive } from '../liveCache';
-import { BLOCK_APPROVAL_AT_LABEL, fetchReviewDetail, reviewDetailKey, type PostedVerdict, type ReviewDetail as ReviewDetailData } from '../api';
+import { POSTED_LABEL } from '../postedVerdict';
+import { BLOCK_APPROVAL_AT_LABEL, fetchReviewDetail, reviewDetailKey, type ReviewDetail as ReviewDetailData } from '../api';
 import { archivedBadge, CONTEXT_STAGE, findingsCard, generalDiscussionCard, metaCard, stageLabel, STATUS_LABEL, stepper } from '../render';
 import { CONFLICT_WAIT, waitsOnConflict } from './checkCounts';
 import ReviewHeaderStatus from './ReviewHeaderStatus';
@@ -13,8 +14,6 @@ import ReviewCostCard from './ReviewCostCard';
 import { PrStateIcon } from './ReviewIcons';
 import HarnessRunLink from './HarnessRunLink';
 import DeferredFindingsCard from './DeferredFindingsCard';
-
-const POSTED_LABEL: Record<PostedVerdict, string> = { approved: 'Approved', changes_requested: 'Changes requested', commented: 'Comment' };
 
 /** The link comes from the forge API; only a web address is rendered as one. */
 const isWebAddress = (url: string) => /^https?:\/\//i.test(url);

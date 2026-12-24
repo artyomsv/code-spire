@@ -4857,3 +4857,17 @@ The banner lists each ticket with its number, repository and quoted title, and t
 item that waits for input, with **View item** where the list has no better action.
 
 Not live-proven: [UNVERIFIED.md](UNVERIFIED.md), "Items the factory prepares by itself".
+
+## 2026-12-24 — The review on the work item page
+
+A person who followed a work item had to leave it to learn what its review said (artyomsv/code-spire#624). The item page
+now opens the pull request of the current attempt, and its Review step shows the newest review: the verdict, the round, what
+blocks approval, and each finding with its state. `GET /api/work-items/{id}/review` reads this from the review at each request,
+in one database snapshot. No finding is copied into the item's events, because it may quote source. The work-item feed and
+the reviews feed both re-read it, and a posted commit and a posted verdict now notify the reviews feed.
+
+The review of the pull request found an older defect that the new list made visible. The shared reader of the reconciliation
+asked an immutable empty set whether it contains a null thread, which throws, and the fault was read as an empty list. So one
+judged finding without a thread hid every carried open finding from the list, the verdict and the land gate. The reader now checks for
+the thread first. The same review showed that damaged findings read as "no open findings": `ReviewEvidence`, taken from the
+factory's own check, now makes the page say that they cannot be read. Live verification is pending in [UNVERIFIED.md](UNVERIFIED.md).

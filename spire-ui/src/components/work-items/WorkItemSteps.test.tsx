@@ -77,14 +77,12 @@ it('shows build evidence and the observed delivery state', () => {
   const delivered = { ...base, phase: 'land', workflowStatus: 'waiting_approval', progress: { execution: { ...execution, verificationAttempt: 'TEST-verification', pullRequest, reviewId: 'TEST-review' } } };
   rerender(<MemoryRouter><WorkItemSteps item={delivered} current={null} /></MemoryRouter>);
   expect(step('Verify').getByText('Verification recorded without a result')).toBeInTheDocument();
-  expect(step('Deliver').getByRole('link', { name: 'Draft pull request #901' })).toHaveAttribute('href', pullRequest.url);
+  expect(step('Deliver').getByText(/Draft pull request #901/)).toBeInTheDocument();
+  expect(step('Deliver').getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', pullRequest.url);
   expect(step('Review').getByText(/Review recorded for this build/)).toBeInTheDocument();
-  expect(step('Review').queryByRole('link', { name: 'Open the review' })).toBeNull();
-  rerender(<MemoryRouter><WorkItemSteps item={{ ...delivered, progress: { execution: { ...delivered.progress.execution, reviewId: 'review::TEST-owner/TEST-repo#901' } } }} current={null} /></MemoryRouter>);
-  expect(step('Review').getByRole('link', { name: 'Open the review' })).toHaveAttribute('href', '#/r/TEST-owner/TEST-repo/901');
   expect(step('Build').getByText(/Built commit/)).not.toHaveTextContent('held, not pushed');
   rerender(<MemoryRouter><WorkItemSteps item={{ ...delivered, progress: { execution: { ...delivered.progress.execution, pullRequest: { ...pullRequest, draft: null } } } }} current={null} /></MemoryRouter>);
-  expect(step('Deliver').getByRole('link', { name: 'Pull request · draft state unknown #901' })).toBeInTheDocument();
+  expect(step('Deliver').getByText(/Pull request · draft state unknown #901/)).toBeInTheDocument();
 });
 it('links the pinned specification and plan', () => {
   const artifact = (key: string) => ({ sha256: 'c'.repeat(64), location: { ref: { type: 'GITHUB', origin: 'https://TEST.example', projectId: 'TEST-project', issueId: key }, issueKey: key, link: `https://TEST.example/${key}` } });

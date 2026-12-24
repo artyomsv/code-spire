@@ -18,6 +18,8 @@ import { workKeys } from './workQueries';
 import { nextAction, shownStatus } from './workJourney';
 import { queuePlace } from './workQueue';
 import { workReason } from './workReasons';
+import { deliveredPullRequest } from './workReviewApi';
+import { safeHttpUrl } from '../../render';
 import { WorkflowStatus } from './WorkItems';
 
 function useItemActions(id: string, panel: string | null) {
@@ -36,6 +38,7 @@ function useItemActions(id: string, panel: string | null) {
     void client.invalidateQueries({ queryKey: workKeys.drafts(id) });
     void client.invalidateQueries({ queryKey: workKeys.steps(id), exact: true });
     void client.invalidateQueries({ queryKey: workKeys.reviewFixes(id), exact: true });
+    void client.invalidateQueries({ queryKey: workKeys.review(id) });
     void client.invalidateQueries({ queryKey: workKeys.allApprovals() });
   }
   function reread(message = '') { setNotice(message); invalidate(); }
@@ -74,6 +77,7 @@ function useDetail() {
 type DetailView = ReturnType<typeof useDetail> & { item: Detail };
 
 function ItemHeading({ item, tracker, panel, feed, start, reread }: DetailView) {
+  const pullRequest = safeHttpUrl(deliveredPullRequest(item)?.url);
   return <>
     {/* The ticket title names the work; the key alone is a bare number on GitHub. The title comes
         from the separate tracker read, which may fail on its own, so the key heads until it lands. */}
@@ -84,6 +88,7 @@ function ItemHeading({ item, tracker, panel, feed, start, reread }: DetailView) 
       </div>
       <div className="prov-actions">
         <a className="btn-ghost sm" href={item.trackerUrl} target="_blank" rel="noreferrer">Open ticket in tracker</a>
+        {pullRequest && <a className="btn-ghost sm" href={pullRequest} target="_blank" rel="noreferrer">Open pull request</a>}
         <button className="btn-ghost sm" type="button" onClick={() => { start(); reread(); }}>Refresh workflow</button>
         {!panel && feed.status === 'down' && <span className="chip warn">Live updates paused</span>}
       </div>

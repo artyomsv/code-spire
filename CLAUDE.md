@@ -554,6 +554,12 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   artyomsv/code-spire#694): never ask an agent to merge a base, because it may not change the protected files a merge changes.
   The decisions are in `WorkReviewFixLifecycle` (`spire-contract`). Other Review modes wait as before (docs/CONTRACT.md, "Review fix"; docs/UNVERIFIED.md).
 
+- **The review on the work item page** (artyomsv/code-spire#624; built, not live-proven). "Open pull request" and the findings
+  of the newest review, from `GET /api/work-items/{id}/review` (`PullRequestFindings`). What is open and what blocks comes from
+  `OpenFindingCounts` and `BlockingRule`: never count it another way, and never copy a finding into an item event. A damaged column reads as an
+  empty list, so ask `ReviewEvidence` before you say that nothing is open. A comment link is made in
+  `ProviderTypes.commentUrl` only (docs/CONTRACT.md; docs/UNVERIFIED.md, "The review on the work item page").
+
 - **AI providers: shared keys** (V159, ADR-018/023/031 amended 2026-12-22; live-proven the same day on an isolated copy of the dev stack on Docker). `harness_credential` is the one
   pool of API keys for reviews and runs; a key belongs to a provider. `UsableKeys` is the one rule for "can pay": never
   test it another way. A harness takes keys only at the vendor's own address. One key per review round (`review_key_use`),
