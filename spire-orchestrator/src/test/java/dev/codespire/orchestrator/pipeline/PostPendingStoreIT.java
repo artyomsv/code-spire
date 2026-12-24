@@ -236,6 +236,9 @@ class PostPendingStoreIT {
         assertFalse(store.schedule(run, 2, java.time.Instant.now(), "backoff"));
         assertEquals(Optional.of(sent.withScmCredential(null)), store.heldFor(run));
         String column = stored(id).orElseThrow();
+        assertTrue(store.readable(id, COMMIT, run.token(), column));
+        assertFalse(store.readable(id, COMMIT, "TEST-another-run", column));
+        assertFalse(store.readable(id, COMMIT, run.token(), "TEST-invalid"));
         assertFalse(column.contains("TEST-plain-finding"));
         String json = encryption.decryptString(column, id);
         assertFalse(json.contains("TEST-credential"));

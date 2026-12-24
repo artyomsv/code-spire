@@ -14,7 +14,7 @@ import ReviewFixRounds from './ReviewFixRounds';
 import { STEPS_BINDING, workSteps } from './workPreparationApi';
 import { workKeys } from './workQueries';
 
-type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'phase' | 'workflowStatus' | 'reason' | 'effectiveModes' | 'profile' | 'appliedLabels' | 'ignoredLabels'
+type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'phase' | 'workflowStatus' | 'reason' | 'postNextAttemptAt' | 'effectiveModes' | 'profile' | 'appliedLabels' | 'ignoredLabels'
   | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue'>;
 
 /** Proof only from this attempt. An entry that does not say its attempt is history, never current proof. */
@@ -50,7 +50,12 @@ function stepState(cell: Cell) {
 /** Why the item stands at the current step. One that waits for a build slot has started its phase, but nothing runs. */
 function CurrentReason({ item }: { item: Item }) {
   const place = queuePlace(item);
-  if (!place) return <p className="work-reason">{workReason(item.reason)}</p>;
+  if (!place) return <p className="work-reason">
+    {workReason(item.reason)}
+    {item.postNextAttemptAt && <> Next posting attempt at <time dateTime={item.postNextAttemptAt}>
+      {new Date(item.postNextAttemptAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' })}
+    </time>.</>}
+  </p>;
   return <>
     <p className="work-reason">{queueText(place)}</p>
     <p className="factory-note">{queueHint(place)}</p>

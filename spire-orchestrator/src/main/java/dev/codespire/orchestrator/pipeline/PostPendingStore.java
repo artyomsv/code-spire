@@ -198,6 +198,17 @@ public class PostPendingStore {
     static final class Unreadable extends RuntimeException {
     }
 
+    /** Validate the failed header's hold without exposing its contents to the work-item API. */
+    public boolean readable(String review, String head, String token, String stored) {
+        if (stored == null || token == null) return false;
+        try {
+            read(new PostRun(review, head, token), stored);
+            return true;
+        } catch (Unreadable invalid) {
+            return false;
+        }
+    }
+
     private PostComments read(PostRun run, String stored) {
         try {
             String json = encryption.decryptString(stored, run.reviewId());

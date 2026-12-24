@@ -1384,6 +1384,10 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   If GitHub refuses content creation, record the status, delay, attempted and accepted counts
   and next write time. Confirm the reduced request and continued delivery after a scheduler
   restart. The wording and real-world effectiveness of shrinking remain unverified.
+- **Live posting waits (V167, 2026-12-24)** remain unverified. Keep the linked work item
+  open during delivery and compare its reason and next attempt with the scheduler. Check a
+  deadline change without reloading, clearing on dispatch, completion and same-head replacement,
+  and the recovery explanation after failure with and without a readable saved post.
 - **Recovery of a failed review post** (V165, 2026-12-24). Live verification remains pending for
   encrypted retention after exhausted retries, fresh credentials on retry and a safe stop after a
   missing or unreadable command. Check that a same-head Re-run replaces the original hold and that

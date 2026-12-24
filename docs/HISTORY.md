@@ -4843,3 +4843,8 @@ A work-item notice refreshes the run rows and totals together from the same deta
   before reporting the refusal. The scheduler honors provider delays beyond the backoff cap
   and retains the deadline when automatic retries stop. The cause and exact threshold of the
   refusals on artyomsv/code-spire#720 remain unverified.
+
+- **Review posting on work items (V167, 2026-12-24).** The Review step distinguishes a pause
+  between parts, a content creation limit and a retry after another error. A changed deadline
+  refreshes the page even when the workflow revision stays the same. Failed posts report whether
+  the saved review is readable and hide the internal minimum retry time.

@@ -24,9 +24,17 @@ public class WorkReviewStatusReader {
     private static final Set<String> RECONCILED = Set.of("RESOLVED", "STILL_OPEN", "ACKNOWLEDGED", "SUPERSEDED", "UNCHANGED");
     /** The review waits for checks that cannot start: the forge runs none on a pull request that conflicts with its base. */
     static final String CONFLICT = "review_waits_on_conflict";
-    private static final String QUERY = "SELECT rs.*, (SELECT w.conflicting FROM review_checks_wait w WHERE w.review_id=rs.review_id"
+    private static final String HEADER = "SELECT rs.review_id, rs.workspace, rs.slug, rs.commit_sha, rs.run_token, rs.run_round,"
+            + " rs.status, rs.pr_state, rs.archived_at, rs.last_posted_commit, rs.degraded,"
+            + " rs.post_state, rs.post_wait_reason, rs.post_resume_at, rs.retry_at, ";
+    private static final String DETAILS = "rs.findings_json, rs.open_findings_json, rs.reconciliation_json, ";
+    private static final String SOURCE = "CASE WHEN rs.post_state='failed' THEN"
+            + " (SELECT p.post FROM review_post_pending p WHERE p.review_id=rs.review_id"
+            + " AND p.commit_sha=rs.commit_sha AND p.run_token=rs.run_token) END AS held_post,"
+            + " (SELECT w.conflicting FROM review_checks_wait w WHERE w.review_id=rs.review_id"
             + " AND w.head_commit=rs.commit_sha AND w.state='waiting') AS conflicting FROM review_status rs WHERE repository_id=? AND pr_id=?";
 
+    @Inject dev.codespire.orchestrator.pipeline.PostPendingStore posts;
     @Inject DataSource dataSource;
     @Inject EncryptionService encryption;
     @Inject ObjectMapper mapper;
@@ -35,38 +43,82 @@ public class WorkReviewStatusReader {
      * @param reason why the review is not a result on the delivered head, or null when it is one
      * @param runToken the run whose result the row held: what the findings read after must still belong to
      */
-    record Observation(String review, String workspace, String slug, String reason, String runToken, int round, boolean open) {}
+    record Observation(String review, String workspace, String slug, String reason, String runToken, int round, boolean open,
+                       java.time.Instant postNextAttemptAt) {}
+
+    record Display(String reason, java.time.Instant postNextAttemptAt) {}
+
+    /** A deadline can move without a workflow event. Replace only posting reasons between sweep passes. */
+    Display display(WorkItemEvent item) {
+        WorkExecution execution = item.progress().execution();
+        if ("review".equals(item.phase()) && "active".equals(item.workflowStatus())
+                && execution != null && execution.pullRequest() != null) {
+            Observation current = observe(item, false);
+            if (posting(current.reason()) || posting(item.reason())) {
+                return new Display(current.reason() == null ? "review_result_pending" : current.reason(),
+                        current.postNextAttemptAt());
+            }
+        }
+        return new Display(item.reason(), null);
+    }
+
+    private static boolean posting(String reason) {
+        return reason != null && reason.startsWith("review_post_");
+    }
 
     Observation now(WorkItemEvent item) {
+        return observe(item, true);
+    }
+
+    private Observation observe(WorkItemEvent item, boolean evidence) {
         try (Connection c = dataSource.getConnection()) {
-            return read(c, item, QUERY);
+            return read(c, item, evidence, false);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 
     /** {@link #now} under a share lock on the row, held until the caller's transaction ends. */
     Observation locked(Connection c, WorkItemEvent item) throws SQLException {
-        return read(c, item, QUERY + " FOR SHARE");
+        return read(c, item, true, true);
     }
 
-    private Observation read(Connection c, WorkItemEvent item, String query) throws SQLException {
+    private Observation read(Connection c, WorkItemEvent item, boolean evidence, boolean lock) throws SQLException {
+        String query = HEADER + (evidence ? DETAILS : "") + SOURCE + (lock ? " FOR SHARE" : "");
         WorkExecution execution = item.progress().execution();
         try (PreparedStatement ps = c.prepareStatement(query)) {
             ps.setObject(1, item.repositoryId());
             ps.setLong(2, execution.pullRequest().number());
             try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) return new Observation(null, null, null, "review_result_pending", null, 0, false);
+                if (!rs.next()) return new Observation(null, null, null, "review_result_pending", null, 0, false, null);
+                String reason = reasonOf(rs, execution.head(), evidence);
+                var next = posting(reason) && "pending".equals(rs.getString("post_state"))
+                        ? rs.getTimestamp("post_resume_at").toInstant() : null;
                 return new Observation(rs.getString("review_id"), rs.getString("workspace"), rs.getString("slug"),
-                        reasonOf(rs, execution.head()), rs.getString("run_token"), rs.getInt("run_round"), open(rs));
+                        reason, rs.getString("run_token"), rs.getInt("run_round"), open(rs), next);
             }
         }
     }
 
-    private String reasonOf(ResultSet rs, String head) throws SQLException {
+    private String reasonOf(ResultSet rs, String head, boolean evidence) throws SQLException {
         // A review of this head that is still running, or that failed, says so: "the review and its posted
         // result do not both cover this build" is true then, and told the operator nothing (item #41).
         String status = rs.getString("status");
         if (!head.equals(rs.getString("commit_sha"))) return "review_head_not_observed";
-        if ("failed".equals(status)) return "review_failed";
+        if ("failed".equals(status)) {
+            if (!"failed".equals(rs.getString("post_state"))) return "review_failed";
+            return posts.readable(rs.getString("review_id"), head, rs.getString("run_token"), rs.getString("held_post"))
+                    ? "review_post_failed" : "review_post_unavailable";
+        }
+        // retry_at also holds a dispatch lease. Only a scheduled posting pause has a visible deadline.
+        if ("reviewing".equals(status) && "pending".equals(rs.getString("post_state"))
+                && rs.getString("run_token") != null && rs.getTimestamp("post_resume_at") != null
+                && rs.getTimestamp("retry_at") != null && rs.getTimestamp("archived_at") == null) {
+            return switch (rs.getString("post_wait_reason")) {
+                case "pacing" -> "review_post_pacing";
+                case "content_creation" -> "review_post_content_creation";
+                case "backoff" -> "review_post_backoff";
+                case null, default -> "review_in_progress";
+            };
+        }
         // Only a review on its way is in progress. Refused, cancelled, superseded and observed reviews are
         // over, and saying "reviewing now" about them for ever is what item #41 set out to stop.
         if (ChecksWaitStatus.WAITING.equals(status) && rs.getBoolean("conflicting")) return CONFLICT;
@@ -75,7 +127,7 @@ public class WorkReviewStatusReader {
         if (!head.equals(rs.getString("last_posted_commit"))) return "review_head_not_observed";
         if (rs.getBoolean("degraded")) return "review_result_pending";
         if (!open(rs)) return "review_pr_not_open";
-        return evidenceReadable(rs) ? null : "review_evidence_unreadable";
+        return !evidence || evidenceReadable(rs) ? null : "review_evidence_unreadable";
     }
 
     private static boolean open(ResultSet rs) throws SQLException {

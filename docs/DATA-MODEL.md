@@ -297,6 +297,16 @@ Failure waits use `content_creation` or `backoff`. Both deadline columns take th
 outstanding pacing deadline, policy backoff and valid provider delay. A terminal posting failure
 sets `failed`, clears `retry_at` and retains the encrypted command and recovery deadline in
 `post_resume_at`. A failed row cannot be claimed automatically.
+
+For an active work item in review, both work-item GETs read the delivered PR and head.
+The current run supplies `reason` (`review_post_pacing`, `review_post_content_creation` or
+`review_post_backoff`) and `postNextAttemptAt` (an ISO instant). The Review step shows the
+time in the browser's time zone. Dispatch, completion and supersession clear the display.
+A terminal failure has no scheduled attempt. It reports `review_post_failed` for a readable
+saved command or `review_post_unavailable` for missing, mismatched or unreadable data.
+The recovery minimum stays private. V167 sends committed changes to the work-item feed
+for active reviews in the repository, including when only the deadline changes.
+
 Matching completion sets `posted` and removes the command. A change of head or run token retires the
 previous run's hold and resets the phase and due time. The migration recognizes matching V142 holds
 and scheduled post failures. It schedules no historical failures and cannot restore discarded commands.

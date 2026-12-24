@@ -47,6 +47,7 @@ class WorkItemChangeCoverageTest {
 
     private static final Set<String> ITEM = Set.of("work_item", "work_item_gate", "work_run_effect", "work_land_effect",
             "work_item_preparation_attempt", "work_tracker_outbox", "work_step_summary", "work_item_artifact", "work_review_fix",
+            "review_status", "review_checks_wait", "review_post_pending",
             "work_check_log_notice", "factory_run", "llm_charge");
     private static final Set<String> SHARED = Set.of("repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor",
             "scm_provider", "repository_account");
@@ -160,7 +161,7 @@ class WorkItemChangeCoverageTest {
                 // Deleting a key asks whether a review round recorded it.
                 "review_key_use",
                 // The attention feed's reads, reached through AttentionBroadcaster from writers.
-                "app_setting", "dlq_entry", "review_status", "work_delivery_effect")) {
+                "app_setting", "dlq_entry", "work_delivery_effect")) {
             exempt.put(table, ACTION_ONLY);
         }
         return Map.copyOf(exempt);
