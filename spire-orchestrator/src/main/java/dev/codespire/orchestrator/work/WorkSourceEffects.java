@@ -13,22 +13,26 @@ import jakarta.transaction.Transactional;
 import javax.sql.DataSource;
 import java.sql.*;
 import java.util.*;
-import java.util.concurrent.*;
 
 /**
- * One durable write claim. Uncertain outcomes are inspected, never blindly sent a second time.
+ * One durable write claim. Uncertain outcomes are inspected, never blindly sent a second time. Only a write that is
+ * proved never sent ({@link WorkSourceException#nothingWritten}) is tried again.
  *
- * <p>Two classes of row (M4 land, spec §7.7, A1). A {@code phase} row is bound to the revision and phase that
+ * <p>Four classes of row (M4 land, spec §7.7, A1). A {@code phase} row is bound to the revision and phase that
  * enqueued it and to that phase's current policy mode. A {@code post_land} row is the ticket after land: enqueued
  * with WORK_ITEM_LANDED and sent whatever the item's phase or status afterwards, checked against the repository's
  * ticket rule instead of a phase mode. A {@code draft} row (M4 slice 3) is a written specification or plan on the
  * ticket: bound to the generation and the draft attempt, sent like a post-land comment whatever the item does next, and
- * refused by a takeover or a new generation.
+ * refused by a takeover or a new generation. A {@code reply} row tells a person why their command did nothing: sent as a
+ * draft row is, and kept through a takeover. It is sent only while everyone who reads the ticket can read the comment
+ * it answers, which the tracker says just before the write ({@link WorkSource#reply}).
  */
 @ApplicationScoped
 public class WorkSourceEffects {
     private static final org.jboss.logging.Logger LOG=org.jboss.logging.Logger.getLogger(WorkSourceEffects.class);
-    static final String PHASE="phase", POST_LAND="post_land", DRAFT="draft";
+    static final String PHASE="phase", POST_LAND="post_land", DRAFT="draft", REPLY="reply";
+    /** The reason of a reply that will never be sent, because not everyone may read the comment it answers. */
+    static final String COMMENT_NOT_OPEN="comment_not_open";
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
     @Inject WorkSourceRegistry sources;
@@ -37,10 +41,16 @@ public class WorkSourceEffects {
     @Inject ObjectMapper mapper;
     @Inject EncryptionService encryption;
     @Inject LandSettings landSettings;
+    @Inject WorkClock clock;
     public enum Kind { COMMENT, TRANSITION }
-    public record Intent(Kind kind, String value) {}
+    /** @param invitation what a comment ends with only while its decision is still open; null for none and in older rows */
+    public record Intent(Kind kind, String value, WorkInvitation invitation) {
+        public Intent(Kind kind, String value) { this(kind,value,null); }
+    }
+    /** A phase decision's row: its identity, and the item at the revision that decided it. */
+    record PhaseRow(UUID id, String itemId, long revision, Intent intent) {}
     public record Status(UUID id, String state, String remoteId, String reason) {}
-    private record Pending(UUID id, String item, long generation, long revision, String phase, Intent intent, String state, String effectClass) {}
+    private record Pending(UUID id, String item, long generation, long revision, String phase, Intent intent, String state, String effectClass, String answers) {}
     /** A post-land row: the landed item, the revision WORK_ITEM_LANDED holds, and what to send. */
     record PostLand(WorkItemEvent landed, long revision, Intent intent) {}
     /** The item an effect writes to and the source whose tracker it is written through. */
@@ -50,8 +60,12 @@ public class WorkSourceEffects {
 
     /** Called by a phase decision's transaction; it is not an HTTP permission bypass. */
     @Transactional
-    public void enqueue(UUID id, String itemId, long revision, Kind kind, String value) {
-        if (id == null || kind == null || value == null || value.isBlank()) throw new IllegalArgumentException("A tracker effect identity and value are required");
+    public void enqueue(UUID id, String itemId, long revision, Kind kind, String value) { enqueue(new PhaseRow(id,itemId,revision,new Intent(kind,value))); }
+
+    @Transactional
+    void enqueue(PhaseRow row) {
+        UUID id=row.id(); String itemId=row.itemId(); long revision=row.revision(); Intent intent=row.intent();
+        if (id == null || intent.kind() == null || intent.value() == null || intent.value().isBlank()) throw new IllegalArgumentException("A tracker effect identity and value are required");
         WorkItemEvent item = store.load(itemId);
         if (item == null) throw new IllegalArgumentException("The work item does not exist");
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
@@ -59,11 +73,11 @@ public class WorkSourceEffects {
                 SELECT ?,id,generation,revision,phase,? FROM work_item WHERE id=? AND revision=?
                 ON CONFLICT(effect_id) DO NOTHING
                 """)) {
-            ps.setObject(1,id); ps.setBytes(2,encode(id,new Intent(kind,value)));
+            ps.setObject(1,id); ps.setBytes(2,encode(id,intent));
             ps.setString(3,itemId); ps.setLong(4,revision);
             if (ps.executeUpdate() == 0) {
                 Pending existing = load(id);
-                if (existing == null || !existing.item().equals(itemId) || existing.revision() != revision || !existing.intent().equals(new Intent(kind,value)))
+                if (existing == null || !existing.item().equals(itemId) || existing.revision() != revision || !existing.intent().equals(intent))
                     throw new IllegalArgumentException("Effect identity or work-item revision changed");
             }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
@@ -94,22 +108,6 @@ public class WorkSourceEffects {
         }
     }
 
-    /** A written artifact's comment: the item, the draft attempt that wrote it, and the text to post. */
-    record DraftComment(String itemId, UUID attempt, String text) {}
-
-    /** On the caller's connection, in the transaction that records the artifact; a redelivery finds its {@link #draftId row}. */
-    void enqueueDraft(Connection c, DraftComment row) throws SQLException {
-        UUID id = draftId(row.attempt());
-        try (PreparedStatement ps = c.prepareStatement("""
-                INSERT INTO work_tracker_outbox(effect_id,work_item_id,generation,item_revision,phase,payload,effect_class)
-                SELECT ?,id,generation,revision,phase,?,'draft' FROM work_item WHERE id=?
-                ON CONFLICT(effect_id) DO NOTHING
-                """)) {
-            ps.setObject(1,id); ps.setBytes(2,encode(id,new Intent(Kind.COMMENT,row.text()))); ps.setString(3,row.itemId());
-            ps.executeUpdate();
-        }
-    }
-
     /** One comment per draft attempt. */
     static UUID draftId(UUID attempt) {
         return UUID.nameUUIDFromBytes(("draft-comment:"+attempt).getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -118,22 +116,6 @@ public class WorkSourceEffects {
     /** One post-land row per item, generation and kind: a landing is recorded once per generation (spec §7.9). */
     static UUID postLandId(String itemId, long generation, Kind kind) {
         return UUID.nameUUIDFromBytes(("post-land:"+itemId+":"+generation+":"+kind).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-    }
-
-    /**
-     * The ticket comment after land (spec §7.7). {@code handle} is the merger's observed handle, null when it could
-     * not be resolved: a stable id means nothing to a reader, so it is never printed. Under the close rule the close
-     * follows, and the sentence that the status is unchanged would contradict it.
-     */
-    static String landedCommentKeepingStatus(WorkLanding landing, String handle) {
-        return landedCommentBeforeClose(landing, handle)+" The ticket status is unchanged so testing can follow.";
-    }
-
-    /** The close that follows says the rest, so the comment does not say the status is unchanged. */
-    static String landedCommentBeforeClose(WorkLanding landing, String handle) {
-        String merger = WorkLanding.FACTORY.equals(landing.mergedBy()) ? "the factory" : handle == null || handle.isBlank() ? "a person" : handle;
-        String link = landing.pullRequest().url() == null ? "pull request #"+landing.pullRequest().number() : landing.pullRequest().url();
-        return "Merged by "+merger+": "+link+" ("+landing.mergeCommit().substring(0,7)+").";
     }
 
     /** The transition that closes a ticket of this source type; the per-type words live in the composition root. */
@@ -166,8 +148,8 @@ public class WorkSourceEffects {
         WorkSourceRegistry.Source source=sources.get(item.sourceId()).orElseThrow();
         if(!source.enabled()) { mark(id,effect.state(),effect.state().equals("pending")?"refused":"uncertain",null,"source_unavailable");return false; }
         if(effect.state().equals("uncertain")) return recover(effect,item,source);
-        // A draft comment is sent as a post-land comment is: only the generation must still match.
-        if(POST_LAND.equals(effect.effectClass()) || DRAFT.equals(effect.effectClass())) return dispatchPostLand(effect,item,source);
+        // A draft comment or a reply is sent as a post-land comment is: only the generation must still match.
+        if(Set.of(POST_LAND,DRAFT,REPLY).contains(effect.effectClass())) return dispatchPostLand(effect,item,source);
         Optional<WorkPolicy.Phase> phase=phase(item.phase());
         // A phase row on an item past its phases (complete) has no mode to check; it is refused, never thrown on every pass.
         if(phase.isEmpty() || phase(effect.phase()).isEmpty()) { mark(id,"pending","refused",null,"unknown_phase");return false; }
@@ -227,27 +209,51 @@ public class WorkSourceEffects {
 
     private boolean send(Pending effect,Ticket ticket,Claim claim) {
         UUID id=effect.id();
-        boolean claimed=QuarkusTransaction.requiringNew().call(()-> {
+        boolean reply=effect.effectClass().equals(REPLY);
+        if(reply && effect.answers()==null) { mark(id,"pending","refused",null,COMMENT_NOT_OPEN);return false; }
+        // Building a client can read the tracker. A failure here wrote nothing, so the row stays pending and the sweep tries it again.
+        WorkSource client=WorkEffectAttempt.bounded(()->sources.client(ticket.source()));
+        boolean comment=effect.intent().kind()==Kind.COMMENT;
+        if(comment && !client.capabilities().contains(WorkSource.Capability.COMMENT)) { mark(id,"pending","refused",null,"comment_unsupported");return false; }
+        String value=QuarkusTransaction.requiringNew().call(()-> {
             try(Connection c=dataSource.getConnection()) {
-                if(!claim.holds(c))return false;
+                if(!claim.holds(c))return null;
+                String settled=settle(c,effect);
                 // Commit uncertainty BEFORE the HTTP call: a killed process cannot later resend it.
-                return mark(id,"pending","uncertain",null,"write_outcome_unknown");
+                return mark(id,"pending","uncertain",null,"write_outcome_unknown")?settled:null;
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         });
-        if(!claimed)return false;
+        if(value==null)return false;
         try {
-            String remote=bounded(()-> {
-                WorkSource client=sources.client(ticket.source());
-                if(effect.intent().kind()==Kind.COMMENT)return client.comment(ticket.item().issue(),effect.intent().value(),id.toString());
-                client.transition(ticket.item().issue(),effect.intent().value(),id.toString());return "transition-confirmed";
+            String remote=WorkEffectAttempt.bounded(()-> {
+                if(reply)return client.reply(ticket.item().issue(),new WorkSource.Reply(effect.answers(),value,id.toString()));
+                if(comment)return client.comment(ticket.item().issue(),value,id.toString());
+                client.transition(ticket.item().issue(),value,id.toString());return "transition-confirmed";
             });
+            if(reply && remote==null) { mark(id,"uncertain","refused",null,COMMENT_NOT_OPEN);return false; }
             return mark(id,"uncertain","sent",remote,null);
-        }catch(RuntimeException unknown){mark(id,"uncertain","uncertain",null,"write_outcome_unknown");return false;}
+        }catch(RuntimeException failure) {
+            if(failure instanceof WorkSourceException known && known.nothingWritten())
+                WorkEffectAttempt.release(dataSource,store,new WorkEffectAttempt.Unsent(id,effect.item(),effect.effectClass().equals(DRAFT),encode(id,effect.intent())));
+            else mark(id,"uncertain","uncertain",null,"write_outcome_unknown");
+            return false;
+        }
+    }
+
+    /** The words to send, decided and stored inside the claim, so a recovery looks for exactly the words that were sent. */
+    private String settle(Connection c,Pending effect) throws SQLException {
+        WorkInvitation invitation=effect.intent().invitation();
+        if(invitation==null)return effect.intent().value();
+        String text=effect.intent().value()+(invitation.stands(c,effect.item(),clock.now())?invitation.text():"");
+        try(PreparedStatement ps=c.prepareStatement("UPDATE work_tracker_outbox SET payload=? WHERE effect_id=? AND state='pending'")) {
+            ps.setBytes(1,encode(effect.id(),new Intent(effect.intent().kind(),text)));ps.setObject(2,effect.id());ps.executeUpdate();
+        }
+        return text;
     }
 
     private boolean recover(Pending effect,WorkItemEvent item,WorkSourceRegistry.Source source) {
         try {
-            String found=bounded(()-> {
+            String found=WorkEffectAttempt.bounded(()-> {
                 WorkSource client=sources.client(source);
                 if(effect.intent().kind()==Kind.COMMENT)return client.findComment(item.issue(),effect.intent().value(),effect.id().toString());
                 return client.transitionApplied(item.issue(),effect.intent().value(),effect.id().toString())?"transition-confirmed":null;
@@ -266,10 +272,10 @@ public class WorkSourceEffects {
         return Arrays.stream(WorkPolicy.Phase.values()).filter(phase->phase.name().equalsIgnoreCase(name)).findFirst();
     }
     private Pending load(UUID id) {
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT work_item_id,generation,item_revision,phase,payload,state,effect_class FROM work_tracker_outbox WHERE effect_id=?")) {
+        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT work_item_id,generation,item_revision,phase,payload,state,effect_class,reply_comment_id FROM work_tracker_outbox WHERE effect_id=?")) {
             ps.setObject(1,id);try(ResultSet rs=ps.executeQuery()) {
                 if(!rs.next())return null;
-                return new Pending(id,rs.getString(1),rs.getLong(2),rs.getLong(3),rs.getString(4),mapper.readValue(encryption.decrypt(rs.getBytes(5),aad(id)),Intent.class),rs.getString(6),rs.getString(7));
+                return new Pending(id,rs.getString(1),rs.getLong(2),rs.getLong(3),rs.getString(4),mapper.readValue(encryption.decrypt(rs.getBytes(5),aad(id)),Intent.class),rs.getString(6),rs.getString(7),rs.getString(8));
             }
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         catch(java.io.IOException invalid){throw new IllegalStateException("Cannot decode tracker effect",invalid);}
@@ -285,13 +291,9 @@ public class WorkSourceEffects {
             ps.setObject(1,id);ps.executeUpdate();
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
     }
-    private byte[] encode(UUID id,Intent intent) {
+    byte[] encode(UUID id,Intent intent) {
         try { return encryption.encrypt(mapper.writeValueAsBytes(intent),aad(id)); }
         catch(java.io.IOException invalid){throw new IllegalStateException("Cannot encode tracker effect",invalid);}
     }
     private static String aad(UUID id){return "work-tracker-effect:"+id;}
-    private static <T> T bounded(Callable<T> call) {
-        FutureTask<T> task=new FutureTask<>(call);Thread.ofVirtual().start(task);
-        try{return task.get(20,TimeUnit.SECONDS);}catch(Exception failure){task.cancel(true);if(failure instanceof InterruptedException)Thread.currentThread().interrupt();throw new WorkSourceException("Tracker effect outcome is unknown");}
-    }
 }

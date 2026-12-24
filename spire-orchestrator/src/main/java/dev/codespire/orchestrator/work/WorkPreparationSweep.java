@@ -56,7 +56,7 @@ public class WorkPreparationSweep {
     @Inject dev.codespire.orchestrator.factory.AgentInternetSettings internet;
     @Inject RepositoryAccounts accounts;
     @Inject ProviderClients clients;
-    @Inject WorkSourceEffects effects;
+    @Inject WorkPreparationComments comments;
     @Inject BuildSetupChecks checks;
 
     /** Read-then-write, so a slow forge cannot hold an item lock; the write re-checks under the lock. */
@@ -246,7 +246,7 @@ public class WorkPreparationSweep {
             return refuse(id, generation, expectedRevision, refusal);
         }
         clear(id, generation);
-        comment(id, item);
+        comments.enqueue(id);
         // The reason is the workflow's own: a plan gate opens as approval_required, an autonomous item
         // goes straight on. Both are prepared; only the sentence differs.
         return new Result(true, outcome.reason());
@@ -260,37 +260,6 @@ public class WorkPreparationSweep {
         var source = sources.get(item.sourceId()).orElseThrow(() -> new IllegalStateException("source_unavailable"));
         RepoRef repository = source.repository();
         return clients.diffSource(account).fetchBranchHead(repository, branch);
-    }
-
-    /**
-     * The readable copy on the ticket. It is an EFFECT, not a write here: the outbox owns the retry and
-     * the uncertain-write recovery, and a comment that fails must never undo a registration that
-     * succeeded.
-     */
-    private void comment(String id, WorkItemEvent item) {
-        if (!sources.get(item.sourceId()).map(source -> sources.client(source).capabilities()
-                .contains(WorkSource.Capability.COMMENT)).orElse(false)) return;
-        // ONE snapshot: the text and the revision it is enqueued against come from the same read, so
-        // they cannot describe different preparations. Taking them from two reads let a replacement
-        // between the two put the earlier preparation's words under the later one's authority.
-        var history = store.history(id);
-        if (history.isEmpty()) return;
-        long revision = history.size();
-        WorkItemEvent prepared = (WorkItemEvent) history.getLast().payload();
-        if (prepared.preparation() == null) return;
-        var winner = prepared.preparation();
-        String text = "Prepared by the factory from this ticket.\n\n"
-                + "- Specification digest: `" + winner.specification().sha256() + "`\n"
-                + "- Plan: one step, built from " + winner.harness() + " on " + winner.model()
-                + (winner.toolchain() == null ? "" : " in the agent image " + winner.toolchain()) + "\n"
-                + "- Starts from `" + winner.baseBranch() + "` at `" + winner.baseCommit() + "`\n\n"
-                + "Editing this ticket does not change what was prepared; prepare it again to pick up an edit." + WorkDraftComments.internet(winner.agentInternet());
-        try { effects.enqueue(UUID.randomUUID(), id, revision, WorkSourceEffects.Kind.COMMENT, text); }
-        catch (RuntimeException failure) {
-            // The preparation stands. A missing comment is worth a log line, not an undone registration.
-            LOG.warnf("work item %s was prepared but its tracker comment could not be queued (%s)",
-                    id, failure.getClass().getSimpleName());
-        }
     }
 
     /**

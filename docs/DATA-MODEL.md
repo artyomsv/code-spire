@@ -139,6 +139,14 @@ invalidating milestones refuse a pending row with `work_item_invalidated`, as fo
 after the switch (A16). It widens the V93 `work_tracker_outbox.effect_class` CHECK with `draft`: a ticket comment
 carrying a written specification or plan, bound to the generation and the draft attempt, never the item revision.
 The plan named this migration V97; slice 4 took that number for `ARTIFACT_MISSING`.
+V175 widens the same CHECK with `reply`: the answer to a refused ticket command, bound to the generation. Its id is derived from the
+item, the channel and the delivery, and it commits with that delivery's `work_activity_receipt`, so there is one reply per delivery at most:
+a comment that is restricted, or whose readers are not known, has the receipt and no row, and so has a command on a pull request whose
+readers are not the ticket's. V175 also adds `work_tracker_outbox.reply_comment_id`: the comment a reply answers, null in every other class. The tracker is
+asked about it just before the write. When the comment is no longer open to every reader of the ticket, or the column is null, the row
+ends `refused` with the reason `comment_not_open`, and the receipt stays as it is.
+A comment that offers commands keeps them apart in its encrypted payload (`invitation`: the gate, its version and the text). The outbox adds
+them when it sends the row, while that gate is open, and stores the final text in the same transaction.
 
 What the row holds (slice 6): the dispatcher's claim writes `run_id`, `provisional_digest` and `setup_revision`
 before the send. The automatic retry is a new row, inserted with `DRAFT_RETRY_REQUESTED`, whose `retry_of` names the

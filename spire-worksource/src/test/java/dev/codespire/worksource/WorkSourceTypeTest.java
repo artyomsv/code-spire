@@ -13,4 +13,12 @@ class WorkSourceTypeTest {
         assertFalse(WorkSourceType.GITHUB.mayPollActivities());
         assertFalse(WorkSourceType.GITLAB.mayPollActivities());
     }
+
+    /** A guest of a private GitLab project reads its issues and not its merge requests. */
+    @Test
+    void onlyAForgeWithOneSetOfReadersMayAnswerAPullRequestOnATicket() {
+        assertTrue(WorkSourceType.GITHUB.pullRequestsHaveTheReadersOfTickets());
+        assertFalse(WorkSourceType.GITLAB.pullRequestsHaveTheReadersOfTickets());
+        assertFalse(WorkSourceType.JIRA.pullRequestsHaveTheReadersOfTickets());
+    }
 }

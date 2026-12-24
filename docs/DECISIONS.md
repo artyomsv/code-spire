@@ -1467,6 +1467,26 @@ A command that fails its authorization checks cannot borrow the gate-answer exce
 and PR-review channels must prove their own stable actor and current artifact/head before entering
 the same decision boundary; the dashboard permission does not grant them authority.
 
+*Amended 2026-12-24 (artyomsv/code-spire#621, artyomsv/code-spire#614).* Takeover is a push to the branch or an activity on the
+pull request. A comment on the ticket never suspends an item: the first people who used the channel typed `/approve`, and the
+factory stopped the work they wanted to continue. A command never suspends either, on the ticket or, from a person with push access,
+on the pull request; a refused one gets a reply on the ticket with the reason, when the ticket's readers can read the command. A ticket command may also be the word alone. It then
+binds the one open gate as the factory reads the comment, and only when the comment is more than 30 seconds newer than that gate.
+The tracker stamps the comment and the factory stamps the gate, so this is an assumption about two clocks and not a proof: a comment
+written before the gate can still pass when the tracker's clock is more than 30 seconds ahead and the delivery is late too. Only the
+long form names what its writer read, and it keeps its exact check. The factory does not order the comment against its own comment
+on the ticket, because most decisions post none. Every offered command is bound to one gate, and a comment that waited until that
+gate ended is sent without it. An unreadable permission gives
+no authority and does not suspend. Only a measured refusal leaves a pull request comment to the takeover rule.
+A comment that only some people can read, or whose readers are not known, gets no reply: the reply names the command and everyone who reads
+the ticket reads it. The same rule holds for a command on a pull request. The ticket answers it only when both are in one repository of one
+forge, by the stored kind, host and repository, and when that kind of forge gives issues and pull requests the same readers: GitHub does,
+GitLab does not, and a Jira project can have other readers. A reply on the pull request itself was not built: the command keeps its receipt, and the
+dashboard shows the decision. A reply with the same restriction was rejected. Each tracker states the restriction in its own way, the
+factory's account may not be allowed to set it, and a reply that loses it on the way discloses the command.
+The readers of a comment can change while its reply waits, so the answer from the time of the command is not enough: `WorkSource.reply` names the
+comment, and its adapter asks the tracker last, just before the write. Only a clear yes posts. A tracker that cannot restrict one comment (GitHub) is not asked, which costs it no request.
+
 All three channels enter `ResolveGate` and persist `GATE_RESOLVED`. Tracker answers require an exact
 `/approve <gate-id> <generation> <artifact>` or `/reject` command (`-` explicitly binds an absent
 artifact), by a person allowed in that source. Signed GitHub/GitLab comments and authenticated Jira

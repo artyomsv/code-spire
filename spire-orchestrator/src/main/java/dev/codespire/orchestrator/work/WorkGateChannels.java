@@ -2,9 +2,11 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.*;
 import dev.codespire.contract.work.*;
+import dev.codespire.orchestrator.factory.FixAuthorization;
 import dev.codespire.orchestrator.factory.FixPermissionService;
 import dev.codespire.orchestrator.provider.*;
 import dev.codespire.orchestrator.repository.RepositoryAccounts;
+import dev.codespire.worksource.SlashCommand;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import javax.sql.DataSource;
@@ -24,6 +26,8 @@ public class WorkGateChannels {
     @Inject WorkLandObservations observations;
     @Inject WorkLandTransitions landTransitions;
     @Inject DataSource dataSource;
+    @Inject WorkTicketCommands ticketCommands;
+    @Inject WorkCommandReplies replies;
 
     public String tracker(WorkSourceRegistry.Source source,WorkSourceDelivery delivery) {
         return tracker(source,delivery,null);
@@ -36,24 +40,9 @@ public class WorkGateChannels {
         if(item==null || !item.sourceId().equals(source.id()) || !item.issue().ref().equals(signal.issue().ref()))return null;
         String key=activity.id();
         if(received(id,"tracker",key))return id;
-        if(activity.retired()){control.trackerActivity(id,activity,interval);return id;}
-        var answer=activity.answer();
-        if(answer!=null && source.allowedActors().contains(activity.actorId())) {
-            WorkGate gate;
-            try {gate=transitions.gateFromHistory(id,answer.gateId());}
-            catch(jakarta.ws.rs.NotFoundException absent){gate=null;}
-            if(gate!=null && gate.generation()==answer.generation() && Objects.equals(gate.artifact(),answer.artifact())) {
-                var result=transitions.answer(new ResolveGate(gate.id(),gate.version(),key,answer.approve(),null,
-                        activity.actorId(),ResolveGate.Channel.TRACKER,answer.generation(),answer.artifact()),null,interval);
-                // Refused for good, although it is a 503: the person comments again when the store answers. An outage lasts hours,
-                // and a comment that is tried again meanwhile is lost with its message, or keeps every later one waiting.
-                boolean isRefused=WorkRetryStores.SILENT.equals(result.reason());
-                if(result.status()>=500 && !isRefused)throw new jakarta.ws.rs.ServiceUnavailableException(result.reason());
-                if("activity_interval_ended".equals(result.reason()))return id;
-                receipt(id,"tracker",key,"gate_answer:"+result.reason());return id;
-            }
-        }
-        control.trackerActivity(id,activity,interval);return id;
+        if(activity.retired())control.trackerRetired(id,key,interval);
+        else ticketCommands.accept(new WorkTicketCommands.Comment(item,source,activity,interval));
+        return id;
     }
 
     public boolean approvalAvailable(UUID repository) {
@@ -76,12 +65,42 @@ public class WorkGateChannels {
             if("approval".equals(activity.kind())) {
                 approval(item,source,activity,delivery);continue;
             }
-            if("comment".equals(activity.kind()) && activity.fixCommand()
-                    && permissions.authorize(repository,activity.actorId()).allowed()) {
-                receipt(id,"scm",delivery,"authorized_fix");continue;
-            }
+            if("comment".equals(activity.kind()) && command(item,activity,delivery))continue;
             control.scmActivity(id,activity,delivery);
         }
+    }
+
+    /**
+     * A factory or reviewer command on the pull request is a request to the bot, never a takeover. Only a person who was
+     * read as not allowed falls through, and their comment counts as any other. When the permission could not be read the
+     * command is recorded and nothing else happens: it moved no code, so a forge outage must not stop the work.
+     *
+     * @return whether the comment was a command and is settled
+     */
+    private boolean command(WorkItemEvent item,IntegrationEvent.RepositoryActivity activity,String delivery) {
+        ActivityCommand typed=activity.command();
+        if(typed==null && !activity.fixCommand())return false;
+        String word=activity.fixCommand()?SlashCommand.FIX:typed.word();
+        boolean bot=activity.attribution()!=null && activity.attribution().bot()
+                || item.control()!=null && item.control().machine(activity.actorId())
+                || control.currentMachine(item.repositoryId(),activity.actorId());
+        boolean fix=SlashCommand.FIX.equals(word);
+        if(bot && !fix)return false;
+        // The /fix list decides /fix only; every other command needs the push access that the forge reports.
+        FixAuthorization.Decision decision=fix?permissions.authorize(item.repositoryId(),activity.actorId())
+                :permissions.authorizePush(item.repositoryId(),activity.actorId());
+        if(!decision.allowed()) {
+            boolean unread=Set.of(FixAuthorization.Reason.PERMISSION_UNAVAILABLE,FixAuthorization.Reason.REPOSITORY_UNAVAILABLE)
+                    .contains(decision.reason());
+            if(bot || !unread)return false;
+            receipt(item.workItemId(),"scm",delivery,"command_permission_unknown");
+        } else if(SlashCommand.answers(word))
+            replies.refuse(new WorkCommandReplies.Refusal(item.workItemId(),"scm",delivery,word,"command_on_pull_request",
+                    typed.unrestricted()?activity.commentId():null),null);
+        // The reviewer's own webhook runs a command in a comment and answers there. It reads no review summary, so one
+        // written there runs nothing.
+        else receipt(item.workItemId(),"scm",delivery,fix?"authorized_fix":"authorized_command");
+        return true;
     }
 
     static boolean linked(WorkItemEvent item,IntegrationEvent.RepositoryActivity activity) {

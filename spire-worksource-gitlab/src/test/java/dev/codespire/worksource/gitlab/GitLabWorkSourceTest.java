@@ -107,6 +107,19 @@ class GitLabWorkSourceTest {
         api.verify(postRequestedFor(urlEqualTo(path+"/notes")).withHeader("Authorization",equalTo("Bearer TEST-token"))
                 .withRequestBody(containing("<!-- work-effect:TEST-effect -->")));
     }
+    /** Only a failed read before the write proves that nothing was written. */
+    @Test void onlyAFailureBeforeTheWriteSaysNothingWasWritten() {
+        api.stubFor(post(urlEqualTo(path+"/notes")).willReturn(aResponse().withStatus(500)));
+        api.stubFor(put(urlEqualTo(path)).willReturn(aResponse().withStatus(500)));
+        assertFalse(assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-text","TEST-effect")).nothingWritten());
+        assertFalse(assertThrows(WorkSourceException.class,()->source.transition(issue,"close","TEST-effect")).nothingWritten());
+        api.resetRequests();
+        api.stubFor(get(urlPathEqualTo(path+"/notes")).willReturn(aResponse().withStatus(503)));
+        assertTrue(assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-text","TEST-effect")).nothingWritten());
+        api.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(503)));
+        assertTrue(assertThrows(WorkSourceException.class,()->source.transition(issue,"close","TEST-effect")).nothingWritten());
+        api.verify(0,postRequestedFor(urlEqualTo(path+"/notes")));api.verify(0,putRequestedFor(urlEqualTo(path)));
+    }
     @Test void closingUsesTheRealStateEventAndChecksAcknowledgement() {
         api.stubFor(put(urlEqualTo(path)).willReturn(okJson("{\"id\":50001,\"state\":\"closed\"}")));
         source.transition(issue,"close","TEST-effect");

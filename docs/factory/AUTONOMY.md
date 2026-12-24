@@ -303,10 +303,77 @@ A human should never have to learn a new tool to unblock work:
 | Channel | Shape |
 |---|---|
 | **Dashboard** | Approve / reject with a note |
-| **Tracker** | A comment or a label on the ticket, from an allowlisted actor |
+| **Tracker** | A command in a comment on the ticket, from an allowlisted actor ([what it needs](#comments-and-commands-on-the-ticket)) |
 | **Pull request** | Approving the review approves the `land` gate |
 
 All three write the same `GateResolved` event; the channel is recorded as an attribute.
+
+### Comments and commands on the ticket
+
+A person answers a decision on the ticket with a command that is the whole comment. The person must be on the source's
+list of allowed people.
+
+| Form | What it needs |
+|---|---|
+| `/approve <gate-id> <generation> <artifact>` or `/reject` with the same values | The values of the open decision. `-` stands for no artifact. The dashboard shows the command. The factory's comment with a specification, a plan or a preparation ends with both, when that text opens a decision |
+| `/approve` or `/reject` alone, in lower case | Exactly one open decision on the item, and a comment written more than 30 seconds after that decision opened. It answers the version and the artifact that are open when the factory reads the comment |
+
+On a decision about a failed or unproven check, `/approve` means **Retry build** and `/reject` means **Stop**.
+Ordinary words never answer a decision, and no comment on the ticket suspends the item (artyomsv/code-spire#614).
+
+| Item | Any other comment | Command of an allowed person | Command of another person |
+|---|---|---|---|
+| Never admitted (`not_eligible` at intake) | recorded | recorded, no reply | recorded, no reply |
+| At work, no open decision | recorded | refused with a reply | recorded, no reply |
+| `waiting_approval` | recorded | answers the decision, or refused with a reply | recorded, no reply |
+| `suspended`, `stopped`, `failed`, `completed` | recorded | refused with a reply; it does not resume the item | recorded, no reply |
+| `retired` | recorded | recorded, no reply | recorded, no reply |
+
+"Recorded" is a receipt of the delivery. The state, the generation, the open decision and the reservation do not change.
+A deleted or moved ticket is not a comment: it still retires the item in every state.
+
+**Which form to use.** The short form trusts two clocks, the tracker's and the factory's. The 30 seconds cover a normal difference.
+The complete command names the exact text, so it is the safe one when the decision has just changed.
+
+**The account that the factory writes with.** If a person writes as the account the source uses now, or as the one recorded with the item,
+only the complete command counts, and only when that account is on the list of allowed people. The short form is recorded as a comment of
+the factory, and a refused command from that account gets no reply. Give the factory its own account.
+
+**An edited comment on Jira** counts only when its author wrote the last text too. GitHub and GitLab report an edit as an edit, and the factory
+does not read it.
+
+**Jira Cloud** sends no signed comments, so the factory reads them itself, and only while an item is at work or waits. A comment on a
+completed, retired or idle `not_eligible` item is not read, and neither is one written before the item last became
+active. Such a comment gets no receipt and no reply. A comment on another Jira product is never read.
+
+**A refused command** gets one reply on the ticket with the reason and, while a decision that a ticket can answer is open,
+the right command to copy. Reasons are a command that is not complete, a decision that is answered, expired or not of this item, another
+generation or artifact, no open decision, more than one, a comment that is not more than 30 seconds newer than the decision or that has no
+time, a protected-path decision (dashboard only), a build store that gives no answer to Retry build, and `/fix`, `/review` or `/finding`, which work on the pull request. The
+reply never quotes the comment. The factory never replies to its own account, and never twice to one delivery.
+
+**A comment that only some people can read gets no reply** (artyomsv/code-spire#621). Everyone who can read the ticket can read a reply,
+and the reply names the command. So when the comment is restricted, or the factory cannot tell who may read it, its command does what it does
+in any comment, or is refused with its receipt, and the ticket says nothing. The person sees the state on the dashboard.
+A reply can wait, for example while the tracker is down. So the factory asks Jira and GitLab about the comment once more, just before it posts. When
+the comment is restricted or deleted by then, when its GitLab issue became confidential, or when the tracker refuses to show it, the reply is never sent. An outage only
+delays it. A comment that is restricted or deleted after the reply was posted keeps its reply; a person must delete that.
+
+**A command on the pull request** gets its reply on the ticket, so the ticket must have the same readers. That is so only when the ticket is an
+issue of the same GitHub repository. In every other case the command is refused with its receipt, does not suspend the item, and nothing is
+posted: a ticket in Jira or in another repository can have other readers, and on GitLab a guest of a private project reads its issues and not its
+merge requests.
+
+| Tracker | A restricted comment | What the factory does with its command |
+|---|---|---|
+| Jira Cloud | A comment for a role or a group, or an internal comment of a service project | reads it; no reply |
+| GitLab, ticket | An internal note, and every note on a confidential issue. GitLab sends both as **Confidential Note Hook** | does not read it, so the command has no effect |
+| GitLab, merge request | An internal note | reads it when the webhook sends confidential comments; no reply, as for every merge request note |
+| GitHub | There is none | replies as usual; for a pull request only when the ticket is in the same repository |
+| Bitbucket, pull request | There is none | reads it; no reply, because its tickets are in Jira |
+
+A comment that waits while its decision is answered, replaced or expired is sent without the commands. A tracker
+to which the factory cannot write comments gets no reply.
 
 ### Approval deadlines and protected-path refusals
 
@@ -359,7 +426,19 @@ the bound head and the required permissions. A confirmed external merge complete
 the recorded merger, and a close stops it. The factory handles its own merge through the land effect.
 
 External comments never become factory fix targets. The review loop continues to use the factory's
-findings and existing check reporting. Tracker activity follows its own rules.
+findings and existing check reporting.
+
+**A command in a pull request comment is not a takeover.** `/fix`, `/review`, `/finding`, `/approve` and `/reject`
+from a person with push access leave the item as it is (artyomsv/code-spire#621). `/approve` and `/reject` there answer nothing: the
+factory says so on the ticket and gives the right command. If the forge does not answer when the factory asks for the
+person's access, the command is recorded and gets no authority, and work goes on. A person who is known to have no push
+access has no commands, so such a comment is a comment like any other.
+
+GitHub reports a comment in a review thread twice: as the comment and as a review without a text. The factory reads the
+comment and ignores the empty review, so the FACTORY webhook must send **Pull request review comments**. A command in the summary
+of a review does not pause work either, but the reviewer does not read summaries: write it as a comment.
+
+A comment on the **ticket** is never a takeover: see [Comments and commands on the ticket](#comments-and-commands-on-the-ticket).
 
 ## 5. The push gate
 

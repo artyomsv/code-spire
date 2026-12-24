@@ -12,4 +12,15 @@ public enum WorkSourceType {
     public boolean mayPollActivities() {
         return this == JIRA;
     }
+
+    /**
+     * Whether everyone who can read a ticket here can read a pull request of the same repository. Only then may a ticket
+     * say something about a comment on the pull request. GitLab sets the readers of issues and of merge requests apart, and
+     * a guest of a private project reads its issues and not its merge requests. A Jira project holds no pull request. A new
+     * type is false until its permissions say otherwise, and until its {@link WorkSource#reply} can judge a comment on a pull
+     * request too.
+     */
+    public boolean pullRequestsHaveTheReadersOfTickets() {
+        return this == GITHUB;
+    }
 }

@@ -142,11 +142,12 @@ public final class GitHubWorkSource implements WorkSource {
     }
 
     @Override public String comment(WorkIssueLocation issue, String text, String effectId) {
-        requireWritableIssue(issue);
-        String found = findComment(issue,text,effectId);
+        String found = WorkSourceException.beforeWrite(() -> findComment(issue,text,effectId));
         if (found != null) return found;
         return write.comment(issue.issueKey(), text, effectId);
     }
+    /** GitHub has no comment that only some readers of the issue or of the pull request can read, so it is not asked. */
+    @Override public String reply(WorkIssueLocation issue, Reply reply) { return comment(issue, reply.text(), reply.effectId()); }
     @Override public String findComment(WorkIssueLocation issue, String text, String effectId) {
         try { return findCommentBody(issue,text,effectId); }
         catch (RuntimeException failure) { throw unavailable("GitHub comment recovery is unavailable; check the selected account and scope.", failure); }
@@ -173,8 +174,8 @@ public final class GitHubWorkSource implements WorkSource {
         return transitionId.equals(found.ticket().trackerStatus());
     }
     @Override public void transition(WorkIssueLocation issue, String transitionId, String effectId) {
-        requireWritableIssue(issue);
-        if (transitionApplied(issue,transitionId,effectId)) return;
+        boolean applied = WorkSourceException.beforeWrite(() -> transitionApplied(issue,transitionId,effectId));
+        if (applied) return;
         write.transition(issue.issueKey(), issue.ref().issueId(), transitionId);
     }
 

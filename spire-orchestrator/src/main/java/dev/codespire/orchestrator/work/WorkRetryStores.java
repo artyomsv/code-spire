@@ -30,7 +30,7 @@ import javax.sql.DataSource;
 @ApplicationScoped
 public class WorkRetryStores {
 
-    /** Why Retry build was not taken. The dashboard has the words for it; a comment on the ticket gets no answer. */
+    /** Why Retry build was not taken. The dashboard has the words for it; a command on the ticket gets a reply. */
     static final String SILENT = "build_store_silent";
 
     @Inject

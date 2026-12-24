@@ -96,7 +96,7 @@ store ends no item at a check, at a delivery, at a later plan step and at Retry 
   the base. A first build that cannot start for another cause failed its item before this change too.
 - **A retry that waits although its disk is there.** The orchestrator does not know whether the disk is still there, so a silent store holds the retry back then too. The gate is
   open meanwhile and can expire. The queue on the screen does not say that a build waits for a store; the orchestrator's log has the warning.
-  An `/approve` comment on the ticket is refused once and is not tried again; nothing on the ticket says so.
+  An `/approve` comment on the ticket is refused once, with a reply, and is not tried again.
 - **The disk of a build in an `http` store.** That it goes only after the link has ended and the object has opened is tested with stand-ins for the clock and the
   store. The whole wait never ran against a real store, and nobody replaced an object there.
 - **A slow upload with somebody else's `http` link.** Not closed: an upload that began before the link ended and is still being sent after the 15 minutes
@@ -313,6 +313,57 @@ resolve them before the merge, and a merge GitHub still blocks is handed over wi
   the merge goes on. Any other error type counts as a fault: it is tried again each minute, and holds the merge back for 10 minutes at most.
 - **Rules that are only listed.** Signed commits, a merge queue, deployments and others show as "the branch has other rules" when GitHub lists
   them. Which of them it is, and whether the pull request meets it, is not read.
+
+---
+
+## Commands on the ticket (2026-12-24, artyomsv/code-spire#621, artyomsv/code-spire#614)
+
+**The claim.** A person answers a decision with `/approve` or `/reject` alone, a refused command gets one reply with the right
+command, and no comment on a ticket suspends an item.
+
+**Why nothing catches a fault today.** Nothing here ran against a live tracker. The tests use signed payloads that this project
+wrote, and a WireMock GitHub.
+
+- **The time of the comment.** The short form compares the forge's clock with the factory's, and allows a difference of 30 seconds. So a
+  command written in the first 30 seconds of a decision is refused, and so is one from a forge whose clock is behind. The
+  person gets the long command in the reply. The other way round, a comment written before the decision opened can still answer it when
+  the forge's clock is more than 30 seconds ahead and the comment also arrives more than 30 seconds late, which polling on Jira
+  makes normal. No forge's clock was measured. The long command has no such gap.
+- **GitLab.** GitLab has an `/approve` quick action of its own for merge requests. Whether it removes the line from a comment on an issue, so that
+  no webhook text arrives, was not measured. Its two time formats come from its documentation, not from a delivery.
+- **Restricted comments.** A command in one gets no reply. What marks one comes from each forge's documentation and
+  source, not from a delivery captured here: `visibility` and `jsdPublic` on Jira Cloud, `event_type: confidential_note` and the
+  header `Confidential Note Hook` on GitLab. A Jira comment with neither field counts as one that everyone reads. If Jira hid the
+  restriction from the factory's account, the reply would be public. The factory asks Jira and GitLab about the comment again just before it posts
+  the reply (`JiraReplyTest`, `GitLabReplyTest`, `WorkReplyAudienceIT`), and a comment that is restricted, deleted or refused by then gets none. Those answers come
+  from documentation too: `visibility` and `jsdPublic` of one Jira comment, `internal` and `confidential` of one GitLab note, and `confidential` of the issue.
+  **A comment that is restricted or deleted after the reply is posted is not covered:** the reply stays, and it names the command. The moment between
+  the question and the post, one request long, is open in the same way. GitHub is not asked, because it cannot restrict one
+  comment, so a comment deleted there while its reply waits is still answered.
+  On GitLab a command in an internal note or on a confidential issue has no effect on the ticket, because the factory does not read that hook.
+- **A command on a pull request.** The ticket answers it only when both are in the same repository on GitHub. That everyone who reads an
+  issue there can read the pull requests comes from GitHub's permission model, and that GitLab sets the two apart (a guest of a private
+  project reads its issues only) from its documentation. Neither was tried with a second account.
+- **Edited comments on Jira.** A text that another person wrote last has no author for the factory, so it has no authority. That Jira
+  sends `updateAuthor` comes from its documentation, not from a comment edited here.
+- **Bitbucket.** A command on a pull request is checked with the account id of its writer. No Bitbucket delivery was captured for this.
+- **Jira.** The reply and the commands stand in `{noformat}` blocks. Copying from them was not tried.
+- **The comment that opens a decision.** Only a specification, a plan and a preparation post one. The other decisions post nothing on the
+  ticket: there a person uses the word alone or copies the command from the dashboard.
+- **A reply in a review thread on GitHub.** That GitHub sends a review without a body beside each inline comment is known from its
+  behaviour, not from a delivery captured here. The factory ignores that review, so a plain inline comment pauses work only when
+  the webhook also sends "Pull request review comments".
+- **A tracker outage while a command is read.** The factory reads the ticket before it applies an answer. When that read fails, the command of a
+  webhook goes to the dead-letter topic `cs.work-dlq` with no reply, and the person must write it again. On Jira Cloud the next poll reads it again.
+- **An unreadable permission.** A command on the pull request no longer suspends work then. A real outage was not seen.
+
+**What would settle it.** On a test repository, for each tracker: open a plan decision, copy the command from the comment, and
+answer. Repeat with the word alone, with an old comment, with a wrong digest and with `/fix`, and count the replies. Write `/fix` in a comment
+for one role on Jira, and see that the ticket gets no reply; write it in an ordinary Jira comment, and see that it gets one. Stop the
+factory's access to Jira, write one more, restrict it to a role, give the access back, and see no reply. Write `/approve` on
+the pull request of a GitHub ticket, and see one reply on the ticket. Write it on the pull request of a Jira ticket and on a GitLab merge
+request, and see that the ticket gets none while the item stays at its decision. Write a plain
+comment on an item at work and on one that is `not_eligible`, and see that nothing changes.
 
 ---
 
@@ -2486,7 +2537,12 @@ webhook missed during downtime.
 Slice 6 adds a real PostgreSQL tracker outbox and a WireMock write that succeeds remotely before
 the client times out. A fresh dispatcher reads the durable uncertain claim and finds the exact
 comment marker, with one POST in the server journal. Missing recovery evidence leaves the effect
-uncertain; it never authorizes another write. This has not been measured against a live GitHub
+uncertain; it never authorizes another write. A read before the write that fails, or that has not ended after 20 seconds, is different: no
+write was sent and none can follow (`WriteBoundary`), so the effect is pending again (artyomsv/code-spire#621, WireMock and fakes only). Pending
+is not a promise to send: each try checks the row again. A preparation comment, a `phase` row, is refused
+(`current_policy_refused`) when the ticket still cannot be read then; a new generation refuses every row, and a takeover refuses a specification or a plan.
+A Jira transition does not say where its reads end, so it still stays uncertain, and so does a row whose
+process died after the claim. This has not been measured against a live GitHub
 token. Admission still emits only work notifications; later phase decisions enqueue tracker effects.
 
 ## Work-source GitLab label audit, hooks and writes (2026-09-13)
@@ -3402,8 +3458,8 @@ HTTP calls. Confirm on a polling tracker that an active gate receives its answer
 first sweep behind 20 idle items and the idle timestamps stay unchanged. On Jira, leave a human
 comment while idle, admit the issue, then verify the new gate survives the first poll
 and accepts a fresh answer. Repeat with the old response held until readmission.
-Check that a comment during a live run or pending delivery still suspends work after
-another policy observation.
+Check that a comment during a live run or pending delivery still gets its receipt after
+another policy observation. Since artyomsv/code-spire#614 it no longer suspends work.
 
 Check that both unchanged baseline cycles show repeated idle requests from reconciliation
 before attributing a reduction to filtering. Compare the same fixture rows after the

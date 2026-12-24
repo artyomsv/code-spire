@@ -4830,7 +4830,7 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V174 and run worker V10 (artyomsv/code-spire#677, artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#643, artyomsv/code-spire#655, artyomsv/code-spire#675). **This order was not run.** It comes from
+For everything after v0.5.0, up to orchestrator V175 and run worker V10 (artyomsv/code-spire#677, artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#643, artyomsv/code-spire#655, artyomsv/code-spire#675, artyomsv/code-spire#621). **This order was not run.** It comes from
 reading the code of both versions.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
@@ -4850,7 +4850,7 @@ reading the code of both versions.
    on Docker. That is too short for a build in a bucket, and an older orchestrator does not wait: it stops the item with `publication_permit_expired`. While the orchestrator is
    the older one, the dashboard cannot delete an earlier place. Then look that the run worker has one pod again. If not, scale it to 1.
    Helm 4 may refuse because of the scale by hand; then add `--force-conflicts`. This was not tried.
-5. **Check, then allow work again.** The orchestrator logged V174 and the run worker V10. The run worker is Ready, and
+5. **Check, then allow work again.** The orchestrator logged V175 and the run worker V10. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
 **A check whose run worker died is reported later now** (artyomsv/code-spire#677), also with one run worker: after up to 10 minutes and not after 5 seconds
@@ -4917,6 +4917,15 @@ in the bucket, and its disk is deleted: at once with an `https://` store, and 45
 those disks. Builds that already wait stay on their disks. On Docker the containers of a run must reach the store (deploy/README.md, "Build storage").
 On Kubernetes a store that is not on a public address on port 443 or 80 needs `runWorker.runs.egress.store` in the same update (deploy/README.md,
 "Build storage"). Without it no build fails: it stays on its disk, and the run page says that the store did not answer.
+
+**A comment on a ticket no longer pauses work** (artyomsv/code-spire#614). If people used a comment to stop an item, tell them to use the
+dashboard or a comment on the pull request. The gateway and the orchestrator may be updated in either order, but use
+the new forms only when both are new. While the orchestrator is the older one, each ticket comment that is not the complete command
+still pauses the item and closes its open decision, `/approve` alone too. While the gateway is the older one, `/approve` alone
+on a GitHub or GitLab ticket answers nothing (the orchestrator reads Jira Cloud itself, so there it works at once), and a command on the pull request can still pause the item: each one other than `/fix`, and `/fix` in a
+review thread on GitHub. The complete command on the ticket works all the time, but one that is refused
+gets no reply while the gateway is the older one, because that gateway does not say who can read the comment. To go back with the orchestrator, let the ticket
+replies be sent first: an older one treats a waiting `reply` row as a phase comment.
 
 **The topic `cs.build-stores` is new.** The orchestrator writes it, and each run worker reads it with a consumer group of its own, whose
 name begins with `spire-run-worker-build-stores-` and is new at each start. A broker that makes topics by itself needs nothing. On
@@ -5021,6 +5030,21 @@ workflow warning for unknown usage remains visible even when a subscription pric
 Run history on the detail page links each run ID and shows its kind and individual price using the
 Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
 A work-item notice refreshes the run rows and totals together from the same detail response.
+
+## 2026-12-24 — Commands on the ticket
+
+The ticket channel stopped the work of the people who used it (artyomsv/code-spire#621, artyomsv/code-spire#614). It accepted only the
+complete command, which stood on the dashboard alone. Everything else was a takeover: `/approve` without its values, a command
+with an old digest, `/fix`, and a question. A comment even suspended an item that the factory had never started.
+
+Now a comment on a ticket changes nothing unless it is a command that answers the open decision. The word alone answers the one open
+decision when the comment is more than 30 seconds newer than it. The comments with a specification, a plan and a preparation end with the complete
+commands. A refused command gets one reply with the reason and the right command, unless only some people can read its comment. On the pull request, a command of
+a person with push access is no takeover either (the `/fix` list decides `/fix` only), and `/approve` there gets its reply on the ticket when the ticket is in the same GitHub repository. V175 adds the `reply` class to
+the tracker outbox and the id of the answered comment. The tracker is asked about that comment just before the reply is posted, and a
+comment that is restricted or deleted by then gets none. A specification, plan, reply or post-merge comment, or a ticket close on GitHub or GitLab, is tried again when the reads before the write
+failed or took too long: earlier it stayed uncertain and was never sent. A preparation comment is refused when the ticket still cannot be read at the
+next try, and a Jira transition stays uncertain. Nothing was tried live ([UNVERIFIED.md](UNVERIFIED.md), "Commands on the ticket").
 
 ## 2026-12-23 — Factory activity sender attribution
 
