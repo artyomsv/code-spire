@@ -79,6 +79,10 @@ tasks.test {
     inputs.file(rootProject.layout.projectDirectory.file("deploy/helm/spire/files/unit-sizes.yaml"))
         .withPropertyName("chartUnitSizes")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    // RunAckBudgetShippedTest compares the chart's drain time with the longest run.
+    inputs.file(rootProject.layout.projectDirectory.file("deploy/helm/spire/values.yaml"))
+        .withPropertyName("chartValues")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     // TestImages builds an agent from this script. Undeclared, a change to it takes the old result from the cache.
     inputs.file(rootProject.layout.projectDirectory.file("deploy/agent/spire-agent-entrypoint.sh"))
         .withPropertyName("agentEntrypoint")
