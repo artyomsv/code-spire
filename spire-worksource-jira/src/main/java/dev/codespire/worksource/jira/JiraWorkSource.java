@@ -168,9 +168,8 @@ public final class JiraWorkSource implements WorkSource {
         return labels;
     }
     @Override public String comment(WorkIssueLocation issue, String text, String effectId) {
-        requireFetched(issue);
         String body = WorkEffectMarker.body(text, effectId);
-        String found = findComment(issue, text, effectId);
+        String found = WorkSourceException.beforeWrite(() -> findComment(issue, text, effectId));
         return found == null ? id(post(issuePath(issue) + "/comment", json(Map.of("body", body))).path("id")) : found;
     }
     @Override public String findComment(WorkIssueLocation issue, String text, String effectId) {

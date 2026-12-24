@@ -5017,7 +5017,8 @@ Now a comment on a ticket changes nothing unless it is a command that answers th
 decision when the comment is more than 30 seconds newer than it. The comments with a specification, a plan and a preparation end with the complete
 commands. A refused command gets one reply with the reason and the right command. On the pull request, a command of
 a person with push access is no takeover either (the `/fix` list decides `/fix` only), and `/approve` there is answered on the ticket. V174 adds the `reply` class to
-the tracker outbox. Nothing was tried live ([UNVERIFIED.md](UNVERIFIED.md), "Commands on the ticket").
+the tracker outbox. A tracker comment or a ticket close whose reads failed before the write is tried again: earlier it stayed uncertain and
+was never sent. Nothing was tried live ([UNVERIFIED.md](UNVERIFIED.md), "Commands on the ticket").
 
 ## 2026-12-23 — Factory activity sender attribution
 

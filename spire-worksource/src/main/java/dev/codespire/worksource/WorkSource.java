@@ -53,7 +53,10 @@ public interface WorkSource {
     }
     default boolean pollsActivities() {return false;}
 
-    /** Writes use a distinct facade from the context provider's read-only interface. */
+    /**
+     * Writes use a distinct facade from the context provider's read-only interface. The reads before a write run in
+     * {@link WorkSourceException#beforeWrite}, so a tracker outage there does not look like an uncertain write.
+     */
     String comment(WorkIssueLocation issue, String text, String effectId);
     void transition(WorkIssueLocation issue, String transitionId, String effectId);
 

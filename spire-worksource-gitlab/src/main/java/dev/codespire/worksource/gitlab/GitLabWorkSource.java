@@ -110,9 +110,8 @@ public final class GitLabWorkSource implements WorkSource {
     }
 
     @Override public String comment(WorkIssueLocation issue, String text, String effectId) {
-        requireFetched(issue);
         String body = WorkEffectMarker.body(text, effectId);
-        String found = findComment(issue, text, effectId);
+        String found = WorkSourceException.beforeWrite(() -> findComment(issue, text, effectId));
         return found == null ? id(post(issuePath(issue) + "/notes", json(Map.of("body", body))).path("id")) : found;
     }
     @Override public String findComment(WorkIssueLocation issue, String text, String effectId) {
@@ -139,7 +138,7 @@ public final class GitLabWorkSource implements WorkSource {
     @Override public void transition(WorkIssueLocation issue, String transitionId, String effectId) {
         WorkEffectMarker.of(effectId);
         if (!Set.of("close", "reopen").contains(transitionId)) throw failure("GitLab transitions are close or reopen.");
-        WorkTicket ticket = requireFetched(issue);
+        WorkTicket ticket = WorkSourceException.beforeWrite(() -> requireFetched(issue));
         String target = transitionId.equals("close") ? "closed" : "opened";
         if (target.equals(ticket.trackerStatus())) return;
         JsonNode ack = put(issuePath(issue), json(Map.of("state_event", transitionId)));

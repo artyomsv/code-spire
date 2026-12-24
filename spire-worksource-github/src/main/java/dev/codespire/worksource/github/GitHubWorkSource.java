@@ -142,8 +142,7 @@ public final class GitHubWorkSource implements WorkSource {
     }
 
     @Override public String comment(WorkIssueLocation issue, String text, String effectId) {
-        requireWritableIssue(issue);
-        String found = findComment(issue,text,effectId);
+        String found = WorkSourceException.beforeWrite(() -> findComment(issue,text,effectId));
         if (found != null) return found;
         return write.comment(issue.issueKey(), text, effectId);
     }
@@ -173,8 +172,8 @@ public final class GitHubWorkSource implements WorkSource {
         return transitionId.equals(found.ticket().trackerStatus());
     }
     @Override public void transition(WorkIssueLocation issue, String transitionId, String effectId) {
-        requireWritableIssue(issue);
-        if (transitionApplied(issue,transitionId,effectId)) return;
+        boolean applied = WorkSourceException.beforeWrite(() -> transitionApplied(issue,transitionId,effectId));
+        if (applied) return;
         write.transition(issue.issueKey(), issue.ref().issueId(), transitionId);
     }
 

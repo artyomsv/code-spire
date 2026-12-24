@@ -333,6 +333,8 @@ wrote, and a WireMock GitHub.
 - **A reply in a review thread on GitHub.** That GitHub sends a review without a body beside each inline comment is known from its
   behaviour, not from a delivery captured here. The factory ignores that review, so a plain inline comment pauses work only when
   the webhook also sends "Pull request review comments".
+- **A tracker outage while a command is read.** The factory reads the ticket before it applies an answer. When that read fails, the command of a
+  webhook goes to the dead-letter topic `cs.work-dlq` with no reply, and the person must write it again. On Jira Cloud the next poll reads it again.
 - **An unreadable permission.** A command on the pull request no longer suspends work then. A real outage was not seen.
 
 **What would settle it.** On a test repository, for each tracker: open a plan decision, copy the command from the comment, and
@@ -2489,7 +2491,8 @@ webhook missed during downtime.
 Slice 6 adds a real PostgreSQL tracker outbox and a WireMock write that succeeds remotely before
 the client times out. A fresh dispatcher reads the durable uncertain claim and finds the exact
 comment marker, with one POST in the server journal. Missing recovery evidence leaves the effect
-uncertain; it never authorizes another write. This has not been measured against a live GitHub
+uncertain; it never authorizes another write. A read that fails before the write is different: no write was sent, so the
+effect waits and is tried again (artyomsv/code-spire#621, WireMock only; a Jira transition still stays uncertain). This has not been measured against a live GitHub
 token. Admission still emits only work notifications; later phase decisions enqueue tracker effects.
 
 ## Work-source GitLab label audit, hooks and writes (2026-09-13)

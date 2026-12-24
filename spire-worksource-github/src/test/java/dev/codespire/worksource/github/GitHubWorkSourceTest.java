@@ -156,6 +156,20 @@ class GitHubWorkSourceTest extends GitHubWorkSourceFixture {
         assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-comment","TEST-effect"));
         api.verify(0,postRequestedFor(urlEqualTo(path+"/comments")));
     }
+    /** Only a failed read before the write proves that nothing was written. */
+    @Test void onlyAFailureBeforeTheWriteSaysNothingWasWritten() {
+        api.stubFor(post(urlEqualTo(path+"/comments")).willReturn(aResponse().withStatus(500)));
+        api.stubFor(patch(urlEqualTo(path)).willReturn(aResponse().withStatus(500)));
+        assertFalse(assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-comment","TEST-effect")).nothingWritten());
+        assertFalse(assertThrows(WorkSourceException.class,()->source.transition(issue,"closed","TEST-effect")).nothingWritten());
+        api.resetRequests();
+        api.stubFor(get(urlEqualTo(path+"/comments?per_page=100&page=1")).willReturn(aResponse().withStatus(503)));
+        assertTrue(assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-comment","TEST-effect")).nothingWritten());
+        api.stubFor(get(urlEqualTo(path)).willReturn(aResponse().withStatus(503)));
+        assertTrue(assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-comment","TEST-effect")).nothingWritten());
+        assertTrue(assertThrows(WorkSourceException.class,()->source.transition(issue,"closed","TEST-effect")).nothingWritten());
+        api.verify(0,postRequestedFor(urlEqualTo(path+"/comments")));api.verify(0,patchRequestedFor(urlEqualTo(path)));
+    }
     @Test void aCommentNeedsAStableAcknowledgement() {
         api.stubFor(post(urlEqualTo(path+"/comments")).willReturn(okJson("{}")));
         assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-comment","TEST-effect"));

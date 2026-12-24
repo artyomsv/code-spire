@@ -4,20 +4,28 @@ import dev.codespire.contract.work.WorkGate;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.worksource.*;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** A reply waits in the outbox: the tracker may be down, and the decision may end before it is sent. */
 @QuarkusTest
 class WorkTicketReplyOutboxIT extends WorkTicketCommandFixture {
     @Inject EncryptionService encryption;
+    @Inject WorkTicketComments comments;
 
     /** Building a client reads the repository's data at the tracker; neither the receipt nor the reply may need it. */
     @Test
@@ -59,6 +67,51 @@ class WorkTicketReplyOutboxIT extends WorkTicketCommandFixture {
 
         assertFalse(posted(70303).contains(gate.id().toString()));
         assertEquals("OPEN", store.load(itemId).gate().state());
+    }
+
+    /**
+     * The client is built, then the reads before the POST fail. No POST ran, so the reply is tried again, and its commands
+     * are decided again: the decision that stood at the first claim has ended by the second.
+     */
+    @Test
+    void aFailedReadBeforeThePostKeepsTheReplyAndDecidesItsCommandsAgain() throws Exception {
+        WorkGate gate = planGate();
+        says(70306, "/approve looks good", gate.openedAt().plusSeconds(1));
+        forge.stubFor(get(urlEqualTo(path + "/comments?per_page=100&page=1")).willReturn(aResponse().withStatus(503)));
+
+        assertFalse(effects.dispatch(replyTo(itemId, 70306)));
+
+        assertEquals("pending", effects.status(replyTo(itemId, 70306)).state());
+        assertNull(effects.status(replyTo(itemId, 70306)).reason());
+        ends(gate);
+        String body = posted(70306);
+        assertTrue(body.contains("The command is not complete"), body);
+        assertFalse(body.contains(gate.id().toString()), body);
+    }
+
+    /** A takeover refuses pending drafts only. One that was claimed at that moment must not come back as pending. */
+    @Test
+    void aDraftReleasedAfterATakeoverIsRefused() throws Exception {
+        planGate();
+        UUID attempt = UUID.randomUUID();
+        QuarkusTransaction.requiringNew().run(() -> {
+            try (Connection c = dataSource.getConnection()) {
+                comments.draft(c, new WorkTicketComments.Draft(itemId, attempt,
+                        new WorkSourceEffects.Intent(WorkSourceEffects.Kind.COMMENT, "TEST-draft")));
+            } catch (SQLException failure) { throw new IllegalStateException(failure); }
+        });
+        UUID draft = WorkSourceEffects.draftId(attempt);
+        String read = path + "/comments?per_page=100&page=1";
+        forge.stubFor(get(urlEqualTo(read)).willReturn(aResponse().withStatus(503).withFixedDelay(3000)));
+        FutureTask<Boolean> sending = new FutureTask<>(() -> effects.dispatch(draft));
+        Thread.ofVirtual().start(sending);
+        await().atMost(Duration.ofSeconds(5)).until(() -> !forge.findAll(getRequestedFor(urlEqualTo(read))).isEmpty());
+
+        control.suspend(itemId, "scm", "TEST-takeover-" + attempt, "900123", null);
+
+        assertFalse(sending.get(15, TimeUnit.SECONDS));
+        assertEquals("refused", effects.status(draft).state());
+        assertEquals("work_item_invalidated", effects.status(draft).reason());
     }
 
     /** Recovery searches the ticket for the words that were sent, not for the words that were queued. */

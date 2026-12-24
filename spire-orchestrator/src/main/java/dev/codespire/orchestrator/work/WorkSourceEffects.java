@@ -13,10 +13,10 @@ import jakarta.transaction.Transactional;
 import javax.sql.DataSource;
 import java.sql.*;
 import java.util.*;
-import java.util.concurrent.*;
 
 /**
- * One durable write claim. Uncertain outcomes are inspected, never blindly sent a second time.
+ * One durable write claim. Uncertain outcomes are inspected, never blindly sent a second time. Only a write that the
+ * adapter proves was never sent ({@link WorkSourceException#nothingWritten}) is tried again.
  *
  * <p>Four classes of row (M4 land, spec §7.7, A1). A {@code phase} row is bound to the revision and phase that
  * enqueued it and to that phase's current policy mode. A {@code post_land} row is the ticket after land: enqueued
@@ -207,7 +207,7 @@ public class WorkSourceEffects {
     private boolean send(Pending effect,Ticket ticket,Claim claim) {
         UUID id=effect.id();
         // Building a client can read the tracker. A failure here wrote nothing, so the row stays pending and the sweep tries it again.
-        WorkSource client=bounded(()->sources.client(ticket.source()));
+        WorkSource client=WorkEffectAttempt.bounded(()->sources.client(ticket.source()));
         boolean comment=effect.intent().kind()==Kind.COMMENT;
         if(comment && !client.capabilities().contains(WorkSource.Capability.COMMENT)) { mark(id,"pending","refused",null,"comment_unsupported");return false; }
         String value=QuarkusTransaction.requiringNew().call(()-> {
@@ -220,12 +220,17 @@ public class WorkSourceEffects {
         });
         if(value==null)return false;
         try {
-            String remote=bounded(()-> {
+            String remote=WorkEffectAttempt.bounded(()-> {
                 if(comment)return client.comment(ticket.item().issue(),value,id.toString());
                 client.transition(ticket.item().issue(),value,id.toString());return "transition-confirmed";
             });
             return mark(id,"uncertain","sent",remote,null);
-        }catch(RuntimeException unknown){mark(id,"uncertain","uncertain",null,"write_outcome_unknown");return false;}
+        }catch(RuntimeException failure) {
+            if(failure instanceof WorkSourceException known && known.nothingWritten())
+                WorkEffectAttempt.release(dataSource,store,new WorkEffectAttempt.Unsent(id,effect.item(),effect.effectClass().equals(DRAFT),encode(id,effect.intent())));
+            else mark(id,"uncertain","uncertain",null,"write_outcome_unknown");
+            return false;
+        }
     }
 
     /** The words to send, decided and stored inside the claim, so a recovery looks for exactly the words that were sent. */
@@ -241,7 +246,7 @@ public class WorkSourceEffects {
 
     private boolean recover(Pending effect,WorkItemEvent item,WorkSourceRegistry.Source source) {
         try {
-            String found=bounded(()-> {
+            String found=WorkEffectAttempt.bounded(()-> {
                 WorkSource client=sources.client(source);
                 if(effect.intent().kind()==Kind.COMMENT)return client.findComment(item.issue(),effect.intent().value(),effect.id().toString());
                 return client.transitionApplied(item.issue(),effect.intent().value(),effect.id().toString())?"transition-confirmed":null;
@@ -284,8 +289,4 @@ public class WorkSourceEffects {
         catch(java.io.IOException invalid){throw new IllegalStateException("Cannot encode tracker effect",invalid);}
     }
     private static String aad(UUID id){return "work-tracker-effect:"+id;}
-    private static <T> T bounded(Callable<T> call) {
-        FutureTask<T> task=new FutureTask<>(call);Thread.ofVirtual().start(task);
-        try{return task.get(20,TimeUnit.SECONDS);}catch(Exception failure){task.cancel(true);if(failure instanceof InterruptedException)Thread.currentThread().interrupt();throw new WorkSourceException("Tracker effect outcome is unknown");}
-    }
 }

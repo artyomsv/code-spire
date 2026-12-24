@@ -187,6 +187,15 @@ class JiraWorkSourceTest {
         assertEquals("70001",source.comment(issue,"TEST-text","TEST-effect"));
         api.verify(postRequestedFor(urlEqualTo(path+"/comment")).withRequestBody(containing("<!-- work-effect:TEST-effect -->")));
     }
+    /** Only a failed read before the write proves that nothing was written. */
+    @Test void onlyAFailureBeforeTheCommentSaysNothingWasWritten() {
+        api.stubFor(post(urlEqualTo(path+"/comment")).willReturn(aResponse().withStatus(500)));
+        assertFalse(assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-text","TEST-effect")).nothingWritten());
+        api.resetRequests();
+        api.stubFor(get(urlPathEqualTo(path+"/comment")).willReturn(aResponse().withStatus(503)));
+        assertTrue(assertThrows(WorkSourceException.class,()->source.comment(issue,"TEST-text","TEST-effect")).nothingWritten());
+        api.verify(0,postRequestedFor(urlEqualTo(path+"/comment")));
+    }
     @Test void arbitraryStatusNamesAreNotTransitionCommands() {
         assertThrows(WorkSourceException.class,()->source.transition(issue,"TEST-complete","TEST-effect"));
         api.verify(0,postRequestedFor(urlEqualTo(path+"/transitions")));
