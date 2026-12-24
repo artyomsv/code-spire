@@ -42,10 +42,10 @@ class WorkItemTitleTest extends WorkItemTitleFixture {
         assertEquals(TITLE, title());
     }
 
-    /** An idle ticket is not read by itself, so the list is all that can say it was renamed. */
+    /** A ticket that never had a factory label is not read by itself, so the list is all that can say it was renamed. */
     @Test
     void aRenamedIdleTicketGetsItsTitleFromTheListAlone() throws Exception {
-        ObjectNode idle = discoverIdle();
+        ObjectNode idle = discoverLeftOut();
         assertEquals(TITLE, title());
         int events = store.history(itemId).size();
         try (NoticeTap tap = NoticeTap.listen()) {
@@ -61,7 +61,7 @@ class WorkItemTitleTest extends WorkItemTitleFixture {
 
     @Test
     void anUnchangedTitleIsNotWrittenAgain() throws Exception {
-        ObjectNode idle = discoverIdle();
+        ObjectNode idle = discoverLeftOut();
         byte[] first = ciphertext();
         try (NoticeTap tap = NoticeTap.listen()) {
             tap.drain(QUIET);
@@ -86,9 +86,25 @@ class WorkItemTitleTest extends WorkItemTitleFixture {
         assertEquals(events, store.history(itemId).size());
     }
 
+    /** The same for a ticket whose item is left out of the lists: that item's own page still shows its title. */
+    @Test
+    void aReadTicketRefreshesTheTitleOfAnItemThatIsLeftOut() throws Exception {
+        ObjectNode idle = discoverLeftOut();
+        int events = store.history(itemId).size();
+        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(idle.deepCopy().put("title", RENAMED).toString())));
+        ObjectNode unlabelled = idle.deepCopy();
+        unlabelled.remove("labels");
+
+        scan(unlabelled);
+
+        assertEquals(RENAMED, title());
+        assertEquals(events, store.history(itemId).size());
+        assertEquals(1, count("SELECT count(*) FROM work_item WHERE id=? AND left_out", itemId));
+    }
+
     @Test
     void aBlankTitleKeepsTheStoredOne() throws Exception {
-        ObjectNode idle = discoverIdle();
+        ObjectNode idle = discoverLeftOut();
 
         scan(idle.deepCopy().put("title", " "));
 

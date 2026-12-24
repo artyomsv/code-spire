@@ -97,7 +97,8 @@ function ItemHeading({ item, tracker, panel, feed, start, reread }: DetailView) 
         {!panel && feed.status === 'down' && <span className="chip warn">Live updates paused</span>}
       </div>
     </div>
-    {item.preparationHealth && <p className="prov-error" role="status">
+    {item.preparationHealth && item.preparing && <p className="factory-note" role="status">{workReason(item.preparationHealth.reason)}</p>}
+    {item.preparationHealth && !item.preparing && <p className="prov-error" role="status">
       The factory could not prepare this task: {workReason(item.preparationHealth.reason)}
       {item.preparationHealth.attempts > 1 ? ` (tried ${item.preparationHealth.attempts} times)` : ''}
     </p>}

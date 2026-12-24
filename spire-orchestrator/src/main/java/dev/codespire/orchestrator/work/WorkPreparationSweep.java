@@ -13,7 +13,6 @@ import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.*;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -50,6 +49,7 @@ public class WorkPreparationSweep {
     @Inject WorkItemStore store;
     @Inject WorkItemTransitions transitions;
     @Inject WorkItemArtifacts artifacts;
+    @Inject WorkPreparationAttempts attempts;
     @Inject WorkPreparationComposer composer;
     @Inject WorkSourceRegistry sources;
     @Inject BuildDefaults defaults;
@@ -61,19 +61,6 @@ public class WorkPreparationSweep {
 
     /** Read-then-write, so a slow forge cannot hold an item lock; the write re-checks under the lock. */
     private static final int MAX_ITEMS_PER_SWEEP = 5;
-
-    /** Bounded backoff. A repository whose model has no rate is not fixed by asking again in a second. */
-    private static final Duration FIRST_BACKOFF = Duration.ofSeconds(30), MAX_BACKOFF = Duration.ofMinutes(30);
-
-    /**
-     * The flat wait for a refusal that a LOCAL check settles.
-     *
-     * <p>These attempts stop before any remote call: no build setup, a switched-off model, an unpriced
-     * token type. Retrying one costs a single database read, so the exponential backoff would buy
-     * nothing and cost the operator up to half an hour of waiting after repairing exactly what the
-     * screen told them to repair. Refusals that cost a forge or tracker call keep the exponential one.
-     */
-    private static final Duration LOCAL_BACKOFF = Duration.ofSeconds(60);
 
     @Scheduled(every = "${spire.work-preparation-interval:20s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void sweep() {
@@ -189,6 +176,8 @@ public class WorkPreparationSweep {
 
         try { return attempt(id, again, actor, history, expectedRevision, item, generation); }
         catch (RuntimeException failure) {
+            Instant retryAt = WorkRateWait.retryAtOf(failure);
+            if (retryAt != null) return unanswered(id, new WorkPreparationAttempts.Unanswered(generation, expectedRevision, "preparation_failed", retryAt));
             LOG.warnf(failure, "work item %s could not be prepared automatically", id);
             return refuse(id, generation, expectedRevision, "preparation_failed");
         }
@@ -202,8 +191,12 @@ public class WorkPreparationSweep {
         if (local != null) return refuse(id, generation, expectedRevision, local);
 
         var observed = transitions.observe(item.sourceId(), item.issue());
-        if (observed.evidence().failure() != null) return refuse(id, generation, expectedRevision, observed.evidence().failure());
-        if (!(sources.client(observed.source()).fetch(item.issue()) instanceof WorkSource.Fetch.Found found))
+        if (observed.evidence().failure() != null) return unanswered(id,
+                new WorkPreparationAttempts.Unanswered(generation, expectedRevision, observed.evidence().failure(), observed.evidence().retryAt()));
+        WorkSource.Fetch fetched = sources.client(observed.source()).fetch(item.issue());
+        if (fetched instanceof WorkSource.Fetch.Unavailable unavailable)
+            return unanswered(id, new WorkPreparationAttempts.Unanswered(generation, expectedRevision, "artifacts_unavailable", unavailable.retryAt()));
+        if (!(fetched instanceof WorkSource.Fetch.Found found))
             return refuse(id, generation, expectedRevision, "artifacts_unavailable");
 
         String specification, plan;
@@ -214,7 +207,9 @@ public class WorkPreparationSweep {
 
         String head;
         try { head = head(item, setup.baseBranch()); }
-        catch (RuntimeException unavailable) { return refuse(id, generation, expectedRevision, "branch_head_unconfirmed"); }
+        catch (RuntimeException unavailable) {
+            return unanswered(id, new WorkPreparationAttempts.Unanswered(generation, expectedRevision, "branch_head_unconfirmed", WorkRateWait.retryAtOf(unavailable)));
+        }
 
         UUID specificationId, planId;
         try (Connection c = dataSource.getConnection()) {
@@ -243,9 +238,11 @@ public class WorkPreparationSweep {
                 defaults.get(c, item.repositoryId(), false).revision() == setup.revision() ? null : "build_defaults_changed");
         if (outcome.status() != 200) {
             String refusal = outcome.detail() == null ? outcome.reason() : outcome.detail();
-            return refuse(id, generation, expectedRevision, refusal);
+            // The registration reads the ticket once more, and a rate limit can refuse that read too.
+            return outcome.retryAt() == null ? refuse(id, generation, expectedRevision, refusal)
+                    : unanswered(id, new WorkPreparationAttempts.Unanswered(generation, expectedRevision, refusal, outcome.retryAt()));
         }
-        clear(id, generation);
+        attempts.clear(id, generation);
         comments.enqueue(id);
         // The reason is the workflow's own: a plan gate opens as approval_required, an autonomous item
         // goes straight on. Both are prepared; only the sentence differs.
@@ -272,54 +269,11 @@ public class WorkPreparationSweep {
      * for it.
      */
     private Result refuse(String id, long generation, long expectedRevision, String reason) {
-        if (!"work_item_changed".equals(reason)) record(id, generation, expectedRevision, reason);
+        if (!"work_item_changed".equals(reason)) attempts.record(id, generation, expectedRevision, reason);
         return new Result(false, reason);
     }
 
-    /**
-     * Records why this generation is still unprepared, and when to try again.
-     *
-     * <p>The generation is the one the attempt BEGAN in. Re-reading it here would let a slow attempt
-     * impose its obsolete reason and backoff on a generation that was re-admitted while it ran.
-     */
-    void record(String id, long generation, long expectedRevision, String reason) {
-        // The WHERE is the whole point, and it guards BOTH branches: when the item has moved on, the
-        // SELECT yields no row, no insert is attempted, and no conflict update runs either.
-        //
-        // Without it a slow attempt could write its failure onto an item somebody had meanwhile
-        // prepared by hand. That item no longer matches the sweep's trigger, so nothing would ever
-        // revisit and clear the sentence — and the list shows preparation health in preference to the
-        // workflow's own reason, so the screen would say the factory could not prepare a task whose
-        // plan gate was open in front of the operator. Excluding one reason string closed the race
-        // that was easy to see; this closes the shape.
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                INSERT INTO work_item_preparation_attempt(work_item_id,generation,reason,retry_after)
-                SELECT ?,?,?,now()+?::interval
-                 WHERE (SELECT count(*) FROM event_log WHERE stream_id=?) = ?
-                ON CONFLICT (work_item_id,generation) DO UPDATE
-                   SET reason=excluded.reason, attempts=work_item_preparation_attempt.attempts+1,
-                       last_at=now(), retry_after=now()+(LEAST(?::bigint,
-                           ?::bigint*POWER(2,LEAST(work_item_preparation_attempt.attempts,10))))*interval '1 second'
-                """)) {
-            long first = BuildSetupChecks.settledLocally(reason) ? LOCAL_BACKOFF.toSeconds() : FIRST_BACKOFF.toSeconds();
-            long cap = BuildSetupChecks.settledLocally(reason) ? LOCAL_BACKOFF.toSeconds() : MAX_BACKOFF.toSeconds();
-            ps.setString(1, id); ps.setLong(2, generation); ps.setString(3, reason);
-            ps.setString(4, first + " seconds");
-            ps.setString(5, id); ps.setLong(6, expectedRevision);
-            ps.setLong(7, cap);
-            ps.setLong(8, first);
-            ps.executeUpdate();
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    private Result unanswered(String id, WorkPreparationAttempts.Unanswered read) {
+        return new Result(false, attempts.recordUnanswered(id, read));
     }
-
-    /** A prepared generation has nothing left to report. */
-    void clear(String id, long generation) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "DELETE FROM work_item_preparation_attempt WHERE work_item_id=? AND generation=?")) {
-            ps.setString(1, id); ps.setLong(2, generation); ps.executeUpdate();
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-    }
-
-    /** What the screens show beside an item that the system has not managed to prepare. */
-    public record Health(String reason, int attempts, Instant lastAt, Instant retryAfter) {}
 }

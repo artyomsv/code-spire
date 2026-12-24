@@ -15,6 +15,9 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -29,6 +32,7 @@ class WorkItemPreparingIT extends WorkPlanRunFixture {
     private static final String NEEDS_PERSON = "waiting_approval,awaiting_input,suspended";
 
     @Inject WorkPreparationSweep copySweep;
+    @Inject WorkPreparationAttempts attempts;
 
     private JsonPath list(String statuses) {
         return given().queryParam("repo", repository.toString()).queryParam("status", statuses).get("/api/work-items")
@@ -107,6 +111,23 @@ class WorkItemPreparingIT extends WorkPlanRunFixture {
         assertNeedsPerson(id, "awaiting_input");
     }
 
+    /** The factory goes on by itself after the reset. Only a limit that outlasts the waits needs somebody (artyomsv/code-spire#638). */
+    @Test
+    void anItemThatWaitsForARateLimitNeedsNobodyUntilTheWaitsAreUsedUp() throws Exception {
+        String id = admit("autonomous", 180);
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/issues/180")).willReturn(aResponse().withStatus(429).withHeader("Retry-After", "600")));
+        for (int wait = 0; wait < WorkRateWait.MAX_WAITS; wait++) {
+            draftSweep.sweep();
+            assertEquals(WorkRateWait.REASON, resource.get(id).preparationHealth().reason());
+            assertPreparing(id, 180);
+            execute("UPDATE work_item_preparation_attempt SET retry_after=now()-interval '1 second' WHERE work_item_id=?", id);
+        }
+
+        draftSweep.sweep();
+
+        assertNeedsPerson(id, "awaiting_input");
+    }
+
     /** A fault leaves no refusal of its own, so without a record the item would be called prepared for ever. */
     @Test
     void anItemWhoseSpecificationRunBreaksNeedsAPerson() throws Exception {
@@ -133,9 +154,9 @@ class WorkItemPreparingIT extends WorkPlanRunFixture {
         sweep.checks = new BuildSetupChecks() {
             @Override String draftRefusal(BuildDefaults.Defaults setup) { return "build_defaults_missing"; }
         };
-        sweep.attempts = new WorkPreparationSweep() {
-            @Override void record(String item, long generation, long expectedRevision, String reason) {
-                written.add(reason);
+        sweep.attempts = new WorkPreparationAttempts() {
+            @Override String recordUnanswered(String item, Unanswered read) {
+                written.add(read.reason());
                 throw new IllegalStateException("TEST-connection lost");
             }
         };
@@ -153,7 +174,7 @@ class WorkItemPreparingIT extends WorkPlanRunFixture {
         QuarkusMock.installMockForType(new WorkItemListQuery() {
             @Override Set<String> preparing(Connection connection, List<String> ids) throws SQLException {
                 Set<String> preparing = super.preparing(connection, ids);
-                copySweep.record(id, 1, revision, "source_unavailable");
+                attempts.record(id, 1, revision, "source_unavailable");
                 return preparing;
             }
         }, WorkItemListQuery.class);
@@ -171,7 +192,7 @@ class WorkItemPreparingIT extends WorkPlanRunFixture {
     @Test
     void aFailureOfAnEarlierGenerationAsksNobody() throws Exception {
         String id = admit("autonomous", 179);
-        copySweep.record(id, 1, store.history(id).size(), "source_unavailable");
+        attempts.record(id, 1, store.history(id).size(), "source_unavailable");
         assertNeedsPerson(id, "awaiting_input");
 
         given().contentType("application/json")

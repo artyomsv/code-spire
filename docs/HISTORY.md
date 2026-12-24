@@ -4704,6 +4704,27 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading: follow "Upgrading from v0.5.0".
 
+- **A tracker scan that reads what changed (2026-12-24, artyomsv/code-spire#638).** A repository with 560 open issues cost
+  4,457 requests in an hour, the account reached 0 of 5000, and an item failed at plan with "tracker_unavailable (tried 3 times)". Three
+  causes: every ticket got an item, factory label or not; every page and every ticket built a client, which reads the repository;
+  and a rate limit was an outage like any other. Now the list decides what is read, a pass asks for changes only and has one client for
+  each list page, a source has a request budget, and a rate limit names its reset and is waited for. A pass over twelve tickets, one of them
+  labelled, went from 52 requests to 7, and to 4 when nothing changed, the check of its title included (docs/factory/REQUEST-BASELINE.md). In CI, not live-proven.
+  - **A time that skips must not lose.** It is the start of a pass by the database clock, less ten minutes, and only a pass that read
+    everything moves it. The label audit counts: a label whose applier could not be read would never be read again, because the
+    ticket does not change. The same is true of an item that a failed read stopped, so such items are added to each
+    pass until a read answers, and that read moves the item on without a person. A failed audit outside the scan is an unanswered
+    read for the same reason: nothing is decided from it. An audit that is only too long has its own name, because another read does not help.
+  - **One client for a whole pass was too few.** The client is what checks that a name still means the same project, so each page builds one.
+  - **What a list of changes cannot show** needs a full pass: a mapping, an allowlist or an account that changed, and every six hours the rest.
+  - **A list of changes no longer proves that a title may still be seen** (artyomsv/code-spire#643). The title check counted on a list that names every
+    ticket. Its reads now go round all shown titles, they are part of the scan's budget, and there are none while a source waits.
+    The GitLab and Jira lists give the title too, because their unchanged tickets are not read any more.
+  - **An idle item is left out, not deleted,** and its history decides that nothing happened to it. A row can look untouched
+    after a label was removed.
+
+  Upgrading: follow "Upgrading from v0.5.0". The first pass after the update is a full one and leaves the old items out.
+
 ## Upgrading from v0.4.0
 
 One order for everything after v0.4.0, up to V162. **It ran once from v0.4.0, on 2026-12-23**, on a local Kubernetes cluster with
@@ -4818,7 +4839,7 @@ back. Helm 3 was not tried.
 
 ## Upgrading from v0.5.0
 
-For everything after v0.5.0, up to orchestrator V178 and run worker V9 (artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#643, artyomsv/code-spire#655, artyomsv/code-spire#675, artyomsv/code-spire#621, artyomsv/code-spire#626). **This order was not run.** It comes from
+For everything after v0.5.0, up to orchestrator V179 and run worker V9 (artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683, artyomsv/code-spire#625, artyomsv/code-spire#634, artyomsv/code-spire#638, artyomsv/code-spire#643, artyomsv/code-spire#655, artyomsv/code-spire#675, artyomsv/code-spire#621, artyomsv/code-spire#626). **This order was not run.** It comes from
 reading the code of both versions.
 
 1. **Let the factory work end.** Add no label to a ticket, answer no gate, and press no Retry, Recheck or `/fix`. Then wait until the
@@ -4834,7 +4855,7 @@ reading the code of both versions.
    on Docker. That is too short for a build in a bucket, and an older orchestrator does not wait: it stops the item with `publication_permit_expired`. While the orchestrator is
    the older one, the dashboard cannot delete an earlier place. Then look that the run worker has one pod again. If not, scale it to 1.
    Helm 4 may refuse because of the scale by hand; then add `--force-conflicts`. This was not tried.
-5. **Check, then allow work again.** The orchestrator logged V178 and the run worker V9. The run worker is Ready, and
+5. **Check, then allow work again.** The orchestrator logged V179 and the run worker V9. The run worker is Ready, and
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
 **`/fix` is a switch of each repository now** (Settings → Repositories, on the Factory tab, step 8), off for a new repository. It runs on
@@ -4909,6 +4930,11 @@ older worker sends no parts, and the page shows the title and the joined detail.
 worker, or a failed run says "not known" instead of "nothing was pushed" when it made no commit on Docker or when its
 publisher failed. Update the orchestrator with the dashboard: an older one refuses the review page's question for its
 newest run, and the page then shows no run.
+
+**Work items without a factory label leave the list** (V179, artyomsv/code-spire#638). An item that only ever recorded such a ticket is hidden
+from the lists and counts at the first scan after the update. Nothing is deleted, and a factory label brings it back. Do not run an older orchestrator beside
+the new one: it makes such items again, and it does not show a hidden item again when its ticket gets a label. After going back to an older one, run
+`UPDATE work_item SET left_out = false WHERE left_out;` before you update again.
 
 **The topic `cs.build-stores` is new.** The orchestrator writes it, and each run worker reads it with a consumer group of its own, whose
 name begins with `spire-run-worker-build-stores-` and is new at each start. A broker that makes topics by itself needs nothing. On
@@ -5058,7 +5084,8 @@ status: `preparing`. It holds a ticket to copy, a specification to write, and a 
 specification. **For a caller of the API:** `status=awaiting_input` no longer returns these items, and `counts` has them under
 `preparing`. `workflowStatus` did not change; each row and the detail say the same in `preparing`.
 
-A recorded failure of the present generation puts the item back under `awaiting_input`, with the reason in `preparationHealth`. Both
+A recorded failure of the present generation puts the item back under `awaiting_input`, with the reason in `preparationHealth`. A
+wait for a tracker's rate limit is no failure: the item stays `preparing` and `preparationHealth` has `attempts` 0. Both
 come from one database snapshot. The draft sweep now records an unexpected fault too, as the copy sweep did; without that row a
 broken item would read as prepared for ever. An open gate is never `preparing`, also under `auto`.
 

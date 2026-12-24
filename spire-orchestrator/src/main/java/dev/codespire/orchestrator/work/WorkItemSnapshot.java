@@ -35,16 +35,16 @@ class WorkItemSnapshot {
      * item.
      *
      * @param preparing the item waits for the factory's own next step, as {@link WorkItemListQuery} decides it
-     * @param preparationHealth why the last automatic try failed, or null; never set while {@code preparing} is
+     * @param preparationHealth why the last automatic try failed, or null; while {@code preparing} is set, only a wait for a rate limit
      * @param title the ticket's title, or null when none is stored or it cannot be decrypted
      */
     record Facts(String id, List<EventEnvelope> events, List<WorkItemResource.Build> builds, Costs costs, boolean preparing,
-                 WorkPreparationSweep.Health preparationHealth, String title) {
+                 WorkPreparationAttempts.Health preparationHealth, String title) {
     }
 
     /** What is read once for every item of an answer. */
     private record Shared(Map<String, Costs> prices, Set<String> preparing,
-                          Map<String, WorkPreparationSweep.Health> preparationHealth, Map<String, String> titles) {
+                          Map<String, WorkPreparationAttempts.Health> preparationHealth, Map<String, String> titles) {
     }
 
     /** What was read, and the places of that moment by item id. */

@@ -101,7 +101,7 @@ public class WorkItemResource {
                         * beside the workflow reason rather than inside it: an automatic failure written
                         * into the item's own reason would stop the sweep from ever picking it up again.
                         */
-                       WorkPreparationSweep.Health preparationHealth,
+                       WorkPreparationAttempts.Health preparationHealth,
                        /** The latest land attempt of this generation (M4 land, spec §7.10); null until land is approved. */
                        LandView land,
                        /**

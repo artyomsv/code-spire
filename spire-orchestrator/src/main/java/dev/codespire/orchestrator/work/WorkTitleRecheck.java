@@ -4,6 +4,7 @@ import dev.codespire.worksource.TicketTitle;
 import dev.codespire.worksource.WorkIssueLocation;
 import dev.codespire.worksource.WorkIssueRef;
 import dev.codespire.worksource.WorkSource;
+import dev.codespire.worksource.WorkSourceException;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -13,6 +14,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -31,8 +33,12 @@ import org.jboss.logging.Logger;
  * about a ticket that it leaves out of its list, for example a GitLab issue made confidential, so only a read of that ticket
  * shows whether the account may still see its title. {@link WorkTitleAccess} hides the title when that read is refused.
  *
- * <p>The ticket that was checked longest ago is first, so every shown title has its turn. Only titles are written: no
- * decision, no event and no health of the source.
+ * <p>The ticket that was checked longest ago is first, so every shown title has its turn. A pass that asks for changes does not
+ * return the unchanged tickets, so they have a turn too; after a full pass the ones it left out are first again. Only titles
+ * are written: no decision and no event.
+ *
+ * <p>The reads are part of the scan's request budget (artyomsv/code-spire#638). There are none when the budget has no room for a
+ * whole round, while the source waits, or when the account runs low, and a rate limit makes the next pass wait for its reset.
  */
 @ApplicationScoped
 class WorkTitleRecheck {
@@ -52,6 +58,8 @@ class WorkTitleRecheck {
     WorkSourceRegistry sources;
     @Inject
     WorkItemTitles titles;
+    @Inject
+    WorkScanWaits waits;
 
     /**
      * When the last round of each source ended, by the database's clock. In memory: the first pass after a start only sets it,
@@ -62,6 +70,10 @@ class WorkTitleRecheck {
     private record Kept(String id, WorkIssueLocation issue) {
     }
 
+    /** @param value null when there was no answer; {@code retryAt} is then the end of a rate limit, or null */
+    private record Answer<T>(T value, Instant retryAt) {
+    }
+
     /** Called after each scan that did not fail; it does something only when that scan ended its pass. Never fails the scan. */
     void afterScan(UUID sourceId) {
         try {
@@ -69,6 +81,8 @@ class WorkTitleRecheck {
             WorkSourceRegistry.Source source = sources.get(sourceId).orElseThrow();
             Timestamp previous = lastRound.get(sourceId);
             List<Kept> line = previous == null ? List.of() : line(source, previous);
+            // The round before stays the last one, so a later pass takes the same tickets.
+            if (!line.isEmpty() && !waits.hasRoomFor(source, mostRequests(source, line))) return;
             if (!line.isEmpty()) readAgain(source, line);
             if (Thread.currentThread().isInterrupted()) return;
             lastRound.put(sourceId, databaseTime());
@@ -111,38 +125,53 @@ class WorkTitleRecheck {
         return new Kept(rs.getString("id"), new WorkIssueLocation(ref, rs.getString("issue_key"), URI.create(rs.getString("tracker_url"))));
     }
 
+    /** A client, each ticket, and the list that {@link WorkTitleAccess} asks for once after a refused ticket. */
+    private static int mostRequests(WorkSourceRegistry.Source source, List<Kept> line) {
+        return source.type().requestsToOpen() + line.size() + 1;
+    }
+
     /**
-     * Ends at the first answer that is neither the ticket nor a refusal of it. The adapters do not say which of those is a
-     * rate limit, so each of them counts as one. That ticket goes to the end too, or one that always fails would keep
-     * the others from their turn.
+     * Ends at the first answer that is neither the ticket nor a refusal of it. That ticket goes to the end too, or one that
+     * always fails would keep the others from their turn. A read is counted before it is sent, so one with no answer counts too.
      */
     private void readAgain(WorkSourceRegistry.Source source, List<Kept> line) throws SQLException {
         long deadline = System.nanoTime() + ROUND_NANOS;
-        WorkSource tracker = answer(deadline, () -> sources.client(source));
+        waits.spent(source.id(), source.type().requestsToOpen());
+        Answer<WorkSource> opened = answer(deadline, () -> sources.client(source));
+        WorkSource tracker = opened.value();
         boolean answered = tracker != null;
+        Instant retryAt = opened.retryAt();
         for (int next = 0; answered && next < line.size(); next++) {
             Kept kept = line.get(next);
-            WorkSource.Fetch read = answer(deadline, () -> tracker.fetch(kept.issue()));
+            boolean listAsked = WorkTitleAccess.hasAskedTheList(tracker);
+            waits.spent(source.id(), 1);
+            Answer<WorkSource.Fetch> answer = answer(deadline, () -> tracker.fetch(kept.issue()));
+            if (!listAsked && WorkTitleAccess.hasAskedTheList(tracker)) waits.spent(source.id(), 1);
             if (Thread.currentThread().isInterrupted()) return;
+            WorkSource.Fetch read = answer.value();
+            retryAt = read instanceof WorkSource.Fetch.Unavailable unavailable ? unavailable.retryAt() : answer.retryAt();
             answered = read instanceof WorkSource.Fetch.Found || read != null && read.accessLost();
             if (read instanceof WorkSource.Fetch.Found found) keep(source, kept.id(), found.ticket().observedTitle());
             else if (!answered) moveToTheEnd(kept.id());
         }
         // The reason stays out of the log, because it may quote the tracker.
         if (!answered) LOG.infof("The check of ticket titles of work source %s stopped early: the tracker gave no usable answer", source.id());
+        if (retryAt != null) waits.rateLimited(source, retryAt);
     }
 
-    /** What the tracker answers before the deadline, or null. */
-    private static <T> T answer(long deadline, Callable<T> read) {
+    /** What the tracker answers before the deadline. */
+    private static <T> Answer<T> answer(long deadline, Callable<T> read) {
         FutureTask<T> task = new FutureTask<>(read);
         Thread.ofVirtual().start(task);
         try {
-            return task.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+            return new Answer<>(task.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS), null);
         } catch (InterruptedException stopping) {
             Thread.currentThread().interrupt();
-            return null;
-        } catch (ExecutionException | TimeoutException unanswered) {
-            return null;
+            return new Answer<>(null, null);
+        } catch (ExecutionException failed) {
+            return new Answer<>(null, WorkSourceException.retryAtOf(failed.getCause()));
+        } catch (TimeoutException unanswered) {
+            return new Answer<>(null, null);
         } finally {
             task.cancel(true);
         }

@@ -532,6 +532,16 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   the clock (`isPastReset`): nothing re-reads it when an account is refused
   (docs/superpowers/plans/2026-12-19-github-request-monitoring.md; docs/UNVERIFIED.md, "GitHub request monitoring").
 
+- **Tracker scan** (artyomsv/code-spire#638, V179; in CI, not live-proven). A ticket with no factory label gets no item, from a scan or a
+  webhook, and an old untouched one is `left_out` (`WorkIdleItems`; its history decides, never its row alone). A pass asks for
+  changes since the last complete pass (`WorkScanPass`): anything that leaves a ticket unread must call `WorkScanPass.incomplete`, or that ticket is
+  never read again. A new cause that lets a ticket matter without a change needs a place in the basis or in `addStopped`.
+  An item that a failed read stopped is read on every pass and goes on after a good read (`WorkScanRecovery`). Each list page builds its own
+  client, which checks the project behind the name: never share one between pages.
+  Outside the scan use `WorkEvidence.orUnanswered()`: a decision made while the label audit failed is not repaired for six hours. The scan stops for its
+  budget, the low mark and a rate limit (`WorkScanWaits`, in the row). A rate-limited read is `tracker_rate_limited` with a `retryAt`: wait for it
+  through `WorkRateWait` and do not count a try (docs/factory/REQUEST-BASELINE.md; docs/UNVERIFIED.md, "Request use of a tracker scan").
+
 - **Accept unverified** (artyomsv/code-spire#615, ADR-046 amended 2026-12-20; built, in CI, not live-proven). The verify
   result gate of a build whose checks did not run has a third answer for an administrator, with a required note:
   `POST /api/approvals/{gate}/accept-unverified`. The result stays `UNVERIFIED`; `WorkExecution.acceptance` records who
@@ -605,7 +615,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   another way, and give a new method of `WorkSource` a place there. A new adapter must pass `AccessLost` on in its fixed reasons,
   `ofTickets` (a 410 counts) for a ticket and the list only. A refused `fetch` asks the list once: a pending batch never reads it.
   A list only leaves out a ticket that the bot may no longer read, so `WorkTitleRecheck` reads 3 omitted tickets after each finished scan pass, by
-  `title_checked_at`; it may write titles only, and stops at the first answer that is neither the ticket nor a refusal.
+  `title_checked_at`; it may write titles only, and stops at the first answer that is neither the ticket nor a refusal. Its reads are part of the
+  scan's budget (`WorkScanWaits.hasRoomFor`, then `spent` before each request), and a rate limit there pauses the scan.
   Never log it, put it in an event or read it for a decision. The list makes no tracker read. The body stays unstored.
 
 - **A run's failure in parts** (artyomsv/code-spire#626, V178; built, not live-proven). `RunFailed.facts` (`RunFailureFacts`) carries the

@@ -29,6 +29,7 @@ public class WorkItemStore {
     @Inject WorkDraftProjection drafts;
     @Inject WorkItemTitles titles;
     @Inject dev.codespire.orchestrator.readmodel.LandThreads landThreads;
+    @Inject WorkIdleItems idle;
 
     private static void validateId(String id) {
         if (!id.matches("work-v1-[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid work item id");
@@ -77,11 +78,17 @@ public class WorkItemStore {
                 throw new IllegalArgumentException("Work evidence is outside the registered source");
             WorkPolicyRegistry.Policy policy = policies.get(c, current.repositoryId(), true);
             if (policy.revision() != policyRevision) { sources.health(current.id(), "policy_changed_during_read"); return null; }
+            WorkItemTransitions.lockItem(c, id);
+            boolean labelled = evidence.labels().stream().anyMatch(label -> policy.mappings().containsKey(label.label()));
+            // A ticket that no factory label ever reached gets no item (artyomsv/code-spire#638). A label that was
+            // refused does: the item is where an operator reads why. An item that is left out keeps its title current.
+            if (!labelled && !idle.isKnown(c, id)) { titles.refresh(c, id, evidence.title()); sources.health(current.id(), "healthy"); return id; }
             if (!firstDelivery(c, id, deliveryId)) return id;
             List<EventEnvelope> history = history(id);
             WorkItemEvent previous = WorkItemLifecycle.fold(history.stream().map(event -> (WorkItemEvent) event.payload()).toList());
             WorkItemEvent next = transitions.admission(decide(c, new Observation(id, current, policy, evidence), previous), history.size());
             if (!next.equals(previous)) appendDecision(c, history, next, deliveryId);
+            if (!labelled) idle.leaveOut(c, id);
             // The title is no part of the decision: it is kept beside it, also when nothing was decided.
             titles.refresh(c, id, evidence.title());
             sources.health(current.id(), "healthy");
@@ -115,11 +122,8 @@ public class WorkItemStore {
         }
     }
 
-    /** Takes the item's lock, then false when this delivery was already handled. */
+    /** False when this delivery was already handled. The caller holds the item's lock. */
     private static boolean firstDelivery(Connection c, String id, String deliveryId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?,0))")) {
-            ps.setString(1, id); ps.execute();
-        }
         try (PreparedStatement ps = c.prepareStatement("INSERT INTO work_item_delivery(work_item_id,delivery_id) VALUES (?,?) ON CONFLICT DO NOTHING")) {
             ps.setString(1, id); ps.setString(2, deliveryId);
             return ps.executeUpdate() == 1;
@@ -151,7 +155,7 @@ public class WorkItemStore {
                 policy_revision,phase,workflow_status,reason,revision,updated_at,policy_clamped) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT (id) DO UPDATE SET issue_key=excluded.issue_key,tracker_url=excluded.tracker_url,
                 profile_id=excluded.profile_id,profile_version=excluded.profile_version,policy_revision=excluded.policy_revision,
-                generation=excluded.generation,phase=excluded.phase,workflow_status=excluded.workflow_status,reason=excluded.reason,revision=excluded.revision,updated_at=excluded.updated_at,
+                generation=excluded.generation,phase=excluded.phase,workflow_status=excluded.workflow_status,reason=excluded.reason,revision=excluded.revision,updated_at=excluded.updated_at,left_out=false,
                 policy_clamped=CASE WHEN excluded.policy_clamped THEN true WHEN ? THEN work_item.policy_clamped ELSE false END
                 """)) {
             ps.setString(1, item.workItemId()); ps.setObject(2, item.sourceId()); ps.setObject(3, item.repositoryId());

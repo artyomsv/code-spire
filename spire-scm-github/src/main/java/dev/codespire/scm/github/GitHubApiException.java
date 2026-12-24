@@ -1,6 +1,7 @@
 package dev.codespire.scm.github;
 
 import dev.codespire.contract.scm.ScmApiException;
+import dev.codespire.http.HttpRateLimit;
 import dev.codespire.http.usage.GitHubLimitHeaders;
 
 import java.net.http.HttpResponse;
@@ -36,8 +37,8 @@ public class GitHubApiException extends RuntimeException implements ScmApiExcept
     static GitHubApiException of(String method, String path, HttpResponse<String> response) {
         String snippet = bodySnippet(response.body());
         boolean rateLimited = GitHubLimitHeaders.limited(response.statusCode(), response.headers(), snippet);
-        return new GitHubApiException(response.statusCode(), method, path, snippet, rateLimited,
-                GitHubLimitHeaders.retryAfterSeconds(response.headers()));
+        return HttpRateLimit.mark(new GitHubApiException(response.statusCode(), method, path, snippet, rateLimited,
+                GitHubLimitHeaders.retryAfterSeconds(response.headers())), response);
     }
 
     /** Truncated response-body excerpt for error messages — no headers, so no secrets. */

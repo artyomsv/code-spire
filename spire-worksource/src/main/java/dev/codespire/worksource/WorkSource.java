@@ -1,5 +1,6 @@
 package dev.codespire.worksource;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
 
@@ -38,6 +39,16 @@ public interface WorkSource {
         var page = candidates(cursor);
         return new WorkPage<>(page.items().stream().map(ListedIssue::unknown).toList(),
                 page.nextCursor());
+    }
+
+    /**
+     * The same list without the tickets that did not change after {@code since}. A source may return more than that,
+     * never less, and one that cannot filter returns everything. A cursor belongs to the {@code since} it came from.
+     *
+     * @param since null for the full list
+     */
+    default WorkPage<ListedIssue> listedIssues(String cursor, Instant since) {
+        return listedIssues(cursor);
     }
 
     Fetch fetch(WorkIssueLocation issue);
@@ -86,9 +97,13 @@ public interface WorkSource {
         default boolean accessLost() { return false; }
 
         record Found(WorkTicket ticket) implements Fetch {}
-        /** @param accessLost as {@link WorkSourceException#accessLost()}; false for an outage, a rate limit or a malformed answer */
-        record Unavailable(String reason, boolean accessLost) implements Fetch {
-            public Unavailable(String reason) { this(reason, false); }
+        /**
+         * @param accessLost as {@link WorkSourceException#accessLost()}; false for an outage, a rate limit or a malformed answer
+         * @param retryAt when the tracker takes requests again, or null when a rate limit was not the reason
+         */
+        record Unavailable(String reason, boolean accessLost, Instant retryAt) implements Fetch {
+            public Unavailable(String reason) { this(reason, false, null); }
+            public Unavailable(String reason, Instant retryAt) { this(reason, false, retryAt); }
         }
         /** Use only for confirmed deletion; a hidden issue or token outage is Unavailable. */
         record Deleted() implements Fetch {}

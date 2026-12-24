@@ -2,6 +2,7 @@ package dev.codespire.worksource;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,5 +21,21 @@ class WorkSourceTypeTest {
         assertTrue(WorkSourceType.GITHUB.pullRequestsHaveTheReadersOfTickets());
         assertFalse(WorkSourceType.GITLAB.pullRequestsHaveTheReadersOfTickets());
         assertFalse(WorkSourceType.JIRA.pullRequestsHaveTheReadersOfTickets());
+    }
+
+    /** Only the GitHub client takes a request meter. */
+    @Test
+    void onlyAGitHubSourceIsCounted() {
+        assertTrue(WorkSourceType.GITHUB.countsRequests());
+        assertFalse(WorkSourceType.GITLAB.countsRequests());
+        assertFalse(WorkSourceType.JIRA.countsRequests());
+    }
+
+    /** A Jira client reads its project and then the server, which says whether it is Cloud. */
+    @Test
+    void aScanCountsWhatOpeningAClientSends() {
+        assertEquals(2, WorkSourceType.JIRA.requestsToOpen());
+        assertEquals(1, WorkSourceType.GITHUB.requestsToOpen());
+        assertEquals(1, WorkSourceType.GITLAB.requestsToOpen());
     }
 }

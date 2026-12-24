@@ -28,9 +28,7 @@ class WorkActivityPollerIT extends WorkPolicyFixture {
     Instant whileIdle;
     @BeforeEach void comments() throws Exception {
         configureClamp();
-        assertEquals(itemId,store.reconcile(sources.get(source).orElseThrow(),policies.get(repository).revision(),
-                new WorkEvidence(issue,List.of(),null),"TEST-discovery"));
-        assertEquals("not_eligible",store.load(itemId).workflowStatus());
+        assertEquals(itemId,legacyIdle(issue));
         whileIdle=Instant.now();
         var running=startSpecification();transitions.complete(itemId,completed(running));
         var target=io.quarkus.arc.ClientProxy.unwrap(poller);original=target.sources;
@@ -59,14 +57,10 @@ class WorkActivityPollerIT extends WorkPolicyFixture {
     }
     @Test void idleItemsCannotFillTheBatchOrBePolledDirectly() throws Exception {
         var registered=original.get(source).orElseThrow();
-        long revision=policies.get(repository).revision();
         for(int number=100;number<120;number++) {
             var ref=new WorkIssueRef(registered.type(),registered.origin(),registered.projectId(),String.valueOf(50000+number));
             var location=new WorkIssueLocation(ref,String.valueOf(number),issue.link().resolve(String.valueOf(number)));
-            String id=store.reconcile(registered,revision,new WorkEvidence(location,List.of(),null),"TEST-idle-"+number);
-            assertNotNull(id);
-            extraItems.add(id);
-            assertEquals("not_eligible",store.load(id).workflowStatus());
+            extraItems.add(legacyIdle(location));
         }
         // All twenty NULL timestamps precede this control regardless of the generated item ids.
         execute("UPDATE work_item SET activity_polled_at=now() WHERE id=?",itemId);

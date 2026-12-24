@@ -19,8 +19,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.nullValue;
@@ -84,7 +86,7 @@ class WorkTitleRecheckTest extends WorkItemTitleFixture {
     /** The list shows that the account may still see it. */
     @Test
     void aTicketThatThePassReturnedIsNotReadAgain() throws Exception {
-        ObjectNode idle = discoverIdle();
+        ObjectNode idle = discoverLeftOut();
         List<String> omitted = kept(1);
         checkedAt(itemId, 0);
 
@@ -106,7 +108,14 @@ class WorkTitleRecheckTest extends WorkItemTitleFixture {
 
         assertRead(line, 1, 0, 0);
         assertEquals(4, shown().size());
-        assertEquals("healthy", sources.get(source).orElseThrow().health());
+        if (kind.equals("503")) assertEquals("healthy", sources.get(source).orElseThrow().health());
+        else {
+            assertEquals(WorkRateWait.REASON, sources.get(source).orElseThrow().health());
+            forge.resetRequests();
+            assertFalse(scanner.scan(source), "the limit is on the account, so the scan waits too");
+            assertEquals(List.of(), forge.getAllServeEvents());
+            execute("UPDATE work_source SET scan_resume_at=NULL WHERE id=?", source);
+        }
 
         pass();
         assertEquals(0, reads(line.getFirst()), "it went to the end of the line");
@@ -141,6 +150,80 @@ class WorkTitleRecheckTest extends WorkItemTitleFixture {
         assertRead(line, 1);
     }
 
+    /** The client and the three tickets, beside the client and the list of the pass itself. */
+    @Test
+    void theReadsAreCountedInTheBudgetOfTheScan() throws Exception {
+        discoverIdle();
+        kept(3);
+        checkedAt(itemId, 200);
+        spend(0);
+
+        pass();
+
+        assertEquals(2 + 1 + 3, forge.getAllServeEvents().size());
+        assertEquals(6, spent());
+    }
+
+    /** The client asks the list once after the first refusal, however many tickets are refused. */
+    @Test
+    void theListThatARefusedTicketAsksForIsCountedOnce() throws Exception {
+        discoverIdle();
+        List<String> line = kept(3);
+        checkedAt(itemId, 200);
+        answer(line.get(0), aResponse().withStatus(404));
+        answer(line.get(1), aResponse().withStatus(404));
+        spend(0);
+
+        pass();
+
+        assertRead(line, 1, 1, 1);
+        assertEquals(2 + 1 + 3 + 1, forge.getAllServeEvents().size());
+        assertEquals(7, spent());
+    }
+
+    /** A round of three needs five at most. The tickets keep their places, so nothing is lost but time. */
+    @Test
+    void aBudgetWithNoRoomForTheRoundLeavesItToALaterPass() throws Exception {
+        discoverIdle();
+        List<String> line = kept(3);
+        checkedAt(itemId, 200);
+        spend(WorkScanWaits.REQUEST_BUDGET - 2 - 4);
+
+        pass();
+
+        assertRead(line, 0, 0, 0);
+        assertEquals("healthy", sources.get(source).orElseThrow().health(), "the pass is done, so nothing waits");
+        assertEquals(1, count("SELECT count(*) FROM work_source WHERE id=? AND scan_resume_at IS NULL", source));
+
+        spend(WorkScanWaits.REQUEST_BUDGET - 2 - 5);
+        pass();
+        assertRead(line, 1, 1, 1);
+    }
+
+    /** The list of changes names nothing. That is an answer, and it says nothing against any title. */
+    @Test
+    void aPassForChangesThatNamesNothingHidesNothing() throws Exception {
+        discoverIdle();
+        kept(1);
+        pass();
+        execute("UPDATE work_source SET titles_refused=true WHERE id=?", source);
+        assertEquals(0, shown().size());
+
+        pass();
+
+        assertEquals(1, forge.findAll(getRequestedFor(urlPathEqualTo("/repos/" + scope + "/issues")).withQueryParam("since", matching(".+"))).size());
+        assertEquals(2, shown().size());
+        assertEquals("healthy", sources.get(source).orElseThrow().health());
+    }
+
+    private void spend(int requests) throws SQLException {
+        executeWith("UPDATE work_source SET scan_spent=?,scan_spent_since=now() WHERE id=?", requests, source);
+    }
+
+    private long spent() throws SQLException {
+        return count("SELECT scan_spent FROM work_source WHERE id=?", source);
+    }
+
     /** More items of the source with a title, the first one checked longest ago; gives the path of each ticket. */
     private List<String> kept(int count) throws SQLException {
         List<String> paths = new ArrayList<>();
@@ -165,7 +248,7 @@ class WorkTitleRecheckTest extends WorkItemTitleFixture {
 
     /** One whole pass over a list that names no ticket. */
     private void pass() {
-        answer(listing(1), okJson("[]"));
+        lists(mapper.createArrayNode());
         forge.resetRequests();
         assertTrue(scanner.scan(source));
     }
