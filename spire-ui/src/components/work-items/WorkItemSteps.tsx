@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import type { WorkItemDetail } from '../../api';
 import { formatEventTime } from '../../format';
 import { actorLabel } from '../actorsApi';
-import { JOURNEY, journeyCells, landNote, landProgress, type Cell, type JourneyPhase } from './workJourney';
+import { JOURNEY, itemReason, journeyCells, landNote, landProgress, type Cell, type JourneyPhase } from './workJourney';
 import { queueHint, queuePlace, queueText } from './workQueue';
 import { workReason } from './workReasons';
 import VerifyResult from './VerifyResult';
@@ -15,7 +15,7 @@ import { STEPS_BINDING, workSteps } from './workPreparationApi';
 import { workKeys } from './workQueries';
 
 type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'phase' | 'workflowStatus' | 'reason' | 'effectiveModes' | 'profile' | 'appliedLabels' | 'ignoredLabels'
-  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue'>;
+  | 'people' | 'operators' | 'preparation' | 'builds' | 'gate' | 'events' | 'progress' | 'land' | 'queue' | 'preparing'>;
 
 /** Proof only from this attempt. An entry that does not say its attempt is history, never current proof. */
 const current = (item: Item, generation: number | undefined) => generation !== undefined && generation === item.generation;
@@ -50,7 +50,7 @@ function stepState(cell: Cell) {
 /** Why the item stands at the current step. One that waits for a build slot has started its phase, but nothing runs. */
 function CurrentReason({ item }: { item: Item }) {
   const place = queuePlace(item);
-  if (!place) return <p className="work-reason">{workReason(item.reason)}</p>;
+  if (!place) return <p className="work-reason">{itemReason(item)}</p>;
   return <>
     <p className="work-reason">{queueText(place)}</p>
     <p className="factory-note">{queueHint(place)}</p>

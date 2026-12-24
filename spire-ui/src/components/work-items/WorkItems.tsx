@@ -11,7 +11,7 @@ import Pager from '../Pager';
 import RepositoryFilter from '../RepositoryFilter';
 import { fetchWorkSources, rescanWorkSource } from './workSourcesApi';
 import { workReason } from './workReasons';
-import { FILTERS, filterById, nextAction } from './workJourney';
+import { FILTERS, filterById, nextAction, type NextAction } from './workJourney';
 import { useTicketTitles } from './useTicketTitles';
 import { useWorkItemChanges } from './useWorkItemChanges';
 import type { QueuePlace } from './factoryQueueApi';
@@ -32,15 +32,17 @@ const STATES = new Map(Object.entries({
   awaiting_input: { label: 'Awaiting input', tone: 'refused' },
   capability_unavailable: { label: 'Capability unavailable', tone: 'refused' },
   active: { label: 'Active', tone: 'reviewing' },
+  preparing: { label: 'Preparing', tone: 'reviewing' },
   waiting_approval: { label: 'Waiting for approval', tone: 'refused' },
   stopped: { label: 'Stopped', tone: 'cancelled' },
   suspended: { label: 'Suspended', tone: 'refused' },
   retired: { label: 'Retired', tone: 'cancelled' },
   completed: { label: 'Completed', tone: 'completed' },
   failed: { label: 'Failed', tone: 'failed' },
-} satisfies Record<WorkWorkflowStatus, { label: string; tone: string }>));
+} satisfies Record<WorkWorkflowStatus | 'preparing', { label: string; tone: string }>));
 
 interface WorkflowStatusProps {
+  /** `shownStatus` of the item. */
   status: string;
   /** The place of an item that waits for a build slot (`queuePlace`); it says more than "Active". */
   queue: QueuePlace | null;
@@ -141,6 +143,26 @@ interface ListProps {
   titles: ReadonlyMap<string, string>;
 }
 
+interface WaitingTicketProps {
+  issueKey: string;
+  /** Two repositories can have the same ticket number, so both the text and the button's name carry it. */
+  repository: string;
+  /** Absent until the tracker answers. */
+  title?: string;
+  action: NextAction;
+}
+
+/**
+ * One ticket of the banner. The ticket and what to do about it are separate elements: written as one sentence, a ticket
+ * titled as a fault read as a fault the dashboard reported (artyomsv/code-spire#613).
+ */
+function WaitingTicket({ issueKey, repository, title, action }: WaitingTicketProps) {
+  return <li>
+    <span className="attn-ticket"><span className="prov-sub">Ticket {issueKey} · {repository}</span>{title && <q>{title}</q>}</span>
+    <Link className="btn sm" to={action.to} aria-label={`${action.label}, ticket ${issueKey} in ${repository}`}>{action.label}</Link>
+  </li>;
+}
+
 function WorkFilters({ list, page, titles }: ListProps) {
   const { filter, setFilter } = list;
   const repositories = useQuery({
@@ -150,13 +172,16 @@ function WorkFilters({ list, page, titles }: ListProps) {
   const needs = countOf(page, filterById('needs-you').statuses);
   const actions = page?.items.flatMap(row => {
     const action = nextAction(row, list.repo);
-    return action ? [<span key={row.id} className="attn-item"> · <Link to={action.to}>{titles.get(row.id) ?? row.issueKey}: {action.label}</Link></span>] : [];
+    return action ? [<WaitingTicket key={row.id} issueKey={row.issueKey} repository={row.repository}
+      title={titles.get(row.id)} action={action} />] : [];
   });
   return <>
     {needs !== null && needs > 0 && <div className="attn" role="region" aria-label="Needs you">
       <AlertTriangle size={17} aria-hidden="true" />
-      <span className="grow"><b>{needs === 1 ? '1 item needs you' : `${needs} items need you`}</b>
-        {actions?.slice(0, 3)}</span>
+      <div className="grow">
+        <b>{needs === 1 ? '1 item needs you' : `${needs} items need you`}</b>
+        {actions && actions.length > 0 && <ul className="attn-items">{actions.slice(0, 3)}</ul>}
+      </div>
       {filter !== 'needs-you' && <button className="btn sm" type="button" onClick={() => setFilter('needs-you')}>Show them</button>}
     </div>}
     <div className="chips work-filters" role="group" aria-label="Filter work items">

@@ -77,16 +77,24 @@ public class WorkDraftSweep {
         long expectedRevision = history.size();
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         if (!waiting(item)) return "work_item_changed";
-        String refused = attempts.localRefusal(defaults.get(item.repositoryId()));
-        WorkItemTransitions.Outcome outcome = refused == null ? startObserved(item, expectedRevision) : null;
-        if (outcome != null && outcome.status() == 200) {
-            attempts.clear(id, item.generation());
-            return outcome.reason();
-        }
-        if (outcome != null) refused = outcome.reason();
+        // What the try answered is written outside its catch: a write that fails must not replace the reason it carries.
+        WorkItemTransitions.Outcome outcome = attempt(item, expectedRevision);
+        String reason = outcome.reason();
+        if (outcome.status() == 200) attempts.clear(id, item.generation());
         // Somebody else moved the item: a fact about the item, not about the factory's ability to start it.
-        if (!"work_item_changed".equals(refused)) attempts.record(id, item.generation(), expectedRevision, refused);
-        return refused;
+        else if (!"work_item_changed".equals(reason)) attempts.record(id, item.generation(), expectedRevision, reason);
+        return reason;
+    }
+
+    /** One try. A fault is an outcome too: without a recorded reason the list says the factory is still at it (artyomsv/code-spire#613). */
+    private WorkItemTransitions.Outcome attempt(WorkItemEvent item, long expectedRevision) {
+        try {
+            String refused = attempts.localRefusal(defaults.get(item.repositoryId()));
+            return refused == null ? startObserved(item, expectedRevision) : new WorkItemTransitions.Outcome(409, refused, item);
+        } catch (RuntimeException failure) {
+            LOG.warnf(failure, "work item %s could not start its specification or plan", item.workItemId());
+            return new WorkItemTransitions.Outcome(503, "preparation_failed", item);
+        }
     }
 
     /**

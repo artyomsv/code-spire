@@ -115,7 +115,9 @@ public class WorkItemResource {
                        /** The factory writes this item's specification and plan (M4 slice 3), so readmit may regenerate them. */
                        boolean generated, WorkRefusalAnswers.RefusalDecision refusalDecision,
                        /** The item's place in the line for a build slot; null when it does not wait for one. */
-                       FactoryQueueView.Place queue, Costs costs) {}
+                       FactoryQueueView.Place queue, Costs costs,
+                       /** The item waits for the factory's own next step, so no person is asked for anything. */
+                       boolean preparing) {}
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code
@@ -188,7 +190,7 @@ public class WorkItemResource {
         return view(moment.read(), moment.places());
     }
 
-    /** The names, the land row, the preparation health and the settings are read here, a moment after the snapshot. */
+    /** The names, the land row and the settings are read here, a moment after the snapshot. */
     private View view(WorkItemSnapshot.Facts facts, Map<String, FactoryQueueView.Place> places) {
         String id = facts.id();
         List<EventEnvelope> events = facts.events();
@@ -203,8 +205,8 @@ public class WorkItemResource {
                 item.policy().effective(), item.admittedModes(), item.policy().reason(), item.policy().ceiling() == null ? null
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),facts.builds(),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
-                sweep.health(id,item.generation()).orElse(null),land(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs());
+                facts.preparationHealth(),land(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
+                item.draft()!=null,refusals.decisionOf(item),places.get(id),facts.costs(),facts.preparing());
     }
 
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;
@@ -257,8 +259,6 @@ public class WorkItemResource {
                 dev.codespire.orchestrator.factory.LandSettings.wire(saved.ticketRule()),deleted,note==null?rs.getString(7):note,
                 budget.attempt(),budget.allowed(),budget.fixing(),handedOver,stoppable);
     }
-
-    @Inject WorkPreparationSweep sweep;
 
     @Inject WorkPreparationComposer composer;
 

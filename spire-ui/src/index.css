@@ -1943,7 +1943,11 @@
   .work-why { font-size: 12.5px; color: var(--text-2); max-width: 46ch; line-height: 1.5; }
   .work-next { margin-top: 7px; text-decoration: none; }
   .pager { padding: 12px 18px; align-items: center; }
-  .attn-item a { color: var(--text); font-weight: 600; }
+  /* The tickets a banner names: the ticket on the left, what to do about it as its own button on the right. */
+  .attn-items { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .attn-items li { display: flex; align-items: center; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; }
+  .attn-items .btn { text-decoration: none; }
+  .attn-ticket { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
   /* A chip that reports a state rather than filtering: no pointer, warning colours. */
   span.chip { cursor: default; }
   .chip.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 32%, transparent); color: var(--warn); }
