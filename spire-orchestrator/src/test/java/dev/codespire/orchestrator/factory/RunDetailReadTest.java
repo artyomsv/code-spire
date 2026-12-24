@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.factory;
 
+import dev.codespire.contract.event.RunFailureFacts;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.review.TokenType;
@@ -82,6 +83,59 @@ class RunDetailReadTest {
                 .body("endedAt", equalTo("2026-01-01T00:05:00Z"))
                 .body("cost.millicents", equalTo(200)).body("spend.priced", equalTo(200))
                 .body("spend.unpricedLines", equalTo(0)).body("spend.tokensByType", equalTo(Map.of("INPUT", 200)));
+    }
+
+    @Test
+    void theDetailEndpointSaysAFailureInWordsAndInParts() {
+        String runId = queue();
+        runs.apply(new RunResult.RunFailed(runId, "NO_MODEL_RESPONSE", "exit 1, no output; TEST-joined", true, null, List.of())
+                .withFacts(new RunFailureFacts("TEST_restricted", "TEST refused. See https://TEST.example.invalid/billing.",
+                        "TEST-session", "TEST-request", false)));
+
+        given().get("/api/runs/{runId}", runId).then().statusCode(200)
+                .body("status", equalTo("failed"))
+                .body("failureCause", equalTo("MODEL_UNAVAILABLE"))
+                .body("failureDetail", equalTo("exit 1, no output; TEST-joined"))
+                .body("failure.code", equalTo("MODEL_UNAVAILABLE"))
+                .body("failure.title", equalTo("The model provider returned an error or no answer"))
+                .body("failure.reportedCode", equalTo("TEST_restricted"))
+                .body("failure.message", equalTo("TEST refused. See https://TEST.example.invalid/billing."))
+                .body("failure.sessionId", equalTo("TEST-session"))
+                .body("failure.requestId", equalTo("TEST-request"))
+                .body("failure.pushed", equalTo(false))
+                .body("failure.agentMayHaveSpent", equalTo(true));
+    }
+
+    /** A worker from before the facts: the page has the title, the old line, and says that the push is not known. */
+    @Test
+    void aFailureWithNoFactsStillHasItsTitle() {
+        String runId = queue();
+        runs.apply(new RunResult.RunFailed(runId, "AGENT_FAILED", "exit 1", false, null, List.of()));
+
+        given().get("/api/runs/{runId}", runId).then().statusCode(200)
+                .body("failureDetail", equalTo("exit 1"))
+                .body("failure.title", equalTo("The agent stopped with an error"))
+                .body("failure.message", nullValue()).body("failure.pushed", nullValue());
+    }
+
+    /** A retried dispatch is a new try: the parts of the old failure go with its cause. */
+    @Test
+    void theFactsAreClearedWithTheCause() throws Exception {
+        String runId = queue();
+        runs.apply(new RunResult.RunFailed(runId, "DISPATCH_FAILED", "TEST", true, null, List.of())
+                .withFacts(new RunFailureFacts("TEST_old", null, null, null, false)));
+
+        runs.apply(new RunResult.RunStarted(runId, "TEST-unit"));
+
+        assertNull(runs.find(runId).orElseThrow().failure());
+        try (var connection = dataSource.getConnection(); var statement = connection.prepareStatement(
+                "SELECT failure_facts FROM factory_run WHERE run_id = ?")) {
+            statement.setString(1, runId);
+            try (var row = statement.executeQuery()) {
+                assertTrue(row.next());
+                assertNull(row.getString(1));
+            }
+        }
     }
 
     @Test
