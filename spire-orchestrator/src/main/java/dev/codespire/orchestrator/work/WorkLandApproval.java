@@ -33,13 +33,7 @@ public class WorkLandApproval {
      *     other reason leaves the row for the next pass
      */
     String claim(Effect effect, String method, WorkItemTransitions.Observation observed) {
-        return QuarkusTransaction.requiringNew().call(() -> {
-            try (Connection c = dataSource.getConnection()) {
-                String refused = refusal(c, effect, observed);
-                if (refused != null) return refused;
-                return WorkLandEffects.claimMerge(c, effect, method) ? null : WorkLandSweep.WORK_ITEM_CHANGED;
-            } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
-        });
+        return claimed(effect, observed, c -> WorkLandEffects.claimMerge(c, effect, method));
     }
 
     /**
@@ -50,11 +44,27 @@ public class WorkLandApproval {
      *     approval, so the row waits
      */
     String claimThreads(Effect effect, WorkLandEffects.ThreadClaim claim, WorkItemTransitions.Observation observed) {
+        return claimed(effect, observed, c -> WorkLandEffects.claimThreads(c, effect, claim));
+    }
+
+    /**
+     * Asked before each write on a thread, with the checks of {@link #claimThreads}: false once the land was stopped, the
+     * source or the policy changed since {@code observed}, or another pass took the threads. The next pass observes again,
+     * and takes the threads once the claim has ended. The ticket's labels are read once for each pass, not here.
+     */
+    boolean holdsThreads(Effect effect, WorkLandEffects.ThreadClaim claim, WorkItemTransitions.Observation observed) {
+        return claimed(effect, observed, c -> WorkLandEffects.renewThreads(c, effect, claim)) == null;
+    }
+
+    /** A write on the land row that must see the approval stand, on the connection that holds the locks. */
+    private interface Claim { boolean on(Connection c) throws SQLException; }
+
+    private String claimed(Effect effect, WorkItemTransitions.Observation observed, Claim claim) {
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
                 String refused = refusal(c, effect, observed);
                 if (refused != null) return refused;
-                return WorkLandEffects.claimThreads(c, effect, claim) ? null : WorkLandSweep.WORK_ITEM_CHANGED;
+                return claim.on(c) ? null : WorkLandSweep.WORK_ITEM_CHANGED;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
     }

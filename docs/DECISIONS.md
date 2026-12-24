@@ -1050,7 +1050,8 @@ open, and a branch that requires every thread resolved then held an approved lan
 - **It must be the REVIEWER account.** The next review reads a thread that somebody else with push access resolved as a decline of the finding, and the
   factory account has that access. The bot's own resolve never is a decline. No review row changes, so the finding stays open or deferred.
 - One pass at a time writes on the threads, under a claim that ends after two minutes, and it asks for that claim again before each write.
-  Stop land takes it away. A write that is already on its way is not recalled.
+  Stop land takes it away, and so does a change of the source or the policy. The ticket's labels are read once for each pass.
+  A write that is already on its way is not recalled.
 - A land's own reply never counts as the bot's last word, whichever attempt wrote it, so it hides no person who spoke before it. The bot
   resolves a thread only after it saw its reply there.
 - Each thread stands alone: one that GitHub refuses to resolve stays open, and the others and the merge go on. A thread that a land resolved is

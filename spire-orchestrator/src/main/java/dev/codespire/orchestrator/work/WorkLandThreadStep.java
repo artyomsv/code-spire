@@ -43,10 +43,10 @@ public class WorkLandThreadStep {
         Instant since = effect.threads().failingSince();
         if (since != null && !clock.now().isBefore(since.plus(BOUND))) {
             LOG.warnf("Land effect %s goes on without an answer to every listed review thread", effect.id());
-            return settled(effect);
+            return settled(effect, claim);
         }
-        return switch (threads.answer(effect, item, () -> effects.holdsThreads(effect, claim(claim.token())))) {
-            case ANSWERED -> settled(effect);
+        return switch (threads.answer(effect, item, () -> approval.holdsThreads(effect, claim(claim.token()), observed))) {
+            case ANSWERED -> settled(effect, claim);
             case FAULTED -> retryLater(effect, claim);
             case STOPPED -> Outcome.WAITING;
         };
@@ -57,8 +57,8 @@ public class WorkLandThreadStep {
         return new ThreadClaim(token, now, now.plus(CLAIM));
     }
 
-    private Outcome settled(Effect effect) {
-        return effects.threadsSettled(effect, clock.now()) ? Outcome.SETTLED : Outcome.WAITING;
+    private Outcome settled(Effect effect, ThreadClaim claim) {
+        return effects.threadsSettled(effect, claim, clock.now()) ? Outcome.SETTLED : Outcome.WAITING;
     }
 
     /** The next pass, or the end of the bound when that comes first. */

@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkLandThreadClaimIT extends WorkLandThreadsFixture {
 
     /** One open thread of the bot whose reply runs {@code onReply}, for what happens between two writes. */
-    private static final class StoppedInBetween implements ReviewThreads {
+    private static class StoppedInBetween implements ReviewThreads {
         private final OpenReviewThread thread=new OpenReviewThread("TEST-thread","7001",null,"docs/TEST.md",3,BOT,
                 List.of(new OpenReviewThread.Comment(BOT,"TEST-comment")));
         private final Runnable onReply;
@@ -37,7 +37,9 @@ class WorkLandThreadClaimIT extends WorkLandThreadsFixture {
         StoppedInBetween(Runnable onReply) {this.onReply=onReply;}
         @Override public Snapshot read() {return new Snapshot(List.of(thread),Map.of());}
         @Override public Optional<OpenReviewThread> again(OpenReviewThread asked) {
-            return Optional.of(new OpenReviewThread(thread.id(),thread.ref(),null,thread.path(),3,BOT,List.of(new OpenReviewThread.Comment(BOT,said))));
+            // With the finding still in it: a thread that holds nothing but a land's own reply is never resolved.
+            return Optional.of(new OpenReviewThread(thread.id(),thread.ref(),null,thread.path(),3,BOT,
+                    List.of(new OpenReviewThread.Comment(BOT,"TEST-comment"),new OpenReviewThread.Comment(BOT,said))));
         }
         @Override public void reply(OpenReviewThread asked,String bodyMd) {said=bodyMd;onReply.run();}
         @Override public void resolve(OpenReviewThread asked) {resolves++;}
@@ -57,6 +59,43 @@ class WorkLandThreadClaimIT extends WorkLandThreadsFixture {
         land.drain();
         assertFalse(threads.said.isEmpty(),"the reply was sent before the stop");
         assertEquals(0,threads.resolves);assertEquals(0,merges());assertEquals("refused",effect(id,"state"));
+    }
+    @Test void aSourceDisabledBetweenTheReplyAndTheResolveLeavesTheThreadOpen() throws Exception {
+        clockAt(Instant.now());
+        String id=approved();openAt(HEAD,"clean",null);
+        StoppedInBetween threads=new StoppedInBetween(()->assertDoesNotThrow(
+                ()->execute("UPDATE work_source SET enabled=false,revision=revision+1 WHERE id=?",source)));
+        threadsFrom(()->threads);
+        land.drain();
+        assertFalse(threads.said.isEmpty(),"the reply was sent before the source was disabled");
+        assertEquals(0,threads.resolves);assertEquals(0,merges());
+        land.drain();
+        assertEquals(0,threads.resolves);assertEquals(0,merges());handed(id,"land_policy_changed");
+    }
+    /** This pass finds nothing to write, so only the settle itself can see that another pass has the threads by now. */
+    @Test void aPassThatLostItsClaimDoesNotSettleTheThreads() throws Exception {
+        clockAt(Instant.now());
+        String id=approved();openAt(HEAD,"clean",null);
+        threadsFrom(()->new StoppedInBetween(()->{}) {
+            @Override public Snapshot read() {
+                assertDoesNotThrow(()->execute("UPDATE work_land_effect SET threads_claim=gen_random_uuid() WHERE work_item_id=?",id));
+                return new Snapshot(List.of(),Map.of());
+            }
+        });
+        land.drain();
+        assertNull(effect(id,"threads_settled_at"));assertNotNull(effect(id,"threads_claim"),"the other pass keeps its claim");
+        assertEquals(0,merges());
+    }
+    /** A list that cannot be read resolves nothing, and stops neither the page, nor the approval, nor the land. */
+    @Test void anUnreadableListResolvesNothingAndTheLandGoesOn() throws Exception {
+        String id=atLandGate();openAt(HEAD,"clean",null);
+        execute("UPDATE work_item_gate SET land_threads='TEST'::bytea WHERE work_item_id=?",id);
+        assertNull(resource.get(id).land().threads());
+        approve(id);
+        assertEquals(1,count("SELECT count(*) FROM work_land_effect WHERE work_item_id=? AND land_threads='TEST'::bytea",id));
+        land.drain();
+        assertEquals(0,replies());assertEquals(0,resolves());assertEquals(1,merges());landed(id);
+        assertNull(resource.get(id).land().threads());
     }
     @Test void threadsThatAnotherInstanceAnswersAreLeftToIt() throws Exception {
         clockAt(Instant.now());

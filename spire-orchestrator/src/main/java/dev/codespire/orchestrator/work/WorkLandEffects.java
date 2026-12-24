@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import javax.sql.DataSource;
+import org.jboss.logging.Logger;
 
 /**
  * The {@code work_land_effect} rows the land sweep drains (M4 land, spec §7.3). Every move is guarded by the state the
@@ -27,6 +28,7 @@ import javax.sql.DataSource;
  */
 @ApplicationScoped
 public class WorkLandEffects {
+    private static final Logger LOG = Logger.getLogger(WorkLandEffects.class);
     /** The states the sweep still drains; done, handed, closed, refused and fixing are another owner's or final. */
     static final Set<String> LIVE = Set.of("pending", "checking", "waiting_checks", "merging", "uncertain", "merged", "cleaning");
     /** No merge has been sent from these, so a row stuck in one can be handed to the operator, or stopped by them. */
@@ -116,11 +118,18 @@ public class WorkLandEffects {
                 ((String[]) rs.getArray("threads_resolved").getArray()).length, instant(rs, "threads_failing_since"));
     }
 
-    /** A stored thread list, of a land gate of {@code item} or of its row; null when none was recorded. */
+    /**
+     * A stored thread list, of a land gate of {@code item} or of its row; null when none was recorded, and when it cannot
+     * be read. No thread is resolved then: a broken list must stop neither the other lands of a pass nor the item's page.
+     */
     List<Listed> listedThreads(String item, byte[] stored) {
         if (stored == null) return null;
         try { return mapper.readerForListOf(Listed.class).readValue(encryption.decrypt(stored, threadsBoundTo(item))); }
-        catch (IOException failure) { throw new IllegalStateException("Cannot read the threads of a land of " + item, failure); }
+        catch (IOException | RuntimeException unreadable) {
+            // The type only: a parse failure's message can quote the list.
+            LOG.warnf("The land threads of %s could not be read (%s); none is resolved", item, unreadable.getClass().getSimpleName());
+            return null;
+        }
     }
 
     /** What a stored thread list is encrypted for: the item, so an approval can copy the gate's list to its row as it is. */
@@ -131,19 +140,15 @@ public class WorkLandEffects {
      * committed first has refused the row already. A claim nobody gave back is free again once it ends.
      */
     static boolean claimThreads(Connection c, Effect effect, ThreadClaim claim) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("""
+        return execute(c, """
                 UPDATE work_land_effect SET threads_claim=?,threads_claimed_until=?
                 WHERE effect_id=? AND state=? AND threads_settled_at IS NULL AND (threads_claim IS NULL OR threads_claimed_until<=?)
-                """)) {
-            ps.setObject(1, claim.token()); ps.setTimestamp(2, Timestamp.from(claim.until()));
-            ps.setObject(3, effect.id()); ps.setString(4, effect.state()); ps.setTimestamp(5, Timestamp.from(claim.now()));
-            return ps.executeUpdate() == 1;
-        }
+                """, claim.token(), Timestamp.from(claim.until()), effect.id(), effect.state(), Timestamp.from(claim.now())) == 1;
     }
 
-    /** Asked before each write on a thread: false once the land was stopped, moved on or was taken by another pass. */
-    boolean holdsThreads(Effect effect, ThreadClaim claim) {
-        return execute("""
+    /** Takes the claim for longer, as {@link #claimThreads} took it: false once the land moved on or another pass has it. */
+    static boolean renewThreads(Connection c, Effect effect, ThreadClaim claim) throws SQLException {
+        return execute(c, """
                 UPDATE work_land_effect SET threads_claimed_until=?
                 WHERE effect_id=? AND state=? AND threads_settled_at IS NULL AND threads_claim=?
                 """, Timestamp.from(claim.until()), effect.id(), effect.state(), claim.token()) == 1;
@@ -168,16 +173,12 @@ public class WorkLandEffects {
                 """, Timestamp.from(recheck.since()), Timestamp.from(recheck.next()), effect.id(), effect.state(), claim.token());
     }
 
-    /**
-     * The listed threads are answered, so the row is checked again and may merge.
-     *
-     * @return false when the row moved meanwhile
-     */
-    boolean threadsSettled(Effect effect, Instant now) {
+    /** The threads are answered, so the row is checked again and may merge; false when it moved or another pass took the threads. */
+    boolean threadsSettled(Effect effect, ThreadClaim claim, Instant now) {
         return execute("""
                 UPDATE work_land_effect SET threads_settled_at=?,threads_claim=NULL,threads_claimed_until=NULL,failing_since=NULL,next_check_at=NULL,updated_at=now()
-                WHERE effect_id=? AND state=? AND threads_settled_at IS NULL
-                """, Timestamp.from(now), effect.id(), effect.state()) == 1;
+                WHERE effect_id=? AND state=? AND threads_settled_at IS NULL AND threads_claim=?
+                """, Timestamp.from(now), effect.id(), effect.state(), claim.token()) == 1;
     }
 
     /** Read again at {@code next}, with nothing wrong. */
@@ -227,11 +228,8 @@ public class WorkLandEffects {
      * recovery on a later pass records what was sent and not the setting saved then.
      */
     static boolean claimMerge(Connection c, Effect effect, String method) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE work_land_effect SET state='uncertain',reason=NULL,method=?,next_check_at=NULL,failing_since=NULL,updated_at=now() WHERE effect_id=? AND state=?")) {
-            ps.setString(1, method); ps.setObject(2, effect.id()); ps.setString(3, effect.state());
-            return ps.executeUpdate() == 1;
-        }
+        return execute(c, "UPDATE work_land_effect SET state='uncertain',reason=NULL,method=?,next_check_at=NULL,failing_since=NULL,updated_at=now() WHERE effect_id=? AND state=?",
+                method, effect.id(), effect.state()) == 1;
     }
 
     boolean markMerged(Effect effect, Merge merge) {
@@ -283,10 +281,15 @@ public class WorkLandEffects {
     }
 
     private int execute(String sql, Object... values) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+        try (Connection c = dataSource.getConnection()) { return execute(c, sql, values); }
+        catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    }
+
+    private static int execute(Connection c, String sql, Object... values) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
             for (int index = 0; index < values.length; index++) ps.setObject(index + 1, values[index]);
             return ps.executeUpdate();
-        } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+        }
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {
