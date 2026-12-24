@@ -63,13 +63,9 @@ public class WorkItemTransitions {
     }
 
     public Outcome resume(String id,long expectedRevision,boolean readmit) {
-<<<<<<< HEAD
         WorkItemEvent item=require(id);
         if(!readmit && WorkReviewRecheck.retry(item,store))return recheck.resume(item,expectedRevision,observe(item));
         return advance(id,expectedRevision,observe(item),readmit,null);
-=======
-        return advance(id,expectedRevision,observe(require(id)),readmit,null);
->>>>>>> spire-base-2540f1da293fc15cdb1f13aa629ef393c23f1c2d
     }
 
     Outcome resumeControlled(String id,long expected,Observation observed,String subject,String note,String head) {
