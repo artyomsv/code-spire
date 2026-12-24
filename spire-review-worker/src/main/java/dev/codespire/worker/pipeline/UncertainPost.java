@@ -85,24 +85,51 @@ final class UncertainPost {
     }
 
     /**
-     * The failure of the look before a post, for the caller to throw. A lasting refusal stays as it is, and so does a
-     * fault that is not the forge's. Anything else may pass, a timeout with HTTP 408 too, so the next try must look again.
+     * The failure of the look before a post, for the caller to throw. A lasting refusal stays one, in safe words, and a
+     * fault that is not the forge's stays as it is. Anything else may pass, a timeout with HTTP 408 too, so the next try
+     * must look again.
      */
     static RuntimeException lookFailure(RuntimeException failure) {
         for (Throwable t = WorkerFailures.unwrap(failure); t != null; t = t.getCause() == t ? null : t.getCause()) {
             if (t instanceof ScmApiException api && api.isLastingRefusal()) {
-                return failure;
+                return new LookRefused(api, unreadable(failure));
             }
             if (t instanceof ScmApiException || t instanceof IOException || t instanceof UncheckedIOException) {
-                return retryable("The forge could not be read to look for an earlier post of the review ("
-                        + reason(failure) + ")");
+                return retryable(unreadable(failure));
             }
         }
         return failure;
     }
 
+    private static String unreadable(RuntimeException failure) {
+        return "The forge could not be read to look for an earlier post of the review (" + reason(failure) + ")";
+    }
+
     private static RuntimeException retryable(String message) {
         return new UncheckedIOException(message, new IOException(message));
+    }
+
+    /** A lasting refusal of the look, classified as the forge's own failure. That one is not its cause: a log prints it. */
+    private static final class LookRefused extends RuntimeException implements ScmApiException {
+
+        private final int status;
+        private final boolean unauthorized;
+
+        LookRefused(ScmApiException refusal, String message) {
+            super(message);
+            this.status = refusal.status();
+            this.unauthorized = refusal.isUnauthorized();
+        }
+
+        @Override
+        public int status() {
+            return status;
+        }
+
+        @Override
+        public boolean isUnauthorized() {
+            return unauthorized;
+        }
     }
 
     /**

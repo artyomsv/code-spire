@@ -69,11 +69,13 @@ class ReviewWorkerKeptReviewTest {
     }
 
     @Test
-    void aRefusedCredentialInTheLookBeforeThePostStaysTerminal() {
+    void aRefusedCredentialInTheLookBeforeThePostStaysTerminalAndQuotesNothing() {
         fx.postOneFinding(new Unreadable(401));
         ReviewFailed failed = assertInstanceOf(ReviewFailed.class, fx.emitted.getLast());
         assertFalse(failed.retryable());
         assertTrue(failed.credentialRejected());
+        assertTrue(failed.error().contains("HTTP 401"), failed.error());
+        assertFalse(failed.error().contains("TEST-private"), failed.error());
     }
 
     /** The note about comments that are not visible is an extra: the review and its verdict stand without it. */
