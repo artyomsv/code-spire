@@ -31,7 +31,7 @@ function line(overrides: Partial<ReviewFindingLine> = {}): ReviewFindingLine {
 }
 function review(overrides: Partial<ItemReview> = {}): ItemReview {
   return { id: REVIEW_ID, workspace: 'TEST-group/TEST-sub', slug: 'TEST-repo', pr: 901, status: 'completed', degraded: false,
-    verdict: 'changes_requested', round: 1, url: `${PULL}#TEST-review`, blockApprovalAt: 'MAJOR', blocking: 1,
+    verdict: 'changes_requested', round: 1, url: `${PULL}#TEST-review`, blockApprovalAt: 'MAJOR', unreadable: false, blocking: 1,
     findings: [line(), line({ sev: 'suggestion', loc: 'TEST-file:3', message: 'TEST lesser', blocking: false, url: null })], ...overrides };
 }
 function show(value: Item = delivered) {
@@ -93,9 +93,9 @@ it('links only web addresses, and shows markup in a finding as text', async () =
 });
 
 it.each([
-  ['reviewing', false, 'A review is running.'],
+  ['reviewing', false, 'A review is running. Findings may be from the review before it'],
   ['waiting_for_checks', false, 'The next review waits for the checks.'],
-  ['failed', false, 'The newest review has no result: Attention.'],
+  ['failed', false, 'The newest review has no posted result: Attention. Findings may come from this attempt or an earlier review.'],
   ['completed', true, 'findings may be missing'],
 ] as const)('says when the list is not whole or not the newest (%s)', async (status, degraded, words) => {
   answer(review({ status, degraded }));
@@ -123,6 +123,51 @@ it('says that there is no review yet, no open finding, or no answer', async () =
   vi.spyOn(reviewApi, 'workItemReview').mockRejectedValue(new Error('TEST-read failed'));
   show();
   expect(await screen.findByRole('alert')).toHaveTextContent('TEST-read failed');
+});
+
+it('never calls a review clean whose findings cannot be read', async () => {
+  answer(review({ unreadable: true, blocking: null, findings: [] }));
+  show();
+  expect(await screen.findByRole('alert')).toHaveTextContent('The stored findings of this review cannot be read, so it is not known what is open.');
+  const newest = screen.getByRole('region', { name: 'Newest review' });
+  expect(newest).toHaveTextContent('Changes requested · round 1');
+  expect(newest).not.toHaveTextContent('No open findings');
+  expect(newest).not.toHaveTextContent('blocking');
+});
+
+// A readmitted item delivers another pull request: the first one's findings are not shown while the read is out, or after it failed.
+it.each([
+  ['another pull request', { pullRequest: { ...pullRequest, number: 902 } }],
+  ['another attempt', { generation: 2 }],
+] as const)('does not keep the findings for %s', async (_, change) => {
+  const read = answer(review());
+  const { rerender } = show();
+  await screen.findByText('TEST blocker');
+
+  let fail!: (cause: Error) => void;
+  read.mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+  rerender(<MemoryRouter><ReviewFindings item={{ ...delivered, ...change }} /></MemoryRouter>);
+  expect(screen.getByText('Loading the review…')).toBeInTheDocument();
+  expect(screen.queryByText('TEST blocker')).toBeNull();
+
+  fail(new Error('TEST-read failed'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('TEST-read failed');
+  expect(screen.queryByText('TEST blocker')).toBeNull();
+});
+
+it('does not show the review of a pull request the page does not name', async () => {
+  answer(review({ pr: 902 }));
+  show();
+  expect(await screen.findByText(/The newest review is of pull request #902/)).toBeInTheDocument();
+  expect(screen.queryByText('TEST blocker')).toBeNull();
+});
+
+it('still links the recorded review when the read fails', async () => {
+  vi.spyOn(reviewApi, 'workItemReview').mockRejectedValue(new Error('TEST-404'));
+  show({ ...delivered, progress: { execution: { runId: 'TEST-run', build: { workItemId: 'TEST-item', generation: 1, buildAttemptId: 'TEST-attempt', preparationBinding: 'a'.repeat(64) },
+    head: 'b'.repeat(40), verificationAttempt: null, pullRequest, reviewId: REVIEW_ID } } });
+  expect(await screen.findByRole('alert')).toHaveTextContent('TEST-404');
+  expect(screen.getByRole('link', { name: 'Review page' })).toHaveAttribute('href', '/r/TEST-group%2FTEST-sub/TEST-repo/901');
 });
 
 function Followed() {

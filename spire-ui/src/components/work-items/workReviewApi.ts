@@ -34,9 +34,16 @@ export interface ItemReview {
   /** The posted review on the forge; null when the forge reported none. */
   url: string | null;
   blockApprovalAt: BlockApprovalAt;
-  blocking: number;
+  /** The stored findings are damaged or missing: what is open is not known, and `findings` is empty. */
+  unreadable: boolean;
+  /** Null when unreadable. */
+  blocking: number | null;
   findings: ReviewFindingLine[];
 }
+
+/** The dashboard's page of a review. */
+export const reviewPage = (workspace: string, slug: string, pr: number) =>
+  `/r/${encodeURIComponent(workspace)}/${encodeURIComponent(slug)}/${pr}`;
 
 /** `review` is null before the item has a pull request, and before the reviewer has seen it. */
 export interface ItemReviewView { review: ItemReview | null }
@@ -55,4 +62,15 @@ export function deliveredPullRequest(item: Pick<WorkItemDetail, 'generation' | '
   if (item.pullRequest) return item.pullRequest;
   const execution = item.progress?.execution;
   return execution?.pullRequest && execution.build.generation === item.generation ? execution.pullRequest : null;
+}
+
+/**
+ * The page of the review that the current execution recorded for this pull request, for when the review itself cannot be
+ * read. The id is `review::<workspace>/<slug>#<pr>`, and a GitLab workspace can hold `/`; null for any other form.
+ */
+export function recordedReviewPage(item: Pick<WorkItemDetail, 'generation' | 'progress' | 'pullRequest'>): string | null {
+  const execution = item.progress?.execution;
+  if (!execution?.reviewId || execution.build.generation !== item.generation) return null;
+  const id = /^review::(.+)\/([^/#]+)#(\d+)$/.exec(execution.reviewId);
+  return id && Number(id[3]) === deliveredPullRequest(item)?.number ? reviewPage(id[1], id[2], Number(id[3])) : null;
 }

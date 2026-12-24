@@ -21,7 +21,10 @@ export const workKeys = {
   reviewFixes: (id: string) => ['work-items', 'review-fixes', id] as const,
   /** The newest review of the item's pull request (artyomsv/code-spire#624); the reviews feed re-reads it too. */
   reviews: () => ['work-items', 'review'] as const,
+  /** Every review read of one item: what a notice names. */
   review: (id: string) => [...workKeys.reviews(), id] as const,
+  /** The read of one attempt's pull request, so another one's findings are never shown while it loads or fails. */
+  reviewOf: (id: string, generation: number, pullRequest: number | null) => [...workKeys.review(id), generation, pullRequest] as const,
   /** The open (`false`) or the answered (`true`) decisions. */
   approvals: (answered: boolean) => ['work-items', 'approvals', answered] as const,
   allApprovals: () => ['work-items', 'approvals'] as const,

@@ -105,9 +105,6 @@ export type PrState = 'OPEN' | 'MERGED' | 'CLOSED';
 /** How a review was posted on the forge (ADR-047). */
 export type PostedVerdict = 'approved' | 'changes_requested' | 'commented';
 
-/** How the dashboard names a posted verdict. */
-export const POSTED_LABEL: Record<PostedVerdict, string> = { approved: 'Approved', changes_requested: 'Changes requested', commented: 'Comment' };
-
 /**
  * A repository's "Block approval at" (V115): open findings at this severity or higher make the review Request changes
  * and hold a factory land. Info and nits never block, so they are not levels.

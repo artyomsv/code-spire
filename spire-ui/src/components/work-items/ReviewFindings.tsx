@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink } from 'lucide-react';
 import { Link } from 'react-router';
-import { BLOCK_APPROVAL_AT_LABEL, POSTED_LABEL, type WorkItemDetail } from '../../api';
+import { BLOCK_APPROVAL_AT_LABEL, type WorkItemDetail } from '../../api';
+import { POSTED_LABEL } from '../../postedVerdict';
 import { STATUS_LABEL, safeHttpUrl } from '../../render';
 import { workKeys } from './workQueries';
-import { deliveredPullRequest, workItemReview, type ItemReview, type ReviewFindingLine, type ReviewFindingState } from './workReviewApi';
+import { deliveredPullRequest, recordedReviewPage, reviewPage, workItemReview, type ItemReview, type ReviewFindingLine, type ReviewFindingState } from './workReviewApi';
 
 type Item = Pick<WorkItemDetail, 'id' | 'generation' | 'progress' | 'pullRequest'>;
 
@@ -19,21 +20,35 @@ const isOpen = (finding: ReviewFindingLine) => finding.state === 'new' || findin
 
 /**
  * The newest review of the item's pull request (artyomsv/code-spire#624): its verdict and round, what blocks approval,
- * and each finding as a link to its comment. Re-read on the item's change notice and on the review's. The texts come
+ * and each finding with a link to its comment when it has one. Re-read on the item's change notice and on the review's. The texts come
  * from the review at each read and are never part of the item, because they may quote source.
  */
 export default function ReviewFindings({ item }: { item: Item }) {
-  const delivered = deliveredPullRequest(item) !== null;
-  const read = useQuery({ queryKey: workKeys.review(item.id), queryFn: () => workItemReview(item.id), enabled: delivered });
-  if (!delivered) return null;
+  const pullRequest = deliveredPullRequest(item);
+  const read = useQuery({ queryKey: workKeys.reviewOf(item.id, item.generation, pullRequest?.number ?? null),
+    queryFn: () => workItemReview(item.id), enabled: pullRequest !== null });
+  if (!pullRequest) return null;
   if (!read.data) {
-    return read.error ? <p className="prov-error" role="alert">Review findings unavailable: {String(read.error)}</p>
+    return read.error ? <Unavailable item={item} error={read.error} />
       : <p className="prov-note" role="status" aria-busy="true">Loading the review…</p>;
   }
   const { review } = read.data;
+  // The server reads the item again, so it can already answer for a pull request this page does not show yet.
+  if (review && review.pr !== pullRequest.number) {
+    return <p className="factory-note" role="status">The newest review is of pull request #{review.pr}. Refresh the workflow to see it.</p>;
+  }
   return <>
     {read.error && <p className="prov-error" role="alert">These findings may be out of date: {String(read.error)}</p>}
     {review ? <Review review={review} /> : <p className="factory-note">The reviewer has not seen this pull request yet.</p>}
+  </>;
+}
+
+/** No answer, from an older server for example: the review this build recorded still has its page. */
+function Unavailable({ item, error }: { item: Item; error: Error }) {
+  const page = recordedReviewPage(item);
+  return <>
+    <p className="prov-error" role="alert">Review findings unavailable: {String(error)}</p>
+    {page && <p className="factory-note"><Link to={page}>Review page</Link></p>}
   </>;
 }
 
@@ -42,18 +57,18 @@ function Review({ review }: { review: ItemReview }) {
   const kept = review.findings.filter(finding => finding.state === 'not_posted');
   const closed = review.findings.filter(finding => !isOpen(finding) && finding.state !== 'not_posted');
   const url = safeHttpUrl(review.url ?? undefined);
-  const page = `/r/${encodeURIComponent(review.workspace)}/${encodeURIComponent(review.slug)}/${review.pr}`;
   return <section aria-label="Newest review">
     <p className="factory-note">
       <strong>{review.verdict ? POSTED_LABEL[review.verdict] : STATUS_LABEL[review.status] ?? review.status}</strong>
       {review.round !== null && <> · round {review.round}</>}
       {open.length > 0 && <> · {open.length} open, {review.blocking} blocking ({BLOCK_APPROVAL_AT_LABEL[review.blockApprovalAt]})</>}
       {url && <> · <a href={url} target="_blank" rel="noreferrer">Open the review</a></>}
-      {' · '}<Link to={page}>Review page</Link>
+      {' · '}<Link to={reviewPage(review.workspace, review.slug, review.pr)}>Review page</Link>
     </p>
+    {review.unreadable && <p className="prov-error" role="alert">The stored findings of this review cannot be read, so it is not known what is open.</p>}
     <Standing review={review} />
     {open.length > 0 ? <Findings label="Open findings" findings={open} />
-      : (review.status === 'completed' || review.round !== null) && <p className="factory-note">No open findings.</p>}
+      : !review.unreadable && (review.status === 'completed' || review.round !== null) && <p className="factory-note">No open findings.</p>}
     {closed.length > 0 && <details className="resolved-group"><summary>Closed ({closed.length})</summary>
       <div className="resolved-group-body"><Findings label="Closed findings" findings={closed} /></div>
     </details>}
@@ -70,10 +85,10 @@ function Review({ review }: { review: ItemReview }) {
 function Standing({ review }: { review: ItemReview }) {
   if (review.status === 'reviewing' || review.status === 'waiting_for_checks') {
     return <p className="factory-note">{review.status === 'reviewing' ? 'A review is running.' : 'The next review waits for the checks.'}
-      {' '}The list changes when it finishes.</p>;
+      {' '}Findings may be from the review before it, and the list changes when it finishes.</p>;
   }
   if (review.status !== 'completed') {
-    return <p className="factory-note">The newest review has no result: {STATUS_LABEL[review.status] ?? review.status}. Any finding here is from an earlier one.</p>;
+    return <p className="factory-note">The newest review has no posted result: {STATUS_LABEL[review.status] ?? review.status}. Findings may come from this attempt or an earlier review.</p>;
   }
   return review.degraded ? <p className="factory-note">The review did not finish completely, so findings may be missing.</p> : null;
 }

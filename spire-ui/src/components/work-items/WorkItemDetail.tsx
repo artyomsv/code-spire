@@ -38,7 +38,7 @@ function useItemActions(id: string, panel: string | null) {
     void client.invalidateQueries({ queryKey: workKeys.drafts(id) });
     void client.invalidateQueries({ queryKey: workKeys.steps(id), exact: true });
     void client.invalidateQueries({ queryKey: workKeys.reviewFixes(id), exact: true });
-    void client.invalidateQueries({ queryKey: workKeys.review(id), exact: true });
+    void client.invalidateQueries({ queryKey: workKeys.review(id) });
     void client.invalidateQueries({ queryKey: workKeys.allApprovals() });
   }
   function reread(message = '') { setNotice(message); invalidate(); }
