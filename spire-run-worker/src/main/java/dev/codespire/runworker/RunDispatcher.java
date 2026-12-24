@@ -109,6 +109,12 @@ public class RunDispatcher {
     WorkInHand hand;
 
     @Inject
+    BuildLaneWork laneWork;
+
+    @Inject
+    RunWorkerStatusReporter status;
+
+    @Inject
     OwedResults owed;
 
     /**
@@ -149,10 +155,15 @@ public class RunDispatcher {
         // and a redelivery are the two lines an operator most needs to find by run id.
         MDC.put(RUN_ID_MDC, command.runId());
         try {
+            // Told before the claim and until the result is sent: the orchestrator counts the slot of this worker by it.
+            laneWork.enter(command);
+            status.report();
             return handle(message, command);
         } finally {
             MDC.remove(RUN_ID_MDC);
             hand.leave(command.runId());
+            laneWork.leave(command);
+            status.report();
         }
     }
 

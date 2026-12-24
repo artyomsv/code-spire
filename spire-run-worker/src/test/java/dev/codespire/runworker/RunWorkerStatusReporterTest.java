@@ -20,6 +20,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.stream.IntStream;
+import org.apache.kafka.common.TopicPartition;
 import org.eclipse.microprofile.reactive.messaging.Emitter;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.junit.jupiter.api.AfterEach;
@@ -68,13 +70,34 @@ class RunWorkerStatusReporterTest {
         log.removeHandler(listener);
     }
 
+    private long now;
+
+    /** A worker that reads two partitions and works on nothing. */
     private RunWorkerStatusReporter reporter(String runtime) {
+        RunWorkerStatusReporter reporter = withoutPartitions(runtime);
+        assign(reporter, 4, 1);
+        return reporter;
+    }
+
+    private static void assign(RunWorkerStatusReporter reporter, int... partitions) {
+        reporter.partitions.onPartitionsAssigned(null, IntStream.of(partitions)
+                .mapToObj(partition -> new TopicPartition("TEST-topic", partition)).toList());
+    }
+
+    private RunWorkerStatusReporter withoutPartitions(String runtime) {
         RunWorkerStatusReporter reporter = new RunWorkerStatusReporter();
         reporter.leases = new WorkspaceLeases();
+        reporter.nanoTime = () -> now;
+        reporter.hand = new WorkInHand();
+        reporter.laneWork = new BuildLaneWork();
+        reporter.partitions = new WorkPartitions();
+        reporter.partitions.status = reporter;
+        reporter.partitions.leases = reporter.leases;
+        reporter.buildLane = BuildLaneTest.lane("on");
         reporter.slots = new BuildSlots();
-        reporter.slots.hand = new WorkInHand();
+        reporter.slots.hand = reporter.hand;
         reporter.slots.setting = "3";
-        reporter.slots.buildLane = BuildLaneTest.lane("on");
+        reporter.slots.buildLane = reporter.buildLane;
         reporter.runtimeName = Optional.of(runtime);
         reporter.statuses = new Emitter<>() {
             @Override public CompletionStage<Void> send(Record<String, RunWorkerStatus> status) {
@@ -131,6 +154,95 @@ class RunWorkerStatusReporterTest {
         reporter.report();
 
         assertEquals(List.of(3, 0), slotsSent());
+    }
+
+    private RunWorkerStatus last() {
+        return sent.getLast().value();
+    }
+
+    /** Null would mark it as an older worker. */
+    @Test
+    void aStatusSaysWhatItReadsAndWhatItHas() {
+        RunWorkerStatusReporter reporter = reporter("docker");
+        reporter.started(new StartupEvent());
+        assertEquals(List.of(1, 4), last().partitions(), "assigned before the start, and told after it");
+        assertEquals(List.of(), last().holds());
+        assertEquals(false, last().stopped());
+
+        reporter.laneWork.enter(DraftDispatchTest.DRAFT);
+        reporter.report();
+
+        assertEquals(List.of(DraftDispatchTest.DRAFT.runId()), last().holds());
+    }
+
+    @Test
+    void aDrainingWorkerReadsNothingAndKeepsWhatItHas() {
+        RunWorkerStatusReporter reporter = reporter("docker");
+        reporter.started(new StartupEvent());
+        reporter.laneWork.enter(DraftDispatchTest.DRAFT);
+
+        reporter.hand.drain();
+        reporter.report();
+
+        assertEquals(0, last().buildSlots());
+        assertEquals(List.of(), last().partitions());
+        assertEquals(List.of(DraftDispatchTest.DRAFT.runId()), last().holds());
+        assertEquals(false, last().stopped(), "it finishes what it has");
+    }
+
+    @Test
+    void aStoppingWorkerSaysSoWithWhatItLeaves() {
+        RunWorkerStatusReporter reporter = reporter("docker");
+        reporter.started(new StartupEvent());
+        reporter.laneWork.enter(DraftDispatchTest.DRAFT);
+
+        reporter.stopping(new ShutdownEvent());
+        reporter.laneWork.leave(DraftDispatchTest.DRAFT);
+        reporter.report();
+
+        assertEquals(true, last().stopped());
+        assertEquals(List.of(), last().partitions());
+        assertEquals(List.of(DraftDispatchTest.DRAFT.runId()), last().holds(), "its pods are still there");
+    }
+
+    @Test
+    void theFirstStatusWaitsForAPartition() {
+        RunWorkerStatusReporter reporter = withoutPartitions("docker");
+        reporter.started(new StartupEvent());
+        assertEquals(0, sent.size(), "several workers that start at once would all say that they read none");
+
+        assign(reporter);
+        assertEquals(0, sent.size(), "the broker gave it nothing yet");
+        assign(reporter, 7);
+
+        assertEquals(List.of(7), last().partitions());
+    }
+
+    @Test
+    void aWorkerThatGetsNoPartitionIsHeardAfterAMinute() {
+        RunWorkerStatusReporter reporter = withoutPartitions("docker");
+        now = -Duration.ofSeconds(10).toNanos();
+        reporter.started(new StartupEvent());
+        now += Duration.ofSeconds(54).toNanos();
+        reporter.report();
+        assertEquals(0, sent.size());
+
+        now += Duration.ofSeconds(1).toNanos();
+        reporter.report();
+
+        assertEquals(List.of(), last().partitions());
+        assertEquals(3, last().buildSlots());
+    }
+
+    @Test
+    void aWorkerWithItsLaneOffWaitsForNoPartition() {
+        RunWorkerStatusReporter reporter = withoutPartitions("docker");
+        reporter.buildLane.setting = "off";
+
+        reporter.started(new StartupEvent());
+
+        assertEquals(0, last().buildSlots());
+        assertEquals(List.of(), last().partitions());
     }
 
     @Test

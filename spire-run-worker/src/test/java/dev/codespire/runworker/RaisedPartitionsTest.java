@@ -24,8 +24,12 @@ import org.junit.jupiter.api.Test;
  * this one sees them, so the records in a new partition are older than its first look at it.
  */
 @QuarkusTest
-@TestProfile(BuildSlotsCase.TwoSlots.class)
+@TestProfile(RaisedPartitionsTest.OfItsOwn.class)
 class RaisedPartitionsTest extends BuildSlotsCase {
+
+    /** With a topic that no other test raised. */
+    public static class OfItsOwn extends TwoSlots {
+    }
 
     private static final int PARTITIONS = 12;
 
