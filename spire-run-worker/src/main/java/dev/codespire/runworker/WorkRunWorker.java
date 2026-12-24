@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Predicate;
 
 /** Held execution and publisher-only resumption, backed by durable claims and two independent result slots. */
 @ApplicationScoped
@@ -35,6 +36,7 @@ public class WorkRunWorker {
     @Inject RunTranscript transcript;
     @Inject StoredBuilds stored;
     @Inject KeptWorkUploads uploads;
+    @Inject StoredReads reads;
     @ConfigProperty(name="spire.run.orphan-stale-after-seconds") long staleAfterSeconds;
     private final ActiveWork<String> active=new ActiveWork<>();
     /** Keys a publication's own credential apart from the build's, under the same run id. */
@@ -73,7 +75,10 @@ public class WorkRunWorker {
             store.buildResult(result);
             isStored=true;
             // An empty ready holds no bundle (amendment 3): it supersedes nothing, and nothing can start from it or publish it.
-            if(result instanceof RunResult.RunWorkReady ready){if(ready.empty())retireEmpty(command);else retireSuperseded(command);}
+            if(result instanceof RunResult.RunWorkReady ready){
+                if(ready.empty())retireEmpty(command);
+                else {retireSuperseded(command);new StoredWork(this).dropNow(ready);} // Its gate ended and its ready is stored.
+            }
         } catch(WorkerStopped stopped) {
             LOG.infof("run %s: the worker stops; this build is left to the next worker's recovery",id);
         } catch(RuntimeException failure) {
@@ -112,19 +117,24 @@ public class WorkRunWorker {
         Optional<RunHandle> unit=localUnit(request.runId());
         if(unit.isEmpty() || !publication.publicationHeld(unit.orElseThrow()))return;
         if(!active.enterAlone(request.runId()))return;
+        boolean isClaimed;
         try {
             stored.learn(request.runId(),request.store());
-            if(!new StoredWork(this).isUnanswered(request))claimed(request,publication,unit.orElseThrow());
+            isClaimed=!new StoredWork(this).isUnanswered(request) && claimed(request,publication,unit.orElseThrow());
         } finally {active.leave(request.runId());}
-        flushResults();
+        flush(request.runId()::equals); // Before any removal: the orchestrator waits for the answer only while the permit lives.
+        if(isClaimed)new HeldPublication(this,publication).cleanUp(request.runId());
     }
 
-    private void claimed(RunCommand.PublishWorkRun request,PublicationRuntime publication,RunHandle unit) {
+    private boolean claimed(RunCommand.PublishWorkRun request,PublicationRuntime publication,RunHandle unit) {
+        HeldPublication held=new HeldPublication(this,publication);
+        if(!held.clearsTheLastPermit(request,unit))return false;
         if(!publications.claim(request)) {
             LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
-            return;
+            return false;
         }
-        new HeldPublication(this,publication).publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
+        held.publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
+        return true;
     }
 
     @Scheduled(every="${spire.run.work-recovery:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP,skipExecutionIf=Scheduled.ApplicationNotRunning.class)
@@ -157,6 +167,8 @@ public class WorkRunWorker {
             } catch(RuntimeException failure) {
                 LOG.warnf("run %s: retained work recovery deferred (%s)",id,failure.getClass().getSimpleName());
             } finally {active.leave(id);}
+            // As in publish. Only its own answer: a silent broker holds up each send for its whole limit.
+            if("publishing".equals(held.state())) {flush(id::equals);new HeldPublication(this,publication).cleanUp(id);}
         }
         dropFromDisk(publication);
         for(var held:store.awaitingRelease()) {
@@ -209,8 +221,6 @@ public class WorkRunWorker {
         }
     }
 
-    static final String BASE_FALLBACK_NOTE=CheckpointStart.BASE_FALLBACK_NOTE;
-
     /** A retried build reads the previous held run's bundles (M4), or starts from the base ({@link CheckpointStart}). */
     RunCommand.ExecuteWorkRun readableStart(RunCommand.ExecuteWorkRun command) {
         return new CheckpointStart(runtime,stored).readable(command);
@@ -219,12 +229,16 @@ public class WorkRunWorker {
     /**
      * Sends each stored result, but not one of work in hand: that thread still settles its registry entry and its lease,
      * and a check or a permit that the result brings would lose its own. The thread sends it when it has left.
+     * A permit that was given back waits too: the next one would find the build in hand, and nobody would take it.
      */
-    public void flushResults() {
+    public void flushResults() {flush(id->true);}
+    private void flush(Predicate<String> chosen) {
         for(RunResult result:store.pendingResults()) {
-            if(!active.contains(result.runId()) && results.report(result))store.acknowledged(result);
+            if(chosen.test(result.runId()) && !active.contains(result.runId()) && results.report(result))store.acknowledged(result);
         }
-        for(var unanswered:declined.unreported())if(results.report(unanswered))declined.reported(unanswered);
+        for(var unanswered:declined.unreported()) {
+            if(chosen.test(unanswered.runId()) && !active.contains(unanswered.runId()) && results.report(unanswered))declined.reported(unanswered);
+        }
     }
 
     /**

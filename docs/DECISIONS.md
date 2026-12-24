@@ -7,8 +7,9 @@ Architecture decision records for Code Spire. Newest first.
 ## ADR-053 — A store for finished builds is set in the app, and disk stays the default
 
 **Status:** the setting (artyomsv/code-spire#673) and the messages, tables and commands (artyomsv/code-spire#674) are built (2026-12-23)
-and tested in CI. The settings card also passed a check on a local stack over plain HTTP. On Kubernetes a finished build is copied to
-the bucket (artyomsv/code-spire#682, tested in CI on kind). Everything still reads the disk, and Docker does not upload yet.
+and tested in CI. The settings card also passed a check on a local stack over plain HTTP. On Kubernetes a finished build is put in
+the bucket (artyomsv/code-spire#682, tested in CI on kind) and read from there, and its disk is freed (artyomsv/code-spire#683, built, not
+live-proven). Docker does not use the bucket yet.
 
 **Context.** A finished build waits on disk for its decision: a claim on Kubernetes, a volume on Docker. With several builds at a
 time these disks fill the quota, and a claim ties a build to the node or the zone of its disk. An S3-compatible bucket has
@@ -82,6 +83,40 @@ is moved yet).**
     the object yet, so an object without its disk helps nobody. A plan step then fails `CHECKPOINT_MISSING`, and a retry starts from the base.
   - No delivery waits for a store in this step. The orchestrator sends the permit without a question, and the run worker publishes from the
     disk without one. A build whose disk is lost is lost, whatever the store says, until something reads the object.
+
+**Amended 2026-12-24 (artyomsv/code-spire#683, step 3: the read side on Kubernetes; built, not live-proven).** This replaces "The disk stays, and
+everything reads it" above.
+- **The store first, then the disk, then the store again.** Each reader asks in this order: the store when it says that it has the
+  build; else the disk when it can be read; else the store, whose container then says whether the build is gone (404) or the store is
+  only silent. A build that no store confirmed is read from the disk only. The disk is not first, because a claim that is bound to a
+  dead node looks whole and its pod would never be placed. "Has the build" means the size that was confirmed: a cut object is never taken before a
+  good disk. With an `http` store the disk is first, because until the disk goes somebody may have replaced the object.
+- **The disk goes when the ready is stored.** The run worker asks the store for the size once more, at that moment. Only the same size
+  as before frees the disk. No answer, another size or a refused delete keeps it, and a sweep tries again. By then the gate has ended for
+  good, a second one included, so no gate can need the claim. The drop takes the lock of the build and is refused while anything uses it.
+- **With an `http` store the size is not enough.** Somebody on the network path can read the PUT link and replace the object with one of the same size. So
+  the disk goes only when both hold: the link has ended, with 15 minutes for clocks that differ, and after that the worker has read the whole object
+  and opened it with the key of the build. The cipher authenticates, so what opens is what was sent. The price is a disk that stays 45 minutes
+  or more. The disk also stays when the store has no address that a clone could use: over `http` that is an IPv4 address, and the other readers need none. What is left: a store checks the link when an upload starts, so an upload that began in time and is still being sent after the 15 minutes can replace the only copy.
+  Only `https` closes that. Rejected: a digest beside the size (while the link lives, somebody can replace the object after it was checked), `If-None-Match` (not every store obeys it) and the ETag (it is not the same thing at every store).
+- **A link is made for one container, just before it starts.** The saved unit has none. It is not in a command, in a row or in a log.
+- **A clone reads through its fetch proxy.** Pod U can open nothing else and can look up no name. So for an `http` link the run worker looks the store up,
+  checks the address and gives it to the clone. That link goes through the proxy as a tunnel (`CONNECT`) to this address only: a plain request would
+  write the signed link to the log of the proxy. The tunnel hides nothing from the proxy itself or from the network. An `https` link is asked for by its host
+  name: the proxy looks the name up, and the certificate proves the store.
+- **A publisher that could not read the store gives its permit back.** It says `STORE_UNAVAILABLE` before any push
+  and exits with 1. (Exit code 3 with `CHECKPOINT_MISSING` is a 404: the build is lost.) The worker decides by the cause. The order is:
+  first the row goes from `publishing` to `ready` and the report is owed, in one transaction; then the worker lets go of the build and sends the report; then the
+  arm forgets the permit and removes its pod, under the lock of the build. The report does not wait for the removal: the orchestrator takes it only while the
+  permit lives. A next permit that comes during the removal waits up to 30 s for the lock, and is then not taken and asked for again. When the arm could not
+  forget the permit, or the worker died before that, the next permit does it before it is claimed. A pushed build is reported before its unit is removed, for the same reason. The row proves that this is safe: only a give-back leaves a build `ready` with a permit on it. A publisher
+  whose end nobody could read may have pushed. Its permit is never given back, and it is never made twice.
+- **A build that needs a silent store is not sent.** The orchestrator asks the store before it takes Retry build and before it sends a build that starts from a stored one. No answer
+  leaves the gate open or the build waiting. Only a run worker knows whether the disk is still there too, so a retry can wait although it could have been read from
+  the disk. Rejected: to open the gate again when the run has failed, which needs more state.
+- **A link that cannot be signed ends nothing.** An earlier call may have started a publisher that pushed. So the worker looks for that
+  one without permission to start another.
+- Rejected: a claim that is filled from the store before each reader. It needs the disk space that this change frees, and one more pod.
 
 **Consequences.** The orchestrator grows by the AWS SDK, and since artyomsv/code-spire#674 the run worker too. A store that is reached only through a proxy cannot be used, because a
 proxy looks names up itself and the check would see the proxy. A save does not need a passed test, so a wrong setting can be

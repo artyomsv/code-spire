@@ -107,7 +107,7 @@ export default {
     ] },
     { h: 'Data it owns', p: [
       'Postgres schema `runworker`, eight migrations: `run_claim`, `run_lease`, `work_run`, `work_publication_revocation`, `work_verify`, and the columns that say when a held build\'s kept work was released, which arm holds it, and when nothing of a check was left. V8 adds `build_store`, this worker\'s copy of the build stores, and the object of a held build in `work_run`.',
-      'It reads the build stores from `cs.build-stores` (not drawn). `HeldObjectSweep` deletes the objects of released builds. On Kubernetes the gate of a held build puts an encrypted copy of the build in the selected store (sheet 16). Its link to write one object is signed here, when the gate pod is made; the publisher that pushes later gets none. On Docker no build is put in a store yet. Every build stays on its disk, and everything still reads the disk.',
+      'It reads the build stores from `cs.build-stores` (not drawn). `HeldObjectSweep` deletes the objects of released builds. On Kubernetes the gate of a held build puts the build in the selected store, encrypted (sheet 16). When the ready is saved and the store has the whole object, the disk of the build is deleted. `StoredReads` says where a build is read, and signs one link for each container that reads it, just before that container starts. `KeptWorkUploads` signs the link with which the gate writes it. On Docker no build is put in a store yet.',
       'A held build that can no longer be published keeps its work for `SPIRE_RUN_HELD_RETENTION` (7 days), on both arms. Then a sweep removes it.',
       'Secrets never reach the log. `SecretLogFilter` and `SecretScrub` remove every live secret from log lines.',
     ] },

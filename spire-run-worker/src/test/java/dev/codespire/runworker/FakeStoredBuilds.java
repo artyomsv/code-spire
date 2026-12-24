@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.store.SealedBuildStore;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -16,8 +17,11 @@ class FakeStoredBuilds extends StoredBuilds {
     boolean isConfirmed;
     List<String> owedDrops = List.of();
     final List<String> dropped = new ArrayList<>();
+    /** Runs while a disk is freed. */
+    Runnable whenDropped = () -> { };
     final List<SealedBuildStore> learned = new ArrayList<>();
     int asked;
+    Duration gateLife;
 
     @Override void learn(String runId, SealedBuildStore... sent) {
         Arrays.stream(sent).filter(store -> store != null).forEach(learned::add);
@@ -32,12 +36,27 @@ class FakeStoredBuilds extends StoredBuilds {
         return answer;
     }
 
+    @Override boolean isWhole(String runId) {
+        return ask(runId) == StoreAnswer.THERE;
+    }
+
+    @Override boolean isPlain(String runId) {
+        return false;
+    }
+
+    /** StoredBuildsTest proves the rule. */
+    @Override boolean mayReplaceTheDisk(String runId, Duration given) {
+        gateLife = given;
+        return isWhole(runId);
+    }
+
     @Override List<String> owedDrops() {
         return owedDrops;
     }
 
     /** Nobody uses the build here; HeldBuildStoreTest proves who is in the way. */
     @Override boolean drop(String runId, BooleanSupplier removal) {
+        whenDropped.run();
         return removal.getAsBoolean() && dropped.add(runId);
     }
 }

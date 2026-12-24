@@ -23,6 +23,7 @@ final class FakeHeldRuntime extends RunLauncherTest.FakeRuntime implements Publi
     /** Whether the arm frees disks at all, and whether a removal works. */
     boolean canDrop = true;
     boolean drops = true;
+    RuntimeException dropFails;
 
     /** Whether the disk still has the build of the test's run. Every other unit that is listed has its work. */
     boolean onDisk;
@@ -67,6 +68,9 @@ final class FakeHeldRuntime extends RunLauncherTest.FakeRuntime implements Publi
     public boolean dropKeptWork(RunHandle run, PublicationKey key) {
         assertEquals(test.command.work().publicationKey(), key.value());
         test.events.add("drop");
+        if (dropFails != null) {
+            throw dropFails;
+        }
         return drops;
     }
 

@@ -179,7 +179,7 @@ class ContinuedBuildIT {
         UnitNotStartedException refused = assertThrows(UnitNotStartedException.class,
                 () -> runtime.createHeld(orphan, SECOND_BINDING));
 
-        assertTrue(refused.getMessage().contains(KubernetesRunRuntime.CHECKPOINT_GONE), refused.getMessage());
+        assertTrue(refused.getMessage().contains(HeldUnits.CHECKPOINT_GONE), refused.getMessage());
         assertEquals(List.of(), runtime.discoverUnits());
         assertNull(claim(orphan.runId()));
     }

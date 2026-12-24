@@ -23,6 +23,7 @@ public class WorkRunDispatcher {
     @Inject WorkRunTransport transport;
     @Inject WorkLandFixes landFixes;
     @Inject FactorySlots slots;
+    @Inject WorkRetryStores retryStores;
 
     /** @return whether the build holds a slot now: it was sent, or nobody can say that it was not
      *  @throws NoFreeSlot when the build may go and no slot is free for it */
@@ -32,6 +33,8 @@ public class WorkRunDispatcher {
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement("SELECT work_item_id FROM work_run_effect WHERE attempt_id=?")) {
             ps.setObject(1,attempt);try(ResultSet rs=ps.executeQuery()){if(!rs.next())return false;itemId=rs.getString(1);}
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
+        // Before the tracker and the forge are asked: the row stays pending and a later pass tries it again.
+        if(retryStores.holdsBack(itemId,attempt))return false;
         WorkItemEvent read=store.load(itemId);
         var observed=transitions.observe(read);
         WorkRunAssembly.Prepared prepared=QuarkusTransaction.requiringNew().call(()->claim(itemId,turn,read,observed));

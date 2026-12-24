@@ -65,15 +65,19 @@ public record VerifyUnitSpec(String runId, UUID attemptId, ContainerSpec prepare
         return VOLUME_PREFIX + attemptId;
     }
 
+    /** A prepare that has a link to the build store reads the checkpoint there, and never mounts a disk that may go. */
     private static void requirePrepareMounts(ContainerSpec prepare, String volume) {
+        boolean isStored = StoreLink.isIn(prepare);
         boolean handoff = false, workspace = false;
         for (Mount mount : prepare.mounts()) {
             if (mount.run() != null) throw new IllegalArgumentException("prepare reads its own run's handoff only");
-            if (mount.volume().equals(HANDOFF) && mount.readOnly()) handoff = true;
+            if (!isStored && mount.volume().equals(HANDOFF) && mount.readOnly()) handoff = true;
             else if (mount.volume().equals(volume) && !mount.readOnly() && mount.path().equals(WORKSPACE_PATH)) workspace = true;
-            else throw new IllegalArgumentException("prepare mounts the handoff read-only and the verify volume only, not " + mount);
+            else throw new IllegalArgumentException("prepare mounts the handoff read-only, unless it has a link, and the verify volume only, not " + mount);
         }
-        if (!handoff || !workspace) throw new IllegalArgumentException("prepare needs the handoff read-only and the verify volume writable");
+        if (handoff == isStored || !workspace) {
+            throw new IllegalArgumentException("prepare needs the verify volume writable, and the handoff read-only or a link to the build store");
+        }
     }
 
     private static void requireContainedCheck(ContainerSpec check, String volume) {

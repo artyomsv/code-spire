@@ -2,17 +2,37 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
+import dev.codespire.runtime.PublicationKey;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.BiConsumer;
 
 /** Permits that were not taken, in memory. HeldBuildStoreTest proves the real ones on the database. */
 class FakeDeclinedPermits extends DeclinedPermits {
     private final List<RunWorkStoreUnavailable> known = new ArrayList<>();
     private final List<RunWorkStoreUnavailable> owed = new ArrayList<>();
+    /** Given back, and still kept by the arm: the last permit of each run. */
+    private final Map<String, RunCommand.PublishWorkRun> uncleared = new HashMap<>();
 
     @Override boolean decline(RunCommand.PublishWorkRun request) {
         known.add(reportOf(request));
         return owed.add(reportOf(request));
+    }
+
+    @Override boolean giveBack(RunCommand.PublishWorkRun request) {
+        uncleared.put(request.runId(), request);
+        return decline(request);
+    }
+
+    @Override void clearGivenBack(String runId, BiConsumer<PublicationKey, UUID> takeBack) {
+        RunCommand.PublishWorkRun left = uncleared.get(runId);
+        if (left != null) {
+            takeBack.accept(new PublicationKey(left.permit().work().publicationKey()), left.permit().deliveryAttemptId());
+            uncleared.remove(runId);
+        }
     }
 
     @Override boolean isDeclined(RunCommand.PublishWorkRun request) {

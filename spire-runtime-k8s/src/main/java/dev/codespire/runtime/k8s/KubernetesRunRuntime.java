@@ -15,7 +15,6 @@ import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.RuntimeCapabilities;
 import dev.codespire.runtime.RuntimeType;
-import dev.codespire.runtime.UnitNotStartedException;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
 import io.fabric8.kubernetes.api.model.OwnerReference;
@@ -49,8 +48,6 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     static final String CANNOT_BUILD = "kubernetes_cannot_build";
     static final Duration STOP_GRACE = Duration.ofSeconds(5); // The Docker arm's.
     static final String CANCELLED_BEFORE_START = "the run was cancelled before its unit pod was created";
-    static final String CHECKPOINT_GONE = "the checkpoint this build starts from is gone: run ";
-    static final String HELD = "Publication is held; ordinary teardown cannot discard run ";
 
     private final KubernetesClient client;
     private final KubernetesRuntimeConfig config;
@@ -90,17 +87,9 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         return new RuntimeCapabilities(true, true, false, false, false, true);
     }
 
-    /**
-     * A parked unit is found by its anchor alone, so the anchor must still be held and the claim with the agent's work
-     * must still be there. An API fault is thrown, never read as a missing checkpoint.
-     */
     @Override
     public boolean checkpointReadable(RunHandle handle) {
-        try {
-            return held.keepsItsWork(handle.runId());
-        } catch (KubernetesClientException refused) {
-            throw ApiServerFault.failed("read of the checkpoint of run " + handle.runId(), refused);
-        }
+        return held.keepsItsWork(handle.runId());
     }
 
     /** Refuses before any object exists; then {@link UnitCreate}. Returns once the agent runs. */
@@ -128,18 +117,12 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
             throw new UnitRefusedException(runId, reason);
         });
         // Once more, before any object: the run worker asked earlier, and the claim can go in between.
-        CheckpointClaim.of(spec).map(Mount::run).ifPresent(this::requireCheckpoint);
+        CheckpointClaim.of(spec).map(Mount::run).ifPresent(held::requireCheckpoint);
         OwnerReference anchor = creating.create(spec, hold);
         if (UnitRefusals.writesToTheClaim(spec)) {
             publishing.hold(new UnitContext(spec, config, anchor));
         }
         return new RunHandle(runId, UnitNames.anchor(runId));
-    }
-
-    private void requireCheckpoint(String previousRun) {
-        if (!checkpointReadable(new RunHandle(previousRun, UnitNames.anchor(previousRun)))) {
-            throw UnitNotStartedException.runtime(CHECKPOINT_GONE + previousRun);
-        }
     }
 
     /** Follows a log from its start until it ends, the unit is cancelled or destroyed, or the thread is interrupted. */
@@ -205,9 +188,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     /** A held unit is refused: only {@link #destroyHeld} with its binding removes the work it keeps. */
     @Override
     public void destroy(RunHandle handle) {
-        if (held.isHeld(handle.runId())) {
-            throw new IllegalStateException(HELD + handle.runId());
-        }
+        held.requireNotHeld(handle.runId());
         attachments.closeAll(handle.runId());
         publishing.forget(handle.runId());
         try {
@@ -240,6 +221,26 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     public Finalization publishHeld(RunHandle handle, PublicationKey binding, UUID permitId, RunUnitSpec publication,
                                     Consumer<String> lines, BooleanSupplier mayStart) {
         return held.publish(new HeldUnits.Request(handle, binding, permitId, publication), lines, mayStart);
+    }
+
+    @Override
+    public boolean dropsKeptWork() {
+        return true;
+    }
+
+    @Override
+    public boolean dropKeptWork(RunHandle handle, PublicationKey binding) {
+        return held.dropWork(handle, binding);
+    }
+
+    @Override
+    public boolean takesBackPermits() {
+        return true;
+    }
+
+    @Override
+    public void takeBackPermit(RunHandle handle, PublicationKey binding, UUID permitId) {
+        held.takeBack(handle, binding, permitId);
     }
 
     @Override

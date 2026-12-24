@@ -775,6 +775,7 @@ Pod G  "gate"    unit-<d>-gate          role=gate; seal, then spire-publish-held
          once more                      when its answer was lost: the first pod is removed, and the second gets no link
 confirm      the run worker asks the store for the object's size, and writes stored_at
 park         every pod, Secret and policy of the unit is deleted; the anchor and the claim stay
+drop         with stored_at written and the ready saved, the claim is deleted too; the anchor stays
    ... a decision, hours or days later; the worker may have restarted ...
 publishHeld  dev.codespire/publication-permit: <permit id> is written on the anchor, then
 Pod B  "publish" unit-<d>-publish       spire-publish-permitted: checks the head against the permit, pushes
@@ -803,8 +804,26 @@ two is the same one, so it stays. There is no second gate when the first never s
 worker that dies between the two leaves the unit to recovery, as it does during the first. The second gate has a time of its own of the same length, and
 `RunAckBudget` counts both. The active time of a ready build ends before the first gate pod is made, so none of this counts against the time limit of the ticket.
 The ready says `heldIn` = the store only after the run worker has seen the object with the size that the gate gave. Else it says the
-disk and why. The claim stays in both cases, and a check, a later step and a permit read it. No permit waits for the store, and only the
-claim decides whether a build can be continued. The four pods with trusted code
+disk and why, and the claim stays.
+
+**A build without a claim** (artyomsv/code-spire#683). When the store has the build, the worker deletes the claim right after the ready is saved, and writes
+`handoff_dropped_at`. With an `http` store it waits until the link of the upload has ended, 45 minutes or more, looks up an IPv4 address of the store for a clone, and opens the whole object; until then the readers use the disk. The unit is then its anchor alone, which carries the hold and the permit. Its readers mount no claim of it:
+
+| Reader | How it reaches the store | When the store is silent |
+|---|---|---|
+| the clone of a build that starts from it | through the fetch proxy of its pod P, which gets the store as a second host and port | the build is not sent (below). When the store goes silent later, the run fails with `RUNTIME_UNAVAILABLE` before its clone or in it, and never starts from the base |
+| the prepare pod of a check | directly, by the rule for a store | the check could not run |
+| pod B of a permit | directly, by the same rule | the permit is given back and the build waits |
+
+**The orchestrator asks first.** Before it takes Retry build, and before it sends a build that starts from a stored one, it asks the store of that build
+(`WorkRetryStores`). No answer refuses the retry with `build_store_silent` and leaves its gate open, or leaves the waiting build `pending`; the rows behind it are
+sent. Nothing asks for a land fix or a review fix, which clone the branch. `RUNTIME_UNAVAILABLE` is the cause of a run that could not start.
+`STORE_UNAVAILABLE` is what a container writes when it could not read the store, so it can be in the detail of the run only when the clone ran.
+
+A stored build that starts from another stored one mounts nothing in the seal of pod P either, so the scheduler is free. To give a permit back the
+arm clears it on the anchor and then removes pod B, for up to 60 s. It refuses while pod B still runs. The report goes to the orchestrator before that, because the permit goes on to end. When it could not be
+done, the next permit does it before it is claimed, and is not taken when it fails again. The next permit also removes an ended pod B
+that has no permit on the anchor, and stops when that one still runs. The four pods with trusted code
 (proxy, gate, publisher, prepare) get one more egress rule when the chart names `runWorker.runs.egress.store`.
 
 **A verify of a parked build (step 5, 2026-12-18).** One attempt is a claim of its own, `unit-<d>-verify-<a>` (`<a>` is

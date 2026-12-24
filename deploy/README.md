@@ -392,7 +392,8 @@ namespace but a ConfigMap and its claim: no pod, no Secret, no policy. The claim
 and for `runWorker.runs.heldRetention` (7 days; `0` keeps it for ever) after a build that failed, was replaced, or whose
 ticket was closed or taken over by a person. A build that you stop at a gate, or whose item fails or is no longer
 selected, is ended too and then counts the same time; the orchestrator tells the run worker so for an hour. A build
-whose run worker read nothing in that hour keeps its claim; closing its ticket tells the run worker again, for another hour. So size the quota for the builds that may
+whose run worker read nothing in that hour keeps its claim; closing its ticket tells the run worker again, for another hour. With S3 selected (["Build storage"](#build-storage)) a build that is in the bucket has no claim: it is deleted when
+the build is ready, and only the ConfigMap stays. So size the quota for the builds on disks that may
 wait or fail within that time, plus the `/fix` runs at work: the default is 13 claims and 26 GiB, and a full quota refuses
 `/fix` and new builds (`kubectl get pvc -n <run namespace> -l dev.codespire/publication-hold` lists the builds' claims).
 **Which storage class.** Network storage (Longhorn, a cloud's block storage) lets a waiting build outlive its node: the next
@@ -422,11 +423,13 @@ the longest run (`SPIRE_RUN_MAX_WALL_CLOCK_SECONDS`), five times the start timeo
 twice `SPIRE_RUN_K8S_INIT_TIMEOUT` (300 s), and 6 minutes. That is 5,700 s at the defaults. The gate of a build is in it two times, because it may be made a second time.
 
 **Looking after builds on the cluster.** In the run namespace a build is a ConfigMap `unit-<id>` (its anchor) and a
-claim `unit-<id>-handoff`; pods, Secrets and policies exist only while something runs.
+claim `unit-<id>-handoff`; pods, Secrets and policies exist only while something runs. A build that is in the bucket has only its ConfigMap.
+To see every build that waits, also those in the bucket:
+`SELECT run_id, stored_at FROM runworker.work_run WHERE state = 'ready' AND released_at IS NULL`.
 
 | To see | Command |
 |---|---|
-| builds that wait, with their age | `kubectl -n <run namespace> get pvc -l dev.codespire/publication-hold` |
+| builds that wait on a disk, with their age | `kubectl -n <run namespace> get pvc -l dev.codespire/publication-hold` |
 | every claim, with its unit and what it is for | `kubectl -n <run namespace> get pvc -L dev.codespire/unit,dev.codespire/role` |
 | the run of a unit | `kubectl -n <run namespace> get configmap unit-<id> -o jsonpath='{.metadata.annotations.dev\.codespire/run-id}'` |
 | how full the quota is | `kubectl -n <run namespace> describe resourcequota spire-run-units` |
@@ -437,7 +440,7 @@ claim `unit-<id>-handoff`; pods, Secrets and policies exist only while something
 | `quota_exceeded` in a run's failure | the quota has no room for another claim or pod | let waiting builds finish; free the claim of a stopped one (below); raise `runWorker.runs.quota`; lower `heldRetention`. Then start the work again |
 | `runtime_quota_full` at the verify gate | the same, for the checks of a build | the same, then Retry build |
 | `HANDOFF_LOST` | the build's disk is gone (its node on node-bound storage, or a deleted claim) | the item is built again; use network storage |
-| `CHECKPOINT_MISSING` | a plan step could not read the build before it | Retry build starts from the base |
+| `CHECKPOINT_MISSING` | a plan step could not read the build before it; or a delivery found that the object is gone from the bucket | after a plan step, Retry build starts from the base. After a delivery nothing is built again by itself: the run fails with `PUBLISHER_FAILED`, with this word in its detail, and the item stops with `publication_failed` until you act. Readmit builds it again from the base |
 | `verify_could_not_run` | the checks could not start; only the run worker's log names why | read that log, then Retry build |
 | `publication_permit_expired` | the publisher pod did not push in time | raise `factory.publicationPermitSeconds`; see Slow storage |
 
@@ -753,10 +756,25 @@ docs/HISTORY.md, "Upgrading (one pool of provider keys)", first.
 Settings → General → **Build storage** says where a finished build is to be kept while it waits. **Disk** is the default and
 needs nothing. **S3** is any S3-compatible bucket: a cloud store, or one of your own such as Garage or SeaweedFS.
 
-With S3 selected, a run worker on Kubernetes puts an encrypted copy of each finished build in the bucket. The build stays on its
-disk too, and everything still reads the disk, so this does not free disk space yet. When a copy cannot be made, the build goes on
-and the run page says why. A store that is down later does not stop a delivery either. The time of a copy does not count against
-the time limit of the ticket. A run worker on Docker does not use the bucket yet.
+With S3 selected, a run worker on Kubernetes puts each finished build in the bucket, encrypted. When the store has it, the
+disk of the build is deleted, and checks, later steps and deliveries read the bucket. When the upload fails, the build stays on its disk,
+goes on from there, and the run page says why. The time of an upload does not count against the time limit of the ticket. A run worker on
+Docker does not use the bucket yet.
+
+- **The bucket then has the only copy.** Do not delete the bucket or its objects while builds wait, and set no rule that deletes objects by age.
+  A bucket that is gone answers as a build that is gone: the build is lost and must be made again.
+- **When the store is down,** a delivery waits and goes on when the store answers. A check says that it could not run, and can be
+  repeated. **Retry build** is refused, says that the store gives no answer, and the decision stays open; press it again later. The next plan
+  step, and a retry that already waits for a slot, are sent when the store answers. One answer of the store counts for a minute.
+  An `/approve` comment on the ticket is not taken then, and nothing on the ticket says so: write a new comment when the store answers. `/reject` works as always.
+- **A store that goes silent just after a build was sent** still ends that build. A later plan step then opens the verify gate again. A retry
+  of the first build, or of an item without plan steps, fails the item; Readmit builds again from the base.
+- **Keep the quota.** A waiting build needs no claim, but each build slot still needs two while it works. Leave room for builds whose
+  upload failed.
+- **A store with `http://` keeps each disk longer.** The disk goes only after the link of the upload has ended, 45 minutes or more after the
+  build was stored, and after the run worker has read and opened the whole object. Until then the build counts in the quota. With `https://` the disk goes at once.
+- **A run worker on Kubernetes that this chart did not install** needs `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS=300` on the orchestrator. Its own
+  default is 30, which is too short for a pod that starts and reads the store.
 
 A place that you no longer use stays in the card with its keys, because a build may be in it. You can delete it when no open
 work item has a build there. The run worker needs the keys to delete the objects of ended work items, and it only starts
@@ -818,9 +836,12 @@ runWorker:
 
 - The keys are entered here only. No environment variable or Secret sets them. They are stored encrypted with
   `SPIRE_ENCRYPTION_KEYSET`.
-- `http://` works only for a private address. The builds are encrypted before they leave the pod, so nobody on the network can read
+- `http://` works only for a private address. A build that starts from another one needs an IPv4 address of the store. On Kubernetes a disk is freed only when the
+  store has one, so a store with `http://` and IPv6 only keeps every disk. Leave room in the quota, or use `https://`. The builds are encrypted before they leave the pod, so nobody on the network can read
   them. The rest of each request is not hidden: the address, the size, the access key without its secret, and the signed link. Who sees a
-  link can use it while it is valid, to replace that one object. An object that was replaced does not open with the key of the build.
+  link can use it while it is valid, to download that one encrypted object or to replace it. An object that was replaced does not open with the
+  key of the build, so the disk of the build stays until the link has ended and the object has opened. An upload that somebody started with the link just before
+  its end, and that is still being sent 15 minutes later, can replace the object after that. Use `https://` if you can: it hides the link.
 - The orchestrator calls the store directly. It uses no proxy, and it refuses loopback (`localhost`), link-local and unspecified
   addresses. With "Path-style address" off it calls `<bucket>.<address>`, so that name must lead to the store. A store in the same Compose project is reached by its service name.
 - Another address, bucket or path is another place. The old one is kept with its keys, so do not delete the old bucket.

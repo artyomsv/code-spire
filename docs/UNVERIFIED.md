@@ -33,6 +33,53 @@ evidence would settle it**.
 
 ---
 
+## Finished builds in a store, step 3: the readers and the freed disk (2026-12-24, artyomsv/code-spire#683)
+
+**The claim.** On Kubernetes a build that is in the store has no disk, and a check, the next build and the publisher read it from the store. A silent
+store ends no item at a check, at a delivery, at a later plan step and at Retry build, apart from the short time that is named below.
+
+**What tests hold it.**
+- **On a cluster** (`StoredBuildOnKindIT`, for the kind jobs of CI with Calico and with Cilium): the claim is deleted; then a check, a build that starts
+  from it, a permit while the store is frozen, and the next permit that pushes, with a SeaweedFS over `http`. The agent is a script and the tables are in memory.
+- **Against stand-ins:** the order of the drop and of the give-back on a real database, and the unit objects on a stand-in for the Kubernetes API.
+- **In the orchestrator, on a real database with a stand-in for the store's answer:** `WorkRetryStoreIT`, `WorkStepRetryStoreIT` and `WorkLandFixRetryStoreIT`.
+
+**What is open.**
+- **`https` through the fetch proxy, and a store in the same cluster.** Only `http` to a private address ran on a cluster.
+- **A known fault: a store that goes silent just after a retry was sent.** The orchestrator refuses Retry build and sends no waiting build while the store is silent, and
+  one answer counts for a minute. When the store goes silent after that and the run worker's own question gets no answer, a retry of the first build, or of an item without plan
+  steps, fails with `RUNTIME_UNAVAILABLE`, and the item fails with it. The build in the bucket is released after the retention, and Readmit builds from
+  the base. A first build that cannot start for another cause failed its item before this change too.
+- **A retry that waits although its disk is there.** The orchestrator does not know whether the disk is still there, so a silent store holds the retry back then too. The gate is
+  open meanwhile and can expire. The queue on the screen does not say that a build waits for a store; the orchestrator's log has the warning.
+  An `/approve` comment on the ticket is refused once and is not tried again; nothing on the ticket says so.
+- **The disk of a build in an `http` store.** That it goes only after the link has ended and the object has opened is tested with stand-ins for the clock and the
+  store. The whole wait never ran against a real store, and nobody replaced an object there.
+- **A slow upload with somebody else's `http` link.** Not closed: an upload that began before the link ended and is still being sent after the 15 minutes
+  can replace the object when the disk is gone. Nobody measured how long a store lets such an upload run. The build then does not open. `https` avoids it.
+- **A removal of the old publisher that takes long.** The report goes out before it, and a next permit that comes meanwhile is not taken and is asked for
+  again. Both are tested on a real database with a stand-in for the arm. No slow removal ran on a cluster.
+- **What a give-back leaves when its removal fails.** On Kubernetes the Secret with the write credential is deleted when the publisher ends, so normally only an ended pod stays. When
+  that delete is refused too, the Secret stays until the next permit, a stop of the item or the release of the build. Nothing else tries again.
+- **An `http` store that loses its IPv4 address after a disk has gone.** The worker looks the address up just before the disk goes, and not later. A build that starts from
+  that one then fails until the address is back.
+- **A corporate proxy.** The line `Upstream none` with an address is tested as text and not with tinyproxy.
+- **The log of the fetch proxy.** That it holds no link is tested with a stand-in for the proxy: the `CONNECT` request line, which is what the proxy logs, has the address and the port only. The
+  tunnel then carries the signed `http` request in clear text, so the proxy itself could read it. No test reads the real log.
+- **A run worker outside the cluster** that gets another address for the store's name than the pods would. The clone gets the worker's address.
+- **A dead node and a silent store at once.** A claim that is bound to a dead node looks whole, so the reader may wait for it and fail.
+- **An object that does not open.** The publisher calls it unavailable, not lost. The delivery then tries again about once a minute, with one
+  publisher pod each time, and the bell stays on until a person stops the item.
+- **A clean-up that failed after a give-back,** or a worker that died before it. The next permit clears the old mark before it is claimed. This is
+  tested with a stand-in for the arm, and never ran on a cluster.
+- **The upgrade and the rollback in docs/HISTORY.md** come from reading the code.
+- **No live run** (artyomsv/code-spire#676).
+
+**What would settle it.** One work item on a local cluster with S3 selected and several plan steps, with the store stopped once during a check and once
+during a delivery.
+
+---
+
 ## The review on the work item page (2026-12-24, artyomsv/code-spire#624)
 
 **The claim.** The work item page opens the item's pull request, and its Review step lists the findings of the newest review, blocking
@@ -84,14 +131,13 @@ price on the Runs page. And one upgrade from v0.5.0 with both variables set.
 
 ## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)
 
-**The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket and still its disk, and an
-upload never costs a build.
+**The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket, and an upload never costs a build.
 
 **What tests hold it.**
 - **On a cluster** (`BuildStoreOnKindIT`, in the kind jobs of CI with Calico and with Cilium): a real clone and gate, a git remote and a SeaweedFS
   on the Docker network of the node. With the store up: the build is ready in the store, an object is there with the size that was
-  recorded, and the claim is still there. With the store stopped: the build is ready on its disk with the reason `unreachable`.
-  This test does not read the object, so it does not prove that the content is encrypted or right.
+  recorded, and the claim is still there until the worker frees it. With the store stopped: the build is ready on its disk with the reason `unreachable`.
+  This test does not read the object. The one of step 3 above does.
 - **In the publisher's process** (`GateUploadTest`, with a stand-in for the store): the object is fetched, opened with its key and
   compared with the bundle byte for byte. Also there: a store that refuses, one that never answers, and no time left.
 
@@ -107,7 +153,7 @@ upload never costs a build.
 - **Two clocks.** The gate gets the end of its time as a moment of the run worker's clock and compares it with the clock of its node. A
   node that is ahead ends the upload too early, and the build is then on its disk only. A node that is behind may let it run past the end;
   the build is ready then too. Neither was tried.
-- **A delivery while the store is down.** The first permit goes out, and the run worker publishes from the disk. Each service is tested alone,
+- **A delivery while the store is down.** The first permit goes out, and the run worker gives it back when only the store has the build. Each service is tested alone,
   and never both together.
 - **A worker that dies during the gate.** The rows are tested: the object is owed for deletion once the build is released. No process
   was killed with a real upload under way.
@@ -127,8 +173,7 @@ worker's calls against a real SeaweedFS, the rows on both sides against a real d
 **What is open.**
 - **Only the Kubernetes arm uploads** (artyomsv/code-spire#682). On Docker with S3 selected every build stays on its disk, and the
   run page says that this run worker does not do it yet.
-- **Nothing reads from the store and no arm frees a disk.** The drop of a disk, the delete of an object and a read from the store ran
-  only on rows that a test made.
+- **The delete of an object** ran only for rows that a test made.
 - **The two services together.** The list on `cs.build-stores`, a command with a store and `RunWorkStoreUnavailable` are tested on
   each side, never over one broker with both services.
 - **Several run workers.** Each keeps its own copy of the stores in one shared table. Two that learn at the same time are tested on rows only.

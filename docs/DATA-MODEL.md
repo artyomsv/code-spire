@@ -407,7 +407,7 @@ does not refuse the delete. A delivery that waits for a store has `work_delivery
 **Run worker V8** (schema `runworker`). `build_store` is this worker's copy of every store: `id`, `revision`, and `connection`
 encrypted with the AAD `worker-build-store:<id>`. When the orchestrator says that the store was deleted, `connection` becomes null and
 `deleted_at` is set. The row stays, so a command that was sent before the delete does not bring the keys back.
-`work_publication_declined` has one row for each permit that was not taken because the store gave no answer: `attempt_id` and
+`work_publication_declined` has one row for each permit that was not taken because the store gave no answer, or that was taken and given back because its publisher could not read the store: `attempt_id` and
 `issued_at` name the permit, and `reported_at` is null until the broker has the report. Rows go a day after the permit expired.
 No row of this schema holds a command with a store: `work_run.execution`, `work_run.permit` and `work_verify.command` are saved without it.
 `work_run` gets:
@@ -415,9 +415,11 @@ No row of this schema holds a command with a store: `work_run.execution`, `work_
 - `store_id`, `object_key`, `data_key`: written with the claim, before anything exists, so an uploaded object always has a row
   that names it. `data_key` is the random key of this one build, encrypted.
 - `stored_at`, `stored_bytes`: the store confirmed the object with this size. The run worker writes them after the store
-  gave the same size as the gate (artyomsv/code-spire#682). The disk stays, and is read first while it is there.
-- `handoff_dropped_at`: the disk of the build was removed because the object holds the build. A CHECK allows it only after
-  `stored_at`.
+  gave the same size as the gate (artyomsv/code-spire#682). A reader asks the store first and the disk second; with
+  an `http` store the disk first.
+- `handoff_dropped_at`: the disk of the build was removed because the object holds the build (written on Kubernetes since
+  artyomsv/code-spire#683). From here the object is the only copy. A CHECK allows it only after
+  `stored_at`. With an `http` store it comes 45 minutes or more after `stored_at`, when no new upload can start with the link that wrote the object.
 - `object_checked_at`, `object_deleted_at`: the object is a debt of its own. `released_at` is about the disk and does not wait
   for it, so a store that is down holds up no disk. The least recently tried object goes first.
 

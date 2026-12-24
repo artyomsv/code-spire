@@ -20,7 +20,8 @@ class HeldRunLauncherTest {
     static final String CHECKPOINT="{\"event\":\"checkpoint\",\"head\":\""+HEAD+"\",\"changed\":[{\"path\":\"TEST-file\",\"kind\":\"MODIFIED\"}]}";
     static class HeldRuntime extends RunLauncherTest.FakeRuntime implements PublicationRuntime {
         PublicationKey binding;
-        @Override public RunHandle createHeld(RunUnitSpec unit,PublicationKey key){binding=key;lifecycle.add("create-held");return new RunHandle(COMMAND.runId(),"TEST-unit");}
+        RunUnitSpec created;
+        @Override public RunHandle createHeld(RunUnitSpec unit,PublicationKey key){binding=key;created=unit;lifecycle.add("create-held");return new RunHandle(COMMAND.runId(),"TEST-unit");}
         @Override public boolean publicationHeld(RunHandle run){return binding!=null;}
         // Builds never verify; a call here would be a launcher bug.
         @Override public dev.codespire.runtime.VerifyRun verifyHeld(RunHandle run,PublicationKey key,dev.codespire.runtime.VerifyUnitSpec spec,java.util.function.BooleanSupplier mayContinue){throw new AssertionError("a build launch must not verify");}
@@ -69,6 +70,28 @@ class HeldRunLauncherTest {
     @Test void aTopologyWriteFailureCreatesNoResource(){
         var result=assertInstanceOf(RunResult.RunFailed.class,launcher.launchHeld(COMMAND,RunObserver.IGNORING,unit->{throw new IllegalStateException("TEST database unavailable");}));
         assertEquals("RUNTIME_UNAVAILABLE",result.cause());assertNull(runtime.binding);
+    }
+    /** What is added for the start, a link to the build store, must be in no saved unit. */
+    @Test void theUnitThatIsStartedIsAskedForAfterTheSave(){
+        RunUnitSpec topology=HeldBuildFixture.unit(COMMAND.runId()),withALink=topology.withFetchHosts(Set.of("test-store.example"));
+        launcher.builder=new RunUnitBuilder(){@Override BuiltUnit builtHeld(RunCommand.ExecuteWorkRun command,HarnessAdapter harness){return BuiltUnit.direct(topology);}};
+        List<RunUnitSpec> saved=new ArrayList<>();
+        RunObserver observer=new NoOpRunObserver(){@Override public RunUnitSpec startUnit(RunUnitSpec unit){assertEquals(List.of(topology),saved);assertEquals(topology,unit);return withALink;}};
+        launcher.launchHeld(COMMAND,observer,saved::add);
+        assertEquals(List.of(topology),saved);assertEquals(withALink,runtime.created);
+    }
+    @Test void aLinkThatCannotBeMadeCreatesNothingAndMayBeTriedAgain(){
+        RunObserver observer=new NoOpRunObserver(){@Override public RunUnitSpec startUnit(RunUnitSpec unit){throw UnitNotStartedException.runtime("the build store's link could not be made (tls)");}};
+        var result=assertInstanceOf(RunResult.RunFailed.class,launcher.launchHeld(COMMAND,observer,unit->{}));
+        assertEquals("RUNTIME_UNAVAILABLE",result.cause());assertTrue(result.retryable());assertNull(runtime.binding);
+        assertTrue(result.detail().contains("the build store's link could not be made (tls)"),result.detail());
+    }
+    /** The arm says it with the clone's own line. The build that it starts from is not touched. */
+    @Test void aCloneWhoseStoreWasSilentMayBeTriedAgain(){
+        launcher.runtime=new HeldRuntime(){@Override public RunHandle createHeld(RunUnitSpec unit,PublicationKey key){throw new IllegalStateException("init container failed with exit 1 for run TEST: STORE_UNAVAILABLE: no_time");}};
+        var result=assertInstanceOf(RunResult.RunFailed.class,launch());
+        assertEquals("RUNTIME_UNAVAILABLE",result.cause());assertTrue(result.retryable());
+        assertTrue(result.detail().contains("STORE_UNAVAILABLE"),result.detail());
     }
     @Test void aRuntimeWithoutRetentionCannotLaunch(){
         var ordinary=new RunLauncherTest.FakeRuntime();launcher.runtime=ordinary;

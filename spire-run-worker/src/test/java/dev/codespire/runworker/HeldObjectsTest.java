@@ -17,6 +17,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 /** The object of a build in the tables: named with the claim, and owed until it is deleted. */
@@ -112,9 +113,40 @@ class HeldObjectsTest extends HeldObjectCase {
         assertEquals(List.of(inStore), owed);
         assertFalse(owed.contains(onDisk));
         assertFalse(disks.drop(inStore, () -> false), "the arm did not remove it");
+        assertEquals(List.of(), ofThisTest(disks.owed()), "a try may read a whole object, so the next one waits a minute");
+        aMinutePasses(inStore);
         assertEquals(List.of(inStore), ofThisTest(disks.owed()));
         assertTrue(disks.drop(inStore, () -> true));
+        aMinutePasses(inStore);
         assertEquals(List.of(), ofThisTest(disks.owed()));
+    }
+
+    private void aMinutePasses(String build) throws SQLException {
+        execute("UPDATE runworker.work_run SET release_checked_at=now()-interval '61 seconds' WHERE run_id=?", build);
+    }
+
+    /** Its object is the only copy from here, so it lives exactly as long as the build. */
+    @Test
+    void theObjectOfABuildWithoutADiskIsDeletedAfterTheRelease() throws SQLException {
+        String build = stored(knownStore()).runId();
+        assertTrue(disks.drop(build, () -> true));
+        runs.terminal(new RunResult.RunFailed(build, "CANCELLED", "TEST", false, null, List.of()));
+        assertEquals(List.of(), owedDeletes());
+
+        runs.released(build);
+
+        assertEquals(List.of(build), owedDeletes());
+    }
+
+    /** The one copy of a build: neither the sweep's list nor the time of the call may be what protects it. */
+    @Test
+    void theDiskOfABuildThatNoStoreConfirmedIsNeverRemoved() {
+        String onDisk = ready(knownStore()).runId();
+        AtomicInteger removals = new AtomicInteger();
+
+        assertFalse(disks.drop(onDisk, () -> removals.incrementAndGet() > 0));
+
+        assertEquals(0, removals.get());
     }
 
     /** Both ways in which a build is marked released; every place in the worker uses one of them. */

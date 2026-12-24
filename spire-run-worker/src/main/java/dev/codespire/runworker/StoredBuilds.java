@@ -1,18 +1,30 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.store.SealedBuildStore;
+import dev.codespire.objectstore.HostLookup;
+import dev.codespire.objectstore.StoreAddressCheck;
+import dev.codespire.secrets.WithoutText;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.net.InetAddress;
+import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.function.BooleanSupplier;
+import org.jboss.logging.Logger;
 
 /** What {@link WorkRunWorker} and {@link WorkVerifyWorker} need to know about finished builds in a build store. */
 @ApplicationScoped
 public class StoredBuilds {
 
+    private static final Logger LOG = Logger.getLogger(StoredBuilds.class);
+
     static final int TRIES = 3;
+
+    /** For a link that is only looked at. */
+    private static final Duration UNUSED_LINK = Duration.ofSeconds(1);
 
     @Inject
     BuildStores stores;
@@ -28,6 +40,12 @@ public class StoredBuilds {
 
     /** How long a second and a third question wait. Not final: a test does not wait. */
     Duration pause = Duration.ofSeconds(2);
+
+    /** One pass begins with no further disk after this time: a try may read a whole object. Not final, for a test. */
+    Duration passLimit = Duration.ofMinutes(1);
+
+    /** Not final: a test answers for a name. */
+    StoreAddressCheck addresses = new StoreAddressCheck(HostLookup.SYSTEM);
 
     /** Keeps the stores that a command brought: they have the newest keys, and a worker may never have heard of them. */
     void learn(String runId, SealedBuildStore... sent) {
@@ -46,6 +64,99 @@ public class StoredBuilds {
     /** Asks the store that has the build of this run, once. */
     StoreAnswer ask(String runId) {
         return confirmed(runId).map(stored -> calls.ask(stored.storeId(), stored.name())).orElse(StoreAnswer.ON_DISK);
+    }
+
+    /** @throws RuntimeException when this worker does not know the store of this build */
+    boolean isPlain(String runId) {
+        return calls.isPlain(confirmed(runId).orElseThrow().storeId());
+    }
+
+    /**
+     * Whether the disk of this build may go, which is the last other copy. Its store must have the whole object now. Over
+     * plain {@code http} somebody on the way can read the link that wrote the object, and put another one of the same size
+     * in its place. So there the disk stays until no new upload can start with that link, and until the object then opened
+     * with the build's own key. What is left: a store checks a link when an upload starts, so one that started in time and
+     * is still sent after the margin of {@link KeptWorkUploads#linkLifeAfterConfirmation} can replace the object later.
+     *
+     * <p>Over plain {@code http} a clone also needs an address that the other readers and this worker do not need
+     * ({@link #cloneAddress}). Without the disk such a store would leave the build to nobody who continues it.
+     *
+     * @param gateLife how long the gate of a build may run, which had such a link
+     * @throws RuntimeException when this worker does not know the store, or the row cannot be read
+     */
+    boolean mayReplaceTheDisk(String runId, Duration gateLife) {
+        if (confirmed(runId).isEmpty()) {
+            return false;
+        }
+        if (!isPlain(runId)) {
+            return isWhole(runId);
+        }
+        return objects.wasStoredBefore(runId, KeptWorkUploads.linkLifeAfterConfirmation(gateLife))
+                && isWhole(runId) && isReachedByAClone(runId) && isOpened(runId);
+    }
+
+    /**
+     * The address of the store for a clone, which can look up no name.
+     *
+     * @throws RuntimeException when there is none that it could use; it holds no address
+     */
+    InetAddress cloneAddress(URI link) {
+        return addresses.addressFor(link);
+    }
+
+    private boolean isReachedByAClone(String runId) {
+        try {
+            HeldObject.Place stored = confirmed(runId).orElseThrow();
+            // The link is given to nobody. Its host is the one that a clone would call.
+            cloneAddress(calls.readLink(stored.storeId(), stored.name(), UNUSED_LINK).uri());
+            return true;
+        } catch (RuntimeException none) {
+            LOG.warnf(WithoutText.of(none), "run %s: a build that starts from this one could not reach its build store"
+                    + " without TLS (%s); its disk stays", runId, BuildStoreCalls.nameOf(none));
+            return false;
+        }
+    }
+
+    private boolean isOpened(String runId) {
+        try {
+            if (calls.opens(objects.find(runId).orElseThrow())) {
+                return true;
+            }
+            LOG.warnf("run %s: what its build store has does not open as this build, or was cut while it was read; its disk"
+                    + " stays", runId);
+        } catch (RuntimeException unanswered) {
+            LOG.warnf(WithoutText.of(unanswered), "run %s: its object in the build store could not be read (%s); its disk"
+                    + " stays", runId, BuildStoreCalls.nameOf(unanswered));
+        }
+        return false;
+    }
+
+    /**
+     * Whether the store says now that it has the whole object: with the size that it confirmed before. A store that gives no
+     * answer has not said it. Every other answer than yes is logged here.
+     */
+    boolean isWhole(String runId) {
+        Optional<HeldObject.Place> stored = confirmed(runId);
+        if (stored.isEmpty()) {
+            return false;
+        }
+        OptionalLong expected = objects.storedBytes(runId);
+        try {
+            OptionalLong there = calls.size(stored.orElseThrow().storeId(), stored.orElseThrow().name());
+            if (expected.isPresent() && expected.equals(there)) {
+                return true;
+            }
+            LOG.warnf("run %s: the build store does not have this whole build: %s now, %s when it was confirmed", runId,
+                    named(there), named(expected));
+        } catch (RuntimeException unanswered) {
+            LOG.warnf(WithoutText.of(unanswered), "run %s: the build store did not say whether it has this whole build (%s)",
+                    runId, BuildStoreCalls.nameOf(unanswered));
+        }
+        return false;
+    }
+
+    private static String named(OptionalLong size) {
+        return size.isPresent() ? size.getAsLong() + " bytes" : "no object";
     }
 
     /** Asks until the store answers, at most three times: a build that would start from this one fails without it. */
@@ -70,6 +181,11 @@ public class StoredBuilds {
 
     List<String> owedDrops() {
         return disks.owed();
+    }
+
+    /** How long one pass may begin with a further disk. A method, because the bean is reached through its proxy. */
+    Duration passLimit() {
+        return passLimit;
     }
 
     /** @see HeldDisks#drop */

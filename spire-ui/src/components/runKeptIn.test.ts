@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { keptIn } from './runKeptIn';
 
 it.each([
-  ['STORE', null, 'S3 build store, and a copy on disk'],
+  ['STORE', null, 'S3 build store'],
   ['DISK', null, 'Disk'],
   ['DISK', 'not_supported', 'Disk, although S3 was selected: this run worker does not put builds in a build store yet'],
   ['DISK', 'keys_unreadable', 'Disk, although S3 was selected: the saved keys of the store could not be read'],

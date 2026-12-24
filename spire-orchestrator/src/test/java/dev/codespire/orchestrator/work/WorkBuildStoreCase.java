@@ -45,6 +45,8 @@ abstract class WorkBuildStoreCase extends WorkPreparedFixture {
     final List<RunCommand.PublishWorkRun> permits = new ArrayList<>();
     final List<String> cancelled = new ArrayList<>();
     final Set<UUID> silent = new HashSet<>();
+    /** The runs whose store was asked. */
+    final List<String> asked = new ArrayList<>();
 
     @BeforeEach
     void aBusAndAStoreOfThisTest() {
@@ -57,15 +59,21 @@ abstract class WorkBuildStoreCase extends WorkPreparedFixture {
                 cancelled.add(id);
             }
         }, WorkPublicationTransport.class);
+        silentStores(silent, asked);
+        forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/pulls")).willReturn(okJson("[]")));
+    }
+
+    /** Stores that answer unless {@code silent} names them. Both calls are replaced, so none opens a connection. */
+    static void silentStores(Set<UUID> silent, List<String> asked) {
         QuarkusMock.installMockForType(new BuildStoreHealth() {
             @Override public boolean isAnswering(UUID storeId, String runId) {
+                asked.add(runId);
                 return !silent.contains(storeId);
             }
             @Override public void notAnswering(UUID storeId) {
                 silent.add(storeId);
             }
         }, BuildStoreHealth.class);
-        forge.stubFor(get(urlPathEqualTo("/repos/" + scope + "/pulls")).willReturn(okJson("[]")));
     }
 
     @AfterEach

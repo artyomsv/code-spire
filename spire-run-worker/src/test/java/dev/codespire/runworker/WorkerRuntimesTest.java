@@ -37,7 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class WorkerRuntimesTest {
 
-    private static WorkerRuntimes with(Optional<RegistryCredential> registry) {
+    static WorkerRuntimes with(Optional<RegistryCredential> registry) {
         WorkerRuntimes runtimes = new WorkerRuntimes();
         runtimes.enterprise = RunLauncherTest.corporateFake(
                 dev.codespire.runtime.EnterpriseEnvironment.NONE, List.of(), registry);
@@ -88,7 +88,7 @@ class WorkerRuntimesTest {
     }
 
     /** A client that answers nothing: building the arm must not call the cluster. */
-    private static KubernetesClient unusedClient() {
+    static KubernetesClient unusedClient() {
         return (KubernetesClient) Proxy.newProxyInstance(WorkerRuntimesTest.class.getClassLoader(),
                 new Class<?>[] {KubernetesClient.class}, (proxy, method, arguments) -> {
                     throw new AssertionError("building the arm called the cluster: " + method.getName());

@@ -3,6 +3,7 @@ package dev.codespire.runtime.k8s;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.StoreLink;
 import dev.codespire.runtime.TinyproxyConfig;
 import io.fabric8.kubernetes.api.model.ObjectMeta;
 import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
@@ -51,9 +52,7 @@ final class UnitSecrets {
         EgressPolicy own = new EgressPolicy(EgressPolicy.Mode.ENFORCE, spec.egress().hosts());
         secrets.add(secret(unit, UnitNames.environmentSecret(runId, "egress"),
                 proxyEnvironment(own, spec.enterprise(), new TinyproxyConfig.Listener(EgressPolicy.PROXY_PORT, LOOPBACK))));
-        EgressPolicy fetch = new EgressPolicy(EgressPolicy.Mode.ENFORCE, spec.fetchHosts());
-        secrets.add(secret(unit, UnitNames.environmentSecret(runId, "fetchproxy"),
-                proxyEnvironment(fetch, spec.enterprise(), new TinyproxyConfig.Listener(RunUnitSpec.FETCH_PROXY_PORT, null))));
+        secrets.add(secret(unit, UnitNames.environmentSecret(runId, "fetchproxy"), fetchProxyEnvironment(spec)));
 
         if (spec.web() != null) {
             secrets.add(secret(unit, UnitNames.environmentSecret(runId, UnitNames.WEB_SECRET),
@@ -63,6 +62,16 @@ final class UnitSecrets {
         Map<String, String> files = spec.inputs() == null ? Map.of() : spec.inputs().files();
         secrets.add(secret(unit, UnitNames.inputsSecret(runId), files));
         return List.copyOf(secrets);
+    }
+
+    /** Only this proxy knows the build store, and it is closed before the agent starts. */
+    private static Map<String, String> fetchProxyEnvironment(RunUnitSpec spec) {
+        EgressPolicy fetch = new EgressPolicy(EgressPolicy.Mode.ENFORCE, spec.fetchHosts());
+        Map<String, String> environment = proxyEnvironment(fetch, spec.enterprise(),
+                new TinyproxyConfig.Listener(RunUnitSpec.FETCH_PROXY_PORT, null));
+        StoreLink.of(spec.init()).ifPresent(link ->
+                environment.computeIfPresent(EGRESS_CONF, (name, config) -> TinyproxyConfig.withStore(config, link)));
+        return environment;
     }
 
     static Secret publisher(UnitContext unit) {

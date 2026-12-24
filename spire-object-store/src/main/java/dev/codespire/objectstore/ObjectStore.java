@@ -3,14 +3,18 @@ package dev.codespire.objectstore;
 import software.amazon.awssdk.awscore.exception.AwsServiceException;
 import software.amazon.awssdk.awscore.presigner.PresignedRequest;
 import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.core.sync.ResponseTransformer;
 import software.amazon.awssdk.http.AbortableInputStream;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
+import java.io.FilterInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Optional;
@@ -81,12 +85,48 @@ public final class ObjectStore implements AutoCloseable {
         }
         GetObjectRequest request = GetObjectRequest.builder()
                 .bucket(location.bucket()).key(location.objectKey(name)).build();
-        return named(() -> contentOf(request, maxBytes));
+        return named(() -> contentOf(request, (answer, body) -> read(body, maxBytes)));
     }
 
-    private Optional<byte[]> contentOf(GetObjectRequest request, int maxBytes) {
+    /** What takes the content of an object while it arrives. */
+    @FunctionalInterface
+    public interface ContentReader<T> {
+
+        /** @return what the caller of {@link ObjectStore#read} gets, never null. It need not read to the end */
+        T read(InputStream content) throws IOException;
+    }
+
+    /**
+     * Hands the content of an object to a reader while it arrives, so an object of any size takes no memory. A reader that
+     * fails with an {@link IOException} is {@link StoreFault#UNREACHABLE}, because a cut connection looks the same.
+     *
+     * @param limit for the whole call, in place of the short limit of every other call
+     * @return what the reader gave, or empty when there is no such object
+     */
+    public <T> Optional<T> read(String name, Duration limit, ContentReader<T> reader) {
+        GetObjectRequest request = GetObjectRequest.builder()
+                .bucket(location.bucket()).key(location.objectKey(name))
+                .overrideConfiguration(own -> own.apiCallTimeout(limit)).build();
+        return named(() -> contentOf(request, (answer, body) -> handed(body, reader)));
+    }
+
+    /** The connection is cut after the reader: closing the content would first read all that is left of it. */
+    private static <T> T handed(AbortableInputStream body, ContentReader<T> reader) throws IOException {
         try {
-            return Optional.of(client.getObject(request, (answer, body) -> read(body, maxBytes)));
+            return reader.read(new FilterInputStream(body) {
+                @Override
+                public void close() {
+                    // The end of handed cuts the connection.
+                }
+            });
+        } finally {
+            body.abort();
+        }
+    }
+
+    private <T> Optional<T> contentOf(GetObjectRequest request, ResponseTransformer<GetObjectResponse, T> reader) {
+        try {
+            return Optional.of(client.getObject(request, reader));
         } catch (NoSuchKeyException missing) {
             return Optional.empty();
         }

@@ -8,6 +8,7 @@ import io.fabric8.kubernetes.api.model.Volume;
 import io.fabric8.kubernetes.api.model.VolumeBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -70,9 +71,25 @@ class DiskHandoff implements HandoffStore {
      */
     @Override
     public boolean isKept(String runId) {
+        return claimsOf(runId).stream().anyMatch(DiskHandoff::stays);
+    }
+
+    /**
+     * A claim that is going counts as gone, because no pod of a parked unit holds it. One whose volume is lost does not:
+     * it is still an object that must go.
+     */
+    @Override
+    public boolean remove(String runId) {
+        for (PersistentVolumeClaim claim : claimsOf(runId)) {
+            client.persistentVolumeClaims().inNamespace(namespace).withName(claim.getMetadata().getName()).delete();
+        }
+        return claimsOf(runId).stream().allMatch(claim -> claim.getMetadata().getDeletionTimestamp() != null);
+    }
+
+    /** By the role too: a check of the same unit has a claim of its own, and the check's credential is found through it. */
+    private List<PersistentVolumeClaim> claimsOf(String runId) {
         return client.persistentVolumeClaims().inNamespace(namespace)
-                .withLabels(UnitNames.labels(runId, CLAIM_ROLE)).list().getItems().stream()
-                .anyMatch(DiskHandoff::stays);
+                .withLabels(UnitNames.labels(runId, CLAIM_ROLE)).list().getItems();
     }
 
     /**
