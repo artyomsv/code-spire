@@ -1506,11 +1506,17 @@ forge for the title of every row on every visit, and a read that was slow or fai
 - **It is a copy for the screens and no evidence.** No decision, identity, digest or prompt reads it. It is in no event, outbox row,
   Kafka message or log line. A specification is still composed from the ticket as it is read at that moment.
 - **An observation writes it, never a screen.** The scan takes it from the list page, so a ticket that needs no read of its own is
-  covered, and each full read of a ticket (scan or label delivery) keeps the title it saw. Only a changed title is written. The same title
-  encrypts to other bytes each time, so a blind write would send a change notice on every scan.
-- **It never stops anything.** A title that cannot be decrypted counts as none: the row shows the ticket's number, and the next
-  observation writes it again. A row that another transaction holds is left for the next observation, because the scan holds
+  covered, and each full read of a ticket (scan or label delivery) keeps the title it saw. The same title
+  encrypts to other bytes each time, so an unchanged title keeps its stored bytes: a blind write would send a change notice on every scan.
+- **The tracker's time decides which read is newer, not the order in which reads finish.** A list page can be read before a rename and stored
+  after the delivery that saw it. So the ticket's own time of its last change (`updated_at`, in Jira `updated`) is stored with the title, and an
+  older read is dropped. GitHub gives whole seconds: of two reads with the same time, the one that finishes last wins.
+- **It never stops anything.** Titles are written under a savepoint, so a title that cannot be encrypted or stored undoes the titles alone;
+  the decision or the scan page beside it commits, and the next observation tries again. A title that cannot be decrypted counts as none: the
+  row shows the ticket's number, and the next observation writes it again. A row that another transaction holds is left for the next observation, because the scan holds
   the source's lock and that transaction may wait for it.
+- **The item's page shows both titles when they differ.** Its heading is the stored title, and its Ticket section names the title that the
+  tracker has now, so a rename that no scan has seen yet explains why the specification counts as changed.
 - **The body and the comments of a ticket stay unstored,** and so does its status.
 
 ---

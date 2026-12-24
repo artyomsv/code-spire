@@ -4,8 +4,10 @@ refs: artyomsv/code-spire#643
 ---
 - The title is now kept with the work item, encrypted. The list no longer asks GitHub, GitLab or Jira for each row, so it is there at
   once and does not use up the request limit.
-- A renamed ticket shows its new title after the next scan of its source, about every 5 minutes.
-- After the update an existing item shows its number until the next scan. An item whose GitHub ticket is already closed keeps the number
-  in the list; its own page still shows the title. The items of a source that is switched off keep the number until it is switched on
+- A renamed ticket normally shows its new title after the next successful scan of its source, about every 5 minutes. An item that is
+  busy at that moment gets it at a later scan. Its own page also shows the title that the ticket has now, when the two differ.
+- After the update an existing item shows its number until the next scan. A GitHub scan lists open tickets only, so the
+  item of a closed ticket keeps the number in the list until a label is added or removed on the ticket, or it is opened again; its own page
+  still shows the title. The items of a source that is switched off keep the number until it is switched on
   and scanned.
 - The text and the comments of a ticket are still not stored.

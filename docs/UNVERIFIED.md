@@ -156,26 +156,29 @@ image of the build (`ToolchainImagesTest`, `HarnessCataloguesTest`, `BuildDefaul
 
 ## Ticket titles on work items (2026-12-24, artyomsv/code-spire#643)
 
-**The claim.** The Work items list shows each ticket's title without a forge read, a renamed ticket shows its new title after
-the next scan, and an unchanged title costs no write.
+**The claim.** The Work items list shows each ticket's title without a forge read, a renamed ticket normally shows its new title after
+the next successful scan, a late read never replaces a newer title, a title that cannot be stored stops nothing, and an unchanged title sends no
+notice.
 
-**What tests hold it.** `WorkItemTitleTest`, on a real Postgres with a stand-in for GitHub: the stored bytes and their AAD, a
-rename that only the list knows, a rename that only the ticket read knows, no write and no notice for an unchanged title, a title that cannot be
-decrypted, and a row that another transaction holds. `WorkItems.list.test.tsx`: the server's title and no tracker read.
+**What tests hold it.** `WorkItemTitleTest`, `WorkItemTitleOrderTest` and `WorkItemTitleFailureTest`, on a real Postgres with a stand-in for GitHub: the stored bytes and their AAD, a
+rename that only the list knows, a rename that only the ticket read knows, no new bytes and no notice for an unchanged title, a title that cannot be
+decrypted, a row that another transaction holds, a page that is stored after a newer read, and a title that cannot be encrypted or written.
+`WorkSourceParityCases`: a scan of each tracker stores the title. `WorkItems.list.test.tsx`: the server's title and no tracker read.
 
 **What is open.**
 - **Nothing ran live.** V170 ran on no real database, and no real rename was followed.
 - **GitLab and Jira.** Their list pages give no title to the scan (`ListedIssue.title` is null), so the title comes from the full
   read that each of their tickets still gets at every scan. When a scan stops reading their unchanged tickets, their list must give the
-  title, or a rename is not seen. No test stores a title from GitLab or Jira.
-- **Closed tickets.** On GitHub the scan lists open tickets only. An item whose ticket was closed before the upgrade never gets a title and keeps
-  its number in the list. A rename after the close is not seen either.
+  title, or a rename is not seen.
+- **Closed tickets.** On GitHub the scan lists open tickets only. So scans leave the item of a closed ticket as it is, with its number or
+  its last title, until a label delivery refreshes it or the ticket is opened again.
 - **A source that is switched off.** It is not scanned, so its items keep their number, or their last title, until it is switched on and
   scanned.
 - **Migration order.** V165 to V169 are held by other open changes. A database that ran V170 first refuses to start when one of them
   arrives (docs/HISTORY.md, "Merge order"). Nothing in CI catches that, because CI always starts from an empty database.
-- **A long scan.** A title from the list can be up to one page read older than one from a label delivery, and then overwrites it until the
-  next scan. Reasoned, not tested.
+- **The time of a change.** That each tracker moves `updated_at` (Jira: `updated`) when a title changes is an assumption and
+  not measured. GitHub gives whole seconds, so of two reads with the same time the one that finishes last wins until the next scan.
+- **A busy item.** A row that another transaction holds is skipped, and the scan still goes on. The title comes at a later scan.
 
 **What would settle it.** Upgrade a deployment with open and closed items, watch the list after one scan, rename an idle ticket and a
 labelled one, and check that the forge request count of a list visit is zero.

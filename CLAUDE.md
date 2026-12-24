@@ -578,7 +578,9 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 
 - **Ticket titles** (artyomsv/code-spire#643, V170, ADR-043 amended for titles only; built, not live-proven). `work_item.title` is
   Tink-encrypted under `work-item:<id>:title` and goes through `WorkItemTitles` only. An observation writes it: the scan from the list
-  page (`ListedIssue.title`), a full ticket read through `WorkEvidence.title`. Compare before you write, or every scan sends a change notice.
+  page (`ListedIssue.title`), a full ticket read through `WorkEvidence.title`. An unchanged title keeps its bytes, or every scan sends a
+  change notice. `title_changed_at`, the tracker's time, decides which read is newer: a new source must give it (`TrackerTime`). A title
+  that cannot be stored undoes itself alone (savepoint) and never the decision beside it.
   Never log it, put it in an event or read it for a decision. The list makes no tracker read. The body stays unstored.
 
 - **Build storage setting** (artyomsv/code-spire#673, V161, ADR-053; the card live-proven 2026-12-23 in a browser against a SeaweedFS over

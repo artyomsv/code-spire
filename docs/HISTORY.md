@@ -4663,9 +4663,15 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
     rename of an idle ticket. The list gives the title too, and that is what refreshes it.
   - **Encryption hides an unchanged value.** The same title gives other bytes each time, so the writer compares the titles, or
     each scan would have told every open screen to read again.
+  - **Reads finish out of order.** The first version compared only the stored bytes, so a slow list page could put an old title over the
+    one a delivery had just stored, and nothing would correct a ticket that was then closed (found in review). The tracker's own time of the
+    change now goes with the title.
+  - **A copy for the screens must not stop the work.** A failed encryption undid the admission beside it (found in review). The titles now have a
+    savepoint of their own.
 
   Upgrading (orchestrator V170 runs at start, nothing to set): existing items get their title at the next scan. The scan of a
-  GitHub source lists open tickets only, so an item whose ticket was closed before the upgrade keeps its number in the list; its own page shows the title, read from the tracker.
+  GitHub source lists open tickets only, so scans leave the item of a closed ticket with its number in the list until a label is added or
+  removed on the ticket or it is opened again; its own page shows the title, read from the tracker.
   A source that is switched off is not scanned, so its items keep their number until it is switched on and scanned.
 
   **Merge order.** V165 to V169 belong to other open changes, and Flyway runs without out-of-order. A database that ran V170 before those
