@@ -484,8 +484,11 @@ public class ResultSaga {
             // Decided and applied under the review's round lock, so a forced re-run cannot start round N+1 between the
             // launch's round check and a refusal that would end it (review of PR #370, code-quality/M-1).
             case HarnessReviewPrepared e -> ifCurrentRun(e.reviewId(), e.commit(), "HarnessReviewPrepared",
-                    () -> harnessLaunch.launch(e,
-                            decision -> applyHarnessDecision(e.reviewId(), e.commit(), decision)));
+                    () -> {
+                        // A resumed posting round is reviewing again. Its paid harness already answered.
+                        if (posting(e.reviewId(), e.commit())) return;
+                        harnessLaunch.launch(e, decision -> applyHarnessDecision(e.reviewId(), e.commit(), decision));
+                    });
             // Never charged here: ReviewRunCharges charged the run once. Round lock, round and commit checks inside.
             case HarnessReviewGenerated e -> harnessResults.acceptGenerated(e);
             // A harness failure names its round: a plain ReviewFailed of round 1 would fail round 2 on the same head
