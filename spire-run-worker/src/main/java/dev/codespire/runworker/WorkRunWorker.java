@@ -147,7 +147,7 @@ public class WorkRunWorker {
             String id=held.execution().runId();
             if(registry.isExecuting(id) || !active.enterAlone(id))continue;
             try {
-                var unit=units().usable(id);
+                var unit=units().recoverable(held,places);
                 if("publishing".equals(held.state())) {
                     if(unit.isPresent() && store.claimPublicationRecovery(id,horizon.orElseThrow()))
                         new HeldPublication(this,publication).publish(store.find(id).orElseThrow(),unit.orElseThrow());

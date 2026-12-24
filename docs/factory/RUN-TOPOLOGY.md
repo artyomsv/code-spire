@@ -858,6 +858,9 @@ remembers what its publisher did. A worker that finds a publication that has not
 
 A row that an older run worker claimed has no `permit_issued_at`. It counts as `DISK` with the mark set, because nobody knows whether its publisher started.
 With Disk selected the table is the same: the mark writes `DISK` into the row.
+When a build has neither a container nor a network left and no store has it, no list of the daemon names it. A row with the mark is then looked at by its
+run id, so its end is still reported (`HeldUnits.recoverable`). A row without the mark is left: nothing was started, and the orchestrator ends the delivery
+when the permit ends.
 
 A publisher that says `STORE_UNAVAILABLE` has pushed nothing. The row goes back to `ready` and the report is owed, in one transaction; then
 the report is sent; then the container is removed. When it could not be removed, a later pass of the run worker (`LeftPublishers`) or the next

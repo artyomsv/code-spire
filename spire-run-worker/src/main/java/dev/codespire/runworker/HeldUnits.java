@@ -33,6 +33,19 @@ final class HeldUnits {
     }
 
     /**
+     * The same for a row that a recovery reads. When everything of a build was pruned from its disk, no list has it. The mark
+     * in the row then still says that its publisher was started, and somebody must report what became of it.
+     */
+    Optional<RunHandle> recoverable(WorkRunStore.Held held, PublicationPlaces places) {
+        String runId = held.execution().runId();
+        Optional<RunHandle> unit = usable(runId);
+        boolean isUnlisted = unit.isEmpty() && "publishing".equals(held.state())
+                && runtime instanceof PublicationRuntime publication && !publication.unitOutlivesItsWork();
+        return isUnlisted && places.of(held.permit()).filter(PublicationPlaces.Chosen::isStarted).isPresent()
+                ? Optional.of(named(runId)) : unit;
+    }
+
+    /**
      * The same for a permit. A unit that is here must also carry its hold. When it carries none it is looked for again: the
      * disk of a build in a store can go between the list and the question, and its permit must still be answered.
      */
