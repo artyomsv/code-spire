@@ -658,7 +658,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   a log line or an exception: only a `StoreFault` leaves the module. The address check is `AddressGuard`, at each connect; it has no switch
   for loopback, so a test reaches its server at a private address (`TestAddresses`, `S3TestServer`). It is not the `BlobStore` port
   (docs/UNVERIFIED.md, "Build storage setting").
-  **Step 1 of the use** (artyomsv/code-spire#674, V163, run worker V8, ADR-053 amended; in CI, not live-proven): everything but the upload
+  **Step 1 of the use** (artyomsv/code-spire#674, V163, run worker V8, ADR-053 amended; live-proven with step 2): everything but the upload
   itself. Only a 404 means that a build is lost. No other
   fault may release or cancel anything: it is `STORE_UNAVAILABLE` from a publisher's transfer, `RUNTIME_UNAVAILABLE` before a step or a retry
   starts, and for a permit `RunWorkStoreUnavailable`, which must be reported until the broker has it (`DeclinedPermits`). Never save a
@@ -666,7 +666,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   that may be uploaded (`BundleProof`, `store_bundle`), never the uploader. The claim names the object before it can exist, and
   the disk goes only after `stored_at`. A new way to end a held build must leave `released_at`, or its object is never deleted. A
   signed link and a data key are secrets of a run: register them in `LiveSecrets` before a container gets them.
-  **Step 2, the copy on Kubernetes** (artyomsv/code-spire#682; in CI on kind, not live-proven): the gate pod uploads after its checkpoint lines
+  **Step 2, the copy on Kubernetes** (artyomsv/code-spire#682; live-proven 2026-12-24 on local kind with a local MinIO
+  and a stand-in agent, not with a cloud store, in docs/factory/S3-STORAGE-ACCEPTANCE.md): the gate pod uploads after its checkpoint lines
   (`GateUpload`) and always ends with the code of the check. The link and the key go in through the late environment of `RunRuntime.publish`, never into a
   stored unit, and `LatePod` refuses them for any pod but the gate. `stored_at` is written only after the store itself gave the same size
   (`KeptWorkUploads`). The first permit goes out
@@ -675,7 +676,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (`PublicationRuntime.gateAgain`), so a gate must never change anything: never give one a side effect. Never make a publisher that pushes a second time. An idle gate
   must say `nothing_to_publish`, or it costs a second one. The rule for a store
   (`StorePeer`, chart `runWorker.runs.egress.store`) is in `UnitPolicies.towardsTheWeb` only: never add it to `openedWeb`.
-  **Step 3, the readers and the freed disk on Kubernetes** (artyomsv/code-spire#683; not live-proven): `StoredReads` is the one place that says where a build is
+  **Step 3, the readers and the freed disk on Kubernetes** (artyomsv/code-spire#683; live-proven, same record): `StoredReads` is the one place that says where a build is
   read (store, else disk, else store; with an `http` store the disk first) and that makes a link, for one container just before it starts. Never read a held build another way, and never put its
   environment into a saved unit. The claim goes after the ready is stored and sent and the store gave the same size again (`StoredWork.dropNow`, the sweep); the anchor stays. Never put a removal before that send. With an `http` store the size
   proves nothing while a PUT link can still be used by somebody on the network: the claim goes only after the link has ended and the worker has opened the whole object (an upload that began before the end and is still sent 15 minutes later is not excluded), and only when a clone would get an address (`StoredBuilds.cloneAddress`, IPv4 only). A
@@ -684,7 +685,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (`DeclinedPermits.giveBack`), then the report, then the mark and the pod (`HeldPublication.cleanUp`, `takeBackPermit`). Never put a removal before a report: the permit ends meanwhile and the item stops. An end that nobody read is never given back. A build that starts from a stored one waits
   in the orchestrator while that store is silent (`WorkRetryStores`): Retry build is refused `build_store_silent` with its gate open (a ticket command too, with a receipt and a reply: never let that 503 throw in `WorkTicketCommands`). Never ask a store under the item lock. Upgrade: the old run
   worker must be gone first, and a rollback must wait (docs/HISTORY.md, "Upgrading from v0.5.0").
-  **Step 4, Docker** (artyomsv/code-spire#675, run worker V9; not live-proven): the upload is a container of its own (`DockerKeptWork`), after the agent and the gate, never with the first publisher's
+  **Step 4, Docker** (artyomsv/code-spire#675, run worker V9; live-proven, same record): the upload is a container of its own (`DockerKeptWork`), after the agent and the gate, never with the first publisher's
   environment. The drop leaves nothing on the daemon, so `PublicationRuntime.unitOutlivesItsWork()` is false: ask `HeldUnits`, never `discoverUnits` alone, whether a held build can be used. The row
   remembers the publication (`PublicationPlaces`): the place is chosen once for a permit, and the mark is written after the container was made and just before its start, for a publisher of the
   disk too, with Disk selected as well. Marked and gone means "may have pushed": never make a second one, and never start a publisher on Docker without `HeldStart.marked`. A disk goes only after `ready_sent_at`
