@@ -73,6 +73,7 @@ class StoredBuildDeliveryIT extends WorkItemRunFixture {
     void forgetTheStore() throws SQLException {
         for (String run : ids) {
             update("DELETE FROM runworker.work_verify WHERE run_id=?", run);
+            update("DELETE FROM runworker.work_publication_declined WHERE run_id=?", run);
         }
         update("DELETE FROM runworker.build_store WHERE id=CAST(? AS uuid)", storeId.toString());
     }
@@ -142,6 +143,46 @@ class StoredBuildDeliveryIT extends WorkItemRunFixture {
         assertEquals("1", origin.contentOf(branch, "TEST-build-count"));
         assertEquals(1, builds.get());
         assertEquals("", resources(command), "the publisher goes too");
+    }
+
+    /** Nothing was claimed and nothing was made, so the next permit finds the build as it was. */
+    @Test
+    void aSilentStoreKeepsTheBuildForTheNextPermit() throws Exception {
+        RunCommand.ExecuteWorkRun command = onlyInTheStore("stored-silent");
+        server.pause();
+        try {
+            publish(command);
+        } finally {
+            server.resume();
+        }
+        assertEquals("ready", store.find(command.runId()).orElseThrow().state());
+        assertEquals("", resources(command));
+        assertFalse(origin.hasBranch(command.execution().branch()));
+
+        publish(command);
+
+        assertEquals(readyOf(command).head(), origin.commitOf(command.execution().branch()));
+    }
+
+    /** As after a worker that died before it wrote down what its publisher did, and a clean-up of ended containers. */
+    @Test
+    void aPublisherThatIsGoneWithWhatItDidIsNotMadeAgain() throws Exception {
+        RunCommand.ExecuteWorkRun command = onlyInTheStore("stored-pruned");
+        publish(command);
+        assertInstanceOf(RunResult.RunFinished.class, store.find(command.runId()).orElseThrow().terminal());
+
+        update("UPDATE runworker.work_run SET state='publishing',final_result=NULL,final_sent_at=NULL,release_pending=false,"
+                + "released_at=NULL WHERE run_id=?", command.runId());
+        long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+        while (store.find(command.runId()).orElseThrow().terminal() == null) {
+            assertTrue(System.nanoTime() < deadline, "no recovery ended the publication");
+            worker.recover();
+        }
+
+        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class,
+                store.find(command.runId()).orElseThrow().terminal());
+        assertTrue(failed.detail().contains("PUBLICATION_UNKNOWN"), failed.detail());
+        assertEquals("", resources(command), "no second publisher");
     }
 
     @Test
