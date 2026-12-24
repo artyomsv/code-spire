@@ -33,6 +33,28 @@ evidence would settle it**.
 
 ---
 
+## The review on the work item page (2026-12-24, artyomsv/code-spire#624)
+
+**The claim.** The work item page opens the item's pull request, and its Review step lists the findings of the newest review, blocking
+first, each with a link to its comment, and follows a re-review without a reload.
+
+**What tests hold it.** `WorkItemReviewIT` reads a real database: the order, the repository's level, the states after a re-review, the
+links, and that nothing is written into the item's history. The dashboard's tests cover the two feeds, the states and unsafe addresses.
+
+**What is open.**
+- **No live run.** No page was opened in a browser, and no link was followed on a real forge.
+- **The form of the comment links** (`#discussion_r<id>` on GitHub, `/_/diff#comment-<id>` on Bitbucket Cloud) is known, not measured
+  here. A comment on a line that a later push removed may open the pull request without a scroll to it.
+- **GitLab findings have no link of their own.** A thread is stored by its discussion id, and a GitLab page is addressed by note id. To give one,
+  the adapter must report the note id too.
+- **A finding that a person filed with `/finding`** links to the thread it was filed in, and not to its own comment.
+- **While a review runs,** the list mixes the new head's status with the findings of the run before it, as the review page does; the page says so.
+
+**What would settle it.** One work item on GitHub through a blocking review, a fix and a re-review, with each link opened, and one
+finding on Bitbucket Cloud.
+
+---
+
 ## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)
 
 **The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket and still its disk, and an
