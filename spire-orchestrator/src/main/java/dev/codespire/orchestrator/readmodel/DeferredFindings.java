@@ -16,6 +16,7 @@ import java.sql.SQLException;
 import java.sql.Savepoint;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * The findings a round did not post ({@code review_deferred_finding}, severity ladder): kept for the review page, never
@@ -103,7 +104,7 @@ public class DeferredFindings {
         }
     }
 
-    /** Every deferred finding of a review, the newest round first; empty when they cannot be read. */
+    /** Every readable deferred finding of a review, the newest round first; empty when the read fails. */
     public List<DeferredFinding> of(String reviewId) {
         try (Connection c = dataSource.getConnection()) {
             return of(c, reviewId);
@@ -114,18 +115,18 @@ public class DeferredFindings {
     }
 
     /**
-     * {@link #of(String)} on the caller's connection, empty too when they cannot be read. A savepoint keeps the caller's
+     * {@link #of(String)} on the caller's connection, empty too when the read fails. A savepoint keeps the caller's
      * transaction usable after a failed statement.
      */
     List<DeferredFinding> readableOf(Connection c, String reviewId) throws SQLException {
         Savepoint before = c.getAutoCommit() ? null : c.setSavepoint();
         try {
             return of(c, reviewId);
-        } catch (SQLException | RuntimeException e) { // one damaged row never hides the findings that block
+        } catch (SQLException | RuntimeException e) { // a failed statement never hides the findings that block
             if (before != null) {
                 c.rollback(before);
             }
-            LOG.errorf("Could not read the deferred findings of %s (%s)", reviewId, e.getClass().getSimpleName());
+            LOG.errorf(e, "Could not read the deferred findings of %s", reviewId);
             return List.of();
         }
     }
@@ -139,11 +140,22 @@ public class DeferredFindings {
             List<DeferredFinding> found = new ArrayList<>();
             try (ResultSet rows = ps.executeQuery()) {
                 while (rows.next()) {
-                    found.add(new DeferredFinding(rows.getInt(1), rows.getString(2), rows.getString(3), rows.getInt(4),
-                            Severity.valueOf(rows.getString(5)), message(rows.getString(6), reviewId)));
+                    readable(rows, reviewId).ifPresent(found::add);
                 }
             }
             return found;
+        }
+    }
+
+    /** The row's finding; empty when its text or severity cannot be decoded, so one damaged row hides no other. */
+    private Optional<DeferredFinding> readable(ResultSet row, String reviewId) throws SQLException {
+        int round = row.getInt(1);
+        try {
+            return Optional.of(new DeferredFinding(round, row.getString(2), row.getString(3), row.getInt(4),
+                    Severity.valueOf(row.getString(5)), message(row.getString(6), reviewId)));
+        } catch (RuntimeException e) {
+            LOG.errorf(e, "Could not decode a deferred finding of %s round %d", reviewId, round);
+            return Optional.empty();
         }
     }
 

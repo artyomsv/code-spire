@@ -600,7 +600,7 @@ public class ReviewProjection {
                 if (!rs.next() || rs.getString("last_posted_commit") == null) {
                     return Optional.empty();
                 }
-                ThreadIndex index = buildThreadIndex(loadThreadRows(c, reviewId));
+                ReviewThreadIndex index = ReviewThreadIndex.of(c, reviewId);
                 // Defense on read: a row written before the anchor-merge fix (or written straight
                 // from recordOutcome's raw findings_json, never deduped) can still hold two entries
                 // at the same path:line — dedupe here too so legacy data can't produce the same
@@ -629,7 +629,7 @@ public class ReviewProjection {
 
     /** Skips (with a WARN) any finding whose loc doesn't parse — never lets a malformed
      *  row throw into the saga. */
-    private List<PriorFinding> toPriorFindings(List<ReviewDetail.FindingView> views, ThreadIndex index) {
+    private List<PriorFinding> toPriorFindings(List<ReviewDetail.FindingView> views, ReviewThreadIndex index) {
         List<PriorFinding> out = new ArrayList<>();
         for (ReviewDetail.FindingView f : views) {
             try {
@@ -648,7 +648,7 @@ public class ReviewProjection {
      * and falls back to the entry's STORED threadRef only when it has no current review_thread row
      * (pure carry-forward — a still-open finding's original thread survives even with no row for its loc).
      */
-    private PriorFinding toPriorFinding(ReviewDetail.FindingView f, ThreadIndex index) {
+    private PriorFinding toPriorFinding(ReviewDetail.FindingView f, ReviewThreadIndex index) {
         int splitAt = f.loc().lastIndexOf(':');
         String path = f.loc().substring(0, splitAt);
         int line = Integer.parseInt(f.loc().substring(splitAt + 1));
@@ -827,7 +827,7 @@ public class ReviewProjection {
                 all.addAll(parseFindings(columns.open(), reviewId));
                 all.addAll(parseFindings(columns.posted(), reviewId));
                 String sev = severitySlug(declined.severity());
-                DeclinedRow isIt = DeclinedRow.of(declined, sev, all, buildThreadIndex(loadThreadRows(c, reviewId))
+                DeclinedRow isIt = DeclinedRow.of(declined, sev, all, ReviewThreadIndex.of(c, reviewId)
                         .locByThread().getOrDefault(declined.threadRef(), declined.loc()));
                 ReviewDetail.FindingView found = all.stream().filter(isIt.matcher()).findFirst().orElse(null);
                 ReconciliationEntry entry = new ReconciliationEntry(sev, found == null ? declined.loc() : found.loc(),
@@ -1797,7 +1797,7 @@ public class ReviewProjection {
             if (row == null) {
                 return Optional.empty();
             }
-            ThreadIndex threadIndex = buildThreadIndex(loadThreadRows(c, reviewId));
+            ReviewThreadIndex threadIndex = ReviewThreadIndex.of(c, reviewId);
             List<ReviewDetail.ReconciliationView> reconciliation =
                     parseReconciliation(row.reconciliationJson, row.id, threadIndex.resolvedRefs());
             FindingsWithThreads attached = unionConversationFindings(
@@ -1813,62 +1813,13 @@ public class ReviewProjection {
         }
     }
 
-    /** loc "path:line" -> threadRef (first wins on a same-line collision), which threadRefs belong
-     *  to a summary comment, and which threadRefs are resolved on the SCM side — all derived once
-     *  per {@link #loadDetail} / {@link #priorRunFor} call. */
-    private record ThreadIndex(Map<String, String> threadByLoc, Set<String> summaryRefs,
-                               Set<String> resolvedRefs, Map<String, String> locByThread) {}
-
-    /** The threads a review's findings were posted in, by {@code path:line}, and the threads of its summary comments. */
-    record FindingThreads(Map<String, String> byLoc, Set<String> summaries) {
-    }
-
-    /** {@link FindingThreads} as {@link #loadDetail} joins them to the findings, on the caller's connection. */
-    FindingThreads findingThreads(Connection c, String reviewId) throws SQLException {
-        ThreadIndex index = buildThreadIndex(loadThreadRows(c, reviewId));
-        return new FindingThreads(index.threadByLoc(), index.summaryRefs());
-    }
-
-    private ThreadIndex buildThreadIndex(List<ThreadRow> threadRows) {
-        Map<String, String> threadByLoc = new HashMap<>();
-        Set<String> summaryRefs = new HashSet<>();
-        Set<String> resolvedRefs = new HashSet<>();
-        // Every located thread, findings included — this direction answers "where is THIS thread",
-        // which has one answer per thread, so unlike threadByLoc there is no contest to resolve.
-        Map<String, String> locByThread = new HashMap<>();
-        for (ThreadRow t : threadRows) {
-            if (t.path() != null && t.line() != null) {
-                locByThread.put(t.threadRef(), t.path() + ":" + t.line());
-            }
-            if (t.isSummary()) {
-                summaryRefs.add(t.threadRef());
-            }
-            if (t.resolved()) {
-                resolvedRefs.add(t.threadRef());
-            }
-            // is_finding, not merely "has a location" (V27): a human can start a thread ON a flagged
-            // line, and since this index is last-wins by seq that newer thread would win — then
-            // toPriorFindings would hand a verdict the HUMAN's thread to reply into and resolve.
-            if (t.isFinding() && t.path() != null && t.line() != null) {
-                // A finding re-posted at the same loc across re-review rounds (e.g. a rename made the
-                // exclusion miss it) leaves several review_thread rows for one anchor. The LAST row
-                // wins, and rows arrive in insertion order (seq), so a verdict targets the CURRENT
-                // finding's thread rather than a stale, already-resolved older one (the "outdated
-                // instead of resolved" bug). Recency comes from our own write order — never from
-                // comparing thread refs, whose form is the provider's business.
-                threadByLoc.put(t.path() + ":" + t.line(), t.threadRef());
-            }
-        }
-        return new ThreadIndex(threadByLoc, summaryRefs, resolvedRefs, locByThread);
-    }
-
     /** Findings with their owned threadRefs attached, plus the set of threadRefs a CURRENT finding
      *  claims (drives the timeline's "finding" classification). */
     private record FindingsWithThreads(List<ReviewDetail.FindingView> findings, Set<String> findingRefs) {}
 
     /** Attach each finding's thread. Only the FIRST finding at a given loc claims the thread — two
      *  issues on the same line must not nest the same conversation under both. */
-    private FindingsWithThreads attachThreadRefs(List<ReviewDetail.FindingView> raw, ThreadIndex threadIndex) {
+    private FindingsWithThreads attachThreadRefs(List<ReviewDetail.FindingView> raw, ReviewThreadIndex threadIndex) {
         List<ReviewDetail.FindingView> findings = new ArrayList<>();
         Set<String> findingRefs = new HashSet<>();
         Set<String> claimedRefs = new HashSet<>();
@@ -2452,28 +2403,6 @@ public class ReviewProjection {
         }
     }
 
-    private record ThreadRow(String threadRef, String path, Integer line, boolean isSummary,
-                             boolean resolved, boolean isFinding) {}
-
-    private List<ThreadRow> loadThreadRows(Connection c, String reviewId) throws SQLException {
-        List<ThreadRow> out = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement(
-                // Insertion order, so the caller's "last row per loc wins" means newest. Ordering by
-                // thread_ref instead would sort by a provider-shaped string.
-                "SELECT thread_ref, path, line, is_summary, resolved, is_finding FROM review_thread "
-                        + "WHERE review_id = ? ORDER BY seq")) {
-            ps.setString(1, reviewId);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    out.add(new ThreadRow(rs.getString("thread_ref"), rs.getString("path"),
-                            (Integer) rs.getObject("line"), rs.getBoolean("is_summary"),
-                            rs.getBoolean("resolved"), rs.getBoolean("is_finding")));
-                }
-            }
-        }
-        return out;
-    }
-
     private List<ReviewDetail.EventView> loadEvents(Connection c, String reviewId, Instant t0,
             Function<String, String> threadKind, Map<String, String> locByThread) throws SQLException {
         List<ReviewDetail.EventView> out = new ArrayList<>();
@@ -2584,8 +2513,8 @@ public class ReviewProjection {
      * loadDetail's lenient reader for {@code reconciliation_json} — same posture as {@link
      * #parseFindings}: a null column, decrypt failure, or parse failure all degrade to an empty
      * list rather than throwing. Renders {@code status} lower-case with spaces ("still open") and
-     * sets {@code resolvedThread} from the thread index (false when the entry has no threadRef,
-     * since {@code Set.contains(null)} is a safe false rather than a match).
+     * sets {@code resolvedThread} from the thread index: false when the entry has no threadRef, which is
+     * checked first because {@code Set.of().contains(null)} throws and would drop every entry.
      */
     private List<ReviewDetail.ReconciliationView> parseReconciliation(String stored, String reviewId,
                                                                        Set<String> resolvedRefs) {
@@ -2603,7 +2532,7 @@ public class ReviewProjection {
             return entries.stream()
                     .map(e -> new ReviewDetail.ReconciliationView(e.sev(), e.loc(), e.msg(),
                             statusDisplay(e.status()), e.note(), e.threadRef(),
-                            resolvedRefs.contains(e.threadRef()), e.origin()))
+                            e.threadRef() != null && resolvedRefs.contains(e.threadRef()), e.origin()))
                     .toList();
         } catch (Exception e) {
             LOG.debugf("Failed to parse reconciliation_json: %s", e.getMessage());

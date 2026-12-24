@@ -8,6 +8,7 @@ import dev.codespire.orchestrator.provider.ProviderTypes;
 import dev.codespire.orchestrator.repository.BlockingRule;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import org.jboss.logging.Logger;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -15,12 +16,12 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * The newest review of a pull request in short, for the Review step of the work item that delivered it
@@ -33,6 +34,8 @@ import java.util.UUID;
 @ApplicationScoped
 public class PullRequestFindings {
 
+    private static final Logger LOG = Logger.getLogger(PullRequestFindings.class);
+
     /** The longest text of a finding shown here, in code points; the review page has the whole message. */
     static final int MAX_LINE = 240;
 
@@ -41,6 +44,9 @@ public class PullRequestFindings {
 
     @Inject
     DeferredFindings deferred;
+
+    @Inject
+    ReviewEvidence evidence;
 
     /** What became of a finding. The first two are open. */
     public enum State {
@@ -60,10 +66,6 @@ public class PullRequestFindings {
         @JsonValue
         public String slug() {
             return name().toLowerCase(Locale.ROOT);
-        }
-
-        boolean open() {
-            return this == NEW || this == STILL_OPEN;
         }
     }
 
@@ -88,12 +90,13 @@ public class PullRequestFindings {
      * @param round           the round of the last posted review; null when none is posted, or it cannot be read
      * @param url             the posted review on the forge; null when the forge reported none
      * @param blockApprovalAt the level that blocks in that round
-     * @param blocking        how many open findings block
-     * @param findings        blocking first, then open by severity, then closed, then not posted
+     * @param unreadable      the stored findings are damaged or missing, so what is open is not known
+     * @param blocking        how many open findings block; null when unreadable
+     * @param findings        blocking first, then open by severity, then closed, then not posted; empty when unreadable
      */
     public record Summary(String id, String workspace, String slug, long pr, String status, boolean degraded,
-                          String verdict, Integer round, String url, String blockApprovalAt, int blocking,
-                          List<Line> findings) {
+                          String verdict, Integer round, String url, String blockApprovalAt, boolean unreadable,
+                          Integer blocking, List<Line> findings) {
 
         public Summary {
             findings = List.copyOf(findings);
@@ -108,24 +111,47 @@ public class PullRequestFindings {
             return Optional.empty();
         }
         OpenFindingCounts.PostedRule posted = OpenFindingCounts.postedRuleOf(c, reviewId);
-        Links links = new Links(row.providerType(), pullRequest.url(), reviews.findingThreads(c, reviewId));
+        if (!readable(row)) {
+            LOG.warnf("The stored findings of %s cannot be read, so its work item shows none", reviewId);
+            return Optional.of(summary(row, posted, null));
+        }
         List<ReviewProjection.ReconciliationEntry> closed = reviews
                 .parseReconciliationEntries(row.reconciliationJson(), reviewId).stream()
                 .filter(entry -> closedState(entry) != null).toList();
+        Links links = new Links(row.providerType(), pullRequest.url(), ReviewThreadIndex.of(c, reviewId),
+                closed.stream().map(ReviewProjection.ReconciliationEntry::threadRef).collect(Collectors.toSet()));
 
-        List<Line> lines = new ArrayList<>(openLines(reviews.openCounts(row), posted.rule(), links, closed));
-        int blocking = (int) lines.stream().filter(Line::blocking).count();
-        for (ReviewProjection.ReconciliationEntry entry : closed) {
-            lines.add(new Line(closedState(entry), entry.sev(), entry.loc(), firstLine(entry.msg()), false,
-                    links.of(entry.threadRef()), null));
-        }
-        for (DeferredFindings.DeferredFinding finding : deferred.readableOf(c, reviewId)) {
-            lines.add(new Line(State.NOT_POSTED, ReviewProjection.severitySlug(finding.severity()),
-                    finding.path() + ":" + finding.line(), firstLine(finding.message()), false, null, finding.round()));
-        }
-        return Optional.of(new Summary(row.id(), row.workspace(), row.slug(), row.pr(), row.status(), row.degraded(),
+        List<Line> lines = new ArrayList<>(openLines(reviews.openCounts(row), posted.rule(), links));
+        closed.forEach(entry -> lines.add(closedLine(entry, links)));
+        deferred.readableOf(c, reviewId).forEach(finding -> lines.add(deferredLine(finding)));
+        return Optional.of(summary(row, posted, lines));
+    }
+
+    /** A damaged column reads as an empty list, which would show a blocked pull request as clean. */
+    private boolean readable(ReviewProjection.ReviewRow row) {
+        ReviewEvidence.Stored stored = new ReviewEvidence.Stored(row.id(), row.findingsJson(), row.openFindingsJson(),
+                row.reconciliationJson());
+        return "completed".equals(row.status()) ? evidence.complete(stored) : evidence.undamaged(stored);
+    }
+
+    /** @param lines null when the stored findings cannot be read */
+    private static Summary summary(ReviewProjection.ReviewRow row, OpenFindingCounts.PostedRule posted, List<Line> lines) {
+        boolean unreadable = lines == null;
+        Integer blocking = unreadable ? null : (int) lines.stream().filter(Line::blocking).count();
+        return new Summary(row.id(), row.workspace(), row.slug(), row.pr(), row.status(), row.degraded(),
                 ReviewProjection.verdictSlug(row.postedVerdict()), posted.round(),
-                ProviderTypes.webLink(ReviewProjection.reviewUrl(row)), posted.rule().level().name(), blocking, lines));
+                ProviderTypes.webLink(ReviewProjection.reviewUrl(row)), posted.rule().level().name(), unreadable, blocking,
+                unreadable ? List.of() : lines);
+    }
+
+    private static Line closedLine(ReviewProjection.ReconciliationEntry entry, Links links) {
+        return new Line(closedState(entry), entry.sev(), entry.loc(), firstLine(entry.msg()), false,
+                links.of(entry.threadRef()), null);
+    }
+
+    private static Line deferredLine(DeferredFindings.DeferredFinding finding) {
+        return new Line(State.NOT_POSTED, ReviewProjection.severitySlug(finding.severity()),
+                finding.path() + ":" + finding.line(), firstLine(finding.message()), false, null, finding.round());
     }
 
     private static String reviewOf(Connection c, UUID repositoryId, long number) throws SQLException {
@@ -140,10 +166,7 @@ public class PullRequestFindings {
     }
 
     /** The open findings, blocking first and then the most severe; equal ones keep the order they were counted in. */
-    private static List<Line> openLines(OpenFindingCounts counts, BlockingRule rule, Links links,
-                                        List<ReviewProjection.ReconciliationEntry> closed) {
-        Set<String> closedThreads = new HashSet<>();
-        closed.forEach(entry -> closedThreads.add(entry.threadRef()));
+    private static List<Line> openLines(OpenFindingCounts counts, BlockingRule rule, Links links) {
         record Ranked(Severity severity, Line line) {
         }
         List<Ranked> ranked = new ArrayList<>();
@@ -153,7 +176,7 @@ public class PullRequestFindings {
             State state = ranked.size() < newlyRaised ? State.NEW : State.STILL_OPEN;
             ranked.add(new Ranked(finding.severity(), new Line(state, ReviewProjection.severitySlug(finding.severity()),
                     source.loc(), firstLine(source.msg()), rule.blocks(finding.path(), finding.severity()),
-                    links.of(source.threadRef() != null ? source.threadRef() : links.at(source.loc(), closedThreads)),
+                    links.of(source.threadRef() != null ? source.threadRef() : links.at(source.loc())),
                     null)));
         }
         return ranked.stream().sorted(Comparator.comparing((Ranked r) -> !r.line().blocking())
@@ -192,17 +215,22 @@ public class PullRequestFindings {
                 : line.substring(0, line.offsetByCodePoints(0, MAX_LINE)) + "…";
     }
 
-    /** The addresses of a pull request's finding comments. */
-    private record Links(String providerType, String pullRequestUrl, ReviewProjection.FindingThreads threads) {
+    /**
+     * The addresses of a pull request's finding comments.
+     *
+     * @param closedThreads the threads that closed findings own
+     */
+    private record Links(String providerType, String pullRequestUrl, ReviewThreadIndex threads,
+                         Set<String> closedThreads) {
 
         String of(String threadRef) {
-            return threads.summaries().contains(threadRef) ? null
+            return threads.summaryRefs().contains(threadRef) ? null
                     : ProviderTypes.commentUrl(providerType, pullRequestUrl, threadRef);
         }
 
         /** The thread posted at {@code loc}; never one that a closed finding owns, whose line was flagged again. */
-        String at(String loc, Set<String> closedThreads) {
-            String threadRef = threads.byLoc().get(loc);
+        String at(String loc) {
+            String threadRef = threads.threadByLoc().get(loc);
             return threadRef == null || closedThreads.contains(threadRef) ? null : threadRef;
         }
     }

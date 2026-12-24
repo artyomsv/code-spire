@@ -5,14 +5,12 @@ import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.review.Decline;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.FindingVerdict;
-import dev.codespire.contract.review.LineRange;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.PriorFinding;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.contract.review.Severity;
 import dev.codespire.contract.scm.RepoRef;
-import dev.codespire.contract.scm.ThreadRef;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.orchestrator.readmodel.CountedReviewFeed;
 import dev.codespire.orchestrator.readmodel.DeferredFindings;
@@ -20,19 +18,13 @@ import dev.codespire.orchestrator.readmodel.PullRequestFindings;
 import dev.codespire.orchestrator.readmodel.PullRequestFindings.Line;
 import dev.codespire.orchestrator.readmodel.PullRequestFindings.State;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
-import dev.codespire.orchestrator.readmodel.ReviewThreadView;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
 import dev.codespire.orchestrator.repository.BlockingRule;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -48,50 +40,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** What the work item page shows of the item's pull request and its newest review (artyomsv/code-spire#624). */
 @QuarkusTest
 @TestSecurity(user = "TEST-review-viewer", roles = "spire-viewer")
-class WorkItemReviewIT extends WorkReviewFixFixture {
+class WorkItemReviewIT extends WorkItemReviewFixture {
 
-    private static final String PULL = "https://forge.example.test/TEST-pull/901";
-
-    @Inject WorkItemReviewResource reviewOfItem;
-    @Inject ReviewThreadView threads;
-    @Inject DeferredFindings deferred;
     @Inject CountedReviewFeed feed;
-
-    private static Finding at(int line, Severity severity, String message) {
-        return new Finding("TEST-file", new LineRange(line, line), severity, message, null);
-    }
-
-    private void postedAsThread(String threadRef, int line) {
-        threads.markFindingThread(review, new ThreadRef(threadRef), "TEST-file", line);
-    }
-
-    /** The review's round is the count of these rows in its stream. */
-    private void postedRound(long number) throws SQLException {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO event_log (event_id, stream_id, sequence, event_type, payload, occurred_at)"
-                        + " VALUES (?, ?, ?, 'ReviewCompleted', ?, now())")) {
-            ps.setObject(1, UUID.randomUUID());
-            ps.setString(2, review);
-            ps.setLong(3, 9000 + number);
-            ps.setBytes(4, "{}".getBytes(StandardCharsets.UTF_8));
-            ps.executeUpdate();
-        }
-    }
-
-    private PullRequestFindings.Summary summary(String id) {
-        return reviewOfItem.get(id).review();
-    }
-
-    /** A review that asks for changes: a minor finding on line 3 and a blocker on line 9, each in its own thread. */
-    private String reviewedOnce() throws Exception {
-        String id = delivered(61);
-        reviewedAt(id, HEAD, at(3, Severity.MINOR, "TEST lesser"), at(9, Severity.BLOCKER, "TEST blocker\nTEST second line"));
-        postedAsThread("9001", 3);
-        postedAsThread("9002", 9);
-        postedRound(1);
-        reviews.recordPostedVerdict(review, HEAD, ReviewVerdict.REQUEST_CHANGES, "TEST-review-ref", PULL + "#TEST-review");
-        return id;
-    }
 
     @Test
     void anItemHasItsPullRequestFromTheDelivery() throws Exception {
@@ -207,21 +158,6 @@ class WorkItemReviewIT extends WorkReviewFixFixture {
         assertEquals(PULL + "#discussion_r9005", summary(id).findings().getFirst().url());
     }
 
-    /** The review page shows the rest of the review without them, and so does the step. */
-    @Test
-    void anUnreadableDeferredFindingHidesNoOtherFinding() throws Exception {
-        String id = reviewedOnce();
-        deferred.replaceRound(new DeferredFindings.Round(review, 1, HEAD), List.of(at(30, Severity.MAJOR, "TEST kept back")));
-        assertEquals(3, summary(id).findings().size(), "readable first, so the damage below is what drops it");
-        execute("UPDATE review_deferred_finding SET message='TEST-not-encrypted' WHERE review_id=?", review);
-
-        PullRequestFindings.Summary shown = summary(id);
-
-        assertEquals(List.of("TEST blocker", "TEST lesser"), shown.findings().stream().map(Line::message).toList());
-        assertEquals(1, shown.blocking());
-        assertEquals("changes_requested", shown.verdict());
-    }
-
     /** Pull request numbers repeat between repositories, and a finding may quote its repository's source. */
     @Test
     void anotherRepositorysPullRequestOfTheSameNumberIsNeverShown() throws Exception {
@@ -268,16 +204,5 @@ class WorkItemReviewIT extends WorkReviewFixFixture {
                 .body("review.id", is(review), "review.findings[0].state", is("new"), "review.findings[0].sev", is("critical"),
                         "review.findings[0].round", nullValue());
         given().get("/api/work-items/TEST-no-such-item/review").then().statusCode(404);
-    }
-
-    @Override
-    @AfterEach
-    void cleanWork() throws Exception {
-        if (review != null) {
-            execute("DELETE FROM event_log WHERE stream_id=?", review);
-            execute("DELETE FROM review_thread WHERE review_id=?", review);
-            execute("DELETE FROM review_deferred_finding WHERE review_id=?", review);
-        }
-        super.cleanWork();
     }
 }
