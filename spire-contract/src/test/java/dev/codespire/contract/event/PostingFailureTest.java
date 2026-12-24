@@ -9,6 +9,23 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class PostingFailureTest {
     @Test
+    void progressAndFinalReceiptsRetainTheDispatchRevision() throws Exception {
+        var mapper = new ObjectMapper().registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+        var progress = new IntegrationEvent.PostProgress("review", "head", "run", 2, 7,
+                java.time.Instant.parse("2026-12-24T12:00:00Z"));
+        assertEquals("review", EventKeys.of(progress));
+        var posted = new IntegrationEvent.CommentsPosted("review", 1, "head", "review:7",
+                java.util.List.of(), java.util.List.of()).withDispatchRevision(8).withRunToken("run");
+        var failed = new ReviewFailed("review", "head", "post-comments", "error", true, 1)
+                .withDispatchRevision(8).withRunToken("run");
+        for (IntegrationEvent event : java.util.List.<IntegrationEvent>of(progress, posted, failed)) {
+            assertEquals(event, mapper.readValue(mapper.writeValueAsBytes(event), IntegrationEvent.class));
+        }
+        assertEquals(8, posted.dispatchRevision());
+        assertEquals(8, failed.dispatchRevision());
+    }
+
+    @Test
     void tokenSurvivesRebuildingAndOlderFailuresReadWithoutIt() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
         ReviewFailed older = new ReviewFailed("review", "head", "post-comments", "error", true, 1, true, "key");

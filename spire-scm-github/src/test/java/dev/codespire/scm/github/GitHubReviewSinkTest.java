@@ -98,6 +98,12 @@ class GitHubReviewSinkTest {
     }
 
     @Test
+    void exposesConservativeReviewLimits() {
+        assertEquals(new CommentSink.ReviewLimits(50, 65_000, java.time.Duration.ofMinutes(1)),
+                sink.reviewLimits().orElseThrow());
+    }
+
+    @Test
     void postsAnApprovingReviewWithInlineCommentsInOneCall() {
         stubCreated(501);
         stubComments(501, """

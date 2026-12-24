@@ -294,6 +294,116 @@ class ReviewWorkerTest {
         return postCommand(findings).withVerdict(assessment, mayApprove ? assessment : ReviewVerdict.COMMENT, mayApprove);
     }
 
+    private static final java.time.Instant START = java.time.Instant.parse("2026-12-24T12:00:00Z");
+
+    private void at(java.time.Instant instant) {
+        worker.postClock = java.time.Clock.fixed(instant, java.time.ZoneOffset.UTC);
+    }
+
+    @Test
+    void boundedReviewKeepsSharedAnchorsAndSettlesOnlyAfterThePacedContinuation() {
+        sink.nativeReviews = sink.bounded = true;
+        at(START);
+        diffText = NEW_FILE_DIFF.replace("+1,3", "+1,51") + "+added\n".repeat(48);
+        var findings = new ArrayList<Finding>();
+        for (int i = 1; i <= 51; i++) findings.add(finding("src/New.java", i));
+        findings.add(new Finding("src/New.java", new LineRange(51, 51), Severity.BLOCKER, "urgent", null));
+        findings.add(finding("missing", 99));
+        var command = postCommand(oneStillOpenVerdict("prior"), findings, null)
+                .withVerdict(ReviewVerdict.REQUEST_CHANGES, ReviewVerdict.REQUEST_CHANGES, true)
+                .withRunToken("paced");
+        worker.postComments(command);
+        var wait = assertInstanceOf(IntegrationEvent.PostProgress.class, emitted.getLast());
+        assertEquals(START.plusSeconds(60), wait.resumeAt());
+        assertEquals(1, wait.part());
+        var first = sink.reviewPosts.getFirst();
+        assertEquals(50, first.comments().size());
+        String shared = first.comments().getFirst().bodyMd();
+        assertTrue(shared.contains("msg 51") && shared.indexOf("urgent") > shared.indexOf("msg 51"));
+        assertEquals(1, first.comments().get(1).anchor().newLine().intValue());
+        assertTrue(first.bodyMd().contains("msg 99"));
+        assertTrue(sink.repliedThreads.isEmpty());
+        var next = command.withDispatchRevision(1);
+        at(wait.resumeAt().minusMillis(1));
+        worker.postComments(next);
+        at(wait.resumeAt());
+        worker.postComments(command);
+        assertEquals(wait, emitted.getLast());
+        assertEquals(1, sink.reviewPosts.size());
+        worker.postComments(next);
+        var last = sink.reviewPosts.getLast();
+        assertEquals(ReviewVerdict.COMMENT, last.verdict());
+        assertEquals(50, last.comments().getFirst().anchor().newLine().intValue());
+        assertTrue(last.firstLine().contains("code-spire-part:2"));
+        assertFalse(last.bodyMd().contains("summary"));
+        assertFalse(last.bodyMd().contains("Verdict"));
+        var result = lastCommentsPosted();
+        assertEquals("rv-100", result.reviewRef());
+        assertTrue(result.reviewUrl().endsWith("/rv-100"));
+        assertEquals(ReviewVerdict.REQUEST_CHANGES, result.postedVerdict());
+        assertEquals(51, result.inline().size());
+        assertEquals(1, result.threadOutcomes().size());
+        worker.postComments(next);
+        assertEquals(result, lastCommentsPosted());
+        assertEquals(List.of("prior"), sink.repliedThreads);
+        assertTrue(sink.dismissals.isEmpty());
+        assertEquals(2, sink.reviewPosts.size());
+    }
+
+    @Test
+    void oversizedSharedAnchorAndUnanchoredTextSurviveUtf8PageBreaksAndOnlyOneDismissal() {
+        sink.nativeReviews = sink.bounded = true;
+        at(START);
+        String text = "🧪".repeat(18_000);
+        var command = nativeCommand(List.of(
+                new Finding("src/A.java", new LineRange(2, 2), Severity.MAJOR, "begin" + text + "end", null),
+                finding("src/A.java", 2),
+                new Finding("missing", new LineRange(4, 4), Severity.INFO, "loose" + text + "<tag>", null)),
+                ReviewVerdict.APPROVE, false).withRunToken("long");
+        worker.postComments(command);
+        while (emitted.getLast() instanceof IntegrationEvent.PostProgress wait) {
+            assertTrue(wait.part() < 10);
+            at(wait.resumeAt());
+            worker.postComments(command.withDispatchRevision(wait.dispatchRevision() + 1));
+        }
+        assertTrue(lastCommentsPosted().inline().isEmpty());
+        assertEquals(1, sink.dismissals.size());
+        StringBuilder all = new StringBuilder();
+        for (var page : sink.reviewPosts) {
+            assertTrue(ReviewPlan.bytes(page.bodyMd()) <= 65_000);
+            assertFalse(page.bodyMd().contains("\uFFFD"));
+            all.append(page.bodyMd().substring(page.firstLine().length()).stripLeading());
+        }
+        assertTrue(all.toString().contains("begin" + text + "end"));
+        assertTrue(all.toString().contains("loose" + text + "&lt;tag>"));
+        assertTrue(all.toString().contains("msg 2"));
+        assertEquals(1, sink.reviewPosts.stream().filter(p -> p.bodyMd().contains("**Verdict:** approve")).count());
+    }
+
+    @Test
+    void rejectedAnchorBodyUpdateCannotClipAFindingAfterVerdictDowngrade() {
+        sink.nativeReviews = sink.bounded = true;
+        at(START);
+        sink.reviewFailures.add(new CommentSink.ReviewVerdictRefused("TEST", null));
+        sink.reviewFailures.add(new CommentSink.ReviewAnchorRejected("TEST", null));
+        sink.failInlineTimes = 1;
+        sink.inlineFailure = new TestScmException(422, false, 0);
+        var command = nativeCommand(List.of(
+                new Finding("missing", new LineRange(5, 5), Severity.INFO, "loose" + "a".repeat(40_000), null),
+                new Finding("src/A.java", new LineRange(2, 2), Severity.MAJOR, "b".repeat(30_000) + "tail", null)),
+                ReviewVerdict.APPROVE, true).withRunToken("fallback");
+        worker.postComments(command);
+        var wait = assertInstanceOf(IntegrationEvent.PostProgress.class, emitted.getLast());
+        String updated = sink.updatedReviewBodies.getFirst();
+        assertTrue(updated.contains("**Verdict:** approve") && updated.contains("loose"));
+        assertTrue(ReviewPlan.bytes(updated) <= 65_000);
+        at(wait.resumeAt());
+        worker.postComments(command.withDispatchRevision(1));
+        assertEquals(ReviewVerdict.COMMENT, lastCommentsPosted().postedVerdict());
+        assertTrue(sink.reviewPosts.getLast().bodyMd().contains("tail"));
+        assertFalse(sink.reviewPosts.getLast().bodyMd().contains("Verdict"));
+    }
+
     private static final String KEY_A2 = "src/A.java:2:NEW";
 
     @Test
@@ -1582,6 +1692,13 @@ class ReviewWorkerTest {
 
         /** The native path answers (true) or stays the port default, empty (false). */
         boolean nativeReviews;
+        boolean bounded;
+
+        @Override public Optional<ReviewLimits> reviewLimits() {
+            return bounded ? Optional.of(new ReviewLimits(50, 65_000, java.time.Duration.ofMinutes(1)))
+                    : Optional.empty();
+        }
+
         boolean loseResponse;
         boolean loseInline;
         final List<ReviewSubmission> reviewPosts = new ArrayList<>();

@@ -133,6 +133,19 @@ class WorkReviewIT extends WorkPreparedFixture {
     }
     @Test void anUnpostedHeadCannotAuthorizeLand() throws Exception {String id=delivered();reviewResult(id,"b".repeat(40),false,false);execute("UPDATE review_status SET last_posted_commit=NULL WHERE review_id=?",review);waiting(id,"review_head_not_observed");}
     /** A running or failed review of this head says what it is doing, rather than that its result is missing (item #41). */
+    @Test void aPartWithAStandingVerdictCannotAdvanceWorkUntilTheLastPart() throws Exception {
+        String id=delivered();
+        String head="b".repeat(40);
+        reviewResult(id,head,false,false);
+        execute("UPDATE review_status SET status='reviewing',post_state='pending' WHERE review_id=?",review);
+        var due=java.time.Instant.parse("2099-12-24T12:01:00Z");
+        reviews.pace(new IntegrationEvent.PostProgress(review,head,reviews.runTokenOf(review).orElseThrow(),1,0,due));
+        assertEquals(1,count("SELECT count(*) FROM review_status WHERE review_id=? AND post_wait_reason='pacing'",review));
+        waiting(id,"review_in_progress");
+        execute("UPDATE review_status SET status='completed',post_state='posted',retry_at=NULL,post_resume_at=NULL,post_wait_reason=NULL WHERE review_id=?",review);
+        observer.advance(id);
+        assertEquals("land",store.load(id).phase());
+    }
     @Test void aRunningReviewOfThisHeadSaysItIsInProgress() throws Exception {
         String id=delivered();reviewResult(id,"b".repeat(40),false,false);
         execute("UPDATE review_status SET status='reviewing',last_posted_commit=NULL WHERE review_id=?",review);

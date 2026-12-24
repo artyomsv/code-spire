@@ -51,6 +51,26 @@ class ReviewRetrySchedulerTest {
     private String currentCommit = COMMIT;
 
     @Test
+    void continuationUsesTheClaimedRevisionAndFreshCredentialAfterRestart() {
+        var due = Instant.parse("2026-12-24T12:01:00Z");
+        var held = post().withScmCredential(null);
+        for (var now : List.of(due.minusMillis(1), due)) {
+            var restarted = scheduler(Optional.of(held));
+            restarted.clock = java.time.Clock.fixed(now, java.time.ZoneOffset.UTC);
+            restarted.projection = new ReviewProjection() {
+                @Override public List<RetryClaim> claimRuns(Instant at) {
+                    assertEquals(now, at);
+                    return at.isBefore(due) ? List.of()
+                            : List.of(new RetryClaim(REVIEW_ID, COMMIT, RUN_TOKEN, "pending", null, 3));
+                }
+            };
+            restarted.dispatchDueRetries();
+            if (now.isBefore(due)) assertTrue(emitted.isEmpty());
+        }
+        assertEquals(List.of(held.withDispatchRevision(3).withScmCredential("TEST-packed")), emitted);
+    }
+
+    @Test
     void aHeldPostOfThisRunIsSentAgainWithTheCredentialOfNow() {
         ActionCommand.PostComments held = post().withScmCredential(null);
 

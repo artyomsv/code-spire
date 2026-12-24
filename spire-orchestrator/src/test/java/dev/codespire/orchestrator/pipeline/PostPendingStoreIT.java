@@ -78,6 +78,34 @@ class PostPendingStoreIT {
     }
 
     @Test
+    void progressSurvivesLeaseRecoveryAndOnlyTheCurrentRevisionCanMoveIt() {
+        PostComments sent = start(fixtureId);
+        PostRun run = PostRun.of(sent);
+        assertTrue(store.hold(sent));
+        store.dispatched(run);
+        var due = java.time.Instant.parse("2099-12-24T12:01:00Z");
+        var progress = new dev.codespire.contract.event.IntegrationEvent.PostProgress(
+                fixtureId, COMMIT, run.token(), 1, 0, due);
+        projection.pace(progress);
+        projection.pace(progress);
+        assertTrue(store.revision(run, 1));
+        assertFalse(store.revision(run, 0));
+        assertEquals(1, projection.currentAttempt(fixtureId));
+        assertFalse(projection.claimDueRetries(due.minusSeconds(1)).contains(fixtureId));
+        var first = claim(fixtureId, due);
+        assertEquals(1, first.revision());
+        var recovered = claim(fixtureId, due.plusSeconds(121));
+        assertEquals(1, recovered.revision());
+        assertFalse(store.current(first));
+        assertTrue(store.current(recovered));
+        store.dispatched(run);
+        projection.pace(progress);
+        assertEquals(1, store.failureAttempt(run));
+        assertTrue(store.pending(run));
+        assertEquals(sent.withScmCredential(null), store.heldFor(run).orElseThrow());
+    }
+
+    @Test
     void crashRollsBackProjectionWritesAndReplayRetiresOnce() throws Exception {
         var post = start(fixtureId);
         var run = PostRun.of(post);

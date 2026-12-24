@@ -30,6 +30,25 @@ class ResultSagaPostHoldTest {
     private final RecordingPosts posts = new RecordingPosts();
 
     @Test
+    void progressSchedulesOnlyThePostAndCannotCompleteTheRound() {
+        ResultSaga saga = saga();
+        var due = java.time.Instant.parse("2026-12-24T12:01:00Z");
+        var waits = new ArrayList<java.time.Instant>();
+        saga.projection = new TestRepositoryProjection() {
+            @Override public void pace(dev.codespire.contract.event.IntegrationEvent.PostProgress e) {
+                waits.add(e.resumeAt());
+            }
+        };
+        saga.on(new dev.codespire.contract.event.IntegrationEvent.PostProgress(REVIEW_ID, COMMIT, CURRENT_RUN, 1, 0, due));
+        saga.on(commentsPosted(CURRENT_RUN).withDispatchRevision(9));
+        assertEquals(List.of(due), waits);
+        assertTrue(posts.released.isEmpty());
+        assertTrue(posts.scheduled.isEmpty());
+        assertTrue(fixture.handledCommands.isEmpty());
+        assertTrue(fixture.emitted.isEmpty());
+    }
+
+    @Test
     void reviewGenerated_holdsThePostItSends() {
         ResultSaga saga = saga();
 
