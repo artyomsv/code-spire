@@ -137,6 +137,10 @@ class WorkReviewCheckHandoffIT extends WorkReviewFixFixture {
         neverPublished(new StepSummary(List.of(), List.of(), List.of(), true));
     }
 
+    @Test void aNumberOutsideTheStoredCheckBatchCannotAuthorizeAPush() throws Exception {
+        neverPublished(new StepSummary(List.of(), List.of(), List.of("LEFT T2: TEST omitted summary")));
+    }
+
     @Test void aRepairThatLeftAnUnclearCheckIsNeverPublished() throws Exception {
         neverPublished(new StepSummary(List.of(), List.of(), List.of("LEFT: TEST the only check")));
     }

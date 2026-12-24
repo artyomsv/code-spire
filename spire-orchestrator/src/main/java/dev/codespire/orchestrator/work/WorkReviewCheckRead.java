@@ -22,6 +22,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -97,6 +98,7 @@ final class WorkReviewCheckRead {
     private final Map<String, Future<List<String>>> annotations = new HashMap<>();
     private final Map<Identity, Diagnostics> jobs = new HashMap<>();
     private final Map<Identity, Future<List<Job>>> expansions = new HashMap<>();
+    private final Set<String> truncated = ConcurrentHashMap.newKeySet();
     private int anonymous;
     private boolean overflow;
     private boolean complete = true;
@@ -123,14 +125,20 @@ final class WorkReviewCheckRead {
             Identity id = identity(check);
             if (!id.absent()) schedule(id, check.name(), check.conclusion());
         }
-        if (ask.scope() == CheckScope.REQUIRED) startDiscovery(failed);
+        if (ask.scope() == CheckScope.REQUIRED || direct.size() > 1) startDiscovery(failed);
         List<String> definitions = await(files, deadline - ask.budget().toNanos() / 2);
+        return render(failed, definitions);
+    }
+
+    private Evidence render(List<FailedCheck> failed, List<String> definitions) throws InterruptedException {
         List<WorkReviewFixPrompt.Target> targets = new ArrayList<>();
         for (FailedCheck check : failed) {
             Identity id = identity(check);
             String message = id.absent() ? CheckDiagnostics.UNAVAILABLE : message(diagnostics(id));
             if (CheckDiagnostics.UNAVAILABLE.equals(message) && expansions.containsKey(id)) {
-                message = related(await(expansions.get(id), deadline), definitions);
+                List<Job> found = await(expansions.get(id), deadline);
+                if (ask.scope() == CheckScope.REQUIRED) message = related(found, definitions);
+                else if ("failure".equals(check.conclusion()) && covered(found)) continue;
             }
             int number = targets.size() + 1;
             targets.add(new WorkReviewFixPrompt.Target(number, "check:" + number, "BLOCKER",
@@ -142,6 +150,8 @@ final class WorkReviewCheckRead {
     private void startDiscovery(List<FailedCheck> failed) {
         for (FailedCheck check : failed) {
             Identity id = identity(check);
+            if (ask.scope() == CheckScope.ALL && (id.log() == null || id.annotation() == null
+                    || !"failure".equals(check.conclusion()))) continue;
             if (!id.absent()) expansions.computeIfAbsent(id, key -> submit(() -> expand(check, diagnostics(key))));
         }
     }
@@ -181,9 +191,12 @@ final class WorkReviewCheckRead {
     /** Each direct job can start discovery as soon as both its handles answer, independently of slow peers. */
     private List<Job> expand(FailedCheck check, Diagnostics own) throws InterruptedException {
         if (!CheckDiagnostics.UNAVAILABLE.equals(message(own))) return List.of();
+        if (ask.scope() == CheckScope.ALL && (truncated.contains(check.logRef())
+                || await(own.log(), deadline) == null || await(own.annotations(), deadline) == null)) return List.of();
         if (deadline - System.nanoTime() <= 0) return null;
         DiffSource.RelatedFailures found = source.fetchRelatedFailures(ask.repo(), ask.head(), check);
         if (deadline - System.nanoTime() <= 0) return null;
+        if (ask.scope() == CheckScope.ALL) return causes(found);
         if (!found.complete()) incomplete();
         boolean dependencies = found.jobs().stream().anyMatch(DiffSource.RelatedJob::aggregated);
         Map<Identity, Job> unique = new LinkedHashMap<>();
@@ -199,6 +212,24 @@ final class WorkReviewCheckRead {
             schedule(id, job.name(), "failure");
         }
         return List.copyOf(unique.values());
+    }
+
+    /** All-checks grouping can only reuse direct jobs. No sibling reads or recursive coverage. */
+    private static List<Job> causes(DiffSource.RelatedFailures found) {
+        if (!found.complete()) return List.of();
+        return found.jobs().stream().filter(DiffSource.RelatedJob::aggregated)
+                .map(job -> new Job(job.name(), new Identity(handle(job.logRef()), handle(job.runRef())), true)).toList();
+    }
+
+    private boolean covered(List<Job> causes) throws InterruptedException {
+        if (causes == null || causes.isEmpty()) return false;
+        for (Job cause : causes) {
+            Identity id = cause.id();
+            if (id.log() == null || id.annotation() == null
+                    || ask.failed().stream().noneMatch(check -> "failure".equals(check.conclusion()) && identity(check).equals(id))
+                    || CheckDiagnostics.UNAVAILABLE.equals(message(diagnostics(id)))) return false;
+        }
+        return true;
     }
 
     private synchronized void incomplete() {
@@ -250,6 +281,7 @@ final class WorkReviewCheckRead {
         if (tail == null) return null;
         CheckLogNotice.Size size = CheckLogNotice.Size.of(tail, limit);
         sizes.add(size);
+        if (size.oversized()) truncated.add(job.logRef());
         if (!CheckDiagnostics.readable(tail)) return null;
         String lines = size.oversized() ? CheckLogScan.fromFirstWholeLine(tail.text()) : tail.text();
         return CheckDiagnostics.logFacts(ask.scrub(), lines);

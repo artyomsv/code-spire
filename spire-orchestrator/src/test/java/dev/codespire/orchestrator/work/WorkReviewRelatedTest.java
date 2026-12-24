@@ -90,6 +90,63 @@ class WorkReviewRelatedTest {
         assertEquals(3, result.logs().logs());
     }
 
+    @Test void allChecksOmitOnlyTheCoveredSummaryBeforeNumbering() {
+        Required source = new Required() {
+            @Override public RelatedFailures fetchRelatedFailures(RepoRef repo, String head, FailedCheck check) {
+                discoveries.add(check);
+                return check.equals(SUMMARY) ? related : RelatedFailures.NONE;
+            }
+        };
+        source.scope = CheckScope.ALL;
+        FailedCheck independent = annotated("legacy", "summary2", "summary-independent");
+        source.held = List.of(annotated("test-1", "3", "33"), SUMMARY, independent, annotated("other", "2", "22"));
+        source.related = new RelatedFailures(List.of(new RelatedJob("other", "2", "22", true),
+                new RelatedJob("test-1", "3", "33", true), new RelatedJob("legacy", "summary2", "summary-independent", false)), true);
+        WorkReviewChecks.Evidence result = source.read();
+        assertEquals(READY, result.outcome());
+        assertEquals(List.of("check:1", "check:2", "check:3"), result.targets().stream().map(WorkReviewFixPrompt.Target::key).toList());
+        assertEquals(CheckDiagnostics.UNAVAILABLE, result.targets().getFirst().message());
+        assertEquals(Set.of(SUMMARY, independent), source.discoveries);
+        assertEquals(8, source.calls.size());
+        assertEquals(8, Set.copyOf(source.calls).size());
+        String prompt = WorkReviewFixPrompt.checks(result.targets());
+        assertFalse(prompt.contains("T4 [blocking check]"));
+        assertFalse(prompt.contains("\nbuild\n"));
+        assertTrue(prompt.contains("T3 [blocking check]"));
+        assertTrue(prompt.contains("test-1\nWorkGateChannelsIT FAILED"));
+    }
+
+    @Test void incompleteOrUncountedOrFactlessCausesNeverRemoveTheSummary() {
+        RelatedJob one = new RelatedJob("other", "2", "22", true);
+        for (RelatedFailures proof : List.of(new RelatedFailures(List.of(one), false),
+                new RelatedFailures(List.of(new RelatedJob("other", "2", "22", false)), true),
+                new RelatedFailures(List.of(one, new RelatedJob("other", "2", "wrong", true)), true),
+                new RelatedFailures(List.of(one, new RelatedJob("legacy", "summary2", "summary-run2", true)), true))) {
+            Required source = new Required();
+            source.scope = CheckScope.ALL;
+            source.held = List.of(SUMMARY, annotated("other", "2", "22"), annotated("legacy", "summary2", "summary-run2"));
+            source.related = proof;
+            assertEquals(3, source.read().targets().size());
+            assertEquals(6, source.calls.size());
+        }
+    }
+
+    @Test void allChecksRetainSummariesWithTheirOwnFactsOrAnIncompleteRead() {
+        for (LogTail own : List.of(new LogTail("ExampleTest FAILED", true), new LogTail("exit", false),
+                new LogTail("exit", true, 811_008L))) {
+            Required source = new Required() {
+                @Override public LogTail fetchCheckLogTail(RepoRef repo, CheckRun job, int bytes) {
+                    return job.logRef().equals("summary") ? own : super.fetchCheckLogTail(repo, job, bytes);
+                }
+            };
+            source.scope = CheckScope.ALL;
+            source.held = List.of(SUMMARY, annotated("other", "2", "22"));
+            source.related = new RelatedFailures(List.of(new RelatedJob("other", "2", "22", true)), true);
+            assertEquals(2, source.read().targets().size());
+            assertTrue(source.discoveries.isEmpty());
+        }
+    }
+
     @Test void completeGenericEvidenceDiffersFromFailedDiscoveryOrSiblingReads() {
         Required source = new Required();
         source.scope = CheckScope.ALL;
