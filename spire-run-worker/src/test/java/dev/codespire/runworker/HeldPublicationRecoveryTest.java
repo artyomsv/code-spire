@@ -35,6 +35,7 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
     HeldObjects objects;
 
     private final List<Boolean> mayStart = new ArrayList<>();
+    private final List<String> inHand = new ArrayList<>();
     private RunCommand.ExecuteWorkRun held;
     private RunCommand.PublishWorkRun permit;
 
@@ -46,6 +47,7 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
         fixture.runtime.takesBack = attempt -> { };
         fixture.runtime.publisher = allowed -> {
             mayStart.add(allowed);
+            inHand.addAll(fixture.builds.hand.names());
             return HeldBuildFixture.PUSHED;
         };
         assertTrue(publications.claim(permit));
@@ -68,6 +70,13 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
         assertEquals("PUBLISHER_FAILED", failureOf(held).cause());
         assertTrue(failureOf(held).detail().contains("PUBLICATION_UNKNOWN"), failureOf(held).detail());
         assertNull(failureOf(held).facts().pushed(), "the page must not say that nothing was pushed");
+    }
+
+    @Test
+    void aDrainWaitsForARecoveryThatPublishes() {
+        recover();
+
+        assertEquals(List.of(held.runId()), inHand);
     }
 
     @Test
