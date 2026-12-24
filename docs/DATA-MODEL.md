@@ -77,8 +77,9 @@ every land sweep, and deleted once settled or once the item is retired, complete
 
 V173 adds `work_item_gate.land_threads` and `work_land_effect.land_threads` (JSON: the thread's reference, its place, the severity, and whether
 the finding does not block because it is in a document; never its text). The gate's list is written once, when a land gate opens, and the
-approval copies it. Null means that none was recorded, and nothing is resolved then. `threads_settled_at` and `threads_resolved` say when the
-threads were answered and how many were resolved. The encrypted `detail` also holds the rules that blocked the merge (`MergeBlocks`).
+approval copies it. Null means that none was recorded, and nothing is resolved then. `threads_settled_at` says when the
+threads were answered. `threads_resolved` holds the references of those the attempt resolved, and the item's next land gate leaves them out.
+`threads_failing_since` is the start of the 10 minutes that a fault on the threads may hold the merge. The encrypted `detail` also holds the rules that blocked the merge (`MergeBlocks`).
 
 V95 lets `work_land_effect.method` be `unknown`. The method is written when the merge is claimed, so a
 recovered merge records what was sent; a merge the factory did not make records `unknown`.

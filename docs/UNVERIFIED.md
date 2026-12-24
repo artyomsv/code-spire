@@ -260,6 +260,10 @@ resolve them before the merge, and a merge GitHub still blocks is handed over wi
   possible cause and the rules of the branch as unread.
 - **A person who replies between the last read and the resolve.** The bot looks again after its replies, and the gap that is left is one request
   long. GitHub offers no condition on a resolve.
+- **Threads that people resolved.** The list comes from the stored review, and GitHub is not asked when the gate opens. A thread that a person
+  resolved on GitHub is still listed; the panel says that such a thread stays as it is.
+- **What GitHub answers when an account may not resolve a thread.** The code expects `FORBIDDEN` or `INSUFFICIENT_SCOPES` with HTTP 200, as other
+  GraphQL refusals have. Any other error type holds the merge back for the 10 minutes.
 - **Rules that are only listed.** Signed commits, a merge queue, deployments and others show as possible causes. Whether the pull request meets
   them is not read.
 - **An approval from the ticket or from a pull request review** also resolves the listed threads, but only the dashboard shows the list.

@@ -52,7 +52,23 @@ class WorkLandThreadsIT extends WorkLandFixture {
     /** The thread is recorded for its finding before the item observes the review, as the posting of a review does. */
     @Override void reviewResult(String id) {
         super.reviewResult(id);
-        reviewThreads.markFindingThread(review,new ThreadRef("7001"),"docs/TEST.md",3);
+        int ref=7001;
+        for(Finding finding:reviewFindings){reviewThreads.markFindingThread(review,new ThreadRef(""+ref),finding.path(),finding.range().startLine());ref+=2;}
+    }
+    /** Two findings, each with an open thread of the bot: 7001 on line 3 and 7003 on line 5. */
+    void twoThreads() {
+        reviewFindings=List.of(at(3,Severity.MAJOR),at(5,Severity.MAJOR));
+        String said="\"recent\":{\"nodes\":[{\"body\":\"TEST-comment\",\"author\":{\"databaseId\":"+BOT+"}}]}}";
+        String open=String.join(",",List.of(7001,7003).stream().map(ref->"{\"isResolved\":false,\"path\":\"docs/TEST.md\",\"line\":3,\"opened\":{\"nodes\":[{\"databaseId\":"
+                +ref+",\"url\":\""+LINK+"\",\"author\":{\"databaseId\":"+BOT+"}}]},"+said).toList());
+        forge.stubFor(post(urlPathEqualTo("/graphql")).withRequestBody(containing("opened:comments")).willReturn(okJson(page(open))));
+        String nodes=String.join(",",List.of(7001,7003).stream().map(ref->"{\"id\":\"RT_"+ref+"\",\"isResolved\":false,\"resolvedBy\":null,\"comments\":{\"nodes\":[{\"databaseId\":"+ref+"}]}}").toList());
+        forge.stubFor(post(urlPathEqualTo("/graphql")).withRequestBody(containing("resolvedBy")).willReturn(okJson(page(nodes))));
+        forge.stubFor(post(urlPathEqualTo(pulls()+"/comments/7003/replies")).willReturn(aResponse().withStatus(201).withBody("{\"id\":7004}")));
+    }
+    int resolves(String thread) {
+        return forge.countRequestsMatching(postRequestedFor(urlPathEqualTo("/graphql")).withRequestBody(containing("resolveReviewThread"))
+                .withRequestBody(containing(thread)).build()).getCount();
     }
     static String page(String nodes) {
         return "{\"data\":{\"repository\":{\"pullRequest\":{\"reviewThreads\":{\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":null},\"nodes\":["+nodes+"]}}}}}";
@@ -155,6 +171,63 @@ class WorkLandThreadsIT extends WorkLandFixture {
         now.set(now.get().plus(WorkLandSweep.THREADS_BOUND));
         land.drain();
         assertEquals(1,merges());landed(id);
+    }
+    /** GitHub refuses a GraphQL write with HTTP 200. */
+    @Test void aRefusedThreadStopsNeitherTheOthersNorTheMerge() throws Exception {
+        twoThreads();
+        String id=approved();openAt(HEAD,"clean",null);
+        forge.stubFor(post(urlPathEqualTo("/graphql")).withRequestBody(containing("resolveReviewThread")).withRequestBody(containing("RT_7001"))
+                .willReturn(okJson("{\"errors\":[{\"type\":\"FORBIDDEN\"}]}")));
+        land.drain();
+        assertEquals(1,resolves("RT_7001"));assertEquals(1,resolves("RT_7003"));
+        assertEquals(1,resource.get(id).land().threadsResolved());
+        assertEquals(1,merges());landed(id);
+    }
+    @Test void aFaultOnOneThreadHoldsTheMergeAndNotTheOtherThread() throws Exception {
+        twoThreads();
+        String id=approved();openAt(HEAD,"clean",null);
+        forge.stubFor(post(urlPathEqualTo(pulls()+"/comments/7001/replies")).willReturn(aResponse().withStatus(502)));
+        land.drain();
+        assertEquals(0,resolves("RT_7001"));assertEquals(1,resolves("RT_7003"));
+        assertEquals(0,merges());assertEquals("land_read_failed",effect(id,"reason"));
+    }
+    @Test void anOutageBeforeItDoesNotShortenTheWaitForTheThreads() throws Exception {
+        clockAt(Instant.now());
+        String id=approved();
+        forge.stubFor(get(urlPathEqualTo(pulls())).willReturn(aResponse().withStatus(502)));
+        land.drain();assertNotNull(effect(id,"failing_since"));
+        now.set(now.get().plus(WorkLandSweep.THREADS_BOUND).plusSeconds(60));
+        openAt(HEAD,"clean",null);
+        forge.stubFor(post(urlPathEqualTo("/graphql")).willReturn(aResponse().withStatus(502)));
+        land.drain();
+        assertEquals(0,merges(),"the threads failed for the first time");assertEquals("land_read_failed",effect(id,"reason"));
+        now.set(now.get().plus(WorkLandSweep.THREADS_BOUND));
+        land.drain();
+        assertEquals(1,merges());landed(id);
+    }
+    @Test void anApprovalThatNoLongerStandsResolvesNothing() throws Exception {
+        String id=approved();openAt(HEAD,"clean",null);
+        ticketLabels(61);
+        land.drain();
+        handed(id,"land_policy_changed");
+        assertEquals(0,replies());assertEquals(0,resolves());assertEquals(0,merges());
+    }
+    @Test void aThreadThatALandResolvedIsNotListedAgain() throws Exception {
+        clockAt(Instant.now());
+        String id=approved();openAt(HEAD,"blocked",null);branchRequiresResolvedThreads();
+        land.drain();assertEquals(1,resolves());
+        now.set(now.get().plus(Duration.ofSeconds(61)));
+        land.drain();handed(id,"land_blocked");
+        assertEquals(200,control.retryLand(new WorkItemControl.LandRequest(id,store.history(id).size(),"TEST-land-admin","TEST-retry note")).status());
+        assertEquals("OPEN",store.load(id).gate().state());
+        assertEquals(List.of(),resource.get(id).land().threads());
+        assertEquals(List.of(LISTED),landThreads.of(review,HEAD),"the review still holds the finding open");
+    }
+    @Test void aThreadWithoutALineIsAtNoPlace() throws Exception {
+        atLandGate();
+        execute("UPDATE review_status SET findings_json='[{\"sev\":\"warning\",\"loc\":\"docs/TEST.md:0\"}]' WHERE review_id=?",review);
+        execute("INSERT INTO review_thread(review_id,thread_ref,is_ours,path,line,is_finding) VALUES (?,'7009',TRUE,'docs/TEST.md',NULL,TRUE)",review);
+        assertEquals(List.of(LISTED),landThreads.of(review,HEAD));
     }
     @Test void aNewLandGateListsItsOwnThreads() throws Exception {
         threadSaid(BOT,PERSON);

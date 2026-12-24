@@ -142,8 +142,9 @@ public class WorkLandSweep {
         if (LAND_POLICY_CHANGED.equals(refused)) { hand(effect, LAND_POLICY_CHANGED, null); return; }
         if (refused != null) return;
         if (!threads.answer(effect, item, target.repo())) {
-            Instant since = effect.failingSince();
-            if (since == null || clock.now().isBefore(since.plus(THREADS_BOUND))) { failed(effect, "land_read_failed"); return; }
+            Instant now = clock.now();
+            Instant since = effect.threads().failingSince() == null ? now : effect.threads().failingSince();
+            if (now.isBefore(since.plus(THREADS_BOUND))) { effects.threadsFailed(effect, "land_read_failed", new Recheck(since, now.plus(RECHECK))); return; }
             LOG.warnf("Land effect %s goes on without an answer to every listed review thread", effect.id());
         }
         if (effects.threadsSettled(effect, clock.now())) advance(effect.id());

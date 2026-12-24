@@ -44,8 +44,11 @@ public class WorkLandEffects {
         }
     }
 
-    /** The review threads the approval listed (none for a row without a list), when they were settled, and how many were resolved. */
-    record Threads(List<Listed> listed, Instant settledAt, int resolved) {
+    /**
+     * The review threads the approval listed (none for a row without a list), when they were settled, how many were
+     * resolved, and since when answering them fails: apart from {@code failingSince}, which an outage before it can set.
+     */
+    record Threads(List<Listed> listed, Instant settledAt, int resolved, Instant failingSince) {
         /** Whether threads still wait for their answer; the merge comes after it. */
         boolean unsettled() { return settledAt == null && !listed.isEmpty(); }
     }
@@ -95,7 +98,8 @@ public class WorkLandEffects {
 
     private Threads threads(ResultSet rs) throws SQLException {
         List<Listed> listed = listedThreads(rs.getString("land_threads"));
-        return new Threads(listed == null ? List.of() : listed, instant(rs, "threads_settled_at"), rs.getInt("threads_resolved"));
+        return new Threads(listed == null ? List.of() : listed, instant(rs, "threads_settled_at"),
+                ((String[]) rs.getArray("threads_resolved").getArray()).length, instant(rs, "threads_failing_since"));
     }
 
     /** A stored thread list, of a land gate or of its row; null when none was recorded. */
@@ -105,9 +109,20 @@ public class WorkLandEffects {
         catch (IOException failure) { throw new IllegalStateException("Cannot read the threads of a land", failure); }
     }
 
-    /** One listed thread resolved. */
-    void threadResolved(Effect effect) {
-        execute("UPDATE work_land_effect SET threads_resolved=threads_resolved+1,updated_at=now() WHERE effect_id=?", effect.id());
+    /** One listed thread resolved; the item's next land gate does not list it again. */
+    void threadResolved(Effect effect, String ref) {
+        execute("""
+                UPDATE work_land_effect SET threads_resolved=array_append(threads_resolved,CAST(? AS text)),updated_at=now()
+                WHERE effect_id=? AND NOT (CAST(? AS text) = ANY(threads_resolved))
+                """, ref, effect.id(), ref);
+    }
+
+    /** The threads could not all be answered; the pull request and the ticket were read, so nothing else is failing. */
+    void threadsFailed(Effect effect, String reason, Recheck recheck) {
+        execute("""
+                UPDATE work_land_effect SET reason=?,threads_failing_since=?,failing_since=NULL,next_check_at=?,updated_at=now()
+                WHERE effect_id=? AND state=?
+                """, reason, Timestamp.from(recheck.since()), Timestamp.from(recheck.next()), effect.id(), effect.state());
     }
 
     /**

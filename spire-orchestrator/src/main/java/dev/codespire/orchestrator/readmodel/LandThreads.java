@@ -181,7 +181,8 @@ public class LandThreads {
                 while (rs.next()) {
                     String path = rs.getString("path");
                     int line = rs.getInt("line");
-                    threads.add(new Thread(rs.getString("thread_ref"), path == null || rs.wasNull() ? null : path + ":" + line,
+                    boolean noLine = rs.wasNull(); // at once: it answers for the column read last
+                    threads.add(new Thread(rs.getString("thread_ref"), path == null || noLine ? null : path + ":" + line,
                             rs.getBoolean("is_finding") && !rs.getBoolean("is_summary") && !rs.getBoolean("resolved")));
                 }
             }

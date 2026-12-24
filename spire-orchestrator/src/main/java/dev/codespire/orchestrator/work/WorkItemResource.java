@@ -226,7 +226,7 @@ public class WorkItemResource {
     /** The latest land attempt of this generation, its detail decrypted for the operator; null before land is approved. */
     private LandView land(String id,WorkItemEvent item,List<EventEnvelope> events) {
         try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement(
-                "SELECT effect_id,state,reason,detail,method,note,ticket_note,land_threads,threads_resolved FROM work_land_effect WHERE work_item_id=? AND generation=? ORDER BY created_at DESC,effect_id LIMIT 1")) {
+                "SELECT effect_id,state,reason,detail,method,note,ticket_note,land_threads,cardinality(threads_resolved) FROM work_land_effect WHERE work_item_id=? AND generation=? ORDER BY created_at DESC,effect_id LIMIT 1")) {
             ps.setString(1,id);ps.setLong(2,item.generation());
             try(ResultSet rs=ps.executeQuery()) {
                 boolean attempted=rs.next();

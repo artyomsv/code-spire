@@ -169,7 +169,8 @@ public class WorkItemStore {
     /**
      * The review threads approving a land gate resolves, as JSON (artyomsv/code-spire#655): read once, as the gate opens,
      * so the approval covers what the decision showed. Null when there is no list, and for a gate that is there already,
-     * whose own list the upsert leaves alone.
+     * whose own list the upsert leaves alone. A thread an earlier land of this item resolved is left out: the review still
+     * holds its finding open, and approving would do nothing to it.
      */
     private String listedThreads(Connection c,WorkItemEvent item,WorkGate gate) throws SQLException {
         WorkExecution execution=item.progress().execution();
@@ -178,8 +179,17 @@ public class WorkItemStore {
             ps.setObject(1,gate.id());try(ResultSet rs=ps.executeQuery()){if(rs.next())return null;}
         }
         List<dev.codespire.orchestrator.readmodel.LandThreads.Listed> listed=landThreads.of(execution.reviewId(),gate.artifact());
-        try{return listed==null?null:mapper.writeValueAsString(listed);}
+        if(listed==null)return null;
+        Set<String> resolved=threadsLandResolved(c,item.workItemId());
+        try{return mapper.writeValueAsString(listed.stream().filter(thread->!resolved.contains(thread.ref())).toList());}
         catch(com.fasterxml.jackson.core.JsonProcessingException failure){throw new IllegalStateException("Cannot record the threads of a land gate",failure);}
+    }
+    private static Set<String> threadsLandResolved(Connection c,String item) throws SQLException {
+        Set<String> refs=new HashSet<>();
+        try(PreparedStatement ps=c.prepareStatement("SELECT unnest(threads_resolved) FROM work_land_effect WHERE work_item_id=?")) {
+            ps.setString(1,item);try(ResultSet rs=ps.executeQuery()){while(rs.next())refs.add(rs.getString(1));}
+        }
+        return refs;
     }
     private void projectExecution(Connection c,WorkItemEvent item,long revision) throws SQLException {
         // A merge or a close on GitHub ends the item while a land fix may be running; its pending work is refused and its

@@ -1047,7 +1047,9 @@ open, and a branch that requires every thread resolved then held an approved lan
   be read.
 - **It must be the REVIEWER account.** The next review reads a thread that somebody else with push access resolved as a decline of the finding, and the
   factory account has that access. The bot's own resolve never is a decline. No review row changes, so the finding stays open or deferred.
-- A fault while answering holds the merge back for 10 minutes at most. GitHub's own rule decides after that.
+- Each thread stands alone: one that GitHub refuses to resolve stays open, and the others and the merge go on. A thread that a land resolved is
+  not listed again by the item's next land gate.
+- A fault while answering holds the merge back for 10 minutes at most, counted from the first such fault. GitHub's own rule decides after that.
 - A blocked merge is handed over with each rule found (threads with links, requested changes, a missing approval, a code owner, a required
   check) and each rule that could not be read. `required` is false when GitHub did not say that the branch demands it. An unread rule is
   never taken for a met one, and with no known cause the screen says so.

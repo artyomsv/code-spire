@@ -46,10 +46,11 @@ public class WorkLandThreads {
     @Inject WorkLandEffects effects;
 
     /**
-     * Replies on each listed thread that may be resolved, looks again, and resolves it. Safe to repeat: a reply carries
-     * the attempt's mark, so a pass after a lost one does not reply twice.
+     * Replies on each listed thread that may be resolved, looks again, and resolves it. Each thread stands alone: a
+     * refusal leaves that one open, and a fault on it does not stop the others. Safe to repeat: a reply carries the
+     * attempt's mark, so a pass after a lost one does not reply twice.
      *
-     * @return false when a fault stopped it and a later pass can get past that; a refusal leaves its thread open instead
+     * @return false when a fault was met that a later pass can get past
      */
     boolean answer(Effect effect, WorkItemEvent item, RepoRef repo) {
         Optional<ScmProvider> reviewer = accounts.resolve(item.repositoryId(), ProviderRole.REVIEWER);
@@ -62,8 +63,7 @@ public class WorkLandThreads {
         }
         try {
             Forge forge = new Forge(clients.threadSource(reviewer.orElseThrow()), clients.reviewerComments(reviewer.orElseThrow()), repo);
-            replyAndResolve(effect, listed, new Reviewer(bot, mark(effect), forge));
-            return true;
+            return replyAndResolve(effect, listed, new Reviewer(bot, mark(effect), forge));
         } catch (RuntimeException fault) {
             LOG.warnf("Land effect %s could not answer the review threads of %s#%d (%s)", effect.id(), repo.full(), effect.pullRequest(),
                     WorkLandTarget.cause(fault));
@@ -76,7 +76,9 @@ public class WorkLandThreads {
     /** Who answers: the bot's stable id, the mark of this attempt's replies, and the forge. */
     private record Reviewer(String id, String mark, Forge forge) {}
 
-    private void replyAndResolve(Effect effect, List<Listed> listed, Reviewer reviewer) {
+    /** Whether every write was answered, a refusal included. */
+    private boolean replyAndResolve(Effect effect, List<Listed> listed, Reviewer reviewer) {
+        Writes writes = new Writes(effect);
         List<OpenReviewThread> open = openThreads(effect, reviewer);
         List<Listed> replied = new ArrayList<>();
         boolean spoke = false;
@@ -84,7 +86,7 @@ public class WorkLandThreads {
             OpenReviewThread now = find(open, thread);
             if (now == null || !mayResolve(now, reviewer.id(), reviewer.mark())) continue;
             if (marked(now, reviewer)) { replied.add(thread); continue; }
-            if (allowed(effect, thread, () -> reviewer.forge().comments().replyInThread(reviewer.forge().repo(), effect.pullRequest(),
+            if (writes.on(thread, () -> reviewer.forge().comments().replyInThread(reviewer.forge().repo(), effect.pullRequest(),
                     new ThreadRef(thread.ref()), reply(thread, reviewer.mark()))).isPresent()) { replied.add(thread); spoke = true; }
         }
         // A person may have spoken since the first read; the thread is theirs then.
@@ -92,10 +94,11 @@ public class WorkLandThreads {
         for (Listed thread : replied) {
             OpenReviewThread now = find(current, thread);
             if (now == null || !mayResolve(now, reviewer.id(), reviewer.mark())) continue;
-            Optional<ThreadResolution> done = allowed(effect, thread, () -> reviewer.forge().comments().resolveThread(reviewer.forge().repo(),
+            Optional<ThreadResolution> done = writes.on(thread, () -> reviewer.forge().comments().resolveThread(reviewer.forge().repo(),
                     effect.pullRequest(), new ThreadRef(thread.ref())));
-            if (done.filter(ThreadResolution.RESOLVED_NOW::equals).isPresent()) effects.threadResolved(effect);
+            if (done.filter(ThreadResolution.RESOLVED_NOW::equals).isPresent()) effects.threadResolved(effect, thread.ref());
         }
+        return !writes.faulted;
     }
 
     private static List<OpenReviewThread> openThreads(Effect effect, Reviewer reviewer) {
@@ -138,25 +141,39 @@ public class WorkLandThreads {
         return "<!-- land-thread:" + effect.id() + " -->";
     }
 
+    /** Says nothing of the resolve itself: the reply comes first, and the forge may still refuse to resolve the thread. */
     static String reply(Listed thread, String mark) {
         String why = thread.document() ? "It is in a document, and findings in documents do not block approval in this repository."
                 : "A " + thread.severity().toLowerCase(Locale.ROOT) + " finding does not block approval in this review round.";
-        return "Resolved for the merge. " + why + " The merge of this pull request was approved, and the approval listed this thread."
+        return why + " The merge of this pull request was approved, and the approval listed this thread as one that may be resolved."
                 + " The finding was not declined, and nobody has said that it is fixed.\n\n" + mark;
     }
 
-    /** One write on one thread; empty when the forge refused it for good, and that thread then stays open. */
-    private static <T> Optional<T> allowed(Effect effect, Listed thread, Supplier<T> write) {
-        try { return Optional.of(write.get()); }
-        catch (RuntimeException failure) {
-            if (!definite(failure)) throw failure;
-            LOG.warnf("Land effect %s leaves review thread %s open (%s)", effect.id(), thread.ref(), WorkLandTarget.cause(failure));
-            return Optional.empty();
+    /** The writes of one pass, and whether one of them met a fault that a later pass can get past. */
+    private static final class Writes {
+        private final Effect effect;
+        private boolean faulted;
+
+        Writes(Effect effect) { this.effect = effect; }
+
+        /** One write on one thread; empty when it failed, and that thread then stays open. A rate limit ends the pass. */
+        <T> Optional<T> on(Listed thread, Supplier<T> write) {
+            try { return Optional.of(write.get()); }
+            catch (RuntimeException failure) {
+                if (failure instanceof ScmApiException api && api.isRateLimited()) throw failure;
+                faulted |= !definite(failure);
+                LOG.warnf("Land effect %s leaves review thread %s open (%s)", effect.id(), thread.ref(), WorkLandTarget.cause(failure));
+                return Optional.empty();
+            }
         }
     }
 
-    /** An answer that asking again does not change: a client error that is neither a timeout nor a rate limit. */
+    /**
+     * An answer that asking again does not change: a refusal, which GraphQL sends with HTTP 200, or a client error that
+     * is neither a timeout nor a rate limit.
+     */
     private static boolean definite(RuntimeException failure) {
-        return failure instanceof ScmApiException api && !api.isRateLimited() && api.status() >= 400 && api.status() < 500 && api.status() != 408;
+        return failure instanceof ScmApiException api && !api.isRateLimited()
+                && (api.isLastingRefusal() || api.status() >= 400 && api.status() < 500 && api.status() != 408);
     }
 }

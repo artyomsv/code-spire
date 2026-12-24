@@ -12,4 +12,7 @@ ALTER TABLE work_land_effect
     ADD COLUMN land_threads JSONB,
     -- When the listed threads were answered; NULL until then. The merge waits for it.
     ADD COLUMN threads_settled_at TIMESTAMPTZ,
-    ADD COLUMN threads_resolved INT NOT NULL DEFAULT 0;
+    -- The references of the threads this attempt resolved; the item's next land gate leaves them out of its list.
+    ADD COLUMN threads_resolved TEXT[] NOT NULL DEFAULT '{}',
+    -- Since when answering them fails, apart from failing_since, which an earlier outage can have set.
+    ADD COLUMN threads_failing_since TIMESTAMPTZ;

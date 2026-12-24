@@ -44,7 +44,7 @@ function LandThreads({ threads }: { threads: LandThread[] | null | undefined }) 
   if (threads.length === 0) return <p className="prov-note">No open review thread will be resolved.</p>;
   return <>
     <p>Approving also replies on {threads.length === 1 ? 'this review thread' : `these ${threads.length} review threads`} and resolves {threads.length === 1 ? 'it' : 'them'} before the merge.
-      The findings do not block approval and stay open in the review. A thread stays open if a person replies last.</p>
+      The findings do not block approval and stay open in the review. A thread stays open if a person replies last, and one that is already resolved on GitHub stays as it is.</p>
     <ul>{threads.map(thread => <li key={thread.ref}><code>{thread.loc}</code> · {thread.severity.toLowerCase()}{thread.document && ', in a document'}</li>)}</ul>
   </>;
 }

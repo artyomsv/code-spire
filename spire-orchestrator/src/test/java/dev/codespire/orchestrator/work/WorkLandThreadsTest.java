@@ -45,5 +45,6 @@ class WorkLandThreadsTest {
         String bySeverity = WorkLandThreads.reply(new Listed("7001", "TEST-file:3", "MINOR", false), MARK);
         assertTrue(bySeverity.contains("A minor finding does not block approval"), bySeverity);
         assertTrue(bySeverity.endsWith(MARK));
+        assertFalse(bySeverity.contains("Resolved"), "the forge may still refuse the resolve that follows the reply");
     }
 }

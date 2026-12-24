@@ -231,6 +231,7 @@ it('the land gate lists the review threads approving resolves', async () => {
   show();
   const preview = await screen.findByRole('region', { name: 'What land will do' });
   expect(preview).toHaveTextContent('replies on these 2 review threads and resolves them before the merge');
+  expect(preview).toHaveTextContent('one that is already resolved on GitHub stays as it is');
   expect(preview).toHaveTextContent('docs/TEST.md:3 · major, in a document');
   expect(preview).toHaveTextContent('TEST-file:7 · minor');
 });
