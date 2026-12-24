@@ -245,6 +245,7 @@ class OrphanWatchdogTest {
         watchdog.claims = claims;
         watchdog.results = results;
         watchdog.registry = registry;
+        watchdog.stops = WatchdogFixture.unusedBuilds();
         watchdog.enabled = true;
         watchdog.staleAfterSeconds = STALE_AFTER.toSeconds();
         watchdog.heartbeatEvery = Duration.ofSeconds(30);

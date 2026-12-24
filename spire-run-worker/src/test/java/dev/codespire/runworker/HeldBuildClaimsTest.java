@@ -59,7 +59,7 @@ class HeldBuildClaimsTest extends HeldBuildCase {
 
         assertEquals(HeldClaim.Answer.REFUSED, verifies.claim(late).answer());
 
-        assertTrue(verifies.running().stream().noneMatch(row -> row.attemptId().equals(late.attemptId())));
+        assertTrue(verifies.endable().stream().noneMatch(row -> row.attemptId().equals(late.attemptId())));
         assertEquals(List.of(), owedChecks(held));
         fixture.checks.flush();
         assertEquals(COULD_NOT_RUN, fixture.reasonOf(late));

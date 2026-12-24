@@ -34,12 +34,12 @@ final class HeldBuildFixture {
     static final String PUSHED = "{\"event\":\"pushed\",\"ref\":\"refs/heads/spire/TEST-build\"}";
 
     final WorkRunStore runs;
-    final List<String> ids = new CopyOnWriteArrayList<>();
+    final List<String> ids;
     /** What happened, in order: a check's start and end in the runtime, a launch, a publication. */
-    final List<String> events = new CopyOnWriteArrayList<>();
+    final List<String> events;
     final List<RunResult> reported = new CopyOnWriteArrayList<>();
     final Map<UUID, RunVerification.RunWorkVerified> checked = new ConcurrentHashMap<>();
-    final HeldBuildArm runtime = new HeldBuildArm(ids, events);
+    final HeldBuildArm runtime;
     final WorkVerifyWorker checks = new WorkVerifyWorker();
     final WorkRunWorker builds = new WorkRunWorker();
     /** When set, a check that has claimed waits here, before it has made anything. */
@@ -49,13 +49,22 @@ final class HeldBuildFixture {
     final CountDownLatch checkClaimed = new CountDownLatch(1);
 
     HeldBuildFixture(WorkRunStore runs, WorkVerifyStore verifies, HeldBuildUsers users) {
+        this(runs, verifies, new HeldBuildArm(new CopyOnWriteArrayList<>(), new CopyOnWriteArrayList<>()));
+        uses(users);
+    }
+
+    /** A worker beside another one: both see the units of the same arm, and what happens there. */
+    HeldBuildFixture(WorkRunStore runs, WorkVerifyStore verifies, HeldBuildArm arm) {
         this.runs = runs;
+        runtime = arm;
+        ids = arm.ids;
+        events = arm.events;
         checks.buildLane = BuildLaneTest.lane("on");
         checks.store = verifies;
         checks.runs = runs;
         checks.runtime = runtime;
         checks.registry = new RunRegistry();
-        checks.users = users;
+        checks.failures = new FakeRunFailures();
         checks.stored = new FakeStoredBuilds();
         builds.stored = checks.stored;
         builds.declined = new FakeDeclinedPermits();
@@ -63,13 +72,17 @@ final class HeldBuildFixture {
         checks.reporter = checkReporter();
         builds.store = runs;
         builds.runtime = runtime;
-        builds.users = users;
         builds.successors = checks.successors;
         builds.registry = checks.registry;
-        builds.failures = new FakeRunFailures();
+        builds.failures = checks.failures;
         builds.launcher = launcher();
         builds.staleAfterSeconds = 60;
         builds.results = buildReporter();
+    }
+
+    void uses(HeldBuildUsers users) {
+        checks.users = users;
+        builds.users = users;
     }
 
     private RunVerificationReporter checkReporter() {

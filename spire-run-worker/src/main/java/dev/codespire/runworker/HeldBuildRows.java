@@ -14,6 +14,12 @@ import java.util.UUID;
  * starts such a use takes {@link #lock} first, so of two claims the later one sees the earlier one's row.
  */
 final class HeldBuildRows {
+    /**
+     * A check whose owner gave no sign of life for the seconds of its one parameter. A row of an older worker names no
+     * owner and is judged by its age.
+     */
+    static final String OWNER_IS_SILENT = "COALESCE(owner_seen_at, created_at) < now() - make_interval(secs => ?)";
+
     private HeldBuildRows() {
     }
 
@@ -83,6 +89,32 @@ final class HeldBuildRows {
     static boolean hasSuccessor(Connection c, String heldRunId) throws SQLException {
         return exists(c, "SELECT 1 FROM runworker.work_run WHERE start_from_run_id=? AND state IN ('building','ready')",
                 heldRunId);
+    }
+
+    /**
+     * Whether somebody checks or publishes the build now, in any worker. A publication whose lease is preserved counts too:
+     * its publisher may still push, and the recovery takes it back within seconds. The caller holds {@link #lock}.
+     */
+    static boolean isInUse(Connection c, String heldRunId, Duration staleAfter) throws SQLException {
+        double seconds = staleAfter.toMillis() / 1000.0;
+        try (PreparedStatement ps = c.prepareStatement("""
+                SELECT 1 FROM runworker.work_verify WHERE run_id=? AND state='running' AND NOT (%s)
+                UNION ALL
+                SELECT 1 FROM runworker.run_lease WHERE run_id=? AND preserved_at IS NULL
+                    AND heartbeat_at >= now() - make_interval(secs => ?)
+                UNION ALL
+                SELECT 1 FROM runworker.run_lease l JOIN runworker.work_run w ON w.run_id=l.run_id
+                    WHERE l.run_id=? AND l.preserved_at IS NOT NULL AND w.state='publishing'
+                """.formatted(OWNER_IS_SILENT))) {
+            ps.setString(1, heldRunId);
+            ps.setDouble(2, seconds);
+            ps.setString(3, heldRunId);
+            ps.setDouble(4, seconds);
+            ps.setString(5, heldRunId);
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
+        }
     }
 
     /** After a give-back, once the arm has nothing more of that permit. The caller holds {@link #lock}. */

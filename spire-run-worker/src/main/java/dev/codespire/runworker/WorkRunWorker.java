@@ -160,9 +160,10 @@ public class WorkRunWorker {
                             && !lease.orElseThrow().heartbeatAt().isBefore(horizon.orElseThrow()))continue;
                     // Death before the ready commit is uncertainty, never permission to rebuild.
                     // Stop any remaining compute; preserve its held workspace and report unknown usage.
-                    unit.ifPresent(publication::cancel);
+                    // Not when the build became ready after this pass listed it: it may be checked by now.
                     store.abandonBuild(failures.of(held.execution().execution(),RunFailureCause.SALVAGE_FAILED.name(),
-                            "The worker stopped before recording build readiness; its unpublished workspace is retained"));
+                            "The worker stopped before recording build readiness; its unpublished workspace is retained"),
+                            ()->unit.ifPresent(publication::cancel));
                 }
             } catch(RuntimeException failure) {
                 LOG.warnf("run %s: retained work recovery deferred (%s)",id,failure.getClass().getSimpleName());

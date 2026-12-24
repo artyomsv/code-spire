@@ -32,6 +32,10 @@ class WorkVerifyWorkerTest {
     Runnable duringChecks = () -> { };
     boolean heldPresent = true, unitPresent = true, revoked, cancelled, reportAccepted = true, verifyThrows;
     dev.codespire.runtime.RuntimeCallFailedException runtimeRefusal;
+    /** Whether the row of the check still names this worker. */
+    boolean isMine = true;
+    /** The checks that this worker's recovery took over. */
+    final List<UUID> takenOver = new ArrayList<>();
     int verifies;
     /** Older checks of the same build, and whether they could be ended. The rule itself is proven by HeldBuildUsersTest. */
     List<UUID> others = List.of();
@@ -45,13 +49,17 @@ class WorkVerifyWorkerTest {
             running.put(verify.attemptId(), verify);
             return HeldClaim.claimed(others);
         }
-        @Override public void finish(RunVerification.RunWorkVerified result) {
-            if (running.remove(result.verification().attemptId()) == null) return;
+        @Override public boolean finish(RunVerification.RunWorkVerified result) {
+            if (!isMine || running.remove(result.verification().attemptId()) == null) return false;
             finished.add(result); unsent.add(result);
+            return true;
         }
         @Override public List<RunVerification.RunWorkVerified> unsent() { return List.copyOf(unsent); }
         @Override public void sent(UUID id) { unsent.removeIf(result -> result.verification().attemptId().equals(id)); }
-        @Override public List<RunCommand.VerifyWork> running() { return List.copyOf(running.values()); }
+        @Override public List<RunCommand.VerifyWork> endable() { return List.copyOf(running.values()); }
+        @Override public boolean takeOver(UUID id) { takenOver.add(id); return true; }
+        @Override public boolean isMine(UUID id) { return isMine; }
+        @Override public void giveUp(UUID id) { throw new AssertionError("no test here stops a check that runs"); }
     };
     final WorkRunStore runs = new WorkRunStore() {
         @Override public Optional<Held> find(String id) {
@@ -87,6 +95,7 @@ class WorkVerifyWorkerTest {
         worker.store = store;
         worker.runs = runs;
         worker.stored = new FakeStoredBuilds();
+        worker.failures = new FakeRunFailures();
         worker.runtime = new Runtime();
         worker.users = new HeldBuildUsers() {
             @Override boolean end(String heldRunId, List<UUID> attempts, java.time.Duration limit) {
@@ -94,6 +103,7 @@ class WorkVerifyWorkerTest {
                 assertEquals(others, attempts);
                 return othersEnd;
             }
+            @Override boolean hasBegunToRemove(UUID id) { return false; }
             @Override void cleaned(UUID id) {
                 assertFalse(running.containsKey(id), "a check is cleaned only once its row says that it is over");
                 cleaned.add(id);
@@ -199,6 +209,37 @@ class WorkVerifyWorkerTest {
         revoked = true;
         assertFalse(mayGoOn.getAsBoolean());
     }
+    /** An arm asks this before it makes its first object, so a worker that was taken for dead makes none. */
+    @Test void aCheckThatAnotherWorkerTookOverDoesNotGoOn() {
+        List<Boolean> asked = new ArrayList<>();
+        duringChecks = () -> {
+            asked.add(mayGoOn.getAsBoolean());
+            isMine = false;
+            asked.add(mayGoOn.getAsBoolean());
+        };
+        execute(command);
+        assertEquals(List.of(true, false), asked);
+        assertEquals(List.of(), finished, "the other worker answers for it");
+        assertEquals(List.of(), cleaned, "and records its removal");
+    }
+    /** The worker that checks is often not the one that built, and only that one held the build's credentials. */
+    @Test void theCredentialOfACheckIsScrubbedAndForgotten() {
+        String key = held.runId() + WorkVerifyWorker.CHECK_SECRETS + attempt;
+        List<String> logged = new ArrayList<>();
+        duringChecks = () -> logged.add(LiveSecrets.clean("TEST said TEST-held-secret-0123456789"));
+        verifyThrows = true;
+        execute(command);
+        assertEquals(1, logged.size());
+        assertFalse(logged.getFirst().contains("TEST-held-secret-0123456789"), logged.getFirst());
+        assertFalse(LiveSecrets.holds(key));
+    }
+    @Test void aStoppingWorkerTakesNoCheckOver() {
+        running.put(attempt, command);
+        worker.registry.stop();
+        worker.recover();
+        assertEquals(List.of(), takenOver);
+        assertEquals(List.of(), finished);
+    }
     @Test void aRevokedHeldBuildCouldNotRun() {
         revoked = true;
         execute(command);
@@ -252,7 +293,7 @@ class WorkVerifyWorkerTest {
         assertEquals(List.of(attempt), removed);
         assertEquals(1, reported.size());
     }
-    /** Every worker reads the same rows, and they name no owner: one that takes no verify must end none. */
+    /** It may have no way to the held builds, so it does not end the check of a dead worker either. */
     @Test void aWorkerOffTheBuildLaneLeavesAnotherWorkersVerifyAlone() {
         worker.buildLane = BuildLaneTest.lane("off");
         running.put(attempt, command);

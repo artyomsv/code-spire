@@ -53,7 +53,7 @@ class HeldBuildStoreTest extends HeldBuildCase {
     void theRowOfACheckKeepsNoConnection() throws SQLException {
         RunCommand.VerifyWork check = HeldBuildFixture.checkOf(fixture.waiting());
         assertTrue(verifies.claim(check.withStore(STORE)).isClaimed());
-        assertEquals(List.of(check), verifies.running().stream().filter(row -> row.runId().equals(check.runId())).toList());
+        assertEquals(List.of(check), verifies.endable().stream().filter(row -> row.runId().equals(check.runId())).toList());
 
         RunCommand.ExecuteWorkRun taken = fixture.waiting();
         runs.claim(fixture.retryOf(taken));

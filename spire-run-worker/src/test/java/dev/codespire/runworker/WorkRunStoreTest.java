@@ -198,8 +198,24 @@ class WorkRunStoreTest {
     }
     @Test void staleBuildRecoveryCannotOverwriteCommittedReadiness() {
         var command=prepared();store.buildResult(ready(command));
-        store.abandonBuild(new RunResult.RunFailed(command.runId(),"SALVAGE_FAILED","TEST old observation",false,null, List.of()));
+        assertFalse(store.abandonBuild(abandoned(command),()->fail("a build that is ready may be checked by now")));
         assertEquals("ready",store.find(command.runId()).orElseThrow().state());assertNull(store.find(command.runId()).orElseThrow().terminal());
+    }
+    private static RunResult.RunFailed abandoned(RunCommand.ExecuteWorkRun command) {
+        return new RunResult.RunFailed(command.runId(),"SALVAGE_FAILED","TEST old observation",false,null, List.of());
+    }
+    @Test void anAbandonedBuildSaysWhetherItChanged() {
+        var command=prepared();List<String> stops=new java.util.ArrayList<>();
+        assertTrue(store.abandonBuild(abandoned(command),()->stops.add("stopped")));
+        assertEquals("finished",store.find(command.runId()).orElseThrow().state());
+        assertFalse(store.abandonBuild(abandoned(command),()->stops.add("stopped again")));
+        assertEquals(List.of("stopped"),stops);
+    }
+    /** The next pass tries again: a build that is reported as failed must not go on. */
+    @Test void aBuildThatCouldNotBeStoppedIsNotAbandoned() {
+        var command=prepared();
+        assertThrows(IllegalStateException.class,()->store.abandonBuild(abandoned(command),()->{throw new IllegalStateException("TEST daemon refused");}));
+        assertEquals("building",store.find(command.runId()).orElseThrow().state());assertNull(store.find(command.runId()).orElseThrow().terminal());
     }
     @Test void readinessIsWrittenOnlyOnce() {
         var command=prepared();var original=ready(command);store.buildResult(original);

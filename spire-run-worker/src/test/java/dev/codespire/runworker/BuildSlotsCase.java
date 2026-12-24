@@ -97,7 +97,7 @@ abstract class BuildSlotsCase {
     void wire() {
         arm = (BlockingArm) runtime;
         arm.forgetEverything();
-        commands = new HeldBuildFixture(runs, null, null);
+        commands = new HeldBuildFixture(runs, null, (HeldBuildUsers) null);
         QuarkusMock.installMockForType(launcher(), RunLauncher.class);
         QuarkusMock.installMockForType(successors(), HeldUnitSuccessors.class);
     }

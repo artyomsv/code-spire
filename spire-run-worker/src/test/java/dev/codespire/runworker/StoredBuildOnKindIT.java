@@ -47,17 +47,6 @@ class StoredBuildOnKindIT extends BuildStoreKindCase {
         return new PublicationKey(build.work().publicationKey());
     }
 
-    private HeldUnitSuccessors successors() {
-        RunUnitBuilder builder = builder();
-        HeldUnitSuccessors successors = new HeldUnitSuccessors();
-        successors.credentials = builder.credentials;
-        successors.enterprise = builder.enterprise;
-        successors.publisherImage = builder.publisherImage;
-        successors.maxWallClockSeconds = builder.maxWallClockSeconds;
-        successors.reads = reads();
-        return successors;
-    }
-
     private void aCheckReadsIt() {
         RunCommand.VerifyWork check = new RunCommand.VerifyWork(RUN, build.work(), UUID.randomUUID(), ready.head(),
                 List.of("test -f TEST-new.txt"), 300);

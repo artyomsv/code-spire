@@ -53,7 +53,7 @@ abstract class BuildStoreKindCase {
     final Map<String, RunUnitSpec> saved = new HashMap<>();
     private final Map<String, HeldObject> objects = new HashMap<>();
 
-    private String namespace;
+    String namespace;
     private RunLauncher launcher;
     TestOrigin origin;
     S3TestServer server;
@@ -193,6 +193,17 @@ abstract class BuildStoreKindCase {
         reads.stored.objects = reads.objects;
         reads.stored.calls = calls;
         return reads;
+    }
+
+    HeldUnitSuccessors successors() {
+        RunUnitBuilder builder = builder();
+        HeldUnitSuccessors successors = new HeldUnitSuccessors();
+        successors.credentials = builder.credentials;
+        successors.enterprise = builder.enterprise;
+        successors.publisherImage = builder.publisherImage;
+        successors.maxWallClockSeconds = builder.maxWallClockSeconds;
+        successors.reads = reads();
+        return successors;
     }
 
     static String objectOf(String run) {

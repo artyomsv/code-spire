@@ -26,8 +26,8 @@ import java.util.function.Function;
  */
 final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements PublicationRuntime {
     /** The runs that it lists, and what happened: both belong to the fixture. */
-    private final List<String> ids;
-    private final List<String> events;
+    final List<String> ids;
+    final List<String> events;
     final Map<UUID, CountDownLatch> live = new ConcurrentHashMap<>();
     final Set<UUID> passes = ConcurrentHashMap.newKeySet();
     final List<UUID> removals = new CopyOnWriteArrayList<>();
@@ -57,6 +57,8 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
     volatile Runnable beforeTheHold = () -> { };
     /** What a check that did not pass exits with: the code of a kill, as on Docker for a removed container. */
     volatile int exitCode = 137;
+    /** Runs while the arm stops a unit. */
+    volatile Runnable duringStop = () -> { };
     /** Whether a listed unit carries its hold. */
     volatile boolean isHeld = true;
 
@@ -70,6 +72,11 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
 
     @Override public List<RunHandle> discoverUnits() {
         return isListed ? ids.stream().map(id -> new RunHandle(id, "TEST-unit")).toList() : List.of();
+    }
+
+    @Override public void cancel(RunHandle run) {
+        super.cancel(run);
+        duringStop.run();
     }
 
     @Override public boolean unitOutlivesItsWork() { return isUnitKept; }

@@ -60,17 +60,7 @@ abstract class HeldBuildCase {
 
     @BeforeEach
     void wire() {
-        users = new HeldBuildUsers() {
-            @Override boolean endChecks(String heldRunId, Duration asked) {
-                return super.endChecks(heldRunId, asked.compareTo(limit) < 0 ? asked : limit);
-            }
-
-            @Override boolean end(String heldRunId, List<UUID> attempts, Duration asked) {
-                return super.end(heldRunId, attempts, asked.compareTo(limit) < 0 ? asked : limit);
-            }
-        };
-        users.dataSource = dataSource;
-        users.pause = Duration.ofMillis(20);
+        users = limitedUsers();
         fixture = new HeldBuildFixture(runs, verifies, users);
         users.runtime = fixture.runtime;
         users.registry = fixture.builds.registry;
@@ -85,6 +75,21 @@ abstract class HeldBuildCase {
         fixture.builds.claims = claims;
         fixture.checks.claims = claims;
         fixture.builds.leases = leases;
+    }
+
+    HeldBuildUsers limitedUsers() {
+        HeldBuildUsers limited = new HeldBuildUsers() {
+            @Override boolean endChecks(String heldRunId, Duration asked) {
+                return super.endChecks(heldRunId, asked.compareTo(limit) < 0 ? asked : limit);
+            }
+
+            @Override boolean end(String heldRunId, List<UUID> attempts, Duration asked) {
+                return super.end(heldRunId, attempts, asked.compareTo(limit) < 0 ? asked : limit);
+            }
+        };
+        limited.dataSource = dataSource;
+        limited.pause = Duration.ofMillis(20);
+        return limited;
     }
 
     @AfterEach

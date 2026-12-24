@@ -14,9 +14,7 @@ import org.jboss.logging.Logger;
  * wrong one can never leave a process alone. A build with nothing left to stop is passed by in silence, and any other
  * sweep of it says one line.
  *
- * <p>A check or a publication of the same build may begin while the look waits on the runtime, so its owner is asked for
- * again right before the stop. One that begins during the stop itself can still be ended by it: closing that would make
- * every user of a held build wait for the watchdog.
+ * <p>It runs under {@link HeldStops}, so no check and no publication of the build can begin before it has ended.
  */
 final class HeldStop {
 
@@ -32,11 +30,8 @@ final class HeldStop {
 
     private final PublicationRuntime runtime;
 
-    private final RunRegistry registry;
-
-    HeldStop(PublicationRuntime runtime, RunRegistry registry) {
+    HeldStop(PublicationRuntime runtime) {
         this.runtime = runtime;
-        this.registry = registry;
     }
 
     private enum Sight { LIVE, IDLE, UNKNOWN }
@@ -47,17 +42,11 @@ final class HeldStop {
 
     void stop(RunHandle unit) {
         Look before = look(unit);
-        if (registry.isExecuting(unit.runId())) {
-            return; // Somebody uses it by now, and what the look saw may be theirs.
-        }
         RuntimeException refused = cancel(unit);
         if (before.sight() == Sight.IDLE && refused == null) {
             return;
         }
         Look after = look(unit);
-        if (registry.isExecuting(unit.runId())) {
-            after = new Look(Sight.UNKNOWN, null); // It may have seen a new user's process.
-        }
         // One line for one stop, with the fault that explains it best.
         RuntimeException fault = Stream.of(refused, after.fault(), before.fault())
                 .filter(Objects::nonNull).findFirst().orElse(null);

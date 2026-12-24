@@ -26,7 +26,8 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 
 /**
  * A worker that stops while factory runs work (artyomsv/code-spire#668): the stop is on time, it interrupts them, and
- * it leaves every row, unit and topic as a killed process would. A review beside them is still reported.
+ * it leaves every row, unit and topic as a killed process would. Only the row of a check says one thing more: its owner
+ * gave it up, so the next worker ends it at once (artyomsv/code-spire#677). A review beside them is still reported.
  *
  * <p>One test for each class, because the library's pools take no more work after it. The stop is made of the two calls
  * that the application's own end makes, in the same order.
@@ -69,6 +70,7 @@ abstract class WorkerStopCase extends BuildSlotsCase {
         List<String> touched = arm.touched.stream().filter(call -> !call.endsWith(review.runId())).toList();
         assertEquals(List.of(), touched, "the stop touched a factory run's unit");
         assertEquals(before, rowsOf(factory), "the stop changed a row of a factory run");
+        assertEveryCheckIsGivenUp(factory);
         assertNothingIsReportedOf(factory);
         assertTheReviewIsReported(review);
     }
@@ -86,7 +88,31 @@ abstract class WorkerStopCase extends BuildSlotsCase {
         }
     }
 
-    /** Each row in full: the lease's heartbeat and the build's state are columns like any other. */
+    /** Written by the check's own thread, after its interrupt. */
+    private void assertEveryCheckIsGivenUp(List<RunCommand> factory) throws SQLException {
+        for (RunCommand command : factory) {
+            if (command instanceof RunCommand.VerifyWork check) {
+                assertTrue(isGivenUp(check), "the next worker would wait until this one counts as dead");
+            }
+        }
+    }
+
+    private boolean isGivenUp(RunCommand.VerifyWork check) throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                SELECT 1 FROM runworker.work_verify
+                WHERE attempt_id=? AND state='running' AND owner_id IS NULL AND owner_seen_at='-infinity'
+                """)) {
+            ps.setObject(1, check.attemptId());
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
+        }
+    }
+
+    /**
+     * Each row in full: the lease's heartbeat and the build's state are columns like any other. Only the owner of a check
+     * is left out, which {@link #assertEveryCheckIsGivenUp} looks at.
+     */
     private List<String> rowsOf(List<RunCommand> factory) throws SQLException {
         List<String> rows = new ArrayList<>();
         for (RunCommand command : factory) {
@@ -100,7 +126,8 @@ abstract class WorkerStopCase extends BuildSlotsCase {
 
     private List<String> rowsOf(String table, String runId) throws SQLException {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT t::text FROM runworker." + table + " t WHERE run_id=? ORDER BY 1")) {
+                "SELECT (" + ("work_verify".equals(table) ? "to_jsonb(t) - 'owner_id' - 'owner_seen_at'" : "t")
+                        + ")::text FROM runworker." + table + " t WHERE run_id=? ORDER BY 1")) {
             ps.setString(1, runId);
             List<String> rows = new ArrayList<>();
             try (ResultSet row = ps.executeQuery()) {

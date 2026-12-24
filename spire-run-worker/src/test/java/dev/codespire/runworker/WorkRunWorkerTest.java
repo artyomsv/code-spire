@@ -37,6 +37,8 @@ class WorkRunWorkerTest {
     boolean volumesSurvive;
     /** Runs while the result of a build is stored. */
     Runnable whenStored=()->{};
+    /** Whether the row of a build that a pass listed as unfinished is ready by now. */
+    boolean readySinceListed;
     /** The command the fake launcher was given. */
     RunCommand.ExecuteWorkRun launched;
     List<String> publisherLines=List.of("{\"event\":\"pushed\",\"ref\":\"refs/heads/spire/TEST-held\"}");
@@ -54,7 +56,7 @@ class WorkRunWorkerTest {
         @Override public List<Held> unfinished(){return List.of(find(command.runId()).orElseThrow());}
         @Override public List<Held> awaitingRelease(){return awaiting;}
         @Override public boolean claimPublicationRecovery(String id,Instant stale){return permitAllowed;}
-        @Override public void abandonBuild(RunResult.RunFailed result){terminal(result);}
+        @Override public boolean abandonBuild(RunResult.RunFailed result,Runnable stop){if(readySinceListed)return false;stop.run();terminal(result);return true;}
         // Answered here: a launch that creates a unit records it, and the parent would open a database.
         @Override public void recordUnit(String id,String unitId){events.add("record-unit");}
         // Answered for the same reason: a launch saves its topology just before creating.
@@ -262,6 +264,8 @@ class WorkRunWorkerTest {
     @Test void aRefusedPublisherRetainsItsBlockedPaths(){publisherLines=List.of("{\"event\":\"gate_refused\",\"blocked\":[{\"path\":\"TEST-file\",\"kind\":\"MODIFY\"}]}");worker.publish(permit);var finished=assertInstanceOf(RunResult.RunFinished.class,terminal);assertTrue(finished.refused());assertEquals(List.of(new RunResult.BlockedChange("TEST-file","MODIFY")),finished.blocked());assertEquals(0,deletions);}
     @Test void aCancelledReadyRunIsRecoveredWithoutPublishing(){cancelled=true;worker.recover();assertEquals("CANCELLED",assertInstanceOf(RunResult.RunFailed.class,terminal).cause());assertEquals(ready.tokenUsage(),((RunResult.RunFailed)terminal).tokenUsage());assertEquals(0,publications);assertEquals(0,deletions);assertEquals(1,runtime.cancelled.size());}
     @Test void anAbandonedBuildIsNeverRebuilt(){state="building";worker.recover();assertEquals("SALVAGE_FAILED",assertInstanceOf(RunResult.RunFailed.class,terminal).cause());assertNull(((RunResult.RunFailed)terminal).tokenUsage());assertEquals(0,launches);assertEquals(0,publications);assertEquals(0,deletions);assertEquals(1,runtime.cancelled.size());}
+    /** Its builder finished between the list and the change, so a check may use the unit by now. */
+    @Test void aBuildThatBecameReadyAfterTheListIsNotStopped(){state="building";readySinceListed=true;worker.recover();assertNull(terminal);assertTrue(runtime.cancelled.isEmpty());}
     @Test void anExecutingRunIsNotRecoveredAsAnOrphan(){state="building";worker.registry.register(command.runId(),"TEST-harness",new RunHandle(command.runId(),"TEST-unit"),RunNotes.IGNORING);worker.recover();assertNull(terminal);assertTrue(runtime.cancelled.isEmpty());}
     @Test void publisherFailuresRedactTheRotatedCredentialBeforeReporting(){
         publicationFailureCredentials(false);worker.publish(permit);
