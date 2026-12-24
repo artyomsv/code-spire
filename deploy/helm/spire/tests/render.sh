@@ -1012,6 +1012,12 @@ check_run_slots() {
     else
         fail "SPIRE_RUN_BUILD_CONCURRENCY is '$got' by default, expected 1"
     fi
+    got="$(env_value "$(run_on)" spire-run-worker SPIRE_RUN_TOPIC_PARTITIONS)"
+    if [ "$got" = 12 ]; then
+        pass "the topics of the runs get 12 partitions"
+    else
+        fail "SPIRE_RUN_TOPIC_PARTITIONS is '$got', expected 12"
+    fi
     got="$(slots_of --set runWorker.buildConcurrency=3 --set runWorker.reviewConcurrency=4)"
     if [ "$got" = 3/4 ]; then
         pass "buildConcurrency and reviewConcurrency reach the run worker"
@@ -1905,6 +1911,8 @@ self_test() {
         's/"worker" \.Values\.runWorker "key" "reviewConcurrency") | quote/"worker" (dict "reviewConcurrency" 2) "key" "reviewConcurrency") | quote/' || broken=1
     breaks "a default of two build slots" check_run_slots "is '2' by default" values.yaml \
         's/^  buildConcurrency: 1$/  buildConcurrency: 2/; s/pods: "27"/pods: "29"/; s/requests\.cpu: "4"/requests.cpu: "5"/; s/requests\.memory: 10Gi/requests.memory: 12Gi/; s/limits\.cpu: "32"/limits.cpu: "40"/; s/limits\.memory: 35Gi/limits.memory: 43Gi/' || broken=1
+    breaks "topics with one partition" check_run_slots "SPIRE_RUN_TOPIC_PARTITIONS is '1'" "$rw" \
+        '/SPIRE_RUN_TOPIC_PARTITIONS/{n;s/"12"/"1"/;}' || broken=1
     breaks "a missing slot number that is refused" check_run_slots "no number set are 'refused" "$rq" \
         's/{{- if kindIs "invalid" \$value -}}/{{- if false -}}/' || broken=1
     breaks "a slot number of 0" check_run_slots 'build slot number of 0 is not refused' "$rq" \

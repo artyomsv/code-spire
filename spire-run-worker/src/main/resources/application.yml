@@ -121,6 +121,10 @@ spire:
     # checks, each one slot for its whole time. Per instance, like the review slots. Under 1 refuses startup. Each
     # build is a full run unit, so the host or the cluster must have room for this many beside the reviews.
     build-concurrency: ${SPIRE_RUN_BUILD_CONCURRENCY:1}
+    # How many partitions cs.run-commands and cs.review-runs need (RunTopics). A partition is read by one worker, so a
+    # worker beyond this number gets no work. The worker creates or raises the topics before it reads them, and never
+    # lowers one: no broker can. 1 asks the broker nothing. Under 1 refuses startup.
+    topic-partitions: ${SPIRE_RUN_TOPIC_PARTITIONS:1}
     # How often this worker tells the orchestrator its slots (RunWorkerStatusReporter). The orchestrator stops counting
     # a worker after 90 s of silence, so this is not a setting.
     status-interval: 30s
@@ -386,6 +390,12 @@ mp:
           id: spire-run-worker
         value:
           deserializer: dev.codespire.runworker.RunCommandDeserializer
+        # Another worker may add partitions (RunTopics). A consumer that already runs sees them only when it asks the
+        # broker again, which is every 5 minutes by default.
+        metadata:
+          max:
+            age:
+              ms: 30000
         # Earliest, for the reason of the review lane below. Under latest the first command of a new group was skipped when a
         # worker drained or stopped before it had saved a place. A group whose place expired reads all that the topic still
         # holds, and that does no harm: a claim refuses what ran, a cancel or a hold that a worker read refuses the run it
@@ -430,6 +440,11 @@ mp:
           id: spire-run-worker-reviews
         value:
           deserializer: dev.codespire.runworker.RunCommandDeserializer
+        # As on the build lane above.
+        metadata:
+          max:
+            age:
+              ms: 30000
         # Earliest (review of PR #367). Under latest a review command sent before this group's first assignment, or
         # onto a partition added to scale, was skipped for ever while its row stayed queued and a retry answered
         # AlreadyQueued. Replaying from the start is safe: the execute claim drops a command already run, and a cancel
