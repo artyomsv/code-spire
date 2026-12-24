@@ -132,8 +132,18 @@ public class PostPendingStore {
         }
     }
 
+    /** Joined JDBC writes include the thread refs, timeline, aggregate append and retirement.
+     * The round lock is acquired outside this transaction. A failing write leaves the hold replayable. */
+    @jakarta.transaction.Transactional
+    public void complete(PostRun run, Runnable effects) {
+        if (!pending(run)) return;
+        effects.run();
+        done(run);
+    }
+
     boolean pending(PostRun run) {
-        return run.token() != null && exists(run, "post_state = 'pending' AND run_token = ?");
+        return run.token() != null && exists(run, "post_state = 'pending' AND run_token = ? AND archived_at IS NULL "
+                + "AND lower(status) = 'reviewing' FOR UPDATE");
     }
 
     private boolean exists(PostRun run, String condition) {

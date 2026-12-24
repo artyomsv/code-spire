@@ -65,18 +65,22 @@ final class PostDelivery {
 
     void posted(CommentsPosted e) {
         PostRun run = new PostRun(e.reviewId(), e.commit(), e.runToken());
-        if (store != null && !store.pending(run)) return;
+        if (store == null) project(e);
+        else store.complete(run, () -> project(e));
+    }
+
+    private void project(CommentsPosted e) {
         saga.projection.appendEvent(e.reviewId(), "result", "CommentsPosted", e.inline().size() + " inline comments");
         saga.projection.updateStage(e.reviewId(), ReviewProjection.STAGE_POSTING);
-        saga.lifecycle.handle(e.reviewId(), new RecordCommand.RecordCommentsPosted(
-                e.commit(), e.summaryThreadRef(), e.inline().size()));
         threads(e);
         saga.projection.recordPosted(e.reviewId(), e.commit(), e.summaryThreadRef(), e.runToken());
         if (e.postedVerdict() != null) {
             saga.projection.recordPostedVerdict(e.reviewId(), e.commit(), e.postedVerdict(), e.reviewRef(), e.reviewUrl());
         }
         saga.labelFailures.record(e.reviewId(), e.commit(), e.labelFailure());
-        if (store != null) store.done(run);
+        // Publish completion only after all thread and verdict writes have succeeded.
+        saga.lifecycle.handle(e.reviewId(), new RecordCommand.RecordCommentsPosted(
+                e.commit(), e.summaryThreadRef(), e.inline().size()));
     }
 
     private void threads(CommentsPosted e) {

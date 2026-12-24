@@ -78,6 +78,46 @@ class PostPendingStoreIT {
     }
 
     @Test
+    void crashRollsBackProjectionWritesAndReplayRetiresOnce() throws Exception {
+        var post = start(fixtureId);
+        var run = PostRun.of(post);
+        assertTrue(store.hold(post));
+        Runnable writes = () -> {
+            projection.appendEvent(fixtureId, "result", "CommentsPosted", "TEST");
+            projection.recordPosted(fixtureId, COMMIT, "review:1", run.token());
+        };
+        try {
+            assertThrows(IllegalStateException.class, () -> store.complete(run, () -> {
+                writes.run();
+                throw new IllegalStateException("TEST crash");
+            }));
+            assertTrue(store.pending(run));
+            assertEquals(0, completions());
+            store.complete(run, writes);
+            store.complete(run, writes);
+            assertEquals(1, completions());
+            assertTrue(store.heldFor(run).isEmpty());
+        } finally {
+            try (Connection c = dataSource.getConnection();
+                 PreparedStatement ps = c.prepareStatement("DELETE FROM review_event WHERE review_id = ?")) {
+                ps.setString(1, fixtureId);
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    private int completions() throws Exception {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("SELECT count(*) FROM review_event WHERE review_id = ? AND type = 'CommentsPosted'")) {
+            ps.setString(1, fixtureId);
+            try (ResultSet rows = ps.executeQuery()) {
+                rows.next();
+                return rows.getInt(1);
+            }
+        }
+    }
+
+    @Test
     void terminalFailureRetainsEncryptedPostWithoutCredentialsOrDiff() {
         String id = fixtureId;
         PostComments sent = start(id);

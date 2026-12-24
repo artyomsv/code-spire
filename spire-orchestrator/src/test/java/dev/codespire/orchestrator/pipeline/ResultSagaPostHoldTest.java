@@ -53,8 +53,34 @@ class ResultSagaPostHoldTest {
 
     @Test
     void commentsPosted_releasesTheHeldPost() {
-        saga().on(commentsPosted(CURRENT_RUN));
+        ResultSaga saga = saga();
+        saga.on(commentsPosted(CURRENT_RUN));
+        saga.on(commentsPosted(CURRENT_RUN));
+        saga.on(commentsPosted("TEST-earlier-run"));
+        assertEquals(1, fixture.handledCommands.size());
+        assertEquals(1, fixture.timelineLines.stream().filter(line -> line.startsWith("CommentsPosted ")).count());
 
+        assertEquals(List.of(REVIEW_ID), posts.released);
+    }
+
+    @Test
+    void failedThreadWriteDoesNotAdvanceTheRoundAndReplayFinishesOnce() {
+        ResultSaga saga = saga();
+        var threads = saga.threads;
+        saga.threads = new dev.codespire.orchestrator.readmodel.ReviewThreadView() {
+            @Override
+            public void markFindingThread(String id, dev.codespire.contract.scm.ThreadRef thread, String path, int line) {
+                throw new IllegalStateException("TEST interrupted thread write");
+            }
+        };
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> saga.on(commentsPosted(CURRENT_RUN)));
+        assertTrue(fixture.handledCommands.isEmpty());
+        assertTrue(posts.released.isEmpty());
+        saga.threads = threads;
+        saga.on(commentsPosted(CURRENT_RUN));
+        saga.on(commentsPosted(CURRENT_RUN));
+        assertEquals(1, fixture.handledCommands.size());
         assertEquals(List.of(REVIEW_ID), posts.released);
     }
 
@@ -197,7 +223,7 @@ class ResultSagaPostHoldTest {
 
         @Override void underLock(String id, Runnable work) { work.run(); }
         @Override boolean reached(String id, String commit) { return !held.isEmpty(); }
-        @Override boolean pending(PostRun run) { return run.equals(new PostRun(REVIEW_ID, COMMIT, CURRENT_RUN)); }
+        @Override boolean pending(PostRun run) { return released.isEmpty() && run.equals(new PostRun(REVIEW_ID, COMMIT, CURRENT_RUN)); }
         @Override int failureAttempt(PostRun run) { return pending(run) ? 1 : 0; }
         @Override void dispatched(PostRun run) { assertTrue(pending(run)); }
         @Override void done(PostRun run) { released.add(run.reviewId()); }
