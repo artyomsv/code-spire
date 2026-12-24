@@ -1070,8 +1070,8 @@ design is [the GitHub reviews specification](superpowers/specs/2026-10-15-github
   fails is not "no review": the failure then says that the review may be on the pull request, and the next try looks
   before it posts. A review that the forge confirmed, but whose comments cannot be read, is kept
   (`CommentSink.ReviewThreadsUnread`); one whose comments are not all listed yet is looked at again in the same way. A
-  review that the mark names is kept when the forge cannot be read. A failed update of the body fails the try only when
-  a finding that was to be posted by itself is nowhere on the forge yet. The worker keeps in the slot `REVIEW_FORM` whether the review was sent with its
+  review that the mark names is kept when the forge cannot be read or does not list it. A failed update of the body fails
+  the try only when a finding has no known thread and the worker does not know that the review was sent with its comments. The worker keeps in the slot `REVIEW_FORM` whether the review was sent with its
   comments or as a body only, so comments that the forge shows late are not posted a second time. The post of a review
   may take 60 seconds (`CommentSink.REVIEW_POST_TIMEOUT`), and all pages of one look together 60
   (`REVIEW_READ_TIMEOUT`), redirects and bodies included; every single GitHub request keeps its limit of 10. `LlmTimeoutBudget` counts the posts, the

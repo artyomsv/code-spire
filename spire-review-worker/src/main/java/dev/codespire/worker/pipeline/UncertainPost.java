@@ -85,37 +85,34 @@ final class UncertainPost {
     }
 
     /**
-     * The failure of the look before a post, for the caller to throw. A lasting refusal stays one, in safe words, and a
-     * fault that is not the forge's stays as it is. Anything else may pass, a timeout with HTTP 408 too, so the next try
-     * must look again.
+     * A failed call to the forge as {@code what} and its {@link #reason}, for the caller to throw. A lasting refusal stays
+     * one, and a fault that is not the forge's stays as it is. Anything else may pass, a timeout with HTTP 408 too, so it
+     * is retryable: the next try looks before it posts.
      */
-    static RuntimeException lookFailure(RuntimeException failure) {
+    static RuntimeException quoteless(String what, RuntimeException failure) {
+        String message = what + " (" + reason(failure) + ")";
         for (Throwable t = WorkerFailures.unwrap(failure); t != null; t = t.getCause() == t ? null : t.getCause()) {
             if (t instanceof ScmApiException api && api.isLastingRefusal()) {
-                return new LookRefused(api, unreadable(failure));
+                return new Refused(api, message);
             }
             if (t instanceof ScmApiException || t instanceof IOException || t instanceof UncheckedIOException) {
-                return retryable(unreadable(failure));
+                return retryable(message);
             }
         }
         return failure;
-    }
-
-    private static String unreadable(RuntimeException failure) {
-        return "The forge could not be read to look for an earlier post of the review (" + reason(failure) + ")";
     }
 
     private static RuntimeException retryable(String message) {
         return new UncheckedIOException(message, new IOException(message));
     }
 
-    /** A lasting refusal of the look, classified as the forge's own failure. That one is not its cause: a log prints it. */
-    private static final class LookRefused extends RuntimeException implements ScmApiException {
+    /** A lasting refusal, classified as the forge's own failure. That one is not its cause: a log prints it. */
+    private static final class Refused extends RuntimeException implements ScmApiException {
 
         private final int status;
         private final boolean unauthorized;
 
-        LookRefused(ScmApiException refusal, String message) {
+        Refused(ScmApiException refusal, String message) {
             super(message);
             this.status = refusal.status();
             this.unauthorized = refusal.isUnauthorized();

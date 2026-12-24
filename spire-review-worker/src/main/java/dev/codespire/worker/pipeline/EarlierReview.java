@@ -39,15 +39,18 @@ final class EarlierReview {
         try {
             return search();
         } catch (RuntimeException unread) {
-            throw UncertainPost.lookFailure(unread);
+            throw UncertainPost.quoteless("The forge could not be read to look for an earlier post of the review", unread);
         }
     }
 
-    /** After the mark: the forge's copy when it can be read, else what the mark kept ({@link ReviewMark}). */
+    /**
+     * After the mark: the forge's copy when a look finds it, else what the mark kept ({@link ReviewMark}). The mark proves
+     * the review, so a forge that does not list it is looked at again for its threads, like one that cannot be read.
+     */
     Posted marked(String postedRef) {
         PostedReview held = ReviewMark.parse(postedRef);
         try {
-            return search().orElseGet(() -> new Posted(held, form.owesComments(held, comments)));
+            return search().orElseGet(() -> fromMark(held, null));
         } catch (RuntimeException unread) {
             LOG.infof("review %s: the forge could not be read (%s), so the review %s is kept from its mark",
                     command.reviewId(), UncertainPost.reason(unread), held.reviewRef());
@@ -55,9 +58,13 @@ final class EarlierReview {
         }
     }
 
+    /** @param unread why the forge could not be read; null when it was read and does not list the review */
     private Posted fromMark(PostedReview held, RuntimeException unread) {
         if (!comments.isEmpty() && form.is(ReviewForm.Form.WITH_COMMENTS)) {
             return new Posted(settle(new ReviewThreadsUnread(held, unread)), false);
+        }
+        if (unread == null) {
+            return new Posted(held, form.owesComments(held, comments));
         }
         // With no known form and no read, nothing says that the comments are missing: they are not posted again.
         return new Posted(held, !comments.isEmpty() && form.is(ReviewForm.Form.BODY_ONLY));

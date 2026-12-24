@@ -233,6 +233,7 @@ a real database.
   threads.
 - **A last try with a finding that is nowhere.** GitHub refused the inline comments, a finding could then not be posted by
   itself, and the update of the body failed too: the round fails, although the review is on the pull request.
+  The same holds for a review that an older worker posted, when its comments are not visible: its form is not known.
 - **A last try whose looks all fail.** The round fails, and its error says that the review may be there. A Re-run then posts
   another one.
 - **A token with no known login.** When the account has no stored login and GitHub refuses to tell it, no review can be

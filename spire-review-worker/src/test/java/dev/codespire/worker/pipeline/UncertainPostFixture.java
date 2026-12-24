@@ -70,6 +70,11 @@ final class UncertainPostFixture {
         idempotency.markPosted(REVIEW_ID, COMMIT, KEY_A2, null);
     }
 
+    /** The review was posted by a worker from before the slot. */
+    void forgetTheForm() {
+        idempotency.markPosted(REVIEW_ID, COMMIT, ReviewForm.KEY, null);
+    }
+
     private ReviewWorker worker(CommentSink forge) {
         ReviewWorker worker = new ReviewWorker();
         worker.mapper = new ObjectMapper();

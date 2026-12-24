@@ -148,15 +148,17 @@ final class NativeReviewPost {
 
     /**
      * The review and its verdict are on the forge, so a failed update does not fail the round (artyomsv/code-spire#727).
-     * One case does: findings that were to go one by one and did not are nowhere on the forge yet, and a next try posts them.
+     * One case does: findings without a thread, when it is not known that the review was sent with its comments. They may be
+     * nowhere on the forge, and a next try posts them.
      */
     private void updateBody(Plan plan, Posted posted, String bodyMd) {
         String reviewRef = posted.review().reviewRef();
         try {
             sink.updateReviewBody(command.repo(), command.prId(), reviewRef, bodyMd);
         } catch (RuntimeException e) {
-            if (posted.inlineFallback() && !plan.failed().isEmpty()) {
-                throw e;
+            if (!plan.failed().isEmpty()
+                    && !new ReviewForm(idempotency, command).is(ReviewForm.Form.WITH_COMMENTS)) {
+                throw UncertainPost.quoteless("The body of the review " + reviewRef + " could not be updated", e);
             }
             LOG.warnf("review %s: the body of the review %s could not be updated: %s", command.reviewId(), reviewRef,
                     UncertainPost.reason(e));
@@ -275,7 +277,8 @@ final class NativeReviewPost {
         try {
             return rendering.poster().post(entry.anchor(), inlineBody(entry)).thread().value();
         } catch (RuntimeException e) {
-            LOG.warnf(e, "Inline post failed for %s at %s", command.reviewId(), entry.anchor().anchorKey());
+            LOG.warnf("Inline post failed for %s at %s: %s", command.reviewId(), entry.anchor().anchorKey(),
+                    UncertainPost.reason(e));
             return null;
         }
     }
@@ -288,8 +291,8 @@ final class NativeReviewPost {
                     .ifPresent(dismissed -> LOG.infof("review %s: dismissed the standing changes-requested review %s",
                             command.reviewId(), dismissed));
         } catch (RuntimeException e) {
-            LOG.warnf(e, "review %s: could not dismiss the standing changes-requested review after posting %s",
-                    command.reviewId(), reviewRef);
+            LOG.warnf("review %s: could not dismiss the standing changes-requested review after posting %s: %s",
+                    command.reviewId(), reviewRef, UncertainPost.reason(e));
         }
     }
 }

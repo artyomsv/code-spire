@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -52,6 +53,51 @@ class ReviewWorkerKeptReviewTest {
         assertTrue(fx.lastCommentsPosted().inline().isEmpty());
         assertEquals(1 + UncertainPost.LOOKS, forge.finds);
         assertEquals(List.of("body"), forge.calls, "no second review and no separate inline post");
+    }
+
+    /** The mark proves the review, so a list that does not show it yet is looked at again: here the threads come late. */
+    @Test
+    void aMarkedReviewThatTheForgeListsLateKeepsItsThreads() {
+        fx.postOneFinding(sink);
+        CommentsPosted first = fx.lastCommentsPosted();
+        fx.forgetTheThread();
+        ListedLate forge = new ListedLate(first, 1);
+        fx.postOneFinding(forge);
+        assertEquals(first.reviewRef(), fx.lastCommentsPosted().reviewRef());
+        assertEquals(first.inline(), fx.lastCommentsPosted().inline());
+        assertEquals(2, forge.finds);
+        assertTrue(forge.calls.isEmpty(), forge.calls.toString());
+    }
+
+    @Test
+    void aMarkedReviewThatTheForgeNeverListsIsKept() {
+        fx.postOneFinding(sink);
+        CommentsPosted first = fx.lastCommentsPosted();
+        fx.forgetTheThread();
+        ListedLate forge = new ListedLate(first, Integer.MAX_VALUE);
+        fx.postOneFinding(forge);
+        assertEquals(first.reviewRef(), fx.lastCommentsPosted().reviewRef());
+        assertEquals(1 + UncertainPost.LOOKS, forge.finds);
+        assertEquals(List.of("body"), forge.calls, "no second review and no separate inline post");
+    }
+
+    /** An older worker's mark does not say how the review was sent, so its finding may be nowhere on the forge. */
+    @Test
+    void aMarkedReviewOfUnknownFormFailsTheTryWhenItsFindingCannotBeShown() {
+        fx.postOneFinding(sink);
+        String posted = fx.lastCommentsPosted().reviewRef();
+        fx.forgetTheThread();
+        fx.forgetTheForm();
+        Unreadable forge = new Unreadable(503);
+        forge.bodyFailure = new GitHubApiException(502, "PUT", "/reviews", "TEST-private answer");
+        fx.postOneFinding(forge);
+        assertTrue(assertInstanceOf(ReviewFailed.class, fx.emitted.getLast()).retryable());
+
+        sink.foundReview = Optional.of(new PostedReview(posted, ReviewVerdict.REQUEST_CHANGES, Map.of()));
+        fx.postOneFinding(sink);
+        assertEquals(posted, fx.lastCommentsPosted().reviewRef());
+        assertEquals(1, fx.lastCommentsPosted().inline().size(), "the next try posts it");
+        assertEquals(1, sink.reviewPosts.size(), "the review is not posted again");
     }
 
     /** Before a post, a forge that cannot be read fails the try, retryable, and without the forge's words. */
@@ -94,10 +140,18 @@ class ReviewWorkerKeptReviewTest {
     @Test
     void aFindingThatIsNowhereOnTheForgeStillFailsTheTry() {
         sink.reviewFailures.add(new CommentSink.ReviewAnchorRejected("TEST line must be part of the diff", null));
-        sink.failOnInline = 1;
-        sink.bodyFailure = new GitHubApiException(502, "PUT", "/reviews");
-        fx.postOneFinding(sink);
-        assertTrue(assertInstanceOf(ReviewFailed.class, fx.emitted.getLast()).retryable());
+        sink.failInlineTimes = 1;
+        sink.inlineFailure = new GitHubApiException(502, "POST", "/comments", "TEST-private answer");
+        sink.bodyFailure = new GitHubApiException(502, "PUT", "/reviews", "TEST-private answer");
+        try (LogCapture log = LogCapture.of(NativeReviewPost.class)) {
+            fx.postOneFinding(sink);
+            assertTrue(log.lines().stream().anyMatch(line -> line.contains("Inline post failed")), log.lines().toString());
+            assertTrue(log.lines().stream().noneMatch(line -> line.contains("TEST-private")), log.lines().toString());
+        }
+        ReviewFailed failed = assertInstanceOf(ReviewFailed.class, fx.emitted.getLast());
+        assertTrue(failed.retryable());
+        assertTrue(failed.error().contains("HTTP 502"), failed.error());
+        assertFalse(failed.error().contains("TEST-private"), failed.error());
 
         sink.bodyFailure = null;
         fx.postOneFinding(sink);
@@ -110,6 +164,8 @@ class ReviewWorkerKeptReviewTest {
 
         private final int status;
         private int finds;
+        /** Thrown by every update of a review's body; null = never. */
+        private RuntimeException bodyFailure;
 
         Unreadable(int status) {
             this.status = status;
@@ -120,6 +176,35 @@ class ReviewWorkerKeptReviewTest {
         public Optional<PostedReview> findReview(RepoRef repo, long prId, String headCommit, ReviewSubmission review) {
             finds++;
             throw new GitHubApiException(status, "GET", "/user", "TEST-private answer");
+        }
+
+        @Override
+        public void updateReviewBody(RepoRef repo, long prId, String reviewRef, String bodyMd) {
+            if (bodyFailure != null) {
+                throw bodyFailure;
+            }
+            super.updateReviewBody(repo, prId, reviewRef, bodyMd);
+        }
+    }
+
+    /** A forge whose list of reviews can be read, but shows the posted review only after some empty looks. */
+    private static final class ListedLate extends ReviewWorkerTest.RecordingSink {
+
+        private final CommentsPosted posted;
+        private final int emptyLooks;
+        private int finds;
+
+        ListedLate(CommentsPosted posted, int emptyLooks) {
+            this.posted = posted;
+            this.emptyLooks = emptyLooks;
+            nativeReviews = true;
+        }
+
+        @Override
+        public Optional<PostedReview> findReview(RepoRef repo, long prId, String headCommit, ReviewSubmission review) {
+            finds++;
+            return finds <= emptyLooks ? Optional.empty() : Optional.of(new PostedReview(posted.reviewRef(),
+                    posted.postedVerdict(), Map.of(UncertainPostFixture.KEY_A2, posted.inline().getFirst().threadRef())));
         }
     }
 }

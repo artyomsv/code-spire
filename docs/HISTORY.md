@@ -4928,8 +4928,10 @@ saved the review with its 56 inline comments, but the answer was lost, no try wa
 - A review that GitHub shows only after the last look still fails the round when no try is left.
 - A review that GitHub confirmed, or that the worker's own mark names, is kept when its comments cannot be read or are not
   listed yet, after the same looks. Its findings are then listed in its body as not posted inline. When that update of the
-  body fails too, the round still completes. It fails only for a finding that was to be posted by itself and is nowhere on
-  the pull request.
+  body fails too, the round still completes. The try fails only when the worker does not know that the review was sent with
+  its comments, because then a finding may be nowhere on the pull request.
+- The reads that look for a review accept an answer from the configured GitHub address only, never from another host that it
+  redirects to.
 - The failure that is reported after a look holds the kind of the fault and its HTTP status, never a part of GitHub's answer.
 - The worker keeps whether a review was sent with its comments or as a body only (`ReviewForm`). Before, a review
   without visible comments was always read as body-only, and its comments were posted again one by one.
