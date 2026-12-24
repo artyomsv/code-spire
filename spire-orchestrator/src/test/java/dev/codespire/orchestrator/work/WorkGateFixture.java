@@ -26,6 +26,36 @@ abstract class WorkGateFixture extends WorkPolicyFixture {
     }
     long resolved() {return store.history(itemId).stream().map(e->(WorkItemEvent)e.payload()).filter(e->"GATE_RESOLVED".equals(e.milestone())).count();}
 
+    WorkGate planGate() throws Exception {
+        configureClamp();var running=startSpecification();assertEquals(200,transitions.complete(itemId,completed(running)).status());
+        var item=store.load(itemId);assertEquals("waiting_approval",item.workflowStatus());return item.gate();
+    }
+    String command(WorkGate gate) {return "/approve "+gate.id()+" "+gate.generation()+" "+(gate.artifact()==null?"-":gate.artifact());}
+
+    /** A comment on the ticket as GitHub sends it; {@code createdAt} null leaves its time out. */
+    record TicketComment(long id,String text,String actor,java.time.Instant createdAt) {}
+
+    WorkSourceDelivery comment(String text,String actor,String key)throws Exception {
+        return comment(new TicketComment(70001,text,actor,null),key);
+    }
+    WorkSourceDelivery comment(TicketComment written,String key)throws Exception {
+        var root=mapper.createObjectNode().put("action","created");root.set("issue",ticket());
+        root.putObject("repository").put("id",10001).put("full_name",scope);
+        var comment=root.putObject("comment").put("id",written.id()).put("body",written.text());
+        comment.putObject("user").put("id",Long.parseLong(written.actor()));
+        if(written.createdAt()!=null)comment.put("created_at",written.createdAt().toString());
+        byte[] body=mapper.writeValueAsBytes(root);var mac=javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec(SECRET.getBytes(java.nio.charset.StandardCharsets.UTF_8),"HmacSHA256"));
+        var signal=new dev.codespire.worksource.github.GitHubWorkIngress(SECRET,mapper).translate(Map.of("X-GitHub-Event","issue_comment",
+                "X-Hub-Signature-256","sha256="+HexFormat.of().formatHex(mac.doFinal(body))),body,forge.baseUrl()).getFirst();
+        return new WorkSourceDelivery(repository,source,UUID.randomUUID(),1,"github",forge.baseUrl(),sources.get(source).orElseThrow().repository(),
+                key,signal);
+    }
+    /** The replies waiting to be posted on the ticket. */
+    long replies() throws Exception {
+        return count("SELECT count(*) FROM work_tracker_outbox WHERE work_item_id=? AND effect_class='reply'",itemId);
+    }
+
     WorkGate landGate() throws Exception {
         reviewer=UUID.fromString(providers.create(new ProviderInput("TEST-reviewer-"+UUID.randomUUID(),"github",forge.baseUrl(),
                 "bearer",null,"TEST-review-token","900002",true,List.of(),"TEST-renamed-reviewer",null,"REVIEWER")).id());
@@ -49,7 +79,8 @@ abstract class WorkGateFixture extends WorkPolicyFixture {
         forge.stubFor(get(urlEqualTo("/repos/"+scope+"/pulls/42")).willReturn(okJson("{\"number\":42,\"state\":\"open\",\"merged\":false,\"head\":{\"ref\":\""+BRANCH+"\",\"sha\":\""+HEAD+"\"},\"base\":{\"ref\":\"main\"}}")));
     }
     IntegrationEvent.RepositoryActivity event(String kind,String actor) {
-        return new IntegrationEvent.RepositoryActivity(sources.get(source).orElseThrow().repository(),kind,actor,"refs/heads/"+BRANCH,HEAD,42,"17",null,false);
+        return new IntegrationEvent.RepositoryActivity(sources.get(source).orElseThrow().repository(),kind,actor,"refs/heads/"+BRANCH,HEAD,42,"17",
+                "comment".equals(kind)?"70017":null,false);
     }
     void append(WorkItemEvent item) {
         QuarkusTransaction.requiringNew().run(()->{try(var c=dataSource.getConnection()){store.appendDecision(c,store.history(itemId),item,"TEST-fixture");}

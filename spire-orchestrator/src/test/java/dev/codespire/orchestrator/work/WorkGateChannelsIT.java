@@ -12,31 +12,19 @@ import static org.junit.jupiter.api.Assertions.*;
 /** The real aggregate, authority reads and PostgreSQL projections; the forge is TEST WireMock. */
 @QuarkusTest
 class WorkGateChannelsIT extends WorkGateFixture {
-    WorkGate planGate() throws Exception {
-        configureClamp();var running=startSpecification();assertEquals(200,transitions.complete(itemId,completed(running)).status());
-        var item=store.load(itemId);assertEquals("waiting_approval",item.workflowStatus());return item.gate();
+    /** The decision is still open and the item still waits: the comment changed nothing. */
+    private void undecided() {
+        assertEquals(0,resolved());assertEquals("waiting_approval",store.load(itemId).workflowStatus());
+        assertEquals("OPEN",store.load(itemId).gate().state());
     }
-    WorkSourceDelivery comment(String text,String actor,String key)throws Exception {
-        var root=mapper.createObjectNode().put("action","created");root.set("issue",ticket());
-        root.putObject("repository").put("id",10001).put("full_name",scope);
-        var comment=root.putObject("comment").put("id",70001).put("body",text);comment.putObject("user").put("id",Long.parseLong(actor));
-        byte[] body=mapper.writeValueAsBytes(root);var mac=javax.crypto.Mac.getInstance("HmacSHA256");
-        mac.init(new javax.crypto.spec.SecretKeySpec(SECRET.getBytes(java.nio.charset.StandardCharsets.UTF_8),"HmacSHA256"));
-        var signal=new dev.codespire.worksource.github.GitHubWorkIngress(SECRET,mapper).translate(Map.of("X-GitHub-Event","issue_comment",
-                "X-Hub-Signature-256","sha256="+HexFormat.of().formatHex(mac.doFinal(body))),body,forge.baseUrl()).getFirst();
-        return new WorkSourceDelivery(repository,source,UUID.randomUUID(),1,"github",forge.baseUrl(),sources.get(source).orElseThrow().repository(),
-                key,signal);
-    }
-    String command(WorkGate gate) {return "/approve "+gate.id()+" "+gate.generation()+" "+(gate.artifact()==null?"-":gate.artifact());}
 
     @Test void ordinaryApprovingWordsCannotAnswerAnOtherwiseEligibleGate() throws Exception {
         var gate=planGate();assertTrue(sources.get(source).orElseThrow().allowedActors().contains("900123"));
         assertEquals("OPEN",gate.state());assertEquals(1,gate.generation());
         // Only the missing slash distinguishes this prose from the permitted, fully bound command.
         intake.accept(comment(command(gate).substring(1),"900123","TEST-prose"));
-        assertEquals(0,resolved(),"Ordinary approving words must never become a gate answer");
-        assertEquals("suspended",store.load(itemId).workflowStatus());
-        assertEquals(1,count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=?",itemId));
+        undecided();
+        assertEquals(1,count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=? AND outcome='recorded_comment'",itemId));
     }
     @Test void explicitTrackerAnswerUsesTheSameGateAndDeduplicatesBeforeTakeover() throws Exception {
         var gate=planGate();var delivery=comment(command(gate),"900123","TEST-answer");
@@ -48,15 +36,15 @@ class WorkGateChannelsIT extends WorkGateFixture {
     }
     @Test void trackerAnswerCannotBorrowAnotherSourcesMembership() throws Exception {
         var gate=planGate();intake.accept(comment(command(gate),"900456","TEST-outsider"));
-        assertEquals(0,resolved());assertEquals("suspended",store.load(itemId).workflowStatus());
+        undecided();
     }
     @Test void staleGenerationCannotAnswer() throws Exception {
         var gate=planGate();intake.accept(comment(command(gate).replace(" 1 "," 2 "),"900123","TEST-old-generation"));
-        assertEquals(0,resolved());assertEquals("suspended",store.load(itemId).workflowStatus());
+        undecided();
     }
     @Test void anotherArtifactCannotAnswer() throws Exception {
         var gate=planGate();intake.accept(comment(command(gate).replace(" -"," "+"d".repeat(64)),"900123","TEST-other-artifact"));
-        assertEquals(0,resolved());assertEquals("suspended",store.load(itemId).workflowStatus());
+        undecided();
     }
     @Test void recordedTrackerIdentityDoesNotTakeOverAfterRotation() throws Exception {
         execute("UPDATE scm_provider SET bot_account_id='900001' WHERE id=?",account);planGate();
@@ -68,7 +56,8 @@ class WorkGateChannelsIT extends WorkGateFixture {
     @Test void scmIdentityCannotImpersonateTheRecordedTrackerIdentity() throws Exception {
         planGate();var item=store.load(itemId);append(item.controlled(new WorkControl(null,null,null,"900123",null,null,null,null,"900001")));
         intake.accept(comment("TEST human comment","900123","TEST-different-namespace"));
-        assertEquals("suspended",store.load(itemId).workflowStatus());
+        assertEquals(1,count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=? AND outcome='recorded_comment'",itemId));
+        undecided();
     }
 
     void reviewerApproval(String state,String head) {

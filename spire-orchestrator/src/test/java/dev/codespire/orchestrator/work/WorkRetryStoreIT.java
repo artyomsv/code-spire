@@ -83,7 +83,7 @@ class WorkRetryStoreIT extends WorkBuildStoreCase {
         WorkGate gate = store(id).gate();
         WorkSourceRegistry.Source row = sources.get(source).orElseThrow();
         WorkSourceActivity activity = new WorkSourceActivity(comment, "900123",
-                new WorkSourceActivity.GateAnswer(gate.id(), gate.generation(), gate.artifact(), approve));
+                new WorkSourceActivity.GateAnswer(gate.id(), gate.generation(), gate.artifact(), approve)).withoutRestriction();
         return channels.tracker(row, new WorkSourceDelivery(row.repositoryId(), row.id(), null, 0, row.scm().providerType(),
                 row.forgeOrigin(), row.repository(), "TEST-" + comment, new WorkSourceSignal(row.scope(), store(id).issue(), null, activity)));
     }
@@ -99,10 +99,16 @@ class WorkRetryStoreIT extends WorkBuildStoreCase {
 
         assertTheGateIsOpen(id);
         assertEquals(1, count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id = ? AND delivery_id = 'TEST-approve'"
-                + " AND outcome = 'gate_answer:build_store_silent'", id));
+                + " AND outcome = 'command_refused:build_store_silent'", id));
+        assertEquals(1, replies(id), "the person is told to comment again");
 
         assertEquals(id, commented(id, "TEST-reject", false));
         assertEquals("verify_stopped_by_operator", store(id).reason());
+        assertEquals(1, replies(id));
+    }
+
+    private long replies(String id) throws Exception {
+        return count("SELECT count(*) FROM work_tracker_outbox WHERE work_item_id = ? AND effect_class = 'reply'", id);
     }
 
     /** The store went silent after the answer, while the build waited for a slot. */

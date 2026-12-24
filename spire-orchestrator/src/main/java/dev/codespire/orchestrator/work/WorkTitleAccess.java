@@ -129,6 +129,9 @@ class WorkTitleAccess {
         @Override public String comment(WorkIssueLocation issue, String text, String effectId) {
             return ofTicket(Ticket.of(issue), () -> tracker.comment(issue, text, effectId));
         }
+        @Override public String reply(WorkIssueLocation issue, Reply reply) {
+            return ofTicket(Ticket.of(issue), () -> tracker.reply(issue, reply));
+        }
         @Override public String findComment(WorkIssueLocation issue, String text, String effectId) {
             return ofTicket(Ticket.of(issue), () -> tracker.findComment(issue, text, effectId));
         }
