@@ -217,6 +217,8 @@ services:
       # The most memory (MiB) and CPU (millicores) one agent, or one check command, may use.
       SPIRE_RUN_AGENT_MEMORY_MIB: ${SPIRE_RUN_AGENT_MEMORY_MIB:-4096}
       SPIRE_RUN_AGENT_CPU_MILLIS: ${SPIRE_RUN_AGENT_CPU_MILLIS:-2000}
+      # The most processes and threads of the same containers.
+      SPIRE_RUN_AGENT_MAX_TASKS: ${SPIRE_RUN_AGENT_MAX_TASKS:-4096}
       # The run unit's three companion images, published beside the services and defaulting to the SAME
       # tag as this worker, so a unit is never a newer worker driving an older publisher. The worker
       # requires the publisher image (a run unit with no publisher is a run whose work can never leave the

@@ -104,6 +104,16 @@ class SandboxControlsTest {
         }
     }
 
+    /** What a host can bear is the operator's to say. The containers that build nothing do not follow. */
+    @Test
+    void theDeploymentsTaskLimitReachesTheAgentOnly() {
+        DockerRunRuntime limited = new DockerRunRuntime(null, "TEST-egress:1", 1000);
+        RunUnitSpec spec = unit();
+
+        assertEquals(1000L, limited.hostConfigFor(spec, spec.agent()).getPidsLimit());
+        assertEquals(PIDS_LIMIT, limited.hostConfigFor(spec, spec.publisher()).getPidsLimit());
+    }
+
     /**
      * Auto-remove stays OFF, because salvage reads an exit code and a removed container has none.
      *

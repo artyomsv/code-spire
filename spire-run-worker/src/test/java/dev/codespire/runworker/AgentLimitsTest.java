@@ -41,6 +41,9 @@ class AgentLimitsTest {
         assertDoesNotThrow(() -> limits(1024, 500).requireUsable());
         assertRefused("SPIRE_RUN_AGENT_MEMORY_MIB", limits(1023, 500));
         assertRefused("SPIRE_RUN_AGENT_CPU_MILLIS", limits(1024, 499));
+        AgentLimits fewThreads = limits(1024, 500);
+        fewThreads.maxTasks = 511;
+        assertRefused("SPIRE_RUN_AGENT_MAX_TASKS", fewThreads);
     }
 
     private static void assertRefused(String variable, AgentLimits limits) {

@@ -88,8 +88,8 @@ class DockerVerifyIT {
         RunHandle held = held("threads", "true");
         runtime.verifyHeld(held, KEY, verify(held, Duration.ofSeconds(60), "true"), () -> true);
 
-        assertEquals(DockerRunRuntime.AGENT_PIDS_LIMIT, threadLimitOf(held.runId(), "-check-0"));
-        assertEquals(DockerRunRuntime.PIDS_LIMIT, threadLimitOf(held.runId(), "-prepare"));
+        assertEquals(TaskLimits.DEFAULT_AGENT, threadLimitOf(held.runId(), "-check-0"));
+        assertEquals(TaskLimits.HELPER, threadLimitOf(held.runId(), "-prepare"));
     }
 
     @Test void aMissingCheckpointIsReportedFromThePrepareExitCode() {
@@ -249,7 +249,8 @@ class DockerVerifyIT {
     }
 
     private long threadLimitOf(String id, String nameEnd) {
-        var container = verifyResources(id).stream().filter(found -> found.getNames()[0].endsWith(nameEnd)).findFirst().orElseThrow();
+        var container = verifyResources(id).stream().filter(found -> found.getNames()[0].endsWith(nameEnd)).findFirst()
+                .orElseThrow(() -> new AssertionError("no verify container of " + id + " ends in " + nameEnd));
         return runtime.client().inspectContainerCmd(container.getId()).exec().getHostConfig().getPidsLimit();
     }
 

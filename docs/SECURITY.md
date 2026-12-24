@@ -428,8 +428,11 @@ everything else rests on.
 
 Every container of every unit runs with `cap-drop ALL`, `no-new-privileges`,
 a pids limit, and memory and CPU bounds. `SandboxControlsTest` asserts each of them
-reaches all three containers — until it was written, nothing anywhere did. The limit is 512 processes and
-threads; the agent and the check commands have 4096 on Docker, because a Java build needs more than 512.
+reaches all three containers — until it was written, nothing anywhere did. On Docker the clone, prepare and
+publisher containers may have 512 processes and threads, the model and egress proxies 64, a sign-in 256. The
+agent and the check commands may have `SPIRE_RUN_AGENT_MAX_TASKS` (4096), because a Java build needs more than
+512. The host shares its own number between all programs, so slots times this limit must leave room for them.
+On Kubernetes the cluster sets the limit of a pod.
 
 ### The agent's egress goes through a per-run proxy (Docker arm)
 

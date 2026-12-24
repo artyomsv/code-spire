@@ -49,21 +49,26 @@ class CheckedAddressesTest {
     @BeforeEach
     void start() throws Exception {
         before = SSLContext.getDefault();
-        proxyBefore = ProxySelector.getDefault();
-        ProxySelector.setDefault(HttpClient.Builder.NO_PROXY); // The transfer asks this process, and a factory run has a proxy.
         TestCertificate certificate = TestCertificate.of(dir, "dns:" + NAMED + ",ip:" + TestAddresses.ofThisMachine());
         CorporateTransport.trustOnly(certificate.pem());
         server = HttpsServer.create(new InetSocketAddress(0), 0);
         server.setHttpsConfigurator(new HttpsConfigurator(certificate.server()));
         store = new StoreServer(server);
+        // Last, so a start that fails leaves nothing behind. The transfer asks this process, and a factory run has a proxy.
+        proxyBefore = ProxySelector.getDefault();
+        ProxySelector.setDefault(HttpClient.Builder.NO_PROXY);
     }
 
     @AfterEach
     void stop() {
-        store.close();
+        if (proxyBefore != null) {
+            ProxySelector.setDefault(proxyBefore);
+        }
         SSLContext.setDefault(before);
-        ProxySelector.setDefault(proxyBefore);
         javax.net.ssl.HttpsURLConnection.setDefaultSSLSocketFactory(before.getSocketFactory());
+        if (store != null) {
+            store.close();
+        }
     }
 
     @Test

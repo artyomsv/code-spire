@@ -959,7 +959,7 @@ refused `BAD_COMMAND` before an object exists: `kubernetes_cannot_build` (a publ
 `spire-publish` and `spire-publish-held`, or a mount of another run's volume that is not the one checkpoint of a held build's clone), `kubernetes_held_unit_needs_a_hold`, `kubernetes_requires_credential_proxy`, `kubernetes_has_no_host_mounts`, `kubernetes_requires_fetch_host`,
 `inputs_too_large_for_kubernetes` (768 KiB), `environment_too_large_for_kubernetes` and `image_not_pinned` (no tag,
 `latest` or an empty tag, unless a digest pins it). The run namespace is never
-the worker's own. There is no per-unit pid limit; the Docker arm's 512 has no equal here.
+the worker's own. There is no per-unit pid limit; the Docker arm's (`SPIRE_RUN_AGENT_MAX_TASKS` for an agent and a check, 512 for its helpers) has no equal here.
 
 **How a unit ends when something breaks (slice 3).** An image problem fails the start after 120 s, or after the start
 timeout when that is shorter, as `IMAGE_UNAVAILABLE`; an invalid image name fails it at once. A failed start deletes the whole unit; the anchor stays only when a

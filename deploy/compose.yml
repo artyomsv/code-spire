@@ -234,6 +234,8 @@ services:
       # The most memory (MiB) and CPU (millicores) one agent, or one check command, may use.
       SPIRE_RUN_AGENT_MEMORY_MIB: ${SPIRE_RUN_AGENT_MEMORY_MIB:-4096}
       SPIRE_RUN_AGENT_CPU_MILLIS: ${SPIRE_RUN_AGENT_CPU_MILLIS:-2000}
+      # The most processes and threads of the same containers.
+      SPIRE_RUN_AGENT_MAX_TASKS: ${SPIRE_RUN_AGENT_MAX_TASKS:-4096}
       # The run unit's three companion images, by the names CLAUDE.md's local builds give them; this
       # file builds the services and pulls nothing. compose.ghcr.yml defaults the same three to GHCR.
       #
