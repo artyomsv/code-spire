@@ -584,7 +584,16 @@ empty list. GitHub verifies the Actions app on the exact check run, then checks 
 and repository-scoped check-run link. Only the job's `run_id` selects the workflow run. The latest listing must
 contain the original failed job and fit in three pages of 100. Related failures must match the same repository,
 head, run and attempt. Job names remain untrusted. Each job carries separate log and annotation handles.
-Sharing a run proves no aggregation relationship, so GitHub leaves `aggregated` false.
+Sharing a run alone proves no aggregation relationship. GitHub sets `aggregated` only for failed dependencies
+of a verified result-only job. It checks the run ID, attempt, repository, head and workflow path, then reads
+that file at the head. For a pull request the run must identify one matching pair of parents and the file
+must also be identical at the base. Push runs use the pushed head. Other events keep every blocker.
+
+The adapter reads up to 128 KiB of workflow YAML with a nesting limit of 32. It rejects aliases, anchors,
+explicit tags, merges and duplicate keys. Every job in the listing must match a unique definition entry,
+including each literal numeric shard. The supported summary runs unconditionally with explicit dependencies
+and one named step that checks the joined results and exits on any non-success. That step must have failed.
+Missing shards, skipped or cancelled dependencies, and extra work prevent grouping.
 
 Failed or ambiguous reads and truncated listings return incomplete evidence. An invalid candidate can also
 leave verified siblings with `complete=false`. Discovery alone neither adds targets nor removes blockers.
@@ -594,10 +603,14 @@ annotations. Only a check without a concrete fact can request related jobs. If t
 dependencies, only those jobs contribute. Otherwise the prompt identifies same-run failures as possible
 clues. Each contributor's name is checked separately against the reviewed head. Its safe facts stay inside
 the counted check's fence, even if its name is withheld. Discovery stops after one level. The all-checks
-scope uses direct evidence only, including when the branch has no requirements.
+scope, including fallback when the branch has no requirements, uses only the counted jobs' direct evidence.
+A complete, untruncated read with no fact can prompt a metadata lookup. The repair omits a proven summary
+only when every failed dependency matches a counted failure by both handles and has a concrete fact.
+The gate still counts the summary. The remaining repair targets get contiguous numbers before storage and
+rendering. Leaving any of them blocks publication, as does an out-of-range report.
 
-One concrete fact can start a mixed batch. Every counted failure keeps its blocking number, including those
-without diagnostics. With no facts, complete diagnostic reads yield `UNLOCATED` and incomplete reads or
+One concrete fact can start a mixed batch. Independent failures remain blocking even without diagnostics.
+With no facts, complete diagnostic reads yield `UNLOCATED` and incomplete reads or
 discovery yield `INSUFFICIENT`. A generic exit code alone cannot start a repair.
 
 Definitions, discovery, logs and failure annotations share 20 seconds. Direct jobs have first claim on the

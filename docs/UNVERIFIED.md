@@ -3153,3 +3153,12 @@ Check that a missing charge marks only its payer incomplete both while a build a
 and after the run finishes. In a test deployment,
 reassign a run before a price edit commits and verify the new owner refreshes after publication.
 Confirm a failed publication leaves spend intact and a retry delivers the queued change.
+
+### All-checks summary grouping (unverified live)
+
+On an authorized GitHub pull request with all checks counted, record the reviewed head, workflow
+run and attempt. Confirm the bound reviewer can read both parents' workflow files and GitHub returns
+the expected job and failed-step names. Check that the gate counts the summary and failing shards,
+while the repair numbers only the actionable shards when they explain the entire summary. Confirm
+an unresolved shard blocks publication and addressing every blocker allows verification and delivery.
+Record outcomes without raw logs or encrypted reports.

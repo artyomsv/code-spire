@@ -4838,3 +4838,10 @@ The gate, landing decisions and repair dispatch are unchanged.
 A required summary that reports only an exit code can now start one repair with safe diagnostics from
 verified failed jobs in the same run. The gate still owns the blocking numbers. Direct and related
 reads share the same deadline, job budget and log size notice.
+
+### 2026-12-24 — Group verified summaries in all-checks repairs
+
+GitHub Actions repairs can omit a result-only job when all its failing dependencies already have
+actionable blocking targets. The adapter checks the workflow at the reviewed head and the current
+run's failed step and job results. Uncertain mappings keep the summary. Gate counts and landing
+rules stay unchanged. Repair reports use the retained targets' numbers.
