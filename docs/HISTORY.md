@@ -5017,7 +5017,7 @@ with an old digest, `/fix`, and a question. A comment even suspended an item tha
 Now a comment on a ticket changes nothing unless it is a command that answers the open decision. The word alone answers the one open
 decision when the comment is more than 30 seconds newer than it. The comments with a specification, a plan and a preparation end with the complete
 commands. A refused command gets one reply with the reason and the right command, unless only some people can read its comment. On the pull request, a command of
-a person with push access is no takeover either (the `/fix` list decides `/fix` only), and `/approve` there is answered on the ticket. V173 adds the `reply` class to
+a person with push access is no takeover either (the `/fix` list decides `/fix` only), and `/approve` there gets its reply on the ticket when the ticket is in the same GitHub repository. V173 adds the `reply` class to
 the tracker outbox. A specification, plan, reply or post-merge comment, or a ticket close on GitHub or GitLab, is tried again when the reads before the write
 failed or took too long: earlier it stayed uncertain and was never sent. A preparation comment is refused when the ticket still cannot be read at the
 next try, and a Jira transition stays uncertain. Nothing was tried live ([UNVERIFIED.md](UNVERIFIED.md), "Commands on the ticket").

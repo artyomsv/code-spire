@@ -718,7 +718,9 @@ FACTORY `RepositoryActivity` carries optional `attribution` with `bot`, a nullab
 controlled `action` description. Missing attribution on older deliveries or other adapters supplies no
 bot evidence. Authorization and machine matching still use `actorId`. The routing `kind` is unchanged.
 A comment also carries `command` or null: `word`, the word it starts with (`approve`, `reject`, `fix`, `review`, `finding`), and
-`unrestricted`, true only when every reader of the pull request can read the comment. Without it the ticket gets no reply.
+`unrestricted`, true only when every reader of the pull request can read the comment. Without it the ticket gets no reply,
+and with it only when the ticket is in the same repository on a forge whose issues and pull requests have the same readers
+(`WorkCommandReplies.ticketMayAnswer`). The command is settled with its receipt in both cases.
 `fixCommand` keeps its meaning: `/fix` where the deployment accepts it. `SlashCommand` (`spire-worksource`) is the one
 list of these words; a new command must be added there, or it counts as a takeover.
 For verified GitHub activity, only root `sender.type` equal to `Bot` qualifies. Only when the field is

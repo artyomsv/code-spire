@@ -327,10 +327,12 @@ wrote, and a WireMock GitHub.
 - **Restricted comments.** A command in one gets no reply. What marks one comes from each forge's documentation and
   source, not from a delivery captured here: `visibility` and `jsdPublic` on Jira Cloud, `event_type: confidential_note` and the
   header `Confidential Note Hook` on GitLab. A Jira comment with neither field counts as one that everyone reads. If Jira hid the
-  restriction from the factory's account, the reply would be public. A comment that is restricted after the factory read it can still get one.
+  restriction from the factory's account, the reply would be public. A comment that is restricted after the factory read it can still get one,
+  also when its reply still waits to be sent.
   On GitLab a command in an internal note or on a confidential issue has no effect on the ticket, because the factory does not read that hook.
-  The rule compares a comment with the readers of its own ticket or pull request. A command that everyone on a pull request can read is
-  answered on the ticket, also when other people read that ticket.
+- **A command on a pull request.** The ticket answers it only when both are in the same repository on GitHub. That everyone who reads an
+  issue there can read the pull requests comes from GitHub's permission model, and that GitLab sets the two apart (a guest of a private
+  project reads its issues only) from its documentation. Neither was tried with a second account.
 - **Edited comments on Jira.** A text that another person wrote last has no author for the factory, so it has no authority. That Jira
   sends `updateAuthor` comes from its documentation, not from a comment edited here.
 - **Bitbucket.** A command on a pull request is checked with the account id of its writer. No Bitbucket delivery was captured for this.
@@ -346,9 +348,9 @@ wrote, and a WireMock GitHub.
 
 **What would settle it.** On a test repository, for each tracker: open a plan decision, copy the command from the comment, and
 answer. Repeat with the word alone, with an old comment, with a wrong digest and with `/fix`, and count the replies. Write `/fix` in a comment
-for one role on Jira, and `/approve` in an internal note on a GitLab merge request, and see that the ticket gets no reply. Write
-the same commands in an ordinary Jira comment and an ordinary merge request note, and see that each gets one. (`/fix` on a merge
-request never gets a reply on the ticket, so it proves nothing there.) Write a plain
+for one role on Jira, and see that the ticket gets no reply; write it in an ordinary Jira comment, and see that it gets one. Write `/approve` on
+the pull request of a GitHub ticket, and see one reply on the ticket. Write it on the pull request of a Jira ticket and on a GitLab merge
+request, and see that the ticket gets none while the item stays at its decision. Write a plain
 comment on an item at work and on one that is `not_eligible`, and see that nothing changes.
 
 ---

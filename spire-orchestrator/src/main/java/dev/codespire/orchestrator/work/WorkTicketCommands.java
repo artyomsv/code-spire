@@ -26,7 +26,8 @@ import javax.sql.DataSource;
  */
 @ApplicationScoped
 public class WorkTicketCommands {
-    private static final String CHANNEL = "tracker";
+    /** The channel of a comment on the ticket itself. */
+    static final String CHANNEL = "tracker";
     /**
      * How far the tracker's clock may run ahead of this one. The tracker stamps a comment and the factory stamps a
      * decision, so only a comment later than the decision by more than this counts as written after it.

@@ -354,15 +354,20 @@ reply never quotes the comment. The factory never replies to its own account, an
 
 **A comment that only some people can read gets no reply** (artyomsv/code-spire#621). Everyone who can read the ticket can read a reply,
 and the reply names the command. So when the comment is restricted, or the factory cannot tell who may read it, its command does what it does
-in any comment, or is refused with its receipt, and the ticket says nothing. The person sees the state on the dashboard. This holds for
-a command on the pull request too, because its reply goes to the ticket.
+in any comment, or is refused with its receipt, and the ticket says nothing. The person sees the state on the dashboard.
+
+**A command on the pull request** gets its reply on the ticket, so the ticket must have the same readers. That is so only when the ticket is an
+issue of the same GitHub repository. In every other case the command is refused with its receipt, does not suspend the item, and nothing is
+posted: a ticket in Jira or in another repository can have other readers, and on GitLab a guest of a private project reads its issues and not its
+merge requests.
 
 | Tracker | A restricted comment | What the factory does with its command |
 |---|---|---|
 | Jira Cloud | A comment for a role or a group, or an internal comment of a service project | reads it; no reply |
 | GitLab, ticket | An internal note, and every note on a confidential issue. GitLab sends both as **Confidential Note Hook** | does not read it, so the command has no effect |
-| GitLab, merge request | An internal note | reads it when the webhook sends confidential comments; no reply |
-| GitHub, Bitbucket | There is none | replies as usual |
+| GitLab, merge request | An internal note | reads it when the webhook sends confidential comments; no reply, as for every merge request note |
+| GitHub | There is none | replies as usual; for a pull request only when the ticket is in the same repository |
+| Bitbucket, pull request | There is none | reads it; no reply, because its tickets are in Jira |
 
 A comment that waits while its decision is answered, replaced or expired is sent without the commands. A tracker
 to which the factory cannot write comments gets no reply.

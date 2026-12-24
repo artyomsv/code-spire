@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.work.WorkGate;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.worksource.SlashCommand;
+import dev.codespire.worksource.WorkIssueRef;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -17,8 +18,9 @@ import javax.sql.DataSource;
  * quotes the comment: it is built from the command word and a reason the factory chose. Nothing here reads the tracker:
  * an outage must not lose the reply, so {@link WorkSourceEffects} builds the client when it sends the row.
  *
- * <p>Everyone who can read the ticket can read the reply, and it names the command. So a comment that only some people can
- * read, or whose readers are not known, gets its receipt and no reply.
+ * <p>Everyone who can read the ticket can read the reply, and it names the command. So a reply is queued only when the
+ * ticket's readers are known to be able to read the comment: {@link #ticketMayAnswer} is the one place that decides it, for
+ * every caller. Any other command keeps its receipt and gets no reply.
  */
 @ApplicationScoped
 public class WorkCommandReplies {
@@ -30,7 +32,8 @@ public class WorkCommandReplies {
 
     /**
      * @param word the command as {@link SlashCommand} names it
-     * @param unrestricted whether the comment has no readers' limit, as its adapter read it
+     * @param channel where the comment was written: {@link WorkTicketCommands#CHANNEL} for the ticket itself
+     * @param unrestricted whether everyone who reads that place can read the comment, as its adapter read it
      */
     record Refusal(String itemId, String channel, String delivery, String word, String reason, boolean unrestricted) {}
 
@@ -39,18 +42,40 @@ public class WorkCommandReplies {
 
     void refuse(Refusal refusal, WorkActivityPoller.Interval interval) {
         String id = refusal.itemId();
-        boolean enabled = sources.get(store.load(id).sourceId()).filter(WorkSourceRegistry.Source::enabled).isPresent();
+        WorkSourceRegistry.Source source = sources.get(store.load(id).sourceId()).orElse(null);
         QuarkusTransaction.requiringNew().run(() -> {
             try (Connection c = dataSource.getConnection()) {
                 WorkItemTransitions.lockItem(c, id);
                 if (interval != null && !interval.current(c, id)) return;
                 if (!WorkItemControl.receipt(c, id, refusal.channel(), refusal.delivery(), "command_refused:" + refusal.reason())) return;
-                if (!enabled || !refusal.unrestricted()) return;
+                if (source == null || !source.enabled()) return;
                 WorkItemEvent item = store.load(id);
+                if (!ticketMayAnswer(refusal, item.issue().ref(), source)) return;
                 Reader reader = new Reader(UntrustedText.Markup.of(item.issue().ref().type()), clock.now());
                 comments.reply(c, new WorkTicketComments.Reply(id, refusal.channel(), refusal.delivery(), reply(refusal, item.gate(), reader)));
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
+    }
+
+    /**
+     * Whether everyone who can read the ticket can read the comment. The ticket answers a comment on itself, and one on a
+     * pull request only when both are in one repository of one forge, where the same people read both.
+     */
+    static boolean ticketMayAnswer(Refusal refusal, WorkIssueRef ticket, WorkSourceRegistry.Source source) {
+        if (!refusal.unrestricted()) return false;
+        return WorkTicketCommands.CHANNEL.equals(refusal.channel())
+                || source.type().pullRequestsHaveTheReadersOfTickets() && ticketIsInTheRepository(ticket, source);
+    }
+
+    /**
+     * The stored kind, host and repository of the ticket's source against those of the repository the item builds in. The
+     * tracker's own project id ties the ticket to the source; the source's client refuses to send when the forge gives that
+     * name to another project. Two kinds that share no name are two providers, so they never match.
+     */
+    private static boolean ticketIsInTheRepository(WorkIssueRef ticket, WorkSourceRegistry.Source source) {
+        return ticket.type() == source.type() && ticket.origin().equals(source.origin()) && ticket.projectId().equals(source.projectId())
+                && source.type().name().equals(source.scm().name()) && source.origin().equals(source.forgeOrigin())
+                && source.scope().equals(source.repository().full());
     }
 
     /** @param gate the item's decision now: its commands are given only while a ticket can still answer it */

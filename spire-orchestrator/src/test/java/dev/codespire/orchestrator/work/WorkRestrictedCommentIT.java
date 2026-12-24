@@ -66,6 +66,43 @@ class WorkRestrictedCommentIT extends WorkTicketCommandFixture {
         assertEquals(1, replies());
     }
 
+    /** A private repository can have its tickets in a project that more people read. */
+    @Test
+    void aPullRequestCommandIsNotAnsweredOnATicketInAnotherTracker() throws Exception {
+        landGate();
+        ticketsLiveIn("UPDATE work_source SET type='JIRA',origin='https://test-jira.invalid',external_project_id='20002',external_scope='TEST' WHERE id=?");
+        refusedWithNoReply();
+    }
+
+    @Test
+    void aPullRequestCommandIsNotAnsweredOnATicketOfAnotherRepository() throws Exception {
+        landGate();
+        ticketsLiveIn("UPDATE work_source SET external_scope='TEST-other/repository' WHERE id=?");
+        refusedWithNoReply();
+    }
+
+    @Test
+    void aPullRequestCommandIsNotAnsweredOnATicketOfAnotherHost() throws Exception {
+        landGate();
+        ticketsLiveIn("UPDATE work_source SET origin='https://test-forge.invalid' WHERE id=?");
+        refusedWithNoReply();
+    }
+
+    private void ticketsLiveIn(String sql) throws Exception {
+        execute(sql, source);
+        assertTrue(sources.get(source).orElseThrow().enabled(), "only the readers may keep the reply back");
+    }
+
+    /** The command does what it does anywhere: it is settled with its receipt and is no takeover. */
+    private void refusedWithNoReply() throws Exception {
+        channels.activity(repository, event("comment", ALLOWED).withCommand(ActivityCommand.readByEveryone("reject")), "TEST-elsewhere");
+
+        assertEquals("waiting_approval", store.load(itemId).workflowStatus());
+        assertEquals("OPEN", store.load(itemId).gate().state());
+        assertEquals(1, refusedOnThePullRequest());
+        assertEquals(0, replies());
+    }
+
     private long refusedOnThePullRequest() throws Exception {
         return count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=? AND channel='scm'"
                 + " AND outcome='command_refused:command_on_pull_request'", itemId);

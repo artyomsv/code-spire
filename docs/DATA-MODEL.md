@@ -141,7 +141,8 @@ carrying a written specification or plan, bound to the generation and the draft 
 The plan named this migration V97; slice 4 took that number for `ARTIFACT_MISSING`.
 V173 widens the same CHECK with `reply`: the answer to a refused ticket command, bound to the generation. Its id is derived from the
 item, the channel and the delivery, and it commits with that delivery's `work_activity_receipt`, so there is one reply per delivery at most:
-a comment that is restricted, or whose readers are not known, has the receipt and no row.
+a comment that is restricted, or whose readers are not known, has the receipt and no row, and so has a command on a pull request whose
+readers are not the ticket's.
 A comment that offers commands keeps them apart in its encrypted payload (`invitation`: the gate, its version and the text). The outbox adds
 them when it sends the row, while that gate is open, and stores the final text in the same transaction.
 
