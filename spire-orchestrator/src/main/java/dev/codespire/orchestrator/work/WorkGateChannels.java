@@ -45,7 +45,10 @@ public class WorkGateChannels {
             if(gate!=null && gate.generation()==answer.generation() && Objects.equals(gate.artifact(),answer.artifact())) {
                 var result=transitions.answer(new ResolveGate(gate.id(),gate.version(),key,answer.approve(),null,
                         activity.actorId(),ResolveGate.Channel.TRACKER,answer.generation(),answer.artifact()),null,interval);
-                if(result.status()>=500)throw new jakarta.ws.rs.ServiceUnavailableException(result.reason());
+                // Refused for good, although it is a 503: the person comments again when the store answers. An outage lasts hours,
+                // and a comment that is tried again meanwhile is lost with its message, or keeps every later one waiting.
+                boolean isRefused=WorkRetryStores.SILENT.equals(result.reason());
+                if(result.status()>=500 && !isRefused)throw new jakarta.ws.rs.ServiceUnavailableException(result.reason());
                 if("activity_interval_ended".equals(result.reason()))return id;
                 receipt(id,"tracker",key,"gate_answer:"+result.reason());return id;
             }
