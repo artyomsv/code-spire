@@ -75,13 +75,26 @@ only · **CONTEXT** → both set, `side=NEW` by default.
 
 On GitHub the summary is the body of a pull request review (ADR-047), posted with
 `POST …/pulls/{number}/reviews` `{commit_id, event: APPROVE|REQUEST_CHANGES|COMMENT, body, comments[]}`
-with every inline finding in its `comments` array; the issue-comment form above is the legacy path. The
+with up to 50 inline anchor groups in each request; the issue-comment form above is the legacy path. The
 thread ref of such a summary is `review:<id>`: a reply is the next top-level issue comment, and reading
 the thread gives the review body followed by the issue comments created after `submitted_at`. GitLab and
 Bitbucket post the summary as a comment.
 
+The worker groups the final findings by resolved anchor and ranks each group by its most severe
+finding (Blocker, Major, Minor, Info, Nit). Ties and findings within an anchor retain input order.
+GitHub advertises these limits through `CommentSink.reviewLimits()`. Each rendered body and inline
+comment has a budget of 65,000 UTF-8 bytes. Unanchored findings and oversized groups go into body
+lists. Whole entries move to the next body when possible. Longer entries split between Unicode
+code points. Markers, escaping, declined entries and the possible verdict line count toward the limit.
+
+The primary review carries the summary and configured verdict, including the self-review fallback.
+Only this part may release a standing hold. Continuations use COMMENT and carry no verdict line.
+The worker checkpoints each settled part and waits at least 60 seconds before the next submission,
+measured from settlement even after reconciliation. The scheduler resumes the saved post.
+These conservative limits do not establish how GitHub counts content creation.
+
 For a native submission the worker adds `<!-- code-spire-run:<token> -->` and
-`<!-- code-spire-part:1 -->` to the first line. Recovery requires the same pull request, bot,
+`<!-- code-spire-part:N -->` to the first line, starting at 1. Recovery requires the same pull request, bot,
 head and exact first line. Part 1 also accepts the older header with just the matching run token.
 The worker reads root comments by review ID and intended anchor. An incomplete lookup or a missing
 thread leaves delivery unsettled. Only an explicit anchor rejection selects the body-only fallback.

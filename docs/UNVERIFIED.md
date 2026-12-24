@@ -1376,6 +1376,11 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   lost review response, delayed inline visibility, a lost fallback comment response and a lost
   result acknowledgement. Check the same-head Re-run separately and confirm that replaying the
   first command leaves the second review, labels, replies and completed round count unchanged.
+- **Paced GitHub review parts (V166, 2026-12-24)** remain pending live verification. An authorized
+  operator should record the PR, head, run token, part counts, timestamps and outcome for more
+  than 80 publishable findings. Check each finding appears once, one verdict stands, no continuation
+  releases a hold, and the linked work item advances only after the final part. Neither the
+  50-comment ceiling nor the 60-second interval is a measured GitHub quota.
 - **Recovery of a failed review post** (V165, 2026-12-24). Live verification remains pending for
   encrypted retention after exhausted retries, fresh credentials on retry and a safe stop after a
   missing or unreadable command. Check that a same-head Re-run replaces the original hold and that

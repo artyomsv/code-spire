@@ -286,6 +286,13 @@ a lost dispatch until the broker acknowledges it. Each posting retry claims a fr
 aggregate and run under the round lock, and packs the current credential. A storage outage defers the
 claim. If the saved command is missing or unreadable, the run fails with a safe explanation.
 
+V166 adds `post_revision`, `post_part`, `post_resume_at` and `post_wait_reason` to this row.
+A matching `PostProgress` advances the revision and records the settled part, deadline and
+`pacing` without changing the failure attempt. The scheduler leases the due revision in
+`retry_at`. A lost dispatch can be reclaimed with that same revision. Broker acknowledgement
+clears the wait. A scheduled failure advances the revision too. Old results cannot complete,
+fail or delay a newer dispatch. Supersession resets all four fields.
+
 A terminal posting failure sets `failed`, clears the due time and retains the encrypted command.
 Matching completion sets `posted` and removes the command. A change of head or run token retires the
 previous run's hold and resets the phase and due time. The migration recognizes matching V142 holds
@@ -677,7 +684,9 @@ Infra tables (per consuming service):
 Operational state (not projections — ADR-013 guards):
 - Review worker V7 adds `review_part(review_id, head, run_token, part, receipt)`. The first four
   columns form the primary key and bind the Tink ciphertext to its row. A transaction-scoped
-  advisory lock admits one writer per part. Separate commits save the intended anchor groups and
+  advisory lock on the primary admits one writer per run. The encrypted primary holds the
+  rendered pages, current part, dispatch revision, earliest next write and accumulated thread
+  references. A failed bounded submission replays its failure until a new revision arrives. Separate commits save the intended anchor groups and
   body findings, fallback rung, accepted review ID, URL, verdict and thread receipts. No diff or
   credential enters this table. A completed row keeps the final `CommentsPosted` event across
   Re-run so an old delivery can replay its own result without writing to the forge. These rows

@@ -4831,3 +4831,9 @@ A work-item notice refreshes the run rows and totals together from the same deta
   trigger a second copy of a finding. They now delay completion. The orchestrator commits thread
   references, the review snapshot, the aggregate append and hold retirement in one transaction.
   A delayed completion cannot finish the next run. Live verification remains pending.
+
+- **Paced GitHub reviews (V166, 2026-12-24).** Each request carries at most 50 anchor groups,
+  highest severity first. The worker saves the remaining parts and a one-minute deadline.
+  The scheduler resumes with current credentials after a restart. The round stays open until
+  every part settles, then records the primary verdict and all inline threads together.
+  Verification on a live pull request with more than 80 findings remains pending.
