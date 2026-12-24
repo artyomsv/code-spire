@@ -15,6 +15,8 @@ import InternetStep from './InternetStep';
 import { agentInternet, agentInternetKey, type AgentInternetSetting } from './agentInternetApi';
 import LandStep from './LandStep';
 import { landSettings, landSettingsKey, type LandSettings } from './landSettingsApi';
+import FixStep from './FixStep';
+import { fixSettings, fixSettingsKey, type FixSetting } from './fixSettingsApi';
 import { policyKeys } from '../../work-items/workQueries';
 import { invalidateLive } from '../../../liveCache';
 
@@ -24,7 +26,7 @@ interface Props {
   webhooks: { hooks: WebhookRepoView[]; unavailable: boolean; changed: (hooks: WebhookRepoView[]) => void };
 }
 
-interface Loaded { sources: sourcesApi.WorkSource[]; profiles: policyApi.Profile[]; policy: policyApi.Policy; build: BuildDefaults; internet: AgentInternetSetting; land: LandSettings }
+interface Loaded { sources: sourcesApi.WorkSource[]; profiles: policyApi.Profile[]; policy: policyApi.Policy; build: BuildDefaults; internet: AgentInternetSetting; land: LandSettings; fix: FixSetting }
 
 /**
  * Everything that lets a ticket start work on one repository, in the order it has to exist. Each part
@@ -36,22 +38,24 @@ export default function RepositoryFactory({ repository, accounts, webhooks }: Pr
   const [notice, setNotice] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   // Keys shared with the repositories list, the profiles screen and the preparation form: a save here reaches them all.
-  // Each is per repository except the sources, one list for every repository, filtered below.
+  // Each is per repository except the sources, one list for every repository, filtered below. The /fix read is re-read
+  // with the others, because what it lacks is mostly the build setup, saved three steps above it.
   const keys = [sourcesApi.workSourcesKey, policyKeys.profiles(), policyKeys.policy(repository.id), buildDefaultsKey(repository.id),
-    agentInternetKey(repository.id), landSettingsKey(repository.id)];
+    agentInternetKey(repository.id), landSettingsKey(repository.id), fixSettingsKey(repository.id)];
   const sourcesRead = useQuery({ queryKey: sourcesApi.workSourcesKey, queryFn: () => sourcesApi.fetchWorkSources() });
   const profilesRead = useQuery({ queryKey: policyKeys.profiles(), queryFn: () => policyApi.profiles() });
   const policyRead = useQuery({ queryKey: policyKeys.policy(repository.id), queryFn: () => policyApi.policy(repository.id) });
   const buildRead = useQuery({ queryKey: buildDefaultsKey(repository.id), queryFn: () => buildDefaults(repository.id) });
   const internetRead = useQuery({ queryKey: agentInternetKey(repository.id), queryFn: () => agentInternet(repository.id) });
   const landRead = useQuery({ queryKey: landSettingsKey(repository.id), queryFn: () => landSettings(repository.id) });
-  const failure = sourcesRead.error ?? profilesRead.error ?? policyRead.error ?? buildRead.error ?? internetRead.error ?? landRead.error;
+  const fixRead = useQuery({ queryKey: fixSettingsKey(repository.id), queryFn: () => fixSettings(repository.id) });
+  const failure = sourcesRead.error ?? profilesRead.error ?? policyRead.error ?? buildRead.error ?? internetRead.error ?? landRead.error ?? fixRead.error;
   const error = failure ? String(failure) : '';
-  // Shown once all six answered. A re-read that fails afterwards keeps them on screen and says so above them.
+  // Shown once all seven answered. A re-read that fails afterwards keeps them on screen and says so above them.
   const data: Loaded | null = sourcesRead.data !== undefined && profilesRead.data !== undefined && policyRead.data !== undefined
-    && buildRead.data !== undefined && internetRead.data !== undefined && landRead.data !== undefined
+    && buildRead.data !== undefined && internetRead.data !== undefined && landRead.data !== undefined && fixRead.data !== undefined
     ? { sources: sourcesRead.data.filter(source => source.repositoryId === repository.id), profiles: profilesRead.data,
-      policy: policyRead.data, build: buildRead.data, internet: internetRead.data, land: landRead.data } : null;
+      policy: policyRead.data, build: buildRead.data, internet: internetRead.data, land: landRead.data, fix: fixRead.data } : null;
 
   const reload = () => { for (const queryKey of keys) invalidateLive(client, queryKey); };
   const changed = (message?: string) => { setOpen(null); setNotice(message ?? ''); reload(); };
@@ -73,6 +77,7 @@ export default function RepositoryFactory({ repository, accounts, webhooks }: Pr
       <BuildStep key={`build:${data.build.revision}`} repositoryId={repository.id} defaults={data.build} reload={reload} {...shared} />
       <InternetStep key={`internet:${data.internet.revision}`} repositoryId={repository.id} setting={data.internet} reload={reload} {...shared} />
       <LandStep key={`land:${data.land.revision}`} repositoryId={repository.id} settings={data.land} reload={reload} {...shared} />
+      <FixStep key={`fix:${data.fix.revision}`} repositoryId={repository.id} setting={data.fix} reload={reload} {...shared} />
     </ol>
   </div>;
 }

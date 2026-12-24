@@ -80,6 +80,14 @@ describe('land setup reasons (M4 land)', () => {
   });
 });
 
+it.each(['fix_settings_changed', 'fix_settings_required', 'fix_setting_invalid', 'human_takeover'])('%s has a sentence', reason => {
+  expect(workReason(reason)).not.toBe(reason);
+});
+
+it('offers a reload after a stale /fix save', () => {
+  expect(workReason('fix_settings_changed')).toContain('Reload it');
+});
+
 describe('land reasons (M4)', () => {
   it.each(['landed', 'pr_closed_by_human', 'land_head_moved', 'land_checks_timeout', 'land_checks_not_code', 'land_blocked', 'land_pr_draft',
     'land_merge_refused', 'land_merge_method_not_allowed', 'land_fix_attempts_exhausted', 'land_item_limit_reached', 'land_fix_review_blocked',

@@ -5,9 +5,10 @@ import * as sources from '../../work-items/workSourcesApi';
 import * as policies from '../../work-items/workPolicyApi';
 import * as api from '../../../api';
 import * as build from './buildDefaultsApi';
+import * as fix from './fixSettingsApi';
 import * as land from './landSettingsApi';
 import RepositoryFactory from './RepositoryFactory';
-import { account, buildSetup, landSetup, policy, profile, repository, source } from './factoryFixtures';
+import { account, buildSetup, fixSetup, landSetup, policy, profile, repository, source } from './factoryFixtures';
 import { field, renderFactory, step, stubFactoryApis } from './factoryTestSetup';
 import { createQueryClient } from '../../../queryClient';
 
@@ -193,10 +194,10 @@ describe('presets', () => {
 });
 
 describe('land setup', () => {
-  it('what the agent may open, then the Land step, follow Build', async () => {
+  it('what the agent may open, then the Land step and /fix, follow Build', async () => {
     renderFactory();
     expect(await step(5)).toHaveAccessibleName(/^Step 5: How it builds/);
-    for (const [n, name] of [[6, 'What it may open'], [7, 'How it lands']] as const) expect(await step(n)).toHaveAccessibleName(new RegExp(`^Step ${n}: ${name}`));
+    for (const [n, name] of [[6, 'What it may open'], [7, 'How it lands'], [8, 'Fix on a comment']] as const) expect(await step(n)).toHaveAccessibleName(new RegExp(`^Step ${n}: ${name}`));
     expect(land.landSettings).toHaveBeenCalledWith(repository.id);
   });
 
@@ -214,6 +215,21 @@ describe('land setup', () => {
     expect(await screen.findByText(/^squash · a comment on the ticket/)).toBeInTheDocument();
     fireEvent.click(within(await step(7)).getByRole('button', { name: 'Change' }));
     expect(await screen.findByRole('combobox', { name: 'Merge method' })).toHaveValue('squash');
+  });
+});
+
+describe('/fix', () => {
+  it('reads again what it lacks after a save of another step', async () => {
+    vi.mocked(fix.fixSettings).mockResolvedValueOnce(fixSetup({ revision: 1, enabled: true, problem: 'TEST-no build setup.' }))
+      .mockResolvedValue(fixSetup({ revision: 1, enabled: true }));
+    renderFactory();
+    expect(within(await step(8)).getByRole('status')).toHaveTextContent('TEST-no build setup.');
+    vi.spyOn(land, 'saveLandSettings').mockResolvedValue(landSetup({ revision: 1 }));
+    // Every save of the tab re-reads all of it; the land form is the shortest one to send.
+    fireEvent.click(within(await step(7)).getByRole('button', { name: 'Change' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save land setup' }));
+    await waitFor(() => expect(screen.queryByText(/TEST-no build setup/)).toBeNull());
+    expect(within(await step(8)).getByText('on')).toBeInTheDocument();
   });
 });
 
