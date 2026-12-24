@@ -57,6 +57,17 @@ export interface LandFailedCheck { name: string; conclusion: string; title: stri
 /** The head's checks reduced to one verdict; `done` of `total` have finished. */
 export interface LandChecks { state: 'PASSED' | 'PENDING' | 'FAILED' | 'NOT_CODE'; done: number; total: number; failed: LandFailedCheck[] }
 
+/** A review thread that approving land resolves. `document` says that its finding does not block because it is in a document. */
+export interface LandThread { ref: string; loc: string; severity: string; document: boolean }
+
+export type LandBlockRule = 'UNRESOLVED_THREADS' | 'CHANGES_REQUESTED' | 'MISSING_APPROVAL' | 'CODE_OWNER' | 'REQUIRED_CHECK' | 'BRANCH_RULES';
+
+/** One rule that holds the merge. `required` is false when GitHub did not say that the branch demands it. */
+export interface LandBlock { rule: LandBlockRule; required: boolean; have: number | null; need: number | null; items: { name: string; url: string | null }[] }
+
+/** What blocks the merge on GitHub, and the rules that could not be read: those are unknown, never met. */
+export interface LandBlocks { found: LandBlock[]; unread: LandBlockRule[] }
+
 /**
  * Where the land of an approved pull request stands. `message` is GitHub's own words when it refused;
  * `branchDeleted` is false once deleting the branch gave up (note `branch_delete_failed`), null before.
@@ -80,4 +91,13 @@ export interface LandView {
   handedOver: boolean;
   /** Stop land may end the item now: handed over, waiting at land with nothing to move it, or a land that has sent no merge yet. */
   stoppable: boolean;
+  /**
+   * The reviewer's open threads that approving here resolves: of the open land decision, else of the attempt shown. Null when
+   * none were recorded or the approval did not show them; none is resolved then.
+   */
+  threads?: LandThread[] | null;
+  /** How many of them this attempt resolved. */
+  threadsResolved?: number;
+  /** Why GitHub blocked the merge; null when nobody asked. */
+  blocks?: LandBlocks | null;
 }

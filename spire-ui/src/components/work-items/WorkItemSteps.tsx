@@ -11,6 +11,7 @@ import VerifyResult from './VerifyResult';
 import DraftArtifact from './DraftArtifact';
 import StepRows from './StepRows';
 import ReviewFindings from './ReviewFindings';
+import LandBlocks from './LandBlocks';
 import ReviewFixRounds from './ReviewFixRounds';
 import { STEPS_BINDING, workSteps } from './workPreparationApi';
 import { workKeys } from './workQueries';
@@ -182,8 +183,12 @@ function AcceptedUnverified({ item }: { item: Item }) {
 function Land({ item }: { item: Item }) {
   const text = landProgress(item);
   const note = landNote(item.land?.note);
+  const resolved = item.land?.threadsResolved ?? 0;
+  const blocks = item.phase === 'land' && item.land?.handedOver ? item.land.blocks : null;
   return <>
     {text && <p className="factory-note">{text}</p>}
+    {blocks && <LandBlocks blocks={blocks} />}
+    {resolved > 0 && <p className="factory-note">{resolved} review {resolved === 1 ? 'thread' : 'threads'} resolved with this approval</p>}
     {note && <p className="factory-note">{note}</p>}
   </>;
 }
