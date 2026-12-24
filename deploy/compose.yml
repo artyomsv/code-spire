@@ -141,6 +141,8 @@ services:
       # Claude Code is opt-in: unset passes `none`, which the orchestrator reads as "not configured" (an empty
       # value would fail its startup). Set it to the image ./deploy/agent/build-claude-code.sh builds.
       SPIRE_FACTORY_AGENT_IMAGE_CLAUDE_CODE: ${SPIRE_FACTORY_AGENT_IMAGE_CLAUDE_CODE:-none}
+      # The agent images with a toolchain that a repository's build setup may choose, by name. Empty: none.
+      SPIRE_FACTORY_TOOLCHAIN_IMAGES: ${SPIRE_FACTORY_TOOLCHAIN_IMAGES:-}
       # The public model catalog (ai-catalog/README.md). Defaults repeated here because an empty value is not
       # "unset" to Quarkus. `none` uses only the copy built into the image.
       SPIRE_LLM_CATALOG_URL: ${SPIRE_LLM_CATALOG_URL:-https://raw.githubusercontent.com/artyomsv/code-spire/master/ai-catalog/v1/catalog.yaml}
@@ -229,6 +231,9 @@ services:
       # this host; see deploy/README.md, "Several builds at a time", before you raise one.
       SPIRE_RUN_REVIEW_CONCURRENCY: ${SPIRE_RUN_REVIEW_CONCURRENCY:-2}
       SPIRE_RUN_BUILD_CONCURRENCY: ${SPIRE_RUN_BUILD_CONCURRENCY:-1}
+      # The most memory (MiB) and CPU (millicores) one agent, or one check command, may use.
+      SPIRE_RUN_AGENT_MEMORY_MIB: ${SPIRE_RUN_AGENT_MEMORY_MIB:-4096}
+      SPIRE_RUN_AGENT_CPU_MILLIS: ${SPIRE_RUN_AGENT_CPU_MILLIS:-2000}
       # The run unit's three companion images, by the names CLAUDE.md's local builds give them; this
       # file builds the services and pulls nothing. compose.ghcr.yml defaults the same three to GHCR.
       #

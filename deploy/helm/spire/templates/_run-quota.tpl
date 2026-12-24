@@ -28,7 +28,7 @@ older chart, and they have no buildConcurrency. A values file's number arrives a
 
 {{- /*
 Refuses, in runWorker.extraEnv, every name that changes a number of the quota sum below: the slots, the build lane, the
-agent's requests and the run disk. The worker's thread pools read the smallrye names, and an environment variable wins
+agent's requests and limits, and the run disk. The worker's thread pools read the smallrye names, and an environment variable wins
 over the worker's own file: the worker would ask for more than the quota was checked for. The name is compared as the worker reads it, so a spelling with dots is found too. So is one with a profile in front
 (_PROD_SMALLRYE_... is %prod.smallrye...), which wins over the plain name; every profile is refused, not only the
 chart's prod. An extraEnvFrom Secret or ConfigMap cannot be read at render time, and a file of settings or a Java option
@@ -43,6 +43,8 @@ is not looked into (deploy/README.md names them).
     "SPIRE_RUN_BUILD_LANE" "buildLane"
     "SPIRE_RUN_K8S_REQUEST_CPU" "runs.requests.cpu"
     "SPIRE_RUN_K8S_REQUEST_MEMORY" "runs.requests.memory"
+    "SPIRE_RUN_AGENT_CPU_MILLIS" "runs.limits.cpu"
+    "SPIRE_RUN_AGENT_MEMORY_MIB" "runs.limits.memory"
     "SPIRE_RUN_K8S_DISK_SIZE" "runs.disk.size" -}}
 {{- range $i, $e := .Values.runWorker.extraEnv -}}
 {{- $name := regexReplaceAll "[^A-Za-z0-9]" (toString $e.name) "_" | upper -}}
@@ -70,11 +72,34 @@ form, and then nothing is compared with it.
 {{- end -}}
 
 {{- /*
+The limit of one agent as the run worker takes it, whole millicores or Mi. Called with a dict of root and name (cpu or
+memory). It is always compared with the quota, so a form that spire.quantity.* does not read is refused, not skipped. A
+value that is missing is files/unit-sizes.yaml's: helm upgrade --reuse-values brings an older chart's values.
+The least values are the run worker's own (AgentLimits).
+*/ -}}
+{{- define "spire.runWorker.agentLimit" -}}
+{{- $resource := index (dict "cpu" "cpuMillis" "memory" "memoryMi") .name -}}
+{{- $least := index (dict "cpu" 500 "memory" 1024) .name -}}
+{{- $limits := .root.Values.runWorker.runs.limits | default dict -}}
+{{- $value := index $limits .name -}}
+{{- if kindIs "invalid" $value -}}
+{{- $sizes := .root.Files.Get "files/unit-sizes.yaml" | fromYaml -}}
+{{- int (index $sizes.unitPod.agentLimits $resource) -}}
+{{- else -}}
+{{- $read := include (printf "spire.quantity.%s" $resource) (toString $value) -}}
+{{- if or (eq $read "") (lt (atoi (default "0" $read)) $least) -}}
+{{- fail (printf "runWorker.runs.limits.%s is %q; give at least %s, in the form %s." .name (toString $value) (index (dict "cpu" "500m" "memory" "1024Mi") .name) (index (dict "cpu" "2 or 500m" "memory" "4Gi or 512Mi") .name)) -}}
+{{- end -}}
+{{- $read -}}
+{{- end -}}
+{{- end -}}
+
+{{- /*
 What a pod with an agent requests of one resource (files/unit-sizes.yaml has the formula). Called with a dict of pod,
-resource (cpuMillis or memoryMi) and agent, the agent's request as a whole number.
+resource (cpuMillis or memoryMi), agent, the agent's request as a whole number, and limit, the most it may request.
 */ -}}
 {{- define "spire.runQuota.agentPodRequest" -}}
-{{- $agent := min (atoi .agent) (index .pod.agentLimits .resource) -}}
+{{- $agent := min (atoi .agent) .limit -}}
 {{- max (index .pod.leastRequests .resource) (add $agent (index .pod.besideAgent .resource)) -}}
 {{- end -}}
 
@@ -113,13 +138,16 @@ lane off there are no build slots.
 {{- $needs := list (dict "key" "pods" "kind" "count" "need" (add (mul 3 $units) 1)) -}}
 {{- range $name, $resource := dict "cpu" "cpuMillis" "memory" "memoryMi" -}}
 {{- $agent := include (printf "spire.quantity.%s" $resource) (index $runs.requests $name | toString) -}}
+{{- $limit := include "spire.runWorker.agentLimit" (dict "root" $ "name" $name) | atoi -}}
 {{- if $agent -}}
-{{- $unitPod := include "spire.runQuota.agentPodRequest" (dict "pod" $sizes.unitPod "resource" $resource "agent" $agent) | atoi -}}
-{{- $signInPod := include "spire.runQuota.agentPodRequest" (dict "pod" $sizes.signInPod "resource" $resource "agent" $agent) | atoi -}}
+{{- $unitPod := include "spire.runQuota.agentPodRequest" (dict "pod" $sizes.unitPod "resource" $resource "agent" $agent "limit" $limit) | atoi -}}
+{{- $signInPod := include "spire.runQuota.agentPodRequest" (dict "pod" $sizes.signInPod "resource" $resource "agent" $agent "limit" (index $sizes.signInPod.agentLimits $resource)) | atoi -}}
 {{- $unit := add $unitPod (index $sizes.proxyPod.requests $resource) (index $sizes.webPod.requests $resource) -}}
 {{- $needs = append $needs (dict "key" (printf "requests.%s" $name) "kind" $resource "need" (add (mul $units $unit) $signInPod)) -}}
 {{- end -}}
-{{- $unit := add (index $sizes.unitPod.limits $resource) (index $sizes.proxyPod.limits $resource) (index $sizes.webPod.limits $resource) -}}
+{{- /* A smaller agent does not make the pod's limits smaller here: an init container may be the largest one then. */ -}}
+{{- $unitPod := add (index $sizes.unitPod.limits $resource) (max 0 (sub $limit (index $sizes.unitPod.agentLimits $resource))) -}}
+{{- $unit := add $unitPod (index $sizes.proxyPod.limits $resource) (index $sizes.webPod.limits $resource) -}}
 {{- $needs = append $needs (dict "key" (printf "limits.%s" $name) "kind" $resource "need" (add (mul $units $unit) (index $sizes.signInPod.limits $resource))) -}}
 {{- end -}}
 {{- $needs = append $needs (dict "key" "persistentvolumeclaims" "kind" "count" "need" (mul 2 $builds)) -}}

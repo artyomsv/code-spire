@@ -260,6 +260,11 @@ runWorker:
       # link-local address. A label value may not be empty. It holds no key.
       store: {}
     requests: {cpu: 250m, memory: 1Gi}
+    # The most one agent may use, and each check command of a build. The default fits an agent that edits text; a build
+    # that compiles Java needs more (deploy/README.md, "Builds that compile Java"). /tmp is in memory and counts here.
+    # At least 500m and 1024Mi, in the forms 2 or 500m, and 4Gi or 512Mi. Raise limits.cpu and limits.memory of the
+    # quota below with it: every slot counts one agent.
+    limits: {cpu: "2", memory: 4Gi}
     # The run namespace's hard limits (a ResourceQuota). Every key is required; an empty one fails the
     # render. Sized for reviewConcurrency 2 and buildConcurrency 1: one unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
     # 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check adds four small
@@ -318,3 +323,11 @@ factory:
   # null to render nothing for that name.
   agentImages:
     codex: ""
+  # The same agents with a toolchain added, by a name a repository's build setup may choose ("Agent image"): harness
+  # name -> name -> image. A build with a chosen image can compile its work, and its checks run in the same image. A
+  # name with no value: when this chart deploys the run worker, <image.registry>/spire-agent-<harness>-<name> at the
+  # chart's tag; without the run worker it renders nothing. Give an image to use another or to add your own name, or
+  # null to take a name off the list. A name is lower-case letters, digits and dashes, and starts with a letter.
+  toolchainImages:
+    codex:
+      java25: ""

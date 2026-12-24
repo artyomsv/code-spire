@@ -1097,6 +1097,95 @@ check_run_quota_fits() {
         --set runWorker.runs.disk.size=1.5Gi
 }
 
+# The limits of one agent: they reach the run worker as whole numbers, and the quota counts them for every slot.
+check_agent_limits() {
+    local got
+    quota "${WIDE_QUOTA[@]}"
+    got="$(agent_limits)"
+    if [ "$got" = 2000/4096 ]; then
+        pass "an agent has 2000 millicores and 4096 Mi by default"
+    else
+        fail "the default limits of an agent are '$got' (millicores/Mi), expected 2000/4096"
+    fi
+    got="$(agent_limits --set-string runWorker.runs.limits.cpu=4 --set runWorker.runs.limits.memory=8Gi)"
+    if [ "$got" = 4000/8192 ]; then
+        pass "runs.limits reaches the run worker"
+    else
+        fail "the set limits of an agent are '$got' (millicores/Mi), expected 4000/8192"
+    fi
+    # helm upgrade --reuse-values: the older chart's values have no such key. A null removes it, as there.
+    got="$(agent_limits --set runWorker.runs.limits=null)"
+    if [ "$got" = 2000/4096 ]; then
+        pass "missing limits are the default ones"
+    else
+        fail "missing limits are '$got' (millicores/Mi), expected 2000/4096"
+    fi
+    quota "${WIDE_QUOTA[@]}"
+    too_small "an agent limit in a form the quota cannot count" 'runWorker.runs.limits.cpu is "0.5"' \
+        "${QUOTA_ARGS[@]}" --set-string runWorker.runs.limits.cpu=0.5
+    too_small "an agent memory under the least" 'runWorker.runs.limits.memory is "1023Mi"' \
+        "${QUOTA_ARGS[@]}" --set runWorker.runs.limits.memory=1023Mi
+    too_small "an agent limit in extraEnv" 'sets SPIRE_RUN_AGENT_MEMORY_MIB. Set runWorker.runs.limits.memory instead' \
+        --set runWorker.extraEnv[0].name=SPIRE_RUN_AGENT_MEMORY_MIB --set-string runWorker.extraEnv[0].value=8192
+    # 3 units, each with 2 CPUs and 4 GiB more than the smallest quota counts.
+    quota limits.cpu=20999m limits.memory=28864Mi
+    too_small "a quota under the CPUs of larger agents" 'limits.cpu is 20999m and must be at least 21000m' \
+        "${QUOTA_ARGS[@]}" --set-string runWorker.runs.limits.cpu=4 --set runWorker.runs.limits.memory=8Gi
+    quota limits.cpu=21000m limits.memory=28863Mi
+    too_small "a quota under the memory of larger agents" 'limits.memory is 28863Mi and must be at least 28864Mi' \
+        "${QUOTA_ARGS[@]}" --set-string runWorker.runs.limits.cpu=4 --set runWorker.runs.limits.memory=8Gi
+    quota limits.cpu=21000m limits.memory=28864Mi
+    fits "the smallest quota for larger agents" \
+        "${QUOTA_ARGS[@]}" --set-string runWorker.runs.limits.cpu=4 --set runWorker.runs.limits.memory=8Gi
+}
+
+agent_limits() {   # agent_limits <helm args...>
+    local out
+    out="$(run_on "${QUOTA_ARGS[@]}" "$@")" || { printf 'refused: %s' "$(printf '%s\n' "$out" | tail -1)"; return; }
+    printf '%s/%s' "$(env_value "$out" spire-run-worker SPIRE_RUN_AGENT_CPU_MILLIS)" \
+        "$(env_value "$out" spire-run-worker SPIRE_RUN_AGENT_MEMORY_MIB)"
+}
+
+# The agent images with a toolchain: one string in the ConfigMap, which the orchestrator reads.
+toolchains_of() {   # toolchains_of <rendered>
+    object "$1" ConfigMap spire-config | sed -n 's/^  SPIRE_FACTORY_TOOLCHAIN_IMAGES: //p'
+}
+
+check_toolchain_images() {
+    local out got
+    out="$(run_on --set image.tag=1.2.3)"
+    got="$(toolchains_of "$out")"
+    if [ "$got" = '"codex/java25=ghcr.io/artyomsv/spire-agent-codex-java25:1.2.3"' ] \
+        && deployment "$out" spire-orchestrator | matches 'name: SPIRE_FACTORY_TOOLCHAIN_IMAGES'; then
+        pass "with the run worker a toolchain image with no value is the registry's at the chart's tag"
+    else
+        fail "the toolchain images are '$got' with the run worker on, expected the registry's image at 1.2.3 on the orchestrator"
+    fi
+    absent "$out" spire-run-worker SPIRE_FACTORY_TOOLCHAIN_IMAGES
+    got="$(toolchains_of "$(run_on --set factory.toolchainImages.codex.java25=null \
+        --set factory.toolchainImages.test-harness.test-x=TEST-registry/test-agent:1)")"
+    if [ "$got" = '"test_harness/test-x=TEST-registry/test-agent:1"' ]; then
+        pass "a toolchain image that is set is listed, and a null one is not"
+    else
+        fail "the set toolchain image is '$got', expected test_harness/test-x alone"
+    fi
+    got="$(toolchains_of "$(run_on --set factory.agentImages.codex=null)")"
+    if [ -z "$got" ]; then
+        pass "a harness with no agent image offers no toolchain image"
+    else
+        fail "a toolchain image is '$got' for a harness that was taken out"
+    fi
+    if render values-simple.yaml --namespace "$RELEASE_NS" | matches SPIRE_FACTORY_TOOLCHAIN_IMAGES; then
+        fail "a toolchain image is rendered with the run worker off and no value set"
+    else
+        pass "without the run worker a toolchain image with no value renders nothing"
+    fi
+    too_small "a toolchain name the orchestrator cannot read" 'factory.toolchainImages.codex.TEST_x is not a usable name' \
+        --set factory.toolchainImages.codex.TEST_x=TEST-registry/test-agent:1
+    too_small "a toolchain image that holds two" 'which is not one image reference' \
+        --set-string 'factory.toolchainImages.codex.test-x=TEST-registry/a:1\,TEST-registry/b:1'
+}
+
 # A quota one step too small is refused, and the message names the key and the smallest value that fits.
 check_run_quota_refuses() {
     local step key rest
@@ -1148,6 +1237,8 @@ check_run_worker() {
     check_run_slots
     check_run_quota_fits
     check_run_quota_refuses
+    check_agent_limits
+    check_toolchain_images
     check_run_quota_guide
     # A raised timeout with a startupSeconds raised to match passes: the check reads both from the render.
     check_run_worker_pod "$(run_on --set runWorker.extraEnv[0].name=SPIRE_RUN_K8S_UNIT_START_TIMEOUT \
@@ -1637,6 +1728,16 @@ self_test() {
     breaks "a review pool set in extraEnv for a profile" check_run_slots \
         '_PROD_SMALLRYE_MESSAGING_WORKER_REVIEW_RUNS_MAX_CONCURRENCY in extraEnv is not refused' "$rq" \
         's/^{{- \$name = regexReplaceAll .*$//' || broken=1
+    breaks "an agent limit that ignores its value" check_agent_limits "set limits of an agent are '2000/8192'" "$rw" \
+        's/value: {{ include "spire\.runWorker\.agentLimit" (dict "root" \. "name" "cpu") | quote }}/value: "2000"/' || broken=1
+    breaks "a quota that counts the default agent" check_agent_limits 'memory of larger agents is not refused' "$rq" \
+        's/(max 0 (sub \$limit (index \$sizes\.unitPod\.agentLimits \$resource)))/0/' || broken=1
+    breaks "an agent limit set in extraEnv" check_agent_limits 'limit in extraEnv is not refused' "$rq" \
+        's/"SPIRE_RUN_AGENT_MEMORY_MIB"/"TEST_OTHER"/' || broken=1
+    breaks "a toolchain image that ignores the chart's version" check_toolchain_images 'expected the registry' templates/_helpers.tpl \
+        '/define "spire.toolchainImages"/,$s/= include "spire\.runImage" .* -}}/= "TEST-wrong" -}}/' || broken=1
+    breaks "a toolchain image the orchestrator is not told" check_toolchain_images 'on the orchestrator' templates/orchestrator.yaml \
+        's/^- name: SPIRE_FACTORY_TOOLCHAIN_IMAGES$/- name: TEST_OTHER/' || broken=1
     # The guide against the chart: a size that the chart changes and the guide does not, and each number column of the guide.
     breaks "a unit that grew and a guide that did not" check_run_quota_guide "one more build slot was refused" "$sizes" \
         's/limits: {cpuMillis: 2500, memoryMi: 4608}/limits: {cpuMillis: 2500, memoryMi: 4609}/' || broken=1
@@ -1684,8 +1785,8 @@ self_test() {
         's/limits: {cpuMillis: 2500, memoryMi: 4608}/limits: {cpuMillis: 2501, memoryMi: 4608}/' || broken=1
     breaks "a quota check with no least request" check_run_quota_refuses "under the clone's requests is not refused" "$sizes" \
         's/leastRequests: {cpuMillis: 250, memoryMi: 256}/leastRequests: {cpuMillis: 0, memoryMi: 0}/' || broken=1
-    breaks "a quota check that ignores the agent's limits" check_run_quota_fits 'more than its limits was refused' "$sizes" \
-        's/agentLimits: {cpuMillis: 2000, memoryMi: 4096}/agentLimits: {cpuMillis: 9999, memoryMi: 9999}/' || broken=1
+    breaks "a quota check that ignores the agent's limits" check_run_quota_fits 'more than its limits was refused' "$rq" \
+        's/min (atoi \.agent) \.limit/atoi .agent/' || broken=1
     breaks "a quota check with no pod for a sign-in" check_run_quota_refuses 'with pods 9 is not refused' "$rq" \
         's/(add (mul 3 \$units) 1)/(mul 3 $units)/' || broken=1
     breaks "a quota check that counts one claim for a build" check_run_quota_refuses 'persistentvolumeclaims 1 is not refused' "$rq" \
