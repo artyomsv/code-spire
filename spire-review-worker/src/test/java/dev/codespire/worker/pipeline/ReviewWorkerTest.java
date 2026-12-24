@@ -495,6 +495,29 @@ class ReviewWorkerTest {
     }
 
     @Test
+    void aSavedDowngradeAndBodyOnlyRungSurviveALostReviewResponse() {
+        sink.nativeReviews = true;
+        sink.reviewFailures.add(new CommentSink.ReviewVerdictRefused("TEST", null));
+        sink.reviewFailures.add(new CommentSink.ReviewAnchorRejected("TEST", null));
+        sink.loseResponse = true;
+        sink.failInlineTimes = 1;
+        sink.inlineFailure = new TestScmException(422, false, 0);
+        var command = nativeCommand(List.of(finding("src/A.java", 2)), ReviewVerdict.APPROVE, true)
+                .withRunToken("run-2");
+        worker.postComments(command);
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
+        worker.postComments(command);
+        worker.postComments(command);
+        assertEquals(List.of("review", "body"), sink.calls);
+        assertEquals(1, sink.inlineAttempts);
+        assertEquals(ReviewVerdict.COMMENT, lastCommentsPosted().postedVerdict());
+        assertTrue(lastCommentsPosted().inline().isEmpty());
+        assertTrue(sink.reviewPosts.getFirst().comments().isEmpty());
+        assertTrue(sink.updatedReviewBodies.getFirst().contains("msg 2"));
+        assertTrue(sink.updatedReviewBodies.getFirst().contains("**Verdict:** approve"));
+    }
+
+    @Test
     void aLostFallbackResponseIsReadBackBeforeAnySecondInline() {
         sink.nativeReviews = true;
         sink.reviewFailures.add(new CommentSink.ReviewAnchorRejected("TEST", null));
@@ -701,8 +724,7 @@ class ReviewWorkerTest {
 
     @Test
     void aDowngradedMarkWithoutThreadReceiptsStaysUnsettled() {
-        // The first attempt asked APPROVE, the forge refused it (own pull request), COMMENT was accepted, and
-        // the attempt died after the mark. The look-up misses: the mark, not the command, says what stands.
+        // The verdict in the mark says nothing about whether the intended comments were accepted.
         sink.nativeReviews = true;
         idempotency.markPosted(REVIEW_ID, COMMIT, "REVIEW", "review:rv-9:COMMENT");
         worker.postComments(nativeCommand(List.of(finding("src/A.java", 2)), ReviewVerdict.APPROVE, true));

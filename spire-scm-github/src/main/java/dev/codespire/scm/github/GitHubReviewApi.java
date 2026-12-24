@@ -61,19 +61,21 @@ final class GitHubReviewApi {
         } catch (GitHubApiException e) {
             throw classify(e, review);
         }
-        String id = created.path("id").asText("");
-        if (id.isBlank()) {
-            throw new GitHubApiException(200, "POST", path, "2xx response carried no review id");
-        }
+        ReviewVerdict verdict = created.hasNonNull("state")
+                ? verdictOf(created.path("state").asText()) : review.verdict();
+        return receipt(repo, prId, created, verdict, review.comments());
+    }
+
+    private PostedReview receipt(RepoRef repo, long prId, JsonNode row, ReviewVerdict verdict, List<InlineComment> comments) {
+        String id = requiredId(row);
         Map<String, String> threads;
         try {
-            threads = readBack(repo, prId, id, review.comments());
+            threads = readBack(repo, prId, id, comments);
         } catch (RuntimeException incomplete) {
             // Preserve the accepted id even when the GET fails. The worker must settle every anchor.
             threads = Map.of();
         }
-        return new PostedReview(id, review.verdict(), threads,
-                created.path("html_url").asText(null));
+        return new PostedReview(id, verdict, threads, row.path("html_url").asText(null));
     }
 
     /** The per-comment mapping {@code GitHubCommentSink.postInline} uses, without {@code commit_id} (top-level). */
@@ -169,21 +171,24 @@ final class GitHubReviewApi {
         if (botLogin == null || botLogin.isBlank()) {
             throw new CommentSink.LookupIncomplete();
         }
-        String prefix = review.firstLine();
+        String header = review.firstLine();
         JsonNode found = null;
         for (JsonNode row : walkReviews(repo, prId)) {
+            if (!row.isObject() || !row.has("body")) throw new CommentSink.LookupIncomplete();
+            if (!matchesHeader(firstLine(row), header)) continue;
+            if (!row.hasNonNull("commit_id") || !row.path("user").hasNonNull("login")) {
+                throw new CommentSink.LookupIncomplete();
+            }
             if (botLogin.equals(row.path("user").path("login").asText(""))
-                    && headCommit.equals(row.path("commit_id").asText(""))
-                    && matchesHeader(firstLine(row), prefix)) {
+                    && headCommit.equals(row.path("commit_id").asText(""))) {
                 found = row;
             }
         }
         if (found == null) {
             return Optional.empty();
         }
-        String id = requiredId(found);
-        return Optional.of(new PostedReview(id, verdictOf(found.path("state").asText("")),
-                readBack(repo, prId, id, review.comments()), found.path("html_url").asText(null)));
+        if (!found.hasNonNull("state")) throw new CommentSink.LookupIncomplete();
+        return Optional.of(receipt(repo, prId, found, verdictOf(found.path("state").asText()), review.comments()));
     }
 
     private static boolean matchesHeader(String actual, String expected) {
@@ -214,9 +219,15 @@ final class GitHubReviewApi {
             JsonNode rows = client.getJson(commentsPath(repo, prId) + "?per_page=" + PAGE + "&page=" + page);
             checkPage(rows, page);
             for (JsonNode row : rows) {
+                if (!row.hasNonNull("body")) throw new CommentSink.LookupIncomplete();
+                if (!marker.equals(firstLine(row))) continue;
+                if (!row.path("user").hasNonNull("login") || !row.hasNonNull("path")
+                        || !row.hasNonNull("side") || !(row.hasNonNull("original_commit_id") || row.hasNonNull("commit_id"))) {
+                    throw new CommentSink.LookupIncomplete();
+                }
                 if (!row.hasNonNull("in_reply_to_id") && bot.equals(row.path("user").path("login").asText(""))
                         && head.equals(row.path("original_commit_id").asText(row.path("commit_id").asText("")))
-                        && marker.equals(firstLine(row)) && matches(row, anchor)) {
+                        && matches(row, anchor)) {
                     return Optional.of(requiredId(row));
                 }
             }

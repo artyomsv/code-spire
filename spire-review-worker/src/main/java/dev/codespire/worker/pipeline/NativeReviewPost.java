@@ -135,7 +135,14 @@ final class NativeReviewPost {
             if (accepted != null && !accepted.reviewRef().equals(remote.reviewRef())) {
                 throw new CommentSink.LookupIncomplete();
             }
-            accepted = remote;
+            // A later read can omit the URL or show a subsequently dismissed verdict.
+            if (accepted == null) {
+                accepted = remote;
+            } else {
+                accepted = new PostedReview(accepted.reviewRef(),
+                        accepted.verdict() == null ? remote.verdict() : accepted.verdict(), remote.inlineThreads(),
+                        accepted.reviewUrl() == null ? remote.reviewUrl() : accepted.reviewUrl());
+            }
         } else if (accepted == null) {
             accepted = new ReviewPostLadder(sink, command, this::submission, part).post(comments);
             if (accepted == null) return null;

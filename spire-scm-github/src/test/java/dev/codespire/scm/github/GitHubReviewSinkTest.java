@@ -183,7 +183,7 @@ class GitHubReviewSinkTest {
     @Test
     void aReviewIdMissingFromA2xxIsAFailure() {
         server.stubFor(post(urlEqualTo(REVIEWS)).willReturn(okJson("{}")));
-        assertThrows(GitHubApiException.class, () -> sink.postReview(REPO, 42, HEAD,
+        assertThrows(CommentSink.LookupIncomplete.class, () -> sink.postReview(REPO, 42, HEAD,
                 new ReviewSubmission(ReviewVerdict.COMMENT, BODY, List.of())));
     }
 
@@ -285,6 +285,7 @@ class GitHubReviewSinkTest {
         stubReviews("""
                 [{"id":510,"state":"APPROVED","commit_id":"%s","body":"%s","user":{"login":"TEST-bot"}}]
                 """.formatted(HEAD, HEADER));
+        assertEquals("510", sink.findReview(REPO, 42, HEAD, review).orElseThrow().reviewRef());
         stubComments(510, """
                 [{"id":90,"path":"a","line":4,"side":"RIGHT","in_reply_to_id":91},
                  {"id":91,"path":"a","line":4,"side":"RIGHT"}]
