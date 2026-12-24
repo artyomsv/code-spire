@@ -38,6 +38,7 @@ public class WorkRunWorker {
     @Inject StoredBuilds stored;
     @Inject KeptWorkUploads uploads;
     @Inject StoredReads reads;
+    @Inject WorkInHand hand;
     @ConfigProperty(name="spire.run.orphan-stale-after-seconds") long staleAfterSeconds;
     private final ActiveWork<String> active=new ActiveWork<>();
     /** Keys a publication's own credential apart from the build's, under the same run id. */
@@ -181,12 +182,7 @@ public class WorkRunWorker {
         flushResults();
         try {new LeftPublishers(this,publication).remove();} // After the reports, as in publish.
         catch(RuntimeException failure){LOG.warn("the publishers that were left could not be read",WithoutText.of(failure));}
-        dropFromDisk(publication); // Last: a store that hangs must not hold up a removal or a report.
-    }
-
-    private void dropFromDisk(PublicationRuntime publication) {
-        try {new StoredWork(this).dropFromDisk(publication);}
-        catch(RuntimeException failure){LOG.warn("the builds that are in a build store could not be read",WithoutText.of(failure));}
+        new StoredWork(this).dropFromDisk(publication); // Last: a store that hangs must not hold up a removal or a report.
     }
 
     /**

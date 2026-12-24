@@ -28,6 +28,7 @@ final class DispatcherFixture {
 
     private RunDispatcher dispatcher() {
         RunDispatcher d = new RunDispatcher();
+        d.hand = new WorkInHand();
         d.claims = claims;
         d.runtime = runtime;
         d.launcher = launcher;

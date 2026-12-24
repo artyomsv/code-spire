@@ -89,7 +89,12 @@ final class HeldPublication {
         worker.declined.clearGivenBack(id, (binding, permit) -> publication.takeBackPermit(handle, binding, permit));
     }
 
+    /** In hand here as well: a recovery comes without a command. */
     void publish(WorkRunStore.Held held, RunHandle handle) {
+        worker.hand.during(held.execution().runId(), () -> observeAndRecord(held, handle));
+    }
+
+    private void observeAndRecord(WorkRunStore.Held held, RunHandle handle) {
         String id = held.execution().runId();
         holdSecrets(held);
         // Register the retained handle before publisher creation so control can find this run again.

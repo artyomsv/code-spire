@@ -63,6 +63,8 @@ public class RunControlListener {
 
     @Inject WorkRunWorker workRuns;
 
+    @Inject WorkInHand hand;
+
     @Incoming("run-control-in")
     @Blocking(ordered = false)
     public void onControl(RunCommand command) {
@@ -91,7 +93,7 @@ public class RunControlListener {
             return;
         }
         if (command instanceof RunCommand.PublishWorkRun publication) {
-            workRuns.publish(publication);
+            hand.during(publication.runId(), () -> workRuns.publish(publication));
             return;
         }
         if (command instanceof RunCommand.CancelRun cancel) {

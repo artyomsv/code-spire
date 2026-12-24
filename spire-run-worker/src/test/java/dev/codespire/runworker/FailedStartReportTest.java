@@ -49,6 +49,7 @@ class FailedStartReportTest {
 
     private void runFailsToStart() {
         ReviewRunDispatcher dispatcher = new ReviewRunDispatcher();
+        dispatcher.hand = new WorkInHand();
         dispatcher.claims = claims;
         dispatcher.runtime = runtime;
         dispatcher.launcher = new NeverStarts();

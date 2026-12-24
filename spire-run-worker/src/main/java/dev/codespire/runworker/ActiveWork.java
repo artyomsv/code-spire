@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -35,5 +36,13 @@ final class ActiveWork<K> {
 
     boolean contains(K id) {
         return inHand.containsKey(id);
+    }
+
+    boolean isEmpty() {
+        return inHand.isEmpty();
+    }
+
+    List<K> names() {
+        return List.copyOf(inHand.keySet());
     }
 }

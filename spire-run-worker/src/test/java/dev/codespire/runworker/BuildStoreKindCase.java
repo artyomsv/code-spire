@@ -145,6 +145,7 @@ abstract class BuildStoreKindCase {
     /** What the observer of a build asks its worker, with the tables in memory. */
     WorkRunWorker worker() {
         WorkRunWorker worker = new WorkRunWorker();
+        worker.hand = new WorkInHand();
         worker.runtime = arm;
         worker.registry = new RunRegistry();
         worker.claims = new RunClaimStore() {

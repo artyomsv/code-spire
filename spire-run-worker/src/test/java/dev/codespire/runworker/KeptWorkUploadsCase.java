@@ -173,6 +173,7 @@ abstract class KeptWorkUploadsCase {
     /** A worker whose database and broker take everything. */
     private WorkRunWorker worker(HeldRunLauncherTest.HeldRuntime arm) {
         WorkRunWorker worker = new WorkRunWorker();
+        worker.hand = new WorkInHand();
         worker.runtime = arm;
         worker.uploads = uploads;
         worker.reads = reads;

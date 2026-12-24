@@ -50,6 +50,9 @@ public class ReviewRunDispatcher {
     RunRegistry registry;
 
     @Inject
+    WorkInHand hand;
+
+    @Inject
     RunFailures failures;
 
     @Inject
@@ -72,11 +75,17 @@ public class ReviewRunDispatcher {
             LOG.warn("nacking an unreadable review run command; the failure strategy dead-letters it");
             return message.nack(new IllegalArgumentException("unreadable review run command"));
         }
+        if (!hand.enter(command.runId())) {
+            // Neither claimed nor acked, so the broker gives the record to the next worker.
+            LOG.infof("run %s: this worker drains; the command is left for the next one", command.runId());
+            return RunExecution.DONE;
+        }
         MDC.put(RunDispatcher.RUN_ID_MDC, command.runId());
         try {
             return handle(message, command);
         } finally {
             MDC.remove(RunDispatcher.RUN_ID_MDC);
+            hand.leave(command.runId());
         }
     }
 

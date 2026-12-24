@@ -31,6 +31,7 @@ class WorkRunWorkerBuildLaneTest {
 
     private WorkRunWorker worker(ArmFakeRuntime runtime) {
         WorkRunWorker worker = new WorkRunWorker();
+        worker.hand = new WorkInHand();
         worker.runtime = runtime;
         worker.stored = new FakeStoredBuilds();
         worker.declined = new FakeDeclinedPermits();

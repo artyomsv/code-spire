@@ -213,6 +213,7 @@ class ReadOnlyRunShutdownTest {
 
     private RunDispatcherTest.Delivery deliverReviewTo(RunLauncher launcher) {
         ReviewRunDispatcher lane = new ReviewRunDispatcher();
+        lane.hand = new WorkInHand();
         lane.claims = claims;
         lane.runtime = runtime;
         lane.launcher = launcher;

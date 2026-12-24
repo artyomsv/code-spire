@@ -44,6 +44,7 @@ class ReviewRunDispatcherTest {
 
     private ReviewRunDispatcher dispatcher() {
         ReviewRunDispatcher d = new ReviewRunDispatcher();
+        d.hand = new WorkInHand();
         d.claims = claims;
         d.runtime = new RunDispatcherTest.FakeRuntime();
         d.launcher = launcher;

@@ -11,6 +11,7 @@ class BuildSlotsTest {
 
     private static BuildSlots slots(String setting, String buildLane) {
         BuildSlots slots = new BuildSlots();
+        slots.hand = new WorkInHand();
         slots.setting = setting;
         slots.reviewSlots = 3;
         slots.buildLane = BuildLaneTest.lane(buildLane);
@@ -42,6 +43,15 @@ class BuildSlotsTest {
     void theSlotsOfAWorkerWithoutTheBuildLaneAreNotOffered() {
         assertEquals(2, slots("2", "on").offered());
         assertEquals(0, slots("2", "off").offered());
+    }
+
+    @Test
+    void theSlotsOfAWorkerThatDrainsAreNotOffered() {
+        BuildSlots slots = slots("2", "on");
+
+        slots.hand.drain();
+
+        assertEquals(0, slots.offered());
     }
 
     @Test

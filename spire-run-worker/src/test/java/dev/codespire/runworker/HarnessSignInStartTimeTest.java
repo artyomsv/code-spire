@@ -28,6 +28,7 @@ class HarnessSignInStartTimeTest {
 
     private HarnessSignInWorker worker() {
         HarnessSignInWorker worker = new HarnessSignInWorker();
+        worker.hand = new WorkInHand();
         worker.runtime = (SignInRuntime) Proxy.newProxyInstance(SignInRuntime.class.getClassLoader(),
                 new Class<?>[] { SignInRuntime.class },
                 (proxy, method, args) -> { throw new AssertionError("no unit may be started: " + method.getName()); });
