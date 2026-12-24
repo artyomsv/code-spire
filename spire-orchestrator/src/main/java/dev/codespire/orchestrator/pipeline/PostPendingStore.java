@@ -62,13 +62,14 @@ public class PostPendingStore {
     void done(PostRun run) {
         update(run, """
                 WITH finished AS (
-                    UPDATE review_status SET post_state = 'posted', retry_at = NULL
+                    UPDATE review_status SET post_state = 'posted', retry_at = NULL,
+                           status = 'completed', stage = %d, updated_at = now()
                      WHERE review_id = ? AND commit_sha = ? AND run_token = ? AND post_state = 'pending'
                     RETURNING review_id, commit_sha, run_token
                 )
                 DELETE FROM review_post_pending p USING finished f
                  WHERE (p.review_id, p.commit_sha, p.run_token) = (f.review_id, f.commit_sha, f.run_token)
-                """, ps -> {});
+                """.formatted(dev.codespire.orchestrator.readmodel.ReviewProjection.STAGE_DONE), ps -> {});
     }
 
     boolean schedule(PostRun run, int attempt, java.time.Instant due) {

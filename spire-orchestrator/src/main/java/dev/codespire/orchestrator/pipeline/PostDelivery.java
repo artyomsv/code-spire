@@ -65,8 +65,14 @@ final class PostDelivery {
 
     void posted(CommentsPosted e) {
         PostRun run = new PostRun(e.reviewId(), e.commit(), e.runToken());
-        if (store == null) project(e);
-        else store.complete(run, () -> project(e));
+        if (store == null) {
+            project(e);
+            return;
+        }
+        if (!store.pending(run)) return;
+        var state = saga.lifecycle.currentState(e.reviewId());
+        if (!state.isReviewing() || !e.commit().equals(state.currentCommit())) return;
+        store.complete(run, () -> project(e));
     }
 
     private void project(CommentsPosted e) {

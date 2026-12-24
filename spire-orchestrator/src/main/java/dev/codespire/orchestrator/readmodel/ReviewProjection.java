@@ -280,6 +280,26 @@ public class ReviewProjection {
         broadcast(reviewId);
     }
 
+    /** Current runs complete in the posting transaction. A delayed event for a legacy run must
+     * never complete a newer request, even if it reused the same head and summary thread. */
+    public void projectCompletion(String reviewId, String commit, String summary, long sequence) {
+        update("""
+                UPDATE review_status SET status = 'completed', stage = ?, updated_at = now()
+                 WHERE review_id = ? AND commit_sha = ? AND last_summary_comment_id = ?
+                   AND post_state IS NULL AND lower(status) = 'reviewing'
+                   AND NOT EXISTS (SELECT 1 FROM event_log WHERE stream_id = ?
+                                   AND event_type = 'ReviewRequested' AND sequence > ?)
+                """, ps -> {
+            ps.setInt(1, STAGE_DONE);
+            ps.setString(2, reviewId);
+            ps.setString(3, commit);
+            ps.setString(4, summary);
+            ps.setString(5, reviewId);
+            ps.setLong(6, sequence);
+        });
+        broadcast(reviewId);
+    }
+
     public void updateStage(String reviewId, int stage) {
         update("UPDATE review_status SET stage = ?, updated_at = now() WHERE review_id = ?", ps -> {
             ps.setInt(1, stage);

@@ -93,15 +93,29 @@ class PostPendingStoreIT {
             }));
             assertTrue(store.pending(run));
             assertEquals(0, completions());
+            projection.projectCompletion(fixtureId, COMMIT, "review:1", 1);
+            assertEquals("reviewing", status());
             store.complete(run, writes);
             store.complete(run, writes);
             assertEquals(1, completions());
+            assertEquals("completed", status());
             assertTrue(store.heldFor(run).isEmpty());
         } finally {
             try (Connection c = dataSource.getConnection();
                  PreparedStatement ps = c.prepareStatement("DELETE FROM review_event WHERE review_id = ?")) {
                 ps.setString(1, fixtureId);
                 ps.executeUpdate();
+            }
+        }
+    }
+
+    private String status() throws Exception {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("SELECT status FROM review_status WHERE review_id = ?")) {
+            ps.setString(1, fixtureId);
+            try (ResultSet rows = ps.executeQuery()) {
+                assertTrue(rows.next());
+                return rows.getString(1);
             }
         }
     }

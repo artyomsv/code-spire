@@ -33,6 +33,12 @@ class DomainEventSinkChecksTest {
     }
 
     @Test
+    void aCompletionCarriesItsHeadSummaryAndStreamPosition() {
+        sink().on(event(new DomainEvent.ReviewCompleted("head", "review:1")));
+        assertEquals(List.of("head/review:1@2"), statuses);
+    }
+
+    @Test
     void aCloseIsStillProjectedCancelled() {
         sink().on(event(new DomainEvent.ReviewCancelled("TEST-closed")));
         assertEquals(List.of("cancelled"), statuses);
@@ -66,6 +72,11 @@ class DomainEventSinkChecksTest {
         sink.projection = new ReviewProjection() {
             @Override
             public void appendEvent(String reviewId, String lane, String type, String detail) {
+            }
+
+            @Override
+            public void projectCompletion(String reviewId, String commit, String summary, long sequence) {
+                statuses.add(commit + "/" + summary + "@" + sequence);
             }
 
             @Override
