@@ -124,11 +124,13 @@ public class WorkRunWorker {
     }
 
     private void claimed(RunCommand.PublishWorkRun request,PublicationRuntime publication,RunHandle unit) {
+        HeldPublication held=new HeldPublication(this,publication);
+        if(!held.clearsTheLastPermit(request,unit))return;
         if(!publications.claim(request)) {
             LOG.warnf("run %s: publication permit was not claimed; binding, head, state, time, cancellation, another build or a running check did not permit it",request.runId());
             return;
         }
-        new HeldPublication(this,publication).publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
+        held.publish(store.find(request.runId()).orElseThrow(()->new IllegalStateException("The claimed run "+request.runId()+" has no row")),unit);
     }
 
     @Scheduled(every="${spire.run.work-recovery:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP,skipExecutionIf=Scheduled.ApplicationNotRunning.class)
@@ -223,12 +225,15 @@ public class WorkRunWorker {
     /**
      * Sends each stored result, but not one of work in hand: that thread still settles its registry entry and its lease,
      * and a check or a permit that the result brings would lose its own. The thread sends it when it has left.
+     * A permit that was given back waits too: the next one would find the build in hand, and nobody would take it.
      */
     public void flushResults() {
         for(RunResult result:store.pendingResults()) {
             if(!active.contains(result.runId()) && results.report(result))store.acknowledged(result);
         }
-        for(var unanswered:declined.unreported())if(results.report(unanswered))declined.reported(unanswered);
+        for(var unanswered:declined.unreported()) {
+            if(!active.contains(unanswered.runId()) && results.report(unanswered))declined.reported(unanswered);
+        }
     }
 
     /**

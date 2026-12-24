@@ -13,6 +13,9 @@ import io.quarkus.test.junit.QuarkusTest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -80,20 +83,63 @@ class HeldBuildGiveBackTest extends HeldBuildCase {
         assertEquals(List.of("ready true"), seen);
     }
 
-    /** Then the next permit reads the same old end once more, and is given back too. */
-    @Test
-    void anArmThatCannotTakeItBackLeavesTheBuildWaiting() {
+    private void theArmRefuses() {
         fixture.runtime.takesBack = attempt -> {
             throw new IllegalStateException("TEST cluster refused");
         };
+    }
 
+    /** The next permit has the same delivery, so the arm would only read the old end again. */
+    @Test
+    void whatTheArmKeptGoesBeforeTheNextPermitIsClaimed() {
+        theArmRefuses();
         fixture.builds.publish(permit);
         assertWaitsAgain(permit);
+        List<String> seen = new ArrayList<>();
+        fixture.runtime.takesBack = attempt -> seen.add(attempt + " " + rowOf(held).state());
+        fixture.runtime.publisher = mayStart -> HeldBuildFixture.PUSHED;
 
-        fixture.runtime.takesBack = takenBack::add;
         fixture.builds.publish(later(permit));
+
+        assertEquals(List.of(permit.permit().deliveryAttemptId() + " ready"), seen);
+        assertEquals(2, publications());
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(held).terminal());
+    }
+
+    @Test
+    void aPermitIsNotClaimedWhileTheArmKeepsTheLastOne() {
+        theArmRefuses();
+        fixture.builds.publish(permit);
+
+        fixture.builds.publish(later(permit));
+
         assertWaitsAgain(later(permit));
-        assertEquals(1, takenBack.size());
+        assertEquals(2, reports().size());
+        assertEquals(1, publications(), "the second permit reached no publisher");
+    }
+
+    /** The report brings the next permit, and that one is lost while this thread has the build in hand. */
+    @Test
+    void theReportWaitsUntilTheArmIsDone() throws Exception {
+        CountDownLatch asked = new CountDownLatch(1);
+        CountDownLatch isDone = new CountDownLatch(1);
+        fixture.runtime.takesBack = attempt -> {
+            asked.countDown();
+            HeldBuildFixture.await(isDone);
+        };
+        Future<?> publishing = threads.submit(() -> fixture.builds.publish(permit));
+        try {
+            HeldBuildFixture.await(asked);
+            assertTrue(declined.isDeclined(permit), "the row is committed already");
+
+            fixture.builds.flushResults();
+
+            assertEquals(List.of(), reports());
+        } finally {
+            isDone.countDown();
+        }
+        publishing.get(30, TimeUnit.SECONDS);
+        assertEquals(List.of(FakeDeclinedPermits.reportOf(permit)), reports());
     }
 
     @Test

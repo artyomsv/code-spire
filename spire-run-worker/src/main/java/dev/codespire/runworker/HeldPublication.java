@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.PublicationKey;
@@ -7,6 +8,7 @@ import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.UnitNotStartedException;
+import dev.codespire.secrets.WithoutText;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
@@ -22,6 +24,9 @@ final class HeldPublication {
 
     private static final String NOT_STARTED = "PUBLICATION_CANCELLED";
 
+    /** Why a publisher that needs a link to the build was not started. */
+    private static final String NO_LINK = "no link to the build could be made";
+
     private final WorkRunWorker worker;
     private final PublicationRuntime publication;
 
@@ -36,6 +41,31 @@ final class HeldPublication {
      * @param mayStart false when it has no link to its build: it is only good to find a publisher that is there
      */
     private record Publisher(RunUnitSpec unit, boolean mayStart) {
+    }
+
+    /**
+     * Before a permit is claimed: an earlier one may have been given back while its publisher could not be removed. When it
+     * still cannot, this permit is not taken either, and the orchestrator sends another.
+     *
+     * @return whether this permit may be claimed
+     */
+    boolean clearsTheLastPermit(RunCommand.PublishWorkRun request, RunHandle handle) {
+        if (!publication.takesBackPermits()) {
+            return true;
+        }
+        try {
+            takeBackPublisher(request.runId(), handle);
+            return true;
+        } catch (RuntimeException left) {
+            LOG.warnf(WithoutText.of(left), "run %s: the publisher of its last permit was not removed; its publication waits",
+                    request.runId());
+            worker.declined.decline(request);
+            return false;
+        }
+    }
+
+    private void takeBackPublisher(String id, RunHandle handle) {
+        worker.declined.clearGivenBack(id, (binding, permit) -> publication.takeBackPermit(handle, binding, permit));
     }
 
     void publish(WorkRunStore.Held held, RunHandle handle) {
@@ -99,9 +129,9 @@ final class HeldPublication {
 
     /**
      * The build store gave no answer and nothing was pushed: the build waits again, and its next permit tries again. The row
-     * is the decision and is committed first. What the arm keeps of this permit is read once more by the next one.
+     * is the decision and is committed first. What the arm still keeps of this permit goes before the next one is claimed.
      */
-    private Optional<RunResult> givenBack(WorkRunStore.Held held, RunHandle handle) {
+    private Optional<RunResult> givenBack(WorkRunStore.Held held, RunHandle handle, String reason) {
         String id = held.execution().runId();
         if (isStopped(held)) {
             return Optional.of(worker.cancelledResult(held.execution(), held.ready()));
@@ -109,12 +139,14 @@ final class HeldPublication {
         if (!worker.declined.giveBack(held.permit())) {
             return Optional.empty();
         }
+        // Before the secrets are forgotten: the reason is the publisher's text.
+        LOG.warnf("run %s: the build store did not give the build to its publisher (%s); nothing was pushed, and the build"
+                + " waits", id, reason);
         LiveSecrets.forget(id + WorkRunWorker.PUBLICATION_SECRETS); // The next permit brings its own.
-        LOG.warnf("run %s: the build store did not give the build to its publisher; nothing was pushed, and the build waits", id);
         try {
-            publication.takeBackPermit(handle, keyOf(held), held.permit().permit().deliveryAttemptId());
+            takeBackPublisher(id, handle);
         } catch (RuntimeException left) {
-            LOG.warnf("run %s: its publisher was not removed (%s); the next permit does it", id, left.getClass().getSimpleName());
+            LOG.warnf(WithoutText.of(left), "run %s: its publisher was not removed; the next permit does it", id);
         }
         return Optional.empty();
     }
@@ -136,7 +168,7 @@ final class HeldPublication {
             return Optional.of(finished(held, null, outcome.blocked()));
         }
         if (outcome.failureCause().filter(NOT_STARTED::equals).isPresent()) {
-            return !publisher.mayStart() && publication.takesBackPermits() ? givenBack(held, handle)
+            return !publisher.mayStart() && publication.takesBackPermits() ? givenBack(held, handle, NO_LINK)
                     : Optional.of(worker.cancelledResult(held.execution(), held.ready()));
         }
         if (!end.salvaged()) {
@@ -150,9 +182,7 @@ final class HeldPublication {
     private Optional<RunResult> endedWithoutAPush(WorkRunStore.Held held, RunHandle handle, PublisherOutcome outcome) {
         // The last cause: an end that nobody read adds its own after it, and then the publisher may have pushed.
         if (outcome.failureCause().filter(STORE_UNAVAILABLE::equals).isPresent() && publication.takesBackPermits()) {
-            LOG.warnf("run %s: its publisher could not read the build store (%s)", held.execution().runId(),
-                    outcome.failureDetail());
-            return givenBack(held, handle);
+            return givenBack(held, handle, outcome.failureDetail());
         }
         return Optional.of(worker.failures.ofPublication(held.execution().execution(), held.permit(),
                 "PUBLISHER_FAILED",
