@@ -11,6 +11,7 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.time.Duration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -86,6 +87,17 @@ class ConnectRelayCloseTest {
         } finally {
             Thread.interrupted(); // The next test runs on this thread.
         }
+    }
+
+    /** The thread that accepts ends only when the door is shut, so a wait for it before that would last to its limit. */
+    @Test
+    void aCloseOfAnIdleRelayDoesNotWaitForTheLimit() throws Exception {
+        long start = System.nanoTime();
+        for (int i = 0; i < 5; i++) {
+            relay().close();
+        }
+
+        assertTrue(System.nanoTime() - start < Duration.ofSeconds(5).toNanos(), "each close waited");
     }
 
     private static boolean isCut(Socket client) throws IOException {
