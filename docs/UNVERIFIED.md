@@ -64,7 +64,7 @@ publisher then read it from the bucket. No build is published twice, also when t
 - **A second Docker host on the same database.** Not supported (artyomsv/code-spire#680), and nothing refuses it.
 - **The upgrade and the rollback on Docker** in docs/HISTORY.md come from reading the code. A publication that an older worker had begun is tested as a row, not with that worker.
 - **Two arms on one database.** That a step of a build of the other arm fails `CHECKPOINT_MISSING`, that a retry starts from the base, and that no link is signed is tested with stand-ins and one query on a real database.
-- **A publisher image that was pruned.** The pull happens after the permit is claimed and can take longer than the permit lives. The delivery then ends as an expired permit, and the item stops. Nothing prevents this.
+- **A publisher image that was pruned.** The pull happens after the permit is claimed and can take longer than the permit lives. The delivery then ends as an expired permit, and the item stops. Nothing prevents this (artyomsv/code-spire#741).
 - **A build whose containers and networks were all pruned during a delivery.** When its publisher was started, the end is reported as `PUBLICATION_UNKNOWN`. This is tested with a stand-in for
   the arm. When it was not started, the orchestrator ends the delivery when the permit ends, and the run worker ends its row after the stale time.
 
@@ -663,7 +663,8 @@ answer of the database is a stand-in.
   at a pod, and it removes only what is its own. When it freezes between an answer and the next call, it can still make objects of a check that another
   worker has ended by then: a claim, a policy, a Secret with the forge credential and a pod that cannot start, or a volume and a container that is not
   started. A web proxy, which holds no forge credential, can even start. The worker removes all of it when it goes on. When it dies
-  first, it stays until the release of the build, on Kubernetes also until the next delivery. There is no fence in the API of Kubernetes or Docker for this.
+  first, it stays until the release of the build. On Kubernetes the next delivery already removes the pod and the policy, but not the Secret.
+  There is no fence in the API of Kubernetes or Docker for this.
 - **A check that nobody can end** (every run worker has the build lane off) is stopped after 2 hours of silence. Tested on the database only.
 - **A worker that gives its check up while it stops** does so on an interrupted thread. That was tested with the test application only. When it
   fails, the check is ended after 10 minutes and not in seconds.
