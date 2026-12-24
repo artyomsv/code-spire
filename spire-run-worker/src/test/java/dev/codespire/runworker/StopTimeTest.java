@@ -56,6 +56,24 @@ class StopTimeTest {
         assertThrows(IllegalStateException.class, () -> StopTime.verify(Duration.ofMillis(49_500), answer, pools));
     }
 
+    /** 50 + 0.5 + 5 + 1 + 1 = 57.5, and the 3 s of the answer bring it over the 60. */
+    @Test
+    void theCheckItselfCountsTheAnswerToADrain() {
+        assertDoesNotThrow(() -> withDrain(0).check(null));
+        assertThrows(IllegalStateException.class, () -> withDrain(5640).check(null));
+    }
+
+    private static StopTime withDrain(long drainSeconds) {
+        StopTime time = new StopTime();
+        time.budget = Duration.ofSeconds(50);
+        time.reviewTimeoutMs = SHIPPED.timeout().toMillis();
+        time.reviewIntervalMs = SHIPPED.checkInterval().toMillis();
+        time.buildTimeoutMs = SHIPPED.timeout().toMillis();
+        time.buildIntervalMs = SHIPPED.checkInterval().toMillis();
+        time.drainSeconds = drainSeconds;
+        return time;
+    }
+
     @Test
     void aPoolWithTheLibrarysOwnValuesIsRefused() {
         assertThrows(IllegalStateException.class, () -> starts(1, SHIPPED, LIBRARY));
