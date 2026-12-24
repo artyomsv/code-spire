@@ -180,14 +180,12 @@ image of the build (`ToolchainImagesTest`, `HarnessCataloguesTest`, `BuildDefaul
 `RunUnitSpecTest`). The limits reach the units and the chart's quota (`AgentLimitsTest`, `render.sh`).
 
 **Not proven.**
-- **No green fast tier in a factory run yet.** On 2026-12-24 a local Docker stack built artyomsv/code-spire#742 with this image. The agent
-  compiled the repository and passed `:spire-arch:test`; its check `testFast` failed, because 512 threads were too few and one test asked the
-  proxy of the run. With both repaired, `testFast` was green in the image by hand (8 GiB, 4 CPUs, a peak of 555 threads, a proxy that opens only the
-  hosts of deploy/README.md). **Evidence:** an acceptance record with a ticket whose own check is green.
+- **One repository, on Docker.** On 2026-12-24 this repository built artyomsv/code-spire#742 in this image and its check `testFast` was green
+  (docs/factory/JAVA-BUILDS-ACCEPTANCE.md). No run on Kubernetes and no `/fix` used the image.
 - **The image.** Gradle ran in it on amd64 only. Maven did not run in it, and nothing ran on arm64. `ApkUpgradeIsNotCachedTest` reads the Dockerfile as one text, so it would not see a stage that loses its upgrade.
-- **The host lists.** The Gradle hosts were enough for this repository in one run. The Maven hosts are from memory of the tool.
+- **The host lists.** The Gradle hosts were enough for this repository in two runs. The Maven hosts are from memory of the tool.
 - **Maven behind the proxy.** Its own HTTP client may not read `http.proxyHost`. Gradle does.
-- **Memory.** That this repository needs more than 4 GiB is read from its `gradle.properties`. The run used 8 GiB, and the agent's container was seen at 2.3 GiB; 4 GiB was not tried.
+- **Memory.** That this repository needs more than 4 GiB is read from its `gradle.properties`. The runs had 8 GiB, and the largest use seen was 3.2 GiB; 4 GiB was not tried.
 - **Two images with different models.** The form, the save and the preparation read the list of the chosen image. This is tested with stand-in
   lists; no two real images with different lists were used.
 - **A corporate CA**, or a corporate proxy used with no proxy of the run between, does not reach a JVM, and nothing tells the operator
@@ -333,7 +331,8 @@ resolve them before the merge, and a merge GitHub still blocks is handed over wi
 `WorkLandThreadsTest`, `GitHubReviewThreadsTest`, `GitHubMergeBlocksTest`, and the dashboard tests of the decision panel and the Land step.
 
 **What is open.**
-- **Nothing ran live.** No real thread was resolved by a land, and no real ruleset was read for the cause.
+- **One pull request ran live** (2026-12-24, docs/factory/JAVA-BUILDS-ACCEPTANCE.md, part 2): two threads were resolved by the land, and one ruleset, a missing
+  approval, was named as the cause. No other rule was read live.
 - **The bot's id in GraphQL.** A thread counts as the bot's own when the `databaseId` of its author equals the account id stored for the
   reviewer. The same comparison is live for `resolvedBy` on a user account. For a GitHub App, whose GraphQL author is a `Bot`, it was not
   tried. If the ids differ, no thread is resolved and the hand-over names it.
@@ -359,7 +358,8 @@ resolve them before the merge, and a merge GitHub still blocks is handed over wi
 **The claim.** A person answers a decision with `/approve` or `/reject` alone, a refused command gets one reply with the right
 command, and no comment on a ticket suspends an item.
 
-**Why nothing catches a fault today.** Nothing here ran against a live tracker. The tests use signed payloads that this project
+**Why little catches a fault today.** Only `/approve` alone on a GitHub ticket ran live (2026-12-24, docs/factory/JAVA-BUILDS-ACCEPTANCE.md). No refused
+command, no reply and no `/reject` did. The tests use signed payloads that this project
 wrote, and a WireMock GitHub.
 
 - **The time of the comment.** The short form compares the forge's clock with the factory's, and allows a difference of 30 seconds. So a
