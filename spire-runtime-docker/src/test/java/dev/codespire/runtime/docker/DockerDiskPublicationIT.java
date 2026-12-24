@@ -46,9 +46,9 @@ class DockerDiskPublicationIT {
         return units.byRole(run.runId(), DockerRunRuntime.DELIVERY).orElseThrow().getState().getStatus();
     }
 
-    /** From the mark on it may have pushed, so nothing may run before it. */
+    /** With Disk selected too. From the mark on it may have pushed, so nothing may run before it. */
     @Test
-    void theMarkIsAskedForBetweenTheCreateAndTheStart() {
+    void aBuildOnTheDiskIsPublishedFromItAfterItsMark() {
         run = units.finished("disk-mark");
         List<String> seen = new ArrayList<>();
 

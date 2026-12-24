@@ -10,6 +10,7 @@ import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.HeldPublish;
 import dev.codespire.runtime.HeldStart;
 import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.RunHandle;
@@ -19,7 +20,6 @@ import dev.codespire.runtime.StoreLink;
 import dev.codespire.runtime.VerifyUnitSpec;
 import java.lang.reflect.Proxy;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -65,7 +65,8 @@ class DockerStoredPublicationGuardsIT {
     }
 
     private Finalization publish(ContainerSpec publisher, HeldStart start) {
-        return units.runtime.publishHeld(run, StoredUnits.KEY, permit, publication(run.runId(), publisher), lines::add, start);
+        return units.runtime.publishHeld(run,
+                new HeldPublish(StoredUnits.KEY, permit, publication(run.runId(), publisher), lines::add, start));
     }
 
     private String stateOfPublisher() {
@@ -162,24 +163,10 @@ class DockerStoredPublicationGuardsIT {
         nothingIsHere("guard-other-run");
         RunUnitSpec other = publication(units.named("guard-other"), reading("true"));
 
-        assertThrows(IllegalArgumentException.class, () -> units.runtime.publishHeld(run, StoredUnits.KEY, permit, other,
-                lines::add, MAY_START));
+        assertThrows(IllegalArgumentException.class, () -> units.runtime.publishHeld(run,
+                new HeldPublish(StoredUnits.KEY, permit, other, lines::add, MAY_START)));
 
         assertEquals(0, units.left(other.runId()));
-    }
-
-    /** With Disk selected the publisher mounts the disk, and nobody is asked for a mark. */
-    @Test
-    void aBuildOnTheDiskIsPublishedFromIt() {
-        run = units.finished("guard-disk");
-        List<String> marks = new ArrayList<>();
-        ContainerSpec publisher = StoredUnits.part("cat /handoff/result", List.of(Mount.readOnly("handoff", "/handoff")));
-
-        Finalization end = publish(publisher, new HeldStart(() -> true, () -> marks.add("mark")));
-
-        assertTrue(end.salvaged(), end.detail());
-        assertEquals(List.of("TEST-bundle"), lines);
-        assertEquals(List.of(), marks);
     }
 
     /** Docker would make an empty volume of that name, and its publisher would read an empty build. */

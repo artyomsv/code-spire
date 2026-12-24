@@ -95,7 +95,7 @@ class DockerRunRuntimeTest {
     void theTimesOfAStoredBuildAreSaid() {
         assertEquals(Duration.ofMinutes(20), new DockerRunRuntime().storedPublishWindow(), "a pull of the image, then the publisher");
         assertEquals(Duration.ofMinutes(11), new DockerRunRuntime().keepWindow());
-        assertEquals(Duration.ofMinutes(30), new DockerRunRuntime().fetchWindow(), "ten for the pull, fifteen for the clone");
+        assertEquals(Duration.ofMinutes(30), new DockerRunRuntime().fetchWindow(), "ten for the pull, fifteen for the clone, five between");
     }
 
     /**
