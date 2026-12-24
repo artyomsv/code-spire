@@ -119,7 +119,7 @@ public class PullRequestFindings {
             lines.add(new Line(closedState(entry), entry.sev(), entry.loc(), firstLine(entry.msg()), false,
                     links.of(entry.threadRef()), null));
         }
-        for (DeferredFindings.DeferredFinding finding : deferred.of(c, reviewId)) {
+        for (DeferredFindings.DeferredFinding finding : deferred.readableOf(c, reviewId)) {
             lines.add(new Line(State.NOT_POSTED, ReviewProjection.severitySlug(finding.severity()),
                     finding.path() + ":" + finding.line(), firstLine(finding.message()), false, null, finding.round()));
         }

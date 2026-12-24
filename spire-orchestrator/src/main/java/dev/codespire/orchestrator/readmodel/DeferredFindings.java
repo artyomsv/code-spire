@@ -13,6 +13,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -112,8 +113,24 @@ public class DeferredFindings {
         }
     }
 
-    /** {@link #of(String)} on the caller's connection; a failed read is the caller's to answer. */
-    List<DeferredFinding> of(Connection c, String reviewId) throws SQLException {
+    /**
+     * {@link #of(String)} on the caller's connection, empty too when they cannot be read. A savepoint keeps the caller's
+     * transaction usable after a failed statement.
+     */
+    List<DeferredFinding> readableOf(Connection c, String reviewId) throws SQLException {
+        Savepoint before = c.getAutoCommit() ? null : c.setSavepoint();
+        try {
+            return of(c, reviewId);
+        } catch (SQLException | RuntimeException e) { // one damaged row never hides the findings that block
+            if (before != null) {
+                c.rollback(before);
+            }
+            LOG.errorf("Could not read the deferred findings of %s (%s)", reviewId, e.getClass().getSimpleName());
+            return List.of();
+        }
+    }
+
+    private List<DeferredFinding> of(Connection c, String reviewId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
                 SELECT round, commit_sha, path, start_line, severity, message FROM review_deferred_finding
                  WHERE review_id = ? ORDER BY round DESC, id

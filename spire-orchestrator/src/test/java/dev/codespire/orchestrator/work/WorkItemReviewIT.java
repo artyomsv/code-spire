@@ -1,13 +1,17 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.review.Decline;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.LineRange;
+import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.PriorFinding;
+import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.contract.review.Severity;
+import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ThreadRef;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.orchestrator.readmodel.CountedReviewFeed;
@@ -39,6 +43,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What the work item page shows of the item's pull request and its newest review (artyomsv/code-spire#624). */
 @QuarkusTest
@@ -200,6 +205,46 @@ class WorkItemReviewIT extends WorkReviewFixFixture {
 
         postedAsThread("9005", 9);
         assertEquals(PULL + "#discussion_r9005", summary(id).findings().getFirst().url());
+    }
+
+    /** The review page shows the rest of the review without them, and so does the step. */
+    @Test
+    void anUnreadableDeferredFindingHidesNoOtherFinding() throws Exception {
+        String id = reviewedOnce();
+        deferred.replaceRound(new DeferredFindings.Round(review, 1, HEAD), List.of(at(30, Severity.MAJOR, "TEST kept back")));
+        assertEquals(3, summary(id).findings().size(), "readable first, so the damage below is what drops it");
+        execute("UPDATE review_deferred_finding SET message='TEST-not-encrypted' WHERE review_id=?", review);
+
+        PullRequestFindings.Summary shown = summary(id);
+
+        assertEquals(List.of("TEST blocker", "TEST lesser"), shown.findings().stream().map(Line::message).toList());
+        assertEquals(1, shown.blocking());
+        assertEquals("changes_requested", shown.verdict());
+    }
+
+    /** Pull request numbers repeat between repositories, and a finding may quote its repository's source. */
+    @Test
+    void anotherRepositorysPullRequestOfTheSameNumberIsNeverShown() throws Exception {
+        String id = reviewedOnce();
+        UUID other = UUID.randomUUID();
+        RepoRef otherRepo = new RepoRef("TEST-other-" + other, "TEST-repo");
+        String otherReview = ReviewIds.reviewId(otherRepo, 901);
+        try {
+            executeWith("INSERT INTO repository (id, scm_type, forge_origin, workspace, slug)"
+                    + " VALUES (?, 'github', 'https://TEST-other.invalid', ?, ?)", other, otherRepo.workspace(), otherRepo.slug());
+            assertTrue(reviews.claimRepository(otherReview, other, otherRepo, 901));
+            reviews.recordOpenFindings(otherReview, new ReviewResult(List.of(at(1, Severity.BLOCKER, "TEST other repository")),
+                    "TEST other review", ModelUsage.of("TEST-review-model", 1, 1), false, false), List.of(), List.of());
+            executeWith("UPDATE review_status SET updated_at = now() + interval '1 hour' WHERE review_id = ?", otherReview);
+
+            PullRequestFindings.Summary shown = summary(id);
+
+            assertEquals(review, shown.id());
+            assertEquals(List.of("TEST blocker", "TEST lesser"), shown.findings().stream().map(Line::message).toList());
+        } finally {
+            execute("DELETE FROM review_status WHERE review_id=?", otherReview);
+            execute("DELETE FROM repository WHERE id=?", other);
+        }
     }
 
     /** The verdict and the links are written last, so each of those writes tells the open pages to read again. */
