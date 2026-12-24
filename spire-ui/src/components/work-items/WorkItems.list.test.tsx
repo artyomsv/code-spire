@@ -92,10 +92,30 @@ it('keeps the count, the ticket and the action of the band apart', async () => {
   const band = within(await screen.findByRole('region', { name: 'Needs you' }));
   expect((await band.findByText('TEST-the scan fails')).tagName).toBe('Q');
   expect(band.getByText('1 item needs you')).toBeInTheDocument();
-  expect(band.getByText('Ticket TEST-0')).toBeInTheDocument();
-  const action = band.getByRole('link', { name: 'Resume, ticket TEST-0' });
+  expect(band.getByText('Ticket TEST-0 · TEST-owner/TEST-repo')).toBeInTheDocument();
+  const action = band.getByRole('link', { name: 'Resume, ticket TEST-0 in TEST-owner/TEST-repo' });
   expect(action.textContent).toBe('Resume');
   expect(action).toHaveAttribute('href', '/work-items/TEST-item-0');
+});
+
+it('tells two tickets with one number in two repositories apart', async () => {
+  const waiting = (index: number, repository: string) => ({ ...item(index), issueKey: '42', repository, workflowStatus: 'suspended' });
+  const items = [waiting(0, 'TEST-owner/TEST-a'), waiting(1, 'TEST-owner/TEST-b')];
+  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items, total: 2, offset: 0, limit: 50, counts: { suspended: 2 } });
+  showList();
+  const band = within(await screen.findByRole('region', { name: 'Needs you' }));
+  expect(band.getByRole('link', { name: 'Resume, ticket 42 in TEST-owner/TEST-a' })).toHaveAttribute('href', '/work-items/TEST-item-0');
+  expect(band.getByRole('link', { name: 'Resume, ticket 42 in TEST-owner/TEST-b' })).toHaveAttribute('href', '/work-items/TEST-item-1');
+  expect(band.getByText('Ticket 42 · TEST-owner/TEST-b')).toBeInTheDocument();
+});
+
+it('names an item whose draft could not be started, with a way to it', async () => {
+  const failed = { ...item(), reason: 'specification_to_write', preparing: false,
+    preparationHealth: { reason: 'preparation_failed', attempts: 1, lastAt: '2026-12-24T00:00:00Z', retryAfter: '2026-12-24T00:00:30Z' } };
+  vi.spyOn(api, 'getWorkItems').mockResolvedValue({ items: [failed], total: 1, offset: 0, limit: 50, counts: { awaiting_input: 1 } });
+  showList();
+  const band = within(await screen.findByRole('region', { name: 'Needs you' }));
+  expect(band.getByRole('link', { name: 'View item, ticket TEST-0 in TEST-owner/TEST-repo' })).toHaveAttribute('href', '/work-items/TEST-item-0');
 });
 
 it('counts an item that the factory prepares as running and shows no band for it', async () => {

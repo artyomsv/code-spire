@@ -145,6 +145,8 @@ interface ListProps {
 
 interface WaitingTicketProps {
   issueKey: string;
+  /** Two repositories can have the same ticket number, so both the text and the button's name carry it. */
+  repository: string;
   /** Absent until the tracker answers. */
   title?: string;
   action: NextAction;
@@ -154,10 +156,10 @@ interface WaitingTicketProps {
  * One ticket of the banner. The ticket and what to do about it are separate elements: written as one sentence, a ticket
  * titled as a fault read as a fault the dashboard reported (artyomsv/code-spire#613).
  */
-function WaitingTicket({ issueKey, title, action }: WaitingTicketProps) {
+function WaitingTicket({ issueKey, repository, title, action }: WaitingTicketProps) {
   return <li>
-    <span className="attn-ticket"><span className="prov-sub">Ticket {issueKey}</span>{title && <q>{title}</q>}</span>
-    <Link className="btn sm" to={action.to} aria-label={`${action.label}, ticket ${issueKey}`}>{action.label}</Link>
+    <span className="attn-ticket"><span className="prov-sub">Ticket {issueKey} · {repository}</span>{title && <q>{title}</q>}</span>
+    <Link className="btn sm" to={action.to} aria-label={`${action.label}, ticket ${issueKey} in ${repository}`}>{action.label}</Link>
   </li>;
 }
 
@@ -170,7 +172,8 @@ function WorkFilters({ list, page, titles }: ListProps) {
   const needs = countOf(page, filterById('needs-you').statuses);
   const actions = page?.items.flatMap(row => {
     const action = nextAction(row, list.repo);
-    return action ? [<WaitingTicket key={row.id} issueKey={row.issueKey} title={titles.get(row.id)} action={action} />] : [];
+    return action ? [<WaitingTicket key={row.id} issueKey={row.issueKey} repository={row.repository}
+      title={titles.get(row.id)} action={action} />] : [];
   });
   return <>
     {needs !== null && needs > 0 && <div className="attn" role="region" aria-label="Needs you">

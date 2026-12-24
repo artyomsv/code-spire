@@ -4840,3 +4840,20 @@ The takeover decision now saves the sender login and action alongside the stable
 observed head. Later SCM deliveries during the suspension get receipts without replacing the cause.
 The dashboard shows that cause and the publication warning beside **Recheck and resume**, including
 after reload. Older decisions keep their recorded ID and note.
+
+## 2026-12-24 — Items the factory prepares by itself
+
+"Needs you" on Work items counted every item at `awaiting_input`, also one whose next step the factory takes by itself, so its
+banner came and went with no decision to make (artyomsv/code-spire#613). `GET /api/work-items` now has a status that is no workflow
+status: `preparing`. It holds a ticket to copy, a specification to write, and a plan to write after the profile approved the
+specification. **For a caller of the API:** `status=awaiting_input` no longer returns these items, and `counts` has them under
+`preparing`. `workflowStatus` did not change; each row and the detail say the same in `preparing`.
+
+A recorded failure of the present generation puts the item back under `awaiting_input`, with the reason in `preparationHealth`. Both
+come from one database snapshot. The draft sweep now records an unexpected fault too, as the copy sweep did; without that row a
+broken item would read as prepared for ever. An open gate is never `preparing`, also under `auto`.
+
+The banner lists each ticket with its number, repository and quoted title, and the action as a button of its own. It names every
+item that waits for input, with **View item** where the list has no better action.
+
+Not live-proven: [UNVERIFIED.md](UNVERIFIED.md), "Items the factory prepares by itself".

@@ -3176,8 +3176,9 @@ An item that waits for the factory's own next step is listed as `preparing` and 
 filter, the counts, the row and the bell against a test database, and the banner in a component test. Not proven live:
 
 - **No flash on a real item.** Label a ticket in a repository that writes its specification, with Spec and Plan on `auto`,
-  and keep Work items open from the label to the first build. "Needs you" and the bell must stay as they were. Repeat it in
-  a repository that copies the ticket.
+  and keep Work items open from the label to the first build. The automatic waits must leave "Needs you" and the bell as
+  they were. A plan that needs a manual review, one that changes a CI workflow for example, opens a gate under `auto` too, and that
+  gate must appear in both. Repeat it in a repository that copies the ticket.
 - **The two seconds in the ticket were not reproduced.** The report names `waiting_approval`. In the code an `auto` phase
   opens no gate that the factory then answers; the item stands at `awaiting_input / plan_to_write` until the next sweep, and
   that is what was changed.

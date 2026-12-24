@@ -122,7 +122,9 @@ export interface NextAction {
   to: string;
 }
 
-// specification_to_write and plan_to_write are not here: the factory writes those drafts itself (M4 slice 3).
+/** The factory writes these drafts itself (M4 slice 3), so they ask a person for nothing until a try has failed. */
+const FACTORY_WRITES = new Set(['specification_to_write', 'plan_to_write']);
+
 const PREPARATION_REASONS = new Set(['specification_required', 'artifacts_changed', 'artifacts_unavailable', 'single_step_plan_required',
   'artifacts_changed_requires_new_decision']);
 
@@ -151,6 +153,9 @@ export function nextAction(item: WorkItemRow, repo = ''): NextAction | null {
   if (item.workflowStatus === 'suspended') return { label: 'Resume', to: `/work-items/${encodeURIComponent(item.id)}` };
   // Every plan step finished empty (M4 slice 3, §6.7): the item offers Stop and Readmit.
   if (item.reason === 'plan_produced_no_change') return { label: 'Stop or readmit', to: `/work-items/${encodeURIComponent(item.id)}` };
+  // Every other wait for input is counted under "Needs you" too, so the row and the banner lead to its cause.
+  if (item.workflowStatus === 'awaiting_input' && (item.preparationHealth || !FACTORY_WRITES.has(item.reason)))
+    return { label: 'View item', to: `/work-items/${encodeURIComponent(item.id)}` };
   return null;
 }
 

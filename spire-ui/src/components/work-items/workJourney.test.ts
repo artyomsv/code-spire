@@ -59,6 +59,16 @@ it('offers no preparation while the factory writes the draft', () => {
   expect(nextAction(row({ phase: 'spec', reason: 'specification_to_write' }))).toBeNull();
   expect(nextAction(row({ phase: 'plan', reason: 'plan_to_write' }))).toBeNull();
 });
+// Counted under "Needs you", so the banner must name it and lead to the reason (artyomsv/code-spire#613).
+it('leads to an item whose draft could not be started', () => {
+  const preparationHealth = { reason: 'preparation_failed', attempts: 1, lastAt: '2026-12-24T00:00:00Z', retryAfter: '2026-12-24T00:00:30Z' };
+  for (const [phase, reason] of [['spec', 'specification_to_write'], ['plan', 'plan_to_write']])
+    expect(nextAction(row({ phase, reason, preparationHealth }))).toEqual({ label: 'View item', to: '/work-items/TEST-item' });
+});
+it('leads to an item that waits for input for any other reason', () => {
+  expect(nextAction(row({ phase: 'land', reason: 'land_blocked' }))?.label).toBe('View item');
+  expect(nextAction(row({ phase: 'spec', reason: 'draft_run_failed' }))?.label).toBe('View item');
+});
 // The server says that the factory takes the next step (artyomsv/code-spire#613); the workflow status alone reads as a person's turn.
 it('asks nobody while the server says the factory prepares the item', () => {
   const waiting = row({ phase: 'spec', reason: 'specification_required' });
