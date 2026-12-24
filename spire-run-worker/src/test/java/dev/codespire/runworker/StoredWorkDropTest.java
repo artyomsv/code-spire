@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RuntimeCallFailedException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,18 +42,19 @@ class StoredWorkDropTest {
         assertEquals(List.of(run), base.builds.dropped);
     }
 
-    /** Not before the ready is stored, and not after another slot may use the build. */
+    /** A removal may take minutes, and nothing sends the result of a run that is still in hand. */
     @Test
-    void theDiskOfAReadyBuildIsFreedAtOnce() {
+    void theDiskOfAReadyBuildIsFreedOnceItsReadyIsSent() {
         base.builds.isConfirmed = true;
         base.builds.answer = StoreAnswer.THERE;
 
         base.execute();
 
-        int freed = base.events.indexOf("drop");
-        assertTrue(base.events.indexOf("build-result") < freed, base.events.toString());
-        assertTrue(freed < base.events.indexOf("preserve"), base.events.toString());
+        List<String> order = base.events.stream()
+                .filter(List.of("build-result", "preserve", "ack-result", "drop")::contains).toList();
+        assertEquals(List.of("build-result", "preserve", "ack-result", "drop"), order);
         assertInstanceOf(RunResult.RunWorkReady.class, base.reported.getLast());
+        assertEquals(List.of(run), base.builds.dropped);
     }
 
     @Test
@@ -154,6 +156,30 @@ class StoredWorkDropTest {
         assertEquals(List.of(), base.builds.dropped);
     }
 
+    /** Each question of a store that hangs costs many seconds, and the next pass comes anyway. */
+    @Test
+    void aSilentStoreIsNotAskedForItsOtherBuildsInOnePass() {
+        base.builds.isConfirmed = true;
+        base.builds.owedDrops = List.of(run, run, run);
+        base.builds.answer = StoreAnswer.NO_ANSWER;
+
+        base.worker.recover();
+
+        assertEquals(2, base.builds.asked, "once for the first build, and once whether the store answers at all");
+    }
+
+    /** A store that lost one object still has the others. */
+    @Test
+    void aStoreThatAnswersIsAskedForEachBuild() {
+        base.builds.isConfirmed = true;
+        base.builds.owedDrops = List.of(run, run, run);
+        base.builds.answer = StoreAnswer.MISSING;
+
+        base.worker.recover();
+
+        assertEquals(4, base.builds.asked);
+    }
+
     @Test
     void aDiskThatWasNotFreedStaysOwed() {
         base.builds.owedDrops = List.of(run);
@@ -164,6 +190,22 @@ class StoredWorkDropTest {
 
         assertTrue(base.events.contains("drop"));
         assertTrue(base.builds.dropped.isEmpty());
+    }
+
+    /** A store that hangs would otherwise hold up every removal that is owed. */
+    @Test
+    void aRemovalThatIsOwedComesBeforeTheStoreIsAsked() {
+        base.terminal = new RunResult.RunFailed(run, "CANCELLED", "TEST superseded", false, null, List.of());
+        base.state = "finished";
+        base.awaiting = List.of(new WorkRunStore.Held(base.command, null, "TEST-unit", "finished", base.ready, base.terminal,
+                null, Instant.now()));
+        base.builds.owedDrops = List.of(run);
+        base.builds.answer = StoreAnswer.THERE;
+
+        base.worker.recover();
+
+        int released = base.events.indexOf("released");
+        assertTrue(released >= 0 && released < base.events.indexOf("drop"), base.events.toString());
     }
 
     /** One disk that the cluster keeps must not keep the disks of all other builds. */

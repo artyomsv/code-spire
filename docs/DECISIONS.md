@@ -9,7 +9,7 @@ Architecture decision records for Code Spire. Newest first.
 **Status:** the setting (artyomsv/code-spire#673) and the messages, tables and commands (artyomsv/code-spire#674) are built (2026-12-23)
 and tested in CI. The settings card also passed a check on a local stack over plain HTTP. On Kubernetes a finished build is put in
 the bucket (artyomsv/code-spire#682, tested in CI on kind) and read from there, and its disk is freed (artyomsv/code-spire#683, built, not
-live-proven). Docker does not use the bucket yet.
+live-proven). Docker does the same since artyomsv/code-spire#675 (built, not live-proven).
 
 **Context.** A finished build waits on disk for its decision: a claim on Kubernetes, a volume on Docker. With several builds at a
 time these disks fill the quota, and a claim ties a build to the node or the zone of its disk. An S3-compatible bucket has
@@ -91,7 +91,7 @@ everything reads it" above.
   only silent. A build that no store confirmed is read from the disk only. The disk is not first, because a claim that is bound to a
   dead node looks whole and its pod would never be placed. "Has the build" means the size that was confirmed: a cut object is never taken before a
   good disk. With an `http` store the disk is first, because until the disk goes somebody may have replaced the object.
-- **The disk goes when the ready is stored.** The run worker asks the store for the size once more, at that moment. Only the same size
+- **The disk goes when the ready is stored.** The run worker sends the ready first, because a removal may take minutes. Then it asks the store for the size once more. Only the same size
   as before frees the disk. No answer, another size or a refused delete keeps it, and a sweep tries again. By then the gate has ended for
   good, a second one included, so no gate can need the claim. The drop takes the lock of the build and is refused while anything uses it.
 - **With an `http` store the size is not enough.** Somebody on the network path can read the PUT link and replace the object with one of the same size. So
@@ -109,7 +109,7 @@ everything reads it" above.
   first the row goes from `publishing` to `ready` and the report is owed, in one transaction; then the worker lets go of the build and sends the report; then the
   arm forgets the permit and removes its pod, under the lock of the build. The report does not wait for the removal: the orchestrator takes it only while the
   permit lives. A next permit that comes during the removal waits up to 30 s for the lock, and is then not taken and asked for again. When the arm could not
-  forget the permit, or the worker died before that, the next permit does it before it is claimed. A pushed build is reported before its unit is removed, for the same reason. The row proves that this is safe: only a give-back leaves a build `ready` with a permit on it. A publisher
+  forget the permit, or the worker died before that, the next permit does it before it is claimed. A pushed build is reported before its unit is removed, for the same reason. The row proves that this is safe: only a give-back leaves a build `ready` with a permit on it, and the row forgets that permit when the arm has cleared it. A publisher
   whose end nobody could read may have pushed. Its permit is never given back, and it is never made twice.
 - **A build that needs a silent store is not sent.** The orchestrator asks the store before it takes Retry build and before it sends a build that starts from a stored one. No answer
   leaves the gate open or the build waiting. Only a run worker knows whether the disk is still there too, so a retry can wait although it could have been read from
@@ -117,6 +117,38 @@ everything reads it" above.
 - **A link that cannot be signed ends nothing.** An earlier call may have started a publisher that pushed. So the worker looks for that
   one without permission to start another.
 - Rejected: a claim that is filled from the store before each reader. It needs the disk space that this change frees, and one more pod.
+
+**Amended 2026-12-24 (artyomsv/code-spire#675, step 4: Docker; built, not live-proven).** The rules above hold for Docker too. These points are different:
+- **The upload has a container of its own.** On Docker the gate runs beside the agent, so it may not get a link. After the agent and the gate have ended,
+  a container with `spire-handoff-store` mounts the handoff read-only and sends the one file that the gate proved. It gets the link and the data key, and
+  nothing of the first publisher's environment, which holds the forge credential. The worker removes it when it has ended, also after a failure. A daemon can refuse that: then the worker logs it, and
+  the container stays with its link and its data key until the next removal of the build. It carries the label of the hold, because one
+  object of a run without it would block each later publication and removal.
+- **Nothing of the build stays.** The drop removes the containers, the volumes and the networks. Kubernetes keeps an anchor with the permit on it; Docker has
+  nothing like it. So a build that a store has needs no unit here: a check, a later step and a permit start without one.
+- **"Is the disk there" is two questions.** A build can start from this one when the handoff volume is there. A check and a publisher also need the ended agent
+  and the first publisher. The drop removes containers first, so a build that is half removed goes to the store. A daemon that gives no answer never means "gone".
+- **The place of a publication is written down and never chosen again.** The run worker writes `publish_from` before it makes the publisher. Without it a
+  worker that starts again could take the other place, and the publisher of the first one may have pushed.
+- **The start of each publisher on Docker is written down too,** also of one that reads the disk, with S3 or Disk selected: an ended container can be pruned while the volume stays.
+  The mark (`publisher_started_at`) is written after the container was made and just before
+  it is started. A container that was only made has done nothing, so a failed create costs nothing. From the mark on the publisher may have pushed, and is only read. When it
+  is gone, for example after `docker container prune`, the delivery ends as `PUBLICATION_UNKNOWN`. Nothing is published a second time.
+  A publication that a worker without these columns had claimed counts as marked, because nobody knows. No mark means that nothing was started: when the disk and the publisher
+  are gone then, the permit goes back. The give-back asks for the missing mark in the same statement, because a start may come meanwhile.
+- **Only the arm that holds a build reads it, a clone too.** The store would give the build to every worker, but the arm that holds it also ends it. On another arm
+  its checkpoint cannot be read, as with Disk: a step fails `CHECKPOINT_MISSING` and a retry starts from the base. No link is signed there. Rejected: `RUNTIME_UNAVAILABLE`. It
+  fails the whole item for the retry of a first build, and a later step would ask for the same start for ever.
+- **A disk goes only after the orchestrator has the ready of the build.** The row says so (`ready_sent_at`), and each removal asks it, on both arms. A ready that was not sent is sent again by each pass.
+- **A permit that is given back:** the row first, then the container. The other order could leave a mark without a container, and that reads as "may have pushed".
+  The ended container holds the forge credential, and no other permit may come. So each pass of the run worker also removes the ones that a dead worker or a refusal left.
+- **An `http` store with IPv6 only keeps every disk here too.** A clone on Docker could look the name up itself, but it uses the address that the run worker gives it, as on
+  Kubernetes. One rule for both arms can only keep a disk too long.
+- **The permit of a stored build lives 300 seconds or more,** on both arms. The default of 30 is enough to push from a disk, not to download first. The orchestrator
+  raises it for a build that it knows to be in a store. Rejected: a higher default for all, because the permit is also how long a push may still land after a stop.
+- **The publisher on Docker reads for longer than on Kubernetes:** until 60 seconds before its permit ends, and 480 seconds at most. An upload may take 600 seconds, and two minutes
+  for the download would leave some builds in the store for ever. The worker waits up to 600 seconds for a publisher that has started. The pull of its image
+  comes before that and may take 600 seconds more, so the record of a permit may stay open for 28 minutes (`RunAckBudget`).
 
 **Consequences.** The orchestrator grows by the AWS SDK, and since artyomsv/code-spire#674 the run worker too. A store that is reached only through a proxy cannot be used, because a
 proxy looks names up itself and the check would see the proxy. A save does not need a passed test, so a wrong setting can be

@@ -30,9 +30,8 @@ export default function BuildStoreCard() {
       </div>
       <div style={{ padding: '4px 18px 18px' }}>
         <p className="prov-sub">
-          Where a finished build is kept while it waits. With S3 chosen, a run worker on Kubernetes puts each build in the
-          bucket and then frees its disk. The bucket has the only copy, so do not empty it while builds wait. A run worker on Docker
-          does not use the bucket yet. Test runs in the orchestrator, so it does not show that a build can reach the store.
+          Where a finished build is kept while it waits. With S3 chosen, the run worker sends each build to the bucket and
+          frees its disk when the bucket is known to have the whole build. The bucket has the only copy then, so do not empty it while builds wait. Test runs in the orchestrator, so it does not show that a build can reach the store.
         </p>
         {first ? (
           <BuildStoreEditor initial={first} />

@@ -9,6 +9,7 @@ import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.RuntimeCallFailedException;
+import dev.codespire.runtime.RuntimeType;
 import java.net.InetAddress;
 import java.net.URI;
 import java.time.Duration;
@@ -36,7 +37,19 @@ abstract class StoredReadsCase {
         boolean canDrop = true;
         boolean isOnDisk = true;
         boolean isSilent;
+        /** False for an arm whose unit goes with its work, and which keeps no mark of a publication. */
+        boolean isUnitKept = true;
+        /** What a clone reads may be there when the ended containers are not. */
+        boolean isWhole = true;
         int asked;
+
+        @Override public boolean unitOutlivesItsWork() {
+            return isUnitKept;
+        }
+
+        @Override public boolean isWholeOnDisk(RunHandle handle) {
+            return checkpointReadable(handle) && isWhole;
+        }
 
         @Override public boolean dropsKeptWork() {
             return canDrop;
@@ -57,11 +70,27 @@ abstract class StoredReadsCase {
         @Override public Duration publishWindow() {
             return Duration.ofSeconds(500);
         }
+
+        /** Null leaves what the arm says by default. */
+        Duration storedPublishWindow;
+
+        @Override public Duration storedPublishWindow() {
+            return storedPublishWindow == null ? super.storedPublishWindow() : storedPublishWindow;
+        }
+
+        /** Null leaves what the arm says by default. */
+        Duration fetchWindow;
+
+        @Override public Duration fetchWindow() {
+            return fetchWindow == null ? super.fetchWindow() : fetchWindow;
+        }
     }
 
     final Arm arm = new Arm();
     final StoredReads reads = new StoredReads();
     boolean isConfirmed = true;
+    /** Whether another arm holds the build. */
+    boolean isForeign;
     StoreAnswer answer = StoreAnswer.THERE;
     long sizeNow = SIZE;
     String host = "https://test-store.example";
@@ -78,6 +107,10 @@ abstract class StoredReadsCase {
 
             @Override Optional<HeldObject> find(String runId) {
                 return Optional.of(new HeldObject(runId, FakeStoredBuilds.STORE, "TEST-object", DATA_KEY));
+            }
+
+            @Override boolean isOfAnotherArm(String runId, RuntimeType asked) {
+                return isForeign;
             }
 
             @Override OptionalLong storedBytes(String runId) {

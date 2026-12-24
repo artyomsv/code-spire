@@ -27,12 +27,21 @@ class FakeDeclinedPermits extends DeclinedPermits {
         return decline(request);
     }
 
+    @Override boolean giveBackUnstarted(RunCommand.PublishWorkRun request) {
+        return giveBack(request);
+    }
+
     @Override void clearGivenBack(String runId, BiConsumer<PublicationKey, UUID> takeBack) {
         RunCommand.PublishWorkRun left = uncleared.get(runId);
         if (left != null) {
             takeBack.accept(new PublicationKey(left.permit().work().publicationKey()), left.permit().deliveryAttemptId());
             uncleared.remove(runId);
         }
+    }
+
+    /** Each pass on Docker asks this, and there are no tables here. */
+    @Override List<Left> leftOn(String arm) {
+        return uncleared.values().stream().map(left -> new Left(left.runId(), left.permit().deliveryAttemptId())).toList();
     }
 
     @Override boolean isDeclined(RunCommand.PublishWorkRun request) {

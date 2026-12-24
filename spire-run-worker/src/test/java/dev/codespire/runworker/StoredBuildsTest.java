@@ -32,6 +32,7 @@ class StoredBuildsTest {
     private int asked;
     private OptionalLong size = OptionalLong.of(4096);
     private RuntimeException sizeFailure;
+    private OptionalLong recorded = OptionalLong.of(4096);
     private boolean isPlain;
     private boolean isLinkOver;
     private Duration askedAge;
@@ -51,7 +52,7 @@ class StoredBuildsTest {
             }
 
             @Override OptionalLong storedBytes(String runId) {
-                return OptionalLong.of(4096);
+                return recorded;
             }
 
             @Override boolean wasStoredBefore(String runId, Duration age) {
@@ -242,6 +243,28 @@ class StoredBuildsTest {
         sizeFailure = new IllegalStateException("TEST https://test-store.example/TEST");
 
         String logged = LoggedText.of(StoredBuilds.class, () -> assertFalse(stored.isWhole(RUN)));
+
+        assertTrue(logged.contains("IllegalStateException"), logged);
+        assertFalse(logged.contains("test-store.example"), logged);
+    }
+
+    /** Two unknown sizes are the same, and that proves nothing. */
+    @Test
+    void aBuildWithoutARecordedSizeIsNotWhole() {
+        recorded = OptionalLong.empty();
+        assertFalse(stored.isWhole(RUN));
+
+        size = OptionalLong.empty();
+        assertFalse(stored.isWhole(RUN), "neither has a size, because there is no object");
+    }
+
+    @Test
+    void theTextOfAReadThatFailedIsNotLogged() {
+        isPlain = true;
+        isLinkOver = true;
+        readFailure = new IllegalStateException("TEST http://test-store.example/TEST");
+
+        String logged = LoggedText.of(StoredBuilds.class, () -> assertFalse(stored.mayReplaceTheDisk(RUN, Duration.ZERO)));
 
         assertTrue(logged.contains("IllegalStateException"), logged);
         assertFalse(logged.contains("test-store.example"), logged);

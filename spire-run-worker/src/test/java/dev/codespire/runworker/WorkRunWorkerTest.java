@@ -85,7 +85,7 @@ class WorkRunWorkerTest {
             if(attemptsCreation){try{saved.accept(null);}catch(RuntimeException saveFailed){return new RunResult.RunFailed(execution.runId(),"RUNTIME_UNAVAILABLE","TEST save failed",true,null, List.of());}}
             if(createsUnit)observer.unitCreated("TEST-unit",RunNotes.IGNORING);
             if(lateCancel)cancelled=true;return buildResult;}};
-        worker.successors=new HeldUnitSuccessors(){@Override public RunUnitSpec publication(RunUnitSpec original,RunCommand.ExecuteWorkRun execution,RunCommand.PublishWorkRun request){return null; /* TEST runtime does not consume topology. */}};
+        worker.successors=new HeldUnitSuccessors(){@Override public RunUnitSpec publication(RunUnitSpec original,RunCommand.ExecuteWorkRun execution,RunCommand.PublishWorkRun request){return HeldBuildFixture.unit(request.runId()); /* The TEST runtime reads nothing of it. */}};
         worker.failures=new FakeRunFailures(); // The focused publication tests below decrypt credentials.
         worker.results=new RunResultReporter(){@Override public boolean report(RunResult result){reported.add(result);return reportAccepted;}};
     }

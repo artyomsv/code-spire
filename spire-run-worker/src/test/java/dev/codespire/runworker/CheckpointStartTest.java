@@ -10,6 +10,7 @@ import dev.codespire.contract.store.SealedBuildStore;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RuntimeCallFailedException;
+import dev.codespire.runtime.RuntimeType;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,11 +35,12 @@ class CheckpointStartTest {
     private boolean drops;
     private final FakeStoredBuilds stored = new FakeStoredBuilds();
 
-    /** An arm that answers the three questions a start asks, and nothing else. */
+    /** An arm that answers the questions a start asks, and nothing else. */
     private PublicationRuntime arm() {
         return (PublicationRuntime) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[] {PublicationRuntime.class}, (proxy, method, arguments) -> switch (method.getName()) {
                     case "discoverUnits" -> units();
+                    case "type" -> RuntimeType.DOCKER;
                     case "dropsKeptWork" -> drops;
                     case "checkpointReadable" -> answer();
                     default -> throw new UnsupportedOperationException(method.getName());
@@ -235,6 +237,23 @@ class CheckpointStartTest {
         assertTrue(start.isUnanswered(retry()));
         assertFalse(start.gone(retry().requiringCheckpoint()));
         assertEquals(PREVIOUS, start.readable(retry()).execution().startFromRunId());
+    }
+
+    /** Only that arm reads it. Another cause than "gone" would fail the item of a retry, and end every later try of a step. */
+    @Test
+    void aStoredCheckpointThatAnotherArmHoldsCannotBeReadHere() {
+        drops = true;
+        found = false;
+        stored.isForeign = true;
+        for (StoreAnswer answer : List.of(StoreAnswer.THERE, StoreAnswer.NO_ANSWER)) {
+            stored.answer = answer;
+            CheckpointStart start = new CheckpointStart(arm(), stored);
+
+            assertFalse(start.isUnanswered(retry()), answer.name());
+            assertTrue(start.gone(retry().requiringCheckpoint()), answer.name());
+            assertNull(start.readable(retry()).execution().startFromRunId(), answer.name());
+        }
+        assertEquals(0, stored.asked);
     }
 
     @Test

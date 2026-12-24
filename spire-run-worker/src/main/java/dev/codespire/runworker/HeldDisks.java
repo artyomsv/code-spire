@@ -23,7 +23,12 @@ public class HeldDisks {
     /** PostgreSQL's code for a lock that was not free within {@code lock_timeout}. */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
 
-    private static final String OWED = "stored_at IS NOT NULL AND handoff_dropped_at IS NULL AND state='ready'";
+    /**
+     * A removal may take minutes, so it waits until the orchestrator has the ready of the build. A ready that was not sent is
+     * sent again by each pass, also one of an older worker.
+     */
+    private static final String OWED = "stored_at IS NOT NULL AND handoff_dropped_at IS NULL AND state='ready'"
+            + " AND ready_sent_at IS NOT NULL";
 
     @Inject
     DataSource dataSource;
@@ -40,11 +45,13 @@ public class HeldDisks {
     List<String> owed() {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 WITH due AS (
-                    SELECT run_id FROM runworker.work_run WHERE %s AND held_by=?
+                    SELECT run_id,release_checked_at AS tried FROM runworker.work_run WHERE %s AND held_by=?
                         AND (release_checked_at IS NULL OR release_checked_at < now() - interval '1 minute')
-                    ORDER BY release_checked_at NULLS FIRST,random() LIMIT ? FOR UPDATE SKIP LOCKED)
-                UPDATE runworker.work_run w SET release_checked_at=now() FROM due WHERE w.run_id=due.run_id
-                RETURNING w.run_id
+                    ORDER BY release_checked_at NULLS FIRST,random() LIMIT ? FOR UPDATE SKIP LOCKED),
+                stamped AS (
+                    UPDATE runworker.work_run w SET release_checked_at=now() FROM due WHERE w.run_id=due.run_id
+                    RETURNING w.run_id,due.tried)
+                SELECT run_id FROM stamped ORDER BY tried NULLS FIRST,random()
                 """.formatted(OWED))) {
             ps.setString(1, runtime.type().name());
             ps.setInt(2, HeldObjects.BATCH);

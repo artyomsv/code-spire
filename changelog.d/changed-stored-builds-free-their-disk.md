@@ -1,8 +1,8 @@
 ---
-headline: A build in your S3 bucket no longer uses a disk on Kubernetes
+headline: The disk of a build is freed when your S3 bucket has the build
 refs: artyomsv/code-spire#683
 ---
-- With S3 selected, the disk of a finished build is deleted as soon as the bucket has the whole build. Checks, later steps, retries and
+- With S3 selected, the disk of a finished build is deleted when the bucket is known to have the whole build. Checks, later steps, retries and
   deliveries then read the bucket. A build whose upload failed stays on its disk, as before.
 - With an `http://` bucket the disk is deleted later, 45 minutes or more after the build was stored. The app first waits until the upload link has ended,
   and then checks that all of the build can be read. The bucket's address must also be an IPv4 address, or the disk stays. Leave room in the quota for these disks, or use `https://`.

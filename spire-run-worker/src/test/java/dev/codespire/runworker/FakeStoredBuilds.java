@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.store.SealedBuildStore;
+import dev.codespire.runtime.RuntimeType;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -15,6 +16,8 @@ class FakeStoredBuilds extends StoredBuilds {
 
     StoreAnswer answer = StoreAnswer.ON_DISK;
     boolean isConfirmed;
+    /** Whether another arm holds the builds. */
+    boolean isForeign;
     List<String> owedDrops = List.of();
     final List<String> dropped = new ArrayList<>();
     /** Runs while a disk is freed. */
@@ -29,6 +32,14 @@ class FakeStoredBuilds extends StoredBuilds {
 
     @Override Optional<HeldObject.Place> confirmed(String runId) {
         return isConfirmed ? Optional.of(new HeldObject.Place(STORE, "TEST-object")) : Optional.empty();
+    }
+
+    @Override boolean isKeptBy(String runId, RuntimeType arm) {
+        return isConfirmed;
+    }
+
+    @Override boolean isOfAnotherArm(String runId, RuntimeType arm) {
+        return isForeign;
     }
 
     @Override StoreAnswer ask(String runId) {

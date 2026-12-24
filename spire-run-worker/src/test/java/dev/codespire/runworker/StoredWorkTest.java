@@ -95,6 +95,19 @@ class StoredWorkTest {
         assertEquals(0, base.builds.asked);
     }
 
+    /** A publisher cannot use such a disk, so the store decides. */
+    @Test
+    void aBuildThatIsNotWholeOnTheDiskWaitsForItsStore() {
+        base.builds.answer = StoreAnswer.NO_ANSWER;
+        base.runtime.onDisk = true;
+        base.runtime.isCut = true;
+
+        base.worker.publish(base.permit);
+
+        assertEquals(0, base.publications);
+        assertEquals("ready", base.state);
+    }
+
     @Test
     void theNextPermitPublishesAndMayBringNewerKeys() {
         base.builds.answer = StoreAnswer.NO_ANSWER;
@@ -194,6 +207,30 @@ class StoredWorkTest {
 
         assertEquals(0, base.launches);
         assertEquals("RUNTIME_UNAVAILABLE", assertInstanceOf(RunResult.RunFailed.class, base.terminal).cause());
+    }
+
+    /** The cause opens the gate of the step, so that the next try can ask for another start. */
+    @Test
+    void aStepWhoseCheckpointAnotherArmHoldsHasLostIt() {
+        base.builds.answer = StoreAnswer.THERE;
+        base.builds.isForeign = true;
+
+        execute(retry().requiringCheckpoint());
+
+        assertEquals(0, base.launches);
+        assertEquals("CHECKPOINT_MISSING", assertInstanceOf(RunResult.RunFailed.class, base.terminal).cause());
+    }
+
+    /** A failed retry of a first build would fail its whole item. */
+    @Test
+    void aRetryWhoseCheckpointAnotherArmHoldsStartsFromTheBase() {
+        base.builds.answer = StoreAnswer.NO_ANSWER;
+        base.builds.isForeign = true;
+
+        execute(retry());
+
+        assertEquals(1, base.launches);
+        assertNull(base.launched.execution().startFromRunId());
     }
 
     /** The launch lists them again and fails with a cause. Without a result the build would be called abandoned later. */

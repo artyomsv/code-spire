@@ -4,6 +4,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.store.HeldObjectName;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.encryption.KeptWorkCipher;
+import dev.codespire.runtime.RuntimeType;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.nio.charset.StandardCharsets;
@@ -84,6 +85,36 @@ public class HeldObjects {
             try (ResultSet row = ps.executeQuery()) {
                 return row.next() ? Optional.of(new HeldObject.Place(row.getObject(1, UUID.class), row.getString(2)))
                         : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw failed(e);
+        }
+    }
+
+    /** Whether a build store has this build, and it is one of this arm that nobody released yet. */
+    boolean isKeptBy(String runId, RuntimeType arm) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                SELECT 1 FROM runworker.work_run
+                WHERE run_id=? AND held_by=? AND stored_at IS NOT NULL AND released_at IS NULL
+                """)) {
+            ps.setString(1, runId);
+            ps.setString(2, arm.name());
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
+        } catch (SQLException e) {
+            throw failed(e);
+        }
+    }
+
+    /** Whether a build store has this build, and another arm holds it. Only a worker of that arm reads it. */
+    boolean isOfAnotherArm(String runId, RuntimeType arm) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM runworker.work_run WHERE run_id=? AND held_by<>? AND stored_at IS NOT NULL")) {
+            ps.setString(1, runId);
+            ps.setString(2, arm.name());
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
             }
         } catch (SQLException e) {
             throw failed(e);

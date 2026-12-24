@@ -328,16 +328,17 @@ mp:
             records: 1
         max-queue-size-factor: 1
         throttled:
-          # 25 minutes. A permit's record waits for its publisher: on the cluster arm that is the unit start
-          # timeout, the seal deadline and the publish timeout (16 minutes at their defaults), and RunAckBudget
-          # adds 5 for the ack and refuses to start under that. A cancel needs far less, but not nothing:
+          # 30 minutes. A permit's record waits for its publisher: on the cluster arm that is the unit start
+          # timeout, the seal deadline and the publish timeout (16 minutes at their defaults). On Docker it is the
+          # wait for a check, the pull of the publisher image and the publication (3, 10 and 10 minutes).
+          # RunAckBudget adds 5 for the ack and refuses to start under that. A cancel needs far less, but not nothing:
           # the handler's work is a docker call with no timeout of its own, and the
           # moment an operator most needs to cancel runs is when the daemon is wedged -- which is
           # exactly when the connector's 60s default would age the record out and fail the channel,
           # taking out cancellation entirely. That is the outage this topic was created to remove,
           # arriving through a different door.
           unprocessed-record-max-age:
-            ms: 1500000
+            ms: 1800000
         value:
           deserializer: dev.codespire.runworker.RunCommandDeserializer
         # A control record nobody can read must not stop the ones behind it: a stuck control channel

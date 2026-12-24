@@ -156,15 +156,19 @@ class PublishStepTest {
         assertNull(secret());
     }
 
+    /**
+     * The pod never starts here, which ends the step without a read of a log. Before such a read the client opens a watch and
+     * closes it at once, and the mock server can block on that for a minute.
+     */
     @Test
     void aPodThatCannotBeRemovedMayStillPush() throws Exception {
         server.expect().delete().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + UnitNames.publisherPod(RUN))
                 .andReturn(403, new StatusBuilder().withCode(403).withReason("Forbidden").build()).always();
-        CompletableFuture<PublishEnd> publishing = publishing();
-        units.setStatus(UnitNames.publisherPod(RUN), new MockUnits.Status("Pending", null,
-                List.of(MockUnits.ended(PodSupport.SEAL, UnitStart.SEAL_NOT_SEALED)), List.of()));
 
-        assertEquals(State.UNREAD, publishing.get(30, TimeUnit.SECONDS).state());
+        PublishEnd end = publishing().get(30, TimeUnit.SECONDS);
+
+        assertEquals(State.UNREAD, end.state());
+        assertTrue(end.reason().contains("could not be removed"), end.reason());
     }
 
     @Test

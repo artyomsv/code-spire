@@ -88,10 +88,10 @@ disk although a store was asked for: a cause of the upload such as `unreachable`
 (`empty`) names no place.
 `RunWorkStoreUnavailable(runId, attemptId, permitIssuedAt)` on `cs.run-results` is no outcome. Nothing was pushed under this permit. Either the
 run worker asked the store before it claimed the permit and got no answer, or it claimed the permit and the publisher could not read the
-store before any push (artyomsv/code-spire#683). The orchestrator takes back that one permit, found by its
+store before any push (artyomsv/code-spire#683; on Docker artyomsv/code-spire#675). The orchestrator takes back that one permit, found by its
 `issuedAt`, and the delivery is `pending` again with the reason `build_store_unavailable`. It never cancels the run. The first permit of
 a delivery is sent without a question to the store, because only the run worker knows whether the build is still on its disk. After
-this message the orchestrator asks the store before it sends another permit. Only an arm that frees disks sends it, so today the one on Kubernetes. The run worker
+this message the orchestrator asks the store before it sends another permit. Only an arm that frees disks sends it; both arms do. The run worker
 records the permit as declined, so a second copy of it publishes nothing, and repeats the report until the broker has it. For a permit that was
 claimed, the report goes out as soon as the row says so. The publisher's pod and the mark of the permit are removed after it. A next permit that comes
 before that is done waits up to 30 s, and is then declined in the same way.
@@ -102,7 +102,8 @@ to prove a bundle with and only the other one has the link:
 - The gate of a held build (`spire-publish-held`) with `SPIRE_STORE_WANTED=1` rebuilds the checkpoint's head from one bundle in a
   repository that has only the forge's objects. It prints `{"event":"store_bundle","head":…,"sha256":…}`, or `store_failed` with
   the cause `bundle_not_proved`. Neither changes the result of the build.
-- `spire-handoff-store` uploads exactly the file with that SHA-256. It gets no forge credential.
+- `spire-handoff-store` uploads exactly the file with that SHA-256. It gets no forge credential. The Docker arm runs it after the agent and the gate have ended
+  (artyomsv/code-spire#675).
 
 On Kubernetes one container does both: the gate runs there after the agent (`--agent-ended`), and gets the link in its own Secret. It
 proves the bundle and uploads it after its checkpoint lines, and prints `{"event":"stored","bytes":…}` or `store_failed`. Its exit
@@ -114,7 +115,7 @@ gate run once more, without a link and without a key (`PublicationRuntime.gateAg
 not. The build then stays on its disk, and `why` is the cause that the first gate gave or `no_report`. There is no third gate, and never a second
 publisher that pushes.
 
-**Who reads the object** (artyomsv/code-spire#683, Kubernetes only). `spire-clone` for a build that starts from another one, `spire-verify-prepare` for a
+**Who reads the object** (artyomsv/code-spire#683; on Docker artyomsv/code-spire#675). `spire-clone` for a build that starts from another one, `spire-verify-prepare` for a
 check, and `spire-publish-permitted` for a permit. Each gets a link, the data key and a budget, and writes the bundle to its own temporary
 directory. The publisher ends its read early enough to push inside the permit. When it could not read the store it says
 `STORE_UNAVAILABLE` before any push and exits with 1. When the object is gone (404) it says `CHECKPOINT_MISSING` and exits with 3. The run
@@ -128,7 +129,7 @@ Their environment is made for each container by the run worker. An operator sets
 | `SPIRE_STORE_BUNDLE` | `spire-handoff-store` | the SHA-256 from `store_bundle` |
 | `SPIRE_STORE_PUT_URL` | `spire-handoff-store`, and the held gate on Kubernetes | a signed link to write one object. A secret |
 | `SPIRE_STORE_GET_URL` | `spire-clone`, `spire-verify-prepare`, `spire-publish-permitted` | a signed link to read one object. A secret. Without it the bundles are read from the disk |
-| `SPIRE_STORE_ADDRESS` | `spire-clone` on Kubernetes | the address of the store, looked up and checked by the run worker, because the clone can look up no name. It is checked again |
+| `SPIRE_STORE_ADDRESS` | `spire-clone` | the address of the store, looked up and checked by the run worker, because the clone can look up no name. It is checked again. On Docker it is set too |
 | `SPIRE_STORE_KEY` | all that read or write the object | the data key of this one build. A secret |
 | `SPIRE_STORE_RUN` | all that read or write the object | the run whose work the object is |
 | `SPIRE_STORE_BUDGET_SECONDS` | all that read or write the object | whole seconds for the copy, the encryption and the transfer together, for the held gate from its own start; 600 when it is not set |
@@ -294,9 +295,8 @@ saved with the same `pathStyle`, because it decides the host that is called. Els
 (`revision` is needed only for the saved keys, and an older one is 409), saves nothing,
 writes, reads and deletes one small object, asks for one that does not exist, and answers `ok` and `cause`: `unreachable`,
 `tls`, `access_denied`, `no_such_bucket`, `region_mismatch`, `cannot_tell_missing`, `address_refused` or `other`. The
-text of the store is never in an answer. A run worker on Kubernetes puts an encrypted copy of each finished build in the
-selected place, reads it from there and frees the disk of the build; one on Docker does not yet and keeps the disk. A build that could not
-be stored stays on its disk.
+text of the store is never in an answer. A run worker puts an encrypted copy of each finished build in the
+selected place, reads it from there and frees the disk of the build. A build that could not be stored stays on its disk.
 
 A key is added with `POST /api/llm-providers/{id}/keys` and changed with `PUT …/keys/{keyId}`: `label`, `apiKey`
 (write-only), `baseUrl`, `budgetMillicents`, `budgetResetDay`. `baseUrl` is the provider's address as the caller saw it,

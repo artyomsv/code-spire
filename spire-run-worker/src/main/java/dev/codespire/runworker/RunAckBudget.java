@@ -125,8 +125,8 @@ public class RunAckBudget {
         verifyLane(new Budget(wallClock, hold, drain), new LaneSettings(REVIEW_CHANNEL,
                 Duration.ofMillis(reviewMaxAgeMs), reviewPollRecords, reviewQueueSizeFactor));
         verifyControl(Duration.ofMillis(controlMaxAgeMs), controlPollRecords, controlQueueSizeFactor);
-        if (isHolding) {
-            verifyPublication(runtime.publishWindow(), Duration.ofMillis(controlMaxAgeMs));
+        if (isHolding && runtime instanceof PublicationRuntime publication) {
+            verifyPublication(permitWindow(publication), Duration.ofMillis(controlMaxAgeMs));
         }
         // The sign-in handler acks on receipt and runs the sign-in on a thread of its own, so its record waits out one
         // hand-off, not a sign-in. It once held the record for the whole sign-in and the 60s default failed the channel
@@ -137,13 +137,18 @@ public class RunAckBudget {
 
     /**
      * What runs after the agent on this lane, and only here: the publisher of a run that pushes, or the gate of a held
-     * build, which may be made a second time ({@link PublicationRuntime#gateAgain}).
+     * build, which may be made a second time ({@link PublicationRuntime#gateAgain}), and the upload to a build store.
      */
     private Duration afterTheAgent(boolean isHolding) {
-        if (isHolding) {
-            return runtime.publishWindow().multipliedBy(2);
+        if (isHolding && runtime instanceof PublicationRuntime publication) {
+            return runtime.publishWindow().multipliedBy(2).plus(publication.keepWindow());
         }
         return runtime.refusalOf(LaneWork.PUSHING_RUN).isPresent() ? Duration.ZERO : runtime.publishWindow();
+    }
+
+    /** A build that has no unit here is published in a time of its own, after the wait for a check that uses it. */
+    private static Duration permitWindow(PublicationRuntime arm) {
+        return arm.unitOutlivesItsWork() ? arm.publishWindow() : HeldBuildUsers.LIMIT.plus(arm.storedPublishWindow());
     }
 
     static final String CONTROL_CHANNEL = "run-control-in";

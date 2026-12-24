@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RegistryCredential;
 import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RuntimeType;
@@ -108,6 +109,16 @@ class WorkerRuntimesTest {
         assertEquals(RuntimeType.DOCKER, with(Optional.empty()).select(" Docker ", NO_CLIENT, NO_CONFIG).type());
     }
 
+    /** A build that a store has leaves nothing here, so its row and not a unit remembers what its publisher did. */
+    @Test
+    void dockerRemovesTheWholeUnitOfAStoredBuildAndTakesPermitsBack() {
+        PublicationRuntime runtime = (PublicationRuntime) docker(with(Optional.empty()));
+
+        assertTrue(runtime.dropsKeptWork());
+        assertTrue(runtime.takesBackPermits());
+        assertFalse(runtime.unitOutlivesItsWork());
+    }
+
     @Test
     void kubernetesIsSelectedByNameAndGetsItsConfig() {
         RunRuntime runtime = with(Optional.empty()).select("kubernetes", WorkerRuntimesTest::unusedClient,
@@ -115,6 +126,18 @@ class WorkerRuntimesTest {
 
         assertEquals(RuntimeType.KUBERNETES, runtime.type());
         assertEquals("TEST-runs", ((KubernetesRunRuntime) runtime).config().namespace());
+    }
+
+    /** Its anchor stays and carries the mark, so nothing of a publication on Docker may change it. */
+    @Test
+    void kubernetesKeepsItsUnitAndItsTimesForAStoredBuild() {
+        PublicationRuntime runtime = (PublicationRuntime) with(Optional.empty()).select("kubernetes",
+                WorkerRuntimesTest::unusedClient, () -> clusterConfig("TEST-runs"));
+
+        assertTrue(runtime.unitOutlivesItsWork());
+        assertEquals(runtime.publishWindow(), runtime.storedPublishWindow());
+        assertEquals(runtime.unitHoldWindow(), runtime.fetchWindow());
+        assertEquals(Duration.ZERO, runtime.keepWindow());
     }
 
     @Test

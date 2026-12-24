@@ -93,6 +93,7 @@ class HeldBuildReportTest extends HeldBuildCase {
             }
         };
         impatient.dataSource = dataSource;
+        impatient.runtime = fixture.runtime;
         impatient.clearWait = Duration.ofMillis(200);
         fixture.builds.declined = impatient;
         RunCommand.PublishWorkRun next = later(permit);

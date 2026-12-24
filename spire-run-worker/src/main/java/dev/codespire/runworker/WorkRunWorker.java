@@ -30,6 +30,7 @@ public class WorkRunWorker {
     @Inject HeldBuildUsers users;
     @Inject WorkPublicationClaims publications;
     @Inject DeclinedPermits declined;
+    @Inject PublicationPlaces places;
     @Inject RunRuntime runtime;
     @Inject RunFailures failures;
     @Inject RunResultReporter results;
@@ -52,21 +53,20 @@ public class WorkRunWorker {
         stored.learn(id,command.store(),command.startStore()); // Before the claim, which names the object only for a store it knows.
         HeldClaim claim=store.claim(command); // No ack until the command and shared M2 execute slot commit together.
         message.ack().toCompletableFuture().join();
-        if(claim.isClaimed()) {
-            active.enter(id);
-            build(command,claim);
-        } else {
-            // A refused build is stored finished with its result, so all that is left is to send it.
-            LOG.infof("run %s: nothing is built by this delivery (%s)",id,claim.answer());
-        }
-        if(!registry.isStopping())flushResults(); // A stored result waits for the next worker.
+        // A refused build is stored finished with its result, so all that is left is to send it.
+        if(!claim.isClaimed())LOG.infof("run %s: nothing is built by this delivery (%s)",id,claim.answer());
+        Optional<RunResult.RunWorkReady> built=claim.isClaimed()?build(command,claim):Optional.empty();
+        if(registry.isStopping())return RunExecution.DONE; // A stored result waits for the next worker, and so does its disk.
+        flushResults();
+        built.ifPresent(new StoredWork(this)::dropNow); // Only now: a removal may take minutes, and the ready must not wait for it.
         return RunExecution.DONE;
     }
 
-    /** Builds a claimed run and stores its result, unless the worker stops first: the next worker's recovery answers then. */
-    private void build(RunCommand.ExecuteWorkRun command,HeldClaim claim) {
+    /** Builds a claimed run and stores its result, unless the worker stops first: the next worker's recovery answers then. Returns a stored ready with a bundle. */
+    private Optional<RunResult.RunWorkReady> build(RunCommand.ExecuteWorkRun command,HeldClaim claim) {
         String id=command.runId();
         boolean isStored=false;
+        active.enter(id);
         try {
             RunResult result=WorkerStopped.after(()->registry.isAbandoned(id),()->launched(command,claim));
             if(cancelled(id) || store.revoked(command)) result=cancelledResult(command,result);
@@ -77,7 +77,7 @@ public class WorkRunWorker {
             // An empty ready holds no bundle (amendment 3): it supersedes nothing, and nothing can start from it or publish it.
             if(result instanceof RunResult.RunWorkReady ready){
                 if(ready.empty())retireEmpty(command);
-                else {retireSuperseded(command);new StoredWork(this).dropNow(ready);} // Its gate ended and its ready is stored.
+                else {retireSuperseded(command);return Optional.of(ready);}
             }
         } catch(WorkerStopped stopped) {
             LOG.infof("run %s: the worker stops; this build is left to the next worker's recovery",id);
@@ -87,11 +87,11 @@ public class WorkRunWorker {
         } finally {
             // A build that a stop leaves keeps its ageing lease, and this process's own recovery passes it by.
             if(isStored || !registry.isAbandoned(id)) {
-                registry.forget(id);
-                leases.preserve(id);
+                registry.forget(id);leases.preserve(id);
                 active.leave(id); // Last: from here any slot may send the result, and a check may use the build.
             }
         }
+        return Optional.empty();
     }
 
     private RunResult launched(RunCommand.ExecuteWorkRun command,HeldClaim claim) {
@@ -114,8 +114,8 @@ public class WorkRunWorker {
 
     public void publish(RunCommand.PublishWorkRun request) {
         if(!(runtime instanceof PublicationRuntime publication))return;
-        Optional<RunHandle> unit=localUnit(request.runId());
-        if(unit.isEmpty() || !publication.publicationHeld(unit.orElseThrow()))return;
+        Optional<RunHandle> unit=units().publishable(request.runId());
+        if(unit.isEmpty())return;
         if(!active.enterAlone(request.runId()))return;
         boolean isClaimed;
         try {
@@ -147,7 +147,7 @@ public class WorkRunWorker {
             String id=held.execution().runId();
             if(registry.isExecuting(id) || !active.enterAlone(id))continue;
             try {
-                var unit=localUnit(id);
+                var unit=units().usable(id);
                 if("publishing".equals(held.state())) {
                     if(unit.isPresent() && store.claimPublicationRecovery(id,horizon.orElseThrow()))
                         new HeldPublication(this,publication).publish(store.find(id).orElseThrow(),unit.orElseThrow());
@@ -170,7 +170,6 @@ public class WorkRunWorker {
             // As in publish. Only its own answer: a silent broker holds up each send for its whole limit.
             if("publishing".equals(held.state())) {flush(id::equals);new HeldPublication(this,publication).cleanUp(id);}
         }
-        dropFromDisk(publication);
         for(var held:store.awaitingRelease()) {
             // Only a retired build owes a removal with a failed result: every other owed removal is a publication.
             try {
@@ -181,9 +180,11 @@ public class WorkRunWorker {
             catch(RuntimeException failure){LOG.warnf("run %s: published workspace cleanup deferred (%s)",held.execution().runId(),failure.getClass().getSimpleName());}
         }
         flushResults();
+        try {new LeftPublishers(this,publication).remove();} // After the reports, as in publish.
+        catch(RuntimeException failure){LOG.warn("the publishers that were left could not be read",WithoutText.of(failure));}
+        dropFromDisk(publication); // Last: a store that hangs must not hold up a removal or a report.
     }
 
-    /** Its own failure must not hold up the removals that follow it. */
     private void dropFromDisk(PublicationRuntime publication) {
         try {new StoredWork(this).dropFromDisk(publication);}
         catch(RuntimeException failure){LOG.warn("the builds that are in a build store could not be read",WithoutText.of(failure));}
@@ -262,7 +263,7 @@ public class WorkRunWorker {
         String id=held.execution().runId();
         RunHandle handle=unitOf(id);
         if(publication.publicationHeld(handle))publication.destroyHeld(handle,new PublicationKey(held.execution().work().publicationKey()));
-        else if(localUnit(id).isPresent())throw new IllegalStateException("Published resources no longer carry their expected hold");
+        else if(units().local(id).isPresent())throw new IllegalStateException("Published resources no longer carry their expected hold");
         store.released(id);
         leases.release(id);
         LiveSecrets.forget(id);
@@ -270,11 +271,9 @@ public class WorkRunWorker {
     }
 
     /** A unit that nothing lists any more is still named by its run: its volumes may be there. */
-    RunHandle unitOf(String id) {return localUnit(id).orElse(new RunHandle(id,id));}
+    RunHandle unitOf(String id) {return units().local(id).orElse(new RunHandle(id,id));}
 
-    private Optional<RunHandle> localUnit(String id) {
-        return runtime.discoverUnits().stream().filter(handle->handle.runId().equals(id)).findFirst();
-    }
+    private HeldUnits units() {return new HeldUnits(runtime,stored);}
 
     boolean cancelled(String id) {return registry.wasCancelled(id) || claims.taken(id,RunDispatcher.CANCEL_SLOT);}
 
@@ -293,7 +292,6 @@ public class WorkRunWorker {
         var held=store.find(command.runId());
         if(held.isEmpty() || !held.orElseThrow().execution().work().equals(command.work()))return;
         registry.cancel(command.runId());
-        if(runtime instanceof PublicationRuntime publication)
-            localUnit(command.runId()).filter(publication::publicationHeld).ifPresent(publication::cancel);
+        units().cancel(command.runId());
     }
 }

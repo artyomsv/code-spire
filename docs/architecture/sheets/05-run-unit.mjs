@@ -59,6 +59,10 @@ export default {
       ['Egress proxy', '`spire-egress-proxy`', 'none', 'default bridge, and the agent network or the model network', 'None.'],
       ['Web proxy, only in a run that writes code beside a model proxy', '`spire-egress-proxy`, as `spire-web`', 'none', 'default bridge and the agent network, never the model network', 'No model or forge credential. Its configuration can hold the login of a corporate proxy.'],
     ] },
+    { h: 'A finished build in a build store', wide: true, head: ['Container', 'Image', 'Mounts', 'Network', 'Credential'], rows: [
+      ['Upload, after the agent and the publisher have ended', '`spire-publisher`, script `spire-handoff-store`', '`/handoff` read-only', 'default bridge', 'A signed link that writes one object, and the data key of this build. No forge credential. It is removed when it has ended; when Docker refuses that, it stays until the next removal of the build.'],
+      ['Publisher of a delivery that reads the store', '`spire-publisher`', 'nothing of the build', 'default bridge', 'The git write secret, a signed link that reads the object, and the data key. It stays until the build is released, or until its permit was given back.'],
+    ] },
     { h: 'Start order', items: [
       'Volumes: `workspace`, `handoff`, and `inputs` for a review.',
       'The init container. For a review, the input files are copied into it first. It clones, then exits. It has 15 minutes. A review clones only the head and the target branch, deep enough that their merge base is whole; a build, a land fix and a fork clone everything. A run that repairs a conflict also gets the base commit merged here, before the agent starts; `.git/spire-conflicts` lists the files that conflicted.',

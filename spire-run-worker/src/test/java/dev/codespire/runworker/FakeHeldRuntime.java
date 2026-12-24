@@ -28,6 +28,9 @@ final class FakeHeldRuntime extends RunLauncherTest.FakeRuntime implements Publi
     /** Whether the disk still has the build of the test's run. Every other unit that is listed has its work. */
     boolean onDisk;
 
+    /** Whether the agent of a build that is on the disk is gone: then it can be cloned and not published. */
+    boolean isCut;
+
     /** Thrown in place of an answer about the disk, and in place of the list of units. */
     RuntimeException diskUnread;
     RuntimeException unitsUnread;
@@ -62,6 +65,11 @@ final class FakeHeldRuntime extends RunLauncherTest.FakeRuntime implements Publi
             throw diskUnread;
         }
         return onDisk || !run.runId().equals(test.command.runId());
+    }
+
+    @Override
+    public boolean isWholeOnDisk(RunHandle run) {
+        return checkpointReadable(run) && !isCut;
     }
 
     @Override

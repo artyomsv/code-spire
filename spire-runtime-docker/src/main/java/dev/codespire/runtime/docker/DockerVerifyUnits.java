@@ -20,6 +20,7 @@ import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.RunHandle;
+import dev.codespire.runtime.StoreLink;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
 
@@ -97,7 +98,8 @@ final class DockerVerifyUnits {
 
     VerifyRun run(RunHandle handle, PublicationKey binding, VerifyUnitSpec spec, BooleanSupplier mayContinue) {
         if (!handle.runId().equals(spec.runId())) throw new IllegalArgumentException("A verify must name its retained run");
-        runtime.requireHeldAndStopped(handle, binding, "Verify");
+        if (StoreLink.isIn(spec.prepare())) runtime.requireOnly(binding, handle); // Nothing of the build has to be here.
+        else runtime.requireHeldAndStopped(handle, binding, "Verify");
         long deadline = System.nanoTime() + spec.timeout().toNanos();
         Map<String, String> labels = labels(spec, binding);
         createVolume(spec, labels);
@@ -154,7 +156,8 @@ final class DockerVerifyUnits {
     private static Map<String, String> labels(VerifyUnitSpec spec, PublicationKey binding) {
         Map<String, String> labels = new LinkedHashMap<>();
         labels.put(DockerRunRuntime.RUN_ID_LABEL, spec.runId());
-        // The hold label is what keeps requireHeld, publishHeld and destroyHeld accepting this run's resources.
+        // The hold label is what keeps requireHeld, publishHeld and destroyHeld accepting this run's resources. A cancel
+        // finds a check of a build that has no unit here by it too.
         labels.put(DockerRunRuntime.PUBLICATION_HOLD_LABEL, binding.value());
         labels.put(DockerRunRuntime.ROLE_LABEL, DockerRunRuntime.VERIFY);
         labels.put(DockerRunRuntime.VERIFY_ATTEMPT_LABEL, spec.attemptId().toString());

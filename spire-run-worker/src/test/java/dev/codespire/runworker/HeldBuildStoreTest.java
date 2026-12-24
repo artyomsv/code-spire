@@ -157,7 +157,7 @@ class HeldBuildStoreTest extends HeldBuildCase {
     private RunCommand.ExecuteWorkRun inStore() throws SQLException {
         RunCommand.ExecuteWorkRun build = fixture.waiting();
         execute("UPDATE runworker.work_run SET store_id=gen_random_uuid(),object_key='TEST-object',data_key='TEST'::bytea,"
-                + "stored_at=now(),stored_bytes=1 WHERE run_id=?", build.runId());
+                + "stored_at=now(),stored_bytes=1,ready_sent_at=now() WHERE run_id=?", build.runId());
         return build;
     }
 
@@ -201,6 +201,19 @@ class HeldBuildStoreTest extends HeldBuildCase {
 
         assertTrue(isRemoved(build));
         assertFalse(disks.owed().contains(build.runId()));
+    }
+
+    /** The removal may take minutes, and nothing about the build may wait for it. A later pass sends the ready. */
+    @Test
+    void theDiskOfABuildWhoseReadyWasNotSentStays() throws SQLException {
+        RunCommand.ExecuteWorkRun build = inStore();
+        execute("UPDATE runworker.work_run SET ready_sent_at=NULL WHERE run_id=?", build.runId());
+
+        assertFalse(isRemoved(build));
+        assertFalse(disks.owed().contains(build.runId()));
+
+        runs.acknowledged(HeldBuildFixture.ready(build));
+        assertTrue(isRemoved(build));
     }
 
     /** A user that starts while the disk goes waits for the lock, and then finds the build in the store only. */

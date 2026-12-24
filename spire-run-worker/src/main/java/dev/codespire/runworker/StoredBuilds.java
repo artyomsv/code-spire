@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import dev.codespire.contract.store.SealedBuildStore;
 import dev.codespire.objectstore.HostLookup;
 import dev.codespire.objectstore.StoreAddressCheck;
+import dev.codespire.runtime.RuntimeType;
 import dev.codespire.secrets.WithoutText;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -61,6 +62,16 @@ public class StoredBuilds {
         return objects.confirmed(runId);
     }
 
+    /** @see HeldObjects#isKeptBy */
+    boolean isKeptBy(String runId, RuntimeType arm) {
+        return objects.isKeptBy(runId, arm);
+    }
+
+    /** @see HeldObjects#isOfAnotherArm */
+    boolean isOfAnotherArm(String runId, RuntimeType arm) {
+        return objects.isOfAnotherArm(runId, arm);
+    }
+
     /** Asks the store that has the build of this run, once. */
     StoreAnswer ask(String runId) {
         return confirmed(runId).map(stored -> calls.ask(stored.storeId(), stored.name())).orElse(StoreAnswer.ON_DISK);
@@ -96,7 +107,8 @@ public class StoredBuilds {
     }
 
     /**
-     * The address of the store for a clone, which can look up no name.
+     * The address of the store for a clone. On Kubernetes a clone can look up no name. On Docker it could, but it is made from
+     * the same description and uses the address that it is given, so an arm makes no difference here or for the disk.
      *
      * @throws RuntimeException when there is none that it could use; it holds no address
      */

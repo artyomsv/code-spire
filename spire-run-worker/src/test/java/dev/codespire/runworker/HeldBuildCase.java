@@ -46,6 +46,9 @@ abstract class HeldBuildCase {
     DeclinedPermits declined;
 
     @Inject
+    PublicationPlaces places;
+
+    @Inject
     DataSource dataSource;
 
     final ExecutorService threads = Executors.newCachedThreadPool();
@@ -78,6 +81,7 @@ abstract class HeldBuildCase {
         publications.users = users;
         fixture.builds.publications = publications;
         fixture.builds.declined = declined;
+        fixture.builds.places = places;
         fixture.builds.claims = claims;
         fixture.checks.claims = claims;
         fixture.builds.leases = leases;
@@ -202,6 +206,15 @@ abstract class HeldBuildCase {
                 return count(ps);
             } catch (SQLException unreadable) {
                 throw new IllegalStateException(unreadable);
+            }
+        }
+
+        /** The database ends the statements that wait for a lock of this holder, as it does after a lock timeout. */
+        void refuseWaiting() throws SQLException {
+            try (PreparedStatement ps = connection.prepareStatement(
+                    "SELECT pg_cancel_backend(pid) FROM pg_locks WHERE NOT granted AND ?=ANY(pg_blocking_pids(pid))")) {
+                ps.setInt(1, process);
+                ps.executeQuery().close();
             }
         }
 
