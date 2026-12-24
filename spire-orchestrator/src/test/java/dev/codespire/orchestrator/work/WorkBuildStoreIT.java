@@ -231,11 +231,6 @@ class WorkBuildStoreIT extends WorkBuildStoreCase {
         shownOnItem(command, null);
     }
 
-    private void shownOnItem(RunCommand.ExecuteWorkRun command, String reason) {
-        given().get("/api/work-items/" + itemOf(command)).then().statusCode(200)
-                .body("builds[0].runId", equalTo(command.runId())).body("builds[0].deliveryReason", equalTo(reason));
-    }
-
     /** Otherwise a store that never comes back keeps the bell on for work that nobody wants. */
     @Test
     void aDeliveryOfAnItemThatWasTakenOverDoesNotWaitForTheStore() throws Exception {
