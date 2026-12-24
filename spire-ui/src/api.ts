@@ -356,6 +356,13 @@ export interface ReviewEvent {
   commentId?: string | null; // the person's reply a conversation event belongs to (V122); absent on older rows
 }
 
+export interface PostingRetry {
+  reviewId: string;
+  head: string;
+  runToken: string;
+  revision: number;
+}
+
 // The detail endpoint's Java record omits the list-only ReviewSummary components named below. Omit<> makes reading one
 // off a detail payload a compile error, not a silent `undefined` (how `unpricedCalls` once shipped).
 export interface ReviewDetail
@@ -369,6 +376,8 @@ export interface ReviewDetail
   // openBlockers at BLOCKER, which is also the level of a review with no known repository.
   openBlocking: number;
   blockApprovalAt: BlockApprovalAt;
+  postingRetry?: PostingRetry | null;
+  postingUnavailable?: string | null;
   attempt: number; // pipeline run count (1 = first run; bumped by each bounded auto-retry)
   stages: StageState[]; // length 6, aligns to the 6 pipeline steps
   timings: string[]; // length 6, e.g. "0.8s" or ""
@@ -493,6 +502,15 @@ export async function unarchiveReview(
 ): Promise<void> {
   const res = await apiFetch(`${reviewPath(workspace, slug, pr)}/unarchive`, { method: 'POST' });
   if (!res.ok) await throwResponse(res, 'Failed to unarchive review');
+}
+
+export async function retryPosting(review: ReviewDetail, failure: PostingRetry): Promise<void> {
+  const res = await apiFetch(reviewPath(review.workspace, review.slug, review.pr) + '/retry-posting', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(failure),
+  });
+  if (!res.ok) await throwResponse(res, 'Failed to resume posting');
 }
 
 /** Re-run a review's pipeline on its stored commit (force restart; re-runs the LLM, re-posts). */

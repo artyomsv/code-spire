@@ -94,7 +94,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   review_post_pacing: 'Waiting between parts of this review before posting the next part.',
   review_post_content_creation: 'The forge temporarily limited content creation. Posting will retry automatically.',
   review_post_backoff: 'Posting the review failed. Waiting before the next automatic retry.',
-  review_post_failed: 'Posting the review failed. Automatic retries have stopped. The saved review is available for recovery.',
+  review_post_failed: 'Posting the review failed. Automatic retries have stopped. The saved review is available for recovery. An administrator can select Retry posting on the review page.',
   review_post_unavailable: 'Posting the review failed. Posting cannot resume because the saved review is missing or unreadable.',
   review_in_progress: 'The reviewer is reviewing this build now.',
   review_waits_on_conflict: 'The pull request conflicts with its base branch, so its checks cannot start and the review waits. Merge the base branch into the pull request branch and resolve the conflict.',
