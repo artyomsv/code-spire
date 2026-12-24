@@ -11,6 +11,11 @@ import dev.codespire.orchestrator.repository.BlockingRule;
 import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -165,6 +170,40 @@ class WorkReviewFixWithdrawalIT extends WorkReviewChecksFixture {
         assertEquals(List.of(older), cancels);
         assertEquals("queued", runs.find(newer).orElseThrow().status());
         assertEquals(WorkReviewFixes.MANUAL_FIX_RUNNING, store.load(id).reason());
+    }
+
+    /** Else a start that is told during the send is overwritten, and a run that works is marked failed. */
+    @Test
+    void aFixIsLockedWhileItsCancelIsSent() throws Exception {
+        heldByABlocker();
+        String manual = staleManualFix();
+        List<Boolean> free = new ArrayList<>();
+        try (Connection c = dataSource.getConnection()) {
+            c.setAutoCommit(false);
+            new StaleManualFixes(new WorkPublicationTransport() {
+                @Override
+                public void withdraw(String runId) {
+                    free.add(isFree(runId));
+                }
+            }).withdraw(c, review);
+            c.rollback();
+        }
+
+        assertEquals(List.of(false), free);
+        assertTrue(isFree(manual), "guards the guard: the row is there, and nothing else locks it");
+    }
+
+    /** Whether another transaction could change the run now. */
+    private boolean isFree(String runId) {
+        try (Connection c = dataSource.getConnection();
+                PreparedStatement ps = c.prepareStatement("SELECT 1 FROM factory_run WHERE run_id = ? FOR UPDATE SKIP LOCKED")) {
+            ps.setString(1, runId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException unread) {
+            throw new IllegalStateException("the run " + runId + " could not be read", unread);
+        }
     }
 
     /** One that still waits its turn holds the batch, so the older one is not given up for nothing. */
