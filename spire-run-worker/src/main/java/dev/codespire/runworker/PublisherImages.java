@@ -40,8 +40,13 @@ final class PublisherImages {
     boolean isAwaited(RunCommand.PublishWorkRun request, PublicationRuntime publication) {
         Optional<String> image = worker.store.find(request.runId()).map(WorkRunStore.Held::unit)
                 .map(unit -> unit.publisher().image());
-        if (image.isEmpty() || publication.hasPublisherImage(image.orElseThrow())
-                || pulls.remove(image.orElseThrow(), Pull.FAILED) || !worker.declined.decline(request)) {
+        if (image.isEmpty()) {
+            return false;
+        }
+        boolean isHere = isHere(request.runId(), publication, image.orElseThrow());
+        // Forgotten also when the image is here: a pull that failed long ago says nothing about the next time that it is gone.
+        boolean isPullFailed = pulls.remove(image.orElseThrow(), Pull.FAILED);
+        if (isHere || isPullFailed || !worker.declined.decline(request)) {
             return false;
         }
         LOG.warnf("run %s: the image of its publisher is not here; it is pulled now, and the publication waits",
@@ -50,6 +55,17 @@ final class PublisherImages {
             threads.execute(() -> pull(publication, image.orElseThrow()));
         }
         return true;
+    }
+
+    /** No answer counts as yes: a claimed permit is tried again by the recovery, and one that is dropped here by nobody. */
+    private static boolean isHere(String runId, PublicationRuntime publication, String image) {
+        try {
+            return publication.hasPublisherImage(image);
+        } catch (RuntimeException unanswered) {
+            LOG.warnf(WithoutText.of(unanswered), "run %s: nobody could say whether the image of its publisher is here (%s);"
+                    + " its publication goes on", runId, unanswered.getClass().getSimpleName());
+            return true;
+        }
     }
 
     private void pull(PublicationRuntime publication, String image) {

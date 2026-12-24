@@ -93,6 +93,17 @@ class HeldDiskPublicationRecoveryTest extends HeldBuildCase {
         assertEquals(List.of(), fixture.runtime.mayBeMade);
     }
 
+    /** The place was chosen and the worker died before the mark: a row with a place says nothing about a start. */
+    @Test
+    void aChosenPlaceWithoutAMarkIsLeftToo() {
+        places.once(held.runId(), () -> Place.DISK);
+
+        passOverABuildThatNoListHas();
+
+        assertEquals("publishing", rowOf(held).state());
+        assertFalse(declined.isDeclined(permit));
+    }
+
     /** Such an arm knows its publishers by the unit, and a unit that it does not list says nothing. */
     @Test
     void anArmThatKeepsItsUnitsLeavesOneThatItDoesNotList() {

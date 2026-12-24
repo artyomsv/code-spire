@@ -76,6 +76,41 @@ class PublisherImagesTest extends HeldBuildCase {
         assertPublished();
     }
 
+    /** Another build or a person can bring the image back, and then the old failure must not use up a later permit. */
+    @Test
+    void anOldFailureIsForgottenWhenTheImageIsBack() {
+        fixture.runtime.duringPull = () -> {
+            throw new IllegalStateException("TEST registry away");
+        };
+        fixture.builds.publish(permit);
+        pulls.getFirst().run();
+        fixture.runtime.hasImage = true;
+        fixture.builds.publish(later(permit));
+        assertPublished();
+        RunCommand.PublishWorkRun next = permitOf(fixture.waiting());
+        fixture.runtime.hasImage = false;
+
+        fixture.builds.publish(next);
+
+        assertTrue(declined.isDeclined(next));
+        assertEquals(2, pulls.size());
+    }
+
+    /** Nobody would try a permit again that is lost here. The recovery tries a claimed one again. */
+    @Test
+    void aDaemonThatDoesNotAnswerLosesNoPermit() {
+        fixture.runtime.beforeTheImage = () -> {
+            throw new IllegalStateException("TEST daemon text");
+        };
+
+        String logged = LoggedText.of(PublisherImages.class, () -> fixture.builds.publish(permit));
+
+        assertPublished();
+        assertEquals(List.of(), pulls);
+        assertTrue(logged.contains("nobody could say"), logged);
+        assertFalse(logged.contains("TEST daemon text"), logged);
+    }
+
     /** The image can be pruned again, and then there is no old pull in the way. */
     @Test
     void anImageThatGoesAgainIsPulledAgain() {

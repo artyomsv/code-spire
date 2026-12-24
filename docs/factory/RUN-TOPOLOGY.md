@@ -862,7 +862,8 @@ When a build has neither a container nor a network left and no store has it, no 
 run id, so its end is still reported (`HeldUnits.recoverable`). A row without the mark is left: nothing was started, and the orchestrator ends the delivery
 when the permit ends.
 
-A permit is taken only when the image of its publisher is on the host. Without it the permit goes back at once, and the worker pulls the image meanwhile (`PublisherImages`).
+When the image of its publisher is not on the host, a permit goes back at once, and the worker pulls the image meanwhile (`PublisherImages`). After a pull that failed,
+the next permit is taken without the image and pulls once more, so that the delivery ends. A daemon that does not say whether the image is there changes nothing: the permit is taken.
 
 A publisher that says `STORE_UNAVAILABLE` has pushed nothing. The row goes back to `ready` and the report is owed, in one transaction; then
 the report is sent; then the container is removed. When it could not be removed, a later pass of the run worker (`LeftPublishers`) or the next
