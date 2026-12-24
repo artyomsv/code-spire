@@ -81,7 +81,9 @@ One machine, a store on the same machine, few samples. They are no promise for a
    names it. Seen live on Kubernetes: the text came 7 s after the approval and went after the delivery, with no reload.
 2. **A corrected store rule did not reach a delivery that waited.** A publisher that could not read the store left its network policy, and the
    next publisher of that delivery used it again. So a chart with the right rule did not help it. *Repaired:* the policy is made again for each publisher. Seen live: the
-   same delivery ended 31 s after the new rule was in place, with one push and no click.
+   same delivery ended 31 s after the new rule was in place, with one push and no click. The first form of this repair failed where a network plugin holds
+   an old policy with a finalizer. The changed form ran live on the same day with one more ticket: a finalizer held the old policy for about 8 s.
+   Meanwhile there was no publisher and no mark of the permit. After it the new policy was made and the build was delivered, with no click.
 
 ## Limits that were seen, not repaired
 
