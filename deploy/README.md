@@ -296,7 +296,8 @@ harness and satisfy `docs/factory/AGENT-IMAGE-CONTRACT.md`.
 
 **2. Choose it.** Repositories → Factory → How it builds → Agent image. The choice is part of what a person approves with the plan. Every build
 of that ticket uses it: each plan step, a retry, a fix, and the check commands. A later change in the build setup changes only tickets
-prepared after it. The other runs keep the harness's own image: reviews, replies, specifications, plans, `/fix` and runs started by hand.
+prepared after it. The other runs keep the harness's own image: reviews, replies, specifications, plans and runs started by hand.
+A `/fix` runs in the agent image that the build setup names at that moment, and is refused when that name is not listed.
 When a name is taken off the list, a build that needs it does not start and its ticket stops (`toolchain_unconfigured`). A changed build
 setup alone does not change a prepared ticket. There are two ways on:
 

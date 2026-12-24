@@ -47,7 +47,7 @@ export default function FixStep({ repositoryId, setting, open, setOpen, changed,
     <div className="factory-row"><b>{setting.enabled ? 'on' : 'off'}</b></div>
     <p className="factory-note">A person answers a review finding with /fix, and an agent fixes it on the pull request’s branch. Push access
       allows a person to use it, unless this repository allows or denies that person by name.
-      It uses the build setup of step 5: its harness, model, thinking level and payment.</p>
+      It uses the build setup of step 5: its harness, model, thinking level, agent image and payment.</p>
     {editing && <fieldset className="form-lock factory-form" aria-label="Set whether /fix may run" disabled={saving}>
       <label className="field-check"><input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} />
         <span>Allow /fix on this repository</span></label>

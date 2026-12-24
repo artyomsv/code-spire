@@ -40,7 +40,7 @@ public class RunFunding {
     /**
      * What a run is asked to run with, and whether a subscription seat pays for it.
      *
-     * @param toolchain the toolchain image the preparation bound, or null for the harness's own image
+     * @param toolchain the toolchain image the preparation bound, or the build setup names for a {@code /fix}; null for the harness's own image
      */
     public record Choice(String harness, String model, String effort, boolean subscription, String toolchain) {
         /** A run that never compiles: a specification, a plan, a review or a reply uses the harness's own image. */

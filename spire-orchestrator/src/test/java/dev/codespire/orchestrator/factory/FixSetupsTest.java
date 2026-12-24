@@ -88,8 +88,8 @@ class FixSetupsTest {
     @Test
     void everythingIsReadTogether() throws SQLException {
         execute("INSERT INTO repository_fix_settings(repository_id, enabled, updated_by) VALUES (?, TRUE, 'TEST-operator')", repository);
-        execute("INSERT INTO repository_build_defaults(repository_id, base_branch, harness, model, effort, pay_with, updated_by)"
-                + " VALUES (?, 'main', 'codex', 'TEST-model', 'high', 'SUBSCRIPTION', 'TEST-operator')", repository);
+        execute("INSERT INTO repository_build_defaults(repository_id, base_branch, harness, model, effort, pay_with, toolchain, updated_by)"
+                + " VALUES (?, 'main', 'codex', 'TEST-model', 'high', 'SUBSCRIPTION', 'test-java', 'TEST-operator')", repository);
         execute("INSERT INTO repository_agent_internet(repository_id, mode, hosts, updated_by)"
                 + " VALUES (?, 'hosts', ARRAY['files.example.test'], 'TEST-operator')", repository);
 
@@ -98,7 +98,7 @@ class FixSetupsTest {
         assertEquals(new FixSetup.Repository(repository, "TEST-fix-setups/TEST-repo", "gitlab", ORIGIN, true), found.repository());
         assertTrue(found.switchedOn());
         assertTrue(found.build().set());
-        assertEquals(new RunFunding.Choice("codex", "TEST-model", "high", true), FixReadiness.choiceOf(found.build()));
+        assertEquals(new RunFunding.Choice("codex", "TEST-model", "high", true, "test-java"), FixReadiness.choiceOf(found.build()));
         assertEquals(PayWith.SUBSCRIPTION, found.build().payWith());
         assertEquals(new AgentInternet(AgentInternet.Mode.HOSTS, List.of("files.example.test")), found.internet());
         assertEquals(new FixSetup.Account(true, "TEST-login-FACTORY", "TEST-id-FACTORY"), found.factory());

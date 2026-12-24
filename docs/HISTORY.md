@@ -4789,7 +4789,7 @@ reading the code of both versions.
    `GET /api/factory-queue` gives a number in `slots`, not null.
 
 **`/fix` is a switch of each repository now** (Settings → Repositories, on the Factory tab, step 8), off for a new repository. It runs on
-the repository's build setup: harness, model, thinking level and payment, a subscription seat included.
+the repository's build setup: harness, model, thinking level, agent image and payment, a subscription seat included.
 - **If you set `SPIRE_FACTORY_FIX_HARNESS` and `SPIRE_FACTORY_FIX_MODEL`,** keep both for the first start. It switches `/fix` on for every
   repository that exists, one time only, and logs a warning with the number. Then remove both: every start logs a
   warning while one of them is set, and the next release does not read them.

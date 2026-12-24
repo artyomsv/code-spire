@@ -43,6 +43,29 @@ class FixRunDispatcherSetupTest extends FixRunDispatcherFixture {
         assertTrue(((FixRunDispatcher.Refused) dispatch()).why().startsWith("No agent image is configured"));
     }
 
+    /** The build setup names an agent image that can compile the repository, so a fix runs in it as a build does. */
+    @Test
+    void aFixRunsInTheAgentImageOfTheBuildSetup() {
+        setup = FixSetupFixtures.build("codex", null, "API_KEY", "test-java");
+
+        assertInstanceOf(FixRunDispatcher.Dispatched.class, dispatch());
+
+        assertEquals("TEST-java-image", launched.getFirst().agentImage());
+    }
+
+    /** A name taken off the list is refused by name. The harness's own image could not compile what the fix writes. */
+    @Test
+    void anAgentImageThatIsNotListedIsRefusedAndNeverReplaced() {
+        setup = FixSetupFixtures.build("codex", null, "API_KEY", "test-gone");
+
+        FixRunDispatcher.Refused refused = assertInstanceOf(FixRunDispatcher.Refused.class, dispatch());
+
+        assertTrue(refused.why().contains("does not list the agent image 'test-gone'"), refused.why());
+        assertTrue(rows.isEmpty());
+        assertTrue(launched.isEmpty());
+        assertTrue(keyKindsAsked.isEmpty(), "no key is picked for it");
+    }
+
     /** A pull request that cannot take a fix is said before a cap: waiting for the cap would not help its author. */
     @Test
     void anUnpushablePullRequestIsSaidBeforeTheCap() {

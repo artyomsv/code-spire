@@ -199,7 +199,7 @@ class RepositoryResolverCutoverTest extends RepositoryFixture {
             @Override public Optional<FixSetup> find(UUID repository) {
                 return Optional.of(new FixSetup(new FixSetup.Repository(repository, repo.full(), "gitlab", origin, true), true,
                         new BuildDefaults.Defaults(1, "main", "codex", "TEST-model", null, "API_KEY", List.of(),
-                                BuildDefaults.DEFAULT_VERIFY_SECONDS, "TEST-operator", null, BuildDefaults.COMPOSED), null, null, null));
+                                BuildDefaults.DEFAULT_VERIFY_SECONDS, "TEST-operator", null, BuildDefaults.COMPOSED, null), null, null, null));
             }
         });
         set(fix, "plans", new FixDispatch() {

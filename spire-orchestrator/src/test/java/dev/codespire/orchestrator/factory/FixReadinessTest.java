@@ -103,6 +103,11 @@ class FixReadinessTest {
             @Override public Admission admit(String harness, String model, String effort) {
                 return new Admission(catalogueRefusal, "TEST-image");
             }
+            /** This deployment lists no agent image with a toolchain. */
+            @Override public Admission admit(HarnessImage image, String model, String effort) {
+                return image.toolchain() == null ? admit(image.harness(), model, effort)
+                        : new Admission(ToolchainImages.UNCONFIGURED, null);
+            }
         };
         funding.pricer = new LlmModelPricer() {
             @Override public List<TokenType> unpricedTypes(String model, String harness) { return unpriced; }
@@ -213,6 +218,13 @@ class FixReadinessTest {
             catalogueRefusal = refusal;
             assertTrue(problem().orElseThrow().endsWith("."), refusal + " has a sentence");
         }
+    }
+
+    /** The tab and the bell say it before anybody types a /fix that would be refused. */
+    @Test
+    void anAgentImageThatIsNotListedIsAProblem() {
+        setup = FixSetupFixtures.build("codex", "high", PayWith.API_KEY, "test-gone");
+        assertProblem("does not list the agent image 'test-gone'");
     }
 
     /** A seat has no price list, and no key helps it. */

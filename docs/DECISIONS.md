@@ -1711,7 +1711,7 @@ to tell which is true — worse than not shipping the feature.
 **Amended 2026-12-24: `/fix` is a setting of the repository (artyomsv/code-spire#625, decided by the operator on 2026-12-20).** Two
 variables of the deployment named the harness and the model of every fix, and only an API key could pay.
 - **One switch for each repository, and nothing else to choose.** A fix changes the code that a build would change, so it runs on the
-  repository's build setup, whole: harness, model, thinking level and payment. A second model setting for fixes would be a
+  repository's build setup, whole: harness, model, thinking level, agent image and payment. A second model setting for fixes would be a
   second place to forget.
 - **On with no build setup is allowed to be saved and refused to run.** The Factory tab says so when the switch is turned on, and the
   bell has a row while it lasts. The variables are no fallback: a fix on another model than the screen shows is worse than a refusal.
@@ -2221,7 +2221,9 @@ has no JDK, so on a Java repository a step could not compile what it wrote and n
 - **The name is bound into the preparation**, like the model, so an approval covers it, and each step, retry, fix and check of the
   item uses it. A preparation without one hashes as before, so no open gate changed. A name that is no longer listed refuses the build
   (`toolchain_unconfigured`); the build never falls back to another image. The model list and the exact image are kept for each listed image.
-- **Specifications, plans, reviews, replies, `/fix` and manual runs keep the harness's own image.** They are not built from a preparation.
+- **Specifications, plans, reviews, replies and manual runs keep the harness's own image.** They are not built from a preparation.
+- **A `/fix` runs in the image that the build setup names when it is typed,** because it runs on that setup whole (ADR-040, amended 2026-12-24). A name
+  that is no longer listed refuses the fix, in words.
 - **One pair of limits for all runs of a worker** (`SPIRE_RUN_AGENT_MEMORY_MIB`, `SPIRE_RUN_AGENT_CPU_MILLIS`; chart `runWorker.runs.limits`). A limit for
   each repository was rejected: the chart must check the quota before any repository is known.
 - **No shared package cache.** One would let the output of one repository's build reach another's. Every step and check downloads again.
