@@ -439,6 +439,13 @@ worker. When the broker stays away, the time of the caller ends the drain. The n
 of a run on the build lane is stored at the orchestrator and sent until that run ends, for one day at most, because no worker may be up to read it. A review run's cancel is sent once. The other way, a
 control topic that a new worker reads from its start, would give it every old permit and hold too.
 
+**Amended 2026-12-24 (artyomsv/code-spire#678, a deploy on Kubernetes drains; built, not live-proven).** The chart's `preStop` hook asks for the drain, and the new pod is
+ready before the old one gets its stop. The time covers the longest run (5640 s at the defaults), so nothing is cut by a deploy, and the worker
+refuses to start with less, because a drain that is too short looks as if it worked. The price is the quota: two workers are at work together, so the chart counts every slot
+twice, and the pods of the new worker's self-check. A missing value is no drain, because `helm upgrade --reuse-values` brings a quota that has no room for two.
+The kubelet renews no token in a pod that is ending, so the pod has a projected token that lives six times as long as its whole ending.
+A restart by a probe has 60 seconds of its own: it must not wait as long as a deploy.
+
 **Amended 2026-12-24 (artyomsv/code-spire#677, a check names its worker).** Two run workers on one run namespace, or on one Docker daemon,
 do not harm each other's checks and publications. A second one adds no speed yet: the topic has one partition, and nobody ran two of them live.
 - **The check's own row carries the owner and its sign of life** (`work_verify.owner_id`, `owner_seen_at`). The heartbeat of the leases

@@ -45,6 +45,12 @@ could ask for a drain. `RunCancelsTest` sends the stored cancels, against a stan
 
 **What is open.**
 - **No drain ran live,** not on Docker and not on Kubernetes. No test runs the script against a whole worker, and no CI job runs the worker as a container or a pod.
+- **On Kubernetes only the rendered chart is checked** (`deploy/helm/spire/tests/render.sh`, `RunAckBudgetShippedTest`, `DrainTimeTest`). Nobody saw a deploy with a build at work, the
+  old pod's hook, two workers in one quota, or what `helm --wait` does meanwhile.
+- **The token's life comes from reading Kubernetes.** The kubelet renews a token when a fifth of its life is left, and not in a pod that is ending. An API server
+  that gives tokens a shorter life than the chart asks for was not tried.
+- **A restart by a probe in a drain-enabled pod.** Each probe has 60 seconds of its own for the whole ending, and the hook runs in that time too. That
+  comes from the Kubernetes documentation.
 - **The close of a channel uses an internal class of the library.** Its public interface has no such call. An upgrade can change it; `LeaveGroupTest` then
   fails.
 - **The library can take the close of a channel for its failure,** and keeps that until the restart: when a read lasts longer than 2 seconds, or when the first record
@@ -87,7 +93,7 @@ could ask for a drain. `RunCancelsTest` sends the stored cancels, against a stan
 - **A release must work with the worker of the release before.** A long drain lets the old and the new worker live side by side, so each migration and each change of
   a worker topic must allow it. No test holds this rule.
 
-**What would settle it.** A drain on Docker with a build, a check and a review at work, then the update.
+**What would settle it.** A drain on Docker with a build, a check and a review at work, then the update. On Kubernetes, a `helm upgrade` with the same work.
 
 ---
 

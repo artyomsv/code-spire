@@ -4741,7 +4741,7 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
 - **A run worker can drain (2026-12-24, artyomsv/code-spire#678).** Second task of part 4 of artyomsv/code-spire#666, first pull request: the worker and Docker. Not live-proven.
   `spire-drain <seconds>` in the container asks the worker to finish. It refuses new work before the claim, reports 0 slots, leaves the
-  consumer groups, and answers when no run, check, review, sign-in or publication is in hand. The chart does not use it yet.
+  consumer groups, and answers when no run, check, review, sign-in or publication is in hand. The chart uses it since the next entry.
   - **Leaving a group is not in the library's public interface.** A pause would keep the partition, and the record that waits in it would fail
     the channel by its age. So the worker closes the consumer, and `LeaveGroupTest` holds what that does against a real broker.
   - **One set of files for all callers was too small.** The review found that a second caller could hear an old answer, that one caller could take back the question of
@@ -4761,6 +4761,18 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   - **A run that a stop cut now says that nothing was pushed,** and so does a build that was abandoned before it was ready. Before, both said that it was not known.
 
   Upgrading: nothing to set. See "Upgrading from v0.5.0".
+
+- **A deploy on Kubernetes waits for running work (2026-12-24, artyomsv/code-spire#678).** Second pull request of the task: the chart. Not live-proven.
+  The run worker's pod drains in its `preStop` hook for up to `runWorker.drainSeconds` (5640), while the new pod takes the new work.
+  - **The longest run was longer than the plan said.** A retry can wait for the checks of the build before it, so that wait is in the sum now
+    (`RunAckBudget.longestRun`), and a test holds the chart's number to it.
+  - **Two workers fill two workers' room.** The quota counted each slot once. It counts each twice now, and the four pods of a self-check, which start
+    while the old worker is still full.
+  - **The token of a pod that is ending is not renewed.** The default one can end in the middle of a drain, and the worker could then neither
+    watch nor remove its pods. The chart asks for a longer one.
+  - **An older chart's values have no drain.** `helm upgrade --reuse-values` brings the old quota without the new key, so a missing key is 0.
+
+  Upgrading: see "Upgrading from v0.5.0". A quota of your own must grow, or set `drainSeconds: 0`.
 
 ## Upgrading from v0.4.0
 
@@ -4907,7 +4919,8 @@ outcome. Before, that took 5 seconds. A new worker cannot know at once that the 
 - After a normal stop, an update for example, it is reported within seconds.
 - **To go back to an older run worker,** do steps 1 and 3 first. It ignores the three new columns, so no migration is undone.
 
-**A run worker can finish its work before an update** (artyomsv/code-spire#678), on Docker: deploy/README.md, "Let the run worker finish before you update or restart it".
+**A run worker can finish its work before an update** (artyomsv/code-spire#678). On Docker you ask for it: deploy/README.md, "Let the run worker finish before you update or
+restart it". On Kubernetes each deploy does it: deploy/README.md, "A deploy waits for running work".
 - **This update still needs steps 1 and 3.** The worker of v0.5.0 has no `spire-drain`. The first update that can use it is the one after this.
 - **A build, a check or a `/fix` that no worker ever took is run now, late.** That is new for a worker group without a saved place: a new installation, or one whose run worker was
   away longer than the broker keeps its place. A check that is too old is not begun, and anything that ran is refused as before. To
@@ -4916,6 +4929,13 @@ outcome. Before, that took 5 seconds. A new worker cannot know at once that the 
   Then the time of its message counts, as before. A run worker of an older version works with it too.
 - **A cancelled `/fix` counts for the two caps,** unless its run worker says that it never began. Older workers do not say it, and the runs from before the update stay counted.
 - **To go back to an older orchestrator,** nothing must be undone. A cancel that is still stored is then not sent again.
+- **On Kubernetes, look at your quota first.** The default is larger now (27 pods, 32 CPUs and 35Gi at the limits), because the old and the new worker work together. If
+  you set `runWorker.runs.quota` yourself, the render refuses one that is too small and names each key. Raise it, or set `runWorker.drainSeconds: 0`,
+  which keeps the smaller quota and the old behaviour. The cluster needs that room only during a deploy.
+- **If you raised a time limit of the run worker** (the run time, or a start, seal, init or publish timeout), raise `runWorker.drainSeconds` too, or set it to 0. The
+  worker refuses to start with a drain that is shorter than its longest run, and its log names both numbers.
+- **If you raised `SPIRE_RUN_SHUTDOWN_BUDGET`** to 49.5 seconds or more, lower it, or set `runWorker.drainSeconds: 0`. With a drain the worker refuses to start with it.
+- **`helm upgrade --reuse-values` gives no drain,** because the older values do not have the key. Set `runWorker.drainSeconds` and the quota to have it.
 - **A rule for later releases:** each migration and each change of a topic of the run worker must work with the worker of the release before, because the
   old one may still finish its work. A release that cannot do this must say so here. No test holds the rule.
 

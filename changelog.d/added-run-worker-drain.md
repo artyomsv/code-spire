@@ -13,5 +13,5 @@ refs: artyomsv/code-spire#678
 - A cancelled `/fix` counts for its two limits, unless the run worker says that it never began.
 - The first builds that are sent to a new run worker are not skipped any more.
 - When a run worker stops with work in hand, its log now names each run that is cut.
-- This is for Docker. On Kubernetes, update the run worker when no build runs, as before.
+- This is for Docker. On Kubernetes a deploy does it by itself.
 - The update to this version cannot use it yet, because the older run worker does not have the command.
