@@ -150,6 +150,8 @@ final class HeldPublication {
     private Optional<RunResult> endedWithoutAPush(WorkRunStore.Held held, RunHandle handle, PublisherOutcome outcome) {
         // The last cause: an end that nobody read adds its own after it, and then the publisher may have pushed.
         if (outcome.failureCause().filter(STORE_UNAVAILABLE::equals).isPresent() && publication.takesBackPermits()) {
+            LOG.warnf("run %s: its publisher could not read the build store (%s)", held.execution().runId(),
+                    outcome.failureDetail());
             return givenBack(held, handle);
         }
         return Optional.of(worker.failures.ofPublication(held.execution().execution(), held.permit(),

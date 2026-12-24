@@ -47,6 +47,9 @@ public final class S3TestServer implements AutoCloseable {
 
     private static final Duration PAUSE = Duration.ofMillis(500);
 
+    /** A small object can be kept beside its name, so it would not show that the storage is back. */
+    private static final int TOO_LARGE_FOR_THE_NAMES = 64 * 1024;
+
     private static final String RIGHTS_FILE = "/etc/seaweedfs/s3.json";
 
     private final GenericContainer<?> server;
@@ -113,8 +116,29 @@ public final class S3TestServer implements AutoCloseable {
         DockerClientFactory.lazyClient().pauseContainerCmd(server.getContainerId()).exec();
     }
 
+    /** Ends when it takes and gives an object again: that it answers at all does not show that. */
     public void resume() {
         DockerClientFactory.lazyClient().unpauseContainerCmd(server.getContainerId()).exec();
+        try (S3Client admin = admin()) {
+            Instant end = Instant.now().plus(START_LIMIT);
+            while (!isWhole(admin, end)) {
+                waitABit();
+            }
+        }
+    }
+
+    private static boolean isWhole(S3Client admin, Instant end) {
+        byte[] sent = new byte[TOO_LARGE_FOR_THE_NAMES];
+        try {
+            admin.putObject(request -> request.bucket(BUCKET).key("TEST-resumed"), RequestBody.fromBytes(sent));
+            return admin.getObjectAsBytes(request -> request.bucket(BUCKET).key("TEST-resumed")).asByteArray().length
+                    == sent.length;
+        } catch (SdkException e) {
+            if (Instant.now().isAfter(end)) {
+                throw e;
+            }
+            return false;
+        }
     }
 
     @Override
