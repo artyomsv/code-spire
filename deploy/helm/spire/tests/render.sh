@@ -1175,6 +1175,16 @@ check_toolchain_images() {
     else
         fail "a toolchain image is '$got' for a harness that was taken out"
     fi
+    local pair
+    for pair in "test-harness test_harness" "test_harness test-harness"; do
+        got="$(toolchains_of "$(run_on --set image.tag=1.2.3 --set factory.toolchainImages.codex.java25=null \
+            --set "factory.agentImages.${pair% *}=TEST-registry/test-agent:1" --set "factory.toolchainImages.${pair#* }.test-x=")")"
+        if [ "$got" = '"test_harness/test-x=ghcr.io/artyomsv/spire-agent-test-harness-test-x:1.2.3"' ]; then
+            pass "the harness of a toolchain image is found with the two spellings $pair"
+        else
+            fail "the toolchain image is '$got' with the two spellings $pair, expected the registry's for test_harness"
+        fi
+    done
     if render values-simple.yaml --namespace "$RELEASE_NS" | matches SPIRE_FACTORY_TOOLCHAIN_IMAGES; then
         fail "a toolchain image is rendered with the run worker off and no value set"
     else
@@ -1736,6 +1746,8 @@ self_test() {
         's/"SPIRE_RUN_AGENT_MEMORY_MIB"/"TEST_OTHER"/' || broken=1
     breaks "a toolchain image that ignores the chart's version" check_toolchain_images 'expected the registry' templates/_helpers.tpl \
         '/define "spire.toolchainImages"/,$s/= include "spire\.runImage" .* -}}/= "TEST-wrong" -}}/' || broken=1
+    breaks "a toolchain image that needs the same spelling of its harness" check_toolchain_images 'with the two spellings' templates/_helpers.tpl \
+        's/(has (\$harness | lower | replace "-" "_") \$agents)/(has $harness $agents)/' || broken=1
     breaks "a toolchain image the orchestrator is not told" check_toolchain_images 'on the orchestrator' templates/orchestrator.yaml \
         's/^- name: SPIRE_FACTORY_TOOLCHAIN_IMAGES$/- name: TEST_OTHER/' || broken=1
     # The guide against the chart: a size that the chart changes and the guide does not, and each number column of the guide.

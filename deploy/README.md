@@ -411,7 +411,7 @@ runWorker:
 ```
 
 - The limits are for the default `runWorker.runs.limits` (2 CPUs, 4Gi). If you raise those, add the difference to `limits.cpu` and
-  `limits.memory` for every slot, reviews included ("Builds that compile Java", below).
+  `limits.memory` for every slot, reviews included ("Builds that compile Java", above).
 - The requests are for the default `runWorker.runs.requests` (250m, 1Gi). If you raise those, add the difference for every
   slot and once for the sign-in.
 - A build slot can hold two disks at once. A build that starts from an earlier build's checkpoint (a later plan step
@@ -435,8 +435,8 @@ runWorker:
   `SPIRE_RUN_BUILD_LANE`, `SPIRE_RUN_K8S_REQUEST_CPU`, `SPIRE_RUN_K8S_REQUEST_MEMORY`, `SPIRE_RUN_AGENT_CPU_MILLIS`, `SPIRE_RUN_AGENT_MEMORY_MIB` and
   `SPIRE_RUN_K8S_DISK_SIZE`.
 - The render cannot see such a setting in two other places, so never put it there, or the worker needs more than the quota
-  was checked for. One is a Secret or ConfigMap of `runWorker.extraEnvFrom`: the two `SMALLRYE_` names, and any of the
-  eight with a profile in front. The other is a Java option or a file of settings that `runWorker.extraEnv` names
+  was checked for. One is a Secret or ConfigMap of `runWorker.extraEnvFrom`: the two `SMALLRYE_` names, and any of
+  these names with a profile in front. The other is a Java option or a file of settings that `runWorker.extraEnv` names
   (`JAVA_TOOL_OPTIONS`, `QUARKUS_CONFIG_LOCATIONS`, `SMALLRYE_CONFIG_LOCATIONS`).
 
 **A build that waits or failed keeps its claim.** It keeps it while it waits for your decision, and for

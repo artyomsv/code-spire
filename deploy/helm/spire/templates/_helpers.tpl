@@ -270,11 +270,14 @@ orchestrator keeps its own default. The name comes from the key, so no template 
 The agent images with a toolchain, as the one string the orchestrator reads: harness/name=image entries with commas
 between them, empty when there is none. An entry with no value is the registry's spire-agent-<harness>-<name>, by the
 same rule as an agent image, and is left out when that harness was taken out of factory.agentImages. The orchestrator
-writes a harness with an underscore where an image name has a dash.
+writes a harness with an underscore where an image name has a dash, so both spellings of a key are the same harness.
 */}}
 {{- define "spire.toolchainImages" -}}
 {{- $out := list -}}
-{{- $agents := .Values.factory.agentImages | default dict -}}
+{{- $agents := list -}}
+{{- range $agent, $_ := .Values.factory.agentImages -}}
+{{- $agents = append $agents ($agent | lower | replace "-" "_") -}}
+{{- end -}}
 {{- range $harness, $images := .Values.factory.toolchainImages -}}
 {{- if not (regexMatch "^[A-Za-z][A-Za-z0-9_-]{0,22}$" $harness) -}}
 {{- fail (printf "factory.toolchainImages has the key %q, which is not a harness name (letters, digits, dash and underscore)." $harness) -}}
@@ -287,7 +290,7 @@ writes a harness with an underscore where an image name has a dash.
 {{- $value := "" -}}
 {{- if $image -}}
 {{- $value = toString $image -}}
-{{- else if and $.Values.runWorker.enabled (hasKey $agents $harness) -}}
+{{- else if and $.Values.runWorker.enabled (has ($harness | lower | replace "-" "_") $agents) -}}
 {{- $repo := printf "spire-agent-%s-%s" ($harness | lower | replace "_" "-") $name -}}
 {{- $value = include "spire.runImage" (dict "root" $ "name" $repo "value" "" "path" $path) -}}
 {{- end -}}
