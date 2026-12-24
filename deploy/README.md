@@ -459,8 +459,38 @@ runWorker:
 `runWorker.runs.disk.size` for each of them, on top of the two for each slot. A full quota fails a new run with
 `quota_exceeded`, and a check with `runtime_quota_full`. Neither waits for room, and a build, a `/fix` or a check is not tried again by itself.
 
-**Update the run worker when no build runs.** A restart loses every running build, `/fix` and check, and with more slots
-that is more of them. A person must then resume each item, and ask again for each `/fix`.
+**Let the run worker finish before you update or restart it.** A restart loses every running build, `/fix` and check, and with
+more slots that is more of them. A person must then resume each item, and ask again for each `/fix`. So ask the worker to
+drain first: it takes no new work, finishes what it has, and says when nothing is left.
+
+On Docker:
+
+```bash
+docker compose -f deploy/compose.ghcr.yml --env-file deploy/.env --profile factory exec run-worker spire-drain 4260
+```
+
+The number is how many seconds to wait at most. 4260 is the longest that one run can take at the default time limits; without a build
+store 3600 is enough. If you raised a time limit of the runs, raise it here too. The command ends with one of these:
+
+| Exit code | Means | Do |
+|---|---|---|
+| 0 | nothing is left | update or restart at once |
+| 1 | work is left. The text says why: the time is over, or the worker cannot go on | run the command again to wait longer, or accept the loss. The worker's log names the runs |
+| 2 | the worker did not answer in 10 seconds | look at its log. A worker that is still starting does not answer yet |
+
+- **A drain cannot be taken back.** A drained worker takes nothing until it starts again. If you do not update, run the same
+  `docker compose` command with `restart run-worker` in place of `exec run-worker spire-drain 4260`.
+- After exit code 1 with a reason of the worker, such as a heartbeat that it cannot write, another call shows the same reason at once.
+- With one worker, all factory work and reviews wait until the new one starts. The bell can show `FACTORY_NO_RUN_WORKER`
+  meanwhile. A delivery that you approve in a drain is still made, and so are a cancel and a hold.
+- The container can read `unhealthy` in a drain, because its health check asks whether it takes new work. Nothing is wrong. A tool that
+  restarts unhealthy containers would end the drain, so switch it off first.
+- To stop waiting, press Ctrl+C. The worker goes on with its drain. To end the command from another terminal, run
+  `touch /tmp/spire-drained` in the container.
+- A `/fix` that you ask for in a drain of more than 30 minutes may be reported as failed and still run in the new worker. Ask for it after the update.
+- The stop itself does not change: work that is left when the container stops is lost, as before.
+
+On Kubernetes, update the run worker when no build runs. The chart does not use the drain yet.
 
 ### The run worker on Kubernetes (reviews, specifications, plans and fixes)
 

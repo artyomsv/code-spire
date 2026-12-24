@@ -84,6 +84,7 @@ export default {
       'A watchdog finds units that no live worker owns. It saves what it can and removes them.',
       'A worker that has not written its lease heartbeat for 5 minutes reports itself down on `/q/health/live` (`lease-heartbeat`): Kubernetes restarts it, and under Compose it exits by itself with code 3. So it is gone before a sibling\'s watchdog takes its leases at 10 minutes.',
       'When it stops, it cancels its open read-only units (reviews, specifications and plans) and reports each run as `worker_stopped`. A run whose agent has ended still reports its own result. It leaves builds alone.',
+      'It can drain before a stop: `spire-drain <seconds>` in its container. It then takes no new work, leaves the consumer groups that bring some, finishes what it has and says when nothing is left. Cancels, holds and permits still work.',
     ] },
     { h: 'What it does not do', items: [
       'It runs no git and has no working copy. An architecture test (`RunWorkerRunsNoGitTest`) checks this.',
@@ -114,8 +115,8 @@ export default {
     { h: 'Coupling to watch', items: [
       'On Docker it needs the Docker socket of its host. On Kubernetes the Helm chart deploys it (`runWorker.enabled`, off by default) with a namespaced Role on a separate run namespace, and it runs proxied reviews, specifications, plans, `/fix` runs and every build of a work item: its first build, a later plan step, a retried build and a land fix. Beside a Docker run worker, set `SPIRE_RUN_BUILD_LANE=off` on it: all run workers share one consumer group on `cs.run-commands`.',
       'The chart sets both slot numbers (`runWorker.buildConcurrency`, `runWorker.reviewConcurrency`) and refuses a quota that cannot hold them (sheet 16). On Docker nothing checks the host.',
-      'It reports its build slots to `cs.run-worker-status` (not drawn) after its startup checks, every 30 s, and as 0 when it stops. The orchestrator sends no more specifications, plans, work-item builds and checks than that. A `/fix` and a manual run are sent at once.',
-      'A stop of the worker loses every running build, `/fix` and check, so more slots can lose more. Reviews, specifications and plans are reported as stopped.',
+      'It reports its build slots to `cs.run-worker-status` (not drawn) after its startup checks, every 30 s, and as 0 when it drains or stops. The orchestrator sends no more specifications, plans, work-item builds and checks than that. A `/fix` and a manual run are sent at once.',
+      'A stop of the worker loses every running build, `/fix` and check, so more slots can lose more. Let it drain first; the chart does not do that yet. Reviews, specifications and plans are reported as stopped.',
       'On Kubernetes a build store on a private address, on another port than 443 or 80, or in the cluster needs `runWorker.runs.egress.store`. The worker then opens it in the policy of its four trusted pods (proxy, gate, publisher, and the prepare pod of a verify), and never for an agent or its checks (sheet 16). The chart and the worker both refuse a wrong value.',
       'On Kubernetes it runs a cluster self-check before it takes a run (sheet 16). A cluster that fails it stops the startup.',
       'It pulls a unit image only when the daemon does not have it. A new image version needs a pin or a manual pull.',

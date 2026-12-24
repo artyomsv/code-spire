@@ -33,6 +33,37 @@ evidence would settle it**.
 
 ---
 
+## A run worker that drains (2026-12-24, artyomsv/code-spire#678)
+
+**The claim.** A run worker that is asked to drain takes no new work, finishes what it has and says when it is done. A command that it did not take goes
+to the next worker.
+
+**What tests show.** `LeaveGroupTest` holds the messaging library and the test broker to what the drain needs of them. `DrainWithWorkTest` and three
+more drain a whole worker on a real broker and a real database with a stand-in runtime. `DrainScriptTest` runs the script with a worker that the test
+plays.
+
+**What is open.**
+- **No drain ran live,** not on Docker and not on Kubernetes. No test runs the script against a worker, and no CI job runs the worker as a container or a pod.
+- **The close of a channel uses an internal class of the library.** Its public interface has no such call. An upgrade can change it; `LeaveGroupTest` then
+  fails.
+- **A read that the library queues exactly while its channel closes** fails, and liveness is then down until the restart. The worker holds the reading
+  thread while it closes, which leaves this only when a read lasts longer than 2 seconds. The runs go on, and nothing restarts on it on Docker.
+- **A close that takes longer than about 2 seconds is left alone.** If the reading thread hangs, the worker may stay in the group until the broker gives it up,
+  after 5 minutes. A command that arrives there meanwhile is refused and waits for the next worker.
+- **The first command ever sent.** `cs.run-commands` is read from its end by a group that never saved a place. When a drain leaves the very first
+  command unread, the next worker skips it.
+- **A `/fix` in a drain of more than 30 minutes with no second worker** may be reported as failed, because a review fix takes one that has not started
+  for dead. The new worker then runs it too.
+- **Liveness that is slow and not down.** The drain does not begin when liveness is down, so a restart by the probe keeps its time for the stop. It cannot see a probe
+  that got its answer too late.
+- **A drained worker is only a moment.** A permit that comes between the answer and the stop is taken and may be cut, as before.
+- **A release must work with the worker of the release before.** A long drain lets the old and the new worker live side by side, so each migration and each change of
+  a worker topic must allow it. No test holds this rule.
+
+**What would settle it.** A drain on Docker with a build, a check and a review at work, then the update.
+
+---
+
 ## Finished builds in a store, step 4: Docker (2026-12-24, artyomsv/code-spire#675)
 
 **The claim.** On Docker, with S3 selected, a finished build is sent to the bucket. When the bucket is known to have the whole build, nothing of it stays on the host. A check, the next build and the
@@ -669,7 +700,8 @@ fake runtime, and by two held builds at once on kind. **Live-proven 2026-12-22 w
 guide gives, and on the home cluster. A build waited for a slot, a cancel freed one, and a review started beside three builds.
 
 **What is open.**
-- **No stop under a live build.** No worker was stopped or restarted while a build ran. More than three slots were not
+- **No stop under a live build.** No worker was stopped or restarted while a build ran. A drain (artyomsv/code-spire#678) lets the builds end first, and
+  is not live-proven either. More than three slots were not
   tried.
 - **What a real arm does with the interrupt.** The fake runtime answers as a kill does. A real one acts inside its own
   wait before the worker's guard is asked: Docker stops an agent whose wait was interrupted and removes the container of an
@@ -727,7 +759,7 @@ speed yet: the topic has one partition, and nobody ran two of them live.
 answer of the database is a stand-in.
 
 **What is open.**
-- **Two workers never ran live,** not on Kubernetes and not on Docker, and not with two real processes.
+- **Two workers never ran live,** not on Kubernetes and not on Docker, and not with two real processes. A worker that drains beside a new one is such a case too.
 - **A worker that is frozen for more than 10 minutes and then goes on.** It asks for its row before it makes anything, before each start and at each look
   at a pod, and it removes only what is its own. When it freezes between an answer and the next call, it can still make objects of a check that another
   worker has ended by then: a claim, a policy, a Secret with the forge credential and a pod that cannot start, or a volume and a container that is not

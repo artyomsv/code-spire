@@ -4739,6 +4739,18 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
 
   Upgrading: follow "Upgrading from v0.5.0". The first pass after the update is a full one and leaves the old items out.
 
+- **A run worker can drain (2026-12-24, artyomsv/code-spire#678).** Second task of part 4 of artyomsv/code-spire#666, first pull request: the worker and Docker. Not live-proven.
+  `spire-drain <seconds>` in the container asks the worker to finish. It refuses new work before the claim, reports 0 slots, leaves the
+  consumer groups, and answers when no run, check, review, sign-in or publication is in hand. The chart does not use it yet.
+  - **Leaving a group is not in the library's public interface.** A pause would keep the partition, and the record that waits in it would fail
+    the channel by its age. So the worker closes the consumer, and `LeaveGroupTest` holds what that does against a real broker.
+  - **The registry of runs could not say when nothing is left.** It learns of a build only when its unit is made, and a claim or an image pull before that
+    can take minutes. `WorkInHand` counts from before the claim.
+  - **The plan was attacked before the code.** The build context left the script out, which would have broken all four service images. A drain that ended with work left
+    answered like one that was done: now it says why. And a file from before a restart could have drained the new process.
+
+  Upgrading: nothing to set. See "Upgrading from v0.5.0".
+
 ## Upgrading from v0.4.0
 
 One order for everything after v0.4.0, up to V162. **It ran once from v0.4.0, on 2026-12-23**, on a local Kubernetes cluster with
@@ -4883,6 +4895,11 @@ outcome. Before, that took 5 seconds. A new worker cannot know at once that the 
 - A retry or a next step from that build fails with `RUNTIME_UNAVAILABLE` and the detail `held_build_in_use`, and it is not delivered.
 - After a normal stop, an update for example, it is reported within seconds.
 - **To go back to an older run worker,** do steps 1 and 3 first. It ignores the three new columns, so no migration is undone.
+
+**A run worker can finish its work before an update** (artyomsv/code-spire#678), on Docker: deploy/README.md, "Let the run worker finish before you update or restart it".
+- **This update still needs steps 1 and 3.** The worker of v0.5.0 has no `spire-drain`. The first update that can use it is the one after this.
+- **A rule for later releases:** each migration and each change of a topic of the run worker must work with the worker of the release before, because the
+  old one may still finish its work. A release that cannot do this must say so here. No test holds the rule.
 
 **`/fix` is a switch of each repository now** (Settings → Repositories, on the Factory tab, step 8), off for a new repository. It runs on
 the repository's build setup: harness, model, thinking level, agent image and payment, a subscription seat included.

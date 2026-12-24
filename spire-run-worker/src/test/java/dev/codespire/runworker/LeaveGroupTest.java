@@ -28,7 +28,6 @@ import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
@@ -95,14 +94,10 @@ class LeaveGroupTest {
             taken.add(message);
         }
 
-        @Override
-        public void onError(Throwable failure) {
-            // The channel's liveness says it, which is what the tests read.
-        }
+        /** The channel's liveness says it, which is what the tests read. */
+        @Override public void onError(Throwable failure) { }
 
-        @Override
-        public void onComplete() {
-        }
+        @Override public void onComplete() { }
 
         /** A handler returned, so its thread asks for the next record. */
         void freeOneSlot() {
@@ -110,9 +105,7 @@ class LeaveGroupTest {
         }
 
         List<Object> payloads() {
-            List<Object> payloads = new ArrayList<>();
-            taken.forEach(message -> payloads.add(message.getPayload()));
-            return payloads;
+            return taken.stream().map(message -> (Object) message.getPayload()).toList();
         }
 
         void ack(int index) throws Exception {
@@ -135,24 +128,20 @@ class LeaveGroupTest {
 
     private static Config settings(String name, Duration maxAge) {
         Map<String, String> settings = new HashMap<>();
-        settings.put("channel-name", name);
-        settings.put("topic", name);
-        settings.put("group.id", name);
+        List.of("channel-name", "topic", "group.id").forEach(property -> settings.put(property, name));
         settings.put("bootstrap.servers", BuildSlotsCase.brokers());
         settings.put("value.deserializer", StringDeserializer.class.getName());
         settings.put("auto.offset.reset", "earliest");
         settings.put("max.poll.records", "1");
         settings.put("max-queue-size-factor", "1");
         settings.put("throttled.unprocessed-record-max-age.ms", String.valueOf(maxAge.toMillis()));
-        // How often the library commits, and looks at the ages. Its own 5 s would miss a short age.
-        settings.put("auto.commit.interval.ms", String.valueOf(Math.min(5000, maxAge.toMillis() / 3)));
+        settings.put("auto.commit.interval.ms", "1000"); // How often the library commits, and looks at the ages.
         settings.put("tracing-enabled", "false");
         return new SmallRyeConfigBuilder().withSources(new PropertiesConfigSource(settings, "TEST-lane", 100)).build();
     }
 
     private static void createTopic(String name) throws Exception {
-        try (AdminClient admin = AdminClient.create(
-                Map.of(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, BuildSlotsCase.brokers()))) {
+        try (AdminClient admin = AdminClient.create(Map.of("bootstrap.servers", BuildSlotsCase.brokers()))) {
             admin.createTopics(List.of(new NewTopic(name, 1, (short) 1))).all().get(30, TimeUnit.SECONDS);
         }
     }
@@ -190,9 +179,7 @@ class LeaveGroupTest {
         List<String> read = new ArrayList<>();
         long deadline = System.nanoTime() + WITHIN_SECONDS.toNanos();
         while (read.size() < records && System.nanoTime() < deadline) {
-            for (ConsumerRecord<String, String> record : worker.poll(Duration.ofMillis(200))) {
-                read.add(record.value());
-            }
+            worker.poll(Duration.ofMillis(200)).forEach(record -> read.add(record.value()));
         }
         return read;
     }
@@ -233,18 +220,6 @@ class LeaveGroupTest {
         }
         assertEquals(List.of("acked", "unacked"), lane.payloads(), "a slot that is free later gets nothing more");
         assertTrue(lane.isAlive(), "and asking for more does not fail the channel");
-    }
-
-    @Test
-    void anAckAfterTheCloseCompletes() throws Exception {
-        Lane lane = new Lane(1, LONG);
-        send(lane, "in hand");
-        BuildSlotsCase.await(() -> lane.taken.size() == 1);
-
-        channels.leave(lane.name);
-
-        lane.ack(0);
-        assertTrue(lane.isAlive());
     }
 
     @Test
@@ -294,6 +269,19 @@ class LeaveGroupTest {
         assertEquals(List.of(), lanes.stream().filter(lane -> !lane.isAlive()).map(lane -> lane.name).toList());
         assertTrue(lanes.stream().anyMatch(lane -> lane.taken.size() < many.length),
                 "guards the guard: at least one lane was left while it read");
+    }
+
+    /** The handler of a run acks after its claim, which may take longer than the close. */
+    @Test
+    void anAckAfterTheCloseCompletes() throws Exception {
+        Lane lane = new Lane(1, LONG);
+        send(lane, "in hand");
+        BuildSlotsCase.await(() -> lane.taken.size() == 1);
+
+        channels.leave(lane.name);
+
+        lane.ack(0);
+        assertTrue(lane.isAlive());
     }
 
     /** The image's health check asks for readiness, so a worker that drains reads unhealthy. The guide says so. */

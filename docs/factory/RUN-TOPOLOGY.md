@@ -393,6 +393,12 @@ waits behind a build. The run worker reads two command topics:
 On the build lane a specification, a plan, a build, a `/fix` and a check each take one slot until they end. A cancel, a
 hold and a publish permit ride `cs.run-control` and never wait for a slot. The worker's start logs both numbers.
 
+**Before the worker stops,** it can drain (artyomsv/code-spire#678): `spire-drain <seconds>` in its container. The worker then
+refuses each new command before the claim and without an ack, reports 0 slots, and leaves the groups of both lanes and of the seat sign-in, so the broker
+gives those commands to the next worker. Runs, checks and sign-ins end in their own time. `cs.run-control` stays open: a cancel, a hold and a permit work as before.
+The drain ends when nothing is in hand (`WorkInHand`), or early when the lease heartbeat is past its limit. The operator runs it on Docker; the
+chart does not call it yet.
+
 **When the worker stops,** it first claims nothing more, then ends and reports the read-only runs (within
 `SPIRE_RUN_SHUTDOWN_BUDGET`, default 45 s), then waits 5 s for the threads of both pools and interrupts them. A build, a
 `/fix` or a check that is interrupted is left as a killed process would leave it: its row, its lease and its unit stay,

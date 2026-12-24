@@ -429,6 +429,12 @@ the pod that prepares a check. It is never on the unit pod, a web proxy or the c
 private range, or that is loopback or link-local. The gate's `/tmp` limit grew by the size of four of the largest bundles, because a pod over its limit
 is evicted: two for each of its two phases (the proof, whose files go first, and the upload), and two more because a proof can need more.
 
+**Amended 2026-12-24 (artyomsv/code-spire#678, a worker that drains; built, not live-proven).** A run worker can be asked to finish before it is stopped, on both arms;
+the chart does not ask yet. The question and the answer are files in `/tmp` of its container, so there is no port and no credential for it. A drain is not a stop: runs end
+in their own time, and only new work is refused, before its claim and without an ack. The worker leaves its consumer groups, because a paused channel keeps its partition
+and a record that waits there fails it. A permit is still used, because it ends in minutes and there may be no other worker. What is in hand is counted in memory. The
+outbox tables are not asked: their rows belong to every worker, and one that the broker refuses is sent by the next.
+
 **Amended 2026-12-24 (artyomsv/code-spire#677, a check names its worker).** Two run workers on one run namespace, or on one Docker daemon,
 do not harm each other's checks and publications. A second one adds no speed yet: the topic has one partition, and nobody ran two of them live.
 - **The check's own row carries the owner and its sign of life** (`work_verify.owner_id`, `owner_seen_at`). The heartbeat of the leases
