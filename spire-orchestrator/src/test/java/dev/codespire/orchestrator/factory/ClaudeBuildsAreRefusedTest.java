@@ -7,8 +7,6 @@ import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.work.PayWith;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPreparation;
-import dev.codespire.orchestrator.caps.CapRefusal;
-import dev.codespire.orchestrator.caps.SpendGate;
 import dev.codespire.orchestrator.llm.LlmModelPricer;
 import dev.codespire.orchestrator.llm.LlmModelRegistry;
 import dev.codespire.orchestrator.readmodel.FindingProjection;
@@ -51,7 +49,7 @@ class ClaudeBuildsAreRefusedTest {
 
     private final List<String> reached = new ArrayList<>();
 
-    private static FactoryConfig configured(String fixHarness, Map<String, String> images) {
+    private static FactoryConfig configured(Map<String, String> images) {
         return new FactoryConfig() {
             @Override public Map<String, String> agentImage() { return images; }
             @Override public long wallClockSeconds() { return 1800; }
@@ -59,15 +57,15 @@ class ClaudeBuildsAreRefusedTest {
             @Override public long reviewWallClockMaxSeconds() { return 1800; }
             @Override public Fix fix() {
                 return new Fix() {
-                    @Override public Optional<String> harness() { return Optional.ofNullable(fixHarness); }
-                    @Override public Optional<String> model() { return Optional.of("TEST-model"); }
+                    @Override public Optional<String> harness() { return Optional.empty(); }
+                    @Override public Optional<String> model() { return Optional.empty(); }
                 };
             }
         };
     }
 
     private static FactoryConfig bothHarnesses() {
-        return configured(null, Map.of(CODEX, "TEST-codex-image", CLAUDE, "TEST-claude-image"));
+        return configured(Map.of(CODEX, "TEST-codex-image", CLAUDE, "TEST-claude-image"));
     }
 
     // --- build defaults ------------------------------------------------------------------------------
@@ -188,12 +186,16 @@ class ClaudeBuildsAreRefusedTest {
 
     // --- a fix -----------------------------------------------------------------------------------------
 
-    private FixRunDispatcher fixDispatcher(String fixHarness, Map<String, String> images) {
+    /** The build setup of the repository names the harness, as one stored before the save refused it would. */
+    private FixRunDispatcher fixDispatcher(String setupHarness, Map<String, String> images) {
         FixRunDispatcher dispatcher = new FixRunDispatcher();
-        dispatcher.config = configured(fixHarness, images);
+        dispatcher.config = configured(images);
         dispatcher.runs = unwrittenRuns();
-        dispatcher.spendGate = new SpendGate() {
-            @Override public Decision decide() { return Decision.of(CapRefusal.allow()); }
+        dispatcher.reviews = new dev.codespire.orchestrator.TestRepositoryProjection();
+        dispatcher.setups = new FixSetups() {
+            @Override public Optional<FixSetup> find(UUID repository) {
+                return Optional.of(FixSetupFixtures.on(repository, FixSetupFixtures.build(setupHarness, null, PayWith.API_KEY)));
+            }
         };
         dispatcher.plans = new FixDispatch() {
             @Override public Plan plan(String reviewId, String threadRef, RepoRef repo) {
@@ -219,14 +221,8 @@ class ClaudeBuildsAreRefusedTest {
 
     /** Every collaborator behind the guard fails the test if reached. */
     private static void refuseBeyondTheGuard(FixRunDispatcher dispatcher) {
-        dispatcher.models = new LlmModelRegistry() {
-            @Override public boolean isDisabled(String model) { throw new AssertionError("refused before the catalogue"); }
-        };
-        dispatcher.pricer = new LlmModelPricer() {
-            @Override public List<TokenType> unpricedTypes(String model, String harness) { throw new AssertionError("refused before the price list"); }
-        };
-        dispatcher.pool = new HarnessCredentialPool() {
-            @Override public Selection select(Optional<String> keyKind) { throw new AssertionError("refused before a key is chosen"); }
+        dispatcher.funding = new RunFunding() {
+            @Override public Funded fund(Choice choice, String work) { throw new AssertionError("refused before the model, the price list and the key"); }
         };
         dispatcher.launch = new RunLaunch() {
             @Override public Outcome launch(RunCommand.ExecuteRun command) { throw new AssertionError("nothing is launched"); }
@@ -252,7 +248,7 @@ class ClaudeBuildsAreRefusedTest {
         FixRunDispatcher.Refused refused = assertInstanceOf(FixRunDispatcher.Refused.class,
                 fix(fixDispatcher(CODEX, Map.of(CLAUDE, "TEST-claude-image"))));
 
-        assertTrue(refused.why().startsWith("no agent image is configured"), refused.why());
+        assertTrue(refused.why().startsWith("No agent image is configured"), refused.why());
     }
 
     // --- a manual dispatch -----------------------------------------------------------------------------

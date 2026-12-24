@@ -48,7 +48,8 @@ public class WorkDraftAssembly {
                 setup.harness(), setup.model(), subject, null, source.repositoryId()), config);
         ScmProvider account = funding.account(c, source.repositoryId());
         boolean subscription = PayWith.SUBSCRIPTION.equals(setup.payWith());
-        RunFunding.Funded funded = funding.fund(new RunFunding.Choice(in.harness(), in.model(), setup.effort(), subscription));
+        RunFunding.Funded funded = funding.fund(new RunFunding.Choice(in.harness(), in.model(), setup.effort(), subscription),
+                request.item().workItemId());
         String id = RunIds.of(source.scm(), in.workspace(), in.slug(), subject, 1);
         String branch = RunCommand.ExecuteWorkDraftRun.DRAFT_BRANCH_PREFIX + request.binding().attemptId();
         WorkItemEvent item = request.item();

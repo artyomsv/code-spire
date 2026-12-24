@@ -153,6 +153,8 @@ class WorkItemChangeCoverageTest {
         exempt.put("review_thread", REVIEW);
         exempt.put("review_deferred_finding", REVIEW);
         exempt.put("review_event", "not a work-item read: the review page's timeline, in the class whose rows the Review step reads");
+        exempt.put("repository_fix_settings", "not a work-item read: the bell's row for a /fix that cannot run, reached through"
+                + " AttentionBroadcaster; no work-item screen shows the switch");
         exempt.put("review_restart", "not a work-item read: the bell and the review page read a failed review's restart");
         for (String table : List.of("forge_api_usage", "forge_api_limit", "forge_api_refusal")) {
             exempt.put(table, "not a work-item read: the bell's forge API limit rows and the usage read; no work-item"
