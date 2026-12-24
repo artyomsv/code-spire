@@ -20,10 +20,12 @@ import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
 import java.net.HttpURLConnection;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
 /** A policy of an earlier try that is still there, or still being deleted, when a late publisher is made. */
@@ -137,7 +139,7 @@ class LatePolicyTest {
 
     /**
      * A worker that stops interrupts the wait. A mark with no pod would read as "may have pushed", and the item would stop
-     * although nothing was tried.
+     * although nothing was tried. The interrupt stays set: the next wait of the worker must end at once too.
      */
     @Test
     void aWorkerThatStopsDuringTheWaitLeavesAnUnmarkedPermitAndNoPublisher() throws Exception {
@@ -146,26 +148,38 @@ class LatePolicyTest {
         server.expect().post().withPath(POLICIES).andReturn(HttpURLConnection.HTTP_CONFLICT, conflict()).always();
         List<String> lines = new ArrayList<>();
         MockUnits units = new MockUnits(client);
-        FutureTask<Finalization> publishing = new FutureTask<>(() -> units.runtime().publishHeld(MockUnits.handle(RUN),
-                HeldMocks.BINDING, UUID.fromString("00000000-0000-4000-8000-000000000005"), StoredUnits.permitted(RUN),
-                lines::add, () -> true));
+        AtomicBoolean isStillInterrupted = new AtomicBoolean();
+        FutureTask<Finalization> publishing = new FutureTask<>(() -> {
+            Finalization end = units.runtime().publishHeld(MockUnits.handle(RUN), HeldMocks.BINDING,
+                    UUID.fromString("00000000-0000-4000-8000-000000000005"), StoredUnits.permitted(RUN), lines::add, () -> true);
+            isStillInterrupted.set(Thread.interrupted()); // Reads and clears it.
+            return end;
+        });
         Thread worker = new Thread(publishing, "TEST-worker");
         worker.start();
-        awaitDeleteOfTheOldPolicy();
+        awaitThePauseOf(worker);
         worker.interrupt();
 
         assertFalse(publishing.get(15, TimeUnit.SECONDS).salvaged(), "not final: the permit is tried again");
 
+        assertTrue(isStillInterrupted.get(), "the wait swallowed the interrupt");
+        assertNull(stored(LatePublisher.PERMITTED), "the wait had not begun");
         assertEquals(List.of(), lines, "nothing says how a publication ended");
         assertNull(units.anchorOf(RUN).getMetadata().getAnnotations().get(UnitNames.PERMIT_ANNOTATION));
         assertNull(client.pods().inNamespace(NAMESPACE).withName(UnitNames.publisherPod(RUN)).get());
     }
 
-    private void awaitDeleteOfTheOldPolicy() throws InterruptedException {
+    /** In the pause itself: an interrupt during a request is handled by the client, and would prove nothing here. */
+    private static void awaitThePauseOf(Thread worker) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (stored(LatePublisher.PERMITTED) != null) {
-            assertTrue(System.nanoTime() < deadline, "the old policy was not deleted");
-            Thread.sleep(50);
+        while (!isInThePause(worker)) {
+            assertTrue(System.nanoTime() < deadline, "the wait for the old policy did not begin");
+            Thread.sleep(20);
         }
+    }
+
+    private static boolean isInThePause(Thread worker) {
+        return Arrays.stream(worker.getStackTrace()).anyMatch(frame ->
+                LatePolicy.class.getName().equals(frame.getClassName()) && "pause".equals(frame.getMethodName()));
     }
 }
