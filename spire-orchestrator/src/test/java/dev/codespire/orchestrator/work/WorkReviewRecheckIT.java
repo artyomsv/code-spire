@@ -179,6 +179,18 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
         repairedAgain(id, manual);
     }
 
+    /** Withdrawn for the first batch and started all the same: it is older than that batch, so only its own state tells. */
+    @Test void aFixFromBeforeTheBatchThatStillRunsRefusesTheRecheck() throws Exception {
+        String id = delivered(61);
+        mixed(id);
+        String manual = staleManualFix();
+        saga.on(new RunResult.RunStarted(manual, "TEST-unit"));
+        assertEquals(409, transitions.resume(id, store.history(id).size(), false).status());
+        assertHeld(id);
+        runEnded(manual, "cancelled");
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+    }
+
     /** The start is stored while the batch looks: the old round must stay, or the next sweep finds no Recheck left. */
     @Test void aFixThatStartsMeanwhileKeepsTheRecheck() throws Exception {
         String id = delivered(61);

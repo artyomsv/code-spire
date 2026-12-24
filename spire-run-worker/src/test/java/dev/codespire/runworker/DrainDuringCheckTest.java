@@ -9,6 +9,7 @@ import dev.codespire.contract.event.RunVerification;
 import dev.codespire.runtime.RunHandle;
 import io.quarkus.test.junit.QuarkusTest;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -67,6 +68,21 @@ class DrainDuringCheckTest extends HeldBuildCase {
         assertThrows(IllegalStateException.class, () -> fixture.check(check));
 
         assertInHandUntilTheBrokerIsBack();
+    }
+
+    /** A database that gives no answer says nothing about the broker. */
+    @Test
+    void aCheckWhoseRowCannotBeReadCountsAsUnsent() {
+        fixture.checks.store = new WorkVerifyStore() {
+            @Override
+            boolean isOpen(UUID attempt) {
+                throw new IllegalStateException("TEST database away");
+            }
+        };
+
+        new UnsentChecks(fixture.checks).keep(check);
+
+        assertEquals(unsent(), fixture.checks.hand.names());
     }
 
     @Test

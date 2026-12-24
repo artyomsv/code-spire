@@ -49,6 +49,9 @@ class RunCancelsTest {
 
     private boolean isBrokerAway;
 
+    /** What a broker that is away answers. */
+    private RuntimeException away = new IllegalStateException("TEST broker away");
+
     /** The one run whose cancel no broker will ever take. */
     private String refused;
 
@@ -63,7 +66,7 @@ class RunCancelsTest {
                     throw BrokerAckFailure.rejected("TEST-cancel", new RecordTooLargeException("TEST too large"));
                 }
                 if (isBrokerAway) {
-                    throw new IllegalStateException("TEST broker away");
+                    throw away;
                 }
             }
         }, RunCommandEmitter.class);
@@ -215,13 +218,22 @@ class RunCancelsTest {
         assertEquals(List.of(refused, other), tried);
     }
 
+    private static int cancelledFor(String run, String reason) {
+        return given().contentType("application/json").body("{\"reason\":\"" + reason + "\"}")
+                .when().post("/api/runs/" + run + "/cancel").statusCode();
+    }
+
     @Test
-    void aReasonThatIsTooLongIsRefusedAndNotStored() {
+    void theLongestReasonIsTaken() {
         String run = queuedRun();
 
-        given().contentType("application/json")
-                .body("{\"reason\":\"" + "x".repeat(RunCancels.MAX_REASON_CHARS + 1) + "\"}")
-                .when().post("/api/runs/" + run + "/cancel").then().statusCode(400);
+        assertEquals(202, cancelledFor(run, "x".repeat(2_000)));
+        assertEquals(List.of(run), tried);
+    }
+
+    @Test
+    void aReasonThatIsTooLongIsRefusedAndNotStored() {
+        assertEquals(400, cancelledFor(queuedRun(), "x".repeat(2_001)));
 
         cancels.sweep();
         assertEquals(List.of(), tried);
@@ -262,6 +274,13 @@ class RunCancelsTest {
                 ResultSet rs = ps.executeQuery()) {
             return rs.next();
         }
+    }
+
+    /** Unlike a cancel that the broker refuses for good: here the broker did not answer, so it may be away. */
+    @Test
+    void aSweepEndsAtTheFirstWithoutAnAnswer() {
+        away = BrokerAckFailure.notAcknowledged("TEST no answer in time", null);
+        aSweepEndsAtTheFirstThatIsNotTaken();
     }
 
     @Test

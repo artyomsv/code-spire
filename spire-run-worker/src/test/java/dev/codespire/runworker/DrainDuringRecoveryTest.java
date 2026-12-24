@@ -6,16 +6,30 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.encryption.EncryptionService;
 import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 
 /** What holds a drain open besides a command: a recovery, and an answer that the broker has not taken. */
 @QuarkusTest
 class DrainDuringRecoveryTest extends HeldBuildCase {
+
+    @Inject
+    ObjectMapper mapper;
+
+    @Inject
+    EncryptionService encryption;
+
+    @Inject
+    HeldObjects objects;
 
     /** Whether the broker takes the answers of {@link #published}. */
     private boolean isBrokerThere;
@@ -118,6 +132,51 @@ class DrainDuringRecoveryTest extends HeldBuildCase {
 
         assertInstanceOf(RunResult.RunFinished.class, rowOf(held).terminal());
         assertTrue(fixture.builds.hand.isEmpty(), "a drain would never end");
+    }
+
+    /** The recovery had just made the lease its own and fresh. */
+    @Test
+    void aRecoveryThatFailedAfterItTookTheLeaseIsTakenUpByTheNext() {
+        RunCommand.ExecuteWorkRun held = failedAfterItsClaim();
+        fixture.builds.store = awayAfterTheFirstTake();
+
+        fixture.builds.recover();
+        assertEquals("publishing", rowOf(held).state());
+        assertFalse(leases.find(held.runId()).orElseThrow().preserved(), "the case this test is for");
+        assertEquals(unsent(held), fixture.builds.hand.names());
+
+        fixture.builds.recover();
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(held).terminal());
+        assertTrue(fixture.builds.hand.isEmpty(), "a drain would never end");
+    }
+
+    /** It takes the lease, and then no row can be read until the next take. */
+    private WorkRunStore awayAfterTheFirstTake() {
+        WorkRunStore store = new WorkRunStore() {
+            private int takes;
+
+            @Override
+            public boolean claimPublicationRecovery(String runId, Instant staleBefore) {
+                boolean isTaken = super.claimPublicationRecovery(runId, staleBefore);
+                takes += isTaken ? 1 : 0;
+                return isTaken;
+            }
+
+            @Override
+            public Optional<Held> find(String runId) {
+                if (takes == 1) {
+                    throw new IllegalStateException("TEST database away");
+                }
+                return super.find(runId);
+            }
+        };
+        store.dataSource = dataSource;
+        store.mapper = mapper;
+        store.encryption = encryption;
+        store.leases = leases;
+        store.runtime = fixture.runtime;
+        store.objects = objects;
+        return store;
     }
 
     /** The next worker takes it when the lease is old. This one may be cut at any moment. */

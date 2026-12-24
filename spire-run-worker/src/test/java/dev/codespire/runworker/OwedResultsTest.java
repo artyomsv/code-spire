@@ -8,7 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import io.smallrye.reactive.messaging.kafka.Record;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -111,6 +115,29 @@ class OwedResultsTest {
         deliver(EXECUTE);
 
         assertTrue(hand.isEmpty());
+    }
+
+    @Test
+    void aBrokerThatRefusesOneIsNotAskedForTheNext() {
+        List<String> asked = new ArrayList<>();
+        owed.results = new RunDispatcherTest.FakeEmitter() {
+            @Override
+            public CompletionStage<Void> send(Record<String, RunResult> result) {
+                asked.add(result.key());
+                return CompletableFuture.failedFuture(new IllegalStateException("TEST broker away"));
+            }
+        };
+        owed.keep(failed("TEST-first"), () -> { });
+        owed.keep(failed("TEST-second"), () -> { });
+
+        owed.send();
+
+        assertEquals(List.of("TEST-first"), asked, "each more waits for the same broker");
+        assertEquals(2, hand.names().size());
+    }
+
+    private static RunResult failed(String runId) {
+        return new RunResult.RunFailed(runId, "AGENT_FAILED", "TEST failure", false, null, List.of());
     }
 
     /** Each owner of an answer pays its own. */
