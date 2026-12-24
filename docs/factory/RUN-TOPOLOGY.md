@@ -746,7 +746,9 @@ to pod P (measured with codex-cli 0.156.1: with an empty `NO_PROXY` it goes to t
 `unit-<d>-to-web-policy` lets U reach W, and `unit-<d>-web-policy` lets W reach DNS and 443 and 80 on public addresses, plus
 `runWorker.runs.egress.agentCidrs` for a list. It is a pod of its own so that traffic the agent chooses never meets the
 pod that holds the model credential. W's log joins `egressOf` as source `web`; a refused or unreached web host is never the run's
-failure cause. Off adds no pod.
+failure cause. Off adds no pod. An agent that has a proxy, W or on an unproxied unit
+the egress proxy, also gets it as `JAVA_TOOL_OPTIONS` (since 2026-12-24), because a JVM reads no proxy variable; `spire-model` is in
+its `http.nonProxyHosts`. The model proxy never gets that variable.
 
 **On Docker** the web proxy is one more container of the unit, label role `web`, from the egress proxy's image, with the same
 address `http://spire-web:8891`. It is on the default bridge and the agent's network, never on the model proxy's second network,
@@ -1102,7 +1104,9 @@ directories.
    memory limit, and a large clone could OOM the publisher before it filled the mount. Only the agent's
    `/tmp` is a memory-backed `emptyDir` (`medium: Memory`, `sizeLimit`), as on Docker. A volume past its
    `sizeLimit` does not give `ENOSPC`: the kubelet evicts the pod, and the run ends `SANDBOX_LOST` with its
-   logs gone. The agent's real memory headroom is between 2 GiB (a full `/tmp`) and its 4 GiB limit.
+   logs gone. What `/tmp` holds, up to 2 GiB, is taken from the agent's memory limit (`SPIRE_RUN_AGENT_MEMORY_MIB`, chart
+   `runWorker.runs.limits.memory`). At the default of 4 GiB a full `/tmp` leaves about 2 GiB; a lower limit can be used up
+   before `/tmp` reaches its own size.
 
    On **Docker** it covers `/tmp` only. Two things were measured rather than assumed:
    `--storage-opt size=` needs xfs with `pquota` and so fails at container creation on Docker

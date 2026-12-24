@@ -25,8 +25,8 @@ import java.util.UUID;
  * An author gets one message, so it should be the one they can act on. What the repository's administrator must set comes
  * first (the switch and the build setup), then the pull request, then the money: what passes by itself is said last.
  *
- * <p><b>A fix runs on the repository's build setup</b> (artyomsv/code-spire#625): its harness, model, thinking level and
- * payment, through the {@link RunFunding} a build and a review ask. So a seat pays for a fix by the rules it pays for a
+ * <p><b>A fix runs on the repository's build setup</b> (artyomsv/code-spire#625): its harness, model, thinking level, agent
+ * image and payment, through the {@link RunFunding} a build and a review ask. So a seat pays for a fix by the rules it pays for a
  * build: no cap binds it, a resting seat refuses, and no API key is used in its place.
  *
  * <p><b>Nothing is written and nothing is packed before the funding.</b> A run refused before that leaves no row,

@@ -44,6 +44,9 @@ public class HeldUnitSuccessors {
     Credentials credentials;
 
     @Inject
+    AgentLimits limits = new AgentLimits();
+
+    @Inject
     EnterpriseEnvironmentConfig enterprise;
 
     @Inject
@@ -75,7 +78,7 @@ public class HeldUnitSuccessors {
         CheckInternet internet = new AgentInternetAccess(execution.agentInternet())
                 .forChecks(command.runId(), egressMode);
         return new VerifyUnitSpec(command.runId(), command.attemptId(), prepare, checks, enterprise.environment(),
-                RunUnitBuilder.MEMORY_BYTES, RunUnitBuilder.NANO_CPUS, RunUnitBuilder.DISK_BYTES,
+                limits.memoryBytes(), limits.nanoCpus(), RunUnitBuilder.DISK_BYTES,
                 Duration.ofSeconds(command.timeoutSeconds())).withInternet(internet);
     }
 

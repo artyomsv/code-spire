@@ -208,14 +208,14 @@ jobs:
       fail-fast: false
       matrix:
         # Every image docker.yml publishes as :edge, published here at the version: the four services,
-        # the run worker, the dashboard, the run unit's three companions and the two reference agents.
+        # the run worker, the dashboard, the run unit's three companions and the three reference agents.
         # DockerWorkflowBuildsEveryImageTest fails when the two lists differ, because an image left out
         # here is one an operator cannot pin to SPIRE_VERSION=<version> while compose.ghcr.yml names it.
         #
         # The fields mean what they mean in docker.yml. apkUpgrade sends APK_UPGRADE_BUST (docker.yml
         # says at length why it is a security control); gradleDist names the module whose installDist
-        # must run first. catalogueScript names the agent image's build script, which reads the model
-        # catalogue: see the Model catalogue step.
+        # must run first. target is the Dockerfile's stage, absent or empty for the last one. catalogueScript
+        # names the agent image's build script, which reads the model catalogue: see the Model catalogue step.
         #
         # Keep no blank line and no comment between entries: ApkUpgradeIsNotCachedTest parses this
         # list as source text.
@@ -280,9 +280,18 @@ jobs:
             context: ./deploy/agent
             dockerfile: ./deploy/agent/codex/Dockerfile
             service: ''
-            apkUpgrade: false
+            apkUpgrade: true
             gradleDist: ''
+            target: ''
             catalogueScript: deploy/agent/build-codex.sh
+          - name: spire-agent-codex-java25
+            context: ./deploy/agent
+            dockerfile: ./deploy/agent/codex/Dockerfile
+            service: ''
+            apkUpgrade: true
+            gradleDist: ''
+            target: java25
+            catalogueScript: deploy/agent/build-codex-java25.sh
           - name: spire-agent-claude-code
             context: ./deploy/agent
             dockerfile: ./deploy/agent/claude-code/Dockerfile
@@ -362,6 +371,7 @@ jobs:
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
+          target: ${{ matrix.target }}
           # One line per argument, each empty for the entries it does not apply to; the action skips
           # empty items. APK_UPGRADE_BUST is docker.yml's security control: without a per-build value
           # the upgrade layer is restored from the gha cache docker.yml fills, and a release would ship

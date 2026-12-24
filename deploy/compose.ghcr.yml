@@ -140,6 +140,8 @@ services:
       # LICENSING.md "Published images"), but Claude Code stays opt-in, so the default is `none`: set this to
       # the published image at SPIRE_VERSION, or to your own build.
       SPIRE_FACTORY_AGENT_IMAGE_CLAUDE_CODE: ${SPIRE_FACTORY_AGENT_IMAGE_CLAUDE_CODE:-none}
+      # The agent images with a toolchain that a repository's build setup may choose, by name. Empty: none.
+      SPIRE_FACTORY_TOOLCHAIN_IMAGES: ${SPIRE_FACTORY_TOOLCHAIN_IMAGES:-}
       # The public model catalog (ai-catalog/README.md). Defaults repeated here because an empty value is not
       # "unset" to Quarkus. `none` uses only the copy built into the image.
       SPIRE_LLM_CATALOG_URL: ${SPIRE_LLM_CATALOG_URL:-https://raw.githubusercontent.com/artyomsv/code-spire/master/ai-catalog/v1/catalog.yaml}
@@ -212,6 +214,9 @@ services:
       # this host; see deploy/README.md, "Several builds at a time", before you raise one.
       SPIRE_RUN_REVIEW_CONCURRENCY: ${SPIRE_RUN_REVIEW_CONCURRENCY:-2}
       SPIRE_RUN_BUILD_CONCURRENCY: ${SPIRE_RUN_BUILD_CONCURRENCY:-1}
+      # The most memory (MiB) and CPU (millicores) one agent, or one check command, may use.
+      SPIRE_RUN_AGENT_MEMORY_MIB: ${SPIRE_RUN_AGENT_MEMORY_MIB:-4096}
+      SPIRE_RUN_AGENT_CPU_MILLIS: ${SPIRE_RUN_AGENT_CPU_MILLIS:-2000}
       # The run unit's three companion images, published beside the services and defaulting to the SAME
       # tag as this worker, so a unit is never a newer worker driving an older publisher. The worker
       # requires the publisher image (a run unit with no publisher is a run whose work can never leave the

@@ -72,7 +72,7 @@ export default {
     { h: 'Where the coupling is stronger than the design says', items: [
       'The orchestrator deletes rows in the schema of the review worker. This is the one direct database call between two services.',
       'The factory pipeline in the orchestrator is driven by timers that poll its tables, not by messages.',
-      'The orchestrator is large: about 435 source files in 27 top-level packages, and 165 migrations. The reviewer and the factory live in the same service and the same schema.',
+      'The orchestrator is large: about 435 source files in 27 top-level packages, and 166 migrations. The reviewer and the factory live in the same service and the same schema.',
       'The orchestrator and the review worker both need almost all forge and context adapters.',
       'Four Kafka topics have a writer but no reader, or a reader but no writer (sheet 12).',
     ] },
@@ -93,8 +93,8 @@ export default {
       ['Run worker', '34083'],
       ['Postgres, Redpanda', '34432, 34092'],
     ] },
-    { h: 'The ten images', wide: true, p: [
-      'All ten are public packages on GHCR, under `ghcr.io/artyomsv/`. One root `Dockerfile` builds the four services (`SERVICE=gateway`, `orchestrator`, `review-worker`, `run-worker`). `spire-ui`, `spire-publisher`, `spire-model-proxy`, `spire-egress-proxy` and the two agent images each have their own Dockerfile. `docker.yml` builds `:edge` on each push to master. `release.yml` builds a signed version on a `v*` tag.',
+    { h: 'The eleven images', wide: true, p: [
+      'All eleven are public packages on GHCR, under `ghcr.io/artyomsv/`. One root `Dockerfile` builds the four services (`SERVICE=gateway`, `orchestrator`, `review-worker`, `run-worker`). `spire-ui`, `spire-publisher`, `spire-model-proxy`, `spire-egress-proxy` and the Codex and Claude Code agent images each have their own Dockerfile. `spire-agent-codex-java25`, the Codex agent with a JDK, is a stage of the Codex one. `docker.yml` builds `:edge` on each push to master. `release.yml` builds a signed version on a `v*` tag.',
     ] },
   ],
 };

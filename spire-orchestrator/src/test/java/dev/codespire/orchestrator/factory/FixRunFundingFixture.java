@@ -9,6 +9,7 @@ import dev.codespire.orchestrator.llm.LlmModelRegistry;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -29,6 +30,9 @@ abstract class FixRunFundingFixture {
 
     /** What the run worker last read for the harness; null means nothing was, so the tag is used. */
     String pinned;
+
+    /** The agent images with a toolchain that the deployment lists for the harness. */
+    final Map<String, String> listed = Map.of("test-java", "TEST-java-image");
 
     // --- what the fakes recorded -----------------------------------------------------------
 
@@ -66,6 +70,13 @@ abstract class FixRunFundingFixture {
             public Admission admit(String harness, String model, String effort) {
                 return new Admission("TEST-refused".equals(effort) ? "effort_not_offered" : null,
                         pinned != null ? pinned : "spire-agent-codex:1");
+            }
+
+            @Override
+            public Admission admit(HarnessImage image, String model, String effort) {
+                if (image.toolchain() == null) return admit(image.harness(), model, effort);
+                return listed.containsKey(image.toolchain()) ? new Admission(null, listed.get(image.toolchain()))
+                        : new Admission(ToolchainImages.UNCONFIGURED, null);
             }
         };
         funding.pricer = new LlmModelPricer() {

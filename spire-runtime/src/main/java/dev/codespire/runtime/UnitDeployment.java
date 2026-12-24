@@ -13,7 +13,7 @@ import java.util.Set;
 record UnitDeployment(EnterpriseEnvironment enterprise, EgressPolicy egress) {
 
     /** Where a container sits relative to the egress proxy, which decides what the deployment adds to it. */
-    enum Placement { OUTSIDE, BEHIND_EGRESS, TRUST_ONLY, BEHIND_FETCH, BEHIND_WEB }
+    enum Placement { OUTSIDE, BEHIND_EGRESS, AGENT_BEHIND_EGRESS, TRUST_ONLY, BEHIND_FETCH, BEHIND_WEB }
 
     /**
      * Not through the web proxy: the model, which the unit's own model proxy answers (measured 2026-12-17: without it
@@ -31,7 +31,9 @@ record UnitDeployment(EnterpriseEnvironment enterprise, EgressPolicy egress) {
             return through(RunUnitSpec.FETCH_PROXY_ADDRESS, "");
         }
         if (placement == Placement.BEHIND_WEB) {
-            return through(RunUnitSpec.WEB_PROXY_ADDRESS, NOT_THROUGH_WEB);
+            return withJavaProxy(through(RunUnitSpec.WEB_PROXY_ADDRESS, NOT_THROUGH_WEB), CheckProxyEnvironment.javaOptions(
+                    RunUnitSpec.WEB_PROXY_ALIAS, RunUnitSpec.WEB_PROXY_PORT,
+                    RunUnitSpec.MODEL_PROXY_ALIAS + "|localhost|127.0.0.1"));
         }
         if (placement == Placement.OUTSIDE || !egress.proxiesTheAgent()) {
             return enterprise.environment();
@@ -39,7 +41,19 @@ record UnitDeployment(EnterpriseEnvironment enterprise, EgressPolicy egress) {
         if (placement == Placement.TRUST_ONLY) {
             return enterprise.trustEnvironment();
         }
-        return through(EgressPolicy.PROXY_ADDRESS, "");
+        Map<String, String> behindEgress = through(EgressPolicy.PROXY_ADDRESS, "");
+        return placement == Placement.AGENT_BEHIND_EGRESS ? withJavaProxy(behindEgress, CheckProxyEnvironment.javaOptions(
+                EgressPolicy.PROXY_ALIAS, EgressPolicy.PROXY_PORT, "localhost|127.0.0.1")) : behindEgress;
+    }
+
+    /**
+     * An agent's build tools may run on a JVM, which reads no proxy variable: without this a {@code ./gradlew} in a plan
+     * step downloads nothing although the check after it can (artyomsv/code-spire#634). Never for the model proxy: it is
+     * a JVM too, and it reads its egress proxy from its own variable.
+     */
+    private static Map<String, String> withJavaProxy(Map<String, String> environment, String options) {
+        environment.put(CheckProxyEnvironment.JAVA_TOOL_OPTIONS, options);
+        return environment;
     }
 
     /** The deployment's trust and one proxy for everything but {@code direct}. */
@@ -96,7 +110,7 @@ record UnitDeployment(EnterpriseEnvironment enterprise, EgressPolicy egress) {
 
     /** The same rule for the agent and, beside it, the model proxy, whose placements depend on each other. */
     void requireNoAgentSideCollision(ContainerSpec agent, ContainerSpec modelProxy) {
-        refuseCollision(environmentAt(modelProxy == null ? Placement.BEHIND_EGRESS : Placement.TRUST_ONLY),
+        refuseCollision(environmentAt(modelProxy == null ? Placement.AGENT_BEHIND_EGRESS : Placement.TRUST_ONLY),
                 agent, "agent");
         if (modelProxy != null) {
             refuseCollision(environmentAt(Placement.BEHIND_EGRESS), modelProxy, "model proxy");

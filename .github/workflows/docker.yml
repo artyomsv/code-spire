@@ -1,7 +1,7 @@
 # Builds every image, scans them, and publishes :edge.
 #
 # Two jobs. `images` holds every image one `docker build` produces: the four services, the dashboard,
-# and the run unit's three companions (publisher, model proxy, egress proxy). `agents` holds the two
+# and the run unit's three companions (publisher, model proxy, egress proxy). `agents` holds the three
 # reference agent images, which are not one `docker build` each — see that job.
 #
 # It publishes on purpose. The prior analysis copied a build-but-do-not-push precedent, but e2e.yml
@@ -218,7 +218,7 @@ jobs:
           docker push "ghcr.io/artyomsv/${{ matrix.name }}:edge"
           docker push "ghcr.io/artyomsv/${{ matrix.name }}:sha-${short}"
 
-  # The two reference agent images (deploy/agent). Built by their own scripts, not by build-push-action,
+  # The three reference agent images (deploy/agent). Built by their own scripts, not by build-push-action,
   # because the Codex image is two builds: the first installs the CLI, `codex debug models` reads the
   # model catalogue from that binary, and the second bakes the answer into a label (a Dockerfile cannot
   # set a LABEL from a RUN's output — build-codex.sh says why at length). Calling the script rather than
@@ -251,9 +251,15 @@ jobs:
           - name: spire-agent-codex
             dockerfile: deploy/agent/codex/Dockerfile
             script: deploy/agent/build-codex.sh
+            apkUpgrade: true
+          - name: spire-agent-codex-java25
+            dockerfile: deploy/agent/codex/Dockerfile
+            script: deploy/agent/build-codex-java25.sh
+            apkUpgrade: true
           - name: spire-agent-claude-code
             dockerfile: deploy/agent/claude-code/Dockerfile
             script: deploy/agent/build-claude-code.sh
+            apkUpgrade: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - if: github.event_name == 'push'
@@ -265,6 +271,8 @@ jobs:
 
       # `bash` rather than `./`: build-codex.sh is not committed executable.
       - name: Build
+        env:
+          APK_UPGRADE_BUST: ${{ matrix.apkUpgrade && github.run_id || 'local' }}
         run: bash "${{ matrix.script }}" "ghcr.io/artyomsv/${{ matrix.name }}:edge"
 
       - name: Scan

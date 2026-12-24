@@ -196,6 +196,14 @@ describe('harness refusal reasons (harness reviews 3b)', () => {
     expect(workReason('subscription_not_allowed')).not.toBe('subscription_not_allowed');
     expect(workReason('harness_reviews_only')).not.toBe('harness_reviews_only');
   });
+  it('says that a stopped ticket whose agent image is no longer listed is re-admitted before anything else', () => {
+    const text = workReason('toolchain_unconfigured');
+    expect(text).toContain('List the name again in the deployment, then re-admit');
+    // The server refuses to prepare a ticket again in a generation that has a build attempt.
+    expect(text.indexOf('re-admit first')).toBeGreaterThan(-1);
+    expect(text.indexOf('re-admit first')).toBeLessThan(text.indexOf('prepare it again'));
+    expect(text).toContain('With no such approval, the name must be listed again');
+  });
   it('no longer names Codex when no seat is signed in', () => {
     expect(workReason('subscription_not_signed_in')).toContain('No subscription seat');
   });

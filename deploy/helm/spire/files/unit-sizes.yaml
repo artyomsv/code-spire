@@ -5,6 +5,9 @@
 # ChartUnitSizesTest (spire-runtime-k8s) builds the pods and compares them with this file, and ChartAgentLimitsTest
 # (spire-run-worker) compares agentLimits and checkDiskMi. Change both sides together.
 #
+# An operator may give an agent other limits (runWorker.runs.limits, SPIRE_RUN_AGENT_CPU_MILLIS and _MEMORY_MIB). Then
+# unitPod.agentLimits is replaced by them, and unitPod.limits grows by the difference when they are larger. The numbers here are the defaults.
+#
 # A pod with an agent requests max(leastRequests, min(runWorker.runs.requests, agentLimits) + besideAgent).
 
 # The agent, with a review's publisher beside it as a sidecar. leastRequests is the clone's init container.

@@ -617,6 +617,14 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   remembers the publication (`PublicationPlaces`): the place is chosen once for a permit, and the mark is written after the container was made and just before its start. Marked and gone means
   "may have pushed": never make a second one.
 
+- **Agent images with a toolchain** (artyomsv/code-spire#634, V171, ADR-032 amended 2026-12-24; built, not live-proven, no image built yet). An operator lists
+  images as `harness/name=image` (`SPIRE_FACTORY_TOOLCHAIN_IMAGES`, chart `factory.toolchainImages`); a build setup picks the name, never an image
+  reference. `WorkPreparation.toolchain` binds it, hashed only when set, and every build and check of the item runs in it; a `/fix` takes the
+  name from the build setup (`FixReadiness.choiceOf`); drafts, reviews and manual runs keep the harness's own image. Ask `HarnessCatalogues` with a `HarnessImage` for a build, never with
+  the harness name alone. A `generated` setup needs a model that both images run (`BuildSetupChecks.draftRefusal`). `spire-agent-codex-java25` is the stage `java25` of the Codex Dockerfile; the last stage must stay the plain agent. An agent
+  behind the run's own proxy gets `JAVA_TOOL_OPTIONS`, the model proxy must not. The agent's limits are `AgentLimits` (chart `runWorker.runs.limits`), and the
+  quota check counts them (deploy/README.md, "Builds that compile Java"; docs/UNVERIFIED.md, "The Java agent image").
+
 **Limits that remain:**
 
 - **The model catalog and the provider/model split are on branch `feat/ai-catalog` (PR #442), not on master.**
@@ -679,7 +687,7 @@ docker compose up -d                      # Postgres :34432 + Redpanda :34092
 cd spire-ui && npm install && npm run dev # React dashboard :34000 (UI_PORT)
 ```
 
-**The factory's images** are on GHCR (`ghcr.io/artyomsv/spire-{run-worker,publisher,model-proxy,egress-proxy,agent-codex,agent-claude-code}`,
+**The factory's images** are on GHCR (`ghcr.io/artyomsv/spire-{run-worker,publisher,model-proxy,egress-proxy,agent-codex,agent-codex-java25,agent-claude-code}`,
 `:edge` and `:sha-<short>` from docker.yml, amd64; `:<version>` and `:latest` from release.yml on a `v*` tag, amd64 + arm64,
 signed; `compose.ghcr.yml` defaults to them). The Claude Code agent is public by operator
 decision and removed if Anthropic asks (its CLI's terms do not address redistribution; LICENSING.md). The run worker pulls a unit image only when its daemon
@@ -689,6 +697,7 @@ built locally (SMOKE-TEST Mode Q, Mode R §7):
 
 ```bash
 ./deploy/agent/build-codex.sh          # builds, then bakes in the model catalogue
+./deploy/agent/build-codex-java25.sh   # opt-in: the same agent with JDK 25; list it in SPIRE_FACTORY_TOOLCHAIN_IMAGES
 ./deploy/agent/build-claude-code.sh    # opt-in: reviews only, API key only; set SPIRE_FACTORY_AGENT_IMAGE_CLAUDE_CODE
 ./gradlew :spire-publisher:installDist && docker build -t spire-publisher:latest spire-publisher
 ./deploy/egress/build.sh               # the agent's per-run egress proxy (spire.run.egress.mode, default report)
