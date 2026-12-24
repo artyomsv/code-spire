@@ -1158,8 +1158,18 @@ public final class DockerRunRuntime implements PublicationRuntime {
     }
 
     @Override
+    public boolean storeKeptWork(RunHandle handle, Map<String, String> environment, Consumer<String> lines) {
+        return keptWork().store(handle, environment, lines);
+    }
+
+    @Override
     public Duration keepWindow() {
         return DockerKeptWork.UPLOAD_WINDOW;
+    }
+
+    @Override
+    public boolean dropsKeptWork() {
+        return true;
     }
 
     @Override
