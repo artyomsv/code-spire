@@ -40,11 +40,13 @@ public class HeldDisks {
     List<String> owed() {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 WITH due AS (
-                    SELECT run_id FROM runworker.work_run WHERE %s AND held_by=?
+                    SELECT run_id,release_checked_at AS tried FROM runworker.work_run WHERE %s AND held_by=?
                         AND (release_checked_at IS NULL OR release_checked_at < now() - interval '1 minute')
-                    ORDER BY release_checked_at NULLS FIRST,random() LIMIT ? FOR UPDATE SKIP LOCKED)
-                UPDATE runworker.work_run w SET release_checked_at=now() FROM due WHERE w.run_id=due.run_id
-                RETURNING w.run_id
+                    ORDER BY release_checked_at NULLS FIRST,random() LIMIT ? FOR UPDATE SKIP LOCKED),
+                stamped AS (
+                    UPDATE runworker.work_run w SET release_checked_at=now() FROM due WHERE w.run_id=due.run_id
+                    RETURNING w.run_id,due.tried)
+                SELECT run_id FROM stamped ORDER BY tried NULLS FIRST,random()
                 """.formatted(OWED))) {
             ps.setString(1, runtime.type().name());
             ps.setInt(2, HeldObjects.BATCH);

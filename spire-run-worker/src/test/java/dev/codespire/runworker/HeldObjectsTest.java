@@ -125,6 +125,24 @@ class HeldObjectsTest extends HeldObjectCase {
         execute("UPDATE runworker.work_run SET release_checked_at=now()-interval '61 seconds' WHERE run_id=?", build);
     }
 
+    /** A pass may end before the last disk, so the order of the list decides which one waits again. */
+    @Test
+    void theDiskThatWaitedLongestIsTheFirstOfThePass() throws SQLException {
+        UUID store = knownStore();
+        for (int build = 0; build < 6; build++) {
+            stored(store);
+        }
+        for (int build = 0; build < 6; build++) {
+            execute("UPDATE runworker.work_run SET release_checked_at=timestamp '1970-01-01' - interval '" + build
+                    + " days' WHERE run_id=?", ids.get(build));
+        }
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("ANALYZE runworker.work_run")) {
+            ps.execute(); // Then the plan is the one of a table that has been in use.
+        }
+
+        assertEquals(ids.reversed(), ofThisTest(disks.owed()));
+    }
+
     /** Its object is the only copy from here, so it lives exactly as long as the build. */
     @Test
     void theObjectOfABuildWithoutADiskIsDeletedAfterTheRelease() throws SQLException {
