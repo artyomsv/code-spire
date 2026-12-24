@@ -398,6 +398,17 @@ not wait here, but they count.
   table `orchestrator.run_worker`, and check after a minute that it is still empty. Else work waits for ever. The commands are
   in `docs/HISTORY.md`, "Upgrading from v0.4.0".
 
+**Each run worker gets only what it has room for.** It reports the runs that it has, and the orchestrator sends new work to the one with the most free slots. While an old
+run worker finishes its work beside a new one, the new one takes work at once. For this the topics of the runs need at least one partition for each run worker.
+
+- On Kubernetes the chart sets 12 (`SPIRE_RUN_TOPIC_PARTITIONS`), and the run worker makes or raises them when it starts. On Docker the default is 1 and
+  the worker asks the broker nothing. One run worker needs no more.
+- With a broker of your own, the run worker's user needs the right to describe, create and alter `cs.run-commands` and `cs.review-runs`. If the broker refuses, or gives no answer in 10
+  seconds, the log has one warning for each topic with the commands to do it by hand, and the worker starts all the same. With `rpk topic add-partitions` the number is what is added, not
+  the new total.
+- Partitions can be added and never taken away. A lower number changes nothing.
+- The log says `reads partitions [...] of cs.run-commands` each time that the broker gives a worker some.
+
 **On Docker**, one slot needs up to 2 CPUs and 4 GiB for its agent (`SPIRE_RUN_AGENT_CPU_MILLIS`, `SPIRE_RUN_AGENT_MEMORY_MIB`), plus its helper containers. Nothing checks the host:
 make sure it has that much free for every slot, reviews included. Then set the variable and run `docker compose up -d`
 again with the same files and profile. A build slot number that is not a number stops the worker, with a message that
@@ -800,6 +811,7 @@ A cluster must have:
 | `runWorker.reviewConcurrency` | `SPIRE_RUN_REVIEW_CONCURRENCY` | 2 | reviews at once; a whole number of at least 1, or the render fails. Not set (`helm upgrade --reuse-values`): 2 |
 | `runWorker.buildConcurrency` | `SPIRE_RUN_BUILD_CONCURRENCY` | 1 | factory runs at once; the same rule. Not set: 1. See "Several builds at a time" |
 | `runWorker.drainSeconds` | `SPIRE_RUN_DRAIN_SECONDS` | 6000 | how long a replaced run worker may finish its work; a whole number, 0 for no drain, or the render fails. Not set: 0. The worker refuses to start when it is above 0 and shorter than its longest run. See "A deploy waits for running work" |
+| not a chart value | `SPIRE_RUN_TOPIC_PARTITIONS` | 12 | the partitions of the two topics of the runs; set by the chart. See "Several builds at a time" |
 | `runWorker.runs.quota.*` | | seven keys | see the quota above |
 | `runWorker.runs.disk.size` | `SPIRE_RUN_K8S_DISK_SIZE` | `2Gi` | the claim of a run that pushes |
 | `runWorker.runs.disk.storageClass` | `SPIRE_RUN_K8S_DISK_STORAGE_CLASS` | empty | empty: the cluster's default class |

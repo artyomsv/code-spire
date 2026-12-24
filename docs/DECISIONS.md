@@ -458,6 +458,17 @@ has 2 seconds for its close (twice that at most), and only the one for the resul
 when a probe restarts a pod that has a drain), if the runtime answers. The closes have the rest. All of them at twice their time are 40 seconds, and the consumers come on top, so a kill can
 still come there. It can lose a result that was being sent again, the result of a refused run and the end of a transcript. More time was not chosen for that, because a dead worker would hold its leases longer.
 
+**Amended 2026-12-24 (artyomsv/code-spire#679, work goes to a worker with a free slot; built, not live-proven).** One total for all workers sent work behind a full worker, and the
+runs of a draining worker blocked the new one. Now each worker lists the runs that hold its slots, and a listed run counts against that worker only.
+- **The list is a table (`run_worker_hold`), not a mark on each effect.** When an id leaves the list, something must still say that a worker had it, or the command counts again
+  as one that nobody took.
+- **A run of a dead or stopped worker counts against the total until its row closes.** Its pods stay for about ten minutes and fill the quota, and a new build beside
+  them would fail. `stopped` is in the status for this: a draining worker says 0 slots too, and its runs do not block the new one.
+- **The worker is chosen inside the claim, under its lock, and written in the same transaction.** Chosen after the commit, two orchestrators could fill one worker.
+- **The producer is not asked first whether it knows the partition.** A send to a partition above the number it knows asks the broker at once (read in
+  kafka-clients 4.2.1), and a worker lists only what the broker gave it.
+- **The run worker raises the partitions, and only when it is told to.** The first client may have made the topic with one. An existing Docker setup needs no new right at its broker.
+
 **Amended 2026-12-24 (artyomsv/code-spire#677, a check names its worker).** Two run workers on one run namespace, or on one Docker daemon,
 do not harm each other's checks and publications. A second one adds no speed yet: the topic has one partition, and nobody ran two of them live.
 - **The check's own row carries the owner and its sign of life** (`work_verify.owner_id`, `owner_seen_at`). The heartbeat of the leases
