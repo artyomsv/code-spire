@@ -163,10 +163,12 @@ final class WorkRequestTrace {
             assertEquals(new Counts(0, 0, 0, 0, 0, 0, 0), rows.get(fixture.name), caller + " " + fixture.name);
         }
         // One client for each page. The item's ticket did not change after discovery, so only its title is checked: a client
-        // and one read (artyomsv/code-spire#643).
+        // and one read (artyomsv/code-spire#643). The resume read the ticket after discovery, and a good read counts as that
+        // check (artyomsv/code-spire#644), so the first unchanged pass needs none.
+        boolean titleCheck = caller.equals("unchanged-2");
         int pages = discovery ? 2 : 1;
-        assertEquals(new Counts(2, pages, 0, 0, 0, 0, 0), rows.get("TEST-shared"), caller);
-        assertEquals(discovery ? new Counts(0, 0, 2, 1, 1, 0, 0) : new Counts(0, 0, 1, 0, 0, 0, 0), rows.get("TEST-A"), caller);
+        assertEquals(new Counts(discovery || titleCheck ? 2 : 1, pages, 0, 0, 0, 0, 0), rows.get("TEST-shared"), caller);
+        assertEquals(discovery ? new Counts(0, 0, 2, 1, 1, 0, 0) : new Counts(0, 0, titleCheck ? 1 : 0, 0, 0, 0, 0), rows.get("TEST-A"), caller);
     }
 
     private int reads(String url) {
