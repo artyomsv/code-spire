@@ -8,9 +8,12 @@ import io.quarkus.runtime.StartupEvent;
 import io.smallrye.health.SmallRyeHealth;
 import io.smallrye.health.SmallRyeHealthReporter;
 import jakarta.annotation.Priority;
+import jakarta.enterprise.event.Observes;
 import jakarta.interceptor.Interceptor;
 import jakarta.json.Json;
 import java.io.IOException;
+import java.lang.reflect.Parameter;
+import java.nio.file.Files;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -178,11 +181,28 @@ class WorkerDrainTest extends WorkerDrainCase {
         assertTrue(hand.isDraining());
     }
 
+    /** A container that starts again keeps its files, and the question of the last process must not drain this one. */
     @Test
-    void theOldFilesGoBeforeAnythingCanLook() throws NoSuchMethodException {
-        Priority priority = WorkerDrain.class.getDeclaredMethod("open", StartupEvent.class).getParameters()[0]
-                .getAnnotation(Priority.class);
+    void theOldFilesGoBeforeAnythingCanLook() throws IOException {
+        DrainRequestFiles old = ask();
+        drain.requests = new DrainRequests(directory); // Of a process that has just begun.
 
-        assertTrue(priority.value() < Interceptor.Priority.LIBRARY_BEFORE);
+        drain.look();
+        assertFalse(old.isTaken(), "a look before the start is over takes nothing");
+        drain.open(new StartupEvent());
+        assertTrue(Files.notExists(old.directory()), "and the start removes it");
+        drain.look();
+
+        assertFalse(hand.isDraining());
+        assertEquals(List.of(), done);
+    }
+
+    /** The channels start at that priority, and a look may come soon after. */
+    @Test
+    void theStartOfTheApplicationRemovesThemBeforeTheChannelsBegin() throws NoSuchMethodException {
+        Parameter event = WorkerDrain.class.getDeclaredMethod("open", StartupEvent.class).getParameters()[0];
+
+        assertTrue(event.isAnnotationPresent(Observes.class), "or nobody calls it");
+        assertTrue(event.getAnnotation(Priority.class).value() < Interceptor.Priority.LIBRARY_BEFORE);
     }
 }
