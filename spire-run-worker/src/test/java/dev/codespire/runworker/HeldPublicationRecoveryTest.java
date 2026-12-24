@@ -221,6 +221,32 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
         cutAfter(Place.DISK);
     }
 
+    /** Its worker died after the report. The ended container still holds the forge credential, and no other permit may come. */
+    @Test
+    void thePublisherOfAPermitThatWasGivenBackIsRemovedByALaterPass() {
+        List<UUID> removed = new ArrayList<>();
+        fixture.runtime.takesBack = removed::add;
+        assertTrue(declined.giveBack(permit));
+
+        fixture.builds.recover();
+
+        assertEquals(List.of(permit.permit().deliveryAttemptId()), removed);
+        fixture.runtime.isPublisherGone = true;
+        fixture.builds.recover();
+        assertEquals(1, removed.size(), "it is gone already");
+    }
+
+    /** It may push now, or has pushed and nobody wrote it down. */
+    @Test
+    void aPassLeavesThePublisherOfAClaimedPermit() {
+        List<UUID> removed = new ArrayList<>();
+        fixture.runtime.takesBack = removed::add;
+
+        new LeftPublishers(fixture.builds, fixture.runtime).remove();
+
+        assertEquals(List.of(), removed);
+    }
+
     /** A thread of the permit that was given back must not take the next one of the same delivery back too. */
     @Test
     void aLateGiveBackDoesNotTakeTheNextPermit() {

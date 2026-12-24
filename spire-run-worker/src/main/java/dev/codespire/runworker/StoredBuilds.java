@@ -102,7 +102,8 @@ public class StoredBuilds {
     }
 
     /**
-     * The address of the store for a clone, which can look up no name.
+     * The address of the store for a clone. On Kubernetes a clone can look up no name. On Docker it could, but it is made from
+     * the same description and uses the address that it is given, so an arm makes no difference here or for the disk.
      *
      * @throws RuntimeException when there is none that it could use; it holds no address
      */

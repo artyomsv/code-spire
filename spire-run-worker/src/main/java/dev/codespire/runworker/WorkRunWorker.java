@@ -181,10 +181,11 @@ public class WorkRunWorker {
             catch(RuntimeException failure){LOG.warnf("run %s: published workspace cleanup deferred (%s)",held.execution().runId(),failure.getClass().getSimpleName());}
         }
         flushResults();
+        try {new LeftPublishers(this,publication).remove();} // After the reports, as in publish.
+        catch(RuntimeException failure){LOG.warn("the publishers that were left could not be read",WithoutText.of(failure));}
         dropFromDisk(publication); // Last: a store that hangs must not hold up a removal or a report.
     }
 
-    /** Its own failure must not hold up the removals that follow it. */
     private void dropFromDisk(PublicationRuntime publication) {
         try {new StoredWork(this).dropFromDisk(publication);}
         catch(RuntimeException failure){LOG.warn("the builds that are in a build store could not be read",WithoutText.of(failure));}

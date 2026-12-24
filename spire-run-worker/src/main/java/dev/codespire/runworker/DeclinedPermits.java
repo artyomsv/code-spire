@@ -33,6 +33,10 @@ public class DeclinedPermits {
     private record GivenBack(PublicationKey binding, UUID permit) {
     }
 
+    /** A build that waits after a give-back, and the permit whose publisher the arm may still have. */
+    record Left(String runId, UUID permit) {
+    }
+
     @Inject
     DataSource dataSource;
 
@@ -136,6 +140,29 @@ public class DeclinedPermits {
             givenBackOf(c, runId).ifPresent(left -> takeBack.accept(left.binding(), left.permit()));
         } finally {
             c.rollback(); // Nothing was written; this only frees the lock.
+        }
+    }
+
+    /**
+     * The builds of an arm that wait after a give-back. In a new order each time, so that a publisher whose removal fails
+     * holds up no other one.
+     */
+    List<Left> leftOn(String arm) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                SELECT run_id,permit_id FROM runworker.work_run
+                WHERE state='ready' AND permit_id IS NOT NULL AND held_by=? ORDER BY random() LIMIT ?
+                """)) {
+            ps.setString(1, arm);
+            ps.setInt(2, BATCH);
+            List<Left> left = new ArrayList<>();
+            try (ResultSet rows = ps.executeQuery()) {
+                while (rows.next()) {
+                    left.add(new Left(rows.getString(1), rows.getObject(2, UUID.class)));
+                }
+            }
+            return List.copyOf(left);
+        } catch (SQLException failure) {
+            throw failed(failure);
         }
     }
 

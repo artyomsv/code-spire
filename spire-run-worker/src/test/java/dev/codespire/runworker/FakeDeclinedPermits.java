@@ -35,6 +35,11 @@ class FakeDeclinedPermits extends DeclinedPermits {
         }
     }
 
+    /** Each pass on Docker asks this, and there are no tables here. */
+    @Override List<Left> leftOn(String arm) {
+        return uncleared.values().stream().map(left -> new Left(left.runId(), left.permit().deliveryAttemptId())).toList();
+    }
+
     @Override boolean isDeclined(RunCommand.PublishWorkRun request) {
         return known.contains(reportOf(request));
     }

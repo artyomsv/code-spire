@@ -59,6 +59,8 @@ from the bucket. No build is published twice, also when the run worker or the co
 - **A volume that a later build still names.** The init container of a build that started from this one's disk stays as long as that build does. Docker should refuse to remove the volume until
   then, and the drop is tried again. This comes from reading about Docker and is not tested.
 - **The leftovers of a check whose worker died,** when nothing else of the build is on the host. The code asks for them by the run id; no test does this for a stored build.
+- **The publisher that a give-back left when its worker died.** The next pass removes it. This is tested on a real database with a stand-in for the arm, not with a real container.
+- **The ended publisher of a delivery that failed for another reason.** It keeps the forge credential until the build is released, as with Disk selected: what it did is still read from it.
 - **A second Docker host on the same database.** Not supported (artyomsv/code-spire#680), and nothing refuses it.
 - **The upgrade and the rollback on Docker** in docs/HISTORY.md come from reading the code.
 

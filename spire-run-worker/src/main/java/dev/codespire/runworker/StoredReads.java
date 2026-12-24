@@ -124,7 +124,7 @@ public class StoredReads {
 
     /**
      * The unit to create for a saved one: itself, unless its clone starts from another build that is read from a store. Then
-     * the clone mounts no disk of that build, and gets a link and an address, because it can look up no name.
+     * the clone mounts no disk of that build, and gets a link and an address ({@link StoredBuilds#cloneAddress}).
      */
     RunUnitSpec started(RunUnitSpec unit) {
         Optional<String> previous = unit.init().mounts().stream().map(Mount::run).filter(run -> run != null).findFirst();

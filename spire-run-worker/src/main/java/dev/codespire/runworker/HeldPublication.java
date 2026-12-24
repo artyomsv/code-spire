@@ -131,8 +131,8 @@ final class HeldPublication {
      * Removes what a publication left in the arm: the unit of a build that was pushed, or the publisher of a permit that was
      * given back. Call it after the report. The orchestrator waits for that only while the permit lives, and a removal can
      * take minutes. The build is not in hand any more, so the next permit may come meanwhile: it waits for the lock that a
-     * take-back holds, and a late take-back sees that permit's claim in the row and takes nothing. What stays goes with the
-     * next recovery, the next permit, or the release of the build.
+     * take-back holds, and a late take-back sees that permit's claim in the row and takes nothing. What stays goes with a
+     * later pass ({@link LeftPublishers}), the next permit, or the release of the build.
      */
     void cleanUp(String id) {
         try {
