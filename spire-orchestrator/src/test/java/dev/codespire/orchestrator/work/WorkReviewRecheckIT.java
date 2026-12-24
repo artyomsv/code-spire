@@ -145,6 +145,66 @@ class WorkReviewRecheckIT extends WorkReviewChecksFixture {
         assertEquals(2, fixResource.get(id).rounds().size());
     }
 
+    /** Everything before the hand-off is older than a /fix that has waited for 31 minutes since. */
+    private void handedLongAgo(String id, String heldRun) throws Exception {
+        executeWith("UPDATE work_run_effect SET created_at=created_at-interval '2 hours' WHERE work_item_id=? AND run_id<>?", id, heldRun);
+        executeWith("UPDATE factory_run SET started_at=started_at-interval '2 hours' WHERE work_item_id=? AND run_id<>?", id, heldRun);
+        execute("UPDATE work_review_fix SET created_at=created_at-interval '1 hour' WHERE work_item_id=?", id);
+    }
+
+    private void repairedAgain(String id, String manual) throws Exception {
+        assertTrue(dispatchedFix().execution().prompt().contains("WorkGateChannelsIT FAILED"));
+        assertEquals(2, fixResource.get(id).rounds().size());
+        assertEquals(1, count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND superseded", id));
+        assertEquals(1, count("SELECT count(*) FROM run_cancel WHERE run_id=?", manual));
+        assertEquals("failed", runs.find(manual).orElseThrow().status());
+    }
+
+    @Test void aFixThatNeverStartedIsWithdrawnAndDoesNotUseUpTheRecheck() throws Exception {
+        String id = delivered(61);
+        handedLongAgo(id, mixed(id).runId());
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        String manual = staleManualFix();
+        observer.advance(id);
+        repairedAgain(id, manual);
+    }
+
+    @Test void aFixThatNeverStartedDoesNotRefuseTheRecheck() throws Exception {
+        String id = delivered(61);
+        handedLongAgo(id, mixed(id).runId());
+        String manual = staleManualFix();
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        stillWaits(manual);
+        observer.advance(id);
+        repairedAgain(id, manual);
+    }
+
+    /** The start is stored while the batch looks: the old round must stay, or the next sweep finds no Recheck left. */
+    @Test void aFixThatStartsMeanwhileKeepsTheRecheck() throws Exception {
+        String id = delivered(61);
+        handedLongAgo(id, mixed(id).runId());
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        String manual = staleManualFix();
+        try (var sweep = Executors.newSingleThreadExecutor(); var start = dataSource.getConnection()) {
+            start.setAutoCommit(false);
+            try (var ps = start.prepareStatement("UPDATE factory_run SET status='running',agent_started_at=now() WHERE run_id=?")) {
+                ps.setString(1, manual);
+                assertEquals(1, ps.executeUpdate());
+            }
+            Future<?> swept = sweep.submit(() -> observer.advance(id));
+            untilSomebodyWaitsForTheRow();
+            start.commit();
+            swept.get(30, TimeUnit.SECONDS);
+        }
+        assertEquals(WorkReviewFixes.MANUAL_FIX_RUNNING, store.load(id).reason());
+        assertEquals(0, count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND superseded", id));
+        assertEquals(0, count("SELECT count(*) FROM run_cancel WHERE run_id=?", manual));
+        runEnded(manual, "cancelled");
+        observer.advance(id);
+        assertTrue(dispatchedFix().execution().prompt().contains("WorkGateChannelsIT FAILED"));
+        assertEquals(2, fixResource.get(id).rounds().size());
+    }
+
     @Test void acknowledgedHoldAlsoProvesTheCheckpoint() throws Exception {
         String id = delivered(61);
         RunResult.RunWorkReady ready = mixed(id);

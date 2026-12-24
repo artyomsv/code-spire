@@ -11,6 +11,7 @@ import io.quarkus.test.junit.QuarkusMock;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.*;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** What the review fix loop's tests share (artyomsv/code-spire#623): a posted review, a batch's run, its push, its hand-off. */
@@ -141,6 +142,14 @@ abstract class WorkReviewFixFixture extends WorkLandFixture {
         assertEquals(List.of(),cancels,"a worker would refuse it");
         assertEquals(0,count("SELECT count(*) FROM run_cancel WHERE run_id=?",fixRun),"it would be sent later");
         assertEquals("queued",runs.find(fixRun).orElseThrow().status());
+    }
+    /** The start of a run waits for its row, or something waits for a start that is not committed. */
+    void untilSomebodyWaitsForTheRow() throws Exception {
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(30);
+        while(count("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%factory_run%'")==0) {
+            assertTrue(System.nanoTime()<deadline,"nobody waited for the row in 30 s");
+            Thread.sleep(20);
+        }
     }
     String runToken() throws Exception {
         try(var c=dataSource.getConnection();var ps=c.prepareStatement("SELECT run_token FROM review_status WHERE review_id=?")) {

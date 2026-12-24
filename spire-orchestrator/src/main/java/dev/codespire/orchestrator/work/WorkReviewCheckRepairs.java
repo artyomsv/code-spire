@@ -141,10 +141,9 @@ public class WorkReviewCheckRepairs {
             throws SQLException, IOException {
         String review = decision.skip().observed().review();
         if (!WorkReviewFixRows.manualFixHolds(c, review)) {
-            WorkItemTransitions.Outcome repaired = reviewFixes.checks(c, history, new WorkReviewFixes.CheckRepair(review,
+            return reviewFixes.checks(c, history, new WorkReviewFixes.CheckRepair(review,
                     decision.measured().evidence(), decision.measured().sameModel(), decision.measured().base(), decision.skip().waiting()
                     ? WorkReviewFixes.CheckRepair.Cause.CONFLICT_WAIT : WorkReviewFixes.CheckRepair.Cause.CHECKS_FAILED));
-            if (!WorkReviewFixes.MANUAL_FIX_RUNNING.equals(repaired.reason())) return repaired;
         }
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         if (!WorkReviewFixes.MANUAL_FIX_RUNNING.equals(item.reason()))

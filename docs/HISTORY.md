@@ -5137,6 +5137,8 @@ supports a new batch. The review start records the consumed revision, round and 
 run token. The decision checks the encrypted readiness report against the saved LEFT numbers and locks
 the worker run and hold again after the provider reads. The original checkpoint never gets a delivery
 permit. Both rounds remain in history and share the item's allowance. No migration is required.
+A `/fix` that never started in 30 minutes does not use the Recheck up: the new batch takes its place. A `/fix` that runs
+is waited for first (artyomsv/code-spire#678).
 
 ## 2026-12-24 — Commands on the ticket
 

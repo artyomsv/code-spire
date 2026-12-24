@@ -123,7 +123,7 @@ class WorkReviewRecheck {
         if (!review.equals(status.review()) || !status.open()) return null;
         if (status.reason() == null) return "review-resume:" + next.progress().attemptId();
         if (!"review_skipped".equals(status.reason())
-                || status.runToken() == null || status.round() < 1 || WorkReviewFixRows.manualFixLive(c, review)
+                || status.runToken() == null || status.round() < 1 || WorkReviewFixRows.manualFixHolds(c, review)
                 || proof(c, history, review) == null) return null;
         return correlation(facts.size(), status);
     }
@@ -230,7 +230,9 @@ class WorkReviewRecheck {
                    AND f.fixed_head IS NULL AND f.target_kind='checks' AND f.base_tip IS NULL
                    AND NOT EXISTS (SELECT FROM factory_run other WHERE other.run_id<>r.run_id AND other.started_at>=f.created_at
                        AND (other.work_item_id=f.work_item_id OR other.review_id=f.review_id AND other.kind='FIX')
-                       AND (other.pushed_ref IS NOT NULL OR other.status IN ('queued','running','dispatch_uncertain','awaiting_delivery')))
+                       AND (other.pushed_ref IS NOT NULL OR other.status IN ('queued','running','dispatch_uncertain','awaiting_delivery'))
+                       AND NOT (other.kind='FIX' AND (""" + StaleManualFixes.STALE + """
+                       )))
                    AND a.id=? AND a.phase='build' AND a.state='completed'
                    AND e.run_id=? AND e.preparation_binding=? AND e.state='sent' AND e.ready_processed AND e.ready_payload IS NOT NULL
                    AND r.branch=? AND r.repository_id=? AND r.base_commit=f.reviewed_head AND r.pushed_ref IS NULL

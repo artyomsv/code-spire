@@ -81,26 +81,16 @@ public class WorkReviewFixRows {
     }
 
     /**
-     * Gives up each {@code /fix} of a person that was recorded and never started ({@link StaleManualFixes}), for a batch that
-     * the same transaction records. All of them or none: one that has started, or is recent, holds the batch back, and then
-     * the others keep their place. Each row is locked first, so none can start between the look and the end of the
-     * transaction. Caller holds {@link #lock}, so no new one comes.
-     *
-     * @return whether the batch may start: no {@code /fix} of the review can still push
+     * Whether a {@code /fix} holds a batch back: one that has started, or is recent. One that never started does not
+     * ({@link StaleManualFixes}): the batch withdraws it when it starts. Each row is locked first, and the caller holds
+     * {@link #lock}, so the answer stays true until the transaction ends. Ask before anything is written for the batch.
      */
-    static boolean withdrawStale(Connection c, String reviewId) throws SQLException {
+    static boolean manualFixHolds(Connection c, String reviewId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT 1 FROM factory_run WHERE kind = 'FIX' AND review_id = ? ORDER BY run_id FOR UPDATE")) {
             ps.setString(1, reviewId);
             ps.execute();
         }
-        if (manualFixHolds(c, reviewId)) return false;
-        StaleManualFixes.withdraw(c, reviewId);
-        return true;
-    }
-
-    /** Whether a {@code /fix} holds a batch back. One that a batch may withdraw does not: that is asked when a batch starts. */
-    static boolean manualFixHolds(Connection c, String reviewId) throws SQLException {
         return exists(c, MANUAL_FIX_LIVE + " AND NOT (" + StaleManualFixes.STALE + ")", reviewId);
     }
 

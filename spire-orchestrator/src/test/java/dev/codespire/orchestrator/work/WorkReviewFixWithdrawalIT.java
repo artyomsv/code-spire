@@ -258,17 +258,12 @@ class WorkReviewFixWithdrawalIT extends WorkReviewChecksFixture {
     private boolean asksForItsPlace() throws SQLException {
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
-            boolean mayStart = WorkReviewFixRows.withdrawStale(c, review);
+            boolean mayStart = !WorkReviewFixRows.manualFixHolds(c, review);
+            if (mayStart) {
+                StaleManualFixes.withdraw(c, review);
+            }
             c.commit();
             return mayStart;
-        }
-    }
-
-    private void untilSomebodyWaitsForTheRow() throws Exception {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-        while (count("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%factory_run%'") == 0) {
-            assertTrue(System.nanoTime() < deadline, "nobody waited for the row in 30 s");
-            Thread.sleep(20);
         }
     }
 

@@ -103,9 +103,8 @@ public class WorkReviewFixes {
                          WorkReviewFixRows.Base base) {}
 
     /**
-     * Caller revalidated the skip or conflict wait and excluded live manual fixes under both locks.
-     * A conflict alone can start a fresh batch, but cannot reopen a checks-left hand-off. {@link #MANUAL_FIX_RUNNING} when a
-     * manual fix is still waited for; then the caller records that wait. No provider calls here.
+     * Caller revalidated the skip or conflict wait and asked {@link WorkReviewFixRows#manualFixHolds} under both locks.
+     * A conflict alone can start a fresh batch, but cannot reopen a checks-left hand-off. No provider calls here.
      */
     WorkItemTransitions.Outcome checks(Connection c, List<EventEnvelope> history, CheckRepair repair) throws SQLException, IOException {
         WorkReviewChecks.Evidence evidence = repair.evidence();
@@ -139,9 +138,9 @@ public class WorkReviewFixes {
         String limit = item.progress().limitReachedKeepingExecution(item.policy().limits());
         String overLimit = batch.base() == null ? "review_fix_item_limit_reached" : "review_fix_conflict_limit_reached";
         WorkItemEvent requested = WorkReviewFixLifecycle.requested(item);
-        // The last question before the batch, and in its transaction: a /fix that no batch replaces keeps its place.
-        if (limit == null && transitions.begins(requested, history.size() + 1, clock.now(), WorkItemLifecycle.EntryMode.REVIEW_FIX)
-                && !WorkReviewFixRows.withdrawStale(c, batch.reviewId())) return new WorkItemTransitions.Outcome(200, MANUAL_FIX_RUNNING, item);
+        // In the batch's transaction, and only when its build begins: a /fix that no batch replaces keeps its place.
+        if (limit == null && transitions.begins(requested, history.size() + 1, clock.now(), WorkItemLifecycle.EntryMode.REVIEW_FIX))
+            StaleManualFixes.withdraw(c, batch.reviewId());
         rows.insert(c, new WorkReviewFixRows.Row(fixId, item, batch.reviewId(), head, limit == null ? "fixing" : "handed",
                 limit == null ? null : overLimit, limit, batch.targets(), batch.sameModel(), batch.kind(), batch.base()));
         if (limit != null) {
