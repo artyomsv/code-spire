@@ -25,7 +25,7 @@ import org.jboss.logging.Logger;
  *
  * <p>Its command can still be on the topic, so it is cancelled too. The mark, the cancel ({@link RunCancels}) and the batch
  * are one transaction: either all of them are there, or the {@code /fix} keeps its place. Nothing is sent before the commit.
- * Then {@link #holdsBack} sends the cancels, and the batch's run is not dispatched before the broker has all of them.
+ * Then {@link #holdsBack} asks for the cancels, and the batch's run is not dispatched before the broker has all of them.
  *
  * <p>A worker can still start such a run when none was up to read the cancel. Its start opens the row again, the cancel is
  * sent once more, and a batch that was not dispatched yet waits for the end of that run. When that run pushed all the same,
@@ -85,13 +85,15 @@ public class StaleManualFixes {
     }
 
     /**
-     * Sends what is left to send of the cancels that this item's batch recorded.
+     * Asks for what is left to send of the cancels that this item's batch recorded, and does not wait for it: the other
+     * builds of the queue come after this one. A later pass finds them sent.
      *
-     * @return whether the batch's run must wait: a cancel was not taken, or a worker has such a run now
+     * @return whether the batch's run must wait: a cancel is not taken yet, or a worker has such a run now
      */
     boolean holdsBack(String itemId) {
         for (Withdrawn run : withdrawnFor(itemId)) {
-            if (!run.isCancelSent() && !cancels.send(run.runId())) {
+            if (!run.isCancelSent()) {
+                cancels.sendSoon();
                 return true;
             }
             if (!run.isEnded()) {

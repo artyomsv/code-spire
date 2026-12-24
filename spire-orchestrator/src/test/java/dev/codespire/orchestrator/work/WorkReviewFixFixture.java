@@ -27,12 +27,22 @@ abstract class WorkReviewFixFixture extends WorkLandFixture {
     /** Whether the broker takes a cancel. Each try is in {@link #cancels}. */
     boolean controlFails;
     final List<String> cancels=new ArrayList<>();
+    /** While it is busy, no cancel goes out, whoever asks for one. */
+    boolean isSenderBusy;
+    int wakes;
     int reviewEvents=1;
 
     @BeforeEach void capturePublications() {
         QuarkusMock.installMockForType(new WorkPublicationTransport(){
             @Override public RunLaunch.Outcome publish(RunCommand.PublishWorkRun command){publications.add(command);return new RunLaunch.Dispatched();}
         },WorkPublicationTransport.class);
+    }
+    /** The sender of the cancels works in this thread, and finds no cancel of another test. */
+    @BeforeEach void sendCancelsHere() throws Exception {
+        executeWith("DELETE FROM run_cancel");
+        QuarkusMock.installMockForType(new RunCancelWaker(){
+            @Override public void soon(Runnable sweep){wakes++;if(!isSenderBusy)sweep.run();}
+        },RunCancelWaker.class);
     }
     @Override void onControl(RunCommand command) {
         if(!(command instanceof RunCommand.CancelRun cancel)){super.onControl(command);return;}
@@ -63,6 +73,7 @@ abstract class WorkReviewFixFixture extends WorkLandFixture {
     }
     RunCommand.ExecuteWorkRun dispatchedFix() {
         int before=heldCommands.size();drainFix();
+        if(heldCommands.size()==before)drainFix(); // The first pass may only have asked for the cancel of a stale /fix.
         assertEquals(before+1,heldCommands.size(),"one fix run is dispatched");
         return heldCommands.getLast();
     }

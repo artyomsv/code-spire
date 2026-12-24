@@ -160,6 +160,20 @@ class WorkReviewFixWithdrawalIT extends WorkReviewChecksFixture {
         assertEquals(List.of(manual), withdrawn);
     }
 
+    /** The other builds of the queue would wait with it. */
+    @Test
+    void theQueueDoesNotWaitForTheSenderOfTheCancel() throws Exception {
+        String id = heldByABlocker();
+        staleManualFix();
+        observer.advance(id);
+        isSenderBusy = true;
+
+        fixIsHeldBack();
+
+        assertEquals(1, wakes);
+        assertEquals(List.of(), cancels, "the queue asked the broker itself");
+    }
+
     /** One of them given up and the other not would lose the first, with no batch in its place. */
     @Test
     void severalAreGivenUpWithTheBatchAndNoneOfThemIsForgotten() throws Exception {

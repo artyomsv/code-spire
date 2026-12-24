@@ -41,7 +41,7 @@ to the next worker.
 **What tests show.** `LeaveGroupTest` holds the messaging library and the test broker to what the drain needs of them. `DrainWithWorkTest` and four
 more drain a whole worker on a real broker and a real database with a stand-in runtime. `DrainScriptTest` runs the script against the worker's own code for
 the files, `DrainRequestRacesTest` has one test for each race between callers and worker, and `PrivateDrainDirectoryTest` one for each way in which another user
-could ask for a drain. `RunCancelsTest` sends the stored cancels, against a stand-in for the broker.
+could ask for a drain. `RunCancelsTest` and `RunCancelSweepTest` send the stored cancels, against a stand-in for the broker.
 
 **What is open.**
 - **No drain ran live,** not on Docker and not on Kubernetes. No test runs the script against a whole worker, and no CI job runs the worker as a container or a pod.
@@ -56,8 +56,10 @@ could ask for a drain. `RunCancelsTest` sends the stored cancels, against a stan
 - **A close that takes longer than about 2 seconds is left alone.** If the reading thread hangs, the worker may stay in the group until the broker gives it up,
   after 5 minutes. A command that arrives there meanwhile is refused and waits for the next worker.
 - **A `/fix` that a review fix takes for dead,** after 30 minutes without a start, is cancelled and reported as failed, and only when that review fix really starts. A worker that drains keeps that cancel for the next one.
-  The end of the `/fix`, its cancel and the review fix are stored in one transaction, and the review fix is not sent before the broker has the cancel.
-- **A cancel that was asked for while no worker was up** is stored (`run_cancel`) and sent again: every 30 seconds for a day, and at once when the run is told as started. The first
+  The end of the `/fix`, its cancel and the review fix are stored in one transaction, and the review fix is not sent before the broker has the cancel. It then goes with a later pass of the queue, so
+  about 5 seconds after the cancel.
+- **A cancel that was asked for while no worker was up** is stored (`run_cancel`) and sent again: every 30 seconds for a day, and soon after the run is told as started. That last one is sent by another thread. It can come later by the
+  one send that is under way, about 10 seconds when the broker does not answer. The first
   worker that joins may begin the run before it reads the cancel, so a sandbox can exist for a moment and its agent can make a first model call. A run that ends before the cancel
   arrives keeps its result, and a `/fix` that is so short can push. When a withdrawn `/fix` pushed, the review fix is not sent: the item is handed over
   (`review_fix_manual_fix_pushed`) with nothing spent. One case is left: the `/fix` starts after the review fix was sent. The forge then refuses the later push. No test runs
@@ -70,7 +72,8 @@ could ask for a drain. `RunCancelsTest` sends the stored cancels, against a stan
   counts from the time of the message. A run worker of an older version still runs the check.
 - **A drain while the broker is away** waits for each result that this worker still has to send, until the time of the caller is over. The stop then comes. The next worker sends the stored
   results: builds, publications and checks. The result of a `/fix`, a draft or a review run is kept in memory only (`OwedResults`) and sent again every 5 seconds, so the stop loses it, and the
-  worker's log names the run. A result that the broker refuses for good is tried until the worker stops, and keeps a drain open. No test runs this with a real broker that goes away.
+  worker's log names the run. A result that the broker refuses for good is tried until the worker stops. It holds no other
+  result back, but it keeps a drain open until the time of the caller is over. No test runs this with a real broker that goes away.
 - **A seat sign-in whose result the broker did not take** does not keep the drain open: the orchestrator ends a silent sign-in by itself, and the person signs in again.
 - **That a cut run says that nothing was pushed** is proven by tests only: for a run that a stop cut, and for a build that was abandoned before it was ready.
 - **Liveness that is slow and not down.** The drain does not begin when liveness is down, so a restart by the probe keeps its time for the stop. It cannot see a probe

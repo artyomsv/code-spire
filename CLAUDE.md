@@ -426,7 +426,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   row in the table of docs/factory/RUN-TOPOLOGY.md §6B and a test. `RunChannels` closes an
   internal class of the messaging library; `LeaveGroupTest` and `LivenessAfterALeaveTest` must pass before an upgrade of it. A check past `VerifyWork.expiresAt` is not begun: that moment is stored
   once, with the claim, and never counted again. Cancel a manual run or a `/fix` through `RunCancels` (V181): a `CancelRun` that is only sent is lost when no worker is up, and the cancel of a review run still is. In a transaction use
-  `RunCancels.record`, and send after the commit: never wait for the broker under a lock.
+  `RunCancels.record`, and send after the commit: never wait for the broker under a lock,
+  nor in the consumer of `cs.run-results` or the factory's queue (`sendSoon`). A list that is sent again must change its order after a failure, or one that is always refused starves the rest.
   **Work waits for a slot** (artyomsv/code-spire#671, V160, ADR-050 amended 2026-12-23; live-proven the same day
   with a stand-in agent on local kind, in docs/factory/QUEUE-ACCEPTANCE.md, the repair of its fault 1 in a second run): a run worker
   reports its slots on `cs.run-worker-status`; `FactoryQueue` sends the waiting drafts, builds and checks in `FactoryOrder`, and the

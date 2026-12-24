@@ -83,7 +83,8 @@ public class RunResultSaga {
             // and so is a review answer naming a call its row does not store (harness reviews, step 4).
             if(!workItems.acceptsBinding(result) || !drafts.acceptsBinding(result) || !reviewRuns.acceptsBinding(result))return;
             projection.apply(result);
-            // A cancel that was sent before this worker was there reached nobody (artyomsv/code-spire#678).
+            // A cancel that was sent before this worker was there reached nobody (artyomsv/code-spire#678). It is only made
+            // due here: the results of the other runs must not wait for the control topic.
             if (result instanceof RunResult.RunStarted) cancels.started(result.runId());
             // AFTER the projection, deliberately. The run's outcome is the fact an operator is
             // waiting on; the ledger write is best-effort and says so if it fails, so ordering it

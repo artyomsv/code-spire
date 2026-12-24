@@ -4,106 +4,27 @@ import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
-import dev.codespire.orchestrator.pipeline.BrokerAckFailure;
-import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
-import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import javax.sql.DataSource;
-import org.apache.kafka.common.errors.RecordTooLargeException;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** A cancel reaches the worker that takes the run, also one that was not there when somebody asked for it. */
+/**
+ * A cancel reaches the worker that takes the run, also one that was not there when somebody asked for it. In which order they
+ * go out is in {@link RunCancelSweepTest}.
+ */
 @QuarkusTest
 @TestSecurity(user = "TEST-operator", roles = "spire-admin")
-class RunCancelsTest {
-
-    @Inject
-    RunCancels cancels;
-
-    @Inject
-    FactoryRunProjection runs;
-
-    @Inject
-    RunResultSaga saga;
-
-    @Inject
-    DataSource dataSource;
-
-    /** What the broker was asked to take. */
-    private final List<String> tried = new ArrayList<>();
-
-    private boolean isBrokerAway;
-
-    /** What a broker that is away answers. */
-    private RuntimeException away = new IllegalStateException("TEST broker away");
-
-    /** The one run whose cancel no broker will ever take. */
-    private String refused;
-
-    @BeforeEach
-    void onlyTheCancelsOfThisTest() {
-        execute("DELETE FROM run_cancel");
-        QuarkusMock.installMockForType(new RunCommandEmitter() {
-            @Override
-            public void control(RunCommand command) {
-                tried.add(command.runId());
-                if (command.runId().equals(refused)) {
-                    throw BrokerAckFailure.rejected("TEST-cancel", new RecordTooLargeException("TEST too large"));
-                }
-                if (isBrokerAway) {
-                    throw away;
-                }
-            }
-        }, RunCommandEmitter.class);
-    }
-
-    private String queuedRun() {
-        String runId = "run::github:TEST-WS/TEST-REPO:TEST-cancel-" + UUID.randomUUID() + ":1";
-        assertTrue(runs.queued(new FactoryRunProjection.QueuedRun(runId, "codex", "TEST-MODEL", "main", "a".repeat(40),
-                "TEST-branch", "TEST-bot", null), null, null));
-        return runId;
-    }
-
-    private String cancelledRun() {
-        String runId = queuedRun();
-        given().contentType("application/json").body("{\"reason\":\"TEST-cancel\"}")
-                .when().post("/api/runs/" + runId + "/cancel").then().statusCode(202);
-        return runId;
-    }
-
-    private void execute(String sql, String... values) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
-            for (int i = 0; i < values.length; i++) {
-                ps.setString(i + 1, values[i]);
-            }
-            ps.executeUpdate();
-        } catch (SQLException failure) {
-            throw new IllegalStateException(failure);
-        }
-    }
-
-    private void sentLongAgo(String runId) {
-        execute("UPDATE run_cancel SET sent_at = now() - interval '1 minute' WHERE run_id = ?", runId);
-    }
-
-    private void becomes(String runId, String status) {
-        execute("UPDATE factory_run SET status = ? WHERE run_id = ?", status, runId);
-    }
+class RunCancelsTest extends RunCancelsCase {
 
     @Test
     void aCancelIsSentAtOnceAndNotAgainAtOnce() {
@@ -204,20 +125,6 @@ class RunCancelsTest {
         assertEquals(List.of(unsent), tried);
     }
 
-    /** It is the first of every sweep, because it was never sent. */
-    @Test
-    void aCancelThatCanNeverBeSentHoldsNoOtherBack() {
-        isBrokerAway = true;
-        refused = cancelledRun();
-        String other = cancelledRun();
-        isBrokerAway = false;
-        tried.clear();
-
-        cancels.sweep();
-
-        assertEquals(List.of(refused, other), tried);
-    }
-
     private static int cancelledFor(String run, String reason) {
         return given().contentType("application/json").body("{\"reason\":\"" + reason + "\"}")
                 .when().post("/api/runs/" + run + "/cancel").statusCode();
@@ -274,24 +181,5 @@ class RunCancelsTest {
                 ResultSet rs = ps.executeQuery()) {
             return rs.next();
         }
-    }
-
-    /** Unlike a cancel that the broker refuses for good: here the broker did not answer, so it may be away. */
-    @Test
-    void aSweepEndsAtTheFirstWithoutAnAnswer() {
-        away = BrokerAckFailure.notAcknowledged("TEST no answer in time", null);
-        aSweepEndsAtTheFirstThatIsNotTaken();
-    }
-
-    @Test
-    void aSweepEndsAtTheFirstThatIsNotTaken() {
-        isBrokerAway = true;
-        cancelledRun();
-        cancelledRun();
-        tried.clear();
-
-        cancels.sweep();
-
-        assertEquals(1, tried.size(), "each more waits for the same broker");
     }
 }
