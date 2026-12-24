@@ -4921,13 +4921,16 @@ saved the review with its 56 inline comments, but the answer was lost, no try wa
 - A Re-run sets `review_status.attempt` to 1. Charges are keyed by the commit and the run number, never by the
   attempt, so the first run's charges and the Re-run's stay apart.
 - After a post that the forge did not confirm, the worker looks for the review by its run marker in the same command
-  (`UncertainPost`). A review it finds completes the round, and no second one is posted. A look that fails is never
-  read as "no review". For that reason a look-up of the bot's login that may work later, or that answers without a login,
+  (`UncertainPost`). A review it finds completes the round (one exception is below), and no second one is
+  posted. A look that fails is never read as "no review". For that reason a look-up of the bot's login that may work later, or that answers without a login,
   fails the look too. When GitHub refuses it for good (401, 403 without a rate limit, 404), the login stays unknown, no
   review can be found, and the next try posts another one, as before.
 - A review that GitHub shows only after the last look still fails the round when no try is left.
-- A review that GitHub confirmed is kept when its comments cannot be read. Its findings are then listed in its body as
-  not posted inline.
+- A review that GitHub confirmed, or that the worker's own mark names, is kept when its comments cannot be read or are not
+  listed yet, after the same looks. Its findings are then listed in its body as not posted inline. When that update of the
+  body fails too, the round still completes. It fails only for a finding that was to be posted by itself and is nowhere on
+  the pull request.
+- The failure that is reported after a look holds the kind of the fault and its HTTP status, never a part of GitHub's answer.
 - The worker keeps whether a review was sent with its comments or as a body only (`ReviewForm`). Before, a review
   without visible comments was always read as body-only, and its comments were posted again one by one.
 - The post of a review may take 60 seconds, and all pages of one look at the reviews together 60 seconds. The ack budget

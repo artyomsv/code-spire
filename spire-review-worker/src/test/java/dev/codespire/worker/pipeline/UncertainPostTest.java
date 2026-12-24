@@ -15,8 +15,8 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The limit on when a look may start (artyomsv/code-spire#727). The looks themselves are in ReviewWorkerUncertainPostTest. */
 class UncertainPostTest {
@@ -60,7 +60,7 @@ class UncertainPostTest {
         };
         RuntimeException thrown = assertThrows(RuntimeException.class, () -> new UncertainPost(FIRST_WAIT_MS, clock)
                 .settle(failure, new UncertainPost.Search("TEST-review", List.of(), look)));
-        assertSame(failure, thrown, "no look found the review");
+        assertTrue(thrown.getMessage().contains("no look found it"), thrown.getMessage());
     }
 
     private static long nanos(long ms) {

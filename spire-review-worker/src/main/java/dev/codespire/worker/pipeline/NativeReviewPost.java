@@ -72,7 +72,6 @@ final class NativeReviewPost {
     private final CommentSink sink;
     private final Rendering rendering;
     private final Ports ports;
-    private final ReviewForm form;
     private final PostComments command;
     private final Diff diff;
 
@@ -81,7 +80,6 @@ final class NativeReviewPost {
         this.sink = ports.sink();
         this.rendering = ports.rendering();
         this.ports = ports;
-        this.form = new ReviewForm(idempotency, command);
         this.command = command;
         this.diff = diff;
     }
@@ -118,37 +116,17 @@ final class NativeReviewPost {
     private Posted findOrPost(Plan plan) {
         if (idempotency.claim(command.reviewId(), command.commit(), REVIEW_KEY)
                 instanceof CommentIdempotencyStore.Claim.AlreadyPosted marked) {
-            return marked(marked.postedRef(), plan);
+            return earlier(plan).marked(marked.postedRef());
         }
-        Posted posted = find(plan).orElseGet(() -> ladder(plan).post(plan.comments()));
+        Posted posted = earlier(plan).find().orElseGet(() -> ladder(plan).post(plan.comments()));
         if (posted != null) {
             idempotency.markPosted(command.reviewId(), command.commit(), REVIEW_KEY, ReviewMark.of(posted.review()));
         }
         return posted;
     }
 
-    /** A redelivery after the mark: the forge's copy when it can be found, else what the mark kept ({@link ReviewMark}). */
-    private Posted marked(String postedRef, Plan plan) {
-        return find(plan).orElseGet(() -> {
-            PostedReview held = ReviewMark.parse(postedRef);
-            return new Posted(held, form.owesComments(held, plan.comments()));
-        });
-    }
-
-    /** The review an earlier attempt left. One whose threads cannot be read is there: it is settled, not posted again. */
-    private Optional<Posted> find(Plan plan) {
-        Optional<PostedReview> found;
-        try {
-            found = look(plan);
-        } catch (CommentSink.ReviewThreadsUnread unread) {
-            found = Optional.of(ports.uncertain().settle(unread,
-                    new UncertainPost.Search(command.reviewId(), plan.comments(), () -> look(plan))));
-        }
-        return found.map(review -> new Posted(review, form.owesComments(review, plan.comments())));
-    }
-
-    private Optional<PostedReview> look(Plan plan) {
-        return sink.findReview(command.repo(), command.prId(), command.commit(), submission(command.verdict(), plan, plan.comments()));
+    private EarlierReview earlier(Plan plan) {
+        return new EarlierReview(ports, command, submission(command.verdict(), plan, plan.comments()));
     }
 
     private ReviewPostLadder ladder(Plan plan) {
@@ -161,10 +139,27 @@ final class NativeReviewPost {
         if (posted.inlineFallback() || !plan.failed().isEmpty()) {
             // The verdict line belongs to the verdict that stands; an older mark without one gets the command's.
             ReviewVerdict standing = posted.review().verdict();
-            sink.updateReviewBody(command.repo(), command.prId(), reviewRef, body(plan, standing == null ? command.verdict() : standing));
+            updateBody(plan, posted, body(plan, standing == null ? command.verdict() : standing));
         }
         if (Boolean.FALSE.equals(command.reviewerMayApprove())) {
             dismissQuietly(reviewRef);
+        }
+    }
+
+    /**
+     * The review and its verdict are on the forge, so a failed update does not fail the round (artyomsv/code-spire#727).
+     * One case does: findings that were to go one by one and did not are nowhere on the forge yet, and a next try posts them.
+     */
+    private void updateBody(Plan plan, Posted posted, String bodyMd) {
+        String reviewRef = posted.review().reviewRef();
+        try {
+            sink.updateReviewBody(command.repo(), command.prId(), reviewRef, bodyMd);
+        } catch (RuntimeException e) {
+            if (posted.inlineFallback() && !plan.failed().isEmpty()) {
+                throw e;
+            }
+            LOG.warnf("review %s: the body of the review %s could not be updated: %s", command.reviewId(), reviewRef,
+                    UncertainPost.reason(e));
         }
     }
 

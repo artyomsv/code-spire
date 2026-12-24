@@ -108,7 +108,7 @@ class ReviewWorkerUncertainPostTest {
      */
     @Test
     void aSavedReviewStillWithoutItsCommentsIsNeverGivenThemTwice() {
-        sink.looksWithoutComments = UncertainPost.LOOKS + 1;
+        sink.looksWithoutComments = 2 * UncertainPost.LOOKS + 1; // the first delivery's looks, then the second's find and looks
         sink.reviewFailures.add(ioFailure());
         fx.postOneFinding(sink);
         assertEquals(UncertainPost.LOOKS, sink.looks);
@@ -161,7 +161,7 @@ class ReviewWorkerUncertainPostTest {
         fx.postOneFinding(sink);
         ReviewFailed failed = assertInstanceOf(ReviewFailed.class, fx.emitted.getLast());
         assertTrue(failed.retryable());
-        assertEquals("GitHub API POST I/O failure", failed.error());
+        assertTrue(failed.error().contains("no look found it"), failed.error());
         assertEquals(UncertainPost.LOOKS, sink.looks);
 
         fx.postOneFinding(sink);
@@ -209,6 +209,28 @@ class ReviewWorkerUncertainPostTest {
             assertTrue(log.lines().stream().noneMatch(line -> line.contains("TEST-private")), log.lines().toString());
         }
         assertEquals("rv-saved", fx.lastCommentsPosted().reviewRef());
+    }
+
+    /** Nor is it in the failure that is reported when no look finds the review. */
+    @Test
+    void aForgeAnswerIsNotInTheReportedFailure() {
+        sink.savesOnFailure = false;
+        sink.reviewFailures.add(new GitHubApiException(502, "POST", "/reviews", "TEST-private answer"));
+        fx.postOneFinding(sink);
+        ReviewFailed failed = assertInstanceOf(ReviewFailed.class, fx.emitted.getLast());
+        assertTrue(failed.retryable());
+        assertTrue(failed.error().contains("HTTP 502"), failed.error());
+        assertFalse(failed.error().contains("TEST-private"), failed.error());
+    }
+
+    /** The forge answered the post and its comment list can be read, but the comments are not in it yet. */
+    @Test
+    void aConfirmedReviewWhoseCommentsAreNotListedYetIsLookedAtAgain() {
+        sink.confirmsWithoutComments = true;
+        fx.postOneFinding(sink);
+        assertEquals(1, sink.looks);
+        assertEquals(List.of("saved-" + UncertainPostFixture.KEY_A2), threadsOf(fx.lastCommentsPosted()));
+        assertEquals(List.of("review"), sink.calls, "one review, and nothing to correct in it");
     }
 
     /** A review that an earlier delivery left is kept too when its comments cannot be read. */

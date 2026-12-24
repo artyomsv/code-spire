@@ -26,7 +26,11 @@ final class UncertainForge extends ReviewWorkerTest.RecordingSink {
     int looksWithoutComments;
     /** The comment list cannot be read: a find that asks for comments confirms the review and no more. */
     boolean commentsUnreadable;
-    /** Finds made after a failed post. */
+    /** The post is answered, but the forge does not list the review's comments yet. */
+    boolean confirmsWithoutComments;
+    /** Thrown by every update of a review's body; null = never. */
+    RuntimeException bodyFailure;
+    /** Finds made after a failed post, or after one that was confirmed without its comments. */
     int looks;
     private ReviewSubmission saved;
     private boolean postFailed;
@@ -56,7 +60,13 @@ final class UncertainForge extends ReviewWorkerTest.RecordingSink {
     @Override
     public Optional<PostedReview> postReview(RepoRef repo, long prId, String headCommit, ReviewSubmission review) {
         try {
-            return super.postReview(repo, prId, headCommit, review);
+            Optional<PostedReview> posted = super.postReview(repo, prId, headCommit, review);
+            if (!confirmsWithoutComments) {
+                return posted;
+            }
+            postFailed = true;
+            saved = review;
+            return Optional.of(savedReview(review, false));
         } catch (CommentSink.ReviewVerdictRefused | CommentSink.ReviewAnchorRejected refused) {
             throw refused;
         } catch (RuntimeException unconfirmed) {
@@ -64,6 +74,14 @@ final class UncertainForge extends ReviewWorkerTest.RecordingSink {
             saved = savesOnFailure ? review : null;
             throw unconfirmed;
         }
+    }
+
+    @Override
+    public void updateReviewBody(RepoRef repo, long prId, String reviewRef, String bodyMd) {
+        if (bodyFailure != null) {
+            throw bodyFailure;
+        }
+        super.updateReviewBody(repo, prId, reviewRef, bodyMd);
     }
 
     /** What the adapter throws for a review it knows and whose comment list answers 503. */

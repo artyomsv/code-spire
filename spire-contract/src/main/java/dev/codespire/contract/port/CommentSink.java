@@ -142,16 +142,16 @@ public interface CommentSink {
         }
     }
 
-    /** The forge holds {@link #review()}, but the threads of its comments could not be read. */
+    /** The forge holds {@link #review()}, but the threads of its comments could not all be read. */
     class ReviewThreadsUnread extends RuntimeException {
         private final transient PostedReview review;
 
         public ReviewThreadsUnread(PostedReview review, Throwable cause) {
-            super("review " + review.reviewRef() + " is on the forge, but its comments could not be read", cause);
+            super("review " + review.reviewRef() + " is on the forge, but its comments could not all be read", cause);
             this.review = review;
         }
 
-        /** The review as the forge confirmed it, without its threads. */
+        /** The review as the forge confirmed it, with the threads that are known. */
         public PostedReview review() {
             return review;
         }

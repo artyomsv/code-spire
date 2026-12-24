@@ -49,7 +49,8 @@ final class ReviewPostLadder {
     /**
      * Posts, and looks for the review at once when the forge may have saved it without confirming it: a later try would
      * find it, but there may be no try left (artyomsv/code-spire#727). It looks for what it sent last, so a body-only
-     * review is found without reading comments it never had.
+     * review is found without reading comments it never had. A confirmed review whose comments are not all listed yet is
+     * looked at again in the same way.
      *
      * @return null when the forge has no native review
      */
@@ -75,6 +76,7 @@ final class ReviewPostLadder {
             try {
                 Optional<PostedReview> posted = sink.postReview(command.repo(), command.prId(), command.commit(),
                         submissions.submission(posting, comments));
+                posted.ifPresent(review -> UncertainPost.requireThreads(review, comments));
                 return posted.map(review -> new NativeReviewPost.Posted(review, bodyOnly)).orElse(null);
             } catch (CommentSink.ReviewVerdictRefused e) {
                 stepDownToComment(e);

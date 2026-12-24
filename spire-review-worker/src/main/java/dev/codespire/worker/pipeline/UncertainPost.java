@@ -72,6 +72,39 @@ final class UncertainPost {
         return false;
     }
 
+    /** Whether each comment has a known thread. */
+    private static boolean whole(PostedReview review, List<InlineComment> comments) {
+        return comments.stream().allMatch(comment -> review.inlineThreads().containsKey(comment.anchor().anchorKey()));
+    }
+
+    /** @throws ReviewThreadsUnread when the forge does not list all comments of its review yet */
+    static void requireThreads(PostedReview review, List<InlineComment> comments) {
+        if (!whole(review, comments)) {
+            throw new ReviewThreadsUnread(review, null);
+        }
+    }
+
+    /**
+     * The failure of the look before a post, for the caller to throw. A lasting refusal stays as it is, and so does a
+     * fault that is not the forge's. Anything else may pass, a timeout with HTTP 408 too, so the next try must look again.
+     */
+    static RuntimeException lookFailure(RuntimeException failure) {
+        for (Throwable t = WorkerFailures.unwrap(failure); t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof ScmApiException api && api.isLastingRefusal()) {
+                return failure;
+            }
+            if (t instanceof ScmApiException || t instanceof IOException || t instanceof UncheckedIOException) {
+                return retryable("The forge could not be read to look for an earlier post of the review ("
+                        + reason(failure) + ")");
+            }
+        }
+        return failure;
+    }
+
+    private static RuntimeException retryable(String message) {
+        return new UncheckedIOException(message, new IOException(message));
+    }
+
     /**
      * The review the forge holds. A known one that still lacks threads is looked at again, and taken as it is after the
      * last look. No look starts after {@link LlmTimeoutBudget#REVIEW_LOOK_MS}.
@@ -115,7 +148,7 @@ final class UncertainPost {
     }
 
     /** The kind of a failure and the forge's status, never its message. */
-    private static String reason(RuntimeException failure) {
+    static String reason(RuntimeException failure) {
         return failure instanceof UncheckedIOException io && io.getCause() != null
                 ? io.getCause().getClass().getSimpleName() : LabelFailureReason.of(failure);
     }
@@ -156,8 +189,7 @@ final class UncertainPost {
 
         /** Whether the review is known with a thread for each of its comments. */
         boolean whole() {
-            return held != null && search.comments().stream()
-                    .allMatch(comment -> held.inlineThreads().containsKey(comment.anchor().anchorKey()));
+            return held != null && UncertainPost.whole(held, search.comments());
         }
 
         PostedReview held(RuntimeException failure) {
@@ -165,14 +197,10 @@ final class UncertainPost {
                 LOG.infof("review %s: the forge holds the review %s", search.reviewId(), held.reviewRef());
                 return held;
             }
-            if (unread == null && WorkerFailures.isRetryable(WorkerFailures.unwrap(failure))) {
-                throw failure;
-            }
-            String message = unread == null
+            throw retryable(unread == null
                     ? "The forge did not confirm the post of the review (" + reason(failure) + "), and no look found it"
                     : "The review may already be on the pull request: its post was not confirmed (" + reason(failure)
-                            + "), and the forge could not be read to check (" + reason(unread) + ")";
-            throw new UncheckedIOException(message, new IOException(message));
+                            + "), and the forge could not be read to check (" + reason(unread) + ")");
         }
     }
 }

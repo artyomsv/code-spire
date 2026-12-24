@@ -39,6 +39,11 @@ final class ReviewForm {
         if (comments.isEmpty() || !held.inlineThreads().isEmpty()) {
             return false;
         }
-        return !Form.WITH_COMMENTS.name().equals(idempotency.payload(command.reviewId(), command.commit(), KEY));
+        return !is(Form.WITH_COMMENTS);
+    }
+
+    /** Whether the review was sent in this form; false for both forms when none was kept. */
+    boolean is(Form form) {
+        return form.name().equals(idempotency.payload(command.reviewId(), command.commit(), KEY));
     }
 }
