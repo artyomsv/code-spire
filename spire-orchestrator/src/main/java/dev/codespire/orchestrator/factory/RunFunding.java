@@ -62,11 +62,12 @@ public class RunFunding {
      * the cap window does not count a seat's charges either ({@code SpendWindow}). Before this, a seat's zero-cost
      * calls filled the call cap and every seat review was refused as if money had run out.
      *
+     * @param work what the run is for, such as a work item's id: only for the log
      * @throws IllegalStateException naming the refusal
      */
-    public Funded fund(Choice choice) {
+    public Funded fund(Choice choice, String work) {
         HarnessCatalogues.Admission admission = admissible(choice);
-        if (!choice.subscription()) refuseOverTheCaps();
+        if (!choice.subscription()) refuseOverTheCaps(work);
         HarnessCredentialPool.PoolMember member = choice.subscription() ? pickSeat(choice.harness()) : pickKey(choice.harness());
         // The agent gets the sign-in with its refresh token emptied; the whole file stays here, encrypted.
         String handedOver = choice.subscription() ? SignInFiles.forAgent(member.apiKey()) : member.apiKey();
@@ -101,12 +102,12 @@ public class RunFunding {
     }
 
     /** A cap that fired names its own axis and figure: the call cap and the spend cap are raised in different fields. */
-    private void refuseOverTheCaps() {
+    private void refuseOverTheCaps(String work) {
         SpendGate.Decision cap = spend.decide();
         if (cap.refused()) throw new CapReachedException(cap.refusal());
-        // Allowed all the same: refusing on a failed read turns an outage into something that reads as policy. A run is a
-        // container with a wall clock, so it says so in the log and not only on the attention panel.
-        if (cap.ledgerUnreadable()) LOG.warn("A run is dispatched with the spend cap NOT enforcing: the usage ledger could not be read");
+        // Not refused: a refusal on a failed read turns an outage into something that reads as policy. A run is a container
+        // with a wall clock, so the log says it too, not only the attention panel. No key is picked yet.
+        if (cap.ledgerUnreadable()) LOG.warnf("The spend cap did not bind the run for %s: the usage ledger could not be read", work);
     }
 
     private HarnessCredentialPool.PoolMember pickSeat(String harness) {

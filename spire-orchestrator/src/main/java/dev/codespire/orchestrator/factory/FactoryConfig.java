@@ -62,8 +62,9 @@ public interface FactoryConfig {
     long reviewWallClockMaxSeconds();
 
     /**
-     * What {@code /fix} ran with before it became a repository setting (artyomsv/code-spire#625). {@link FixSwitchUpgrade}
-     * reads it once, and nothing else may: a fix runs on the repository's build setup.
+     * What {@code /fix} ran with before it became a repository setting (artyomsv/code-spire#625). Only
+     * {@link FixSwitchUpgrade} may read it: the first start switches repositories on from it, and every start warns while
+     * either value is set. A fix runs on the repository's build setup.
      *
      * <p>For one release only. Remove it with {@link FixSwitchUpgrade} in the release after.
      */

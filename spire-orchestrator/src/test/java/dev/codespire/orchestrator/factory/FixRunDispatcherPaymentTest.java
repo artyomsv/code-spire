@@ -21,7 +21,7 @@ class FixRunDispatcherPaymentTest extends FixRunDispatcherFixture {
 
     @Test
     void aFixRunsAtTheBuildSetupsThinkingLevel() {
-        setup = buildSetup("codex", "high", PayWith.API_KEY);
+        setup = FixSetupFixtures.build("codex", "high", PayWith.API_KEY);
         dispatch();
         assertEquals("high", launched.getFirst().reasoningEffort());
 
@@ -43,7 +43,7 @@ class FixRunDispatcherPaymentTest extends FixRunDispatcherFixture {
     /** The command and the row both name the seat: the worker writes a sign-in file, and the charge costs nothing. */
     @Test
     void aSeatPaysForAFixAsForABuild() {
-        setup = buildSetup("codex", null, PayWith.SUBSCRIPTION);
+        setup = FixSetupFixtures.build("codex", null, PayWith.SUBSCRIPTION);
         seat = Optional.of(signedInSeat());
 
         assertInstanceOf(FixRunDispatcher.Dispatched.class, dispatch());
@@ -60,7 +60,7 @@ class FixRunDispatcherPaymentTest extends FixRunDispatcherFixture {
 
     @Test
     void theAgentGetsNoRefreshToken() {
-        setup = buildSetup("codex", null, PayWith.SUBSCRIPTION);
+        setup = FixSetupFixtures.build("codex", null, PayWith.SUBSCRIPTION);
         seat = Optional.of(signedInSeat());
 
         dispatch();
@@ -73,7 +73,7 @@ class FixRunDispatcherPaymentTest extends FixRunDispatcherFixture {
     @Test
     void theCapsDoNotBindASeat() {
         cap = SpendGate.Decision.of(CapRefusal.callCapReached(10, 10));
-        setup = buildSetup("codex", null, PayWith.SUBSCRIPTION);
+        setup = FixSetupFixtures.build("codex", null, PayWith.SUBSCRIPTION);
         seat = Optional.of(signedInSeat());
 
         assertInstanceOf(FixRunDispatcher.Dispatched.class, dispatch());
@@ -82,7 +82,7 @@ class FixRunDispatcherPaymentTest extends FixRunDispatcherFixture {
 
     @Test
     void restingSeatsRefuseWithTheTimeAndNoKeyPays() {
-        setup = buildSetup("codex", null, PayWith.SUBSCRIPTION);
+        setup = FixSetupFixtures.build("codex", null, PayWith.SUBSCRIPTION);
 
         FixRunDispatcher.Refused refused = assertInstanceOf(FixRunDispatcher.Refused.class, dispatch());
 

@@ -3,10 +3,7 @@ package dev.codespire.orchestrator.factory;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.RepoRef;
-import dev.codespire.orchestrator.caps.CapRefusal;
 import dev.codespire.contract.work.PayWith;
-import dev.codespire.orchestrator.caps.SpendGate;
-import dev.codespire.orchestrator.llm.LlmModelPricer;
 import dev.codespire.orchestrator.provider.ScmProvider;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import dev.codespire.orchestrator.readmodel.FindingProjection;
@@ -24,35 +21,23 @@ import java.util.UUID;
  * <p>Every collaborator is faked, and every method a fake carries that this path does not reach throws — an
  * un-overridden one opens a real {@code DataSource} from a unit test, and this project has hit that ten times.
  */
-abstract class FixRunDispatcherFixture {
+abstract class FixRunDispatcherFixture extends FixRunFundingFixture {
 
     static final String REVIEW = "review::acme/web#412";
     static final String THREAD = "thread-aaa";
     static final String COMMENT = "comment-777";
     static final RepoRef REPO = new RepoRef("acme", "web");
-    static final UUID CREDENTIAL_ID = UUID.fromString("00000000-0000-0000-0000-0000000000aa");
-    static final int SECRET_VERSION = 7;
 
     // --- what the fakes are told to answer -------------------------------------------------
 
     FixDispatch.Plan plan = new FixDispatch.Planned("run::github:acme/web:" + THREAD + ":1",
             "feature/login", "feature/login", "cafe1234", "develop", ScmType.GITHUB, "acme", "web");
     Optional<String> existingClaim = Optional.empty();
-    SpendGate.Decision cap = SpendGate.Decision.of(CapRefusal.allow());
     boolean rowAccepted = true;
     RunLaunch.Outcome launchOutcome = new RunLaunch.Dispatched();
     Optional<ScmProvider> account = Optional.of(machineAccount());
-    HarnessCredentialPool.Selection selection =
-            new HarnessCredentialPool.Selection.Chosen(new HarnessCredentialPool.PoolMember(
-                    CREDENTIAL_ID, "pool-1", "openai", "https://example.invalid",
-                    "TEST-harness-key-do-not-print", SECRET_VERSION));
     boolean switchedOn = true;
-    BuildDefaults.Defaults setup = buildSetup("codex", null, PayWith.API_KEY);
-    boolean priceable = true;
-
-    /** The seat a fix paid with a subscription gets; empty when every seat rests until {@link #SEAT_BACK}. */
-    Optional<HarnessCredentialPool.PoolMember> seat = Optional.empty();
-    static final java.time.Instant SEAT_BACK = java.time.Instant.parse("2027-01-01T00:00:00Z");
+    BuildDefaults.Defaults setup = FixSetupFixtures.build("codex", null, PayWith.API_KEY);
     Optional<FindingProjection.FixSpec> spec = Optional.of(new FindingProjection.FixSpec(
             77L, "src/Foo.java", 44, 48, "HIGH", "correctness",
             "the lock is taken in the opposite order here", "take them in the declared order"));
@@ -61,31 +46,23 @@ abstract class FixRunDispatcherFixture {
 
     final List<RunCommand.ExecuteRun> launched = new ArrayList<>();
     final List<FactoryRunProjection.QueuedRun> rows = new ArrayList<>();
-    final List<String> order = new ArrayList<>();
     final List<String> claimsChecked = new ArrayList<>();
     final List<String> plannedFor = new ArrayList<>();
-    final List<Optional<String>> keyKindsAsked = new ArrayList<>();
     final List<String> handedOver = new ArrayList<>();
-    final List<String> capsAsked = new ArrayList<>();
+
+    /** How often the switch and the setup were read: once, or a dispatch could join two moments. */
+    int setupReads;
 
     /** The repository's internet setting; null is as installed. */
     dev.codespire.contract.work.AgentInternet internet;
 
-    /** What the run worker last read for the harness; null means nothing was, so the tag is used. */
-    String pinned;
-
     FixRunDispatcher dispatcher() {
         FixRunDispatcher dispatcher = new FixRunDispatcher();
-        dispatcher.fixes = new FixSettings() {
+        dispatcher.setups = new FixSetups() {
             @Override
-            public Settings get(UUID repository) {
-                return new Settings(1, switchedOn, "TEST-operator", null);
-            }
-        };
-        dispatcher.builds = new BuildDefaults() {
-            @Override
-            public Defaults get(UUID repository) {
-                return setup;
+            public Optional<FixSetup> find(UUID repository) {
+                setupReads++;
+                return Optional.of(new FixSetup(FixSetupFixtures.repository(repository), switchedOn, setup, internet, null, null));
             }
         };
         dispatcher.funding = funding();
@@ -150,12 +127,6 @@ abstract class FixRunDispatcherFixture {
                 return account;
             }
         };
-        dispatcher.internet = new AgentInternetSettings() {
-            @Override
-            public Settings get(java.util.UUID repositoryId) {
-                return new Settings(1, internet, "TEST-operator", null);
-            }
-        };
         dispatcher.credentials = new RunCredentials() {
             @Override
             public String packScm(String runId, String username, String secret) {
@@ -178,69 +149,6 @@ abstract class FixRunDispatcherFixture {
             }
         };
         return dispatcher;
-    }
-
-    /** The real funding rules over fakes, so a fix is refused and paid as a build is. */
-    private RunFunding funding() {
-        RunFunding funding = new RunFunding();
-        funding.pool = new HarnessCredentialPool() {
-            // Both picks overridden; left to the real ones they would open a database.
-            @Override
-            public Selection select(Optional<String> keyKind) {
-                order.add("credential");
-                keyKindsAsked.add(keyKind);
-                return selection;
-            }
-
-            @Override
-            public Optional<PoolMember> selectSubscription(String harness) {
-                order.add("seat");
-                return seat;
-            }
-        };
-        funding.seatRests = new SeatRestStore() {
-            @Override
-            public PoolHealth seatHealth(String harness) {
-                return new PoolHealth(1, 0, 1, SEAT_BACK, 0, null, 0);
-            }
-        };
-        funding.catalogues = new HarnessCatalogues() {
-            // The real one reads the database; this plain unit test answers what the worker last read.
-            @Override
-            public Admission admit(String harness, String model, String effort) {
-                return new Admission("TEST-refused".equals(effort) ? "effort_not_offered" : null,
-                        pinned != null ? pinned : "spire-agent-codex:1");
-            }
-        };
-        funding.pricer = new LlmModelPricer() {
-            @Override
-            public List<dev.codespire.contract.review.TokenType> unpricedTypes(String model, String harness) {
-                return priceable ? List.of() : List.of(dev.codespire.contract.review.TokenType.OUTPUT);
-            }
-        };
-        funding.models = new dev.codespire.orchestrator.llm.LlmModelRegistry() {
-            @Override public boolean isDisabled(String model) { return false; }
-        };
-        funding.spend = new SpendGate() {
-            @Override
-            public Decision decide() {
-                capsAsked.add("cap");
-                return cap;
-            }
-        };
-        return funding;
-    }
-
-    static BuildDefaults.Defaults buildSetup(String harness, String effort, String payWith) {
-        return new BuildDefaults.Defaults(3, "main", harness, "TEST-model", effort, payWith, List.of(),
-                BuildDefaults.DEFAULT_VERIFY_SECONDS, "TEST-operator", null, BuildDefaults.COMPOSED);
-    }
-
-    /** A signed-in seat whose stored file holds a refresh token, which no agent may get. */
-    static HarnessCredentialPool.PoolMember signedInSeat() {
-        return new HarnessCredentialPool.PoolMember(CREDENTIAL_ID, "TEST-seat", "codex", "https://example.invalid",
-                "{\"tokens\":{\"access_token\":\"TEST-access\",\"refresh_token\":\"TEST-refresh\",\"account_id\":\"TEST-account\"}}",
-                SECRET_VERSION);
     }
 
     private FactoryConfig config() {
@@ -294,30 +202,23 @@ abstract class FixRunDispatcherFixture {
     }
 
     void resetToTheHappyPath() {
+        resetFunding();
         plan = new FixDispatch.Planned("run::github:acme/web:" + THREAD + ":1", "feature/login",
                 "feature/login", "cafe1234", "develop", ScmType.GITHUB, "acme", "web");
         existingClaim = Optional.empty();
-        cap = SpendGate.Decision.of(CapRefusal.allow());
         rowAccepted = true;
         launchOutcome = new RunLaunch.Dispatched();
         account = Optional.of(machineAccount());
-        selection = new HarnessCredentialPool.Selection.Chosen(new HarnessCredentialPool.PoolMember(
-                CREDENTIAL_ID, "pool-1", "openai", "https://example.invalid",
-                "TEST-harness-key-do-not-print", SECRET_VERSION));
         switchedOn = true;
-        setup = buildSetup("codex", null, PayWith.API_KEY);
-        seat = Optional.empty();
-        priceable = true;
+        setup = FixSetupFixtures.build("codex", null, PayWith.API_KEY);
         spec = Optional.of(new FindingProjection.FixSpec(77L, "src/Foo.java", 44, 48, "HIGH",
                 "correctness", "the lock is taken in the opposite order here",
                 "take them in the declared order"));
+        setupReads = 0;
         launched.clear();
         rows.clear();
-        order.clear();
         claimsChecked.clear();
         plannedFor.clear();
-        keyKindsAsked.clear();
         handedOver.clear();
-        capsAsked.clear();
     }
 }

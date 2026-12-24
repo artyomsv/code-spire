@@ -1683,7 +1683,11 @@ variables of the deployment named the harness and the model of every fix, and on
 - **A seat pays by the rules of a build**, because both ask `RunFunding`: no cap, a resting seat refuses with its time, and never an API key
   in its place (ADR-031).
 - **The upgrade keeps `/fix` on where it was on.** With both variables set, the first start switches on every repository that exists, once.
-  They are ignored after that and are removed in the next release.
+  After that they only cause a warning at each start while one is set, and they are removed in the next release.
+- **What a fix runs with is read in one statement** (`FixSetups`): the switch, the build setup, the internet setting and the accounts. A switch
+  read before the setup could join an old "on" with a payment that was saved after it was turned off.
+- **The usual lasting causes are said before anybody types `/fix`**: the repository or the switch, the build setup, both accounts, the model
+  and its payment, and Observe mode. What ends by itself is left to the refusal of the command.
 - Who may type `/fix`, the caps for each finding and review, and where a fix may push do not change.
 
 ---

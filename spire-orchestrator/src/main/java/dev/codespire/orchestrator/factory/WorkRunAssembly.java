@@ -81,7 +81,7 @@ public class WorkRunAssembly {
         boolean subscription=dev.codespire.contract.work.PayWith.SUBSCRIPTION.equals(item.preparation().payWith());
         var account=funding.account(c,source.repositoryId());
         // The model, the image, the price list, the spend gate and the seat or key, asked as a draft run asks them (RunFunding).
-        RunFunding.Funded funded=funding.fund(new RunFunding.Choice(in.harness(),in.model(),item.preparation().effort(),subscription));
+        RunFunding.Funded funded=funding.fund(new RunFunding.Choice(in.harness(),in.model(),item.preparation().effort(),subscription),item.workItemId());
         String id=RunIds.of(source.scm(),in.workspace(),in.slug(),subject,1),branch=fix==null?DispatchRequestParser.RUN_BRANCH_PREFIX+subject:fix.branch();
         String baseBranch=fix==null?in.baseBranch():fix.branch(),baseCommit=fix==null?in.baseCommit():fix.approvedHead();
         long wall=Math.min(config.wallClockSeconds(),Math.subtractExact(item.policy().limits().maxWallClockSeconds(),item.progress().wallSeconds()));

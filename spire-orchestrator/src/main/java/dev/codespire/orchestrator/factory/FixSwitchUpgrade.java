@@ -21,7 +21,8 @@ import java.util.Optional;
  * at the first start gets the switch on. The two values themselves are not taken over: a fix runs on the repository's
  * build setup, and a repository without one refuses and says so.
  *
- * <p>Only the first start does it, whatever the variables say then, so a switch that a person turned off stays off.
+ * <p>Only the first start does it, whatever the variables say then, so a switch that a person turned off stays off. Every
+ * start reads the variables and logs a warning while either one is set.
  *
  * <p>For one release only. Remove it with {@link FactoryConfig#fix()} and the two variables in the release after.
  */
@@ -114,15 +115,20 @@ public class FixSwitchUpgrade {
 
     /** Both, as before: with one of them missing every {@code /fix} was refused. */
     private boolean wasEnabled() {
-        return isSet(config.fix().harness()) && isSet(config.fix().model());
+        return oldHarness().isPresent() && oldModel().isPresent();
     }
 
-    private static boolean isSet(Optional<String> value) {
-        return value.filter(text -> !text.isBlank()).isPresent();
+    private Optional<String> oldHarness() {
+        return config.fix().harness().filter(text -> !text.isBlank());
     }
 
+    private Optional<String> oldModel() {
+        return config.fix().model().filter(text -> !text.isBlank());
+    }
+
+    /** On every start while either variable is set: a variable that does nothing must not stay unnoticed. */
     private void warn(Seeded seeded) {
-        if (!isSet(config.fix().harness()) && !isSet(config.fix().model())) {
+        if (oldHarness().isEmpty() && oldModel().isEmpty()) {
             return;
         }
         LOG.warn("SPIRE_FACTORY_FIX_HARNESS and SPIRE_FACTORY_FIX_MODEL no longer configure /fix. It is a switch of each"

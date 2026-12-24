@@ -195,13 +195,11 @@ class RepositoryResolverCutoverTest extends RepositoryFixture {
     private FixRunDispatcher fixDispatcher() throws Exception {
         FixRunDispatcher fix = new FixRunDispatcher();
         set(fix, "reviews", reviews); set(fix, "runs", runs); set(fix, "machineAccounts", machines);
-        set(fix, "fixes", new dev.codespire.orchestrator.factory.FixSettings() {
-            @Override public Settings get(UUID repository) { return new Settings(1, true, "TEST-operator", null); }
-        });
-        set(fix, "builds", new dev.codespire.orchestrator.factory.BuildDefaults() {
-            @Override public Defaults get(UUID repository) {
-                return new Defaults(1, "main", "codex", "TEST-model", null, "API_KEY", List.of(), DEFAULT_VERIFY_SECONDS,
-                        "TEST-operator", null, COMPOSED);
+        set(fix, "setups", new FixSetups() {
+            @Override public Optional<FixSetup> find(UUID repository) {
+                return Optional.of(new FixSetup(new FixSetup.Repository(repository, repo.full(), "gitlab", origin, true), true,
+                        new BuildDefaults.Defaults(1, "main", "codex", "TEST-model", null, "API_KEY", List.of(),
+                                BuildDefaults.DEFAULT_VERIFY_SECONDS, "TEST-operator", null, BuildDefaults.COMPOSED), null, null, null));
             }
         });
         set(fix, "plans", new FixDispatch() {

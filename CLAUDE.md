@@ -563,7 +563,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 - **`/fix` is a repository setting** (artyomsv/code-spire#625, V169, ADR-040 amended 2026-12-24; built, not live-proven). A switch on the
   Factory tab (step 8, `FixSettings`); a fix runs on the repository's build setup, a seat included. `FixRunDispatcher` pays only through
   `RunFunding`: never pick a key or test a price there another way. `FixReadiness` says why a `/fix` cannot run (the tab and the bell's
-  `FIX_CANNOT_RUN`); it must never pick a key, and what passes by itself is not a problem there. The sentences are in `FixSentences` only.
+  `FIX_CANNOT_RUN`); it must never pick a key, and what passes by itself is not a problem there. The switch, the setup, the internet setting
+  and both accounts are one statement (`FixSetups`): never read one of them apart. A save is answered also when the check fails (`checked`). The sentences are in `FixSentences` only.
   `FactoryConfig.fix()` and `FixSwitchUpgrade` are for one release: remove both with the two variables in the next
   (docs/UNVERIFIED.md, "`/fix` as a repository setting").
 

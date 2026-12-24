@@ -6,9 +6,7 @@ import dev.codespire.orchestrator.TestRepositoryProjection;
 import dev.codespire.orchestrator.caps.SpendGate;
 import dev.codespire.orchestrator.llm.LlmModelPricer;
 import dev.codespire.orchestrator.llm.LlmModelRegistry;
-import dev.codespire.orchestrator.provider.ProviderRole;
-import dev.codespire.orchestrator.provider.ProviderView;
-import dev.codespire.orchestrator.repository.RepositoryAccounts;
+import dev.codespire.orchestrator.policy.ReviewPolicy;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -31,8 +29,12 @@ class FixReadinessTest {
     private static final PoolHealth USABLE = new PoolHealth(1, 0, 0, null, 0, null, 0);
 
     private BuildDefaults.Defaults setup = setup(PayWith.API_KEY);
-    private Optional<ProviderView> account = Optional.of(account(true, "TEST-bot"));
-    private Optional<ProviderView> reviewer = Optional.of(account(true, "TEST-reviewer", "900002"));
+    private boolean inUse = true;
+    private FixSetup.Account account = FixSetupFixtures.FACTORY;
+    private FixSetup.Account reviewer = FixSetupFixtures.REVIEWER;
+    private boolean observing;
+    private int keyReads;
+    private int modeReads;
     private boolean modelOff;
     private List<TokenType> unpriced = List.of();
     private String catalogueRefusal;
@@ -41,19 +43,20 @@ class FixReadinessTest {
     private boolean poolUnreadable;
 
     private static BuildDefaults.Defaults setup(String payWith) {
-        return FixRunDispatcherFixture.buildSetup("codex", "high", payWith);
+        return FixSetupFixtures.build("codex", "high", payWith);
     }
 
-    private static ProviderView account(boolean enabled, String login) {
-        return account(enabled, login, "900001");
-    }
-
-    private static ProviderView account(boolean enabled, String login, String identity) {
-        return new ProviderView("TEST-account", "TEST-factory", "github", "https://forge.example.test", "bearer", null, true,
-                identity, enabled, List.of(), null, login, null, null, null, null, "FACTORY", null, null, List.of(), List.of());
+    private FixSetup fixSetup() {
+        FixSetup.Repository repository = new FixSetup.Repository(TestRepositoryProjection.REPOSITORY_ID, "TEST-ws/TEST-repo",
+                "github", "https://forge.example.test", inUse);
+        return new FixSetup(repository, true, setup, null, account, reviewer);
     }
 
     private Optional<String> problem() {
+        return readiness().problem(TestRepositoryProjection.REPOSITORY_ID);
+    }
+
+    private FixReadiness readiness() {
         FixReadiness readiness = new FixReadiness();
         readiness.config = new FactoryConfig() {
             @Override public Map<String, String> agentImage() { return Map.of("codex", "TEST-image"); }
@@ -62,26 +65,29 @@ class FixReadinessTest {
             @Override public long reviewWallClockMaxSeconds() { return 1; }
             @Override public Fix fix() { throw new AssertionError("a fix runs on the build setup"); }
         };
-        readiness.builds = new BuildDefaults() {
-            @Override public Defaults get(UUID repository) { return setup; }
+        readiness.setups = new FixSetups() {
+            @Override public Optional<FixSetup> find(UUID repository) { return Optional.of(fixSetup()); }
         };
-        readiness.accounts = new RepositoryAccounts() {
-            @Override public Optional<ProviderView> registration(UUID repository, ProviderRole role) {
-                return role == ProviderRole.FACTORY ? account : reviewer;
+        readiness.keys = new HarnessKeyHealth() {
+            @Override public PoolHealth of(String harness) {
+                keyReads++;
+                if (poolUnreadable) throw new IllegalStateException("The API keys could not be read");
+                return keys;
+            }
+        };
+        readiness.policy = new ReviewPolicy() {
+            @Override public boolean observeOnly() {
+                modeReads++;
+                return observing;
             }
         };
         readiness.pool = pool();
         readiness.funding = funding();
-        return readiness.problem(TestRepositoryProjection.REPOSITORY_ID);
+        return readiness;
     }
 
     private HarnessCredentialPool pool() {
         return new HarnessCredentialPool() {
-            @Override public PoolHealth keyHealth(Optional<String> kind) {
-                if (poolUnreadable) throw new IllegalStateException("The harness credential pool could not be read");
-                assertEquals(Optional.of("openai"), kind);
-                return keys;
-            }
             @Override public boolean hasSubscription(String harness) { return seat; }
             @Override public Selection select(Optional<String> kind) { throw new AssertionError("a pick is a write"); }
             @Override public Optional<PoolMember> selectSubscription(String harness) { throw new AssertionError("a pick is a write"); }
@@ -123,39 +129,76 @@ class FixReadinessTest {
     @Test
     void noBuildSetupIsSaidFirst() {
         setup = BuildDefaults.Defaults.none();
-        account = Optional.empty();
+        account = null;
+        reviewer = null;
         assertEquals(Optional.of(FixSentences.NO_BUILD_SETUP), problem());
     }
 
     @Test
     void anAccountThatCannotPushIsAProblem() {
-        for (Optional<ProviderView> unusable : List.of(Optional.<ProviderView>empty(),
-                Optional.of(account(false, "TEST-bot")), Optional.of(account(true, " ")))) {
+        for (FixSetup.Account unusable : new FixSetup.Account[] {null, new FixSetup.Account(false, "TEST-bot", "900001"),
+                new FixSetup.Account(true, " ", "900001")}) {
             account = unusable;
-            assertEquals(Optional.of(FixSentences.NO_ACCOUNT), problem(), unusable.toString());
+            assertEquals(Optional.of(FixSentences.NO_ACCOUNT), problem(), String.valueOf(unusable));
         }
+    }
+
+    /** Every command is refused without it: the permission of the person who types /fix is measured with it. */
+    @Test
+    void aReviewerThatCannotMeasureAPermissionIsAProblem() {
+        for (FixSetup.Account unusable : new FixSetup.Account[] {null, new FixSetup.Account(false, "TEST-reviewer", "900002")}) {
+            reviewer = unusable;
+            assertEquals(Optional.of(FixSentences.NO_REVIEWER), problem(), String.valueOf(unusable));
+        }
+    }
+
+    @Test
+    void aRepositoryThatIsSwitchedOffIsSaidBeforeWhatItLacks() {
+        inUse = false;
+        setup = BuildDefaults.Defaults.none();
+        assertEquals(Optional.of(FixSentences.REPOSITORY_OFF), problem());
+    }
+
+    /** Observe refuses every command of the deployment, and what the repository itself lacks is still said first. */
+    @Test
+    void observeModeIsSaidAfterWhatTheRepositoryLacks() {
+        observing = true;
+        assertEquals(Optional.of(FixSentences.OBSERVE_MODE), problem());
+        keys = new PoolHealth(0, 0, 0, null, 0, null, 0);
+        assertProblem("No usable `openai` API key is configured");
+    }
+
+    /** The attention panel asks for every repository, and most of them share one payment. */
+    @Test
+    void aSweepReadsAPaymentAndTheModeOnce() {
+        FixReadiness.Sweep sweep = readiness().sweep();
+        assertEquals(Optional.empty(), sweep.problem(fixSetup()));
+        assertEquals(Optional.empty(), sweep.problem(fixSetup()));
+        assertEquals(1, keyReads);
+        assertEquals(1, modeReads);
+
+        setup = FixSetupFixtures.build("codex", "low", PayWith.API_KEY);
+        sweep.problem(fixSetup());
+        assertEquals(2, keyReads, "another thinking level is another question");
     }
 
     /** The dispatch refuses an account that is the review bot too, and a switched-off reviewer does not change that. */
     @Test
     void anAccountThatIsAlsoTheReviewerIsAProblem() {
         for (boolean enabled : new boolean[] {true, false}) {
-            reviewer = Optional.of(account(enabled, "TEST-bot", "900001"));
+            reviewer = new FixSetup.Account(enabled, "TEST-bot", "900001");
             assertProblem("it is the same forge account as the review bot");
         }
     }
 
-    /** Two unknown identities are not the same one, and a repository may have no reviewer. */
+    /** Two unknown identities are not the same one. */
     @Test
     void onlyAKnownSharedIdentityIsAProblem() {
         for (String unknown : new String[] {null, " "}) {
-            account = Optional.of(account(true, "TEST-bot", unknown));
-            reviewer = Optional.of(account(true, "TEST-reviewer", unknown));
+            account = new FixSetup.Account(true, "TEST-bot", unknown);
+            reviewer = new FixSetup.Account(true, "TEST-reviewer", unknown);
             assertEquals(Optional.empty(), problem());
         }
-        account = Optional.of(account(true, "TEST-bot"));
-        reviewer = Optional.empty();
-        assertEquals(Optional.empty(), problem());
     }
 
     @Test

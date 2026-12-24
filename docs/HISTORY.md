@@ -4771,7 +4771,8 @@ reading the code of both versions.
 **`/fix` is a switch of each repository now** (Settings → Repositories, on the Factory tab, step 8), off for a new repository. It runs on
 the repository's build setup: harness, model, thinking level and payment, a subscription seat included.
 - **If you set `SPIRE_FACTORY_FIX_HARNESS` and `SPIRE_FACTORY_FIX_MODEL`,** keep both for the first start. It switches `/fix` on for every
-  repository that exists, one time only, and logs a warning with the number. Then remove both: the next release does not read them.
+  repository that exists, one time only, and logs a warning with the number. Then remove both: every start logs a
+  warning while one of them is set, and the next release does not read them.
 - **Their values are not taken over.** A repository with no build setup refuses every `/fix` until one is made (step 5 of the same tab), and one
   with a build setup now uses that one's model and payment. The bell names each repository where `/fix` is on and cannot run
   (`FIX_CANNOT_RUN`). To be ready, make the build setups before the update.
@@ -4818,6 +4819,10 @@ and a harness review ask, so there is no second list of refusals for money.
   cap was said for a pull request that was merged already.
 - `FixReadiness` answers whether a `/fix` could run without picking a key, because a pick uses a key's turn. It leaves out what
   passes by itself: resting seats and keys, spent budgets and caps.
+- The review found that the switch and the build setup were two reads, so a dispatch could join two moments, and that a missing reviewer
+  account and Observe mode were not said although each refuses every command. `FixSetups` reads all of it in one statement now, and the
+  tab, the bell and the dispatch use that one read.
+- A save of the switch is answered also when the check of what is missing fails (`checked` is false). Before, a committed save gave a 500.
 - Not live-proven (docs/UNVERIFIED.md, "`/fix` as a repository setting").
 
 ## Work-item subscription prices

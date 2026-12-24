@@ -63,7 +63,7 @@ posted finding on Bitbucket Cloud.
 run, the Factory tab and the bell say why.
 
 **What tests hold it.** The dispatch, its refusals and the payment against fakes, with the real `RunFunding` rules
-(`FixRunDispatcherTest`, `FixRunDispatcherPaymentTest`). The setting, its API, the attention row and the upgrade against a real database
+(`FixRunDispatcherTest`, `FixRunDispatcherSetupTest`, `FixRunDispatcherPaymentTest`). The one read behind them (`FixSetupsTest`), the setting, its API, the attention row and the upgrade against a real database
 (`FixSettingsTest`, `FixSwitchUpgradeTest`). The step on the Factory tab in the dashboard's tests.
 
 **What is open.**
@@ -73,7 +73,9 @@ run, the Factory tab and the bell say why.
 - **The upgrade was not run on a real deployment.** The test takes the mark away and calls the step; no older version was started first.
 - **Two orchestrators that start together** are held apart by a lock and a mark. No test starts two.
 - **The bell shows a cause only when a person must act on it.** The rule is a second reading of the key pool beside the pick itself, so the
-  two can drift; `FixReadinessTest` gives it the counts and does not read them from the table.
+  two can drift; `FixReadinessTest` gives it the counts, and `HarnessKeyHealthTest` reads only the number of keys from the table.
+- **A save during a dispatch** was not run. A test holds that the setup is read once; that one statement sees one moment is Postgres's rule.
+- **An account that is usable by its row and not by its token** is not seen before a `/fix`: nothing here decrypts it.
 
 **What would settle it.** On a test repository whose build setup pays with a seat: `/fix` on a finding, the push, the re-review, and the run's
 price on the Runs page. And one upgrade from v0.5.0 with both variables set.

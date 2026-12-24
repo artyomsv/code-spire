@@ -32,7 +32,7 @@ class RunFundingKeyKindTest {
     }
 
     private void fundOnAKey(String harness) {
-        funding().fund(new RunFunding.Choice(harness, "TEST-model", null, false));
+        funding().fund(new RunFunding.Choice(harness, "TEST-model", null, false), "TEST-work");
     }
 
     @Test

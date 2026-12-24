@@ -25,6 +25,16 @@ final class FixSentences {
             + " switched off, it has no login to authenticate a push as, or it is the same forge account as the review"
             + " bot. The review bot's credential is not used instead.";
 
+    /** The permission of the person who types it is measured with the review bot's account, so without one nobody is allowed. */
+    static final String NO_REVIEWER = "This repository has no usable reviewer account: none is selected, or it is switched"
+            + " off. Without it nobody can be checked for permission to use /fix.";
+
+    static final String REPOSITORY_OFF = "This repository is switched off, so nothing runs on it. Switch it on in"
+            + " Settings → Repositories.";
+
+    static final String OBSERVE_MODE = "The review mode of the deployment is Observe, which refuses every command. An"
+            + " administrator can set Review mode to Active at the bottom of the sidebar.";
+
     private static final String RUN = "a fix run";
 
     private FixSentences() {

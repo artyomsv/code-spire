@@ -29,9 +29,10 @@ import java.util.UUID;
  * payment, through the {@link RunFunding} a build and a review ask. So a seat pays for a fix by the rules it pays for a
  * build: no cap binds it, a resting seat refuses, and no API key is used in its place.
  *
- * <p><b>Nothing is written and nothing is packed until every gate has passed.</b> A refused run must
- * leave no row, no claim and no rotation slot consumed — which is why the funding is LAST of the
- * checks: picking a seat or a key stamps {@code last_used_at}, and that is a write.
+ * <p><b>Nothing is written and nothing is packed before the funding.</b> A run refused before that leaves no row,
+ * no claim and no rotation slot consumed — which is why the funding is LAST of the checks: picking a seat or a key
+ * stamps {@code last_used_at}, and that is a write. A refusal after the pick has used that turn, and one after the row was
+ * written leaves the row: the launch failed, or the factory took the pull request meanwhile ({@link FixDispatch#withdrawn}).
  */
 @ApplicationScoped
 public class FixRunDispatcher {
@@ -68,15 +69,9 @@ public class FixRunDispatcher {
     @Inject
     FactoryConfig config;
 
+    /** The switch and what a fix runs with, read together. */
     @Inject
-    AgentInternetSettings internet;
-
-    /** Whether {@code /fix} may run on the repository at all. */
-    @Inject
-    FixSettings fixes;
-
-    @Inject
-    BuildDefaults builds;
+    FixSetups setups;
 
     @Inject
     RunFunding funding;
@@ -110,14 +105,16 @@ public class FixRunDispatcher {
         if (duplicate != null) {
             return duplicate;
         }
-        Optional<UUID> repositoryId = reviews.repositoryIdOf(reviewId);
-        if (repositoryId.isEmpty()) {
+        Optional<FixSetup> found = reviews.repositoryIdOf(reviewId).flatMap(setups::find);
+        if (found.isEmpty()) {
             return new Refused("This review belongs to no registered repository, so there is no build setup for a fix to run on.");
         }
-        if (!fixes.get(repositoryId.get()).enabled()) {
+        FixSetup allowed = found.get();
+        if (!allowed.switchedOn()) {
             return new Refused(FixSentences.SWITCHED_OFF);
         }
-        BuildDefaults.Defaults setup = builds.get(repositoryId.get());
+        UUID repositoryId = allowed.repository().id();
+        BuildDefaults.Defaults setup = allowed.build();
         String unusable = FixSentences.setupProblem(setup, config.configuredAgentImages());
         if (unusable != null) {
             return new Refused(unusable);
@@ -131,7 +128,7 @@ public class FixRunDispatcher {
         }
         FixDispatch.Planned planned = (FixDispatch.Planned) plan;
 
-        Optional<ScmProvider> account = machineAccounts.resolve(repositoryId.get());
+        Optional<ScmProvider> account = machineAccounts.resolve(repositoryId);
         if (account.isEmpty()) {
             // MachineAccounts also refuses an account with no login: packing a null login throws inside
             // MachineAccountCredential, which on THIS arm escapes the consumer, so a redelivery and an author told nothing.
@@ -150,7 +147,7 @@ public class FixRunDispatcher {
         RunFunding.Choice choice = FixReadiness.choiceOf(setup);
         RunFunding.Funded funded;
         try {
-            funded = funding.fund(choice);
+            funded = funding.fund(choice, reviewId);
         } catch (IllegalStateException refusal) {
             return refusedFunding(reviewId, refusal, setup);
         }
@@ -165,7 +162,7 @@ public class FixRunDispatcher {
                 credentials.packScm(planned.runId(), account.get().botUsername(), account.get().secret()),
                 credentials.packHarness(planned.runId(), funded.handedOver()))
                 .onExistingBranch(planned.protectedBranch()).atEffort(choice.effort())
-                .withAgentInternet(internet.get(repositoryId.get()).setting())
+                .withAgentInternet(allowed.internet())
                 .paidWith(payer.payer());
         RunCommand.ExecuteRun command = choice.subscription() ? unpaid.paidBySignIn() : unpaid;
         FactoryRunProjection.QueuedRun keyPaid = new FactoryRunProjection.QueuedRun(planned.runId(), choice.harness(),
@@ -180,7 +177,7 @@ public class FixRunDispatcher {
                 // Kept for the same reason as a build run's, though a fix run proposes nothing: the
                 // runs list shows what each run was asked to do, and a blank there for half the rows
                 // would read as "nothing was asked" rather than "this one pushes onto an open one".
-                FactoryPullRequestBody.summaryOf(command.prompt()), repositoryId.get())) {
+                FactoryPullRequestBody.summaryOf(command.prompt()), repositoryId)) {
             return new Refused("a fix run is already recorded at " + planned.runId() + ", so nothing new was dispatched");
         }
         // The factory's review fix may have claimed the pull request since the plan (artyomsv/code-spire#623).

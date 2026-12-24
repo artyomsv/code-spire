@@ -144,9 +144,9 @@ services:
       # "unset" to Quarkus. `none` uses only the copy built into the image.
       SPIRE_LLM_CATALOG_URL: ${SPIRE_LLM_CATALOG_URL:-https://raw.githubusercontent.com/artyomsv/code-spire/master/ai-catalog/v1/catalog.yaml}
       SPIRE_LLM_CATALOG_REFRESH_INTERVAL: ${SPIRE_LLM_CATALOG_REFRESH_INTERVAL:-6h}
-      # Read ONCE, at the first start after the upgrade from a version that configured /fix here: with both set, /fix is
-      # switched on for every repository that exists. It is a setting of each repository now (Settings -> Repositories,
-      # Factory tab) and runs on its build setup. The next release does not read them.
+      # /fix is a setting of each repository now (Settings -> Repositories, Factory tab) and runs on its build setup. With
+      # both set, the first start after the upgrade switches it on for every repository that exists, once. Every start
+      # logs a warning while one of them is set. The next release does not read them.
       SPIRE_FACTORY_FIX_HARNESS: ${SPIRE_FACTORY_FIX_HARNESS:-}
       SPIRE_FACTORY_FIX_MODEL: ${SPIRE_FACTORY_FIX_MODEL:-}
       SPIRE_FACTORY_WALL_CLOCK_SECONDS: ${SPIRE_FACTORY_WALL_CLOCK_SECONDS:-1800}

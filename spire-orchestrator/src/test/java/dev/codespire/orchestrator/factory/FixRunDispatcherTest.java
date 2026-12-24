@@ -160,8 +160,8 @@ class FixRunDispatcherTest extends FixRunDispatcherFixture {
                 new Case("unpushable", () -> plan = new FixDispatch.Refused("that pull request is merged")),
                 new Case("switched off", () -> switchedOn = false),
                 new Case("no build setup", () -> setup = BuildDefaults.Defaults.none()),
-                new Case("a level the harness does not run", () -> setup = buildSetup("codex", "TEST-refused", "API_KEY")),
-                new Case("every seat rests", () -> setup = buildSetup("codex", null, "SUBSCRIPTION")),
+                new Case("a level the harness does not run", () -> setup = FixSetupFixtures.build("codex", "TEST-refused", "API_KEY")),
+                new Case("every seat rests", () -> setup = FixSetupFixtures.build("codex", null, "SUBSCRIPTION")),
                 new Case("unpriceable model", () -> priceable = false),
                 new Case("no machine account", () -> account = Optional.empty()),
                 new Case("no finding text", () -> spec = Optional.empty()),
@@ -242,55 +242,6 @@ class FixRunDispatcherTest extends FixRunDispatcherFixture {
         FixRunDispatcher.Refused refused =
                 assertInstanceOf(FixRunDispatcher.Refused.class, dispatch());
         assertEquals("that pull request comes from a fork", refused.why());
-    }
-
-    /** A repository nobody switched on: the first sentence an author can pass on to an administrator. */
-    @Test
-    void aSwitchedOffRepositoryIsToldWhereToSwitchItOn() {
-        switchedOn = false;
-        setup = BuildDefaults.Defaults.none();
-
-        assertEquals(FixSentences.SWITCHED_OFF, ((FixRunDispatcher.Refused) dispatch()).why(),
-                "said before the missing setup, which nobody needs while the switch is off");
-        assertTrue(plannedFor.isEmpty());
-    }
-
-    /** On with no build setup is refused with that reason, and nothing else runs in its place. */
-    @Test
-    void aRepositoryWithNoBuildSetupIsToldSo() {
-        setup = BuildDefaults.Defaults.none();
-        assertEquals(FixSentences.NO_BUILD_SETUP, ((FixRunDispatcher.Refused) dispatch()).why());
-
-        resetToTheHappyPath();
-        setup = buildSetup("a-harness-with-no-image", null, "API_KEY");
-        assertTrue(((FixRunDispatcher.Refused) dispatch()).why().startsWith("No agent image is configured"));
-    }
-
-    /** A pull request that cannot take a fix is said before a cap: waiting for the cap would not help its author. */
-    @Test
-    void anUnpushablePullRequestIsSaidBeforeTheCap() {
-        cap = SpendGate.Decision.of(CapRefusal.callCapReached(42, 42));
-        plan = new FixDispatch.Refused("that pull request is merged");
-
-        assertEquals("that pull request is merged", ((FixRunDispatcher.Refused) dispatch()).why());
-    }
-
-    /** A fault is not a missing key: that answer would send an operator to add keys they have. */
-    @Test
-    void anUnreadablePoolIsSaidAsAFault() {
-        FixRunDispatcher dispatcher = dispatcher();
-        dispatcher.funding.pool = new HarnessCredentialPool() {
-            @Override
-            public Selection select(Optional<String> keyKind) {
-                throw new IllegalStateException("The harness credential pool could not be read");
-            }
-        };
-
-        FixRunDispatcher.Refused refused = assertInstanceOf(FixRunDispatcher.Refused.class,
-                dispatcher.dispatch(REVIEW, REPO, THREAD, COMMENT, finding()));
-
-        assertTrue(refused.why().contains("not a missing credential"), refused.why());
-        assertTrue(rows.isEmpty());
     }
 
     /**

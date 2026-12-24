@@ -28,18 +28,19 @@ public class FixAttentionRows {
     FixReadiness readiness;
 
     public void collect(Connection c, List<AttentionView> rows) throws SQLException {
-        for (FixSettings.SwitchedOn repository : FixSettings.switchedOn(c)) {
-            problem(repository).ifPresent(why -> rows.add(new AttentionView(CODE, Severity.WARNING, repository.fullName(),
+        FixReadiness.Sweep sweep = readiness.sweep();
+        for (FixSetup setup : FixSetups.switchedOn(c)) {
+            problem(sweep, setup).ifPresent(why -> rows.add(new AttentionView(CODE, Severity.WARNING, setup.repository().label(),
                     "/fix is switched on for this repository, but it cannot run. " + why, "/settings/repositories")));
         }
     }
 
     /** A read that fails says nothing about the repository, and it must not take the other rows of the panel with it. */
-    private Optional<String> problem(FixSettings.SwitchedOn repository) {
+    private static Optional<String> problem(FixReadiness.Sweep sweep, FixSetup setup) {
         try {
-            return readiness.problem(repository.repository());
+            return sweep.problem(setup);
         } catch (IllegalStateException fault) {
-            LOG.warnf(fault, "Whether /fix can run on %s could not be read", repository.fullName());
+            LOG.warnf(fault, "Whether /fix can run on %s could not be read", setup.repository().label());
             return Optional.empty();
         }
     }

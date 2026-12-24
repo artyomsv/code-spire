@@ -524,8 +524,9 @@ spire:
     # SPIRE_RUN_MAX_WALL_CLOCK_SECONDS at or above it (review quality increment 6c).
     review-wall-clock-max-seconds: ${SPIRE_FACTORY_REVIEW_WALL_CLOCK_MAX_SECONDS:1800}
     # Not a setting any more: /fix is a switch of each repository (Settings -> Repositories, Factory tab) and runs on
-    # its build setup. Read ONCE, at the first start after the upgrade: with both set, every repository that exists gets
-    # the switch on (FixSwitchUpgrade). For one release only; remove both keys with that class.
+    # its build setup. With both set, the first start after the upgrade gives every repository that exists the switch on,
+    # once, and every start warns while one of them is set (FixSwitchUpgrade). For one release only; remove both keys with
+    # that class.
     fix:
       harness: ${SPIRE_FACTORY_FIX_HARNESS:}
       model: ${SPIRE_FACTORY_FIX_MODEL:}

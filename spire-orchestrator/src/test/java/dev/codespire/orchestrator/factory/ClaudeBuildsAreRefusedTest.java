@@ -192,13 +192,9 @@ class ClaudeBuildsAreRefusedTest {
         dispatcher.config = configured(images);
         dispatcher.runs = unwrittenRuns();
         dispatcher.reviews = new dev.codespire.orchestrator.TestRepositoryProjection();
-        dispatcher.fixes = new FixSettings() {
-            @Override public Settings get(UUID repository) { return new Settings(1, true, "TEST-operator", null); }
-        };
-        dispatcher.builds = new BuildDefaults() {
-            @Override public Defaults get(UUID repository) {
-                return new Defaults(1, "main", setupHarness, "TEST-model", null, PayWith.API_KEY, List.of(),
-                        DEFAULT_VERIFY_SECONDS, "TEST-operator", null, COMPOSED);
+        dispatcher.setups = new FixSetups() {
+            @Override public Optional<FixSetup> find(UUID repository) {
+                return Optional.of(FixSetupFixtures.on(repository, FixSetupFixtures.build(setupHarness, null, PayWith.API_KEY)));
             }
         };
         dispatcher.plans = new FixDispatch() {
@@ -226,7 +222,7 @@ class ClaudeBuildsAreRefusedTest {
     /** Every collaborator behind the guard fails the test if reached. */
     private static void refuseBeyondTheGuard(FixRunDispatcher dispatcher) {
         dispatcher.funding = new RunFunding() {
-            @Override public Funded fund(Choice choice) { throw new AssertionError("refused before the model, the price list and the key"); }
+            @Override public Funded fund(Choice choice, String work) { throw new AssertionError("refused before the model, the price list and the key"); }
         };
         dispatcher.launch = new RunLaunch() {
             @Override public Outcome launch(RunCommand.ExecuteRun command) { throw new AssertionError("nothing is launched"); }

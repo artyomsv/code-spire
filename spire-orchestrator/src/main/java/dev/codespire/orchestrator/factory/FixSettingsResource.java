@@ -16,6 +16,7 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import org.jboss.logging.Logger;
 
 import java.time.Instant;
 import java.util.Map;
@@ -27,6 +28,8 @@ import java.util.UUID;
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
 public class FixSettingsResource {
+
+    private static final Logger LOG = Logger.getLogger(FixSettingsResource.class);
 
     @Inject
     FixSettings settings;
@@ -41,10 +44,12 @@ public class FixSettingsResource {
     SecurityIdentity identity;
 
     /**
-     * @param problem why a {@code /fix} would be refused now, or null. Given with the switch off too, so the form can say it
-     *     at the moment the switch is turned on
+     * @param problem the first thing a person must repair before a {@code /fix} can run, or null. A limit that ends by itself
+     *     is not one ({@link FixReadiness}). Given with the switch off too, so the form can say it at the moment the switch
+     *     is turned on
+     * @param checked false when the problem could not be read, so its null says nothing
      */
-    public record View(long revision, boolean enabled, String problem, String updatedBy, Instant updatedAt) {
+    public record View(long revision, boolean enabled, String problem, boolean checked, String updatedBy, Instant updatedAt) {
     }
 
     @GET
@@ -74,7 +79,15 @@ public class FixSettingsResource {
     }
 
     private View view(UUID repository, FixSettings.Settings saved) {
-        return new View(saved.revision(), saved.enabled(), readiness.problem(repository).orElse(null),
-                saved.updatedBy(), saved.updatedAt());
+        String problem = null;
+        boolean checked = true;
+        try {
+            problem = readiness.problem(repository).orElse(null);
+        } catch (RuntimeException fault) {
+            // Any fault, because the save has committed: an error here would report a stored switch as not saved.
+            LOG.warnf(fault, "Whether /fix can run on repository %s could not be read", repository);
+            checked = false;
+        }
+        return new View(saved.revision(), saved.enabled(), problem, checked, saved.updatedBy(), saved.updatedAt());
     }
 }

@@ -10,8 +10,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -33,8 +31,8 @@ public class FixSettings {
     public record Input(long expectedRevision, Boolean enabled) {
     }
 
-    /** A repository in use whose switch is on. */
-    public record SwitchedOn(UUID repository, String fullName) {
+    /** A checked save: what to store and who asked for it. */
+    private record Change(boolean enabled, String subject) {
     }
 
     /** A refusal that names its rule, so the screen can say what to change rather than "400". */
@@ -57,21 +55,6 @@ public class FixSettings {
         } catch (SQLException failure) {
             throw database(failure);
         }
-    }
-
-    /** The enabled repositories with the switch on, on the attention panel's connection. */
-    public static List<SwitchedOn> switchedOn(Connection c) throws SQLException {
-        List<SwitchedOn> found = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement("""
-                SELECT r.id, r.workspace || '/' || r.slug AS name
-                  FROM repository_fix_settings f JOIN repository r ON r.id = f.repository_id
-                 WHERE f.enabled AND r.enabled ORDER BY name, r.id
-                """); ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                found.add(new SwitchedOn(rs.getObject(1, UUID.class), rs.getString(2)));
-            }
-        }
-        return found;
     }
 
     private static final String SELECT =
@@ -106,7 +89,7 @@ public class FixSettings {
             if (read(c, repository, SELECT + " FOR UPDATE").revision() != input.expectedRevision()) {
                 throw new Refused("fix_settings_changed");
             }
-            write(c, repository, input.enabled(), subject);
+            write(c, repository, new Change(input.enabled(), subject));
             return read(c, repository, SELECT);
         } catch (SQLException failure) {
             throw database(failure);
@@ -122,15 +105,15 @@ public class FixSettings {
         }
     }
 
-    private static void write(Connection c, UUID repository, boolean enabled, String subject) throws SQLException {
+    private static void write(Connection c, UUID repository, Change change) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
                 INSERT INTO repository_fix_settings(repository_id, enabled, updated_by) VALUES (?, ?, ?)
                 ON CONFLICT (repository_id) DO UPDATE SET enabled = excluded.enabled, updated_by = excluded.updated_by,
                     updated_at = now(), revision = repository_fix_settings.revision + 1
                 """)) {
             ps.setObject(1, repository);
-            ps.setBoolean(2, enabled);
-            ps.setString(3, subject);
+            ps.setBoolean(2, change.enabled());
+            ps.setString(3, change.subject());
             ps.executeUpdate();
         }
     }
