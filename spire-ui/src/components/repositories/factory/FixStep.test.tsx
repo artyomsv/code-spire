@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import * as fix from './fixSettingsApi';
 import FixStep from './FixStep';
@@ -43,6 +44,20 @@ describe('whether /fix may run', () => {
     save();
     await waitFor(() => expect(saved).toHaveBeenCalledWith('TEST-repository', { expectedRevision: 3, enabled: true }));
     await waitFor(() => expect(changed).toHaveBeenCalledWith('/fix is on for this repository.'));
+  });
+
+  it('starts from the saved switch again after a cancel', () => {
+    function Tab() {
+      const [open, setOpen] = useState<string | null>(null);
+      return <FixStep repositoryId="TEST-repository" setting={fixSetup()} open={open} setOpen={setOpen} changed={changed} reload={reload} />;
+    }
+    render(<Tab />, { wrapper: queryWrapper() });
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.click(box());
+    expect(box()).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    expect(box()).not.toBeChecked();
   });
 
   it('names a refusal, keeps the form and offers a reload', async () => {

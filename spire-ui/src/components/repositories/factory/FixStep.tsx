@@ -29,6 +29,9 @@ export default function FixStep({ repositoryId, setting, open, setOpen, changed,
   // The form speaks for what is ticked, the card for what is saved.
   const problem = (editing ? enabled : setting.enabled) ? setting.problem : null;
 
+  /** From the saved switch each time: a tick that was cancelled must not wait in the form for the next Save. */
+  function edit() { setEnabled(setting.enabled); setError(''); setOpen('fix'); }
+
   async function submit() {
     setSaving(true); setError('');
     try {
@@ -40,7 +43,7 @@ export default function FixStep({ repositoryId, setting, open, setOpen, changed,
   }
 
   return <FactoryStep number={8} question="Fix on a comment" term="/fix" state={editing ? 'editing' : 'done'}
-    actions={!editing && <button className="btn-ghost sm" type="button" disabled={open !== null} onClick={() => setOpen('fix')}>Change</button>}>
+    actions={!editing && <button className="btn-ghost sm" type="button" disabled={open !== null} onClick={edit}>Change</button>}>
     <div className="factory-row"><b>{setting.enabled ? 'on' : 'off'}</b></div>
     <p className="factory-note">A person with push access answers a review finding with /fix, and an agent fixes it on the pull request’s branch.
       It uses the build setup of step 5: its harness, model, thinking level and payment.</p>

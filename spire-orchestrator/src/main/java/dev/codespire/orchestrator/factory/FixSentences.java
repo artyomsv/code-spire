@@ -22,7 +22,8 @@ final class FixSentences {
 
     /** Never the review bot's account instead: a branch it pushed would be reviewed by nobody. */
     static final String NO_ACCOUNT = "This repository has no usable factory machine account: none is selected, it is"
-            + " switched off, or it has no login to authenticate a push as. The review bot's credential is not used instead.";
+            + " switched off, it has no login to authenticate a push as, or it is the same forge account as the review"
+            + " bot. The review bot's credential is not used instead.";
 
     private static final String RUN = "a fix run";
 

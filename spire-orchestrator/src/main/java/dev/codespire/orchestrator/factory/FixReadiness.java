@@ -66,7 +66,17 @@ public class FixReadiness {
     /** The rule the Repositories screen applies, over the view: {@link MachineAccounts#resolve} decrypts the token. */
     private boolean canPush(UUID repository) {
         return accounts.registration(repository, ProviderRole.FACTORY).filter(ProviderView::enabled)
-                .filter(account -> MachineAccounts.canAuthenticateAPush(account.botUsername())).isPresent();
+                .filter(account -> MachineAccounts.canAuthenticateAPush(account.botUsername()))
+                .filter(account -> !isTheReviewer(repository, account.botAccountId())).isPresent();
+    }
+
+    /**
+     * An edit of an account can give it the identity of the other role, which only a save of the repository compares.
+     * {@link RepositoryAccounts#resolve} then refuses the account, also when the reviewer's registration is switched off.
+     */
+    private boolean isTheReviewer(UUID repository, String identity) {
+        return identity != null && !identity.isBlank() && accounts.registration(repository, ProviderRole.REVIEWER)
+                .filter(reviewer -> identity.equals(reviewer.botAccountId())).isPresent();
     }
 
     /** Throws what {@link RunFunding#fund} would, for a seat or a key that a person must bring. */

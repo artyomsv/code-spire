@@ -32,6 +32,7 @@ class FixReadinessTest {
 
     private BuildDefaults.Defaults setup = setup(PayWith.API_KEY);
     private Optional<ProviderView> account = Optional.of(account(true, "TEST-bot"));
+    private Optional<ProviderView> reviewer = Optional.of(account(true, "TEST-reviewer", "900002"));
     private boolean modelOff;
     private List<TokenType> unpriced = List.of();
     private String catalogueRefusal;
@@ -44,8 +45,12 @@ class FixReadinessTest {
     }
 
     private static ProviderView account(boolean enabled, String login) {
+        return account(enabled, login, "900001");
+    }
+
+    private static ProviderView account(boolean enabled, String login, String identity) {
         return new ProviderView("TEST-account", "TEST-factory", "github", "https://forge.example.test", "bearer", null, true,
-                "900001", enabled, List.of(), null, login, null, null, null, null, "FACTORY", null, null, List.of(), List.of());
+                identity, enabled, List.of(), null, login, null, null, null, null, "FACTORY", null, null, List.of(), List.of());
     }
 
     private Optional<String> problem() {
@@ -62,8 +67,7 @@ class FixReadinessTest {
         };
         readiness.accounts = new RepositoryAccounts() {
             @Override public Optional<ProviderView> registration(UUID repository, ProviderRole role) {
-                assertEquals(ProviderRole.FACTORY, role);
-                return account;
+                return role == ProviderRole.FACTORY ? account : reviewer;
             }
         };
         readiness.pool = pool();
@@ -130,6 +134,28 @@ class FixReadinessTest {
             account = unusable;
             assertEquals(Optional.of(FixSentences.NO_ACCOUNT), problem(), unusable.toString());
         }
+    }
+
+    /** The dispatch refuses an account that is the review bot too, and a switched-off reviewer does not change that. */
+    @Test
+    void anAccountThatIsAlsoTheReviewerIsAProblem() {
+        for (boolean enabled : new boolean[] {true, false}) {
+            reviewer = Optional.of(account(enabled, "TEST-bot", "900001"));
+            assertProblem("it is the same forge account as the review bot");
+        }
+    }
+
+    /** Two unknown identities are not the same one, and a repository may have no reviewer. */
+    @Test
+    void onlyAKnownSharedIdentityIsAProblem() {
+        for (String unknown : new String[] {null, " "}) {
+            account = Optional.of(account(true, "TEST-bot", unknown));
+            reviewer = Optional.of(account(true, "TEST-reviewer", unknown));
+            assertEquals(Optional.empty(), problem());
+        }
+        account = Optional.of(account(true, "TEST-bot"));
+        reviewer = Optional.empty();
+        assertEquals(Optional.empty(), problem());
     }
 
     @Test
