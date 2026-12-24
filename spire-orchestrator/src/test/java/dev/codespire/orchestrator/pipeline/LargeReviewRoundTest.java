@@ -84,7 +84,6 @@ class LargeReviewRoundTest {
 
     @Inject dev.codespire.orchestrator.lifecycle.ReviewLifecycleService lifecycle;
     @Inject dev.codespire.orchestrator.review.run.ReviewRoundLock rounds;
-    @Inject dev.codespire.orchestrator.ws.ReviewChangeNotices notices;
 
     private PostingRetry recovery(boolean open) {
         PostingRetry retry = new PostingRetry() {
@@ -93,7 +92,7 @@ class LargeReviewRoundTest {
         retry.posts = posts;
         retry.rounds = rounds;
         retry.lifecycle = lifecycle;
-        retry.notices = notices;
+        retry.projection = projection;
         return retry;
     }
 

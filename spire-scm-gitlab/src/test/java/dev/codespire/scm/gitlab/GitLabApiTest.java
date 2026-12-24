@@ -97,7 +97,7 @@ class GitLabApiTest {
     void fetchesMergeRequest() {
         server.stubFor(get(urlEqualTo(MR))
                 .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody("""
-                        { "iid": 42, "title": "Add feature", "description": "desc",
+                        { "iid": 42, "title": "Add feature", "state": "opened", "description": "desc",
                           "source_branch": "feature/x", "target_branch": "main",
                           "diff_refs": { "base_sha": "base000", "start_sha": "start000", "head_sha": "abc123def456" },
                           "author": { "id": 5150, "username": "jdoe", "name": "Jane Doe" },
@@ -105,6 +105,7 @@ class GitLabApiTest {
                         """)));
 
         PullRequest pr = diffSource.fetchPullRequest(REPO, 42);
+        assertTrue(pr.openAt("abc123def456"));
         assertEquals("Add feature", pr.title());
         assertEquals("feature/x", pr.sourceBranch());
         assertEquals("main", pr.targetBranch());

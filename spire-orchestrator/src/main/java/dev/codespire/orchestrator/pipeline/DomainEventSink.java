@@ -63,7 +63,11 @@ public class DomainEventSink {
                     projection.projectCompletion(reviewId, e.commit(), e.summaryCommentId(), envelope.sequence());
             // Not updateStatus: a cap refusal is terminal through this same event, and 'refused' is a
             // read-model refinement of it that must not be coarsened back (see projectTerminalFailure).
-            case DomainEvent.ReviewFailedTerminally ignored -> projection.projectTerminalFailure(reviewId);
+            case DomainEvent.ReviewFailedTerminally failure -> {
+                // Posting writes its failure synchronously. A delayed event could now name a different run.
+                if ("post-comments".equals(failure.phase())) projection.postingChanged(reviewId);
+                else projection.projectTerminalFailure(reviewId);
+            }
             // A skip for failed checks (review waits for CI) ends the run through the same event as a close.
             case DomainEvent.ReviewCancelled e -> {
                 if (ChecksWaitStatus.CHECKS_FAILED.equals(e.reason())) skippedStatus.project(reviewId, envelope.sequence());
@@ -80,6 +84,7 @@ public class DomainEventSink {
     private String describe(Object payload) {
         return switch (payload) {
             case DomainEvent.ReviewRequested e -> "commit " + e.commit() + " (" + e.trigger() + ")";
+            case DomainEvent.ReviewPostingResumed e -> "Retrying the saved post for round " + e.round();
             case DomainEvent.ReviewSuperseded e -> "superseded " + e.commit();
             case DomainEvent.ReviewCompleted e -> "commit " + e.commit();
             case DomainEvent.ReviewCancelled e -> e.reason();

@@ -28,7 +28,7 @@ public class PostingRetry {
     @Inject ReviewLifecycleService lifecycle;
     @Inject ReviewProviderResolver providers;
     @Inject ProviderClients clients;
-    @Inject dev.codespire.orchestrator.ws.ReviewChangeNotices notices;
+    @Inject dev.codespire.orchestrator.readmodel.ReviewProjection projection;
 
     public void retry(RepoRef repo, long pr, Binding expected) {
         String id = ReviewIds.reviewId(repo, pr);
@@ -49,7 +49,7 @@ public class PostingRetry {
             });
             return true;
         });
-        notices.changed(id);
+        projection.postingChanged(id);
     }
 
     boolean openAt(RepoRef repo, long pr, String head) {

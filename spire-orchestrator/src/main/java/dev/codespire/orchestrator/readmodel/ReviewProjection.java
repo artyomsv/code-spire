@@ -2236,6 +2236,11 @@ public class ReviewProjection {
 
     // ---- broadcast ---------------------------------------------------------
 
+    /** Posting owns its status synchronously. A late domain event only refreshes observers. */
+    public void postingChanged(String reviewId) {
+        broadcast(reviewId);
+    }
+
     private void broadcast(String reviewId) {
         // Every review write funnels through here, so it is the one place the attention panel needs
         // to learn that a review's status changed — a failure appearing, or a stall resolving. The

@@ -71,6 +71,20 @@ class ReviewRetrySchedulerTest {
     }
 
     @Test
+    void aClaimFromAnotherRoundOnThisHeadNeverDispatches() {
+        var scheduler = scheduler(Optional.of(post()));
+        scheduler.projection = new ReviewProjection() {
+            @Override public List<RetryClaim> claimRuns(Instant now) {
+                return List.of(new RetryClaim(REVIEW_ID, COMMIT, RUN_TOKEN, "pending", null, 4, 2));
+            }
+        };
+        scheduler.dispatchDueRetries();
+        assertTrue(asked.isEmpty());
+        assertTrue(emitted.isEmpty());
+        assertTrue(released.isEmpty());
+    }
+
+    @Test
     void aHeldPostOfThisRunIsSentAgainWithTheCredentialOfNow() {
         ActionCommand.PostComments held = post().withScmCredential(null);
 

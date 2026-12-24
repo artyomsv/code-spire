@@ -72,7 +72,7 @@ class BitbucketCloudApiTest {
     void fetchesPullRequest() {
         server.stubFor(get(urlEqualTo("/repositories/sandbox/demo-repo/pullrequests/42"))
                 .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody("""
-                        { "id": 42, "title": "Add feature", "description": "desc",
+                        { "id": 42, "title": "Add feature", "state": "OPEN", "description": "desc",
                           "source": { "branch": {"name": "feature/x"}, "commit": {"hash": "abc123def456"} },
                           "destination": { "branch": {"name": "main"} },
                           "author": { "account_id": "author-1", "nickname": "jdoe", "display_name": "J. Doe" },
@@ -80,6 +80,7 @@ class BitbucketCloudApiTest {
                         """)));
 
         PullRequest pr = diffSource.fetchPullRequest(REPO, 42);
+        assertTrue(pr.openAt("abc123def456"));
         assertEquals("Add feature", pr.title());
         assertEquals("abc123def456", pr.headCommit());
         assertEquals("author-1", pr.author().providerUserId());
