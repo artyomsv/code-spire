@@ -24,6 +24,16 @@ describe('workReason', () => {
     expect(workReason('model_pricing_incomplete:')).toContain('cannot price what this harness reports');
   });
 
+  it('says that a rate limit ends by itself', () => {
+    expect(workReason('tracker_rate_limited')).toContain('until its rate limit resets');
+    expect(workReason('tracker_unavailable')).toContain('asked again');
+  });
+
+  it('says what to do when waiting did not help', () => {
+    expect(workReason('tracker_rate_limit_persisted')).toContain('Readmit the item');
+    expect(workReason('label_audit_too_long')).toContain('Use a new ticket');
+  });
+
   it('passes an unknown reason through rather than inventing one', () => {
     expect(workReason('TEST-reason-nobody-wrote')).toBe('TEST-reason-nobody-wrote');
   });

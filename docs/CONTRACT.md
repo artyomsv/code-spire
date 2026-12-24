@@ -8,6 +8,14 @@ origin and external scope; a webhook hint is not proof of complete current-label
 `WorkItemIntake` and the scanner fetch the current issue and bounded audit evidence through
 the explicitly selected source account. Unknown attribution grants nothing, even with an
 otherwise allowed actor hint. Actor membership and missing identity have separate reasons.
+A ticket whose current labels map to no profile and that has no item gets none (artyomsv/code-spire#638).
+A read that the tracker refused for its rate limit is `tracker_rate_limited` and carries the time of the
+reset (`WorkSourceException.retryAt`, `Fetch.Unavailable.retryAt`): preparation, the draft start and the
+draft dispatch wait for it, at most six times in a row and 65 minutes each, before it counts as a failure. A draft
+dispatch then stops the item with `tracker_rate_limit_persisted`; the other two back off, and never try again before the reset.
+An item that waits as `tracker_unavailable`, `tracker_rate_limited` or `tracker_changed_during_read` goes on after the next
+good read of its ticket by the scan, as a recheck would move it. A label history longer than 20 pages or 2000 events is
+`label_audit_too_long`, which another read does not change, so the scan does not repeat it.
 
 `WorkItemLifecycle` is the sole work-event decider. `WorkItemEvent` is stored and decoded as
 its own type, outside the review `DomainEvent` and `IntegrationEvent` hierarchies. One JTA
@@ -183,7 +191,7 @@ item's names, land row, preparation health and settings are read a moment later.
 `GET /api/work-items/{id}` have `title`, the ticket's title as it was last observed, from the same snapshot; it is null until then,
 when it cannot be decrypted, when the source's account or its token has changed since, while the source, its repository or its account is
 switched off, and while the tracker refuses that account the ticket or its repository. A refusal is noticed when the tracker is read, and a refused ticket makes that client ask the ticket list once: each scan pass
-reads 3 tickets again that its list left out (`WorkTitleRecheck`). The list then shows `issueKey`; the item's page shows
+reads 3 tickets again that its list left out (`WorkTitleRecheck`), a list of changes leaves out the unchanged ones too. The list then shows `issueKey`; the item's page shows
 the title that `GET /api/work-items/{id}/tracker` reads, and `issueKey` when that read gives none (artyomsv/code-spire#643). Both have `queue: {position, waiting, reason}`. `position` counts from 1 over every kind and repository.
 `reason` is `no_run_worker` when workers are known and give no slot, else `waiting_for_slot`; it is derived at each read. `queue` is
 null when the item has no waiting row, when no worker ever reported, and when the item's first row is one of those at the

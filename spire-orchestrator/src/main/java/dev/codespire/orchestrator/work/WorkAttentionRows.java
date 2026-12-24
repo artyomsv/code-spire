@@ -3,8 +3,10 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.attention.AttentionView;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.orchestrator.attention.StoredTime;
+import dev.codespire.worksource.WorkSourceType;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Arrays;
 import java.util.List;
 
 /** Current workflow conditions; a superseded policy observation cannot keep an attention row alive. */
@@ -49,11 +51,19 @@ public final class WorkAttentionRows {
             }
         }
         try(var ps=c.prepareStatement("""
-                SELECT s.name FROM work_source s JOIN scm_provider a ON a.id=s.account_id JOIN repository r ON r.id=s.repository_id
-                WHERE s.enabled AND (NOT a.enabled OR NOT r.enabled OR s.health NOT IN ('healthy','not_checked')) ORDER BY s.id
-                """);var rs=ps.executeQuery()) {
-            while(rs.next())rows.add(new AttentionView("WORK_SOURCE_UNAVAILABLE",AttentionView.Severity.WARNING,rs.getString(1),
-                    "The tracker or its serving account needs attention before work can continue.","/settings/work-sources"));
+                SELECT s.name,a.enabled AND r.enabled AND s.health=? AS limited
+                  FROM work_source s JOIN scm_provider a ON a.id=s.account_id JOIN repository r ON r.id=s.repository_id
+                 WHERE s.enabled AND (NOT a.enabled OR NOT r.enabled OR s.health NOT IN ('healthy','not_checked') AND NOT (s.health=? AND s.type=ANY(?)))
+                 ORDER BY s.id
+                """)) {
+            // Where requests are counted, the bell already names the account that is limited (ForgeApiLimitAttentionRows).
+            ps.setString(1,WorkRateWait.REASON);ps.setString(2,WorkRateWait.REASON);
+            ps.setArray(3,c.createArrayOf("text",Arrays.stream(WorkSourceType.values()).filter(WorkSourceType::countsRequests).map(Enum::name).toArray(String[]::new)));
+            try(var rs=ps.executeQuery()) {
+                while(rs.next())rows.add(new AttentionView("WORK_SOURCE_UNAVAILABLE",AttentionView.Severity.WARNING,rs.getString(1),
+                        rs.getBoolean(2)?"The tracker limits the requests of this account. The scan goes on by itself when the limit ends."
+                                :"The tracker or its serving account needs attention before work can continue.","/settings/work-sources"));
+            }
         }
     }
 }

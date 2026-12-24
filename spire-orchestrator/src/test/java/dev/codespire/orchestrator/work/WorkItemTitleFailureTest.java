@@ -34,10 +34,10 @@ class WorkItemTitleFailureTest extends WorkItemTitleFixture {
         assertEquals(1, store.history(itemId).size());
     }
 
-    /** The item exists and is idle, so the page itself carries the title and no ticket is read. */
+    /** The item exists and is left out of the lists, so the page itself carries the title and no ticket is read. */
     @Test
     void aTitleThatCannotBeEncryptedDoesNotHoldThePageBack() throws Exception {
-        ObjectNode idle = discoverIdle();
+        ObjectNode idle = discoverLeftOut();
         byte[] first = ciphertext();
         QuarkusMock.installMockForType(titlesWith(new Failing()), WorkItemTitles.class);
 

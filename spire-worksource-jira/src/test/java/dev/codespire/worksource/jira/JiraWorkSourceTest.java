@@ -138,6 +138,40 @@ class JiraWorkSourceTest {
         assertEquals(new TicketTitle("TEST-ticket",java.time.Instant.parse("2026-09-13T12:00:00Z")),found.ticket().observedTitle());
         api.verify(getRequestedFor(urlPathEqualTo(path)).withHeader("Authorization",equalTo("Basic "+Base64.getEncoder().encodeToString("TEST-account@example.invalid:TEST-token".getBytes(java.nio.charset.StandardCharsets.UTF_8)))));
     }
+    @Test void aSearchForChangesStartsBeforeTheTimeInEveryAccountZoneAndStatesTheLabelsAndTheTitle() {
+        ObjectNode changed=ticket();((ObjectNode)changed.path("fields")).put("updated","2026-12-24T13:00:00.000+0200");
+        ObjectNode unclear=changed.deepCopy().put("id","50002").put("key","TEST-43");((ObjectNode)unclear.path("fields")).remove("labels");
+        ObjectNode result=mapper.createObjectNode().put("isLast",true);result.putArray("issues").add(changed).add(unclear);
+        api.stubFor(get(urlPathEqualTo("/rest/api/2/search/jql"))
+                .withQueryParam("jql",equalTo("project = 10001 AND updated >= \"2026-12-23 22:00\" ORDER BY created ASC, key ASC"))
+                .withQueryParam("fields",equalTo("id,key,project,summary,labels,updated")).willReturn(okJson(result.toString())));
+        var listed=source.listedIssues(null,java.time.Instant.parse("2026-12-24T10:00:59Z")).items();
+        TicketTitle title=new TicketTitle("TEST-ticket",java.time.Instant.parse("2026-12-24T11:00:00Z"));
+        assertEquals(WorkSource.ListedIssue.known(issue,Set.of("TEST-old","TEST-auto")).titled(title),listed.getFirst());
+        assertEquals(Optional.empty(),listed.getLast().completeLabels());assertEquals(title,listed.getLast().title());
+    }
+    /** The query is hours too wide for the account's zone, so the issue's own time decides which one changed. */
+    @Test void aSearchForChangesLeavesOutAnIssueThatIsOlderThanTheTime() {
+        ObjectNode result=mapper.createObjectNode().put("isLast",true);var rows=result.putArray("issues");
+        List<String> times=Arrays.asList("2026-12-24T11:59:59.999+0200","2026-12-24T12:00:00.000+0200","TEST-no-time",null);
+        for(int i=0;i<times.size();i++) {
+            ObjectNode row=ticket().put("id",Integer.toString(50001+i)).put("key","TEST-"+(42+i));
+            if(times.get(i)==null)((ObjectNode)row.path("fields")).remove("updated");
+            else ((ObjectNode)row.path("fields")).put("updated",times.get(i));
+            rows.add(row);
+        }
+        api.stubFor(get(urlPathEqualTo("/rest/api/2/search/jql")).willReturn(okJson(result.toString())));
+        var since=java.time.Instant.parse("2026-12-24T10:00:00Z");
+        assertEquals(List.of("TEST-43","TEST-44","TEST-45"),source.listedIssues(null,since).items().stream().map(row->row.issue().issueKey()).toList());
+        assertEquals(4,source.listedIssues(null,null).items().size(),"a full list leaves nothing out");
+    }
+    @Test void aRateLimitNamesWhenTheTrackerAnswersAgain() {
+        api.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(429).withHeader("Retry-After","1800")));
+        var least=java.time.Instant.now().plusSeconds(1799);
+        assertTrue(assertInstanceOf(WorkSource.Fetch.Unavailable.class,source.fetch(issue)).retryAt().isAfter(least));
+        assertTrue(assertThrows(WorkSourceException.class,()->source.labelEvents(issue,null)).retryAt().isAfter(least));
+        assertTrue(assertThrows(WorkSourceException.class,()->source.listedIssues(null,null)).retryAt().isAfter(least));
+    }
     @Test void missingSearchCompletionCannotSkipAPage() {
         ObjectNode response=mapper.createObjectNode().put("nextPageToken","TEST-next");response.putArray("issues").add(ticket());
         api.stubFor(get(urlPathEqualTo("/rest/api/2/search/jql")).willReturn(okJson(response.toString())));

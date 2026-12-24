@@ -16,6 +16,11 @@ class WorkSourceScanWarningTest extends WorkFixture {
     private static final String PRIVATE = "TEST-ticket TEST-user@example.invalid Bearer TEST-work-token " + SECRET;
     private static final String UNKNOWN = WorkSourceScanner.UNKNOWN_FAILURE;
 
+    @jakarta.inject.Inject WorkScanWaits waits;
+    @jakarta.inject.Inject WorkIdleItems idle;
+    @jakarta.inject.Inject WorkScanBatch batch;
+    @jakarta.inject.Inject WorkScanRecovery recovery;
+
     @Test void reportsOnlyTheSafeReasonFromTheCandidateTask() throws Exception {
         WorkSourceException safe = new WorkSourceException("TEST-pagination rejected");
         safe.initCause(new IllegalStateException(PRIVATE));
@@ -180,7 +185,12 @@ class WorkSourceScanWarningTest extends WorkFixture {
         subject.titles = titles;
         subject.titleRecheck = new WorkTitleRecheck() {
             @Override void afterScan(UUID id) { /* its reads are WorkTitleRecheckTest's subject */ }
+            @Override boolean beforeScan(UUID id) { return false; }
         };
+        subject.waits = waits;
+        subject.idle = idle;
+        subject.batch = batch;
+        subject.recovery = recovery;
         subject.sources = new WorkSourceRegistry() {
             @Override public Optional<Source> get(UUID id) { return sources.get(id); }
             @Override Optional<Source> get(Connection c, UUID id, boolean lock) throws SQLException {

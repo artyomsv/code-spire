@@ -15,7 +15,7 @@ import java.util.Map;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Each route starts with its own discovered item and a complete, unchanged two-page scan. */
+/** Each route starts with two unlabelled tickets, a complete two-page scan of them, and no item. */
 @QuarkusTest
 class GitHubIdleAdmissionIT extends WorkPolicyFixture {
     enum Evidence { ALLOWED, DISALLOWED, MISSING_ACTOR, STALE_LABEL, WRONG_ID, MAPPING_REMOVED }
@@ -48,10 +48,8 @@ class GitHubIdleAdmissionIT extends WorkPolicyFixture {
         }
         listTarget(unlabelled());
         forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(unlabelled().toString())));
-        scan(Reads.VERIFY, Reads.VERIFY);
-        assertIdle();
         scan(Reads.SKIP, Reads.SKIP);
-        assertIdle();
+        assertNoItem();
     }
 
     private ObjectNode unlabelled() {
@@ -96,11 +94,9 @@ class GitHubIdleAdmissionIT extends WorkPolicyFixture {
             }
             assertDecision(evidence);
         }
-        assertEquals(evidence == Evidence.WRONG_ID ? 0 : 1, webhookReceipts());
+        assertEquals(createsItem(evidence) ? 1 : 0, webhookReceipts());
         if (evidence != Evidence.WRONG_ID) {
-            // Delivery already observed any policy edit. The first page still has the old revision.
-            if (evidence == Evidence.MAPPING_REMOVED) scan(Reads.VERIFY, Reads.SKIP);
-            else scan(Reads.SKIP, Reads.VERIFY);
+            scan(Reads.SKIP, targetReads(evidence));
             assertDecision(evidence);
         }
     }
@@ -109,6 +105,7 @@ class GitHubIdleAdmissionIT extends WorkPolicyFixture {
     void laterPageRecoversWithoutDelivery(Evidence evidence) throws Exception {
         change(evidence);
         if (evidence == Evidence.WRONG_ID) {
+            expectFullPass();
             forge.resetRequests();
             assertTrue(scanner.scan(source));
             assertReads(firstPath, 0, 0);
@@ -121,12 +118,22 @@ class GitHubIdleAdmissionIT extends WorkPolicyFixture {
                 forge.resetRequests();
             }
         } else {
-            scan(evidence == Evidence.MAPPING_REMOVED ? Reads.VERIFY : Reads.SKIP, Reads.VERIFY);
-            assertDecision(evidence);
-            scan(Reads.SKIP, evidence == Evidence.MAPPING_REMOVED ? Reads.SKIP : Reads.VERIFY);
-            assertDecision(evidence);
+            for (int pass = 0; pass < 2; pass++) {
+                scan(Reads.SKIP, targetReads(evidence));
+                assertDecision(evidence);
+            }
         }
         assertEquals(0, webhookReceipts());
+    }
+
+    /** Only a mapped label that the ticket itself carries makes an item, whether or not its applier may select. */
+    private static boolean createsItem(Evidence evidence) {
+        return evidence == Evidence.ALLOWED || evidence == Evidence.DISALLOWED || evidence == Evidence.MISSING_ACTOR;
+    }
+
+    /** The list decides: it shows the label in every case, and only a mapped one is worth a read. */
+    private static Reads targetReads(Evidence evidence) {
+        return evidence == Evidence.MAPPING_REMOVED ? Reads.SKIP : Reads.VERIFY;
     }
 
     private long webhookReceipts() throws Exception {
@@ -134,6 +141,7 @@ class GitHubIdleAdmissionIT extends WorkPolicyFixture {
     }
 
     private void scan(Reads first, Reads target) throws Exception {
+        expectFullPass();
         forge.resetRequests();
         assertTrue(scanner.scan(source));
         assertTrue(scanner.scan(source));
@@ -155,15 +163,17 @@ class GitHubIdleAdmissionIT extends WorkPolicyFixture {
         assertTrue(forge.findAllUnmatchedRequests().isEmpty());
     }
 
-    private void assertIdle() throws Exception {
-        var item = store.load(itemId);
-        assertEquals("not_eligible", item.workflowStatus());
-        assertNull(item.admittedProfile());
-        assertNull(item.policy().selected());
-        assertEffects(1, 0);
+    private void assertNoItem() throws Exception {
+        assertNull(store.load(itemId));
+        assertEquals(0, webhookReceipts());
+        assertEffects(0, 0);
     }
 
     private void assertDecision(Evidence evidence) throws Exception {
+        if (!createsItem(evidence)) {
+            assertNoItem();
+            return;
+        }
         var item = store.load(itemId);
         assertEquals(policies.get(repository).revision(), item.policyRevision());
         if (evidence == Evidence.ALLOWED) {
@@ -175,21 +185,19 @@ class GitHubIdleAdmissionIT extends WorkPolicyFixture {
             assertEquals(LabelEvent.Origin.AUDIT_TRAIL, applied.origin());
             assertEquals(1, count("SELECT count(*) FROM work_item_gate WHERE work_item_id=? AND id=? AND state='OPEN'",
                     itemId, item.gate().id()));
-            assertEffects(2, 1);
+            assertEffects(1, 1);
         } else {
             assertEquals("not_eligible", item.workflowStatus());
             assertNull(item.admittedProfile());
             assertNull(item.policy().selected());
-            if (evidence == Evidence.DISALLOWED || evidence == Evidence.MISSING_ACTOR) {
-                assertEquals(evidence == Evidence.DISALLOWED ? "actor_not_allowed" : "actor_id_missing",
-                        item.policy().ignored().getFirst().reason());
-            }
-            assertEffects(evidence == Evidence.WRONG_ID || evidence == Evidence.STALE_LABEL ? 1 : 2, 0);
+            assertEquals(evidence == Evidence.DISALLOWED ? "actor_not_allowed" : "actor_id_missing",
+                    item.policy().ignored().getFirst().reason());
+            assertEffects(1, 0);
         }
     }
 
     private void assertEffects(int events, int gates) throws Exception {
-        assertEquals(2, count("SELECT count(*) FROM work_item WHERE source_id=?", source));
+        assertEquals(events == 0 ? 0 : 1, count("SELECT count(*) FROM work_item WHERE source_id=?", source));
         var history = store.history(itemId);
         assertEquals(events, history.size());
         assertEquals(gates, history.stream().map(e -> (WorkItemEvent) e.payload())

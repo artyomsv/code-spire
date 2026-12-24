@@ -23,4 +23,17 @@ public enum WorkSourceType {
     public boolean pullRequestsHaveTheReadersOfTickets() {
         return this == GITHUB;
     }
+
+    /**
+     * Whether the requests of this type's clients are counted per account. A counted account that is limited is shown
+     * by itself, so a scan that waits for it needs no notice of its own; without a count nothing else says it.
+     */
+    public boolean countsRequests() {
+        return this == GITHUB;
+    }
+
+    /** How many requests a new client of this type sends to check its scope before the first read. */
+    public int requestsToOpen() {
+        return this == JIRA ? 2 : 1;
+    }
 }

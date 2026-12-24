@@ -191,10 +191,10 @@ class WorkTitleAccessTest extends WorkItemTitleFixture {
         assertEquals(TITLE, title());
     }
 
-    /** An idle GitHub ticket is not read by itself; its place in the list is the successful read. */
+    /** A ticket that never had a factory label is not read by itself; its place in the list is the successful read. */
     @Test
     void aRefusedTicketThatTheListNamesAgainShowsItsTitle() throws Exception {
-        ObjectNode idle = discoverIdle();
+        ObjectNode idle = discoverLeftOut();
         answer(path, aResponse().withStatus(404));
         given().get("/api/work-items/" + itemId + "/tracker").then().statusCode(503);
         assertNull(title());
@@ -215,7 +215,10 @@ class WorkTitleAccessTest extends WorkItemTitleFixture {
         answer(listing(), failure);
         assertFalse(scanner.scan(source));
         answer("/repos/" + scope, failure);
+        execute("UPDATE work_source SET scan_resume_at=NULL WHERE id=?", source); // A rate limit makes the scan wait.
+        forge.resetRequests();
         assertFalse(scanner.scan(source));
+        assertNotEquals(0, reads("/repos/" + scope));
 
         assertEquals(TITLE, title());
     }

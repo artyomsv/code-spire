@@ -35,9 +35,10 @@ public class WorkItemTransitions {
     }
     /**
      * {@code detail} names which rule refused a registration, for the one caller that must tell an
-     * operator what to change. Transitions that have no rule to name keep the two-argument form.
+     * operator what to change; {@code retryAt} is when a tracker that refused the read for its rate limit answers again.
      */
-    public record Outcome(int status,String reason,String detail,WorkItemEvent item) {
+    public record Outcome(int status,String reason,String detail,WorkItemEvent item,Instant retryAt) {
+        public Outcome(int status,String reason,String detail,WorkItemEvent item) { this(status,reason,detail,item,null); }
         public Outcome(int status,String reason,WorkItemEvent item) { this(status,reason,null,item); }
         /** The response body every operator-facing endpoint returns: the reason, and the rule when one refused. */
         public java.util.Map<String,String> body() {
@@ -61,8 +62,7 @@ public class WorkItemTransitions {
     }
 
     public Outcome resume(String id,long expectedRevision,boolean readmit) {
-        WorkItemEvent item=require(id);
-        return advance(id,expectedRevision,observe(item),readmit,null);
+        return advance(id,expectedRevision,observe(require(id)),readmit,null);
     }
 
     Outcome resumeControlled(String id,long expected,Observation observed,String subject,String note,String head) {
@@ -467,7 +467,7 @@ public class WorkItemTransitions {
     public Observation observe(UUID sourceId, WorkIssueLocation issue) {
         WorkSourceRegistry.Source source=sources.get(sourceId).orElseThrow(()->new ServiceUnavailableException("Work source missing"));
         WorkPolicyRegistry.Policy policy=policies.get(source.repositoryId());
-        WorkEvidence evidence=source.enabled()?WorkEvidence.collect(()->sources.client(source),issue,null)
+        WorkEvidence evidence=source.enabled()?WorkEvidence.collect(()->sources.client(source),issue,null).orUnanswered()
                 :new WorkEvidence(issue,List.of(),"source_unavailable");
         return new Observation(source,policy,evidence);
     }
@@ -497,8 +497,8 @@ public class WorkItemTransitions {
         WorkItemEvent item=require(id);
         Observation observed=observe(item.sourceId(),item.issue());
         WorkArtifacts.Evidence prepared=artifacts.observe(observed.source(),id,preparation);
-        if(observed.evidence().failure()!=null)return new Outcome(503,observed.evidence().failure(),item);
-        if(prepared.failure()!=null)return new Outcome("artifacts_unavailable".equals(prepared.failure())?503:409,prepared.failure(),prepared.detail(),item);
+        if(observed.evidence().failure()!=null)return new Outcome(503,observed.evidence().failure(),null,item,observed.evidence().retryAt());
+        if(prepared.failure()!=null)return new Outcome("artifacts_unavailable".equals(prepared.failure())?503:409,prepared.failure(),prepared.detail(),item,prepared.retryAt());
         return QuarkusTransaction.requiringNew().call(()-> {
             try(Connection c=dataSource.getConnection()) {
                 if(!current(c,observed))return new Outcome(503,"authority_changed_during_read",require(id));

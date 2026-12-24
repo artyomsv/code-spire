@@ -7,6 +7,7 @@ import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
@@ -46,6 +47,11 @@ class WorkTitleAccess {
     /** The client that {@code opening} makes; it reads the repository or project itself, so it can be refused already. */
     WorkSource watched(WorkSourceRegistry.Source source, Supplier<WorkSource> opening) {
         return new Watched(source, ofSource(source, opening));
+    }
+
+    /** Whether this client asked the list after a refused ticket: one request more, which a counted read adds to its own. */
+    static boolean hasAskedTheList(WorkSource client) {
+        return client instanceof Watched watched && watched.listAsked.get();
     }
 
     private <T> T ofSource(WorkSourceRegistry.Source source, Supplier<T> read) {
@@ -97,6 +103,10 @@ class WorkTitleAccess {
 
         @Override public WorkPage<WorkIssueLocation> candidates(String cursor) { return listing(() -> tracker.candidates(cursor)); }
         @Override public WorkPage<ListedIssue> listedIssues(String cursor) { return listing(() -> tracker.listedIssues(cursor)); }
+        /** A list of changes that names no ticket is still an answer: the account may read the source. */
+        @Override public WorkPage<ListedIssue> listedIssues(String cursor, Instant since) {
+            return listing(() -> tracker.listedIssues(cursor, since));
+        }
 
         @Override public Fetch fetch(WorkIssueLocation issue) {
             Fetch read = tracker.fetch(issue);

@@ -80,6 +80,13 @@ public class ForgeApiUsageStore {
 
     public record LimitRow(String source, String resource, long limit, long remaining, long used, Instant resetAt,
                            Instant observedAt) {
+
+        private static final int PERCENT = 100;
+
+        /** Low only while the bucket has not reset: after its reset the stored numbers are no longer true. */
+        public boolean isLow(Instant now, int lowPercent) {
+            return resetAt.isAfter(now) && remaining * PERCENT < limit * lowPercent;
+        }
     }
 
     public record RefusalRow(String source, String resource, Instant refusedAt, Integer retryAfterSeconds,

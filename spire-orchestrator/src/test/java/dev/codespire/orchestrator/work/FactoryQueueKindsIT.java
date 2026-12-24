@@ -83,6 +83,26 @@ class FactoryQueueKindsIT extends WorkStepsFixture {
         assertEquals(1, slotsInUse());
     }
 
+    /** A rate limit ends by itself: it waits for the reset and is not one of the failed reads that stop an item. */
+    @Test
+    void aRateLimitedSpecificationWaitsForTheResetWithABound() throws Exception {
+        String id = started("autonomous", 94);
+        UUID attempt = store.load(id).progress().attemptId();
+        forge.stubFor(get(urlEqualTo(issuePath(94))).willReturn(aResponse().withStatus(429).withHeader("Retry-After", "600")));
+
+        for (int waits = 1; waits <= WorkRateWait.MAX_WAITS; waits++) {
+            assertFalse(drafts.dispatch(EffectDrain.turn(attempt)));
+            assertEquals(1, count("SELECT count(*) FROM work_prepare_effect WHERE attempt_id=? AND waits=? AND deferrals=0 AND state='pending'"
+                    + " AND reason='tracker_rate_limited' AND retry_after BETWEEN now()+interval '9 minutes' AND now()+interval '11 minutes'", attempt, waits));
+        }
+        assertEquals("active", store.load(id).workflowStatus());
+
+        assertFalse(drafts.dispatch(EffectDrain.turn(attempt)));
+
+        assertState(store.load(id), "spec", "stopped", "tracker_rate_limit_persisted");
+        assertEquals("refused", effectState(attempt));
+    }
+
     /** A draft that reaches its claim after a failed read is deferred, before the claim asks for a slot. */
     @Test
     void aDeferredSpecificationIsNotInTheOrderUntilItsTime() throws Exception {

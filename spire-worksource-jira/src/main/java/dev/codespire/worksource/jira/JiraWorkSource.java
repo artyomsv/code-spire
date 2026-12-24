@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.context.jira.*;
 import dev.codespire.contract.scm.ForgeOrigin;
 import dev.codespire.http.AccessLost;
+import dev.codespire.http.HttpRateLimit;
 import dev.codespire.http.PinnedJsonWriter;
 import dev.codespire.worksource.*;
 import java.net.URI;
@@ -53,7 +54,14 @@ public final class JiraWorkSource implements WorkSource {
                 + "Deployments without LABEL_AUDIT support cannot attribute labels or recover transitions.";
     }
     @Override public WorkPage<WorkIssueLocation> candidates(String cursor) {
-        String query = "jql=" + encode("project = " + scope.projectId() + " ORDER BY created ASC, key ASC") + "&fields=id,key,project&maxResults=100";
+        WorkPage<ListedIssue> page = listedIssues(cursor);
+        return new WorkPage<>(page.items().stream().map(ListedIssue::issue).toList(), page.nextCursor());
+    }
+
+    @Override public WorkPage<ListedIssue> listedIssues(String cursor) { return listedIssues(cursor, null); }
+
+    @Override public WorkPage<ListedIssue> listedIssues(String cursor, Instant since) {
+        String query = "jql=" + encode(JiraListedIssues.query(scope, since)) + "&fields=id,key,project,summary,labels,updated&maxResults=100";
         JsonNode response;
         String next;
         if (cloud) {
@@ -68,11 +76,14 @@ public final class JiraWorkSource implements WorkSource {
             response = ticketEvidence(read, "/rest/api/2/search?" + query + "&startAt=" + offset).body();
             next = nextOffset(response, "issues", offset);
         }
-        List<WorkIssueLocation> result = new ArrayList<>();
-        for (JsonNode issue : response.path("issues")) result.add(location(issue));
+        List<ListedIssue> result = new ArrayList<>();
+        for (JsonNode issue : response.path("issues")) {
+            WorkIssueLocation found = location(issue);
+            if (!JiraListedIssues.isOlder(issue.path("fields").path("updated"), since))
+                result.add(JiraListedIssues.listed(found, issue.path("fields")));
+        }
         return new WorkPage<>(result, next);
     }
-
     @Override public boolean pollsActivities() {return cloud;}
     @Override public WorkPage<WorkSourceActivity> activities(WorkIssueLocation issue,String cursor) {
         if(!cloud)throw failure("Jira Data Center comment identities cannot be verified here.");
@@ -82,7 +93,7 @@ public final class JiraWorkSource implements WorkSource {
         for(var row:rows.path("comments")) {
             String actor=writer(row);
             if(!row.path("body").isTextual())throw failure("Jira comment text could not be verified.");
-            var created=Instant.parse(row.path("created").asText().replaceFirst("([+-][0-9]{2})([0-9]{2})$", "$1:$2"));
+            var created=JiraListedIssues.time(row.path("created"));
             WorkSourceActivity written=WorkSourceActivity.comment(id(row.path("id")),actor,row.path("body").asText()).at(created);
             result.add(JiraCommentReaders.unrestricted(row)?written.withoutRestriction():written);
         }
@@ -127,7 +138,7 @@ public final class JiraWorkSource implements WorkSource {
                     fields.path("status").path("name").asText(""), labels, TrackerTime.parse(fields.path("updated").asText(""))));
         } catch (RuntimeException unavailable) {
             return new Fetch.Unavailable("Jira ticket unavailable; check the selected account and project scope.",
-                    unavailable instanceof WorkSourceException safe && safe.accessLost());
+                    unavailable instanceof WorkSourceException safe && safe.accessLost(), WorkSourceException.retryAtOf(unavailable));
         }
     }
     @Override public WorkPage<LabelEvent> labelEvents(WorkIssueLocation issue, String cursor) {
@@ -144,7 +155,7 @@ public final class JiraWorkSource implements WorkSource {
                 Set<String> before = labels(change.path("fromString")), after = labels(change.path("toString"));
                 JsonNode actorId = history.path("author").path("accountId");
                 String actor = actorId.isTextual() && !actorId.textValue().isBlank() ? actorId.textValue() : null;
-                Instant time = Instant.parse(history.path("created").asText().replaceFirst("([+-][0-9]{2})([0-9]{2})$", "$1:$2"));
+                Instant time = JiraListedIssues.time(history.path("created"));
                 String eventId = id(history.path("id"));
                 for (String label : after) if (!before.contains(label)) result.add(event(issue, eventId, label, LabelEvent.Action.ADD, actor, time));
                 for (String label : before) if (!after.contains(label)) result.add(event(issue, eventId, label, LabelEvent.Action.REMOVE, actor, time));
@@ -281,12 +292,15 @@ public final class JiraWorkSource implements WorkSource {
     private static void requireArray(JsonNode value) { if (!value.isArray()) throw failure("Expected a complete array response."); }
     private static dev.codespire.http.PinnedJsonResponse evidence(JiraClient client, String path) {
         try { return client.getEvidence(path); }
-        catch (RuntimeException unavailable) { throw new WorkSourceException(UNAVAILABLE, AccessLost.causedBy(unavailable)); }
+        catch (RuntimeException unavailable) { throw unavailable(AccessLost.causedBy(unavailable), unavailable); }
     }
     /** A read of one ticket or of the ticket list, where a 410 is a refusal too. */
     private static dev.codespire.http.PinnedJsonResponse ticketEvidence(JiraClient client, String path) {
         try { return client.getEvidence(path); }
-        catch (RuntimeException unavailable) { throw new WorkSourceException(UNAVAILABLE, AccessLost.ofTickets(unavailable)); }
+        catch (RuntimeException unavailable) { throw unavailable(AccessLost.ofTickets(unavailable), unavailable); }
+    }
+    private static WorkSourceException unavailable(boolean accessLost, RuntimeException failure) {
+        return new WorkSourceException(UNAVAILABLE, accessLost, HttpRateLimit.until(failure).orElse(null));
     }
     private static WorkSourceException failure(String reason) { return new WorkSourceException(reason); }
 }

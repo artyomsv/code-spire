@@ -34,7 +34,7 @@ public class WorkDraftSweep {
     @Inject WorkItemStore store;
     @Inject WorkDraftTransitions drafts;
     @Inject WorkItemTransitions transitions;
-    @Inject WorkPreparationSweep attempts;
+    @Inject WorkPreparationAttempts attempts;
     @Inject BuildDefaults defaults;
     @Inject BuildSetupChecks checks;
 
@@ -83,7 +83,8 @@ public class WorkDraftSweep {
         String reason = outcome.reason();
         if (outcome.status() == 200) attempts.clear(id, item.generation());
         // Somebody else moved the item: a fact about the item, not about the factory's ability to start it.
-        else if (!"work_item_changed".equals(reason)) attempts.record(id, item.generation(), expectedRevision, reason);
+        else if (!"work_item_changed".equals(reason)) return attempts.recordUnanswered(id,
+                new WorkPreparationAttempts.Unanswered(item.generation(), expectedRevision, reason, outcome.retryAt()));
         return reason;
     }
 
@@ -105,7 +106,8 @@ public class WorkDraftSweep {
      */
     private WorkItemTransitions.Outcome startObserved(WorkItemEvent item, long expectedRevision) {
         WorkItemTransitions.Observation observed = transitions.observe(item.sourceId(), item.issue());
-        if (observed.evidence().failure() != null) return new WorkItemTransitions.Outcome(503, observed.evidence().failure(), item);
+        WorkEvidence evidence = observed.evidence();
+        if (evidence.failure() != null) return new WorkItemTransitions.Outcome(503, evidence.failure(), null, item, evidence.retryAt());
         return drafts.start(item.workItemId(), expectedRevision, observed);
     }
 }
