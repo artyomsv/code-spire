@@ -30,4 +30,21 @@ class GitHubListedIssuesTest extends GitHubWorkSourceFixture {
         api.verify(1, getRequestedFor(urlEqualTo(listing(1))));
         api.verify(0, getRequestedFor(urlEqualTo(path)));
     }
+
+    @Test void theListGivesTheTitleAlsoWhenItsLabelsAreUnknown() {
+        var unlabelled = ticket().put("title", "TEST-listed title");
+        unlabelled.remove("labels");
+        var untitled = ticket();
+        untitled.remove("title");
+        var values = mapper.createArrayNode().add(ticket().put("title", "TEST-first title")).add(unlabelled)
+                .add(untitled).add(ticket().put("title", 42));
+        api.stubFor(get(urlEqualTo(listing(1))).willReturn(okJson(values.toString())));
+
+        var items = source.listedIssues(null).items();
+        assertEquals("TEST-first title", items.get(0).title());
+        assertEquals("TEST-listed title", items.get(1).title());
+        assertNull(items.get(2).title());
+        assertNull(items.get(3).title());
+        api.verify(0, getRequestedFor(urlEqualTo(path)));
+    }
 }

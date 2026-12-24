@@ -11,16 +11,24 @@ public interface WorkSource {
     default String capabilityDetail() { return "Consult the selected source's supported operations."; }
     WorkPage<WorkIssueLocation> candidates(String cursor);
 
-    /** Only a complete list can rule labels out. Names never establish who applied a label. */
-    record ListedIssue(WorkIssueLocation issue, Set<String> labels) {
+    /**
+     * Only a complete list can rule labels out. Names never establish who applied a label.
+     *
+     * @param title the ticket's title, or null when the listing did not give it; ticket text, so never log it
+     */
+    record ListedIssue(WorkIssueLocation issue, Set<String> labels, String title) {
         public ListedIssue { labels = labels == null ? null : Set.copyOf(labels); }
 
         public static ListedIssue known(WorkIssueLocation issue, Set<String> labels) {
-            return new ListedIssue(issue, java.util.Objects.requireNonNull(labels));
+            return new ListedIssue(issue, java.util.Objects.requireNonNull(labels), null);
         }
 
         public static ListedIssue unknown(WorkIssueLocation issue) {
-            return new ListedIssue(issue, null);
+            return new ListedIssue(issue, null, null);
+        }
+
+        public ListedIssue titled(String title) {
+            return new ListedIssue(issue, labels, title);
         }
 
         public Optional<Set<String>> completeLabels() { return Optional.ofNullable(labels); }

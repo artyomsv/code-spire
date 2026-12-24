@@ -17,7 +17,9 @@ final class GitHubListedIssues {
         if (!body.isArray()) throw new WorkSourceException("Malformed issue listing.");
         List<ListedIssue> candidates = new ArrayList<>();
         for (JsonNode issue : body) {
-            if (!issue.has("pull_request")) candidates.add(listed(location.apply(issue), issue.path("labels")));
+            if (issue.has("pull_request")) continue;
+            JsonNode title = issue.path("title");
+            candidates.add(listed(location.apply(issue), issue.path("labels")).titled(title.isTextual() ? title.asText() : null));
         }
         return candidates;
     }
