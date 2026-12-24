@@ -900,10 +900,13 @@ and those whose owner was silent for longer than `SPIRE_RUN_ORPHAN_STALE_AFTER_S
 conditional update, so of two workers one ends the check. An owner that lost its row makes nothing more and drops its result. A worker that
 stops gives its checks up, and the next pass of any worker ends them. The watchdog takes the lock of the held build, and stops the build only when no worker
 checks or publishes it (`HeldStops`). A claim that comes meanwhile waits. A silent check counts as in use until a worker took it over and answered for it. A
-worker with the build lane off takes none over. So when a check was silent for 12 times the stale time (2 hours), the watchdog of any worker may stop it.
+worker with the build lane off waits longer: it ends a check only after 12 times the stale time (2 hours) of silence, and only when its own arm holds the
+build. After the same time the watchdog does not keep the build for the check any more.
 
 An attempt removes only its own objects before it starts. It asks for its row before it makes anything, and again when its claim (Kubernetes) or its container
-(Docker) exists and nothing with a credential has started. Whoever takes the check over removes that claim or container, and without it nothing starts.
+(Docker) exists and nothing with a credential has started. On Docker it also asks before the
+start of the checks' egress proxy and of each check. Whoever takes the check over removes that claim or container, and without it no container with a credential
+starts.
 
 Two run workers on one run namespace, or on one Docker daemon, do not harm each other's checks and publications. A second one adds no speed
 yet: the topic has one partition, and nobody ran two of them live.

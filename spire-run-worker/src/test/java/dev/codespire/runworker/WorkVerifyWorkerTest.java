@@ -147,7 +147,7 @@ class WorkVerifyWorkerTest extends VerifyWorkerCase {
         assertEquals(List.of(attempt), removed);
         assertEquals(1, reported.size());
     }
-    /** It may have no way to the held builds, so it does not end the check of a dead worker either. */
+    /** The check of a dead worker is for those that take checks. */
     @Test void aWorkerOffTheBuildLaneLeavesAnotherWorkersVerifyAlone() {
         worker.buildLane = BuildLaneTest.lane("off");
         running.put(attempt, command);

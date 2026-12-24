@@ -698,10 +698,11 @@ answer of the database is a stand-in.
 - **A worker that is frozen for more than 10 minutes and then goes on.** It asks for its row before it makes anything, before each start and at each look
   at a pod, and it removes only what is its own. When it freezes between an answer and the next call, it can still make objects of a check that another
   worker has ended by then: a claim, a policy, a Secret with the forge credential and a pod that cannot start, or a volume and a container that is not
-  started. A web proxy, which holds no forge credential, can even start. The worker removes all of it when it goes on. When it dies
+  started. On Kubernetes a web proxy, which needs no claim and holds no forge credential, can even start. The worker removes all of it when it goes on. When it dies
   first, it stays until the release of the build. On Kubernetes the next delivery already removes the pod and the policy, but not the Secret.
   There is no fence in the API of Kubernetes or Docker for this.
-- **A check that nobody can end** (every run worker has the build lane off) is stopped after 2 hours of silence. Tested on the database only.
+- **A check that no worker with the build lane on ends** is ended by a worker of the build's arm with the lane off, after 2 hours of silence. When every
+  worker is of another arm, it stays as it is. Tested on the database only.
 - **A worker that gives its check up while it stops** does so on an interrupted thread. That was tested with the test application only. When it
   fails, the check is ended after 10 minutes and not in seconds.
 - **The cancel of a seat sign-in after the partitions moved.** When the worker that gets the cancel does not own the sign-in, and the owner is still

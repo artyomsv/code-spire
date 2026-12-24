@@ -77,7 +77,7 @@ class TwoWorkersWatchdogTest extends TwoWorkersCase {
         assertEquals(List.of(check.runId()), stopped());
     }
 
-    /** Every worker that is left has the build lane off, so nobody takes the check over. */
+    /** No worker ended it in that time. The build must not wait for ever. */
     @Test
     void aCheckThatNobodyEndsIsStopped() {
         RunCommand.VerifyWork check = HeldBuildFixture.checkOf(fixture.waiting());

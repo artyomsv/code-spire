@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunVerification;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.runtime.RuntimeType;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -123,16 +124,31 @@ public class WorkVerifyStore {
      * @param inHand the checks that this worker runs now. They are left out here, or they could be all that one list holds
      */
     public List<RunCommand.VerifyWork> endable(Set<UUID> inHand) {
-        List<RunCommand.VerifyWork> commands = new ArrayList<>();
-        for (Row row : rows("SELECT attempt_id,command FROM runworker.work_verify WHERE state='running' AND (owner_id=? OR "
+        return commands(rows("SELECT attempt_id,command FROM runworker.work_verify WHERE state='running' AND (owner_id=? OR "
                 + HeldBuildRows.OWNER_IS_SILENT + ") AND NOT (attempt_id = ANY(?::uuid[])) ORDER BY created_at LIMIT 20",
-                leases.ownerId(), (double) staleAfterSeconds, arrayOf(inHand)))
-            commands.add(decode(row.attempt(), "command", row.payload(), RunCommand.VerifyWork.class));
-        return List.copyOf(commands);
+                leases.ownerId(), (double) staleAfterSeconds, arrayOf(inHand)));
     }
 
     /**
-     * Makes this worker the owner of a check that {@link #endable} listed.
+     * The running checks that nobody ended for {@link HeldBuildRows#NOBODY_ENDS_IT} stale times: what is left to a worker
+     * with the build lane off. The watchdog finds a build by its unit, and a build that only a store has can have none. A
+     * check that was given up counts at once ({@link #giveUp}).
+     *
+     * @param arm the arm of this worker. No other one can remove what the check left, so those checks are not listed
+     */
+    List<RunCommand.VerifyWork> leftByAll(RuntimeType arm, Set<UUID> inHand) {
+        return commands(rows("SELECT attempt_id,command FROM runworker.work_verify WHERE state='running' AND "
+                + HeldBuildRows.OWNER_IS_SILENT + " AND NOT (attempt_id = ANY(?::uuid[])) AND EXISTS (SELECT 1 FROM"
+                + " runworker.work_run r WHERE r.run_id=work_verify.run_id AND r.held_by=?) ORDER BY created_at LIMIT 20",
+                (double) staleAfterSeconds * HeldBuildRows.NOBODY_ENDS_IT, arrayOf(inHand), arm.name()));
+    }
+
+    private List<RunCommand.VerifyWork> commands(List<Row> rows) {
+        return rows.stream().map(row -> decode(row.attempt(), "command", row.payload(), RunCommand.VerifyWork.class)).toList();
+    }
+
+    /**
+     * Makes this worker the owner of a check that {@link #endable} or {@link #leftByAll} listed.
      *
      * @return false when another worker took it first, or its owner lives after all
      */

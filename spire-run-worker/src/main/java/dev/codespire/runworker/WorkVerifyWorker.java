@@ -220,14 +220,17 @@ public class WorkVerifyWorker {
     @Scheduled(every = "${spire.run.work-recovery:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
             skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     public void recover() {
-        // A worker that takes no check may have no way to the held builds, so it ends none.
-        if (!buildLane.isOn()) return;
-        for (RunCommand.VerifyWork stranded : store.endable(active.ids())) {
+        for (RunCommand.VerifyWork stranded : endable()) {
             if (active.contains(stranded.attemptId())) continue; // It was claimed after that look.
             if (registry.isStopping()) return;
             if (store.takeOver(stranded.attemptId()) && !endedOrGivenUp(stranded)) return;
         }
         flush();
+    }
+
+    /** A worker that takes no check leaves them to those that do, and ends only what none of them ended for long. */
+    private List<RunCommand.VerifyWork> endable() {
+        return buildLane.isOn() ? store.endable(active.ids()) : store.leftByAll(runtime.type(), active.ids());
     }
 
     /** This worker lives, so its heartbeat would keep a row that it cannot end away from every other worker. */
