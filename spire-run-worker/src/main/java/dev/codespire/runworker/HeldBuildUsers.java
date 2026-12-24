@@ -39,6 +39,9 @@ public class HeldBuildUsers {
     /** More than the minute that one removal may take on Kubernetes. */
     static final Duration LIMIT = Duration.ofMinutes(3);
 
+    /** The most that a wait can take: a removal that began just before the limit is not interrupted. */
+    static final Duration LONGEST_WAIT = LIMIT.plus(Duration.ofMinutes(1));
+
     private static final int STATEMENT_TIMEOUT_SECONDS = 5;
 
     @Inject

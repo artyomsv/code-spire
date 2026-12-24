@@ -17,7 +17,7 @@ class StopTimeTest {
     private static final StopTime.PoolStop LIBRARY = new StopTime.PoolStop(Duration.ofSeconds(60), Duration.ofSeconds(5));
 
     private static void starts(long budgetSeconds, StopTime.PoolStop... pools) {
-        StopTime.verify(Duration.ofSeconds(budgetSeconds), List.of(pools));
+        StopTime.verify(Duration.ofSeconds(budgetSeconds), StopTime.drainAnswer(0), List.of(pools));
     }
 
     @Test
@@ -39,8 +39,18 @@ class StopTimeTest {
     void theWaitForTheLastStatusCounts() {
         List<StopTime.PoolStop> pools = List.of(SHIPPED, SHIPPED);
 
-        assertDoesNotThrow(() -> StopTime.verify(Duration.ofMillis(52_499), pools));
-        assertThrows(IllegalStateException.class, () -> StopTime.verify(Duration.ofMillis(52_500), pools));
+        assertDoesNotThrow(() -> StopTime.verify(Duration.ofMillis(52_499), Duration.ZERO, pools));
+        assertThrows(IllegalStateException.class, () -> StopTime.verify(Duration.ofMillis(52_500), Duration.ZERO, pools));
+    }
+
+    /** 49.5 + 0.5 + 5 + 1 + 1 + 3 = 60. The first test here holds that a worker with no drain keeps its 52 s. */
+    @Test
+    void theAnswerToADrainCountsWhenOneIsSet() {
+        List<StopTime.PoolStop> pools = List.of(SHIPPED, SHIPPED);
+        Duration answer = StopTime.drainAnswer(5640);
+
+        assertDoesNotThrow(() -> StopTime.verify(Duration.ofMillis(49_499), answer, pools));
+        assertThrows(IllegalStateException.class, () -> StopTime.verify(Duration.ofMillis(49_500), answer, pools));
     }
 
     @Test
