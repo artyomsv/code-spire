@@ -578,7 +578,9 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 - **Commands on the ticket** (artyomsv/code-spire#621, artyomsv/code-spire#614, V174; built, not live-proven). No ticket comment suspends an
   item (`WorkTicketCommands`); a refused command gets one `reply` outbox row (`WorkCommandReplies`), written with its receipt. A
   command word is recognised by `SlashCommand` only: add a new command there, or it counts as a takeover on the pull
-  request. `/approve` alone binds the one open gate and needs a comment newer than it. The state table is in docs/factory/AUTONOMY.md.
+  request. `/approve` alone binds the one open gate and needs a comment 30 s newer than it (`CLOCK_ALLOWANCE`). A comment offers a command only
+  through `WorkInvitation`, which the outbox drops when the gate ended: never put a gate's values into its text. A command other than `/fix`
+  asks `authorizePush`, never the `/fix` list. The state table is in docs/factory/AUTONOMY.md.
 
 - **AI providers: shared keys** (V159, ADR-018/023/031 amended 2026-12-22; live-proven the same day on an isolated copy of the dev stack on Docker). `harness_credential` is the one
   pool of API keys for reviews and runs; a key belongs to a provider. `UsableKeys` is the one rule for "can pay": never

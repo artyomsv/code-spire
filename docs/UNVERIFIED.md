@@ -317,12 +317,16 @@ command, and no comment on a ticket suspends an item.
 **Why nothing catches a fault today.** Nothing here ran against a live tracker. The tests use signed payloads that this project
 wrote, and a WireMock GitHub.
 
-- **The time of the comment.** The short form compares the forge's clock with the factory's. Forge times have whole seconds, so a
-  command written in the second in which the decision opened is refused, and so is one from a forge whose clock is behind. The
-  person gets the long command in the reply. The other way round, a forge clock that is ahead can let in a comment written just before
-  the decision opened.
+- **The time of the comment.** The short form compares the forge's clock with the factory's, and allows a difference of 30 seconds. So a
+  command written in the first 30 seconds of a decision is refused, and so is one from a forge whose clock is behind. The
+  person gets the long command in the reply. The other way round, a comment written before the decision opened can still answer it when
+  the forge's clock is more than 30 seconds ahead and the comment also arrives more than 30 seconds late, which polling on Jira
+  makes normal. No forge's clock was measured. The long command has no such gap.
 - **GitLab.** GitLab has an `/approve` quick action of its own for merge requests. Whether it removes the line from a comment on an issue, so that
   no webhook text arrives, was not measured. Its two time formats come from its documentation, not from a delivery.
+- **Edited comments on Jira.** A text that another person wrote last has no author for the factory, so it has no authority. That Jira
+  sends `updateAuthor` comes from its documentation, not from a comment edited here.
+- **Bitbucket.** A command on a pull request is checked with the account id of its writer. No Bitbucket delivery was captured for this.
 - **Jira.** The reply and the commands stand in `{noformat}` blocks. Copying from them was not tried.
 - **The comment that opens a decision.** Only a specification, a plan and a preparation post one. The other decisions post nothing on the
   ticket: there a person uses the word alone or copies the command from the dashboard.

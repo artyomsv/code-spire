@@ -1462,8 +1462,12 @@ the same decision boundary; the dashboard permission does not grant them authori
 pull request. A comment on the ticket never suspends an item: the first people who used the channel typed `/approve`, and the
 factory stopped the work they wanted to continue. A command never suspends either, on the ticket or, from a person with push access,
 on the pull request; a refused one gets a reply on the ticket with the reason. A ticket command may also be the word alone. It then
-binds the one open gate as the factory reads the comment, and only when the comment is newer than that gate, so a late
-delivery cannot approve a text its writer never saw. The long form keeps its exact check. An unreadable permission gives
+binds the one open gate as the factory reads the comment, and only when the comment is more than 30 seconds newer than that gate.
+The tracker stamps the comment and the factory stamps the gate, so this is an assumption about two clocks and not a proof: a comment
+written before the gate can still pass when the tracker's clock is more than 30 seconds ahead and the delivery is late too. Only the
+long form names what its writer read, and it keeps its exact check. The factory does not order the comment against its own comment
+on the ticket, because most decisions post none. Every offered command is bound to one gate, and a comment that waited until that
+gate ended is sent without it. An unreadable permission gives
 no authority and does not suspend. Only a measured refusal leaves a pull request comment to the takeover rule.
 
 All three channels enter `ResolveGate` and persist `GATE_RESOLVED`. Tracker answers require an exact

@@ -141,6 +141,8 @@ carrying a written specification or plan, bound to the generation and the draft 
 The plan named this migration V97; slice 4 took that number for `ARTIFACT_MISSING`.
 V174 widens the same CHECK with `reply`: the answer to a refused ticket command, bound to the generation. Its id is derived from the
 item, the channel and the delivery, and it commits with that delivery's `work_activity_receipt`, so there is one reply per delivery.
+A comment that offers commands keeps them apart in its encrypted payload (`invitation`: the gate, its version and the text). The outbox adds
+them when it sends the row, while that gate is open, and stores the final text in the same transaction.
 
 What the row holds (slice 6): the dispatcher's claim writes `run_id`, `provisional_digest` and `setup_revision`
 before the send. The automatic retry is a new row, inserted with `DRAFT_RETRY_REQUESTED`, whose `retry_of` names the

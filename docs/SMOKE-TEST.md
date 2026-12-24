@@ -56,7 +56,7 @@ phase, gate, decision and run fields. Suggest stops before BUILD; assisted opens
 autonomous admits a prepared build. Missing artifacts, unavailable capabilities and suspended
 items must remain visible. Tracker answers require `/approve <gate-id> <generation> <artifact>`
 or `/reject` with the same bindings; `-` explicitly binds no artifact. The word alone answers the only open decision
-when the comment is newer than it. Ordinary comments do not
+when the comment is more than 30 seconds newer than it. Ordinary comments do not
 approve and do not suspend. A suspended item's resume needs a note and fresh evidence; a retired item cannot resume.
 Any new live TEST canary requires its exact identity and cleanup to be recorded before insertion.
 

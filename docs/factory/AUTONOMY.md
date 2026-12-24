@@ -316,7 +316,7 @@ list of allowed people.
 | Form | What it needs |
 |---|---|
 | `/approve <gate-id> <generation> <artifact>` or `/reject` with the same values | The values of the open decision. `-` stands for no artifact. The dashboard shows the command. The factory's comment with a specification, a plan or a preparation ends with both, when that text opens a decision |
-| `/approve` or `/reject` alone, in lower case | Exactly one open decision on the item, and a comment written after that decision opened. It answers the version and the artifact that are open when the factory reads the comment |
+| `/approve` or `/reject` alone, in lower case | Exactly one open decision on the item, and a comment written more than 30 seconds after that decision opened. It answers the version and the artifact that are open when the factory reads the comment |
 
 On a decision about a failed or unproven check, `/approve` means **Retry build** and `/reject` means **Stop**.
 Ordinary words never answer a decision, and no comment on the ticket suspends the item (artyomsv/code-spire#614).
@@ -332,15 +332,26 @@ Ordinary words never answer a decision, and no comment on the ticket suspends th
 "Recorded" is a receipt of the delivery. The state, the generation, the open decision and the reservation do not change.
 A deleted or moved ticket is not a comment: it still retires the item in every state.
 
+**Which form to use.** The short form trusts two clocks, the tracker's and the factory's. The 30 seconds cover a normal difference.
+The complete command names the exact text, so it is the safe one when the decision has just changed.
+
+**The account that the factory writes with.** If a person writes as the account the source uses now, or as the one recorded with the item,
+only the complete command counts, and only when that account is on the list of allowed people. The short form is recorded as a comment of
+the factory, and a refused command from that account gets no reply. Give the factory its own account.
+
+**An edited comment on Jira** counts only when its author wrote the last text too. GitHub and GitLab report an edit as an edit, and the factory
+does not read it.
+
 **Jira Cloud** sends no signed comments, so the factory reads them itself, and only while an item is at work or waits. A comment on a
 completed, retired or idle `not_eligible` item is not read, and neither is one written before the item last became
 active. Such a comment gets no receipt and no reply. A comment on another Jira product is never read.
 
 **A refused command** gets one reply on the ticket with the reason and, while a decision that a ticket can answer is open,
 the right command to copy. Reasons are a command that is not complete, a decision that is answered, expired or not of this item, another
-generation or artifact, no open decision, more than one, a comment that is not newer than the decision or that has no
+generation or artifact, no open decision, more than one, a comment that is not more than 30 seconds newer than the decision or that has no
 time, a protected-path decision (dashboard only), and `/fix`, `/review` or `/finding`, which work on the pull request. The
-reply never quotes the comment. The factory never replies to its own account, and never twice to one delivery. A tracker
+reply never quotes the comment. The factory never replies to its own account, and never twice to one delivery.
+A comment that waits while its decision is answered, replaced or expired is sent without the commands. A tracker
 to which the factory cannot write comments gets no reply.
 
 ### Approval deadlines and protected-path refusals

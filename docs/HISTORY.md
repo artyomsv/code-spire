@@ -4899,7 +4899,7 @@ On Kubernetes a store that is not on a public address on port 443 or 80 needs `r
 dashboard or a comment on the pull request. The gateway and the orchestrator may be updated in either order, but use
 the new forms only when both are new. While the orchestrator is the older one, each ticket comment that is not the complete command
 still pauses the item and closes its open decision, `/approve` alone too. While the gateway is the older one, `/approve` alone
-answers nothing, and a command on the pull request can still pause the item: each one other than `/fix`, and `/fix` in a
+on a GitHub or GitLab ticket answers nothing (the orchestrator reads Jira Cloud itself, so there it works at once), and a command on the pull request can still pause the item: each one other than `/fix`, and `/fix` in a
 review thread on GitHub. The complete command on the ticket works all the time. To go back with the orchestrator, let the ticket
 replies be sent first: an older one treats a waiting `reply` row as a phase comment.
 
@@ -5014,9 +5014,9 @@ complete command, which stood on the dashboard alone. Everything else was a take
 with an old digest, `/fix`, and a question. A comment even suspended an item that the factory had never started.
 
 Now a comment on a ticket changes nothing unless it is a command that answers the open decision. The word alone answers the one open
-decision when the comment is newer than it. The comments with a specification, a plan and a preparation end with the complete
+decision when the comment is more than 30 seconds newer than it. The comments with a specification, a plan and a preparation end with the complete
 commands. A refused command gets one reply with the reason and the right command. On the pull request, a command of
-a person with push access is no takeover either, and `/approve` there is answered on the ticket. V174 adds the `reply` class to
+a person with push access is no takeover either (the `/fix` list decides `/fix` only), and `/approve` there is answered on the ticket. V174 adds the `reply` class to
 the tracker outbox. Nothing was tried live ([UNVERIFIED.md](UNVERIFIED.md), "Commands on the ticket").
 
 ## 2026-12-23 — Factory activity sender attribution
