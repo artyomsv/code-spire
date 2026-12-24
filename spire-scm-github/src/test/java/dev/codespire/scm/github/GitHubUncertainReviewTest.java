@@ -93,6 +93,50 @@ class GitHubUncertainReviewTest {
         server.verify(0, getRequestedFor(urlEqualTo(REVIEWS + "?per_page=100&page=3")));
     }
 
+    /** A request's own limit starts again at each redirect, so the whole page read needs one. */
+    @Test
+    void theRedirectOfAPageSharesItsLimit() {
+        server.stubFor(get(urlEqualTo(REVIEWS_PAGE_1)).willReturn(aResponse().withStatus(302)
+                .withHeader("Location", server.baseUrl() + "/TEST-moved").withFixedDelay(700)));
+        server.stubFor(get(urlEqualTo("/TEST-moved")).willReturn(okJson("[]").withFixedDelay(700)));
+        GitHubReviewReads reads = new GitHubReviewReads(client, PULL, Duration.ofSeconds(1));
+        assertThrows(UncheckedIOException.class, reads::reviews);
+    }
+
+    /** A request's own limit ends when the headers arrive; a body that comes slowly must not outlive the look. */
+    @Test
+    void theBodyOfAPageSharesItsLimit() {
+        server.stubFor(get(urlEqualTo(REVIEWS_PAGE_1)).willReturn(okJson("[{\"id\":1}]").withChunkedDribbleDelay(4, 3_000)));
+        GitHubReviewReads reads = new GitHubReviewReads(client, PULL, Duration.ofSeconds(1));
+        assertThrows(UncheckedIOException.class, reads::reviews);
+    }
+
+    /** A proxy's notice with HTTP 200 is not an empty list: read as one, it would post a second review. */
+    @Test
+    void anAnswerThatIsNoListIsNotReadAsNoReview() {
+        for (String answer : List.of("{\"message\":\"TEST maintenance\"}", "null", "")) {
+            server.stubFor(get(urlEqualTo(REVIEWS_PAGE_1)).willReturn(okJson(answer)));
+            assertThrows(UncheckedIOException.class, () -> sink.findReview(REPO, 42, HEAD, BODY_ONLY), answer);
+        }
+    }
+
+    /** Another host's login would search for the wrong bot, miss the saved review and post a second one. */
+    @Test
+    void theLoginIsNotTakenFromAnotherHost() {
+        WireMockServer other = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+        other.start();
+        try {
+            other.stubFor(get(urlEqualTo("/user")).willReturn(okJson("{\"login\":\"TEST-other\"}")));
+            server.stubFor(get(urlEqualTo("/user")).willReturn(aResponse().withStatus(302)
+                    .withHeader("Location", other.baseUrl() + "/user")));
+            stubOwnReview(511);
+            assertThrows(GitHubApiException.class, () -> new GitHubCommentSink(client).findReview(REPO, 42, HEAD, BODY_ONLY));
+            other.verify(0, getRequestedFor(urlEqualTo("/user")));
+        } finally {
+            other.stop();
+        }
+    }
+
     /** GitHub gave the review its id, so a comment list that cannot be read must not lose it. */
     @Test
     void aCreatedReviewWhoseCommentsCannotBeReadIsKept() {

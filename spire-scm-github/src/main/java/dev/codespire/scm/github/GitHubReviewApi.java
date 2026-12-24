@@ -54,7 +54,8 @@ final class GitHubReviewApi {
         String path = reviewsPath(repo, prId);
         JsonNode created;
         try {
-            created = client.withRequestLimit(CommentSink.REVIEW_POST_TIMEOUT).postJson(path, body);
+            created = TimedCall.within(CommentSink.REVIEW_POST_TIMEOUT, "POST " + path,
+                    () -> client.withRequestLimit(CommentSink.REVIEW_POST_TIMEOUT).postJson(path, body));
         } catch (GitHubApiException e) {
             throw classify(e, review);
         }

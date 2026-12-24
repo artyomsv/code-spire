@@ -2,11 +2,14 @@ package dev.codespire.scm.github;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Duration;
 
 /** The bot's own login: the one the registry gave, else what GitHub says about the token. */
 final class GitHubBotLogin {
 
     private static final System.Logger LOG = System.getLogger(GitHubBotLogin.class.getName());
+
+    private static final Duration LIMIT = Duration.ofSeconds(10);
 
     private final GitHubClient client;
     private final String brokered;
@@ -59,8 +62,9 @@ final class GitHubBotLogin {
         }
     }
 
+    /** From the configured forge only: a name from another host would miss the bot's own review. */
     private String read() {
-        return client.getJson("/user").path("login").asText("");
+        return TimedCall.within(LIMIT, "GET /user", () -> client.getIdentityJson("/user")).path("login").asText("");
     }
 
     /** Never the message: it can hold a part of the forge's answer. */

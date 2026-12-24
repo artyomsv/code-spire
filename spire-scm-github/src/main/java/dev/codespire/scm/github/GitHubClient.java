@@ -79,9 +79,10 @@ public class GitHubClient {
         return parse(send("GET", path, JSON_MEDIA, null));
     }
 
-    /** {@link #getJson} that waits no longer than {@code left}, nor than this client's own limit. */
+    /** {@link #getJson} that ends within {@code left}, its redirects and body included. */
     JsonNode getJsonWithin(String path, Duration left) {
-        return (left.compareTo(limit) < 0 ? withRequestLimit(left) : this).getJson(path);
+        GitHubClient bounded = left.compareTo(limit) < 0 ? withRequestLimit(left) : this;
+        return TimedCall.within(left, "GET " + path, () -> bounded.getJson(path));
     }
 
     /** Identity and permission evidence may never be supplied by a redirected foreign origin. */

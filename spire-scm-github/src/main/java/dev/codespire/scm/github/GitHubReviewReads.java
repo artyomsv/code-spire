@@ -5,6 +5,7 @@ import dev.codespire.contract.scm.InlineAnchor;
 import dev.codespire.contract.scm.ReviewSubmission.InlineComment;
 import dev.codespire.contract.scm.Side;
 
+import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
@@ -97,6 +98,11 @@ final class GitHubReviewReads {
             throw new UncheckedIOException(new HttpTimeoutException("GitHub API GET " + path
                     + " was not made: the reads before it used the whole time limit"));
         }
-        return client.getJsonWithin(path, left);
+        JsonNode page = client.getJsonWithin(path, left);
+        if (!page.isArray()) {
+            // For example a proxy's notice with HTTP 200. Read as an empty page, it would mean "no review".
+            throw new UncheckedIOException(new IOException("GitHub API GET " + path + " did not answer a list"));
+        }
+        return page;
     }
 }
