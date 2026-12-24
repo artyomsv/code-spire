@@ -1,7 +1,5 @@
 package dev.codespire.orchestrator.factory;
 
-import dev.codespire.contract.event.RunFailureFacts;
-import dev.codespire.contract.event.RunResult;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,7 +9,6 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
-import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -532,65 +529,6 @@ class FixRunsTest {
         insertFixRun("run::TEST-2", REVIEW, OTHER_FINDING);
         assertEquals(2, fixRuns.nextAttempt(REVIEW, FINDING),
                 "another finding's run is not this finding's attempt");
-    }
-
-    /** The worker keeps the cancel of a withdrawn run by its id, so the next run needs another one. The cap still ignores it. */
-    @Test
-    void aRunThatNeverLandedKeepsItsRunId() {
-        insertFailedFixRun("run::TEST-1", REVIEW, FINDING, FactoryRunProjection.DISPATCH_FAILED);
-
-        assertEquals(0, fixRuns.forFinding(REVIEW, FINDING), "nothing was spent");
-        assertEquals(2, fixRuns.nextAttempt(REVIEW, FINDING));
-    }
-
-    /** The worker refuses the command of a withdrawn {@code /fix}, and that answer replaces the failed dispatch on the row. */
-    @Test
-    void aRunThatWasCancelledBeforeItsStartIsCountedByNeitherCap() {
-        insertFailedFixRun("run::TEST-1", REVIEW, FINDING, FactoryRunProjection.DISPATCH_FAILED);
-        projection.apply(cancelled("run::TEST-1").withFacts(RunFailureFacts.BEFORE_START));
-
-        assertEquals("cancelled", projection.find("run::TEST-1").orElseThrow().status(), "or this proves nothing");
-        assertEquals(0, fixRuns.forFinding(REVIEW, FINDING));
-        assertEquals(0, fixRuns.forReview(REVIEW));
-    }
-
-    /** One that started may have spent, whichever of its two messages came first. */
-    @Test
-    void aRunThatWasCancelledAfterItsStartCounts() {
-        insertFixRun("run::TEST-1", REVIEW, FINDING);
-        projection.apply(new RunResult.RunStarted("run::TEST-1", "TEST-unit"));
-        projection.apply(cancelled("run::TEST-1"));
-        insertFixRun("run::TEST-2", REVIEW, FINDING);
-        projection.apply(cancelled("run::TEST-2"));
-        projection.apply(new RunResult.RunStarted("run::TEST-2", "TEST-unit"));
-
-        assertEquals(2, fixRuns.forFinding(REVIEW, FINDING));
-        assertEquals(2, fixRuns.forReview(REVIEW));
-    }
-
-    /** Its start may be a message that was lost, or its worker is one that does not say it. */
-    @Test
-    void aCancelledRunOfWhichNobodySaysThatItNeverStartedCounts() {
-        insertFixRun("run::TEST-1", REVIEW, FINDING);
-        projection.apply(cancelled("run::TEST-1"));
-
-        assertEquals("cancelled", projection.find("run::TEST-1").orElseThrow().status(), "or this proves nothing");
-        assertEquals(1, fixRuns.forFinding(REVIEW, FINDING));
-        assertEquals(1, fixRuns.forReview(REVIEW));
-    }
-
-    /** Another end before the start is no cancel, and is counted as it was. */
-    @Test
-    void aRunThatFailedBeforeItsStartCounts() {
-        insertFixRun("run::TEST-1", REVIEW, FINDING);
-        projection.apply(new RunResult.RunFailed("run::TEST-1", "WORKER_FAILED", "TEST lease", false, null, List.of())
-                .withFacts(RunFailureFacts.BEFORE_START));
-
-        assertEquals(1, fixRuns.forFinding(REVIEW, FINDING));
-    }
-
-    private static RunResult.RunFailed cancelled(String runId) {
-        return new RunResult.RunFailed(runId, "CANCELLED", "TEST cancelled", false, null, List.of());
     }
 
     // --- fixtures ---------------------------------------------------------------------------

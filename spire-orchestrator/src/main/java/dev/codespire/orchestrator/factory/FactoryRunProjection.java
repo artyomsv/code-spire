@@ -1142,11 +1142,7 @@ public class FactoryRunProjection {
                 ready.work().workItemId(), ready.work().generation(), ready.work().buildAttemptId(),ready.work().preparationBinding());
     }
 
-    /**
-     * A specification or plan run handed back its artifact (M4 slice 3): it did what it was for, and pushed nothing.
-     * The text itself is not stored here; the draft's own effect row holds it, encrypted (slice 6).
-     */
-    /** A read-only run's answer (a draft or a review): it finished with nothing pushed. */
+    /** A read-only run's answer (a draft or a review), with nothing pushed. A draft's own effect row holds its text, encrypted. */
     private void answered(String runId, long activeWallSeconds) {
         update("UPDATE factory_run SET status = ?, pushed_ref = NULL, active_wall_seconds = ?, failure_cause = NULL,"
                         + " failure_detail = NULL, failure_facts = NULL, ended_at = now() WHERE run_id = ? AND " + LIVE,

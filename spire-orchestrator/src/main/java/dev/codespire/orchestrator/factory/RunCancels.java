@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.factory;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.orchestrator.pipeline.BrokerAckFailure;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -23,11 +24,16 @@ import org.jboss.logging.Logger;
  * waiting, and a run that starts all the same is still told by its start. A build that waits at its checkpoint gets a cancel
  * that the broker never took once, which binds its later publication, and none again: a repeat could meet a publication that
  * a person allowed since. A cancel twice is the same as once, and it belongs to its run id for good, as it does at the worker.
+ *
+ * <p>This is for the runs that a person or a review fix cancels. A harness review's cancel is sent once and not stored.
  */
 @ApplicationScoped
 public class RunCancels {
 
     private static final Logger LOG = Logger.getLogger(RunCancels.class);
+
+    /** Far below the size of a message, so a cancel that is stored can always be sent. */
+    static final int MAX_REASON_CHARS = 2_000;
 
     private static final String AGAIN = "30 seconds";
 
@@ -37,6 +43,17 @@ public class RunCancels {
             + FactoryRunProjection.LIVE + " AND (c.sent_at IS NULL OR r.status <> '" + FactoryRunProjection.AWAITING_DELIVERY
             + "' AND c.sent_at < now() - interval '" + AGAIN + "' AND c.requested_at > now() - interval '" + WINDOW + "')"
             + " ORDER BY c.sent_at NULLS FIRST, c.requested_at LIMIT 20";
+
+    /**
+     * The run's row is locked before the cancel's own, as a review fix that withdraws the run does ({@link #record} with
+     * that lock already held). The foreign key alone would lock it after, and the two could wait for each other.
+     */
+    private static final String STORE = "WITH run AS (SELECT run_id FROM factory_run WHERE run_id = ? FOR KEY SHARE)"
+            + " INSERT INTO run_cancel(run_id, reason) SELECT run_id, CAST(? AS TEXT) FROM run"
+            + " ON CONFLICT (run_id) DO UPDATE SET reason = EXCLUDED.reason, requested_at = now(), sent_at = NULL";
+
+    /** What the broker did with a cancel. REFUSED is this one message for certain, and says nothing about the next one. */
+    private enum Sent { TAKEN, REFUSED, NOT_TAKEN }
 
     @Inject
     DataSource dataSource;
@@ -56,11 +73,12 @@ public class RunCancels {
 
     /** In the caller's transaction, and sent by nobody before its commit. The caller sends it then, or {@link #sweep} does. */
     public static void record(Connection c, String runId, String reason) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("INSERT INTO run_cancel(run_id, reason) VALUES (?, ?)"
-                + " ON CONFLICT (run_id) DO UPDATE SET reason = EXCLUDED.reason, requested_at = now(), sent_at = NULL")) {
+        try (PreparedStatement ps = c.prepareStatement(STORE)) {
             ps.setString(1, runId);
             ps.setString(2, reason);
-            ps.executeUpdate();
+            if (ps.executeUpdate() != 1) {
+                throw new IllegalStateException("there is no run " + runId + " to cancel");
+            }
         }
     }
 
@@ -84,30 +102,37 @@ public class RunCancels {
      * @return whether the broker took it now; a broker that did not is no exception
      */
     public boolean send(String runId) {
-        String reason = reasonOf(runId);
-        if (reason == null || !isTaken(new RunCommand.CancelRun(runId, reason))) {
-            return false;
-        }
-        markSent(runId);
-        return true;
+        return tried(runId) == Sent.TAKEN;
     }
 
-    private boolean isTaken(RunCommand.CancelRun cancel) {
+    private Sent tried(String runId) {
+        String reason = reasonOf(runId);
+        if (reason == null) {
+            return Sent.REFUSED; // The run was removed, and its cancel with it.
+        }
+        Sent sent = offered(new RunCommand.CancelRun(runId, reason));
+        if (sent == Sent.TAKEN) {
+            markSent(runId);
+        }
+        return sent;
+    }
+
+    private Sent offered(RunCommand.CancelRun cancel) {
         try {
             emitter.control(cancel);
-            return true;
+            return Sent.TAKEN;
         } catch (RuntimeException unsent) {
             LOG.warnf(unsent, "the cancel of run %s was not sent; it is stored and is sent again", cancel.runId());
-            return false;
+            return unsent instanceof BrokerAckFailure answer && !answer.mayHaveLanded() ? Sent.REFUSED : Sent.NOT_TAKEN;
         }
     }
 
-    /** It ends at the first one that is not sent: each more would wait for the same broker. */
+    /** It ends at the first one that a broker which may be away did not take: each more would wait for the same broker. */
     @Scheduled(every = "${spire.run-cancel-interval:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
             skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     public void sweep() {
         for (String runId : due()) {
-            if (!send(runId)) {
+            if (tried(runId) == Sent.NOT_TAKEN) {
                 return;
             }
         }

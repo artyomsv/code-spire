@@ -469,10 +469,7 @@ public sealed interface RunCommand {
             return new VerifyWork(runId, work, attemptId, head, commands, timeoutSeconds, holder, expiresAt);
         }
 
-        /**
-         * When the orchestrator stops waiting for the check, as it stored it with its claim. Null from an older orchestrator:
-         * then the time of the message is all that a worker has.
-         */
+        /** When the orchestrator stops waiting for the check. Null from an older one: then the message's own time counts. */
         public VerifyWork endingAt(java.time.Instant end) {
             return new VerifyWork(runId, work, attemptId, head, commands, timeoutSeconds, store, end);
         }

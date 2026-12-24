@@ -6,17 +6,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.orchestrator.pipeline.BrokerAckFailure;
 import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
+import org.apache.kafka.common.errors.RecordTooLargeException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -42,6 +49,9 @@ class RunCancelsTest {
 
     private boolean isBrokerAway;
 
+    /** The one run whose cancel no broker will ever take. */
+    private String refused;
+
     @BeforeEach
     void onlyTheCancelsOfThisTest() {
         execute("DELETE FROM run_cancel");
@@ -49,6 +59,9 @@ class RunCancelsTest {
             @Override
             public void control(RunCommand command) {
                 tried.add(command.runId());
+                if (command.runId().equals(refused)) {
+                    throw BrokerAckFailure.rejected("TEST-cancel", new RecordTooLargeException("TEST too large"));
+                }
                 if (isBrokerAway) {
                     throw new IllegalStateException("TEST broker away");
                 }
@@ -161,7 +174,8 @@ class RunCancelsTest {
         isBrokerAway = true;
         String run = cancelledRun();
         isBrokerAway = false;
-        becomes(run, "cancelled");
+        runs.apply(new RunResult.RunFailed(run, "CANCELLED", "TEST cancelled", false, null, List.of()));
+        assertEquals("cancelled", runs.find(run).orElseThrow().status());
 
         cancels.sweep();
 
@@ -185,6 +199,69 @@ class RunCancelsTest {
         cancels.sweep();
 
         assertEquals(List.of(unsent), tried);
+    }
+
+    /** It is the first of every sweep, because it was never sent. */
+    @Test
+    void aCancelThatCanNeverBeSentHoldsNoOtherBack() {
+        isBrokerAway = true;
+        refused = cancelledRun();
+        String other = cancelledRun();
+        isBrokerAway = false;
+        tried.clear();
+
+        cancels.sweep();
+
+        assertEquals(List.of(refused, other), tried);
+    }
+
+    @Test
+    void aReasonThatIsTooLongIsRefusedAndNotStored() {
+        String run = queuedRun();
+
+        given().contentType("application/json")
+                .body("{\"reason\":\"" + "x".repeat(RunCancels.MAX_REASON_CHARS + 1) + "\"}")
+                .when().post("/api/runs/" + run + "/cancel").then().statusCode(400);
+
+        cancels.sweep();
+        assertEquals(List.of(), tried);
+    }
+
+    /** A batch locks the run, then stores its cancel. A person who cancels the same run meanwhile must take that order too. */
+    @Test
+    void aPersonAndABatchThatCancelOneRunDoNotWaitForEachOther() throws Exception {
+        String run = queuedRun();
+        try (ExecutorService person = Executors.newSingleThreadExecutor(); Connection batch = dataSource.getConnection()) {
+            batch.setAutoCommit(false);
+            try (PreparedStatement ps = batch.prepareStatement("SELECT 1 FROM factory_run WHERE run_id = ? FOR UPDATE")) {
+                ps.setString(1, run);
+                ps.executeQuery().close();
+            }
+            Future<?> asked = person.submit(() -> cancels.request(run, "TEST-cancel"));
+            untilSomebodyWaitsForTheRun();
+
+            RunCancels.record(batch, run, "TEST-withdrawn");
+            batch.commit();
+
+            asked.get(30, TimeUnit.SECONDS);
+        }
+        assertEquals(List.of(run), tried);
+    }
+
+    private void untilSomebodyWaitsForTheRun() throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (!isSomebodyWaiting()) {
+            assertTrue(System.nanoTime() < deadline, "nobody waited for the row in 30 s");
+            Thread.sleep(20);
+        }
+    }
+
+    private boolean isSomebodyWaiting() throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%run_cancel%'");
+                ResultSet rs = ps.executeQuery()) {
+            return rs.next();
+        }
     }
 
     @Test
