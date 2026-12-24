@@ -75,6 +75,12 @@ export function itemStanding(item: Pick<WorkItemRow, 'workflowStatus' | 'queue' 
   return queuePlace(item) ? 'queued' : standing(item.workflowStatus);
 }
 
+/** The workflow reason as a sentence. While the factory prepares the task from its ticket, that sentence asks a person for nothing. */
+export function itemReason(item: Pick<WorkItemRow, 'reason' | 'preparing'>): string {
+  if (item.preparing && item.reason === 'specification_required') return 'The factory is preparing this task from its ticket.';
+  return workReason(item.reason);
+}
+
 /**
  * Why the item stands where it does, for the list. The health of the automatic preparation is more specific than the
  * workflow reason it sits under: "a specification is required" is true of an empty ticket and of a repository with no
@@ -83,8 +89,7 @@ export function itemStanding(item: Pick<WorkItemRow, 'workflowStatus' | 'queue' 
 export function rowReason(item: Pick<WorkItemRow, 'workflowStatus' | 'queue' | 'reason' | 'preparationHealth' | 'preparing'>): string {
   const place = queuePlace(item);
   if (place) return queueHint(place);
-  if (item.preparing && item.reason === 'specification_required') return 'The factory is preparing this task from its ticket.';
-  return workReason(item.preparationHealth?.reason ?? item.reason);
+  return itemReason({ ...item, reason: item.preparationHealth?.reason ?? item.reason });
 }
 
 /** The position of a phase in the journey; `complete` is past the last phase. */
