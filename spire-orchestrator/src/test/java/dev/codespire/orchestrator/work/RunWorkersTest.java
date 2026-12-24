@@ -10,6 +10,7 @@ import dev.codespire.orchestrator.work.SlotCount.Listing;
 import dev.codespire.orchestrator.work.SlotCount.Worker;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
+import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -56,7 +57,11 @@ class RunWorkersTest {
     }
 
     private Map<String, Boolean> listed() throws SQLException {
-        return worker().listings().stream().collect(Collectors.toMap(Listing::holdId, Listing::isHeld));
+        return listed(worker());
+    }
+
+    private static Map<String, Boolean> listed(Worker worker) {
+        return worker.listings().stream().collect(Collectors.toMap(Listing::holdId, Listing::isHeld));
     }
 
     @Test
@@ -126,6 +131,51 @@ class RunWorkersTest {
         assertEquals(List.of(), worker().partitions());
         assertTrue(worker().isStopped());
         assertEquals(Map.of("TEST-a", true), listed());
+    }
+
+    /** Else the worker is new and its list is old, and a run that it took counts for nobody. */
+    @Test
+    void aListThatCannotBeStoredKeepsTheWholeOldStatus() throws SQLException {
+        says(1, List.of("TEST-a"));
+
+        String refusedByTheDatabase = "TEST-\0";
+        statuses.keep(new RunWorkerStatus(WORKER, "DOCKER", 2, 2, Instant.EPOCH, List.of(9), List.of(refusedByTheDatabase), false));
+
+        assertEquals(List.of(3, 5), worker().partitions());
+        assertEquals(Map.of("TEST-a", true), listed());
+    }
+
+    @Test
+    void aStatusThatArrivesDuringAReadIsNotHalfRead() throws SQLException {
+        says(1, List.of("TEST-a"));
+        RunWorkerStatus next = new RunWorkerStatus(WORKER, "DOCKER", 0, 2, Instant.EPOCH, List.of(), List.of("TEST-b"), true);
+
+        try (Connection c = dataSource.getConnection()) {
+            Worker read = SlotRows.workers(afterEachQuery(c, () -> statuses.keep(next))).all().getFirst();
+
+            assertEquals(List.of(3, 5), read.partitions());
+            assertEquals(Map.of("TEST-a", true), listed(read));
+        }
+        assertEquals(Map.of("TEST-a", false, "TEST-b", true), listed(), "guards the guard: the status did arrive");
+    }
+
+    private static Connection afterEachQuery(Connection real, Runnable arrival) {
+        return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class},
+                (proxy, method, given) -> {
+                    Object answer = method.invoke(real, given);
+                    return answer instanceof PreparedStatement statement ? afterEachQuery(statement, arrival) : answer;
+                });
+    }
+
+    private static PreparedStatement afterEachQuery(PreparedStatement real, Runnable arrival) {
+        return (PreparedStatement) Proxy.newProxyInstance(PreparedStatement.class.getClassLoader(),
+                new Class<?>[] {PreparedStatement.class}, (proxy, method, given) -> {
+                    Object answer = method.invoke(real, given);
+                    if (method.getName().equals("executeQuery")) {
+                        arrival.run();
+                    }
+                    return answer;
+                });
     }
 
     @Test
