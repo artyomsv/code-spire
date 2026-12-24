@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.store.SealedBuildStore;
+import dev.codespire.secrets.WithoutText;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.time.Duration;
@@ -33,6 +34,9 @@ public class StoredBuilds {
     /** How long a second and a third question wait. Not final: a test does not wait. */
     Duration pause = Duration.ofSeconds(2);
 
+    /** One pass begins with no further disk after this time: a try may read a whole object. Not final, for a test. */
+    Duration passLimit = Duration.ofMinutes(1);
+
     /** Keeps the stores that a command brought: they have the newest keys, and a worker may never have heard of them. */
     void learn(String runId, SealedBuildStore... sent) {
         for (SealedBuildStore store : sent) {
@@ -52,9 +56,49 @@ public class StoredBuilds {
         return confirmed(runId).map(stored -> calls.ask(stored.storeId(), stored.name())).orElse(StoreAnswer.ON_DISK);
     }
 
+    /** @throws RuntimeException when this worker does not know the store of this build */
+    boolean isPlain(String runId) {
+        return calls.isPlain(confirmed(runId).orElseThrow().storeId());
+    }
+
     /**
-     * Whether the store says now that it has the whole object: with the size that it confirmed before. Asked before the
-     * last other copy goes, so a store that gives no answer has not said it.
+     * Whether the disk of this build may go, which is the last other copy. Its store must have the whole object now. Over
+     * plain {@code http} somebody on the way can read the link that wrote the object, and put another one of the same size
+     * in its place. So there the disk stays until no new upload can start with that link, and until the object then opened
+     * with the build's own key. What is left: a store checks a link when an upload starts, so one that started in time and
+     * is still sent after the margin of {@link KeptWorkUploads#linkLifeAfterConfirmation} can replace the object later.
+     *
+     * @param gateLife how long the gate of a build may run, which had such a link
+     * @throws RuntimeException when this worker does not know the store, or the row cannot be read
+     */
+    boolean mayReplaceTheDisk(String runId, Duration gateLife) {
+        if (confirmed(runId).isEmpty()) {
+            return false;
+        }
+        if (!isPlain(runId)) {
+            return isWhole(runId);
+        }
+        return objects.wasStoredBefore(runId, KeptWorkUploads.linkLifeAfterConfirmation(gateLife))
+                && isWhole(runId) && isOpened(runId);
+    }
+
+    private boolean isOpened(String runId) {
+        try {
+            if (calls.opens(objects.find(runId).orElseThrow())) {
+                return true;
+            }
+            LOG.warnf("run %s: what its build store has does not open as this build, or was cut while it was read; its disk"
+                    + " stays", runId);
+        } catch (RuntimeException unanswered) {
+            LOG.warnf(WithoutText.of(unanswered), "run %s: its object in the build store could not be read (%s); its disk"
+                    + " stays", runId, BuildStoreCalls.nameOf(unanswered));
+        }
+        return false;
+    }
+
+    /**
+     * Whether the store says now that it has the whole object: with the size that it confirmed before. A store that gives no
+     * answer has not said it. Every other answer than yes is logged here.
      */
     boolean isWhole(String runId) {
         Optional<HeldObject.Place> stored = confirmed(runId);
@@ -63,12 +107,21 @@ public class StoredBuilds {
         }
         OptionalLong expected = objects.storedBytes(runId);
         try {
-            return expected.isPresent()
-                    && expected.equals(calls.size(stored.orElseThrow().storeId(), stored.orElseThrow().name()));
+            OptionalLong there = calls.size(stored.orElseThrow().storeId(), stored.orElseThrow().name());
+            if (expected.isPresent() && expected.equals(there)) {
+                return true;
+            }
+            LOG.warnf("run %s: the build store does not have this whole build: %s now, %s when it was confirmed", runId,
+                    named(there), named(expected));
         } catch (RuntimeException unanswered) {
-            LOG.warnf("run %s: the build store gave no answer (%s)", runId, BuildStoreCalls.nameOf(unanswered));
-            return false;
+            LOG.warnf(WithoutText.of(unanswered), "run %s: the build store did not say whether it has this whole build (%s)",
+                    runId, BuildStoreCalls.nameOf(unanswered));
         }
+        return false;
+    }
+
+    private static String named(OptionalLong size) {
+        return size.isPresent() ? size.getAsLong() + " bytes" : "no object";
     }
 
     /** Asks until the store answers, at most three times: a build that would start from this one fails without it. */
@@ -93,6 +146,11 @@ public class StoredBuilds {
 
     List<String> owedDrops() {
         return disks.owed();
+    }
+
+    /** How long one pass may begin with a further disk. A method, because the bean is reached through its proxy. */
+    Duration passLimit() {
+        return passLimit;
     }
 
     /** @see HeldDisks#drop */

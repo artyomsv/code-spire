@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import org.junit.jupiter.api.AfterEach;
@@ -181,6 +182,9 @@ abstract class BuildStoreKindCase {
         reads.objects = inMemory();
         reads.calls = calls;
         reads.runtime = arm;
+        reads.stored = new StoredBuilds();
+        reads.stored.objects = reads.objects;
+        reads.stored.calls = calls;
         return reads;
     }
 
@@ -197,6 +201,11 @@ abstract class BuildStoreKindCase {
 
             @Override Optional<HeldObject.Place> confirmed(String run) {
                 return confirmed.containsKey(run) ? Optional.of(new HeldObject.Place(STORE, objectOf(run))) : Optional.empty();
+            }
+
+            @Override OptionalLong storedBytes(String run) {
+                Long bytes = confirmed.get(run);
+                return bytes == null ? OptionalLong.empty() : OptionalLong.of(bytes);
             }
 
             @Override boolean stored(String run, long bytes) {

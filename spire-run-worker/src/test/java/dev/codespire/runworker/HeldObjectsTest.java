@@ -113,9 +113,16 @@ class HeldObjectsTest extends HeldObjectCase {
         assertEquals(List.of(inStore), owed);
         assertFalse(owed.contains(onDisk));
         assertFalse(disks.drop(inStore, () -> false), "the arm did not remove it");
+        assertEquals(List.of(), ofThisTest(disks.owed()), "a try may read a whole object, so the next one waits a minute");
+        aMinutePasses(inStore);
         assertEquals(List.of(inStore), ofThisTest(disks.owed()));
         assertTrue(disks.drop(inStore, () -> true));
+        aMinutePasses(inStore);
         assertEquals(List.of(), ofThisTest(disks.owed()));
+    }
+
+    private void aMinutePasses(String build) throws SQLException {
+        execute("UPDATE runworker.work_run SET release_checked_at=now()-interval '61 seconds' WHERE run_id=?", build);
     }
 
     /** Its object is the only copy from here, so it lives exactly as long as the build. */

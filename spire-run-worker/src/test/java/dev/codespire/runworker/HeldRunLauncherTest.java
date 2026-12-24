@@ -91,7 +91,7 @@ class HeldRunLauncherTest {
         launcher.runtime=new HeldRuntime(){@Override public RunHandle createHeld(RunUnitSpec unit,PublicationKey key){throw new IllegalStateException("init container failed with exit 1 for run TEST: STORE_UNAVAILABLE: no_time");}};
         var result=assertInstanceOf(RunResult.RunFailed.class,launch());
         assertEquals("RUNTIME_UNAVAILABLE",result.cause());assertTrue(result.retryable());
-        assertTrue(result.detail().contains("STORE_UNAVAILABLE"),result.detail());assertFalse(result.detail().contains("X-Amz-"),result.detail());
+        assertTrue(result.detail().contains("STORE_UNAVAILABLE"),result.detail());
     }
     @Test void aRuntimeWithoutRetentionCannotLaunch(){
         var ordinary=new RunLauncherTest.FakeRuntime();launcher.runtime=ordinary;

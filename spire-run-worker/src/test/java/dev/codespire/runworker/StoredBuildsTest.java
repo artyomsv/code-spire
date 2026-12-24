@@ -25,6 +25,12 @@ class StoredBuildsTest {
     private int asked;
     private OptionalLong size = OptionalLong.of(4096);
     private RuntimeException sizeFailure;
+    private boolean isPlain;
+    private boolean isLinkOver;
+    private Duration askedAge;
+    private boolean isWhatTheGateSent = true;
+    private RuntimeException readFailure;
+    private int read;
     private final StoredBuilds stored = new StoredBuilds();
 
     @BeforeEach
@@ -37,6 +43,15 @@ class StoredBuildsTest {
 
             @Override OptionalLong storedBytes(String runId) {
                 return OptionalLong.of(4096);
+            }
+
+            @Override boolean wasStoredBefore(String runId, Duration age) {
+                askedAge = age;
+                return isLinkOver;
+            }
+
+            @Override Optional<HeldObject> find(String runId) {
+                return Optional.of(new HeldObject(runId, FakeStoredBuilds.STORE, "TEST-object", "TEST-data-key"));
             }
         };
         stored.calls = new BuildStoreCalls() {
@@ -51,6 +66,19 @@ class StoredBuildsTest {
                     throw sizeFailure;
                 }
                 return size;
+            }
+
+            @Override boolean isPlain(UUID storeId) {
+                return isPlain;
+            }
+
+            @Override boolean opens(HeldObject object) {
+                assertEquals(RUN, object.runId());
+                read++;
+                if (readFailure != null) {
+                    throw readFailure;
+                }
+                return isWhatTheGateSent;
             }
         };
     }
@@ -83,6 +111,65 @@ class StoredBuildsTest {
 
         assertFalse(stored.isWhole(RUN));
         assertEquals(0, asked);
+    }
+
+    /** With TLS nobody saw the link, so the size is enough and nothing is downloaded. */
+    @Test
+    void anEncryptedStoreReplacesTheDiskAtOnce() {
+        assertTrue(stored.mayReplaceTheDisk(RUN, Duration.ZERO));
+        assertEquals(0, read);
+
+        size = OptionalLong.of(4095);
+        assertFalse(stored.mayReplaceTheDisk(RUN, Duration.ZERO));
+        isConfirmed = false;
+        assertFalse(stored.mayReplaceTheDisk(RUN, Duration.ZERO));
+    }
+
+    /** Whoever saw the link can still write, so what the store has now proves nothing. It is not asked. */
+    @Test
+    void aPlainStoreDoesNotReplaceTheDiskWhileALinkCanWrite() {
+        isPlain = true;
+
+        assertFalse(stored.mayReplaceTheDisk(RUN, Duration.ofMinutes(10)));
+
+        assertEquals(0, asked);
+        assertEquals(0, read);
+        assertEquals(Duration.ofMinutes(45), askedAge, "the longest link lives 30 minutes, and the clocks differ");
+        stored.mayReplaceTheDisk(RUN, Duration.ofHours(1));
+        assertEquals(Duration.ofMinutes(75), askedAge, "a gate may have had a link for longer");
+    }
+
+    @Test
+    void aPlainStoreReplacesTheDiskOnceTheObjectOpened() {
+        isPlain = true;
+        isLinkOver = true;
+
+        assertTrue(stored.mayReplaceTheDisk(RUN, Duration.ZERO));
+        assertEquals(1, read);
+    }
+
+    /** The size is right in both. */
+    @Test
+    void anObjectOfAPlainStoreThatDoesNotOpenLeavesTheDisk() {
+        isPlain = true;
+        isLinkOver = true;
+        isWhatTheGateSent = false;
+        assertFalse(stored.mayReplaceTheDisk(RUN, Duration.ZERO));
+
+        isWhatTheGateSent = true;
+        readFailure = new ObjectStoreException(StoreFault.UNREACHABLE);
+        assertFalse(stored.mayReplaceTheDisk(RUN, Duration.ZERO));
+        assertEquals(2, read);
+    }
+
+    @Test
+    void aPlainStoreWithAnObjectOfAnotherSizeIsNotRead() {
+        isPlain = true;
+        isLinkOver = true;
+        size = OptionalLong.of(4095);
+
+        assertFalse(stored.mayReplaceTheDisk(RUN, Duration.ZERO));
+        assertEquals(0, read);
     }
 
     @Test

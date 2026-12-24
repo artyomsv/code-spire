@@ -131,8 +131,11 @@ public final class S3TestServer implements AutoCloseable {
         byte[] sent = new byte[TOO_LARGE_FOR_THE_NAMES];
         try {
             admin.putObject(request -> request.bucket(BUCKET).key("TEST-resumed"), RequestBody.fromBytes(sent));
-            return admin.getObjectAsBytes(request -> request.bucket(BUCKET).key("TEST-resumed")).asByteArray().length
-                    == sent.length;
+            int given = admin.getObjectAsBytes(request -> request.bucket(BUCKET).key("TEST-resumed")).asByteArray().length;
+            if (given != sent.length && Instant.now().isAfter(end)) {
+                throw new IllegalStateException("the S3 test server gave " + given + " bytes of an object of " + sent.length);
+            }
+            return given == sent.length;
         } catch (SdkException e) {
             if (Instant.now().isAfter(end)) {
                 throw e;

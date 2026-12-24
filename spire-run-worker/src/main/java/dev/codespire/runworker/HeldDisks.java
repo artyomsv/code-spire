@@ -32,12 +32,17 @@ public class HeldDisks {
     @Inject
     RunRuntime runtime;
 
-    /** Builds of this arm: the least recently tried first, each stamped as tried now. */
+    /**
+     * Builds of this arm: the least recently tried first, each stamped as tried now. One that was tried less than a minute
+     * ago waits, because a try may read a whole object. The builds of one pass get the same stamp and the pass may end
+     * before the last of them, so the order among them is a new one each time.
+     */
     List<String> owed() {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 WITH due AS (
                     SELECT run_id FROM runworker.work_run WHERE %s AND held_by=?
-                    ORDER BY release_checked_at NULLS FIRST LIMIT ? FOR UPDATE SKIP LOCKED)
+                        AND (release_checked_at IS NULL OR release_checked_at < now() - interval '1 minute')
+                    ORDER BY release_checked_at NULLS FIRST,random() LIMIT ? FOR UPDATE SKIP LOCKED)
                 UPDATE runworker.work_run w SET release_checked_at=now() FROM due WHERE w.run_id=due.run_id
                 RETURNING w.run_id
                 """.formatted(OWED))) {

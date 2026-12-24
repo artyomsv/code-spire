@@ -66,14 +66,18 @@ final class StoredWork {
     }
 
     /**
-     * Removes from the disk what the store has. A worker that died between the two leaves it to this pass. The store is
-     * asked again first, because the disk is the last other copy.
+     * Removes from the disk what the store has. A worker that died between the two leaves it to this pass, and so does a
+     * store that is called over plain {@code http}. The store is asked again first, because the disk is the last other copy.
      */
     void dropFromDisk(PublicationRuntime publication) {
         if (!publication.dropsKeptWork()) {
             return; // Else each pass would ask the store about builds whose disk stays whatever it says.
         }
+        long began = System.nanoTime();
         for (String id : worker.stored.owedDrops()) {
+            if (worker.registry.isStopping() || System.nanoTime() - began >= worker.stored.passLimit().toNanos()) {
+                return; // Each stays owed. The other work of this pass must not wait for many slow reads.
+            }
             dropOne(publication, id);
         }
     }
@@ -93,9 +97,8 @@ final class StoredWork {
     private void dropOne(PublicationRuntime publication, String id) {
         try {
             Optional<WorkRunStore.Held> held = worker.store.find(id);
-            if (held.isEmpty() || !worker.stored.isWhole(id)) {
-                LOG.warnf("run %s: the build store does not say that it has this whole build, so the disk stays", id);
-                return;
+            if (held.isEmpty() || !worker.stored.mayReplaceTheDisk(id, publication.publishWindow())) {
+                return; // The answer of the store is in the log already. Waiting for the end of a link is no fault.
             }
             PublicationKey key = new PublicationKey(held.orElseThrow().execution().work().publicationKey());
             RunHandle unit = worker.unitOf(id);

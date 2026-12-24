@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RuntimeCallFailedException;
+import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -115,6 +116,42 @@ class StoredWorkDropTest {
 
         assertEquals(0, base.builds.asked);
         assertFalse(base.events.contains("drop"));
+    }
+
+    /** The gate had a link that writes the object, for as long as the arm lets it run. */
+    @Test
+    void theRuleIsToldHowLongAGateMayRun() {
+        base.builds.owedDrops = List.of(run);
+        base.runtime.publishWindow = Duration.ofSeconds(4321);
+
+        base.worker.recover();
+
+        assertEquals(Duration.ofSeconds(4321), base.builds.gateLife);
+    }
+
+    /** Each disk may cost the read of a whole object, and a stopping worker has no time for the next one. */
+    @Test
+    void aWorkerThatStopsDuringAPassBeginsWithNoFurtherDisk() {
+        base.builds.owedDrops = List.of(run, "TEST-second");
+        base.builds.answer = StoreAnswer.THERE;
+        base.builds.whenDropped = () -> base.worker.registry.stop();
+
+        base.worker.recover();
+
+        assertEquals(List.of(run), base.builds.dropped);
+    }
+
+    /** The recovery of other builds waits for this pass. */
+    @Test
+    void aPassThatIsOverItsTimeBeginsWithNoFurtherDisk() {
+        base.builds.owedDrops = List.of(run);
+        base.builds.answer = StoreAnswer.THERE;
+        base.builds.passLimit = Duration.ZERO;
+
+        base.worker.recover();
+
+        assertEquals(0, base.builds.asked);
+        assertEquals(List.of(), base.builds.dropped);
     }
 
     @Test

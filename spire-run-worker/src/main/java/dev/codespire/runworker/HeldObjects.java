@@ -11,6 +11,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -96,6 +97,20 @@ public class HeldObjects {
             ps.setString(1, runId);
             try (ResultSet row = ps.executeQuery()) {
                 return row.next() ? OptionalLong.of(row.getLong(1)) : OptionalLong.empty();
+            }
+        } catch (SQLException e) {
+            throw failed(e);
+        }
+    }
+
+    /** Whether the store confirmed the object of this build longer ago than this, by the clock of the database. */
+    boolean wasStoredBefore(String runId, Duration age) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM runworker.work_run WHERE run_id=? AND stored_at < now() - (? * interval '1 second')")) {
+            ps.setString(1, runId);
+            ps.setLong(2, age.toSeconds());
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
             }
         } catch (SQLException e) {
             throw failed(e);

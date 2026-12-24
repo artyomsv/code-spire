@@ -57,6 +57,9 @@ public class StoredReads {
     BuildStoreCalls calls;
 
     @Inject
+    StoredBuilds stored;
+
+    @Inject
     RunRuntime runtime;
 
     /** Not final: a test answers for a name. */
@@ -143,19 +146,20 @@ public class StoredReads {
     }
 
     /**
-     * The store, when it says that it has the build. Else the disk when that can be read. Else the store again: its container
-     * then says whether the build is gone or the store is only silent. An arm that keeps every disk needs no store.
+     * The store, when it says that it has the whole build. Else the disk when that can be read. Else the store again: its
+     * container then says whether the build is gone or the store is only silent. An arm that keeps every disk needs no store.
+     *
+     * <p>Over plain {@code http} the disk comes first: until it is freed, nobody has opened the object, and somebody on the
+     * way may have replaced it with one of the same size ({@link StoredBuilds#mayReplaceTheDisk}).
      */
     private boolean isReadFromStore(String heldRunId) {
         if (!(runtime instanceof PublicationRuntime publication) || !publication.dropsKeptWork()) {
             return false;
         }
-        Optional<HeldObject.Place> place = objects.confirmed(heldRunId);
-        if (place.isEmpty()) {
+        if (stored.confirmed(heldRunId).isEmpty()) {
             return false;
         }
-        HeldObject.Place stored = place.orElseThrow();
-        return calls.ask(stored.storeId(), stored.name()) == StoreAnswer.THERE || !isOnDisk(publication, heldRunId);
+        return (stored.isWhole(heldRunId) && !stored.isPlain(heldRunId)) || !isOnDisk(publication, heldRunId);
     }
 
     private static boolean isOnDisk(PublicationRuntime publication, String heldRunId) {

@@ -29,6 +29,9 @@ public class KeptWorkUploads {
     /** Longer than an upload may take, and no longer: whoever has the link can write the object. */
     private static final Duration LINK_LIFE = Duration.ofMinutes(30);
 
+    /** The clocks of a store and of the database differ, and an upload that began in time ends later. It has no upper limit. */
+    private static final Duration LINK_MARGIN = Duration.ofMinutes(15);
+
     /** A container says that it sent the build, and the store did not say that it has it. */
     static final String NOT_CONFIRMED = "not_confirmed";
 
@@ -83,6 +86,17 @@ public class KeptWorkUploads {
         }
         seen.notSent(HeldIn.UNREADABLE);
         return Map.of();
+    }
+
+    /**
+     * How long after its confirmation an upload with the link that wrote an object can still start, with the margin. Every
+     * such link is made before the confirmation, and none after it.
+     *
+     * @param gateLife how long a gate may run
+     */
+    static Duration linkLifeAfterConfirmation(Duration gateLife) {
+        Duration longest = gateLife.compareTo(LINK_LIFE) > 0 ? gateLife : LINK_LIFE;
+        return longest.plus(LINK_MARGIN);
     }
 
     HeldIn keep(PublicationRuntime runtime, Kept kept) {
