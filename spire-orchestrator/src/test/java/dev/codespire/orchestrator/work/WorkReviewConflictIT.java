@@ -94,8 +94,10 @@ class WorkReviewConflictIT extends WorkReviewChecksFixture {
         pushed(id, first, built(id, first, FIXED));
         waitingOnConflict(id);
         conflicts(FIXED);
+        String manual = staleManualFix();
         observer.advance(id);
         handedAtReview(id, "review_fix_conflict_limit_reached", FIXED);
+        stillWaits(manual);
         assertEquals("maxRunsPerItem", batchColumn(id, 2, "note"));
         dispatcher.drain();
         assertEquals(2, heldCommands.size());

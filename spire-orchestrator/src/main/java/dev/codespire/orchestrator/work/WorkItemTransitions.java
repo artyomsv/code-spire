@@ -320,6 +320,11 @@ public class WorkItemTransitions {
                 capability.available(item,"intake".equals(item.phase())?"spec":item.phase()),UUID.randomUUID(),mode);
     }
 
+    /** Whether {@code item} would begin its phase now, by the rules that enter it. Nothing is written. */
+    boolean begins(WorkItemEvent item,long historySize,Instant now,WorkItemLifecycle.EntryMode mode) {
+        return "active".equals(enter(item,historySize,false,now,mode).workflowStatus());
+    }
+
     /** Outside a land fix a build proves a fresh checkpoint, which no pull request holds yet. */
     private static boolean builtFresh(WorkExecution proof) {
         return proof.pullRequest()==null;

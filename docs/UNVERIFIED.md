@@ -54,7 +54,9 @@ the files, and `DrainRequestRacesTest` has one test for each race between caller
   approve it, and the result and the clean-up come after that.
 - **A close that takes longer than about 2 seconds is left alone.** If the reading thread hangs, the worker may stay in the group until the broker gives it up,
   after 5 minutes. A command that arrives there meanwhile is refused and waits for the next worker.
-- **A `/fix` that a review fix takes for dead,** after 30 minutes without a start, is cancelled before it is reported as failed. A worker that drains keeps that cancel for the next one.
+- **A `/fix` that a review fix takes for dead,** after 30 minutes without a start, is cancelled before it is reported as failed, and only when that review fix really starts. A worker that drains keeps that cancel for the next one.
+  The broker is asked while the item and the review are locked, so a broker that does not answer holds both for 10 seconds, and the review fix then waits for the next pass.
+  When the database fails between the cancel and the commit, the row still says queued and the cancel is out; the next pass ends it. Read from the code, not tested.
   When no worker at all is up at that moment, nobody reads the cancel, and the new worker runs the `/fix` too. One of the two pushes is then refused, because both expect the
   same head. Not repaired: it needs a cancel that waits for a worker.
 - **A check that was sent just as the drain began,** and that waits longer than its own time limit plus 15 minutes, is reported as `verify_could_not_run`. A person must

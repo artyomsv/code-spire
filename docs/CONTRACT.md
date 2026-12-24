@@ -574,7 +574,7 @@ at most once per generation and reviewed head (`work_review_fix`, V152); a secon
 waits with `review_blockers_open`. A person's `/fix` is refused while a batch is fixing, and a batch waits with `review_fix_waits_for_manual_fix` while a
 `/fix` run of the review may still push. Both read under one transaction lock per review
 (`WorkReviewFixRows.lock`), and a `/fix` checks again after its run is queued. A `/fix` run
-left queued for 30 minutes without starting is cancelled, marked failed and no longer waited for. The wait is read from the item's
+left queued for 30 minutes without starting does not hold a batch back: when the batch starts, that run is cancelled and marked failed. Without a batch (a limit, a hand-over, a changed review) it stays queued and still runs. When the broker does not take the cancel, the batch waits. The wait is read from the item's
 history, so a later wait reason does not lose it; a `/fix` that ended and moved the pull request hands the item over. A
 findings batch uses only the posted review the observer saw: the review row is read under a share lock and its run token
 must match (a re-run of the head refuses the request with `review_changed`). A batch owns the pull request while it is

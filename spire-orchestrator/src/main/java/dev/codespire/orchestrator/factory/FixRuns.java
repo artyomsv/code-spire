@@ -62,19 +62,26 @@ public class FixRuns {
      * <p>{@code DISPATCH_UNCERTAIN} is deliberately NOT excluded. That run may be executing, so
      * counting it is the fail-closed answer, and the two causes differ on precisely the question
      * this filter asks — whether anything happened.
+     *
+     * <p>A run that was cancelled before a worker started it did not happen either. A {@code /fix}
+     * that a review fix withdrew ends so: the worker refuses its command, and that result replaces
+     * the failed dispatch on the row. A run that did start has its unit on the row, also when its
+     * start is told after its end.
      */
+    private static final String THAT_HAPPENED = """
+                   AND NOT (status = 'failed' AND failure_cause = 'DISPATCH_FAILED')
+                   AND NOT (status = 'cancelled' AND agent_started_at IS NULL AND unit_id IS NULL)
+                """;
+
     private static final String COUNT_FOR_FINDING = """
                 SELECT count(*) FROM factory_run
                  WHERE kind = 'FIX' AND review_id = ? AND finding_ref = ?
-                   AND NOT (status = 'failed' AND failure_cause = 'DISPATCH_FAILED')
-                """;
+                """ + THAT_HAPPENED;
 
-    /** The same exclusion, for the same reason: see {@link #COUNT_FOR_FINDING}. */
     private static final String COUNT_FOR_REVIEW = """
                 SELECT count(*) FROM factory_run
                  WHERE kind = 'FIX' AND review_id = ?
-                   AND NOT (status = 'failed' AND failure_cause = 'DISPATCH_FAILED')
-                """;
+                """ + THAT_HAPPENED;
 
     /**
      * With no exclusion, unlike {@link #COUNT_FOR_FINDING}: a run that did not land is no spending, but it has its id. A

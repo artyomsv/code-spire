@@ -36,7 +36,6 @@ public class WorkReviewCheckRepairs {
     @Inject WorkSourceRegistry sources;
     @Inject WorkReviewStatusReader statuses;
     @Inject WorkReviewFixes reviewFixes;
-    @Inject WorkReviewFixRows rows;
     @Inject WorkReviewFixModel models;
     @Inject WorkReviewChecks checks;
     @Inject ReviewRoundLock rounds;
@@ -135,11 +134,12 @@ public class WorkReviewCheckRepairs {
     private WorkItemTransitions.Outcome decide(Connection c, List<EventEnvelope> history, Decision decision)
             throws SQLException, IOException {
         String review = decision.skip().observed().review();
-        rows.withdrawStale(c, review);
-        if (!WorkReviewFixRows.manualFixLive(c, review))
-            return reviewFixes.checks(c, history, new WorkReviewFixes.CheckRepair(review, decision.measured().evidence(),
-                    decision.measured().sameModel(), decision.measured().base(), decision.skip().waiting()
+        if (!WorkReviewFixRows.manualFixHolds(c, review)) {
+            WorkItemTransitions.Outcome repaired = reviewFixes.checks(c, history, new WorkReviewFixes.CheckRepair(review,
+                    decision.measured().evidence(), decision.measured().sameModel(), decision.measured().base(), decision.skip().waiting()
                     ? WorkReviewFixes.CheckRepair.Cause.CONFLICT_WAIT : WorkReviewFixes.CheckRepair.Cause.CHECKS_FAILED));
+            if (!WorkReviewFixes.MANUAL_FIX_RUNNING.equals(repaired.reason())) return repaired;
+        }
         WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         if (!WorkReviewFixes.MANUAL_FIX_RUNNING.equals(item.reason()))
             store.appendDecision(c, history, WorkItemLifecycle.state(item, "active", WorkReviewFixes.MANUAL_FIX_RUNNING,

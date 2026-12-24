@@ -23,13 +23,15 @@ abstract class WorkReviewFixFixture extends WorkLandFixture {
     final List<RunCommand.PublishWorkRun> publications=new ArrayList<>();
     /** The /fix runs whose cancel the broker took. */
     final List<String> withdrawn=new ArrayList<>();
+    /** Whether the broker takes a cancel. Each try is in {@link #cancels}. */
     boolean controlFails;
+    final List<String> cancels=new ArrayList<>();
     int reviewEvents=1;
 
     @BeforeEach void capturePublications() {
         QuarkusMock.installMockForType(new WorkPublicationTransport(){
             @Override public RunLaunch.Outcome publish(RunCommand.PublishWorkRun command){publications.add(command);return new RunLaunch.Dispatched();}
-            @Override public void withdraw(String runId){if(controlFails)throw new IllegalStateException("TEST broker away");withdrawn.add(runId);}
+            @Override public void withdraw(String runId){cancels.add(runId);if(controlFails)throw new IllegalStateException("TEST broker away");withdrawn.add(runId);}
         },WorkPublicationTransport.class);
     }
 
@@ -118,6 +120,16 @@ abstract class WorkReviewFixFixture extends WorkLandFixture {
         assertTrue(runs.queued(new FactoryRunProjection.QueuedRun(fixRun,"codex","TEST-MODEL","main",HEAD,"TEST-branch","TEST-bot",null)
                 .asFixFor(review,"TEST-thread","TEST-comment-"+unique),null,null));
         return fixRun;
+    }
+    /** A person's /fix that no worker started for 31 minutes, so a batch may take its place. */
+    String staleManualFix() throws Exception {
+        String fixRun=queueManualFix();queuedSince(fixRun,31);
+        return fixRun;
+    }
+    /** No batch took its place, so it is the only fix there is: its command must still run. */
+    void stillWaits(String fixRun) {
+        assertEquals(List.of(),cancels,"a worker would refuse it");
+        assertEquals("queued",runs.find(fixRun).orElseThrow().status());
     }
     String runToken() throws Exception {
         try(var c=dataSource.getConnection();var ps=c.prepareStatement("SELECT run_token FROM review_status WHERE review_id=?")) {

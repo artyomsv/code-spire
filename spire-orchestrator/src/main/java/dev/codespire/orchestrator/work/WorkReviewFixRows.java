@@ -57,8 +57,7 @@ public class WorkReviewFixRows {
     private static final String MANUAL_FIX_LIVE = """
             SELECT 1 FROM factory_run
              WHERE kind = 'FIX' AND review_id = ?
-               AND status IN ('queued', 'running', 'dispatch_uncertain', 'awaiting_delivery')
-             LIMIT 1""";
+               AND status IN ('queued', 'running', 'dispatch_uncertain', 'awaiting_delivery')""";
     /**
      * The factory owns the review's pull request: a batch is fixing, or a build of the item started since a batch began
      * may still push, as one a person took over while its permit was out.
@@ -82,8 +81,21 @@ public class WorkReviewFixRows {
         }
     }
 
-    /** Ends each {@code /fix} of a person that was recorded and never started ({@link StaleManualFixes}). Caller holds {@link #lock}. */
-    void withdrawStale(Connection c, String reviewId) throws SQLException { new StaleManualFixes(transport).withdraw(c, reviewId); }
+    /**
+     * Cancels each {@code /fix} of a person that was recorded and never started ({@link StaleManualFixes}), for a batch that
+     * takes its place now. Caller holds {@link #lock}.
+     *
+     * @return whether the batch may start: no {@code /fix} of the review can still push
+     */
+    boolean withdrawStale(Connection c, String reviewId) throws SQLException {
+        new StaleManualFixes(transport).withdraw(c, reviewId);
+        return !manualFixLive(c, reviewId); // Asked again: one may have started since, or its cancel was not sent.
+    }
+
+    /** Whether a {@code /fix} holds a batch back. One that a batch may withdraw does not: that is asked when a batch starts. */
+    static boolean manualFixHolds(Connection c, String reviewId) throws SQLException {
+        return exists(c, MANUAL_FIX_LIVE + " AND NOT (" + StaleManualFixes.STALE + ")", reviewId);
+    }
 
     /**
      * Whether {@code execution}'s run pushed: it succeeded with its own branch as the pushed ref, the evidence delivery
