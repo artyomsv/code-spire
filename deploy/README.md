@@ -538,8 +538,9 @@ A new worker that refuses to start is never ready, so the old one goes on.
   kubectl -n <namespace> exec <old pod> -- pkill -f bin/spire-drain
   ```
 
-- **A message broker that is away keeps the old pod** until `runWorker.drainSeconds` is over: a result that is stored and not sent counts as work. The new worker
-  can send it too, and then the old pod ends. No result is lost when the time is over.
+- **A message broker that is away keeps the old pod** until `runWorker.drainSeconds` is over: a result that is not sent counts as work. The new worker
+  can send a stored one too, and then the old pod ends. When the time is over, the result of a `/fix`, a specification, a plan or a review is lost, because it
+  is not stored. No other result is.
 - **`runWorker.drainSeconds: 0` switches the drain off.** A deploy then loses running builds, as a restart does, and the smaller quota is enough. Set it
   while nothing runs: the pod that is replaced still drains with its own number. A missing value is 0 too, so after `helm upgrade --reuse-values` from an
   older chart nothing drains.
