@@ -24,6 +24,8 @@ final class ReviewPart {
         public List<Finding> unanchored;
         public ReviewVerdict posting;
         public boolean bodyOnly;
+        public Integer writeRevision;
+        public int fallbackToBodyPart;
         public PostedReview accepted;
         public Map<String, String> threads = new LinkedHashMap<>();
         public String uncertainAnchor;

@@ -18,7 +18,14 @@ import java.util.List;
 
 /** Pack rendered entries before the adapter's last-resort clip. Page numbers are permanent remote identities. */
 final class ReviewPlan {
-    record Page(String body, List<Group> groups) {}
+    // Only split at known entry boundaries. User text can contain headings and list markers.
+    record Page(String body, List<Group> groups, List<Integer> entryStarts) {
+        Page withGroups(List<Group> replacement) {
+            return new Page(body, replacement, entryStarts);
+        }
+    }
+
+    private List<Integer> starts;
 
     private final PostComments command;
     private final Rendering rendering;
@@ -61,7 +68,7 @@ final class ReviewPlan {
         int header = summary.indexOf('\n');
         start(1, NativeReviewPost.withRunMarker(summary.substring(0, header), command.runToken()) + "\n");
         if (command.assessment() != ReviewVerdict.COMMENT) {
-            remaining -= bytes(NativeReviewPost.withVerdictLine("\n\n", command.assessment())) - 2;
+            reserveVerdict();
         }
         String text = summary.substring(header + 1);
         if (bytes(text) <= remaining) append(text);
@@ -74,16 +81,75 @@ final class ReviewPlan {
         }
         entries("Not anchorable to the diff (cited lines not in the change)", unanchored);
         finish();
-        for (int i = 0; i < inline.size(); i += limits.inlineGroups()) {
-            int index = i / limits.inlineGroups();
+        distribute(inline, 0, limits.inlineGroups());
+        return pages;
+    }
+
+    private void distribute(List<Group> inline, int index, int ceiling) {
+        for (int i = 0; i < inline.size(); i += ceiling, index++) {
             if (index == pages.size()) {
-                next();
+                start(index + 1, continuation(index + 1));
                 finish();
             }
-            pages.set(index, new Page(pages.get(index).body(),
-                    List.copyOf(inline.subList(i, Math.min(inline.size(), i + limits.inlineGroups())))));
+            pages.set(index, pages.get(index).withGroups(
+                    List.copyOf(inline.subList(i, Math.min(inline.size(), i + ceiling)))));
         }
-        return pages;
+    }
+
+    /** Repack only outstanding work. The actual refused count may already be below the prior ceiling. */
+    boolean shrink(ReviewPart.Receipt state, boolean bodyOnly) {
+        int index = state.current - 1;
+        pages.addAll(state.pages);
+        Page refused = pages.get(index);
+        int count = bodyOnly ? 0 : refused.groups().size();
+        if (count > 1) {
+            List<Group> pending = pages.subList(index, pages.size()).stream()
+                    .flatMap(page -> page.groups().stream()).toList();
+            distribute(pending, index, count / 2);
+        } else if (count == 1) {
+            // Zero inline budget for the remaining run. Keep each existing header and body.
+            int end = pages.size();
+            for (int i = index; i < end; i++) {
+                Page page = pages.get(i);
+                if (page.groups().isEmpty()) continue;
+                start(pages.size(), page.body());
+                if (page.entryStarts() != null) starts.addAll(page.entryStarts());
+                if (i == 0 && command.assessment() != ReviewVerdict.COMMENT) reserveVerdict();
+                int first = pages.size();
+                entries("Review findings", page.groups().stream().flatMap(group -> group.findings().stream()).toList());
+                finish();
+                pages.set(i, pages.remove(first));
+                // Overflow was numbered after the original queue, excluding the replacement.
+            }
+        } else if (!splitBody(index, refused)) {
+            return false;
+        }
+        state.pages = pages;
+        state.groups = pages.getFirst().groups();
+        return true;
+    }
+
+    private void reserveVerdict() {
+        remaining -= bytes(NativeReviewPost.withVerdictLine("\n\n", command.assessment())) - 2;
+    }
+
+    private boolean splitBody(int index, Page page) {
+        List<Integer> offsets = page.entryStarts();
+        if (offsets == null || offsets.isEmpty()) return false;
+        int keep = offsets.size() / 2;
+        int cut = offsets.get(keep);
+        // A continuation with just one entry is already minimal.
+        if (index > 0 && page.body().substring(0, cut).stripTrailing().equals(continuation(index + 1).stripTrailing())) {
+            return false;
+        }
+        pages.set(index, new Page(page.body().substring(0, cut), page.groups(), offsets.subList(0, keep)));
+        start(pages.size() + 1, continuation(pages.size() + 1));
+        for (int i = keep; i < offsets.size(); i++) {
+            int end = i + 1 == offsets.size() ? page.body().length() : offsets.get(i + 1);
+            appendEntry(page.body().substring(offsets.get(i), end));
+        }
+        finish();
+        return true;
     }
 
     /** The accepted body stays intact. Only append failed entries and allocate fresh numbers after the plan. */
@@ -123,13 +189,18 @@ final class ReviewPlan {
                 next();
                 first = true;
             }
-            if (first) append(title);
-            split(line);
+            appendEntry(first ? title + line : line);
             first = false;
         }
     }
 
+    private void appendEntry(String entry) {
+        starts.add(body.length());
+        split(entry);
+    }
+
     private void start(int part, String prefix) {
+        starts = new ArrayList<>();
         number = part;
         body = new StringBuilder(prefix);
         remaining = limits.bodyBytes() - bytes(prefix);
@@ -146,7 +217,7 @@ final class ReviewPlan {
     }
 
     private void finish() {
-        pages.add(new Page(body.toString(), List.of()));
+        pages.add(new Page(body.toString(), List.of(), List.copyOf(starts)));
     }
 
     private void append(String text) {

@@ -282,6 +282,7 @@ public class ReviewWorker {
                 result = store.exclusive(key, () -> resume(command, store, key));
             }
         } catch (RuntimeException e) {
+            if (e instanceof CheckpointFailure) throw e;
             LOG.warnf("PostComments failed for %s", command.reviewId());
             emitPostCommentsFailed(command, WorkerFailures.unwrap(e));
             return;
@@ -298,6 +299,7 @@ public class ReviewWorker {
             return revision > state.result.dispatchRevision() ? state.result.withDispatchRevision(revision) : state.result;
         }
         if (state.failure != null && revision == state.failure.dispatchRevision()) return state.failure;
+        if (state.failure != null && postClock.millis() < state.resumeMillis) return null;
         if (state.resumeMillis != 0 && (revision < state.revision || postClock.millis() < state.resumeMillis)) {
             return progress(command, state);
         }
@@ -310,7 +312,7 @@ public class ReviewWorker {
         try {
             return deliver(command, part);
         } catch (RuntimeException e) {
-            if (state.pages == null) throw e;
+            if (e instanceof CheckpointFailure || state.pages == null) throw e;
             // Reload the last committed cursor. A failed checkpoint may have mutated the in-memory queue.
             ReviewPart saved = new ReviewPart(mapper, store, key);
             if (saved.receipt.result != null) return saved.receipt.result;
@@ -356,8 +358,20 @@ public class ReviewWorker {
                         pace();
                         return ref;
                     });
-            Optional<NativeReviewPost.Outcome> nativeOutcome = new NativeReviewPost(
-                    new NativeReviewPost.Ports(idempotency, commentSink, rendering, part), command, diff).run();
+            NativeReviewPost nativePost = new NativeReviewPost(
+                    new NativeReviewPost.Ports(idempotency, commentSink, rendering, part), command, diff);
+            Optional<NativeReviewPost.Outcome> nativeOutcome;
+            try {
+                nativeOutcome = nativePost.run();
+            } catch (RuntimeException failure) {
+                Throwable cause = WorkerFailures.unwrap(failure);
+                boolean content = cause instanceof ScmApiException api && api.isContentCreationLimited();
+                if (part.receipt.pages == null || (!content && !(cause instanceof NativeReviewPost.InterruptedWrite))) {
+                    throw failure;
+                }
+                return refused(command, part, nativePost, content,
+                        content ? ((ScmApiException) cause).retryAfterSeconds() : null);
+            }
             if (nativeOutcome.isPresent()) {
                 NativeReviewPost.Outcome outcome = nativeOutcome.orElseThrow();
                 var state = part.receipt;
@@ -407,11 +421,39 @@ public class ReviewWorker {
         results.emit(postFailure(command, cause));
     }
 
+    private static final class CheckpointFailure extends RuntimeException {
+        CheckpointFailure(RuntimeException cause) { super(cause); }
+    }
+
+    private ReviewFailed refused(PostComments command, ReviewPart part, NativeReviewPost post,
+                                 boolean content, Integer seconds) {
+        try {
+            boolean smaller = post.reduce();
+            String reason = content ? "Content creation limited." : "Review write interrupted.";
+            if (!smaller) reason += " No smaller review submission is available.";
+            var state = part.receipt;
+            state.failure = new ReviewFailed(command.reviewId(), command.commit(), "post-comments",
+                    reason, smaller, 1).withRunToken(command.runToken())
+                    .withDispatchRevision(command.dispatchRevision()).withPostingLimit(content, seconds);
+            if (seconds != null && seconds > 0) {
+                long due = postClock.instant().plusSeconds(seconds).plusNanos(999_999).toEpochMilli();
+                state.resumeMillis = Math.max(state.resumeMillis, due);
+            }
+            // A single encrypted write publishes both the resized queue and the replayable failure.
+            part.save();
+            return state.failure;
+        } catch (RuntimeException unavailable) {
+            // Never acknowledge a refusal with a generic failure and an unchanged plan.
+            throw new CheckpointFailure(unavailable);
+        }
+    }
+
     private ReviewFailed postFailure(PostComments command, Throwable cause) {
+        Integer delay = cause instanceof ScmApiException api && api.isRateLimited() ? api.retryAfterSeconds() : null;
         return new ReviewFailed(command.reviewId(), command.commit(), "post-comments",
                 "Review posting failed.", WorkerFailures.isRetryable(cause), 1,
                 WorkerFailures.isCredentialRejected(cause)).withRunToken(command.runToken())
-                .withDispatchRevision(command.dispatchRevision());
+                .withDispatchRevision(command.dispatchRevision()).withPostingLimit(false, delay);
     }
 
     // --- reconciliation thread actions (ADR-019) ---
@@ -599,7 +641,7 @@ public class ReviewWorker {
             } catch (RuntimeException e) {
                 Throwable cause = WorkerFailures.unwrap(e);
                 if (attempt >= MAX_INLINE_ATTEMPTS || !(cause instanceof ScmApiException api)
-                        || !api.isRateLimited()) {
+                        || api.isContentCreationLimited() || !api.isRateLimited()) {
                     throw e;
                 }
                 if (budget.isExhausted()) {

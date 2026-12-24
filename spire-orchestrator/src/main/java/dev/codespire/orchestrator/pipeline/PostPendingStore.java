@@ -72,28 +72,40 @@ public class PostPendingStore {
                 """.formatted(dev.codespire.orchestrator.readmodel.ReviewProjection.STAGE_DONE), ps -> {});
     }
 
-    boolean schedule(PostRun run, int attempt, java.time.Instant due) {
+    boolean schedule(PostRun run, int attempt, java.time.Instant due, String reason) {
         return update(run, """
                 WITH target AS (SELECT ?::text AS id, ?::text AS head, ?::text AS token)
-                UPDATE review_status SET post_revision = post_revision + 1, attempt = ?, retry_at = ?, note = 'Review posting failed. Retrying.',
+                UPDATE review_status SET post_revision = post_revision + 1, attempt = ?,
+                       retry_at = greatest(post_resume_at, ?), post_resume_at = greatest(post_resume_at, ?),
+                       post_wait_reason = ?, note = 'Review posting failed. Retrying.',
                        updated_at = now()
                   FROM target WHERE review_id = target.id AND commit_sha = target.head
                    AND run_token = target.token AND post_state = 'pending' AND archived_at IS NULL
                 """, ps -> {
             ps.setInt(4, attempt);
             ps.setTimestamp(5, java.sql.Timestamp.from(due));
+            ps.setTimestamp(6, java.sql.Timestamp.from(due));
+            ps.setString(7, reason);
         });
     }
 
     boolean fail(PostRun run, String note) {
+        return fail(run, note, null, null);
+    }
+
+    boolean fail(PostRun run, String note, java.time.Instant due, String reason) {
         return update(run, """
                 WITH target AS (SELECT ?::text AS id, ?::text AS head, ?::text AS token)
                 UPDATE review_status SET post_state = 'failed', status = 'failed', retry_at = NULL,
-                       post_wait_reason = NULL, post_resume_at = NULL,
+                       post_wait_reason = coalesce(?, post_wait_reason), post_resume_at = greatest(post_resume_at, ?),
                        note = ?, error_detail = NULL, updated_at = now()
                   FROM target WHERE review_id = target.id AND commit_sha = target.head
                    AND run_token = target.token AND post_state = 'pending'
-                """, ps -> ps.setString(4, note));
+                """, ps -> {
+            ps.setString(4, reason);
+            ps.setTimestamp(5, due == null ? null : java.sql.Timestamp.from(due));
+            ps.setString(6, note);
+        });
     }
 
     boolean current(dev.codespire.orchestrator.readmodel.ReviewProjection.RetryClaim claim) {

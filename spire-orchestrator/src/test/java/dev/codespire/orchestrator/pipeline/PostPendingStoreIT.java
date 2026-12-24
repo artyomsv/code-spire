@@ -106,6 +106,33 @@ class PostPendingStoreIT {
     }
 
     @Test
+    void refusalCannotShortenPacingAndExhaustionRetainsTheDeadline() throws Exception {
+        var post = start(fixtureId);
+        var run = PostRun.of(post);
+        assertTrue(store.hold(post));
+        store.dispatched(run);
+        var due = java.time.Instant.parse("2099-12-24T12:01:00Z");
+        projection.pace(new dev.codespire.contract.event.IntegrationEvent.PostProgress(
+                fixtureId, COMMIT, run.token(), 1, 0, due));
+        assertTrue(store.schedule(run, 2, due.minusSeconds(30), "content_creation"));
+        assertFalse(projection.claimDueRetries(due.minusMillis(1)).contains(fixtureId));
+        assertEquals(2, claim(fixtureId, due).revision());
+        store.dispatched(run);
+        var later = due.plusSeconds(86400);
+        assertTrue(store.fail(run, "TEST exhausted", later, "content_creation"));
+        assertFalse(projection.claimDueRetries(later.plusSeconds(1)).contains(fixtureId));
+        try (var c = dataSource.getConnection();
+             var ps = c.prepareStatement("SELECT post_wait_reason, post_resume_at FROM review_status WHERE review_id = ?")) {
+            ps.setString(1, fixtureId);
+            try (var rows = ps.executeQuery()) {
+                assertTrue(rows.next());
+                assertEquals("content_creation", rows.getString(1));
+                assertEquals(later, rows.getTimestamp(2).toInstant());
+            }
+        }
+    }
+
+    @Test
     void crashRollsBackProjectionWritesAndReplayRetiresOnce() throws Exception {
         var post = start(fixtureId);
         var run = PostRun.of(post);
@@ -168,7 +195,7 @@ class PostPendingStoreIT {
         assertTrue(store.fail(run, "Posting failed"));
         assertFalse(store.pending(run));
         assertTrue(store.reached(id, COMMIT));
-        assertFalse(store.schedule(run, 2, java.time.Instant.now()));
+        assertFalse(store.schedule(run, 2, java.time.Instant.now(), "backoff"));
         assertEquals(Optional.of(sent.withScmCredential(null)), store.heldFor(run));
         String column = stored(id).orElseThrow();
         assertFalse(column.contains("TEST-plain-finding"));
@@ -191,7 +218,7 @@ class PostPendingStoreIT {
         assertFalse(store.hold(old));
         assertFalse(store.hold(post(id, current.token(), "replay")));
         assertFalse(store.fail(previous, "late"));
-        assertFalse(store.schedule(previous, 2, java.time.Instant.now()));
+        assertFalse(store.schedule(previous, 2, java.time.Instant.now(), "backoff"));
         store.done(previous);
         assertTrue(store.heldFor(previous).isEmpty());
         assertEquals(Optional.of(replacement.withScmCredential(null)), store.heldFor(current));
@@ -209,7 +236,7 @@ class PostPendingStoreIT {
         store.dispatched(run);
         assertEquals(1, store.failureAttempt(run));
         java.time.Instant due = java.time.Instant.now().plusSeconds(3600);
-        assertTrue(store.schedule(run, 2, due));
+        assertTrue(store.schedule(run, 2, due, "backoff"));
         assertEquals(0, store.failureAttempt(run));
         ReviewProjection.RetryClaim first = claim(id, due.plusSeconds(1));
         assertTrue(store.current(first));

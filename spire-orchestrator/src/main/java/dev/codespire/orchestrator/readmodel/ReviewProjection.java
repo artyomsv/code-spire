@@ -479,7 +479,8 @@ public class ReviewProjection {
     public void pace(dev.codespire.contract.event.IntegrationEvent.PostProgress progress) {
         update("""
                 UPDATE review_status SET post_revision = post_revision + 1, post_part = ?,
-                       retry_at = ?, post_resume_at = ?, post_wait_reason = 'pacing', updated_at = now()
+                       retry_at = greatest(post_resume_at, ?), post_resume_at = greatest(post_resume_at, ?),
+                       post_wait_reason = 'pacing', updated_at = now()
                  WHERE review_id = ? AND commit_sha = ? AND run_token = ? AND post_revision = ?
                    AND post_state = 'pending' AND lower(status) = 'reviewing' AND archived_at IS NULL
                    AND post_part <= ?
@@ -507,11 +508,13 @@ public class ReviewProjection {
              PreparedStatement ps = c.prepareStatement("""
                      UPDATE review_status SET retry_at = CASE WHEN post_state = 'pending' THEN ?::timestamptz END, updated_at = now()
                       WHERE retry_at IS NOT NULL AND retry_at <= ? AND archived_at IS NULL
+                        AND (post_resume_at IS NULL OR post_resume_at <= ?)
                         AND (post_state IS NULL OR post_state = 'pending') AND lower(status) = 'reviewing'
                       RETURNING review_id, commit_sha, run_token, post_state, retry_at, post_revision
                      """)) {
             ps.setTimestamp(1, Timestamp.from(now.plusSeconds(120)));
             ps.setTimestamp(2, Timestamp.from(now));
+            ps.setTimestamp(3, Timestamp.from(now));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     claimed.add(new RetryClaim(rs.getString(1), rs.getString(2), rs.getString(3),

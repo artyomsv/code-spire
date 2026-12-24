@@ -121,6 +121,36 @@ class ResultSagaPostHoldTest {
     }
 
     @Test
+    void contentWaitSurvivesDuplicateFailureAndExhaustion() {
+        ResultSaga saga = endingSaga(2);
+        var start = java.time.Instant.parse("2026-12-24T12:00:00Z");
+        saga.postClock = java.time.Clock.fixed(start, java.time.ZoneOffset.UTC);
+        var limited = failure(true).withPostingLimit(true, 86400);
+        saga.onReviewFailed(limited, FailureOutlook.STAYS);
+        saga.onReviewFailed(limited.withPostingLimit(true, 1), FailureOutlook.STAYS);
+        assertEquals(List.of(2), posts.scheduled);
+        assertEquals(start.plusSeconds(86400), posts.deadline);
+        assertEquals("content_creation", posts.waitReason);
+        saga.postClock = java.time.Clock.fixed(posts.deadline, java.time.ZoneOffset.UTC);
+        saga.onReviewFailed(limited.withDispatchRevision(1), FailureOutlook.STAYS);
+        assertEquals(start.plusSeconds(172800), posts.deadline);
+        assertEquals(1, posts.failures.size());
+        assertTrue(posts.released.isEmpty());
+    }
+
+    @Test
+    void shortOrMissingDelayUsesPolicy() {
+        ResultSaga saga = endingSaga(4);
+        var start = java.time.Instant.parse("2026-12-24T12:00:00Z");
+        saga.postClock = java.time.Clock.fixed(start, java.time.ZoneOffset.UTC);
+        saga.onReviewFailed(failure(true).withPostingLimit(true, 1), FailureOutlook.STAYS);
+        assertEquals(start.plusSeconds(5), posts.deadline);
+        saga.postClock = java.time.Clock.fixed(posts.deadline, java.time.ZoneOffset.UTC);
+        saga.onReviewFailed(failure(true).withPostingLimit(true, null).withDispatchRevision(1), FailureOutlook.STAYS);
+        assertEquals(start.plusSeconds(10), posts.deadline);
+    }
+
+    @Test
     void exhaustedBudgetKeepsPostWithoutSchedulingAnotherReview() {
         endingSaga(1).onReviewFailed(failure(true), FailureOutlook.CAN_GO_AWAY);
         assertTrue(posts.failures.getFirst().contains("stopped"));
@@ -237,12 +267,14 @@ class ResultSagaPostHoldTest {
         private final List<String> released = new ArrayList<>();
 
         private final List<String> failures = new ArrayList<>();
+        private java.time.Instant deadline;
+        private String waitReason;
         private boolean offline;
         private final List<Integer> scheduled = new ArrayList<>();
 
         @Override void underLock(String id, Runnable work) { work.run(); }
         @Override boolean reached(String id, String commit) { return !held.isEmpty(); }
-        @Override boolean revision(PostRun run, int revision) { return revision == 0 && pending(run); }
+        @Override boolean revision(PostRun run, int revision) { return revision == scheduled.size() && failures.isEmpty() && pending(run); }
         @Override boolean pending(PostRun run) { return released.isEmpty() && run.equals(new PostRun(REVIEW_ID, COMMIT, CURRENT_RUN)); }
         @Override int failureAttempt(PostRun run) { return pending(run) ? 1 : 0; }
         @Override void dispatched(PostRun run) { assertTrue(pending(run)); }
@@ -256,13 +288,17 @@ class ResultSagaPostHoldTest {
         }
 
         @Override
-        boolean fail(PostRun run, String note) {
+        boolean fail(PostRun run, String note, java.time.Instant due, String reason) {
+            deadline = due;
+            waitReason = reason;
             failures.add(note);
             return true;
         }
 
         @Override
-        boolean schedule(PostRun run, int attempt, java.time.Instant due) {
+        boolean schedule(PostRun run, int attempt, java.time.Instant due, String reason) {
+            deadline = due;
+            waitReason = reason;
             scheduled.add(attempt);
             return true;
         }

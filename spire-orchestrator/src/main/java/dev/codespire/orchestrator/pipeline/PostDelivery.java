@@ -51,20 +51,35 @@ final class PostDelivery {
         if (attempt == 0) return;
         int budget = saga.maxAttempts();
         saga.projection.appendEvent(run.reviewId(), "result", "ReviewFailed", "failed at post-comments");
+        Instant now = saga.postClock.instant();
+        Instant due = now.plus(saga.reviewPolicy.retryDelay(attempt + 1));
+        Integer seconds = failure.retryAfterSeconds();
+        if (seconds != null && seconds > 0 && now.plusSeconds(seconds).isAfter(due)) {
+            due = now.plusSeconds(seconds);
+        }
+        String reason = failure.contentCreationLimited() ? "content_creation" : "backoff";
         if (failure.retryable() && attempt < budget && saga.workerCredentials.packForReview(run.reviewId()).isPresent()) {
-            Instant due = saga.postClock.instant().plus(saga.reviewPolicy.retryDelay(attempt + 1));
-            store.schedule(run, attempt + 1, due);
+            store.schedule(run, attempt + 1, due, reason);
         } else {
             String note = failure.retryable() && attempt >= budget
                     ? "Review posting failed after " + attempt + " attempts. Automatic retries have stopped."
                     : "Review posting failed. Check the provider connection and posting permissions.";
-            fail(run, note);
+            if (failure.contentCreationLimited()) {
+                note = failure.retryable()
+                        ? "Content creation limited. Automatic retries stopped. Retry posting after the wait."
+                        : "Content creation limited. No smaller submission is available. Retry posting after the limit resets.";
+            }
+            fail(run, note, due, reason);
         }
         if (failure.credentialRejected()) saga.markCredentialRejected(run.reviewId());
     }
 
     private void fail(PostRun run, String note) {
-        if (store.fail(run, note)) {
+        fail(run, note, null, null);
+    }
+
+    private void fail(PostRun run, String note, Instant due, String reason) {
+        if (store.fail(run, note, due, reason)) {
             saga.lifecycle.handle(run.reviewId(), new RecordCommand.RecordFailure(run.commit(), "post-comments", false));
         }
     }

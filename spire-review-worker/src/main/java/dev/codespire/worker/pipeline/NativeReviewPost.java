@@ -108,7 +108,26 @@ final class NativeReviewPost {
         return part.number() == 1 && (command.runToken() == null || command.runToken().isBlank());
     }
 
+    // A crash between the POST and its checkpoint loses the response, including any limit
+    // headers. On a definitive miss, avoid repeating that dispatch at the original size.
+    static final class InterruptedWrite extends RuntimeException {}
+
+    boolean reduce() {
+        if (receipt.accepted != null) {
+            if (!receipt.bodyOnly || receipt.uncertainAnchor == null) return false;
+            // The review already exists. Fold outstanding standalone comments into its update.
+            primary.receipt.fallbackToBodyPart = part.number();
+            return true;
+        }
+        return new ReviewPlan(command, rendering, limits).shrink(primary.receipt, receipt.bodyOnly);
+    }
+
     private void prepare() {
+        // The primary queue is authoritative after a refusal, even if the continuation's
+        // own receipt still contains the membership from the previous dispatch.
+        if (receipt.groups != null && receipt.accepted == null && primary.receipt.pages != null) {
+            receipt.groups = page().groups();
+        }
         if (receipt.groups != null) return;
         receipt.unanchored = new ArrayList<>();
         if (part.number() == 1) {
@@ -174,6 +193,13 @@ final class NativeReviewPost {
                 receipt.groups = page().groups();
                 part.save();
                 comments = comments();
+            }
+            if (limits != null) {
+                if (Integer.valueOf(command.dispatchRevision()).equals(receipt.writeRevision)) {
+                    throw new InterruptedWrite();
+                }
+                receipt.writeRevision = command.dispatchRevision();
+                part.save();
             }
             accepted = new ReviewPostLadder(sink, command, this::submission, part).post(comments);
             if (accepted == null) return null;
@@ -263,6 +289,7 @@ final class NativeReviewPost {
 
     /** Only a definitive rejection moves this anchor to the updated body. Unknown outcomes need a GET. */
     private String fallback(Group group, String reviewRef) {
+        if (primary.receipt.fallbackToBodyPart == part.number()) return null;
         String marker = "<!-- code-spire-inline:" + reviewRef + " -->";
         String text = marker + "\n" + ReviewPlan.inline(group, rendering);
         if (limits != null && ReviewPlan.bytes(text) > limits.bodyBytes()) return null;

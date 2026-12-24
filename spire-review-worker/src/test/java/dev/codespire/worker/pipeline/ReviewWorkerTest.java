@@ -1,6 +1,7 @@
 package dev.codespire.worker.pipeline;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.tomakehurst.wiremock.client.WireMock;
 import dev.codespire.contract.event.IntegrationEvent;
 import dev.codespire.contract.event.IntegrationEvent.CommentsPosted;
 import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
@@ -298,6 +299,158 @@ class ReviewWorkerTest {
 
     private void at(java.time.Instant instant) {
         worker.postClock = java.time.Clock.fixed(instant, java.time.ZoneOffset.UTC);
+    }
+
+    @Test
+    void realReviewWritesShrinkAfterRefusalAndResumeOnlyWhenDue() throws Exception {
+        var server = new com.github.tomakehurst.wiremock.WireMockServer(
+                com.github.tomakehurst.wiremock.core.WireMockConfiguration.options().dynamicPort());
+        server.start();
+        try {
+            var config = new dev.codespire.scm.github.GitHubConfig(server.baseUrl(), "TEST-token", null);
+            var adapter = new dev.codespire.scm.github.GitHubCommentSink(
+                    new dev.codespire.scm.github.GitHubClient(config, worker.mapper), "TEST-bot");
+            var original = worker.scm;
+            worker.scm = new WorkerScmClients() {
+                @Override public Clients forCommand(ActionCommand command) {
+                    return new Clients(original.forCommand(command).diff(), adapter);
+                }
+            };
+            String base = "/repos/sandbox/demo-repo/pulls/9/";
+            String reviews = base + "reviews";
+            String query = "?per_page=100&page=1";
+            server.stubFor(WireMock.get(reviews + query).willReturn(WireMock.okJson("[]")));
+            server.stubFor(WireMock.post(reviews).willReturn(WireMock.aResponse().withStatus(403)
+                    .withHeader("Retry-After", "7200")
+                    .withBody("You have exceeded a secondary rate limit for content creation. TEST-private")));
+            diffText = NEW_FILE_DIFF;
+            var command = nativeCommand(List.of(finding("src/New.java", 1), finding("src/New.java", 2),
+                    finding("src/New.java", 3)), ReviewVerdict.APPROVE, true).withRunToken("refused");
+            at(START);
+            worker.postComments(command);
+            var failure = assertInstanceOf(ReviewFailed.class, emitted.getLast());
+            assertTrue(failure.contentCreationLimited() && failure.retryable());
+            assertEquals(7200, failure.retryAfterSeconds());
+            assertFalse(failure.error().contains("TEST-private"));
+            restartPoster();
+            at(START.plusSeconds(7199));
+            worker.postComments(command);
+            assertEquals(failure, emitted.getLast());
+            worker.postComments(command.withDispatchRevision(1));
+            var writes = WireMock.postRequestedFor(WireMock.urlEqualTo(reviews));
+            server.verify(1, writes);
+            assertEquals(3, worker.mapper.readTree(server.findAll(writes).getFirst().getBody()).path("comments").size());
+
+            for (int i = 1; i <= 3; i++) {
+                server.resetRequests();
+                int id = 100 + i;
+                server.stubFor(WireMock.post(reviews).willReturn(WireMock.okJson("{\"id\":" + id + "}")));
+                server.stubFor(WireMock.get(base + "comments" + query).willReturn(WireMock.okJson("""
+                        [{"id":%d,"pull_request_review_id":%d,"path":"src/New.java","line":%d,"side":"RIGHT"}]
+                        """.formatted(i, id, i))));
+                at(START.plusSeconds(7200 + (i - 1) * 60));
+                worker.postComments(command.withDispatchRevision(i));
+                server.verify(1, writes);
+                var accepted = worker.mapper.readTree(server.findAll(writes).getFirst().getBody());
+                assertEquals(i == 1 ? "APPROVE" : "COMMENT", accepted.path("event").asText());
+                assertEquals(1, accepted.path("comments").size());
+                assertEquals(i, accepted.path("comments").get(0).path("line").asInt());
+                assertTrue(accepted.path("comments").get(0).path("body").asText().contains("msg " + i));
+                assertFalse(accepted.path("body").asText().contains("msg "));
+            }
+            assertEquals(3, lastCommentsPosted().inline().size());
+            assertEquals("101", lastCommentsPosted().reviewRef());
+        } finally {
+            server.stop();
+        }
+    }
+
+    private static RuntimeException limited() {
+        return new GitHubApiException(403, "POST", "/reviews", null, true, null) {
+            @Override public boolean isContentCreationLimited() { return true; }
+        };
+    }
+
+    @Test
+    void repeatedRefusalsReachBodyThenStopAtTheSummary() {
+        diffText = NEW_FILE_DIFF;
+        sink.nativeReviews = sink.bounded = true;
+        var command = nativeCommand(List.of(finding("src/New.java", 1), finding("src/New.java", 2)),
+                ReviewVerdict.REQUEST_CHANGES, true).withRunToken("minimum");
+        for (int i = 0; i < 4; i++) {
+            sink.reviewFailures.add(limited());
+            var dispatch = command.withDispatchRevision(i);
+            worker.postComments(dispatch);
+            var failure = assertInstanceOf(ReviewFailed.class, emitted.getLast());
+            assertEquals(i < 3, failure.retryable());
+            assertTrue(failure.contentCreationLimited());
+            restartPoster();
+            worker.postComments(dispatch);
+            assertEquals(failure, emitted.getLast());
+            assertEquals(i + 1, sink.attempts.size());
+        }
+        assertEquals(List.of(2, 1, 0, 0), sink.attempts.stream().map(r -> r.comments().size()).toList());
+        assertTrue(sink.attempts.get(2).bodyMd().contains("msg 1"));
+        assertFalse(sink.attempts.get(3).bodyMd().contains("msg 1"));
+        assertTrue(((ReviewFailed) emitted.getLast()).error().contains("No smaller"));
+        assertTrue(sink.reviewPosts.isEmpty());
+    }
+
+    @Test
+    void crashBeforeFailureCheckpointReconcilesAndAvoidsAnUnchangedWrite() {
+        diffText = NEW_FILE_DIFF;
+        sink.nativeReviews = sink.bounded = true;
+        var command = nativeCommand(List.of(finding("src/New.java", 1), finding("src/New.java", 2)),
+                ReviewVerdict.APPROVE, true).withRunToken("interrupted");
+        sink.reviewFailures.add(limited());
+        idempotency = new InMemoryIdempotency() {
+            boolean interrupt = true;
+            @Override ReviewPartStore parts() {
+                return new ReviewPartStore(null, null) {
+                    @Override <T> T exclusive(Key key, java.util.function.Supplier<T> work) { return work.get(); }
+                    @Override String load(Key key) { return parts.get(key); }
+                    @Override void save(Key key, String json) {
+                        if (interrupt && json.contains("\"contentCreationLimited\":true")) {
+                            interrupt = false;
+                            throw new IllegalStateException("TEST crash");
+                        }
+                        parts.put(key, json);
+                    }
+                };
+            }
+        };
+        worker.idempotency = idempotency;
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, () -> worker.postComments(command));
+        assertTrue(emitted.isEmpty());
+        restartPoster();
+        worker.postComments(command);
+        assertTrue(assertInstanceOf(ReviewFailed.class, emitted.getLast()).retryable());
+        assertEquals(1, sink.attempts.size());
+        worker.postComments(command.withDispatchRevision(1));
+        assertEquals(1, sink.reviewPosts.getFirst().comments().size());
+    }
+
+    @Test
+    void refusalOfAContinuationKeepsPrimaryAndSplitsOnlyRemainingGroups() {
+        sink.nativeReviews = sink.bounded = true;
+        diffText = NEW_FILE_DIFF.replace("+1,3", "+1,54") + "+added\n".repeat(51);
+        var findings = java.util.stream.IntStream.rangeClosed(1, 54)
+                .mapToObj(i -> finding("src/New.java", i)).toList();
+        var command = nativeCommand(findings, ReviewVerdict.APPROVE, true).withRunToken("later");
+        at(START);
+        worker.postComments(command);
+        at(START.plusSeconds(60));
+        sink.reviewFailures.add(limited());
+        worker.postComments(command.withDispatchRevision(1));
+        restartPoster();
+        at(START.plusSeconds(70));
+        worker.postComments(command.withDispatchRevision(2));
+        at(START.plusSeconds(130));
+        worker.postComments(command.withDispatchRevision(3));
+        assertEquals(List.of(50, 4, 2, 2), sink.attempts.stream().map(r -> r.comments().size()).toList());
+        assertEquals(54, lastCommentsPosted().inline().size());
+        assertEquals("rv-100", lastCommentsPosted().reviewRef());
+        assertEquals(ReviewVerdict.COMMENT, sink.reviewPosts.get(1).verdict());
     }
 
     @Test
@@ -1757,6 +1910,7 @@ class ReviewWorkerTest {
 
         boolean loseResponse;
         boolean loseInline;
+        final List<ReviewSubmission> attempts = new ArrayList<>();
         final List<ReviewSubmission> reviewPosts = new ArrayList<>();
         /** Thrown by successive postReview calls, first in first out; a successful call records instead. */
         final Deque<RuntimeException> reviewFailures = new ArrayDeque<>();
@@ -1787,6 +1941,7 @@ class ReviewWorkerTest {
             if (!nativeReviews) {
                 return Optional.empty();
             }
+            attempts.add(review);
             if (!reviewFailures.isEmpty()) {
                 throw reviewFailures.pop();
             }
