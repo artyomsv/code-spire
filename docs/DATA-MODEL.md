@@ -293,7 +293,10 @@ A matching `PostProgress` advances the revision and records the settled part, de
 clears the wait. A scheduled failure advances the revision too. Old results cannot complete,
 fail or delay a newer dispatch. Supersession resets all four fields.
 
-A terminal posting failure sets `failed`, clears the due time and retains the encrypted command.
+Failure waits use `content_creation` or `backoff`. Both deadline columns take the latest of any
+outstanding pacing deadline, policy backoff and valid provider delay. A terminal posting failure
+sets `failed`, clears `retry_at` and retains the encrypted command and recovery deadline in
+`post_resume_at`. A failed row cannot be claimed automatically.
 Matching completion sets `posted` and removes the command. A change of head or run token retires the
 previous run's hold and resets the phase and due time. The migration recognizes matching V142 holds
 and scheduled post failures. It schedules no historical failures and cannot restore discarded commands.
@@ -686,7 +689,11 @@ Operational state (not projections — ADR-013 guards):
   columns form the primary key and bind the Tink ciphertext to its row. A transaction-scoped
   advisory lock on the primary admits one writer per run. The encrypted primary holds the
   rendered pages, current part, dispatch revision, earliest next write and accumulated thread
-  references. A failed bounded submission replays its failure until a new revision arrives. Separate commits save the intended anchor groups and
+  references. The worker saves the smaller queue, body entry boundaries and refusal together.
+  A failed bounded submission replays its failure until a new revision arrives. After an interrupted
+  write the worker checks for remote acceptance first. A definite miss on the same dispatch
+  conservatively reduces the request because the original response is unavailable.
+  Separate commits save the intended anchor groups and
   body findings, fallback rung, accepted review ID, URL, verdict and thread receipts. No diff or
   credential enters this table. A completed row keeps the final `CommentsPosted` event across
   Re-run so an old delivery can replay its own result without writing to the forge. These rows

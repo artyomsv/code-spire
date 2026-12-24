@@ -4837,3 +4837,9 @@ A work-item notice refreshes the run rows and totals together from the same deta
   The scheduler resumes with current credentials after a restart. The round stays open until
   every part settles, then records the primary verdict and all inline threads together.
   Verification on a live pull request with more than 80 findings remains pending.
+
+- **Smaller retries after content refusals (2026-12-24).** Repeating the same review after a
+  content creation limit could exhaust every attempt. The worker now records a smaller plan
+  before reporting the refusal. The scheduler honors provider delays beyond the backoff cap
+  and retains the deadline when automatic retries stop. The cause and exact threshold of the
+  refusals on artyomsv/code-spire#720 remain unverified.

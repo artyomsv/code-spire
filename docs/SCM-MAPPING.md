@@ -93,6 +93,19 @@ The worker checkpoints each settled part and waits at least 60 seconds before th
 measured from settlement even after reconciliation. The scheduler resumes the saved post.
 These conservative limits do not establish how GitHub counts content creation.
 
+A 403 or 429 on review or inline creation must identify both a secondary rate limit and content
+creation before the worker reduces the request. Zero remaining primary quota, permission errors,
+other throttles, read-back errors and 422 fallbacks do not trigger this reduction. The worker
+halves the refused inline count, rounding down, and packs outstanding groups in the same order.
+At one inline group, remaining findings move to body lists within the byte budget. Body refusals
+move entries to fresh continuations while preserving the primary summary. A refused standalone
+fallback goes into the accepted review's body update. An indivisible refusal stops automatic posting
+and keeps the encrypted review for recovery.
+
+Each refusal spends one failure attempt. The scheduler waits until pacing, policy backoff and any
+valid Retry-After seconds have all elapsed. A long provider delay can exceed the backoff cap.
+Missing or malformed headers leave the bounded policy in force. No ordered consumer sleeps.
+
 For a native submission the worker adds `<!-- code-spire-run:<token> -->` and
 `<!-- code-spire-part:N -->` to the first line, starting at 1. Recovery requires the same pull request, bot,
 head and exact first line. Part 1 also accepts the older header with just the matching run token.

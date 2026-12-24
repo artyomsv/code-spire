@@ -1381,6 +1381,9 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   than 80 publishable findings. Check each finding appears once, one verdict stands, no continuation
   releases a hold, and the linked work item advances only after the final part. Neither the
   50-comment ceiling nor the 60-second interval is a measured GitHub quota.
+  If GitHub refuses content creation, record the status, delay, attempted and accepted counts
+  and next write time. Confirm the reduced request and continued delivery after a scheduler
+  restart. The wording and real-world effectiveness of shrinking remain unverified.
 - **Recovery of a failed review post** (V165, 2026-12-24). Live verification remains pending for
   encrypted retention after exhausted retries, fresh credentials on retry and a safe stop after a
   missing or unreadable command. Check that a same-head Re-run replaces the original hold and that
