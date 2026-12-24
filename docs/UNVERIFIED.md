@@ -50,7 +50,7 @@ could ask for a drain. `RunCancelsTest` and `RunCancelSweepTest` send the stored
 - **The token's life comes from reading Kubernetes.** The kubelet renews a token when a fifth of its life is left, and not in a pod that is ending. An API server
   that gives tokens a shorter life than the chart asks for was not tried.
 - **A restart by a probe in a drain-enabled pod.** Each probe has 60 seconds of its own for the whole ending, and the hook runs in that time too. That
-  comes from the Kubernetes documentation.
+  comes from reading the kubelet. After probes that only timed out, a drain can use all of it and leave the stop about 2 seconds.
 - **The close of a channel uses an internal class of the library.** Its public interface has no such call. An upgrade can change it; `LeaveGroupTest` then
   fails.
 - **The library can take the close of a channel for its failure,** and keeps that until the restart: when a read lasts longer than 2 seconds, or when the first record
@@ -1641,7 +1641,7 @@ local kind cluster with a stand-in agent** (docs/factory/M5-K8S-INTERNET-ACCEPTA
   so a Sites list holds names that the task did not need.
 - **`agentCidrs`** with a real internal registry. On Cilium a CIDR never matches a pod of the same cluster.
 - **An old run worker** beside a new orchestrator ignores the setting and runs as installed, so roll the run workers first.
-- **The quota** of 14 pods, 17 CPUs and 18 GiB is arithmetic from the manifests.
+- **The quota** of 27 pods, 32 CPUs and 35 GiB is arithmetic from the manifests.
 
 **What would settle it.** One look at the three screens, one run on Docker, and a build of a work item in step 4.
 
