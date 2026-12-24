@@ -82,7 +82,7 @@ final class GitHubWorkflowSummary {
     }
 
     private static boolean failedStep(JsonNode steps, String name) {
-        if (!steps.isArray()) return false;
+        if (!steps.isArray() || name.equals("Set up job") || name.equals("Complete job")) return false;
         int failures = 0;
         for (JsonNode step : steps) {
             if (!"completed".equals(step.path("status").textValue())) return false;

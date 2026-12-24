@@ -568,7 +568,8 @@ failed head as the lease and returns to review with a new attempt and reviewer r
 Each new head remains subject to the cumulative item limits.
 
 **Check repair evidence.** `WorkReviewChecks.read(item, red, scope)` gets the failed checks of the gate's own verdict
-(`ChecksVerdict.red`) and uses the repository's bound reviewer to read their logs. The gate alone selects targets. Each
+(`ChecksVerdict.red`) and uses the repository's bound reviewer to read their logs. The gate selects the counted
+failures. In ALL scope the repair may omit a proven redundant summary before numbering targets. Each
 `FailedCheck` carries `logRef`, the handle of that very check's log, so a check is never looked up by its name: an
 optional check of another app with the same name is not a target, and two workflows that both name a job `test` are two
 checks. Only a cancelled run that a newer run of its workflow replaced is left out. A result that is neither passing
@@ -589,10 +590,12 @@ of a verified result-only job. It checks the run ID, attempt, repository, head a
 that file at the head. For a pull request the run must identify one matching pair of parents and the file
 must also be identical at the base. Push runs use the pushed head. Other events keep every blocker.
 
-The adapter reads up to 128 KiB of workflow YAML with a nesting limit of 32. It rejects aliases, anchors,
+After downloading the Contents response, the adapter accepts at most 128 KiB of workflow YAML
+for proof and limits nesting to 32. It rejects aliases, anchors,
 explicit tags, merges and duplicate keys. Every job in the listing must match a unique definition entry,
 including each literal numeric shard. The supported summary runs unconditionally with explicit dependencies
-and one named step that checks the joined results and exits on any non-success. That step must have failed.
+and one named step that checks the joined results and exits on any non-success. That step must have failed
+and its name must differ from the runner phases `Set up job` and `Complete job`.
 Missing shards, skipped or cancelled dependencies, and extra work prevent grouping.
 
 Failed or ambiguous reads and truncated listings return incomplete evidence. An invalid candidate can also

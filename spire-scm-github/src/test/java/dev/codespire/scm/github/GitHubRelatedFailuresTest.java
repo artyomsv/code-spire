@@ -210,6 +210,15 @@ class GitHubRelatedFailuresTest {
         }
     }
 
+    @Test void aRunnerPhaseCannotProveTheResultScriptFailed() {
+        stub(RUN, META.replace("\"pull_request\"", "\"push\""));
+        for (String phase : List.of("Set up job", "Complete job")) {
+            workflow(HEAD, WORKFLOW.replace("Check results", phase));
+            stub(PAGE + 1, listing().replace("Check results", phase));
+            assertEquals(List.of(), aggregated());
+        }
+    }
+
     @Test void independentWorkAmbiguityAndUnexplainedResultsPreventGrouping() {
         stub(PAGE + 1, listing());
         stub(RUN, META.replace("\"pull_request\"", "\"push\""));
