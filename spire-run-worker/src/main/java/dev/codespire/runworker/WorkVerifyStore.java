@@ -109,7 +109,7 @@ public class WorkVerifyStore {
 
     public List<RunVerification.RunWorkVerified> unsent() {
         List<RunVerification.RunWorkVerified> results = new ArrayList<>();
-        for (Row row : rows("SELECT attempt_id,result FROM runworker.work_verify WHERE state='finished' AND sent_at IS NULL ORDER BY created_at LIMIT 20"))
+        for (Row row : rows("SELECT attempt_id,result FROM runworker.work_verify WHERE state='finished' AND sent_at IS NULL ORDER BY random() LIMIT 20"))
             results.add(decode(row.attempt(), "result", row.payload(), RunVerification.RunWorkVerified.class));
         return List.copyOf(results);
     }

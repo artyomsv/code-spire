@@ -5,6 +5,7 @@ import dev.codespire.secrets.WithoutText;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.jboss.logging.Logger;
 
@@ -40,25 +41,34 @@ final class UnsentAnswers {
         }
     }
 
+    /**
+     * Each list ends at the first run whose answer the broker did not take: a broker that is away costs a wait or two, not
+     * one for each answer. The rows come in another order each time, so one that is always refused holds no other back.
+     */
     void send(Predicate<String> chosen) {
         try {
-            for (RunResult result : worker.store.pendingResults()) {
-                if (isSent(chosen, result)) {
-                    worker.store.acknowledged(result);
-                }
-            }
-            for (var unanswered : worker.declined.unreported()) {
-                if (isSent(chosen, unanswered)) {
-                    worker.declined.reported(unanswered);
-                }
-            }
+            send(chosen, worker.store.pendingResults(), worker.store::acknowledged);
+            send(chosen, worker.declined.unreported(), worker.declined::reported);
         } finally {
             release();
         }
     }
 
-    private boolean isSent(Predicate<String> chosen, RunResult result) {
-        return chosen.test(result.runId()) && !active.contains(result.runId()) && worker.results.report(result);
+    private <R extends RunResult> void send(Predicate<String> chosen, List<R> unsent, Consumer<R> sent) {
+        String refused = null;
+        for (R result : unsent) {
+            if (!chosen.test(result.runId()) || active.contains(result.runId())) {
+                continue;
+            }
+            if (refused != null && !refused.equals(result.runId())) {
+                return;
+            }
+            if (worker.results.report(result)) {
+                sent.accept(result);
+            } else {
+                refused = result.runId(); // Its end may still go: the ready of a run can be refused for good.
+            }
+        }
     }
 
     /** Called while the run is still in hand, so there is no moment in which a drain sees neither. */

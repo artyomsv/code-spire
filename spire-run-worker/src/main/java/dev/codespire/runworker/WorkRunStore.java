@@ -237,7 +237,7 @@ public class WorkRunStore {
         List<RunResult> results = new ArrayList<>();
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 SELECT run_id,ready_result,final_result,ready_sent_at,final_sent_at FROM runworker.work_run
-                WHERE %s ORDER BY updated_at LIMIT 20
+                WHERE %s ORDER BY random() LIMIT 20
                 """.formatted(HeldBuildRows.UNSENT)); ResultSet rows = ps.executeQuery()) {
             while (rows.next()) {
                 String id = rows.getString("run_id");

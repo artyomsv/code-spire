@@ -415,6 +415,9 @@ What a worker can still owe when a run is over, and whether the drain waits for 
 | the answer of a cancel or a hold | waits for the run it stops | stored in the claim or the row |
 | the release of kept work, its disk, its object in the store, and what a dead worker left | does not wait | rows: any worker does it later |
 
+When the broker does not take an answer, that pass ends and the next one begins with another answer. So one that is always refused, too large for example, holds no other back. It keeps the drain open
+until the time given to `spire-drain` is over. The script then ends with 1, the operator decides, and a stop names what is left in the log.
+
 **A command that waited while no worker took it** is read by the next one, also when the group never saved a place. The worker does not begin a check past its end,
 its own limit plus 15 minutes after the claim, because the orchestrator has reported it by then (`VerifyWork.expiresAt`, one moment for both). The cancel of a run on this lane is stored in `run_cancel` and sent again
 until the run ends, for one day at most, because a worker reads `cs.run-control` only from its own start on (`RunCancels`).

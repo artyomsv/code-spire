@@ -38,6 +38,7 @@ final class UnsentChecks {
         }
     }
 
+    /** It ends at the first that is not taken. The rows come in another order each time, as in {@link UnsentAnswers}. */
     void send() {
         try {
             for (RunVerification.RunWorkVerified result : worker.store.unsent()) {
