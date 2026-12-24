@@ -380,8 +380,8 @@ mp:
           deserializer: dev.codespire.runworker.RunCommandDeserializer
         # Earliest, for the reason of the review lane below. Under latest the first command of a new group was skipped when a
         # worker drained or stopped before it had saved a place. A group whose place expired reads all that the topic still
-        # holds, and that does no harm: a claim refuses what ran, a cancel or a hold refuses what was withdrawn, and a check
-        # that nobody waits for is not begun (VerifyWait).
+        # holds, and that does no harm: a claim refuses what ran, a cancel or a hold that a worker read refuses the run it
+        # names, and a check that nobody waits for is not begun (VerifyWait).
         auto:
           offset:
             reset: earliest

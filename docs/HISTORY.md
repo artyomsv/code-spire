@@ -4744,6 +4744,11 @@ the fifth-run workflow refusal, conflicting answers and checkpoint loss before p
   consumer groups, and answers when no run, check, review, sign-in or publication is in hand. The chart does not use it yet.
   - **Leaving a group is not in the library's public interface.** A pause would keep the partition, and the record that waits in it would fail
     the channel by its age. So the worker closes the consumer, and `LeaveGroupTest` holds what that does against a real broker.
+  - **One set of files for all callers was too small.** The review found that a second caller could hear an old answer, that one caller could take back the question of
+    another, and that an answer whose write failed was never written again. Now each call has a directory of its own, one rename decides who took the request, and
+    the answer is written while nothing can begin.
+  - **Commands that waited while nobody read them met three older faults.** The first command to a new group was skipped (`run-commands-in` started at the newest message), an
+    expired check still ran, and so did a `/fix` whose place a review fix had taken. All three are repaired.
   - **The registry of runs could not say when nothing is left.** It learns of a build only when its unit is made, and a claim or an image pull before that
     can take minutes. `WorkInHand` counts from before the claim.
   - **The plan was attacked before the code.** The build context left the script out, which would have broken all four service images. A drain that ended with work left
@@ -4899,6 +4904,9 @@ outcome. Before, that took 5 seconds. A new worker cannot know at once that the 
 
 **A run worker can finish its work before an update** (artyomsv/code-spire#678), on Docker: deploy/README.md, "Let the run worker finish before you update or restart it".
 - **This update still needs steps 1 and 3.** The worker of v0.5.0 has no `spire-drain`. The first update that can use it is the one after this.
+- **A build, a check or a `/fix` that no worker ever took is run now, late.** That is new for a worker group without a saved place: a new installation, or one whose run worker was
+  away longer than the broker keeps its place. A check that is too old is not begun, and anything that ran is refused as before. A
+  cancel counts only when a worker was up to read it, so cancel an old `/fix` or manual run as soon as the new worker is up.
 - **A rule for later releases:** each migration and each change of a topic of the run worker must work with the worker of the release before, because the
   old one may still finish its work. A release that cannot do this must say so here. No test holds the rule.
 

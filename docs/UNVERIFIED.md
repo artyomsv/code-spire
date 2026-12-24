@@ -38,34 +38,34 @@ evidence would settle it**.
 **The claim.** A run worker that is asked to drain takes no new work, finishes what it has and says when it is done. A command that it did not take goes
 to the next worker.
 
-**What tests show.** `LeaveGroupTest` holds the messaging library and the test broker to what the drain needs of them. `DrainWithWorkTest` and three
-more drain a whole worker on a real broker and a real database with a stand-in runtime. `DrainScriptTest` runs the script with a worker that the test
-plays.
+**What tests show.** `LeaveGroupTest` holds the messaging library and the test broker to what the drain needs of them. `DrainWithWorkTest` and four
+more drain a whole worker on a real broker and a real database with a stand-in runtime. `DrainScriptTest` runs the script against the worker's own code for
+the files, and `DrainRequestRacesTest` has one test for each race between callers and worker.
 
 **What is open.**
-- **No drain ran live,** not on Docker and not on Kubernetes. No test runs the script against a worker, and no CI job runs the worker as a container or a pod.
+- **No drain ran live,** not on Docker and not on Kubernetes. No test runs the script against a whole worker, and no CI job runs the worker as a container or a pod.
 - **The close of a channel uses an internal class of the library.** Its public interface has no such call. An upgrade can change it; `LeaveGroupTest` then
   fails.
-- **Liveness can go down when a channel closes,** and it is then down until the restart. The worker holds the reading thread while it closes, which protects the
-  library's next read. Two cases are left. A read lasts longer than 2 seconds. Or the first record since the channel got its partition arrives in the read that
-  is under way when the drain leaves that channel, which is about one second for each channel: the library then asks for its saved place, and the close breaks that call.
-  No test holds the second case. The runs and the drain go on, no command is lost, and nothing restarts on it on Docker. In a pod that is not being
-  stopped, the liveness probe restarts the worker with its builds.
+- **The library can take the close of a channel for its failure,** and keeps that until the restart: when a read lasts longer than 2 seconds, or when the first record
+  since the channel got its partition arrives in the last read. The worker leaves the channels that it closed itself out of its liveness, so the probe of a pod does not
+  restart it. It does that with an internal hook of Quarkus. `LivenessAfterALeaveTest` holds it with failures that the test makes. The real break is not reproduced.
 - **A commit in that same second can be lost.** The next worker then gets a command again that was acked, and its claim refuses it.
-- **The cancel of a seat sign-in in a drain is not read** until the next worker starts. The drain waits for that sign-in, 14 minutes at most.
+- **The cancel of a seat sign-in in a drain is not read** until the next worker starts. The drain waits for that sign-in: a person has 14 minutes at most to
+  approve it, and the result and the clean-up come after that.
 - **A close that takes longer than about 2 seconds is left alone.** If the reading thread hangs, the worker may stay in the group until the broker gives it up,
   after 5 minutes. A command that arrives there meanwhile is refused and waits for the next worker.
-- **The first command ever sent.** `cs.run-commands` is read from its end by a group that never saved a place. When a drain leaves the very first
-  command unread, the next worker skips it.
-- **A `/fix` in a drain of more than 30 minutes with no second worker** may be reported as failed, because a review fix takes one that has not started
-  for dead. The new worker then runs it too.
+- **A `/fix` that a review fix takes for dead,** after 30 minutes without a start, is cancelled before it is reported as failed. A worker that drains keeps that cancel for the next one.
+  When no worker at all is up at that moment, nobody reads the cancel, and the new worker runs the `/fix` too. One of the two pushes is then refused, because both expect the
+  same head. Not repaired: it needs a cancel that waits for a worker.
 - **A check that was sent just as the drain began,** and that waits longer than its own time limit plus 15 minutes, is reported as `verify_could_not_run`. A person must
-  then answer its gate. The next worker may still run the old check, and its result is ignored.
+  then answer its gate. The next worker does not begin the old check: it asks the time of the record by the same rule. The clocks of the database, the
+  orchestrator and the worker are in it, so clocks that are far apart move that limit. A run worker of an older version still runs it.
 - **That a cut run says that nothing was pushed** is proven by tests only: for a run that a stop cut, and for a build that was abandoned before it was ready.
 - **Liveness that is slow and not down.** The drain does not begin when liveness is down, so a restart by the probe keeps its time for the stop. It cannot see a probe
   that got its answer too late.
-- **A drained worker is only a moment.** A permit that comes between the answer and the stop is taken and may be cut, as before. The worker takes its answer back within
-  about a second, so a second `spire-drain` waits for that publication, but one that is asked inside that second gets the old answer.
+- **A drained worker is only a moment.** The answer is true when it is written: nothing can begin in that moment. The script reads it within about a second. A permit that comes
+  after the answer is taken and may be cut by the stop, as before. A new call of `spire-drain` then waits for that publication.
+- **A call as another user.** The worker cannot take a request of root in its container, so such a call ends with exit code 2. The guide's commands use the worker's own user.
 - **The drain does not wait for the clean-up after a dead worker.** Every worker ends the silent checks and the unfinished builds of a dead one, also in a drain, and that is not
   in hand. A stop in the middle of it loses no work. An unfinished build is ended by the next pass of a worker of its arm. A check that was just taken over has a new sign of life, so when
   the stop cannot give it back, a worker with the build lane on ends it after 10 minutes, and one with the lane off after 2 hours. A run of a dead worker can lose its
@@ -609,13 +609,10 @@ a restarted, a stopped and a dead worker did what the claim says.
 - **A check gives its slot back before the next plan step is in the line.** Its result is stored first, and the row of the next step
   comes after the tracker and the forge were read. A pass in between can give the slot to a new build of another item, and the
   plan then waits for that build. Nothing is lost. Found by reading; it is not repaired and no test holds it.
-- **The first commands to a new run worker can be skipped.** `run-commands-in` starts at `latest`. So on a partition where its group
-  never committed an offset, mainly on a new installation, it does not read what was sent before it got that partition. Work can
-  be sent so early in two ways: before any worker has reported, because then nothing holds it back, and right after the first
-  report, which a worker sends at its start without waiting for its partitions. A skipped run stays `queued` and counts against
-  the slots until `SPIRE_FACTORY_SLOT_HOLD_LIMIT` has passed (90 minutes by default). A skipped check ends as
-  `verify_could_not_run` after its time limit and 15 minutes more. v0.4.0 has the same setting. Found by reading, not reproduced. A change to `earliest` needs care: it
-  would also run old commands that no worker ever took.
+- **The first commands to a new run worker were skipped up to v0.5.0;** repaired with artyomsv/code-spire#678 (`DrainBeforeTheFirstCommandTest`). `run-commands-in` reads from
+  the start of the topic when its group has no saved place, on a new installation or after a place that expired. It then reads every command that the broker still
+  holds. One that ran is refused by its claim, one whose cancel or hold a worker read by that record, and an old check by its age. What is left is a command that no worker took, such as an old
+  `/fix` or a manual run: it runs now, late, also when it was cancelled while no worker was up. A build of an item that was stopped meanwhile costs its run and is never published.
 - **A rolling restart of the run worker.** The old and the new worker count together until the old one reports 0; 1.3 s were seen.
   A pass in that time can send as many runs too many as the old worker had slots. They wait in Kafka. It is not repaired: the
   orchestrator cannot tell a replacement from a second worker.
