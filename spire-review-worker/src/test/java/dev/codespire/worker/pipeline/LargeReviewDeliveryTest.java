@@ -15,7 +15,6 @@ import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.Severity;
 import dev.codespire.contract.scm.Diff;
-import dev.codespire.contract.scm.PostedReview;
 import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.diff.UnifiedDiffParser;
@@ -27,10 +26,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import javax.sql.DataSource;
-import java.time.Instant;
+import java.io.IOException;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -62,6 +61,7 @@ class LargeReviewDeliveryTest {
 
     @Inject CommentIdempotencyStore store;
     @Inject DataSource database;
+    @Inject ObjectMapper wire;
     @Inject dev.codespire.encryption.EncryptionService encryptionService;
     private RecordingReviewServer github;
     private PostComments post;
@@ -82,8 +82,17 @@ class LargeReviewDeliveryTest {
                 .map(f -> f.range().startLine()).toList();
     }
 
-    @AfterEach void stop() {
+    @AfterEach void stop() throws java.sql.SQLException {
         if (github != null) github.close();
+        if (post == null) return;
+        try (java.sql.Connection c = database.getConnection();
+             java.sql.PreparedStatement ps = c.prepareStatement(
+                     "DELETE FROM review_part WHERE review_id = ? AND head = ? AND run_token = ?")) {
+            ps.setString(1, post.reviewId());
+            ps.setString(2, HEAD);
+            ps.setString(3, post.runToken());
+            ps.executeUpdate();
+        }
     }
 
     @Test
@@ -122,8 +131,8 @@ class LargeReviewDeliveryTest {
     }
 
     private void resizeContinuation() {
-        PostedReview primary = checkpoint().accepted;
-        assertEquals("701", primary.reviewRef());
+        ReviewPart.Receipt primary = checkpoint();
+        assertEquals("701", primary.accepted.reviewRef());
         github.refuseNext = true;
         ReviewFailed failure = assertInstanceOf(ReviewFailed.class, dispatch(1));
         assertTrue(failure.retryable() && failure.contentCreationLimited());
@@ -133,14 +142,17 @@ class LargeReviewDeliveryTest {
         Write refused = github.refused.getFirst();
         assertEquals(github.accepted.getFirst().at().plusSeconds(60), refused.at());
         verifyPage(refused, 2);
-        assertEquals(expected.subList(50, 100), lines(refused));
+        List<Integer> displaced = new ArrayList<>();
+        refused.comments().forEach(c -> displaced.add(c.required("line").asInt()));
+        assertEquals(expected.subList(50, 100), displaced);
         github.now = refused.at().plusSeconds(119);
         assertEquals(failure, dispatch(1));
         github.now = refused.at().plusSeconds(120);
         pace(2, 2);
         assertEquals(github.accepted.get(1).at(), refused.at().plusSeconds(120));
         verifyCompletion(3, List.of(50, 25, 25));
-        assertEquals(primary, checkpoint().accepted);
+        assertEquals(primary.accepted, checkpoint().accepted);
+        assertEquals(primary.pages.getFirst(), checkpoint().pages.getFirst());
         assertEquals(1, github.refused.size());
     }
 
@@ -159,7 +171,8 @@ class LargeReviewDeliveryTest {
 
     @Test
     void sharedAnchorRanksByItsLaterBlockerAndWholeMultibyteEntriesSurviveOverflow() {
-        List<Finding> findings = new ArrayList<>(List.of(finding(8, MAJOR, 8), finding(4, NIT, 4), finding(4, BLOCKER, 5)));
+        List<Finding> findings = new ArrayList<>(List.of(
+                finding(8, MAJOR, 8), finding(4, NIT, 4), finding(4, BLOCKER, 5)));
         String padding = "界".repeat(10_000);
         for (int i = 101; i <= 105; i++) {
             findings.add(new Finding(null, null, INFO, tag(i) + padding, null));
@@ -184,8 +197,8 @@ class LargeReviewDeliveryTest {
         assertEquals(requests, github.requests);
         assertEquals(List.of(), github.unexpected);
         assertEquals(sizes, github.accepted.stream().map(w -> w.comments().size()).toList());
-        List<CommentsPosted.PostedInline> threads = new ArrayList<CommentsPosted.PostedInline>();
-        List<String> all = new ArrayList<String>();
+        List<CommentsPosted.PostedInline> threads = new ArrayList<>();
+        List<String> all = new ArrayList<>();
         for (int i = 0; i < sizes.size(); i++) {
             Write write = github.accepted.get(i);
             verifyPage(write, i + 1);
@@ -222,12 +235,6 @@ class LargeReviewDeliveryTest {
         }
     }
 
-    private static List<Integer> lines(Write write) {
-        List<Integer> lines = new ArrayList<Integer>();
-        write.comments().forEach(c -> lines.add(c.required("line").asInt()));
-        return lines;
-    }
-
     private static List<String> tags(String body) {
         return TAG.matcher(body).results().map(m -> m.group()).toList();
     }
@@ -253,11 +260,12 @@ class LargeReviewDeliveryTest {
         worker.scm = clients();
         worker.idempotency = point == Crash.BEFORE_RECEIPT ? interruptedStore() : store;
         worker.postClock = Clock.fixed(github.now, ZoneOffset.UTC);
-        List<IntegrationEvent> events = new ArrayList<IntegrationEvent>();
+        List<IntegrationEvent> events = new ArrayList<>();
         worker.results = new ResultsEmitter() {
             @Override public void emit(IntegrationEvent event) {
                 if (point == Crash.BEFORE_EMIT) throw new PowerLoss();
-                events.add(event);
+                events.add(assertDoesNotThrow(() -> wire.readValue(
+                        wire.writerFor(IntegrationEvent.class).writeValueAsBytes(event), IntegrationEvent.class)));
             }
         };
         worker.postComments(post.withDispatchRevision(revision));
