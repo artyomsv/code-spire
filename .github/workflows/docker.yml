@@ -32,13 +32,15 @@ on:
     # The run unit's images read more than their Dockerfile: the agent images take the shared
     # entrypoint, the model catalogue and the build scripts; the publisher and model proxy take a
     # Gradle distribution and their launchers; the egress image takes its build script. A PR that
-    # changes only one of those still changes what the image is.
+    # changes only one of those still changes what the image is. The root Dockerfile copies the drain
+    # script of deploy/run-worker.
     paths:
       - '**/Dockerfile*'
       - '**/.dockerignore'
       - 'spire-ui/nginx/**'
       - 'deploy/agent/**'
       - 'deploy/egress/**'
+      - 'deploy/run-worker/**'
       - 'spire-publisher/**'
       - 'spire-model-proxy/**'
       - '.github/workflows/docker.yml'

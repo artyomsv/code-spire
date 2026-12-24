@@ -83,6 +83,10 @@ tasks.test {
     inputs.file(rootProject.layout.projectDirectory.file("deploy/agent/spire-agent-entrypoint.sh"))
         .withPropertyName("agentEntrypoint")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    // DrainScriptTest runs it.
+    inputs.file(rootProject.layout.projectDirectory.file("deploy/run-worker/spire-drain.sh"))
+        .withPropertyName("drainScript")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     // Each stop of the worker needs an application of its own (WorkerStopCase), and the clients of a stopped
     // application outlive it. Gradle's 512 MB were full at the third application.
     maxHeapSize = "2g"
