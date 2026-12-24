@@ -362,6 +362,33 @@ comment on an item at work and on one that is `not_eligible`, and see that nothi
 
 ---
 
+## A run's failure in parts (2026-12-24, artyomsv/code-spire#626)
+
+**The claim.** A failed run shows its cause as a sentence, the vendor's code and message, a working link, the session and
+the request to copy, and one line that says what was pushed and charged, or that it is not known.
+
+**What tests hold it.** The parts of a Codex and a Claude Code failure from written event lines (`CodexOutcomesTest`,
+`ClaudeCodeReportedTest`), the scrub and the bounds (`SecretShapesTest`, `FailureTextTest`, and `RunFailureFactsTest` in the contract and in the
+run worker), what was pushed (`OutcomeWriterTest`, `FailureFactsSurviveTest`), the stored column and an old row
+(`RunFailureDetailTest`, `RunFailureTest`), and the page (`RunFailure.test.tsx`).
+
+**What is open.**
+- Nothing ran live. No real vendor error went through the new fields, and no person looked at the page in a browser.
+- The Claude Code parts come from its `result` line as the tests write it. Which text a real vendor error puts there is not measured.
+- "Nothing was pushed" for a run that ended without a commit on Docker, or whose publisher failed, needs the publisher image
+  of this version. An older one does not say it, and the page says "not known".
+- The code and the message are scrubbed whole and cut after that. The joined detail of a Codex failure is still cut to
+  400 characters before the scrub, so the first part of a credential that this cut goes through can stay in it.
+- The shapes of a credential in `SecretShapes` (`spire-secrets`) are best effort. They were written from the known prefixes of vendors, and a
+  short secret of an unknown shape in a vendor's message is not found. A quoted value goes whole; of an unquoted password with a
+  space in it only the first word does, because nothing shows where it ends.
+- The link to Settings → AI providers for a vendor's refusal is chosen by words in its code. Which codes real vendors send
+  is not measured, and an unknown one shows no link.
+- A `/fix` answers nothing in its thread when it is refused and when its run fails. A refusal is an entry on the review's
+  timeline, and a failed run is on the runs list.
+
+**What would settle it.** One run on a refused or restricted account, on each harness, and a look at both pages.
+
 ## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)
 
 **The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket, and an upload never costs a build.

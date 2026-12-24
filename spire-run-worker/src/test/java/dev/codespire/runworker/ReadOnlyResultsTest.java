@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunReviewArtifact;
+import dev.codespire.harness.ReportedFailure;
 import dev.codespire.runtime.ModelProxyReport;
 import org.junit.jupiter.api.Test;
 
@@ -111,6 +112,22 @@ class ReadOnlyResultsTest {
         assertEquals(RunFailureCause.CREDENTIAL_RATE_LIMITED.name(), failed.cause());
         assertTrue(failed.detail().contains("(2 model call(s) answered 429)"), failed.detail());
         assertEquals(USAGE, failed.tokenUsage());
+    }
+
+    /** The vendor's own words explain the limit; an answer that is only missing has another cause, which they hide. */
+    @Test
+    void whatTheHarnessReportedGoesWithTheLimitItExplainsAndNotWithAMissingAnswer() {
+        ReadOnlyResults.Left left = new ReadOnlyResults.Left(outcome(), java.util.Optional.empty(),
+                new ReportedFailure("TEST_limit", "TEST limit reached", "TEST-session"));
+
+        RunResult.RunFailed limited = assertInstanceOf(RunResult.RunFailed.class,
+                proxied(Map.of(), Map.of(MODEL_CALL, 2)).of(finished(), left, 5));
+        RunResult.RunFailed missing = assertInstanceOf(RunResult.RunFailed.class,
+                proxied(Map.of(), Map.of()).of(finished(), left, 5));
+
+        assertEquals("TEST_limit", limited.facts().code());
+        assertEquals("TEST-session", limited.facts().sessionId());
+        assertNull(missing.facts());
     }
 
     @Test

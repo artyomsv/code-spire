@@ -5,6 +5,7 @@ import dev.codespire.harness.HarnessCapabilities;
 import dev.codespire.harness.HarnessInvocation;
 import dev.codespire.harness.HarnessType;
 import dev.codespire.harness.PromptDelivery;
+import dev.codespire.harness.ReportedFailure;
 import dev.codespire.harness.RunEvent;
 import dev.codespire.harness.RunEventSummary;
 import dev.codespire.harness.TerminalOutcome;
@@ -164,6 +165,25 @@ class ClaudeCodeAdapterTest {
         RunEvent.StateChange state = assertInstanceOf(RunEvent.StateChange.class, events.get(1));
         assertEquals("result", state.state());
         assertEquals("error:connection_failed", state.detail());
+    }
+
+    /** The dashboard shows the parts, so each one arrives on its own. */
+    @Test
+    void anErrorResultReportsItsReasonItsTextAndItsSession() {
+        TerminalOutcome outcome = adapter.classify(1, RunEventSummary.of(adapter.parseAll(ClaudeCodeLines.RESULT_ERROR)));
+
+        assertEquals(new ReportedFailure("connection_failed", "API Error: TEST-unreachable", "TEST-session"),
+                outcome.reported());
+        assertEquals("claude reported error:connection_failed, exit 1", outcome.detail());
+    }
+
+    @Test
+    void anErrorResultWithNoTextAndNoSessionReportsOnlyItsReason() {
+        String line = ClaudeCodeLines.RESULT_ERROR.replace("\"result\":\"API Error: TEST-unreachable\"", "\"result\":\" \"")
+                .replace("\"session_id\":\"TEST-session\"", "\"session_id\":\"TEST not an id\"");
+
+        assertEquals(new ReportedFailure("connection_failed", "", ""),
+                adapter.classify(1, RunEventSummary.of(adapter.parseAll(line))).reported());
     }
 
     @Test

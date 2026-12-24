@@ -613,6 +613,12 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `title_checked_at`; it may write titles only, and stops at the first answer that is neither the ticket nor a refusal.
   Never log it, put it in an event or read it for a decision. The list makes no tracker read. The body stays unstored.
 
+- **A run's failure in parts** (artyomsv/code-spire#626, V178; built, not live-proven). `RunFailed.facts` (`RunFailureFacts`) carries the
+  vendor's code and message, the session, the request id and `pushed`, where null is "not known": never turn a silent publisher into
+  "nothing was pushed", and a publisher's failure without `pushedBefore` is not known either. A harness hands its report over in one
+  `RunEvent.Reported`, which never goes to the transcript; `FailureText` scrubs a vendor's words before any cut. The words of a cause are in `RunFailureCause.title` only, made at read time. Never read a fact out of the joined
+  `failureDetail`. Both pages use `RunFailureBody`; a vendor's text goes through `VendorMessage` (docs/UNVERIFIED.md).
+
 - **Build storage setting** (artyomsv/code-spire#673, V161, ADR-053; the card live-proven 2026-12-23 in a browser against a SeaweedFS over
   HTTP, not a cloud store and not TLS). Settings → General selects where
   finished builds are to be kept: disk (default) or an S3-compatible bucket. Package `buildstore`, client

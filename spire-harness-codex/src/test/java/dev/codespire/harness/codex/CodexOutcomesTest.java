@@ -1,6 +1,7 @@
 package dev.codespire.harness.codex;
 
 import dev.codespire.harness.FailureCause;
+import dev.codespire.harness.ReportedFailure;
 import dev.codespire.harness.RunEvent;
 import dev.codespire.harness.RunEventSummary;
 import dev.codespire.harness.TerminalOutcome;
@@ -10,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A failed run names the error Codex printed, read through the real parser. */
@@ -41,6 +43,60 @@ class CodexOutcomesTest {
                 {"type":"error","message":"{\\n  \\"error\\": {\\n    \\"code\\": \\"TEST_restricted\\",\\n    \\"message\\": \\"TEST this key cannot be used.\\"\\n  }\\n}"}""");
 
         assertEquals("exit 1, no output; codex reported: TEST_restricted: TEST this key cannot be used.", detail);
+    }
+
+    /** The dashboard shows the parts, so each one arrives on its own and the message keeps its words and its line ends. */
+    @Test
+    void theVendorsCodeItsMessageAndTheSessionAreReportedInParts() {
+        TerminalOutcome outcome = outcomeAfter(started("TEST-01a0"), """
+                {"type":"error","message":"{\\"error\\": {\\"code\\": \\"TEST_restricted\\", \\"message\\": \\"TEST refused.\\\\nSee https://TEST.example.invalid/billing.\\"}}"}""");
+
+        assertEquals(new ReportedFailure("TEST_restricted", "TEST refused.\nSee https://TEST.example.invalid/billing.",
+                "TEST-01a0"), outcome.reported());
+    }
+
+    @Test
+    void aMessageLongerThanTheDetailsLineIsReportedWhole() {
+        TerminalOutcome outcome = outcomeAfter("{\"type\":\"error\",\"message\":\"" + "x".repeat(1_000) + "\"}");
+
+        assertEquals("x".repeat(1_000), outcome.reported().message());
+        assertEquals("", outcome.reported().code(), "a plain text names no code, and none is made up");
+    }
+
+    /** A vendor that names only its code still names it, and the detail has no colon with nothing after it. */
+    @Test
+    void aCodeWithNoMessageIsReportedAsACode() {
+        TerminalOutcome outcome = outcomeAfter("""
+                {"type":"error","message":"{\\"error\\": {\\"code\\": \\"TEST_disabled\\", \\"message\\": null}}"}""");
+
+        assertEquals(new ReportedFailure("TEST_disabled", "", ""), outcome.reported());
+        assertEquals("exit 1, no output; codex reported: TEST_disabled", outcome.detail());
+    }
+
+    /** The timeline cuts the line, and a cut could divide a credential before the run worker looks for it. */
+    @Test
+    void theReportHoldsTheWholeErrorAndTheTimelineItsCutLine() {
+        String text = "x".repeat(5_000);
+        List<RunEvent> events = adapter.parseAll("{\"type\":\"error\",\"message\":\"" + text + "\"}");
+
+        assertEquals(2, events.size());
+        assertFalse(events.getFirst().toString().contains(text));
+        assertEquals(text, adapter.reported(RunEventSummary.of(events)).message());
+    }
+
+    /** The dashboard offers the way to the credential for a reported code, and never reads the joined line for it. */
+    @Test
+    void aFailedSignInIsReportedWithACodeOfItsOwn() {
+        TerminalOutcome outcome = adapter.classify(CodexLogin.LOGIN_FAILED, RunEventSummary.of(List.of()));
+
+        assertEquals(FailureCause.HARNESS_EXIT_NONZERO, outcome.cause().orElseThrow());
+        assertEquals(new ReportedFailure("codex_login_failed", "Codex could not sign in with the run's credential.", ""),
+                outcome.reported());
+    }
+
+    @Test
+    void aRunThatReportedNothingHasNoParts() {
+        assertEquals(ReportedFailure.NONE, outcomeAfter(AGENT_SPOKE).reported());
     }
 
     @Test

@@ -7,8 +7,10 @@ import type { WorkItemDetail } from './components/work-items/workItemDetailTypes
 import type { SeverityCounts } from './severityCounts';
 import type { ReviewRestart } from './reviewRestart';
 import type { RunPublication } from './runPublication';
+import type { RunCost, RunEvent, RunFailure, RunSpend } from './runTypes';
 
 export type { ModelBadge, PayerModels, SeatCost } from './reviewPayers';
+export type { RunCost, RunEvent, RunFailure, RunSpend } from './runTypes';
 
 export type WorkWorkflowStatus = 'not_eligible' | 'awaiting_input' | 'capability_unavailable' | 'active' | 'waiting_approval' | 'stopped' | 'suspended' | 'retired' | 'completed' | 'failed';
 export type { WorkItemSummary } from './components/work-items/workItemTypes';
@@ -304,6 +306,7 @@ export interface ReviewDetail
   errorDetail: string | null; // technical error behind a terminal failure (e.g. the LLM provider's message)
   events: ReviewEvent[];
   restart?: ReviewRestart | null; // only for a failed review; absent from an orchestrator before V139
+  runRound?: number | null; // the round this review is on (V121); null on an older row, absent from an older server
   deferred?: DeferredFinding[]; // new findings the rounds did not post (V147); absent from an older orchestrator
 }
 
@@ -1256,17 +1259,6 @@ export type RunStatus =
 export type RunKind = 'BUILD' | 'FIX' | 'SPEC' | 'PLAN' | 'REVIEW' | 'RECONCILE' | 'FOLLOWUP';
 
 /**
- * What a run cost, or the honest statement that nobody knows.
- *
- * `millicents` is null when unknown — not charged yet, not priceable, or no usage reported. The
- * server refuses to collapse that into zero (ADR-023) and `formatCost` renders it as an em dash,
- * so the distinction survives all the way to the screen.
- */
-export interface RunCost {
-  millicents: number | null;
-}
-
-/**
  * One row of the runs list. `reviewId` is set for a fix and for a review run (`REVIEW`, `RECONCILE`, `FOLLOWUP`);
  * `findingRef` only for a fix. Both are null for anything else.
  *
@@ -1329,13 +1321,6 @@ export const runKeys = {
   list: (params: RunPageParams) => ['runs', 'list', params] as const,
 };
 
-export interface RunSpend {
-  priced: number;
-  unpricedLines: number;
-  tokensByType: Record<string, number>;
-  listCost?: RunCost | null;
-}
-
 /** Rich detail read model; the list's common fields retain the same names and meaning. */
 export interface RunView extends RunListEntry {
   // Which pool member paid for this run. Null on a run dispatched before a credential was recorded.
@@ -1355,6 +1340,10 @@ export interface RunView extends RunListEntry {
   taskSummary: string | null;
   blocked: { path: string; kind: string }[];
   failureDetail: string | null;
+  /** Absent from an older server, null for a run with no failure cause. */
+  failure?: RunFailure | null;
+  /** The round of the review a review run answers; null for any other run, absent from an older server. */
+  reviewRound?: number | null;
   spend: RunSpend;
 }
 
@@ -1363,15 +1352,6 @@ export async function getRun(runId: string): Promise<RunView | null> {
   if (res.status === 404) return null;
   if (!res.ok) return throwResponse(res, 'Failed to load run');
   return res.json();
-}
-
-export interface RunEvent {
-  runId: string;
-  sequence: number;
-  at: string;
-  kind: string;
-  text: string;
-  error: boolean;
 }
 
 export async function getRunTranscript(runId: string): Promise<RunEvent[]> {

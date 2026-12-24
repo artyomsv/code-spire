@@ -79,6 +79,8 @@ public final class PublisherOutcome {
 
     private final StoreReport stored = new StoreReport();
 
+    private final PushEvidence evidence = new PushEvidence();
+
     private final Set<String> handoffRefusals = new LinkedHashSet<>();
 
     private final HandoffArtifact artifact;
@@ -120,6 +122,7 @@ public final class PublisherOutcome {
         if (node == null || !node.isObject()) {
             return;
         }
+        evidence.accept(node);
         switch (node.path("event").asText("")) {
             case "checkpoint" -> {
                 String head = node.path("head").asText("");
@@ -171,6 +174,11 @@ public final class PublisherOutcome {
     boolean publicationReported() {
         return nothingToPublish || pushedRef != null || refused()
                 || (failureCause != null && !NON_TERMINAL_CAUSES.contains(failureCause));
+    }
+
+    /** Whether a commit of this run reached the forge, or null when what the publisher said does not settle it. */
+    Boolean pushed() {
+        return evidence.pushed();
     }
 
     /** Whether a held build's gate said how it ended: a checkpoint, no build at all, a refusal or a failure of its own. */
