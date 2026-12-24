@@ -150,8 +150,8 @@ public class WorkSourceScanner {
                         rs.next(); if (rs.getObject(1) != null) return Stage.STALE;
                     }
                 }
-                var scope = new Scope(source, policy);
-                var pending = toVerify(c, scope, page);
+                Scope scope = new Scope(source, policy);
+                List<WorkIssueLocation> pending = toVerify(c, scope, page);
                 titles.refresh(c, listedTitles(scope, page));
                 if (pending.isEmpty()) {
                     advance(c, source.id(), page.nextCursor());
@@ -177,8 +177,8 @@ public class WorkSourceScanner {
     }
 
     /** What the list says, so a ticket that needs no read of its own still gets its new title. */
-    private static Map<String, String> listedTitles(Scope scope, WorkPage<ListedIssue> page) {
-        Map<String, String> listed = new HashMap<>();
+    private static Map<String, TicketTitle> listedTitles(Scope scope, WorkPage<ListedIssue> page) {
+        Map<String, TicketTitle> listed = new HashMap<>();
         for (ListedIssue candidate : page.items())
             if (candidate.title() != null) listed.put(scope.id(candidate.issue()), candidate.title());
         return listed;

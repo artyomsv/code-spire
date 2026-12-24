@@ -124,6 +124,14 @@ abstract class WorkSourceParityCases extends WorkFixture {
         assertEquals("specification_required",item.reason());
         assertEquals(1,count("SELECT count(*) FROM work_item_outbox WHERE work_item_id=?",itemId));
     }
+    /** GitLab and Jira lists give no title, so for them only the full read of the ticket can bring it. */
+    @Test void aScanStoresTheTitleOfTheTicket() throws Exception {
+        assertTrue(scanner.scan(source));
+        String expected=jira()?ticket().path("fields").path("summary").asText():ticket().path("title").asText();
+        try(java.sql.Connection c=dataSource.getConnection()) {
+            assertEquals(Map.of(itemId,expected),titles.read(c,List.of(itemId)));
+        }
+    }
     @Test void aGenuinelyMissingActorSelectsNoProfile() throws Exception {
         audit(null);assertTrue(scanner.scan(source));WorkItemEvent item=store.load(itemId);assertNull(item.policy().selected());
         assertEquals("actor_id_missing",item.policy().ignored().getFirst().reason());noEffects();

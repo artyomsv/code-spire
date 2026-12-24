@@ -1,6 +1,8 @@
 package dev.codespire.worksource.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.codespire.worksource.TicketTitle;
+import dev.codespire.worksource.TrackerTime;
 import dev.codespire.worksource.WorkIssueLocation;
 import dev.codespire.worksource.WorkSource.ListedIssue;
 import dev.codespire.worksource.WorkSourceException;
@@ -18,10 +20,14 @@ final class GitHubListedIssues {
         List<ListedIssue> candidates = new ArrayList<>();
         for (JsonNode issue : body) {
             if (issue.has("pull_request")) continue;
-            JsonNode title = issue.path("title");
-            candidates.add(listed(location.apply(issue), issue.path("labels")).titled(title.isTextual() ? title.asText() : null));
+            candidates.add(listed(location.apply(issue), issue.path("labels")).titled(title(issue)));
         }
         return candidates;
+    }
+
+    private static TicketTitle title(JsonNode issue) {
+        JsonNode text = issue.path("title");
+        return text.isTextual() ? new TicketTitle(text.asText(), TrackerTime.parse(issue.path("updated_at").asText(""))) : null;
     }
 
     private static ListedIssue listed(WorkIssueLocation issue, JsonNode labels) {

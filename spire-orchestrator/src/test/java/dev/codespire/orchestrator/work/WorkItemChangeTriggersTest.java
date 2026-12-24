@@ -162,7 +162,7 @@ class WorkItemChangeTriggersTest extends WorkFixture {
 
     @ParameterizedTest
     @ValueSource(strings = {"activity poll", "slot reservation", "scanner cursor", "source health", "tracker retry",
-            "land re-check", "provider health", "unchanged row"})
+            "land re-check", "provider health", "unchanged row", "ticket changed elsewhere"})
     void bookkeepingAloneNotifiesNothing(String write) throws Exception {
         Write bookkeeping = bookkeeping(write);
         try (NoticeTap tap = NoticeTap.listen()) {
@@ -180,6 +180,8 @@ class WorkItemChangeTriggersTest extends WorkFixture {
         return switch (write) {
             // WorkActivityPoller, 20 items per pass every 30 s.
             case "activity poll" -> new Write("UPDATE work_item SET activity_polled_at=now() WHERE id=?", itemId);
+            // WorkItemTitles: the ticket changed, its title did not (V170).
+            case "ticket changed elsewhere" -> new Write("UPDATE work_item SET title_changed_at=now() WHERE id=?", itemId);
             // WorkItemStore.reserve.
             case "slot reservation" -> new Write("UPDATE work_item SET slot_reserved=NOT slot_reserved WHERE id=?", itemId);
             // WorkSourceScanner, every 30 seconds per source.

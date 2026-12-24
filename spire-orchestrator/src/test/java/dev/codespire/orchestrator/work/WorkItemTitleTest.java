@@ -1,16 +1,11 @@
 package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import dev.codespire.encryption.EncryptionService;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
-import jakarta.inject.Inject;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -27,14 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** The ticket title on its work item (artyomsv/code-spire#643): encrypted, written by an observation, read by the screens. */
 @QuarkusTest
 @TestSecurity(user = "TEST-title-viewer", roles = "spire-viewer")
-class WorkItemTitleTest extends WorkFixture {
-    private static final Duration QUIET = Duration.ofMillis(300);
-    private static final String TITLE = "TEST-remote-title-secret";
-    private static final String RENAMED = "TEST-renamed-title-secret";
-
-    @Inject
-    EncryptionService encryption;
-
+class WorkItemTitleTest extends WorkItemTitleFixture {
     @Test
     void aScanStoresTheTitleEncryptedForItsRowAndColumn() throws Exception {
         scan(ticket());
@@ -136,57 +124,19 @@ class WorkItemTitleTest extends WorkFixture {
     @Test
     void aRowThatAnotherTransactionHoldsIsLeftForTheNextObservation() throws Exception {
         discoverIdle();
-        try (Connection holder = NoticeTap.connect("spire-title-holder"); Connection c = NoticeTap.connect("spire-title-writer")) {
+        try (Connection holder = NoticeTap.connect("spire-title-holder"); Connection c = session("spire-title-writer")) {
             holder.setAutoCommit(false);
             try (PreparedStatement ps = holder.prepareStatement(
                     "SELECT id FROM orchestrator.work_item WHERE id=? FOR UPDATE")) {
                 ps.setString(1, itemId);
                 ps.executeQuery();
             }
-            try (var statement = c.createStatement()) {
-                statement.execute("SET search_path TO orchestrator");
-                statement.execute("SET lock_timeout TO '2s'");
-            }
-            titles.refresh(c, Map.of(itemId, RENAMED));
+            titles.refresh(c, Map.of(itemId, seen(RENAMED, 1)));
             assertEquals(TITLE, title());
 
             holder.rollback();
-            titles.refresh(c, Map.of(itemId, RENAMED));
+            titles.refresh(c, Map.of(itemId, seen(RENAMED, 1)));
             assertEquals(RENAMED, title());
-        }
-    }
-
-    private ObjectNode discoverIdle() {
-        ObjectNode idle = ticket();
-        idle.putArray("labels");
-        forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(idle.toString())));
-        scan(idle);
-        assertEquals("not_eligible", store.load(itemId).workflowStatus());
-        return idle;
-    }
-
-    /** One whole scan of a list that holds only this ticket; the requests of earlier scans are forgotten first. */
-    private void scan(ObjectNode listed) {
-        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/issues?state=open&sort=created&direction=asc&per_page=100&page=1"))
-                .willReturn(okJson(mapper.createArrayNode().add(listed).toString())));
-        forge.resetRequests();
-        assertTrue(scanner.scan(source));
-    }
-
-    private String title() throws SQLException {
-        try (Connection c = dataSource.getConnection()) {
-            return titles.read(c, List.of(itemId)).get(itemId);
-        }
-    }
-
-    private byte[] ciphertext() throws SQLException {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("SELECT title FROM work_item WHERE id=?")) {
-            ps.setString(1, itemId);
-            try (ResultSet rs = ps.executeQuery()) {
-                assertTrue(rs.next());
-                return rs.getBytes(1);
-            }
         }
     }
 }

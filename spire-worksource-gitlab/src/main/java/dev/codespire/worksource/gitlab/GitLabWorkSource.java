@@ -78,7 +78,7 @@ public final class GitLabWorkSource implements WorkSource {
                 labels.add(label.asText());
             }
             return new Fetch.Found(new WorkTicket(found, node.path("title").asText(""), node.path("description").asText(""),
-                    node.path("state").asText(""), labels));
+                    node.path("state").asText(""), labels, TrackerTime.parse(node.path("updated_at").asText(""))));
         } catch (RuntimeException unavailable) {
             // Private/confidential issues can be hidden by 404; token failures never prove deletion.
             return new Fetch.Unavailable("GitLab ticket unavailable; check the account and project scope.");

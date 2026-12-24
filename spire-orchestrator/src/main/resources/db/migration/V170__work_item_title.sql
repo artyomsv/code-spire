@@ -2,7 +2,16 @@
 -- under the AAD work-item:<id>:title. NULL until a scan or a label delivery observes the ticket: the screens then show its
 -- number. The body and the comments of a ticket are still not stored.
 --
--- The change feed needs nothing new: the update trigger of V104 sends the item's id for every column that it does not
--- name as bookkeeping, and a title is shown. Encrypting the same title twice gives other bytes, so a writer must compare
--- the titles first, or every scan would send a notice.
+-- title_changed_at is the tracker's own time of the ticket's last change when the title was read. Two reads can finish in
+-- the wrong order, and it is what keeps the older one from replacing the newer title.
 ALTER TABLE work_item ADD COLUMN title BYTEA;
+ALTER TABLE work_item ADD COLUMN title_changed_at TIMESTAMPTZ;
+
+-- The update trigger of V104 with one more bookkeeping column. A changed title is shown, so it sends the item's id; a
+-- comment on the ticket moves title_changed_at alone, and no screen shows that. Encrypting the same title twice gives
+-- other bytes, so the writer keeps the stored bytes of an unchanged title, or every scan would send a notice.
+DROP TRIGGER work_item_changed_work_item_update ON work_item;
+CREATE TRIGGER work_item_changed_work_item_update AFTER UPDATE ON work_item FOR EACH ROW
+    WHEN (to_jsonb(OLD) - '{activity_polled_at,slot_reserved,title_changed_at}'::text[]
+          IS DISTINCT FROM to_jsonb(NEW) - '{activity_polled_at,slot_reserved,title_changed_at}'::text[])
+    EXECUTE FUNCTION notify_work_item_changed('id');

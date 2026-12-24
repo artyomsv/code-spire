@@ -14,9 +14,9 @@ public interface WorkSource {
     /**
      * Only a complete list can rule labels out. Names never establish who applied a label.
      *
-     * @param title the ticket's title, or null when the listing did not give it; ticket text, so never log it
+     * @param title the ticket's title, or null when the listing did not give it
      */
-    record ListedIssue(WorkIssueLocation issue, Set<String> labels, String title) {
+    record ListedIssue(WorkIssueLocation issue, Set<String> labels, TicketTitle title) {
         public ListedIssue { labels = labels == null ? null : Set.copyOf(labels); }
 
         public static ListedIssue known(WorkIssueLocation issue, Set<String> labels) {
@@ -27,7 +27,7 @@ public interface WorkSource {
             return new ListedIssue(issue, null, null);
         }
 
-        public ListedIssue titled(String title) {
+        public ListedIssue titled(TicketTitle title) {
             return new ListedIssue(issue, labels, title);
         }
 

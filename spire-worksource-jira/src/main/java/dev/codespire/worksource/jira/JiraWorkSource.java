@@ -95,7 +95,7 @@ public final class JiraWorkSource implements WorkSource {
     @Override public Fetch fetch(WorkIssueLocation issue) {
         try {
             requireIssue(issue);
-            JsonNode response = evidence(read, issuePath(issue) + "?fields=project,summary,description,status,labels").body();
+            JsonNode response = evidence(read, issuePath(issue) + "?fields=project,summary,description,status,labels,updated").body();
             WorkIssueLocation found = location(response);
             if (!found.ref().equals(issue.ref())) return new Fetch.Unavailable("The issue identity changed.");
             JsonNode fields = response.path("fields");
@@ -108,7 +108,7 @@ public final class JiraWorkSource implements WorkSource {
             JsonNode description = fields.path("description");
             if (!description.isMissingNode() && !description.isNull() && !description.isTextual()) throw failure("Unsupported Jira description format.");
             return new Fetch.Found(new WorkTicket(found, fields.path("summary").asText(""), description.asText(""),
-                    fields.path("status").path("name").asText(""), labels));
+                    fields.path("status").path("name").asText(""), labels, TrackerTime.parse(fields.path("updated").asText(""))));
         } catch (RuntimeException unavailable) { return new Fetch.Unavailable("Jira ticket unavailable; check the selected account and project scope."); }
     }
     @Override public WorkPage<LabelEvent> labelEvents(WorkIssueLocation issue, String cursor) {

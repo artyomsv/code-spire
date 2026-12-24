@@ -103,7 +103,7 @@ public final class GitHubWorkSource implements WorkSource {
                 current.add(name);
             }
             return new Fetch.Found(new WorkTicket(found, response.path("title").asText(""), response.path("body").asText(""),
-                    response.path("state").asText(""), current));
+                    response.path("state").asText(""), current, TrackerTime.parse(response.path("updated_at").asText(""))));
         } catch (RuntimeException failure) {
             // A 404 can hide a private issue; a 410 can mean disabled issues. Neither proves deletion.
             return new Fetch.Unavailable("GitHub ticket is unavailable or no longer matches this source; check account access and scope.");

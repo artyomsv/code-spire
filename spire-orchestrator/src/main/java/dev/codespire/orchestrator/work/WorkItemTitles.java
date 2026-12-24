@@ -1,17 +1,25 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.worksource.TicketTitle;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.nio.charset.StandardCharsets;
-import java.sql.Array;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Savepoint;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import org.jboss.logging.Logger;
 
 /**
@@ -21,12 +29,29 @@ import org.jboss.logging.Logger;
 @ApplicationScoped
 class WorkItemTitles {
     private static final Logger LOG = Logger.getLogger(WorkItemTitles.class);
+    private static final String READ = "SELECT id, title, title_changed_at FROM work_item WHERE id = ANY(?)";
+    private static final String HOLD = READ + " FOR NO KEY UPDATE SKIP LOCKED";
 
     @Inject
     EncryptionService encryption;
 
-    /** @param title null when the stored bytes cannot be decrypted */
-    private record Stored(byte[] ciphertext, String title) {
+    /** What a row has. No ciphertext: no title yet. A ciphertext and no text: it cannot be decrypted. */
+    private record Stored(byte[] ciphertext, String text, Instant changedAt) {
+        /** A blank title says nothing, and a read of the ticket as it was before the stored one is late. */
+        boolean yieldsTo(TicketTitle observed) {
+            if (observed.text().isBlank() || isNewerThan(observed.changedAt())) return false;
+            return !observed.text().equals(text) || !Objects.equals(observed.changedAt(), changedAt);
+        }
+
+        private boolean isNewerThan(Instant observed) {
+            return changedAt != null && (observed == null || observed.isBefore(changedAt));
+        }
+    }
+
+    private record Update(String id, byte[] ciphertext, Instant changedAt) {
+    }
+
+    private record Unreadable(String id, IllegalStateException cause) {
     }
 
     static String aad(String id) {
@@ -36,73 +61,100 @@ class WorkItemTitles {
     /** The titles by item id. An item with no title, or with one that cannot be decrypted, is left out. */
     Map<String, String> read(Connection c, Collection<String> ids) throws SQLException {
         Map<String, String> titles = new HashMap<>();
-        stored(c, ids).forEach((id, stored) -> {
-            if (stored.title() != null) titles.put(id, stored.title());
-        });
+        for (Map.Entry<String, Stored> entry : stored(c, ids, READ).entrySet()) {
+            if (entry.getValue().text() != null) titles.put(entry.getKey(), entry.getValue().text());
+        }
         return titles;
     }
 
     /** Keeps one observed title; see {@link #refresh(Connection, Map)}. */
-    void refresh(Connection c, String id, String title) throws SQLException {
+    void refresh(Connection c, String id, TicketTitle title) throws SQLException {
         if (title != null) refresh(c, Map.of(id, title));
     }
 
     /**
-     * Keeps the observed titles, by item id, of the items that exist. A blank title says nothing, and an unchanged one
-     * writes nothing, so it sends no change notice. A row that another transaction holds is left for the next observation:
-     * the scan calls this under the source's lock, and that transaction may wait for the same lock.
+     * Keeps the observed titles, by item id, of the items that exist. It never fails the work it is called beside: a
+     * failure undoes the titles alone, and the next observation tries again.
+     *
+     * @throws SQLException only when the caller's transaction cannot go on either
      */
-    void refresh(Connection c, Map<String, String> observed) throws SQLException {
+    void refresh(Connection c, Map<String, TicketTitle> observed) throws SQLException {
         if (observed.isEmpty()) return;
-        Map<String, Stored> stored = stored(c, observed.keySet());
-        for (Map.Entry<String, String> entry : observed.entrySet()) {
-            String title = entry.getValue();
-            Stored before = stored.get(entry.getKey());
-            if (title.isBlank() || before != null && title.equals(before.title())) continue;
-            write(c, entry.getKey(), title, before == null ? null : before.ciphertext());
+        // A failed statement aborts a Postgres transaction, unless it is rolled back to a savepoint.
+        Savepoint before = c.getAutoCommit() ? null : c.setSavepoint();
+        try {
+            replace(c, observed);
+            if (before != null) c.releaseSavepoint(before);
+        } catch (SQLException | RuntimeException failure) {
+            if (before != null) c.rollback(before);
+            LOG.warnf(failure, "Ticket titles were not stored, for example of work item %s", observed.keySet().iterator().next());
         }
     }
 
-    /** Only over the bytes that were compared, so two observations of one new title write it once. */
-    private void write(Connection c, String id, String title, byte[] before) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("""
-                UPDATE work_item SET title = ? WHERE id = (
-                    SELECT id FROM work_item WHERE id = ? AND title IS NOT DISTINCT FROM ?
-                    FOR NO KEY UPDATE SKIP LOCKED)
-                """)) {
-            ps.setBytes(1, encryption.encrypt(title.getBytes(StandardCharsets.UTF_8), aad(id)));
-            ps.setString(2, id);
-            ps.setBytes(3, before);
+    /**
+     * Compares first without a lock, so an unchanged page locks and writes nothing, then again on the locked rows, so a
+     * title that another transaction stored in between is not lost. A row that another transaction holds is left for the
+     * next observation: the scan calls this under the source's lock, and that transaction may wait for the same lock.
+     */
+    private void replace(Connection c, Map<String, TicketTitle> observed) throws SQLException {
+        Set<String> behind = new HashSet<>();
+        for (Map.Entry<String, Stored> entry : stored(c, observed.keySet(), READ).entrySet()) {
+            if (entry.getValue().yieldsTo(observed.get(entry.getKey()))) behind.add(entry.getKey());
+        }
+        if (behind.isEmpty()) return;
+        for (Map.Entry<String, Stored> entry : stored(c, behind, HOLD).entrySet()) {
+            String id = entry.getKey();
+            if (entry.getValue().yieldsTo(observed.get(id))) write(c, update(id, entry.getValue(), observed.get(id)));
+        }
+    }
+
+    /** An unchanged title keeps its bytes, so a ticket that changed elsewhere sends no change notice (V170). */
+    private Update update(String id, Stored now, TicketTitle title) {
+        byte[] ciphertext = title.text().equals(now.text()) ? now.ciphertext()
+                : encryption.encrypt(title.text().getBytes(StandardCharsets.UTF_8), aad(id));
+        return new Update(id, ciphertext, title.changedAt());
+    }
+
+    private static void write(Connection c, Update update) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE work_item SET title = ?, title_changed_at = ? WHERE id = ?")) {
+            ps.setBytes(1, update.ciphertext());
+            ps.setTimestamp(2, update.changedAt() == null ? null : Timestamp.from(update.changedAt()));
+            ps.setString(3, update.id());
             ps.executeUpdate();
         }
     }
 
-    private Map<String, Stored> stored(Connection c, Collection<String> ids) throws SQLException {
-        Map<String, Stored> stored = new HashMap<>();
-        String unreadable = null;
-        Array wanted = c.createArrayOf("text", ids.toArray());
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, title FROM work_item WHERE title IS NOT NULL AND id = ANY(?)")) {
-            ps.setArray(1, wanted);
+    /** The rows that exist, also those with no title yet. */
+    private Map<String, Stored> stored(Connection c, Collection<String> ids, String select) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(select)) {
+            ps.setArray(1, c.createArrayOf("text", ids.toArray()));
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    String id = rs.getString(1);
-                    byte[] ciphertext = rs.getBytes(2);
-                    String title = open(id, ciphertext);
-                    if (title == null) unreadable = id;
-                    stored.put(id, new Stored(ciphertext, title));
-                }
+                return opened(rs);
             }
         }
-        // One line for a whole page, with the id alone.
-        if (unreadable != null) LOG.warnf("A stored ticket title cannot be decrypted, for example of work item %s", unreadable);
+    }
+
+    private Map<String, Stored> opened(ResultSet rs) throws SQLException {
+        Map<String, Stored> stored = new HashMap<>();
+        List<Unreadable> unreadable = new ArrayList<>();
+        while (rs.next()) {
+            String id = rs.getString(1);
+            byte[] ciphertext = rs.getBytes(2);
+            Timestamp changedAt = rs.getTimestamp(3);
+            stored.put(id, new Stored(ciphertext, open(id, ciphertext, unreadable), changedAt == null ? null : changedAt.toInstant()));
+        }
+        // One line for a whole page, with the first failure and its id.
+        if (!unreadable.isEmpty()) LOG.warnf(unreadable.getFirst().cause(),
+                "A stored ticket title cannot be decrypted, for example of work item %s", unreadable.getFirst().id());
         return stored;
     }
 
-    private String open(String id, byte[] ciphertext) {
+    private String open(String id, byte[] ciphertext, List<Unreadable> unreadable) {
+        if (ciphertext == null) return null;
         try {
             return new String(encryption.decrypt(ciphertext, aad(id)), StandardCharsets.UTF_8);
-        } catch (IllegalStateException unreadable) {
+        } catch (IllegalStateException failure) {
+            unreadable.add(new Unreadable(id, failure));
             return null;
         }
     }

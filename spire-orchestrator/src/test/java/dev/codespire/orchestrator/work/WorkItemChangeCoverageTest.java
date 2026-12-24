@@ -46,7 +46,7 @@ class WorkItemChangeCoverageTest {
             "@Inject\\s+(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected|private|final)\\s+)*(?:[\\w.]+\\.)?([A-Z]\\w*)(?:<[^>]*>)?\\s+\\w+\\s*;");
     private static final Pattern READ = Pattern.compile("(?i)\\b(?:from|join)\\s+([a-z_]+)");
 
-    /** The title on work_item (V170) is shown, so V104's update trigger covers it; WorkItemTitles writes only a changed one. */
+    /** The title on work_item (V170) is shown, so its change sends a notice; title_changed_at is bookkeeping. */
     private static final Set<String> ITEM = Set.of("work_item", "work_item_gate", "work_run_effect", "work_land_effect",
             "work_item_preparation_attempt", "work_tracker_outbox", "work_step_summary", "work_item_artifact", "work_review_fix",
             "work_check_log_notice", "factory_run", "llm_charge");
