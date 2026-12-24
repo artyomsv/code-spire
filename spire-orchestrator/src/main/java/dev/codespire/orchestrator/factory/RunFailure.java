@@ -29,7 +29,7 @@ public record RunFailure(String code, String title, String reportedCode, String 
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
     /** What the row says of a run; the two other facts are read beside the cause. */
-    record Row(String cause, String factsJson, RunKind kind, String pushedRef) {
+    record Row(String runId, String cause, String factsJson, RunKind kind, String pushedRef) {
     }
 
     /** Null for a run with no failure cause. */
@@ -38,7 +38,7 @@ public record RunFailure(String code, String title, String reportedCode, String 
             return null;
         }
         RunFailureCause cause = RunFailureCause.of(row.cause());
-        RunFailureFacts facts = factsOf(row.factsJson());
+        RunFailureFacts facts = factsOf(row);
         return new RunFailure(row.cause(), cause.title(), facts.code(), facts.message(), facts.sessionId(),
                 facts.requestId(), pushed(row, cause, facts), cause.agentMayHaveSpent());
     }
@@ -56,14 +56,15 @@ public record RunFailure(String code, String title, String reportedCode, String 
     }
 
     /** An unreadable value is no facts: the page still has the cause and the joined detail. */
-    private static RunFailureFacts factsOf(String json) {
+    private static RunFailureFacts factsOf(Row row) {
+        String json = row.factsJson();
         if (json == null || json.isBlank()) {
             return RunFailureFacts.NONE;
         }
         try {
             return RunFailureFacts.orNone(JSON.readValue(json, RunFailureFacts.class));
         } catch (JsonProcessingException e) {
-            LOG.debugf("the facts of a failed run could not be read (%s)", e.getClass().getSimpleName());
+            LOG.debugf("run %s: the facts of its failure could not be read (%s)", row.runId(), e.getClass().getSimpleName());
             return RunFailureFacts.NONE;
         }
     }

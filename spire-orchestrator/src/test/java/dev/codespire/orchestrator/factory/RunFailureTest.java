@@ -16,13 +16,13 @@ class RunFailureTest {
     private static final RunFailureFacts FACTS =
             new RunFailureFacts("TEST_code", "TEST message", "TEST-session", "TEST-request", null);
 
-    private static RunFailure failure(String cause, String json, RunKind kind, String pushedRef) {
-        return RunFailure.of(new RunFailure.Row(cause, json, kind, pushedRef));
+    private static RunFailure failure(String cause, String json, RunKind kind) {
+        return RunFailure.of(new RunFailure.Row("TEST-run", cause, json, kind, null));
     }
 
     @Test
     void thePartsAreReadBackFromTheColumn() {
-        RunFailure failure = failure("MODEL_UNAVAILABLE", RunFailure.toJson(FACTS), RunKind.BUILD, null);
+        RunFailure failure = failure("MODEL_UNAVAILABLE", RunFailure.toJson(FACTS), RunKind.BUILD);
 
         assertEquals(new RunFailure("MODEL_UNAVAILABLE", "The model provider returned an error or no answer", "TEST_code",
                 "TEST message", "TEST-session", "TEST-request", null, true), failure);
@@ -32,7 +32,7 @@ class RunFailureTest {
     @ParameterizedTest
     @ValueSource(strings = {"", "TEST not json", "null", "[]"})
     void aRowWithNoReadableFactsStillHasItsTitle(String json) {
-        RunFailure failure = failure("AGENT_FAILED", json, RunKind.FIX, null);
+        RunFailure failure = failure("AGENT_FAILED", json, RunKind.FIX);
 
         assertEquals("The agent stopped with an error", failure.title());
         assertNull(failure.message());
@@ -41,32 +41,32 @@ class RunFailureTest {
 
     @Test
     void aFactOfANewerWorkerIsIgnored() {
-        assertEquals("TEST_code", failure("AGENT_FAILED", "{\"code\":\"TEST_code\",\"TEST_new\":1}", RunKind.FIX, null)
+        assertEquals("TEST_code", failure("AGENT_FAILED", "{\"code\":\"TEST_code\",\"TEST_new\":1}", RunKind.FIX)
                 .reportedCode());
     }
 
     @Test
     void aRunThatDidNotFailHasNoFailure() {
-        assertNull(failure(null, null, RunKind.BUILD, null));
+        assertNull(failure(null, null, RunKind.BUILD));
         assertNull(RunFailure.toJson(null));
     }
 
     @ParameterizedTest
     @EnumSource(value = RunKind.class, names = {"BUILD", "FIX"}, mode = EnumSource.Mode.EXCLUDE)
     void aReadOnlyKindNeverPushed(RunKind kind) {
-        assertEquals(false, failure("AGENT_FAILED", null, kind, null).pushed());
+        assertEquals(false, failure("AGENT_FAILED", null, kind).pushed());
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"SALVAGE_FAILED", "SANDBOX_LOST", "WORKER_FAILED", "DISPATCH_UNCERTAIN", "AGENT_FAILED"})
     void aCauseThatDoesNotSettleThePushLeavesItUnknown(String cause) {
-        assertNull(failure(cause, null, RunKind.BUILD, null).pushed());
+        assertNull(failure(cause, null, RunKind.BUILD).pushed());
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"IMAGE_UNAVAILABLE", "RUNTIME_UNAVAILABLE", "CLONE_FAILED", "DISPATCH_FAILED"})
     void aCauseFromBeforeTheAgentPushedNothing(String cause) {
-        RunFailure failure = failure(cause, null, RunKind.BUILD, null);
+        RunFailure failure = failure(cause, null, RunKind.BUILD);
 
         assertEquals(false, failure.pushed());
         assertEquals(false, failure.agentMayHaveSpent());
@@ -76,8 +76,9 @@ class RunFailureTest {
     void theWorkersWordAndTheRowsRefDecideFirst() {
         String saidNo = RunFailure.toJson(FACTS.withPushed(false));
 
-        assertEquals(false, failure("AGENT_FAILED", saidNo, RunKind.FIX, null).pushed());
-        assertTrue(failure("AGENT_FAILED", RunFailure.toJson(FACTS.withPushed(true)), RunKind.FIX, null).pushed());
-        assertTrue(failure("AGENT_FAILED", saidNo, RunKind.FIX, "refs/heads/spire/TEST").pushed());
+        assertEquals(false, failure("AGENT_FAILED", saidNo, RunKind.FIX).pushed());
+        assertTrue(failure("AGENT_FAILED", RunFailure.toJson(FACTS.withPushed(true)), RunKind.FIX).pushed());
+        assertTrue(RunFailure.of(new RunFailure.Row("TEST-run", "AGENT_FAILED", saidNo, RunKind.FIX,
+                "refs/heads/spire/TEST")).pushed());
     }
 }
