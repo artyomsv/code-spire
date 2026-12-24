@@ -40,7 +40,7 @@ public class GitHubClient {
 
     private final HttpClient http;
     private final ObjectMapper mapper;
-    private final URI baseUri;
+    final URI baseUri;
     private final String authorization;
     private final ForgeApiMeter meter;
 
@@ -67,11 +67,6 @@ public class GitHubClient {
     /** Identity and permission evidence may never be supplied by a redirected foreign origin. */
     public JsonNode getIdentityJson(String path) {
         return parse(send("GET", path, URI.create(baseUri + path), JSON_MEDIA, null, true));
-    }
-
-    /** Compare provider links with the configured API root, including any enterprise path prefix. */
-    String apiUrl(String path) {
-        return baseUri + path;
     }
 
     /** The API host, so callers can key per-instance operational state (see {@code DiffSource.apiHost}). */

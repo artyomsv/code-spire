@@ -1,8 +1,6 @@
 package dev.codespire.worker.adapters;
 
 import dev.codespire.contract.port.DiffSource;
-import dev.codespire.contract.port.DiffSource.RelatedFailures;
-import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.PullRequest;
@@ -34,21 +32,6 @@ class RetryingDiffSourceTest {
     /** Time is driven by the test, so an open circuit's cooldown is reached without waiting for it. */
     private final AtomicLong now = new AtomicLong();
     private final ProviderCircuits circuits = new ProviderCircuits(now::get);
-
-    @Test
-    void forwardsDiscoveryWithoutTurningIncompleteIntoEmpty() {
-        var check = new FailedCheck("TEST-build", "failure", "", "", List.of(), "11", "22");
-        var delegate = new FailingDiffSource(0, 503) {
-            @Override public RelatedFailures fetchRelatedFailures(RepoRef repo, String head, FailedCheck failed) {
-                assertEquals(REPO, repo);
-                assertEquals("abc123", head);
-                assertEquals(check, failed);
-                return RelatedFailures.INCOMPLETE;
-            }
-        };
-        assertEquals(RelatedFailures.INCOMPLETE, source(delegate).fetchRelatedFailures(REPO, "abc123", check));
-        assertEquals(RelatedFailures.NONE, new FailingDiffSource(0, 503).fetchRelatedFailures(REPO, "abc123", check));
-    }
 
     @Test
     void retriesATransientFailureAndSucceeds() {
@@ -257,7 +240,7 @@ class RetryingDiffSourceTest {
     }
 
     /** Fails the first {@code failures} calls with {@code status}, then succeeds. */
-    private static class FailingDiffSource implements DiffSource {
+    static class FailingDiffSource implements DiffSource {
         private final int failures;
         private final int status;
         private final String host;

@@ -71,30 +71,42 @@ final class GitHubRelatedFailures {
         for (JsonNode row : rows) {
             String job = id(row, "id");
             if (job == null || !jobs.add(job)) return null;
-            if (!run.id().equals(id(row, "run_id")) || !run.head().equals(row.path("head_sha").textValue())) {
+            Member member = validate(run, row, checks);
+            if (member.state() == Membership.INVALID) return null;
+            if (member.state() == Membership.OLDER) continue;
+            if (member.state() == Membership.INCOMPLETE) {
                 complete = false;
                 continue;
             }
-            int number = attempt(row);
-            if (number < 1 || number > run.attempt()) return null;
-            if (number < run.attempt()) continue;
-            String annotation = checkId(run.base(), row);
-            if (annotation == null) {
-                complete = false;
-                continue;
-            }
-            if (!checks.add(annotation)) return null;
+            String annotation = member.annotation();
             if (job.equals(check.logRef())) {
                 if (annotation.equals(check.runRef()) && failed(row)) current = row;
             } else if (failed(row)) {
                 // Run membership alone says nothing about dependencies.
                 related.add(new RelatedJob(row.path("name").asText(""), job, annotation, false));
-            } else if (!row.path("status").isTextual()
-                    || "completed".equals(row.path("status").textValue()) && !row.path("conclusion").isTextual()) {
-                complete = false;
-            }
+            } else if (!knownStatus(row)) complete = false;
         }
         return current == null ? null : new Listing(rows, current, related, complete);
+    }
+
+    private static boolean knownStatus(JsonNode row) {
+        return row.path("status").isTextual()
+                && (!"completed".equals(row.path("status").textValue()) || row.path("conclusion").isTextual());
+    }
+
+    private enum Membership { CURRENT, OLDER, INCOMPLETE, INVALID }
+
+    private record Member(Membership state, String annotation) {}
+
+    private Member validate(Run run, JsonNode row, Set<String> checks) {
+        if (!run.id().equals(id(row, "run_id")) || !run.head().equals(row.path("head_sha").textValue()))
+            return new Member(Membership.INCOMPLETE, null);
+        int number = attempt(row);
+        if (number < 1 || number > run.attempt()) return new Member(Membership.INVALID, null);
+        if (number < run.attempt()) return new Member(Membership.OLDER, null);
+        String annotation = checkId(run.base(), row);
+        if (annotation == null) return new Member(Membership.INCOMPLETE, null);
+        return new Member(checks.add(annotation) ? Membership.CURRENT : Membership.INVALID, annotation);
     }
 
     private RelatedFailures proof(Run run, Listing listing) {
@@ -139,15 +151,19 @@ final class GitHubRelatedFailures {
         return value.isIntegralNumber() && value.canConvertToInt() ? value.intValue() : 0;
     }
 
+    private String apiUrl(String path) {
+        return client.baseUri + path;
+    }
+
     /** Treat URLs only as evidence. Never issue a request to a URL from a response. */
     private String checkId(String base, JsonNode job) {
-        String prefix = client.apiUrl(base + "/check-runs/");
+        String prefix = apiUrl(base + "/check-runs/");
         String url = job.path("check_run_url").asText("");
         if (!url.regionMatches(true, 0, prefix, 0, prefix.length())) return null;
         String ref = url.substring(prefix.length());
-        if (job.has("url") && !client.apiUrl(base + "/actions/jobs/" + id(job, "id"))
+        if (job.has("url") && !apiUrl(base + "/actions/jobs/" + id(job, "id"))
                 .equalsIgnoreCase(job.path("url").textValue())) return null;
-        if (job.has("run_url") && !client.apiUrl(base + "/actions/runs/" + id(job, "run_id"))
+        if (job.has("run_url") && !apiUrl(base + "/actions/runs/" + id(job, "run_id"))
                 .equalsIgnoreCase(job.path("run_url").textValue())) return null;
         return valid(ref) ? ref : null;
     }
