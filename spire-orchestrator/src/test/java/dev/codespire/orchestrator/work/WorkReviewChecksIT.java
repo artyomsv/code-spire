@@ -162,6 +162,7 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         requires("TEST-passing");
         observer.advance(id);
         untouched(id);
+        noDiagnostics();
     }
 
     @Test void aPullRequestClosedOnTheForgeIsNotRepaired() throws Exception {
@@ -239,5 +240,19 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         assertEquals("review", store.load(id).phase());
         assertEquals("active", store.load(id).workflowStatus());
         assertTrue(fixResource.get(id).rounds().isEmpty());
+    }
+
+    @Test void aMissingRequiredCheckStillHoldsTheGateWithoutReadingFailures() throws Exception {
+        String id = delivered(61);
+        failedChecks(id);
+        requires("TEST-types", "TEST-missing");
+        observer.advance(id);
+        untouched(id);
+        noDiagnostics();
+    }
+
+    private void noDiagnostics() {
+        forge.verify(0, getRequestedFor(urlPathMatching("/repos/" + scope + "/actions/.*")));
+        forge.verify(0, getRequestedFor(urlPathMatching("/repos/" + scope + "/check-runs/.*")));
     }
 }

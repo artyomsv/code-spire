@@ -4832,3 +4832,9 @@ ceiling and failed-step filtering are unchanged.
 Added a read-only reviewer capability to identify current failed jobs in the same workflow run.
 It keeps the check-run, job and workflow run IDs separate and rejects a stale original after a rerun.
 The gate, landing decisions and repair dispatch are unchanged.
+
+### 2026-12-24 — Use related failures in required-check repairs
+
+A required summary that reports only an exit code can now start one repair with safe diagnostics from
+verified failed jobs in the same run. The gate still owns the blocking numbers. Direct and related
+reads share the same deadline, job budget and log size notice.

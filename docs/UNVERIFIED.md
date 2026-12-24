@@ -3073,6 +3073,11 @@ The two queue workers, the one-minute interval, two checks with one name, a chan
 read, a check list over one page, a withheld job name and a moved page boundary are proven by tests only. A gate that is unreadable for another lasting reason, such as a
 branch rule that requires workflows, is not told apart from a passing fault: the item stays at `review_skipped`.
 
+With required-only waiting and automatic repair enabled, verify that a generic failed summary and a failed
+Java job dispatch one repair on the reviewed head. Check that the single summary target includes the safe
+test fact and verified job name. Confirm that an optional failure alone starts no repair. Record the pull
+request, head, run and outcome without raw logs or encrypted reports.
+
 For related job discovery, verify with the bound reviewer on a live Actions run that the check-run link,
 run ID, head and attempt agree across the job detail and latest jobs endpoints. Repeat after a partial rerun
 and confirm that the superseded job contributes no evidence. Record only the pull request, head, run and outcome.

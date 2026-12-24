@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.orchestrator.settings.CheckLogLimit;
@@ -33,12 +34,12 @@ class WorkReviewCheckLogLimitIT extends WorkReviewChecksFixture {
         List<FailedCheck> red = List.of(new FailedCheck("TEST-types", "failure", "", "", List.of(), "11"));
 
         limit.set(16);
-        WorkReviewChecks.Evidence small = checks.read(item, red);
+        WorkReviewChecks.Evidence small = checks.read(item, red, CheckScope.ALL);
         assertEquals(WorkReviewChecks.Outcome.UNLOCATED, small.outcome());
         assertEquals(new CheckLogNotice(HEAD, 16, 1, 1, (long) log.length()), small.logs());
 
         limit.set(32);
-        WorkReviewChecks.Evidence large = checks.read(item, red);
+        WorkReviewChecks.Evidence large = checks.read(item, red, CheckScope.ALL);
         assertEquals("src/Main.ts:7 error TS9999", large.targets().getFirst().message());
         assertEquals(new CheckLogNotice(HEAD, 32, 1, 0, null), large.logs());
     }
@@ -52,7 +53,7 @@ class WorkReviewCheckLogLimitIT extends WorkReviewChecksFixture {
         stubLog(792, 420, "WorkGateChannelsIT > example FAILED\n");
 
         limit.set(256);
-        WorkReviewChecks.Evidence small = checks.read(item, JAVA_JOB);
+        WorkReviewChecks.Evidence small = checks.read(item, JAVA_JOB, CheckScope.ALL);
         assertEquals(WorkReviewChecks.Outcome.UNLOCATED, small.outcome());
         assertEquals(new CheckLogNotice(HEAD, 256, 1, 1, 792L * KIB), small.logs());
 
@@ -67,7 +68,7 @@ class WorkReviewCheckLogLimitIT extends WorkReviewChecksFixture {
     }
 
     private void assertDefaultRead(WorkItemEvent item, String facts) {
-        WorkReviewChecks.Evidence evidence = checks.read(item, JAVA_JOB);
+        WorkReviewChecks.Evidence evidence = checks.read(item, JAVA_JOB, CheckScope.ALL);
         assertEquals(WorkReviewChecks.Outcome.READY, evidence.outcome());
         assertEquals(facts, evidence.targets().getFirst().message());
         assertEquals(new CheckLogNotice(HEAD, 4096, 1, 0, null), evidence.logs());

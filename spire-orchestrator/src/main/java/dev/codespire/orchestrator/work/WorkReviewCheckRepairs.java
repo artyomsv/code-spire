@@ -112,7 +112,9 @@ public class WorkReviewCheckRepairs {
         if (!verdict.pullRequestOpen() || skip.waiting() && !verdict.conflicting()) return null;
         if (verdict.conflicting() && !verdict.merge().repairable()) return null;
         boolean conflict = verdict.conflicting() && verdict.kind() != ChecksVerdict.Kind.GREEN;
-        if (verdict.kind() == ChecksVerdict.Kind.RED || conflict && !verdict.red().isEmpty()) return checks.read(skip.item(), verdict.red());
+        if (verdict.kind() == ChecksVerdict.Kind.RED || conflict && !verdict.red().isEmpty()) {
+            return checks.read(skip.item(), verdict.red(), verdict.counts() == null ? null : verdict.counts().scope());
+        }
         return conflict || verdict.lasting() ? new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.INSUFFICIENT) : null;
     }
 

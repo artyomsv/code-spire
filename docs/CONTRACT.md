@@ -567,8 +567,8 @@ uses the bound build settings and verify policy, pushes to the original branch w
 failed head as the lease and returns to review with a new attempt and reviewer request.
 Each new head remains subject to the cumulative item limits.
 
-**Check repair evidence.** `WorkReviewChecks.read(item, red)` gets the failed checks of the gate's own verdict
-(`ChecksVerdict.red`) and uses the repository's bound reviewer to read their logs. It lists no checks itself. Each
+**Check repair evidence.** `WorkReviewChecks.read(item, red, scope)` gets the failed checks of the gate's own verdict
+(`ChecksVerdict.red`) and uses the repository's bound reviewer to read their logs. The gate alone selects targets. Each
 `FailedCheck` carries `logRef`, the handle of that very check's log, so a check is never looked up by its name: an
 optional check of another app with the same name is not a target, and two workflows that both name a job `test` are two
 checks. Only a cancelled run that a newer run of its workflow replaced is left out. A result that is neither passing
@@ -589,16 +589,21 @@ Sharing a run proves no aggregation relationship, so GitHub leaves `aggregated` 
 Failed or ambiguous reads and truncated listings return incomplete evidence. An invalid candidate can also
 leave verified siblings with `complete=false`. Discovery alone neither adds targets nor removes blockers.
 
-The proposed fallback accepts a mixed batch when at least one failed job supplies a concrete
-error or failing test. Each other failure still has a blocking target marked “Diagnostics
-unavailable for this job.” An alternative diagnostic would have to come from a trusted provider
-endpoint for that exact job and head and would still be quoted as untrusted data. The current
-`CheckRun` name, conclusion and log handle alone cannot qualify. A generic exit code, an
-incomplete log read or no useful error across the whole batch cannot justify a repair. Without a useful error the
-outcome is `UNLOCATED` when every log and annotation list was read, and `INSUFFICIENT` when one was not.
+When the gate actually counted required checks only, each failed check first uses its own log and failure
+annotations. Only a check without a concrete fact can request related jobs. If the provider verifies
+dependencies, only those jobs contribute. Otherwise the prompt identifies same-run failures as possible
+clues. Each contributor's name is checked separately against the reviewed head. Its safe facts stay inside
+the counted check's fence, even if its name is withheld. Discovery stops after one level. The all-checks
+scope uses direct evidence only, including when the branch has no requirements.
 
-The log reads share a 20-second budget. At most 12 failures fit. Each gets one log tail request when a handle exists
-and one read of its check run's annotations (`FailedCheck.runRef`, `DiffSource.fetchCheckAnnotations`, failures among the first 100).
+One concrete fact can start a mixed batch. Every counted failure keeps its blocking number, including those
+without diagnostics. With no facts, complete diagnostic reads yield `UNLOCATED` and incomplete reads or
+discovery yield `INSUFFICIENT`. A generic exit code alone cannot start a repair.
+
+Definitions, discovery, logs and failure annotations share 20 seconds. Direct jobs have first claim on the
+12 distinct job slots. Each log handle and each annotation handle is read once, including failed reads.
+The size notice counts unique fetched logs across direct and related jobs. The reader rejects an oversized
+set as a whole. Failure annotations come from the first 100 annotations on each check run.
 
 **CI log limit** (Settings → General, admin only). Each repair reads `factory.check-log-limit-kib` afresh.
 `PUT /api/settings/check-log-limit` accepts a whole `limitKib` from 16 through 4096 or `null` to clear it.
