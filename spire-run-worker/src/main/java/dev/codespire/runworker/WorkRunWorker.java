@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Predicate;
 
 /** Held execution and publisher-only resumption, backed by durable claims and two independent result slots. */
 @ApplicationScoped
@@ -121,7 +122,7 @@ public class WorkRunWorker {
             stored.learn(request.runId(),request.store());
             isClaimed=!new StoredWork(this).isUnanswered(request) && claimed(request,publication,unit.orElseThrow());
         } finally {active.leave(request.runId());}
-        flushResults(); // Before any removal: the orchestrator waits for the answer only while the permit lives.
+        flush(request.runId()::equals); // Before any removal: the orchestrator waits for the answer only while the permit lives.
         if(isClaimed)new HeldPublication(this,publication).cleanUp(request.runId());
     }
 
@@ -166,8 +167,8 @@ public class WorkRunWorker {
             } catch(RuntimeException failure) {
                 LOG.warnf("run %s: retained work recovery deferred (%s)",id,failure.getClass().getSimpleName());
             } finally {active.leave(id);}
-            flushResults(); // As in publish: neither a removal nor the next build may hold up an answer.
-            if("publishing".equals(held.state()))new HeldPublication(this,publication).cleanUp(id);
+            // As in publish. Only its own answer: a silent broker holds up each send for its whole limit.
+            if("publishing".equals(held.state())) {flush(id::equals);new HeldPublication(this,publication).cleanUp(id);}
         }
         dropFromDisk(publication);
         for(var held:store.awaitingRelease()) {
@@ -220,8 +221,6 @@ public class WorkRunWorker {
         }
     }
 
-    static final String BASE_FALLBACK_NOTE=CheckpointStart.BASE_FALLBACK_NOTE;
-
     /** A retried build reads the previous held run's bundles (M4), or starts from the base ({@link CheckpointStart}). */
     RunCommand.ExecuteWorkRun readableStart(RunCommand.ExecuteWorkRun command) {
         return new CheckpointStart(runtime,stored).readable(command);
@@ -232,12 +231,13 @@ public class WorkRunWorker {
      * and a check or a permit that the result brings would lose its own. The thread sends it when it has left.
      * A permit that was given back waits too: the next one would find the build in hand, and nobody would take it.
      */
-    public void flushResults() {
+    public void flushResults() {flush(id->true);}
+    private void flush(Predicate<String> chosen) {
         for(RunResult result:store.pendingResults()) {
-            if(!active.contains(result.runId()) && results.report(result))store.acknowledged(result);
+            if(chosen.test(result.runId()) && !active.contains(result.runId()) && results.report(result))store.acknowledged(result);
         }
         for(var unanswered:declined.unreported()) {
-            if(!active.contains(unanswered.runId()) && results.report(unanswered))declined.reported(unanswered);
+            if(chosen.test(unanswered.runId()) && !active.contains(unanswered.runId()) && results.report(unanswered))declined.reported(unanswered);
         }
     }
 

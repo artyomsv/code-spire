@@ -136,7 +136,7 @@ class WorkRunWorkerTest {
         worker.execute(Message.of((RunCommand)retry,()->CompletableFuture.completedFuture(null)),retry).toCompletableFuture().join();
         assertNull(launched.execution().startFromRunId(),"a vanished checkpoint must not refuse the whole build");
         // Review of PR #184 (I4): its prompt said it continues from the last commit; it must say otherwise now.
-        assertTrue(launched.execution().prompt().endsWith(WorkRunWorker.BASE_FALLBACK_NOTE));
+        assertTrue(launched.execution().prompt().endsWith(CheckpointStart.BASE_FALLBACK_NOTE));
         assertTrue(launched.execution().prompt().startsWith(retry.execution().prompt()));
     }
     /** A plan step's start is required (M4 slice 3, A2): a vanished checkpoint fails the step, never rebases it on the base. */

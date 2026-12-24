@@ -3,6 +3,8 @@ package dev.codespire.runworker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.contract.event.RunResult;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,5 +48,31 @@ class ReportBeforeRemovalTest {
         base.worker.recover();
 
         assertReportedAndThenRemoved();
+    }
+
+    /** An answer of another build that no broker takes. @return how often it was sent */
+    private long timesSentDuring(Runnable work) {
+        RunResult other = new RunResult.RunFailed("TEST-other", "CANCELLED", "TEST", false, null, List.of());
+        base.pending.add(other);
+        base.reportAccepted = false;
+
+        work.run();
+
+        return base.reported.stream().filter(other::equals).count();
+    }
+
+    /** Each try may last the whole acknowledgement limit, so a build of a pass must not add one more. */
+    @Test
+    void aRecoveredPublicationSendsOnlyItsOwnAnswer() {
+        base.state = "publishing";
+
+        assertEquals(2, timesSentDuring(base.worker::recover), "at the start and at the end of the pass");
+        assertEquals(1, base.publications);
+    }
+
+    @Test
+    void aPublicationSendsOnlyItsOwnAnswer() {
+        assertEquals(0, timesSentDuring(() -> base.worker.publish(base.permit)), "the next pass sends it");
+        assertEquals(1, base.publications);
     }
 }
