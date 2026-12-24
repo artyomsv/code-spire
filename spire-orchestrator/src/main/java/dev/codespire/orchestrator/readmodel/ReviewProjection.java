@@ -1625,12 +1625,10 @@ public class ReviewProjection {
      * Reset the row to an in-progress state for a manual re-run of {@code round}, clearing any prior terminal error;
      * once per round, never over a header this or a later round wrote (V121).
      *
-     * <p>The attempt goes back to 1, as for every other new run ({@link #registerRunHeader}, {@code RevivalHeader}): the
-     * run before may have used every try, and the first temporary fault would then end this one
-     * (artyomsv/code-spire#727). It is safe for the ledger, because {@code attempt} is NOT the run identity a charge is
-     * keyed under. The ADR-016 auto-retry ({@link #scheduleRetry}) keeps the worker's claims, so one paid call
-     * dispatched more than once COLLAPSES its charges; a re-run clears them, so its charges SEPARATE, by the run number
-     * of {@link dev.codespire.orchestrator.llm.ReviewRuns}.
+     * <p>The attempt goes back to 1, as for every new run: the run before may have used every try, and the first fault
+     * would end this one (artyomsv/code-spire#727). A charge is NOT keyed by it: an ADR-016 retry keeps the worker's
+     * claims, so its charges COLLAPSE; a re-run clears them, so its charges SEPARATE, by the run number of
+     * {@link dev.codespire.orchestrator.llm.ReviewRuns}.
      */
     public void markRerunStarted(String reviewId, int round) {
         // A fresh run_token, so the worker's look-first does not take the earlier run's review (spire-test PR 55).

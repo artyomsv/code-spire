@@ -67,6 +67,7 @@ class RerunFreshTriesIT {
         // What ReviewRerunService does for a person's Re-run on the same commit.
         lifecycle.handle(reviewId, new RecordCommand.RequestReview(commit, ReviewRerunService.RERUN, true));
         projection.markRerunStarted(reviewId, 2);
+        assertEquals(1, projection.currentAttempt(reviewId), "the Re-run starts with every try");
 
         saga.on(postFault(reviewId, commit));
         assertEquals(ReviewState.Status.REVIEWING, lifecycle.currentState(reviewId).status(),
