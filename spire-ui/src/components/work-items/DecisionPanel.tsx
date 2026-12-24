@@ -57,7 +57,7 @@ function LandPreview({ item }: { item: WorkItemDetail }) {
 
 interface Props {
   itemId: string;
-  /** The ticket title the list already read, so the panel does not read the tracker a second time. */
+  /** A ticket title the page already shows; without one the panel shows the title the server keeps on the item. */
   title: string | null;
   onClose: () => void;
   onDecided: (notice: string) => void;
@@ -86,7 +86,7 @@ function headingFor(resultGate: boolean, phase: string | undefined): string {
   return phase ? `Approve the ${phase}` : 'Decision';
 }
 
-export default function DecisionPanel({ itemId, title, onClose, onDecided }: Props) {
+export default function DecisionPanel({ itemId, title: shown, onClose, onDecided }: Props) {
   const { me } = useMe();
   const admin = canAdminister(me);
   // The open decisions and the item are read apart, and the item under the key the detail page keeps it under. On the
@@ -102,6 +102,7 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
   // pair that names one gate is loaded; a pair that does not is read again, once, and offers no answer meanwhile.
   const bothRead = approval.data !== undefined && itemRead.data !== undefined;
   const itemGate = itemRead.data?.gate ?? null;
+  const title = shown ?? itemRead.data?.title ?? null;
   const sameGate = !approval.data || itemRead.data?.workflowStatus === 'waiting_approval'
     && itemGate?.state === 'OPEN' && approval.data.gate.state === 'OPEN' && itemGate.id === approval.data.gate.id && itemGate.version === approval.data.gate.version;
   // Loaded once both answered: "no open decision" answers null, and a failed re-read keeps the last answer.

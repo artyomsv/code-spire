@@ -174,6 +174,15 @@ it('heads the detail with the ticket title and keeps the key beside it', async (
   expect(screen.getByText((_text, node) => node?.textContent === 'TEST-0 · TEST-owner/TEST-repo')).toBeTruthy();
 });
 
+it('heads the detail with the title the server keeps, also when the tracker cannot be read', async () => {
+  vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
+  vi.spyOn(api, 'getWorkItem').mockResolvedValue({ ...detail(), title: 'TEST-stored title' });
+  vi.spyOn(api, 'getWorkItemTracker').mockRejectedValue(new Error('TEST-forge read failed'));
+  showDetail();
+  expect(await screen.findByRole('heading', { level: 2, name: 'TEST-stored title' })).toBeInTheDocument();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Tracker unavailable');
+});
+
 // The tracker read fails on its own, and the item must stay readable when it does.
 it('heads the detail with the key while the tracker read is unavailable', async () => {
   vi.spyOn(auth, 'fetchMe').mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-admin', roles: ['spire-admin'] });
