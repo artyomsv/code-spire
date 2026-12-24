@@ -106,6 +106,28 @@ class LargeReviewRoundTest {
         assertEquals(List.of(new ReviewCompleted(COMMIT, "review:701")), new ReviewLifecycle().decide(
                 fixture.handledCommands.getFirst(), saga.lifecycle.currentState(id)));
         assertEquals(new HashSet<>(inline), storedThreads());
+        assertCompleted(result);
+    }
+
+    private void assertCompleted(CommentsPosted result) throws SQLException {
+        try (Connection c = database.getConnection();
+             PreparedStatement ps = c.prepareStatement("""
+                     SELECT status, post_state, posted_verdict, posted_review_ref, posted_review_url,
+                            (SELECT count(*) FROM review_event e
+                              WHERE e.review_id = s.review_id AND e.type = 'CommentsPosted') AS completions
+                     FROM review_status s WHERE s.review_id = ?
+                     """)) {
+            ps.setString(1, id);
+            try (ResultSet row = ps.executeQuery()) {
+                assertTrue(row.next());
+                assertEquals("completed", row.getString("status"));
+                assertEquals("posted", row.getString("post_state"));
+                assertEquals(result.postedVerdict().name(), row.getString("posted_verdict"));
+                assertEquals(result.reviewRef(), row.getString("posted_review_ref"));
+                assertEquals(result.reviewUrl(), row.getString("posted_review_url"));
+                assertEquals(1, row.getInt("completions"));
+            }
+        }
     }
 
     private Set<PostedInline> storedThreads() throws SQLException {
