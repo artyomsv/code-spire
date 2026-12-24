@@ -5068,6 +5068,41 @@ Run history on the detail page links each run ID and shows its kind and individu
 Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
 A work-item notice refreshes the run rows and totals together from the same detail response.
 
+### 2026-12-24 — Java failures in long CI logs
+
+The default check repair scan grew from 256 to 4096 KiB per failed job. The smaller tail missed Java failures
+420 KiB from the end of a 792 KiB log and more than 1 MiB from the end of a 3261 KiB log. Saved limits still
+apply. Clearing the field in Settings → General restores the new default on the next read. The 16 MiB download
+ceiling and failed-step filtering are unchanged.
+
+### 2026-12-24 — Verify related Actions jobs
+
+Added a read-only reviewer capability to identify current failed jobs in the same workflow run.
+It keeps the check-run, job and workflow run IDs separate and rejects a stale original after a rerun.
+The gate, landing decisions and repair dispatch are unchanged.
+
+### 2026-12-24 — Use related failures in required-check repairs
+
+A required summary that reports only an exit code can now start one repair with safe diagnostics from
+verified failed jobs in the same run. The gate still owns the blocking numbers. Direct and related
+reads share the same deadline, job budget and log size notice.
+
+### 2026-12-24 — Group verified summaries in all-checks repairs
+
+GitHub Actions repairs can omit a result-only job when all its failing dependencies already have
+actionable blocking targets. The adapter checks the workflow at the reviewed head and the current
+run's failed step and job results. Uncertain mappings keep the summary. Gate counts and landing
+rules stay unchanged. Repair reports use the retained targets' numbers.
+
+### Explicit Recheck after an unresolved check
+
+A completed checks-left build now permits one new decision on the same reviewed head when a person
+selects Recheck and resume. The existing V162 index keeps the old round current until fresh evidence
+supports a new batch. The review start records the consumed revision, round and a digest of the review
+run token. The decision checks the encrypted readiness report against the saved LEFT numbers and locks
+the worker run and hold again after the provider reads. The original checkpoint never gets a delivery
+permit. Both rounds remain in history and share the item's allowance. No migration is required.
+
 ## 2026-12-24 — Commands on the ticket
 
 The ticket channel stopped the work of the people who used it (artyomsv/code-spire#621, artyomsv/code-spire#614). It accepted only the

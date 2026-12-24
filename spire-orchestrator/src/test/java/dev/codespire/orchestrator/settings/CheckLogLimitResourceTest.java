@@ -14,7 +14,7 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** The CI log limit: empty means 256 KiB, 16 to 4096 is stored and used at once, anything else is refused. */
+/** The CI log limit: empty means 4096 KiB, 16 to 4096 is stored and used at once, anything else is refused. */
 @QuarkusTest
 @TestSecurity(user = "test-admin", roles = {"spire-viewer", "spire-admin"})
 class CheckLogLimitResourceTest {
@@ -39,16 +39,16 @@ class CheckLogLimitResourceTest {
     @Test
     void unsetReadsAsNullAndRepairsUseTheDefault() {
         when().get(PATH).then().statusCode(200).body("limitKib", nullValue()).body("invalidStoredValue", equalTo(false));
-        assertEquals(256, stored.current());
+        assertEquals(4096, stored.current());
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {16, 1024, 4096})
+    @ValueSource(ints = {16, 256, 1024, 4096})
     void aLimitIsStoredAndUsedAtOnceAndNullClearsIt(int kib) {
         put(Integer.toString(kib)).statusCode(200).body("limitKib", equalTo(kib));
         assertEquals(kib, stored.current());
         put("null").statusCode(200).body("limitKib", nullValue());
-        assertEquals(256, stored.current());
+        assertEquals(4096, stored.current());
     }
 
     @ParameterizedTest
@@ -62,7 +62,7 @@ class CheckLogLimitResourceTest {
     void anInvalidStoredValueIsFlaggedAndTheDefaultIsUsed() {
         settings.set(CheckLogLimit.KEY, "TEST-abc");
         when().get(PATH).then().statusCode(200).body("limitKib", nullValue()).body("invalidStoredValue", equalTo(true));
-        assertEquals(256, stored.current());
+        assertEquals(4096, stored.current());
         put("null").statusCode(200).body("invalidStoredValue", equalTo(false));
     }
 

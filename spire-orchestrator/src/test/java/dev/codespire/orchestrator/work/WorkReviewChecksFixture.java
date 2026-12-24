@@ -9,6 +9,8 @@ import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
 import io.quarkus.arc.ClientProxy;
 import jakarta.inject.Inject;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
@@ -174,6 +176,73 @@ abstract class WorkReviewChecksFixture extends WorkReviewFixFixture {
     void failedChecks(String id) throws Exception {
         skipped(id, ChecksWaitStatus.CHECKS_FAILED);
         red(store.load(id).progress().execution().head());
+    }
+
+    private static final String DEFINITION = """
+            on: push
+            jobs:
+              unit:
+                name: TEST-unit (part ${{ matrix.shard }}/2)
+                runs-on: ubuntu-latest
+                strategy:
+                  matrix:
+                    shard: [1, 2]
+                steps:
+                  - run: test
+              TEST-types:
+                needs: [unit]
+                if: always()
+                runs-on: ubuntu-latest
+                steps:
+                  - name: Check results
+                    env:
+                      RESULTS: ${{ join(needs.*.result, ' ') }}
+                    run: |
+                      echo "results: $RESULTS"
+                      for result in $RESULTS; do
+                        [ "$result" = success ] || exit 1
+                      done
+            """;
+
+    void failedShards(String id) throws Exception {
+        skipped(id, ChecksWaitStatus.CHECKS_FAILED);
+        gateReads(HEAD);
+        String repo = "/repos/" + scope;
+        forge.stubFor(get(urlPathEqualTo(repo + "/commits/" + HEAD + "/status")).willReturn(okJson("{\"statuses\":[]}")));
+        List<String> checks = new java.util.ArrayList<>();
+        List<String> jobs = new java.util.ArrayList<>();
+        for (int job = 11; job <= 13; job++) {
+            String name = job == 11 ? "TEST-types" : "TEST-unit (part " + (job - 11) + "/2)";
+            checks.add("""
+                    {"id":%d,"name":"%s","head_sha":"%s","status":"completed","conclusion":"failure",
+                     "app":{"slug":"github-actions"},"details_url":"https://example.invalid/actions/runs/1/job/%d"}
+                    """.formatted(job + 100, name, HEAD, job));
+            jobs.add("""
+                    {"id":%d,"name":"%s","run_id":1,"run_attempt":1,"head_sha":"%s","status":"completed",
+                     "conclusion":"failure","check_run_url":"%s%s/check-runs/%d",
+                     "steps":[{"name":"Check results","status":"completed","conclusion":"failure"}]}
+                    """.formatted(job, name, HEAD, forge.baseUrl(), repo, job + 100));
+            String log = job == 11 ? "exit code 1" : job == 12 ? "PriceTest > roundsUp FAILED" : "OrderTest > build FAILED";
+            forge.stubFor(get(urlEqualTo(repo + "/actions/jobs/" + job + "/logs")).willReturn(ok(log)));
+        }
+        checkRuns(HEAD, String.join(",", checks));
+        forge.stubFor(get(urlEqualTo(repo + "/check-runs/111")).willReturn(okJson(checks.getFirst())));
+        forge.stubFor(get(urlEqualTo(repo + "/actions/jobs/11")).willReturn(okJson(jobs.getFirst())));
+        forge.stubFor(get(urlPathEqualTo(repo + "/actions/runs/1/jobs")).willReturn(okJson(
+                "{\"total_count\":3,\"jobs\":[" + String.join(",", jobs) + "]}")));
+        workflowAtHead(repo);
+    }
+
+    private void workflowAtHead(String repo) {
+        forge.stubFor(get(urlEqualTo(repo + "/actions/runs/1")).willReturn(okJson("""
+                {"id":1,"run_attempt":1,"event":"push","head_sha":"%s","repository":{"full_name":"%s"},
+                "path":".github/workflows/test.yml"}
+                """.formatted(HEAD, scope))));
+        byte[] bytes = DEFINITION.getBytes(StandardCharsets.UTF_8);
+        forge.stubFor(get(urlEqualTo(repo + "/contents/.github/workflows/test.yml?ref=" + HEAD))
+                .withHeader("Authorization", equalTo("Bearer TEST-reviewer-secret")).willReturn(okJson("""
+                {"type":"file","path":".github/workflows/test.yml","size":%d,"encoding":"base64","content":"%s"}
+                """.formatted(bytes.length, Base64.getEncoder().encodeToString(bytes)))));
     }
 
     /** A restarted observer has empty process caches. Its stores and provider adapters remain real. */

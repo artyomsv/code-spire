@@ -142,6 +142,7 @@ it.each([
   show(item([{ ...requested, type: 'REVIEW_FIX_HANDED', reason }]));
   const rounds = await screen.findByRole('list', { name: 'Review fix rounds' });
   expect(rounds).toHaveTextContent(message);
+  if (reason === 'review_fix_checks_left') expect(rounds).toHaveTextContent('Recheck and resume');
   expect(rounds).not.toHaveTextContent(/finding/);
   if (limit) expect(screen.queryByRole('link', { name: 'Open run' })).toBeNull();
 });

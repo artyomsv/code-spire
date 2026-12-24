@@ -240,7 +240,7 @@ class RetryingDiffSourceTest {
     }
 
     /** Fails the first {@code failures} calls with {@code status}, then succeeds. */
-    private static final class FailingDiffSource implements DiffSource {
+    static class FailingDiffSource implements DiffSource {
         private final int failures;
         private final int status;
         private final String host;

@@ -3,7 +3,9 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.event.DomainEvent;
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
+import dev.codespire.contract.work.StepSummary;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkReviewFixLifecycle;
@@ -40,8 +42,8 @@ class WorkReviewCheckRaceIT extends WorkReviewChecksFixture {
         var sweep = freshObserver();
         var provider = ClientProxy.unwrap(checkRepairs).checks;
         sweep.checkRepairs = repairsReading(new WorkReviewChecks() {
-            @Override Evidence read(WorkItemEvent item, List<FailedCheck> red) {
-                Evidence evidence = provider.read(item, red);
+            @Override Evidence read(WorkItemEvent item, List<FailedCheck> red, CheckScope scope) {
+                Evidence evidence = provider.read(item, red, scope);
                 assertEquals(Outcome.READY, evidence.outcome());
                 arrived.countDown();
                 assertTrue(assertDoesNotThrow(() -> release.await(30, TimeUnit.SECONDS)), "decision barrier timed out");
@@ -230,5 +232,61 @@ class WorkReviewCheckRaceIT extends WorkReviewChecksFixture {
         assertEquals(2, heldCommands.size());
         assertEquals(2, store.load(id).progress().calls());
         assertEquals(1, publications.size());
+    }
+
+    private RunResult.RunWorkReady rechecking(String id) throws Exception {
+        failedChecks(id);
+        observer.advance(id);
+        var repair = dispatchedFix();
+        var ready = new RunResult.RunWorkReady(repair.runId(), repair.work(), FIXED, List.of("TEST-file"), Map.of("INPUT", 7L), 9)
+                .withStepSummary(new StepSummary(List.of(), List.of(), List.of("LEFT T1")));
+        saga.on(ready);
+        handedAtReview(id, "review_fix_checks_left", HEAD);
+        assertEquals(200, transitions.resume(id, store.history(id).size(), false).status());
+        return ready;
+    }
+
+    @Test void concurrentRecheckSweepsAndLateReadinessCanSpendOnlyOneMoreRun() throws Exception {
+        String id = delivered(61);
+        RunResult.RunWorkReady ready = rechecking(id);
+        afterEvidence(id, 2, () -> saga.on(ready));
+        observer.advance(id);
+        dispatcher.drain();
+        dispatcher.drain();
+        assertEquals(3, heldCommands.size());
+        assertEquals(2, fixResource.get(id).rounds().size());
+        assertEquals(2, store.load(id).progress().calls());
+        assertEquals(1, publications.size());
+    }
+
+    @ParameterizedTest @EnumSource(ChangeDuringRead.class)
+    void aChangedReviewOrItemCannotConsumeTheExplicitRetry(ChangeDuringRead change) throws Exception {
+        String id = delivered(61);
+        rechecking(id);
+        WorkItemEvent seen = store.load(id);
+        afterEvidence(id, 1, () -> commit(change, seen));
+        stillHeld(id);
+    }
+
+    @Test void publicationEvidenceIsLockedAgainAfterReadingTheProvider() throws Exception {
+        String id = delivered(61);
+        RunResult.RunWorkReady ready = rechecking(id);
+        afterEvidence(id, 1, () -> transitions.underLock(id, (c, history, item) -> {
+            WorkReviewFixRows.lock(c, review);
+            try (var ps = c.prepareStatement("UPDATE factory_run SET pushed_ref='refs/heads/TEST' WHERE run_id=?")) {
+                ps.setString(1, ready.runId());
+                assertEquals(1, ps.executeUpdate());
+            }
+            return new WorkItemTransitions.Outcome(200, "TEST", item);
+        }));
+        stillHeld(id);
+    }
+
+    private void stillHeld(String id) throws Exception {
+        dispatcher.drain();
+        assertEquals(2, heldCommands.size());
+        assertEquals(1, publications.size());
+        assertEquals(1, count("SELECT count(*) FROM work_review_fix WHERE work_item_id=? AND NOT superseded", id));
+        assertEquals("review_fix_checks_left", batchColumn(id, 1, "reason"));
     }
 }
