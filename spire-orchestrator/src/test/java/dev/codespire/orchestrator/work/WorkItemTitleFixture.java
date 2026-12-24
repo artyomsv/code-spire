@@ -33,9 +33,9 @@ abstract class WorkItemTitleFixture extends WorkFixture {
     @Inject
     EncryptionService encryption;
 
-    /** The title as a read of the ticket gave it, {@code minutes} after its first change. */
+    /** The title as a read of the ticket that began now gave it, {@code minutes} after its first change. */
     static TicketTitle seen(String text, int minutes) {
-        return new TicketTitle(text, CHANGED.plus(Duration.ofMinutes(minutes)));
+        return new TicketTitle(text, CHANGED.plus(Duration.ofMinutes(minutes))).startedAt(Instant.now());
     }
 
     /**

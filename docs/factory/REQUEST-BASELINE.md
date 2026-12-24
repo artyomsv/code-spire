@@ -32,7 +32,8 @@ tickets without a factory label, then one ticket with it. A read of one ticket i
   bell (`spire.forge-api-usage.low-percent`). It goes on at the same ticket.
 
 `WorkItemIntakeIT.requestBaseline` checks the same per caller: discovery 8 requests (its labelled ticket has two timeline
-pages), each unchanged cycle 4. The rest of this page is the comparison of 2026-12-21, before this change. Its fixture notes and
+pages), an unchanged cycle 4, or 2 when something else read the ticket after the last title check, because a good read counts as
+that check. The rest of this page is the comparison of 2026-12-21, before this change. Its fixture notes and
 its rules for idle items describe the pinned revisions, where a ticket without a label still got a `not_eligible` item.
 
 **Live comparison pending.** No account window was measured with this version.

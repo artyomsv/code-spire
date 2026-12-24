@@ -81,16 +81,16 @@ public class WorkItemStore {
             WorkItemTransitions.lockItem(c, id);
             boolean labelled = evidence.labels().stream().anyMatch(label -> policy.mappings().containsKey(label.label()));
             // A ticket that no factory label ever reached gets no item (artyomsv/code-spire#638). A label that was
-            // refused does: the item is where an operator reads why. An item that is left out keeps its title current.
-            if (!labelled && !idle.isKnown(c, id)) { titles.refresh(c, id, evidence.title()); sources.health(current.id(), "healthy"); return id; }
+            // refused does: the item is where an operator reads why. An item that is left out keeps its title and labels current.
+            if (!labelled && !idle.isKnown(c, id)) { titles.refresh(c, id, evidence.observed()); sources.health(current.id(), "healthy"); return id; }
             if (!firstDelivery(c, id, deliveryId)) return id;
             List<EventEnvelope> history = history(id);
             WorkItemEvent previous = WorkItemLifecycle.fold(history.stream().map(event -> (WorkItemEvent) event.payload()).toList());
             WorkItemEvent next = transitions.admission(decide(c, new Observation(id, current, policy, evidence), previous), history.size());
             if (!next.equals(previous)) appendDecision(c, history, next, deliveryId);
             if (!labelled) idle.leaveOut(c, id);
-            // The title is no part of the decision: it is kept beside it, also when nothing was decided.
-            titles.refresh(c, id, evidence.title());
+            // The title and the labels are no part of the decision: they are kept beside it, also when nothing was decided.
+            titles.refresh(c, id, evidence.observed());
             sources.health(current.id(), "healthy");
             return id;
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }

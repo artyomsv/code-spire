@@ -88,7 +88,7 @@ class FactoryQueueSnapshotIT extends FactoryQueueFixture {
         snapshot.costs = costs;
         snapshot.titles = titles;
 
-        var moment = snapshot.page(new WorkItemSnapshot.Query(PageParams.parse(null, null), null, repository.toString()));
+        var moment = snapshot.page(new WorkItemSnapshot.Query(PageParams.parse(null, null), null, repository.toString(), null));
 
         assertEquals(new FactoryQueueView.Place(2, 2, "waiting_for_slot"), moment.places().get(second));
         WorkItemSnapshot.Facts facts = moment.read().items().stream().filter(item -> second.equals(item.id())).findFirst().orElseThrow();

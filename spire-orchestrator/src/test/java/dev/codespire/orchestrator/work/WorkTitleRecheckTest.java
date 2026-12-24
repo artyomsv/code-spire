@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -52,7 +53,8 @@ class WorkTitleRecheckTest extends WorkItemTitleFixture {
         assertEquals(events, store.history(itemId).size(), "a title is no workflow fact");
 
         pass();
-        assertEquals(0, reads(path), "a hidden title has no place in the line");
+        assertEquals(1, reads(path), "a hidden title keeps its place in the line, or it could not come back");
+        assertNull(title());
     }
 
     @Test
@@ -65,6 +67,35 @@ class WorkTitleRecheckTest extends WorkItemTitleFixture {
 
         assertEquals(RENAMED, title());
         assertEquals(before, store.load(itemId));
+    }
+
+    @Test
+    void aTicketThatIsReadAgainGivesTheNamesOfItsLabelsToo() throws Exception {
+        discoverIdle();
+        kept(1);
+        String omitted = extraItems.getLast();
+        try (Connection c = dataSource.getConnection()) {
+            assertEquals(Map.of(), titles.labels(c, List.of(omitted)));
+
+            pass();
+
+            assertEquals(Map.of(omitted, Set.of(LABEL)), titles.labels(c, List.of(omitted)));
+        }
+    }
+
+    /** No list names a closed ticket, so its turn is what brings its title back. */
+    @Test
+    void afterARefusalOfTheSourceEachHiddenTicketComesBackInItsTurn() throws Exception {
+        discoverIdle();
+        kept(3);
+        answer(listing(1), aResponse().withStatus(403));
+        assertFalse(scanner.scan(source));
+        assertEquals(Map.of(), shown());
+
+        pass();
+        assertEquals(WorkTitleRecheck.TICKETS_PER_PASS, shown().size());
+        pass();
+        assertEquals(4, shown().size());
     }
 
     /** Six titles: each pass takes the three that were checked longest ago, so the seventh read is the first ticket again. */
@@ -262,20 +293,32 @@ class WorkTitleRecheckTest extends WorkItemTitleFixture {
         assertEquals(WorkRateWait.REASON, sources.get(source).orElseThrow().health());
     }
 
-    /** The list of changes names nothing. That is an answer, and it says nothing against any title. */
+    /** The list of changes names nothing. That is an answer, and it says nothing for or against any title: only the reads of the tickets do. */
     @Test
-    void aPassForChangesThatNamesNothingHidesNothing() throws Exception {
+    void aPassForChangesThatNamesNothingHidesAndShowsNothing() throws Exception {
         discoverIdle();
-        kept(1);
+        List<String> line = kept(1);
         pass();
-        execute("UPDATE work_source SET titles_refused=true WHERE id=?", source);
-        assertEquals(0, shown().size());
-
         pass();
-
-        assertEquals(1, forge.findAll(getRequestedFor(urlPathEqualTo("/repos/" + scope + "/issues")).withQueryParam("since", matching(".+"))).size());
+        assertEquals(1, changesAsked());
         assertEquals(2, shown().size());
+
+        execute("UPDATE work_source SET titles_refused_at=now() WHERE id=?", source);
+        answer(line.getFirst(), aResponse().withStatus(503));
+        pass();
+        assertEquals(1, changesAsked());
+        assertRead(line, 1);
+        assertEquals(0, reads(path), "the round ended at the first ticket");
+        assertEquals(Map.of(), shown());
         assertEquals("healthy", sources.get(source).orElseThrow().health());
+
+        pass();
+        assertEquals(1, reads(path));
+        assertEquals(Set.of(itemId), shown().keySet());
+    }
+
+    private int changesAsked() {
+        return forge.findAll(getRequestedFor(urlPathEqualTo("/repos/" + scope + "/issues")).withQueryParam("since", matching(".+"))).size();
     }
 
     private void spend(int requests) throws SQLException {

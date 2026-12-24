@@ -6,6 +6,7 @@ import dev.codespire.worksource.TicketTitle;
 import io.quarkus.test.junit.QuarkusTest;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -47,7 +48,7 @@ class WorkItemTitleOrderTest extends WorkItemTitleFixture {
     void aReadWithNoTimeCannotReplaceATitleThatHasOne() throws Exception {
         discoverIdle();
 
-        observe(new TicketTitle(RENAMED, null));
+        observe(new TicketTitle(RENAMED, null).startedAt(Instant.now()));
 
         assertEquals(TITLE, title());
     }

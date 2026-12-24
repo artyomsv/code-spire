@@ -30,6 +30,14 @@ class WorkEvidenceTest {
         source.fetch=n->new WorkSource.Fetch.Found(new WorkTicket(issue,"TEST-title "+n,"TEST-body","open",Set.of("TEST-label"),Instant.ofEpochSecond(n)));
         assertEquals(new TicketTitle("TEST-title 2",Instant.ofEpochSecond(2)),WorkEvidence.read(source,issue,null).title());
     }
+    /** All of them, also one that nobody is known to have added; a ticket that was not read has none to keep. */
+    @Test void theItemKeepsTheTitleWithEveryLabelName() {
+        Source source=new Source();
+        source.fetch=n->new WorkSource.Fetch.Found(ticket(issue,Set.of("TEST-label","TEST-unattributed")));
+        assertEquals(new TicketTitle("TEST-title",null,Set.of("TEST-label","TEST-unattributed")),WorkEvidence.read(source,issue,null).observed());
+        source.fetch=n->new WorkSource.Fetch.Unavailable("TEST-outage");
+        assertNull(WorkEvidence.read(source,issue,null).observed());
+    }
     @Test void missingFirstReadIsUnavailable(){Source source=new Source();source.fetch=n->new WorkSource.Fetch.Unavailable("TEST-outage");assertEquals("tracker_unavailable",WorkEvidence.read(source,issue,null).failure());}
     @Test void firstReadMustNameTheRequestedIdentity(){Source source=new Source();source.fetch=n->new WorkSource.Fetch.Found(ticket(otherIssue(),Set.of("TEST-label")));assertEquals("issue_identity_changed",WorkEvidence.read(source,issue,null).failure());}
     @Test void missingSecondReadIsUnavailable(){Source source=new Source();source.fetch=n->n==1?new WorkSource.Fetch.Found(ticket(issue,Set.of("TEST-label"))):new WorkSource.Fetch.Unavailable("TEST-outage");assertEquals("tracker_unavailable",WorkEvidence.read(source,issue,null).failure());}
