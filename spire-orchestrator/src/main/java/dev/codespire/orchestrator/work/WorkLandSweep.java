@@ -40,6 +40,11 @@ import org.jboss.logging.Logger;
 public class WorkLandSweep {
     private static final Logger LOG = Logger.getLogger(WorkLandSweep.class);
     static final Duration RECHECK = Duration.ofSeconds(60), CHECKS_TIMEOUT = Duration.ofHours(6), FAILURE_BOUND = Duration.ofHours(6);
+    /** How long a failing answer to the listed review threads holds the merge back; the forge's own rule decides then. */
+    static final Duration THREADS_BOUND = Duration.ofMinutes(10);
+    /** GitHub works out the merge state after a thread is resolved, so {@code blocked} can be the state before it. */
+    static final Duration THREADS_GRACE = Duration.ofSeconds(60), THREADS_RECHECK = Duration.ofSeconds(10);
+    private static final String BLOCKED = "land_blocked";
     /** Approval no longer stands: the labels, the policy or the source changed after it (review of the branch). */
     static final String LAND_POLICY_CHANGED = "land_policy_changed";
     static final String WORK_ITEM_CHANGED = "work_item_changed";
@@ -57,6 +62,7 @@ public class WorkLandSweep {
     @Inject WorkLandFixes fixes;
     @Inject WorkLandApproval approval;
     @Inject WorkLandCleanup cleanup;
+    @Inject WorkLandThreads threads;
 
     /** A read of the pull request, with GitHub's own words when it refused: what a hand-off or a fix keeps. */
     private record Seen(LandState pr, String message) {
@@ -110,9 +116,37 @@ public class WorkLandSweep {
             return;
         }
         Next next = WorkLandDecision.checking(pr, effect.approvedHead(), new WorkLandDecision.Methods(allowed, target.method()));
-        if (next instanceof Next.Merge) merge(effect, item, target);
+        boolean blocked = next instanceof Next.Hand hand && BLOCKED.equals(hand.reason());
+        if (effect.threads().unsettled() && (blocked || next instanceof Next.Merge)) answerThreads(effect, item, target);
+        else if (blocked && justResolved(effect)) effects.recheck(effect, clock.now().plus(THREADS_RECHECK));
+        else if (blocked) hand(effect, BLOCKED, new Detail(null, pr.checks(), target.blocks(effect, pr)));
+        else if (next instanceof Next.Merge) merge(effect, item, target);
         else if (next instanceof Next.Wait) waitForChecks(effect, pr);
         else settle(effect, next, new Seen(pr, null));
+    }
+
+    private boolean justResolved(Effect effect) {
+        WorkLandEffects.Threads answered = effect.threads();
+        return answered.resolved() > 0 && answered.settledAt() != null && clock.now().isBefore(answered.settledAt().plus(THREADS_GRACE));
+    }
+
+    /**
+     * The bot answers and resolves the threads the approval listed, before the merge and only while the approval stands
+     * (artyomsv/code-spire#655). A thread that could not be answered in {@link #THREADS_BOUND} stays open: the merge goes
+     * on, and where the forge requires it resolved, the hand-over names it.
+     */
+    private void answerThreads(Effect effect, WorkItemEvent item, WorkLandTarget target) {
+        WorkItemTransitions.Observation observed = observedTicket(effect, item);
+        if (observed == null) return;
+        String refused = approval.refusal(effect, observed);
+        if (LAND_POLICY_CHANGED.equals(refused)) { hand(effect, LAND_POLICY_CHANGED, null); return; }
+        if (refused != null) return;
+        if (!threads.answer(effect, item, target.repo())) {
+            Instant since = effect.failingSince();
+            if (since == null || clock.now().isBefore(since.plus(THREADS_BOUND))) { failed(effect, "land_read_failed"); return; }
+            LOG.warnf("Land effect %s goes on without an answer to every listed review thread", effect.id());
+        }
+        if (effects.threadsSettled(effect, clock.now())) advance(effect.id());
     }
 
     /** A found merge, a closed pull request, a hand-off or a land fix. */
@@ -159,17 +193,22 @@ public class WorkLandSweep {
      * cannot be read now cannot confirm it either, so the row waits and reads again.
      */
     private void merge(Effect effect, WorkItemEvent item, WorkLandTarget target) {
-        WorkItemTransitions.Observation observed = transitions.observe(item.sourceId(), item.issue());
-        if (observed.source().enabled() && observed.evidence().failure() != null) {
-            LOG.warnf("Land effect %s could not read its ticket (%s); the merge waits for it", effect.id(), observed.evidence().failure());
-            failed(effect, "land_read_failed");
-            return;
-        }
+        WorkItemTransitions.Observation observed = observedTicket(effect, item);
+        if (observed == null) return;
         String method = LandSettings.wire(target.method());
         String refused = approval.claim(effect, method, observed);
         if (LAND_POLICY_CHANGED.equals(refused)) { hand(effect, LAND_POLICY_CHANGED, null); return; }
         if (refused != null) return;
         sendMerge(effect, target, method);
+    }
+
+    /** The ticket, policy and source as they are now; null, with the row backed off, when the ticket cannot be read. */
+    private WorkItemTransitions.Observation observedTicket(Effect effect, WorkItemEvent item) {
+        WorkItemTransitions.Observation observed = transitions.observe(item.sourceId(), item.issue());
+        if (!observed.source().enabled() || observed.evidence().failure() == null) return observed;
+        LOG.warnf("Land effect %s could not read its ticket (%s); the merge waits for it", effect.id(), observed.evidence().failure());
+        failed(effect, "land_read_failed");
+        return null;
     }
 
     private void sendMerge(Effect effect, WorkLandTarget target, String method) {
@@ -213,7 +252,8 @@ public class WorkLandSweep {
             Next next = WorkLandDecision.checking(pr, effect.approvedHead(), unchecked);
             if (next instanceof Next.Fix || next instanceof Next.Closed) { settle(effect, next, new Seen(pr, refused.message())); return; }
         }
-        hand(effect, "land_merge_refused", new Detail(refused.message(), pr == null ? null : pr.checks()));
+        hand(effect, "land_merge_refused", pr == null ? new Detail(refused.message(), null)
+                : new Detail(refused.message(), pr.checks(), "blocked".equals(pr.mergeableState()) ? target.blocks(effect, pr) : null));
     }
 
     /**

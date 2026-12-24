@@ -35,15 +35,34 @@ public class WorkLandApproval {
     String claim(Effect effect, String method, WorkItemTransitions.Observation observed) {
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
-                if (!transitions.current(c, observed)) return AUTHORITY_CHANGED;
-                WorkItemTransitions.lockItem(c, effect.item());
-                List<EventEnvelope> history = store.history(effect.item());
-                WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
-                if (!WorkLandSweep.atAttempt(item, effect)) return WorkLandSweep.WORK_ITEM_CHANGED;
-                if (!stands(history, effect, observed)) return WorkLandSweep.LAND_POLICY_CHANGED;
+                String refused = refusal(c, effect, observed);
+                if (refused != null) return refused;
                 return WorkLandEffects.claimMerge(c, effect, method) ? null : WorkLandSweep.WORK_ITEM_CHANGED;
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
+    }
+
+    /**
+     * Whether the approval still stands, claiming nothing: asked before the review threads it covers are resolved
+     * (artyomsv/code-spire#655).
+     *
+     * @return null when it stands, else the reason {@link #claim} would give
+     */
+    String refusal(Effect effect, WorkItemTransitions.Observation observed) {
+        return QuarkusTransaction.requiringNew().call(() -> {
+            try (Connection c = dataSource.getConnection()) {
+                return refusal(c, effect, observed);
+            } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+        });
+    }
+
+    private String refusal(Connection c, Effect effect, WorkItemTransitions.Observation observed) throws SQLException {
+        if (!transitions.current(c, observed)) return AUTHORITY_CHANGED;
+        WorkItemTransitions.lockItem(c, effect.item());
+        List<EventEnvelope> history = store.history(effect.item());
+        WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
+        if (!WorkLandSweep.atAttempt(item, effect)) return WorkLandSweep.WORK_ITEM_CHANGED;
+        return stands(history, effect, observed) ? null : WorkLandSweep.LAND_POLICY_CHANGED;
     }
 
     /** The selection, the policy revision and the source the land attempt started under, with land still {@code approve}. */

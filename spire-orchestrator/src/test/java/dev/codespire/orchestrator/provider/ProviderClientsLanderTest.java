@@ -45,6 +45,16 @@ class ProviderClientsLanderTest {
                 provider("github", "https://api.github.example.test", ProviderRole.CONTEXT)));
     }
 
+    /** The next review reads a resolve by the factory account as a decline of the finding (artyomsv/code-spire#655). */
+    @Test
+    void onlyTheReviewerAccountAnswersAReviewThread() {
+        assertThrows(IllegalArgumentException.class, () -> clients.reviewerComments(
+                provider("github", "https://api.github.example.test", ProviderRole.FACTORY)));
+        for (String type : List.of("github", "gitlab", "bitbucket-cloud")) {
+            clients.reviewerComments(provider(type, "https://forge.example.test", ProviderRole.REVIEWER)); // every forge has one
+        }
+    }
+
     @Test
     void aReviewerAccountReadsButNeverMergesOrDeletes() {
         PullRequestLander reader = clients.pullRequestReader(

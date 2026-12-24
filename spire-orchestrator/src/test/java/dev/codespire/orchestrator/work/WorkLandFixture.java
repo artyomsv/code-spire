@@ -47,6 +47,8 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
     @Inject WorkItemControl control;
     UUID reviewer;
     String review;
+    /** What the posted review of the delivered head holds open; none by default. */
+    List<Finding> reviewFindings=List.of();
     final AtomicReference<Instant> now=new AtomicReference<>();
 
     @BeforeEach void reviewerAndPullRequest() {
@@ -88,7 +90,7 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
         reviews.registerHeader(review,repo,901,"TEST proposed work","TEST author","900123",run.branch(),run.baseBranch(),HEAD,
                 execution.pullRequest().url(),"github","reviewing",1);
         reviews.setPrState(review,"OPEN");
-        var result=new ReviewResult(List.<Finding>of(),"TEST measured review",ModelUsage.of("TEST-review-model",1,1),false,false);
+        var result=new ReviewResult(reviewFindings,"TEST measured review",ModelUsage.of("TEST-review-model",1,1),false,false);
         reviews.recordOutcome(review,result,ReviewProjection.STAGE_DONE);reviews.recordOpenFindings(review,result,List.of(),List.of());
         reviews.recordPosted(review,HEAD,"TEST-summary", null);
         domain.on(EventEnvelope.domain(review,0,"TEST-review-completed",null,new DomainEvent.ReviewCompleted(HEAD,"TEST-summary")));
@@ -201,7 +203,7 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
     }
 
     @Override @AfterEach void cleanWork() throws Exception {
-        if(review!=null){execute("DELETE FROM review_event WHERE review_id=?",review);execute("DELETE FROM review_status WHERE review_id=?",review);}
+        if(review!=null){execute("DELETE FROM review_thread WHERE review_id=?",review);execute("DELETE FROM review_event WHERE review_id=?",review);execute("DELETE FROM review_status WHERE review_id=?",review);}
         try{super.cleanWork();}finally{if(reviewer!=null)execute("DELETE FROM scm_provider WHERE id=?",reviewer);}
     }
 }

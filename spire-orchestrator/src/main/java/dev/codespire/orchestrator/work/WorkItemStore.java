@@ -28,6 +28,7 @@ public class WorkItemStore {
     @Inject dev.codespire.orchestrator.factory.BuildDefaults buildDefaults;
     @Inject WorkDraftProjection drafts;
     @Inject WorkItemTitles titles;
+    @Inject dev.codespire.orchestrator.readmodel.LandThreads landThreads;
 
     private static void validateId(String id) {
         if (!id.matches("work-v1-[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid work item id");
@@ -165,6 +166,21 @@ public class WorkItemStore {
         }
     }
 
+    /**
+     * The review threads approving a land gate resolves, as JSON (artyomsv/code-spire#655): read once, as the gate opens,
+     * so the approval covers what the decision showed. Null when there is no list, and for a gate that is there already,
+     * whose own list the upsert leaves alone.
+     */
+    private String listedThreads(Connection c,WorkItemEvent item,WorkGate gate) throws SQLException {
+        WorkExecution execution=item.progress().execution();
+        if(!"land".equals(gate.phase()) || !"OPEN".equals(gate.state()) || gate.artifact()==null || execution==null || execution.reviewId()==null)return null;
+        try(PreparedStatement ps=c.prepareStatement("SELECT 1 FROM work_item_gate WHERE id=?")) {
+            ps.setObject(1,gate.id());try(ResultSet rs=ps.executeQuery()){if(rs.next())return null;}
+        }
+        List<dev.codespire.orchestrator.readmodel.LandThreads.Listed> listed=landThreads.of(execution.reviewId(),gate.artifact());
+        try{return listed==null?null:mapper.writeValueAsString(listed);}
+        catch(com.fasterxml.jackson.core.JsonProcessingException failure){throw new IllegalStateException("Cannot record the threads of a land gate",failure);}
+    }
     private void projectExecution(Connection c,WorkItemEvent item,long revision) throws SQLException {
         // A merge or a close on GitHub ends the item while a land fix may be running; its pending work is refused and its
         // running build held like a takeover's (M4 land, spec §7.8, A6).
@@ -211,7 +227,7 @@ public class WorkItemStore {
         WorkGate gate=item.gate();
         if(gate!=null)try(PreparedStatement ps=c.prepareStatement("""
                 INSERT INTO work_item_gate(id,work_item_id,generation,phase,state,version,item_revision,policy_revision,artifact,
-                opened_at,expires_at,resolver,channel,answer_key,note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                opened_at,expires_at,resolver,channel,answer_key,note,land_threads) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CAST(? AS jsonb))
                 ON CONFLICT(id) DO UPDATE SET state=excluded.state,version=excluded.version,resolver=excluded.resolver,
                 channel=excluded.channel,answer_key=excluded.answer_key,note=excluded.note
                 """)) {
@@ -219,7 +235,8 @@ public class WorkItemStore {
             ps.setString(5,gate.state());ps.setLong(6,gate.version());ps.setLong(7,gate.itemRevision());ps.setLong(8,gate.policyRevision());
             ps.setString(9,gate.artifact());ps.setTimestamp(10,Timestamp.from(gate.openedAt()));ps.setTimestamp(11,gate.expiresAt()==null?null:Timestamp.from(gate.expiresAt()));
             ps.setString(12,gate.resolver());ps.setString(13,gate.channel());ps.setString(14,gate.answerKey());
-            ps.setBytes(15,gate.note()==null?null:encryption.encrypt(gate.note().getBytes(java.nio.charset.StandardCharsets.UTF_8),"work-gate:"+gate.id()));ps.executeUpdate();
+            ps.setBytes(15,gate.note()==null?null:encryption.encrypt(gate.note().getBytes(java.nio.charset.StandardCharsets.UTF_8),"work-gate:"+gate.id()));
+            ps.setString(16,listedThreads(c,item,gate));ps.executeUpdate();
         }
         WorkProgress progress=item.progress();
         if(progress.attemptId()!=null)try(PreparedStatement ps=c.prepareStatement("""
@@ -244,9 +261,9 @@ public class WorkItemStore {
         if("land".equals(item.phase()) && "PHASE_STARTED".equals(item.milestone()) && progress.execution()!=null && progress.execution().pullRequest()!=null
                 && gate!=null && "land".equals(gate.phase()) && "APPROVED".equals(gate.state()) && gate.generation()==item.generation()
                 && Objects.equals(gate.artifact(),progress.execution().head()))
-            try(PreparedStatement ps=c.prepareStatement("INSERT INTO work_land_effect(effect_id,work_item_id,generation,item_revision,pr_number,approved_head,state) VALUES (?,?,?,?,?,?,'pending') ON CONFLICT DO NOTHING")) {
+            try(PreparedStatement ps=c.prepareStatement("INSERT INTO work_land_effect(effect_id,work_item_id,generation,item_revision,pr_number,approved_head,state,land_threads) VALUES (?,?,?,?,?,?,'pending',(SELECT land_threads FROM work_item_gate WHERE id=?)) ON CONFLICT DO NOTHING")) {
                 ps.setObject(1,progress.attemptId());ps.setString(2,item.workItemId());ps.setLong(3,item.generation());ps.setLong(4,revision);
-                ps.setLong(5,progress.execution().pullRequest().number());ps.setString(6,gate.artifact());ps.executeUpdate();
+                ps.setLong(5,progress.execution().pullRequest().number());ps.setString(6,gate.artifact());ps.setObject(7,gate.id());ps.executeUpdate();
             }
         if("deliver".equals(item.phase()) && "PHASE_STARTED".equals(item.milestone()) && progress.execution()!=null)
             try(PreparedStatement ps=c.prepareStatement("INSERT INTO work_delivery_effect(attempt_id,work_item_id,generation,run_id,state) VALUES (?,?,?,?,'pending') ON CONFLICT DO NOTHING")) {

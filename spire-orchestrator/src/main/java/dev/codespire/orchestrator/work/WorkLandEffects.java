@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.readmodel.LandThreads.Listed;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.io.IOException;
@@ -35,15 +36,27 @@ public class WorkLandEffects {
     @Inject EncryptionService encryption;
 
     record Effect(UUID id, String item, long generation, long pullRequest, String approvedHead, String state, String mergeCommit,
-                  String mergedBy, String method, String mergedHead, int cleanupTries, Instant waitingSince, Instant failingSince) {
+                  String mergedBy, String method, String mergedHead, int cleanupTries, Instant waitingSince, Instant failingSince,
+                  Threads threads) {
         Effect at(String next) {
             return new Effect(id, item, generation, pullRequest, approvedHead, next, mergeCommit, mergedBy, method, mergedHead, cleanupTries,
-                    waitingSince, failingSince);
+                    waitingSince, failingSince, threads);
         }
     }
 
-    /** What the operator reads: GitHub's own message and the check summary. Both may quote source, so encrypted. */
-    public record Detail(String message, PullRequestLander.CheckSummary checks) {}
+    /** The review threads the approval listed (none for a row without a list), when they were settled, and how many were resolved. */
+    record Threads(List<Listed> listed, Instant settledAt, int resolved) {
+        /** Whether threads still wait for their answer; the merge comes after it. */
+        boolean unsettled() { return settledAt == null && !listed.isEmpty(); }
+    }
+
+    /**
+     * What the operator reads: GitHub's own message, the check summary and the rules that block the merge. They may quote
+     * source, so encrypted. {@code blocks} is null when nobody asked, and in every detail stored before it was.
+     */
+    public record Detail(String message, PullRequestLander.CheckSummary checks, PullRequestLander.MergeBlocks blocks) {
+        public Detail(String message, PullRequestLander.CheckSummary checks) { this(message, checks, null); }
+    }
 
     /** What a merged row holds: the merge commit, who merged, the method and the head that was merged. */
     record Merge(String commit, String mergedBy, String method, String head) {}
@@ -74,9 +87,45 @@ public class WorkLandEffects {
                 if (!rs.next()) return null;
                 return new Effect(id, rs.getString("work_item_id"), rs.getLong("generation"), rs.getLong("pr_number"), rs.getString("approved_head"),
                         rs.getString("state"), rs.getString("merge_commit"), rs.getString("merged_by"), rs.getString("method"),
-                        rs.getString("merged_head"), rs.getInt("cleanup_tries"), instant(rs, "waiting_since"), instant(rs, "failing_since"));
+                        rs.getString("merged_head"), rs.getInt("cleanup_tries"), instant(rs, "waiting_since"), instant(rs, "failing_since"),
+                        threads(rs));
             }
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
+    }
+
+    private Threads threads(ResultSet rs) throws SQLException {
+        List<Listed> listed = listedThreads(rs.getString("land_threads"));
+        return new Threads(listed == null ? List.of() : listed, instant(rs, "threads_settled_at"), rs.getInt("threads_resolved"));
+    }
+
+    /** A stored thread list, of a land gate or of its row; null when none was recorded. */
+    List<Listed> listedThreads(String stored) {
+        if (stored == null) return null;
+        try { return mapper.readerForListOf(Listed.class).readValue(stored); }
+        catch (IOException failure) { throw new IllegalStateException("Cannot read the threads of a land", failure); }
+    }
+
+    /** One listed thread resolved. */
+    void threadResolved(Effect effect) {
+        execute("UPDATE work_land_effect SET threads_resolved=threads_resolved+1,updated_at=now() WHERE effect_id=?", effect.id());
+    }
+
+    /**
+     * The listed threads are answered, so the row is checked again and may merge.
+     *
+     * @return false when the row moved meanwhile
+     */
+    boolean threadsSettled(Effect effect, Instant now) {
+        return execute("""
+                UPDATE work_land_effect SET threads_settled_at=?,failing_since=NULL,next_check_at=NULL,updated_at=now()
+                WHERE effect_id=? AND state=? AND threads_settled_at IS NULL
+                """, Timestamp.from(now), effect.id(), effect.state()) == 1;
+    }
+
+    /** Read again at {@code next}, with nothing wrong. */
+    void recheck(Effect effect, Instant next) {
+        execute("UPDATE work_land_effect SET reason=NULL,next_check_at=?,updated_at=now() WHERE effect_id=? AND state=?",
+                Timestamp.from(next), effect.id(), effect.state());
     }
 
     /** A state change that keeps the row's detail. */
