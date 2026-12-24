@@ -1175,6 +1175,24 @@ check_toolchain_images() {
     else
         fail "a toolchain image is '$got' for a harness that was taken out"
     fi
+    # Helm drops a null for a key of the chart's values.yaml only. These names are the operator's own, so the null reaches the template.
+    if out="$(run_on --set factory.toolchainImages.codex.java25=null --set factory.toolchainImages.codex.test-x=null)" \
+        && [ -z "$(toolchains_of "$out")" ]; then
+        pass "a toolchain image of the operator's own that is null is not listed"
+    else
+        fail "the toolchain images are '$(toolchains_of "$out")' with every name null"
+    fi
+    if out="$(run_on --set factory.toolchainImages.codex.java25=null --set factory.agentImages.test-harness=null \
+        --set factory.toolchainImages.test-harness.test-x=)" && [ -z "$(toolchains_of "$out")" ]; then
+        pass "a harness of the operator's own that is null offers no toolchain image"
+    else
+        fail "a toolchain image is '$(toolchains_of "$out")' for an added harness that is null"
+    fi
+    if printf '%s\n' "$out" | matches SPIRE_FACTORY_AGENT_IMAGE_TEST_HARNESS; then
+        fail "an agent image of the operator's own is rendered although it is null"
+    else
+        pass "an agent image of the operator's own that is null renders nothing"
+    fi
     local pair
     for pair in "test-harness test_harness" "test_harness test-harness"; do
         got="$(toolchains_of "$(run_on --set image.tag=1.2.3 --set factory.toolchainImages.codex.java25=null \
@@ -1772,6 +1790,12 @@ self_test() {
         's/{{- if hasKey \$seen \$entry -}}/{{- if false -}}/' || broken=1
     breaks "a toolchain image at the tag latest" check_toolchain_images 'stopped by a toolchain image nobody asked for' templates/_helpers.tpl \
         's/\$\.Values\.runWorker\.enabled \$versioned (has/$.Values.runWorker.enabled (has/' || broken=1
+    breaks "a null toolchain image that stays listed" check_toolchain_images 'with every name null' templates/_helpers.tpl \
+        's/ \$agents) (not (kindIs "invalid" \$image)) -}}/ $agents) -}}/' || broken=1
+    breaks "a toolchain image of a null harness" check_toolchain_images 'for an added harness that is null' templates/_helpers.tpl \
+        's/^{{- if not (kindIs "invalid" \$image) -}}$/{{- if true -}}/' || broken=1
+    breaks "a null agent image that is rendered" check_toolchain_images "operator's own is rendered although" templates/_helpers.tpl \
+        's/enabled (not (kindIs "invalid" \$image)) -}}/enabled -}}/' || broken=1
     breaks "a refusal that prints the toolchain image" check_toolchain_images 'printed with what it holds' templates/_helpers.tpl \
         's/(printf "%s is not one image reference: it holds a comma, an equals sign or a space\." \$path)/(printf "%s is not one image reference: %s" $path $value)/' || broken=1
     # The guide against the chart: a size that the chart changes and the guide does not, and each number column of the guide.

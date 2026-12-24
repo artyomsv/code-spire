@@ -4804,6 +4804,8 @@ the repository's build setup: harness, model, thinking level and payment, a subs
 
 - If your cluster reads its images from a registry of your own, copy the new image there, or set
   `factory.toolchainImages.codex.java25` to `null`. Otherwise the run worker logs, every ten minutes, that it cannot read it.
+- A `null` now also takes a name of your own off `factory.toolchainImages` or `factory.agentImages`. Before, a `null` agent image that is not
+  in the chart's own `values.yaml` was rendered as the registry's image when the chart deployed the run worker.
 - With `image.tag: latest` the chart leaves it out, because a run needs an image with a version. Give the image a value to list it.
 - Choose no agent image while an older orchestrator still runs: it does not know the field, and it would compute another binding
   for that task. To go back to an older orchestrator, first let the tickets prepared with an agent image end.

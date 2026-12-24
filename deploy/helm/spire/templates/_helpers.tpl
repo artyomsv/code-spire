@@ -251,6 +251,8 @@ The agent images the orchestrator is told, as a YAML map from its variable to th
 used as given. An entry with no value is the registry's spire-agent-<name> at the chart's tag when this chart deploys
 the run worker, whose arm refuses an image with no version; without the run worker it renders nothing and the
 orchestrator keeps its own default. The name comes from the key, so no template names a harness.
+A null entry renders nothing. Helm drops a null only for a key of the chart's own values.yaml; for a name the operator
+added, the null arrives here, where it is not the same as an empty value.
 */}}
 {{- define "spire.agentImages" -}}
 {{- $out := dict -}}
@@ -258,7 +260,7 @@ orchestrator keeps its own default. The name comes from the key, so no template 
 {{- $key := include "spire.agentImageKey" $name -}}
 {{- if $image -}}
 {{- $_ := set $out $key (toString $image) -}}
-{{- else if $.Values.runWorker.enabled -}}
+{{- else if and $.Values.runWorker.enabled (not (kindIs "invalid" $image)) -}}
 {{- $repo := printf "spire-agent-%s" ($name | lower | replace "_" "-") -}}
 {{- $_ := set $out $key (include "spire.runImage" (dict "root" $ "name" $repo "value" "" "path" (printf "factory.agentImages.%s" $name))) -}}
 {{- end -}}
@@ -268,7 +270,8 @@ orchestrator keeps its own default. The name comes from the key, so no template 
 
 {{/*
 The agent images with a toolchain, as the one string the orchestrator reads: harness/name=image entries with commas
-between them, empty when there is none. An entry with no value is the registry's spire-agent-<harness>-<name>, by the
+between them, empty when there is none. A null entry is left out, for the reason given at spire.agentImages.
+An entry with no value is the registry's spire-agent-<harness>-<name>, by the
 same rule as an agent image, and is left out when that harness was taken out of factory.agentImages, or when the chart's
 tag is `latest`: nobody asked for the image, so it must not stop an install that gives each unit image it uses a version.
 The orchestrator writes a harness with an underscore where an image name has a dash, so both spellings of a key are the
@@ -280,8 +283,10 @@ A refusal names the path of a value and never the value, which can hold a creden
 {{- $seen := dict -}}
 {{- $versioned := ne (toString (.Values.image.tag | default .Chart.AppVersion)) "latest" -}}
 {{- $agents := list -}}
-{{- range $agent, $_ := .Values.factory.agentImages -}}
+{{- range $agent, $image := .Values.factory.agentImages -}}
+{{- if not (kindIs "invalid" $image) -}}
 {{- $agents = append $agents ($agent | lower | replace "-" "_") -}}
+{{- end -}}
 {{- end -}}
 {{- range $harness, $images := .Values.factory.toolchainImages -}}
 {{- if not (regexMatch "^[A-Za-z][A-Za-z0-9_-]{0,22}$" $harness) -}}
@@ -295,7 +300,7 @@ A refusal names the path of a value and never the value, which can hold a creden
 {{- $value := "" -}}
 {{- if $image -}}
 {{- $value = toString $image -}}
-{{- else if and $.Values.runWorker.enabled $versioned (has ($harness | lower | replace "-" "_") $agents) -}}
+{{- else if and $.Values.runWorker.enabled $versioned (has ($harness | lower | replace "-" "_") $agents) (not (kindIs "invalid" $image)) -}}
 {{- $repo := printf "spire-agent-%s-%s" ($harness | lower | replace "_" "-") $name -}}
 {{- $value = include "spire.runImage" (dict "root" $ "name" $repo "value" "" "path" $path) -}}
 {{- end -}}
