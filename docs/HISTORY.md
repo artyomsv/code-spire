@@ -4900,7 +4900,8 @@ dashboard or a comment on the pull request. The gateway and the orchestrator may
 the new forms only when both are new. While the orchestrator is the older one, each ticket comment that is not the complete command
 still pauses the item and closes its open decision, `/approve` alone too. While the gateway is the older one, `/approve` alone
 on a GitHub or GitLab ticket answers nothing (the orchestrator reads Jira Cloud itself, so there it works at once), and a command on the pull request can still pause the item: each one other than `/fix`, and `/fix` in a
-review thread on GitHub. The complete command on the ticket works all the time. To go back with the orchestrator, let the ticket
+review thread on GitHub. The complete command on the ticket works all the time, but one that is refused
+gets no reply while the gateway is the older one, because that gateway does not say who can read the comment. To go back with the orchestrator, let the ticket
 replies be sent first: an older one treats a waiting `reply` row as a phase comment.
 
 **The topic `cs.build-stores` is new.** The orchestrator writes it, and each run worker reads it with a consumer group of its own, whose
@@ -5015,7 +5016,7 @@ with an old digest, `/fix`, and a question. A comment even suspended an item tha
 
 Now a comment on a ticket changes nothing unless it is a command that answers the open decision. The word alone answers the one open
 decision when the comment is more than 30 seconds newer than it. The comments with a specification, a plan and a preparation end with the complete
-commands. A refused command gets one reply with the reason and the right command. On the pull request, a command of
+commands. A refused command gets one reply with the reason and the right command, unless only some people can read its comment. On the pull request, a command of
 a person with push access is no takeover either (the `/fix` list decides `/fix` only), and `/approve` there is answered on the ticket. V173 adds the `reply` class to
 the tracker outbox. A specification, plan, reply or post-merge comment, or a ticket close on GitHub or GitLab, is tried again when the reads before the write
 failed or took too long: earlier it stayed uncertain and was never sent. A preparation comment is refused when the ticket still cannot be read at the

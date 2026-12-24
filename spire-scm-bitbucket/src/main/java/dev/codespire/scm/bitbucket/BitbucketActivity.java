@@ -1,13 +1,14 @@
 package dev.codespire.scm.bitbucket;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.codespire.contract.event.ActivityCommand;
 import dev.codespire.contract.event.IntegrationEvent;
 import dev.codespire.contract.event.IntegrationEvent.RepositoryActivity;
 import dev.codespire.worksource.SlashCommand;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Factory activity from a verified Bitbucket Cloud delivery. */
+/** Factory activity from a verified Bitbucket Cloud delivery. Every reader of a pull request can read its comments. */
 final class BitbucketActivity {
     private final JsonNode root;
     private final boolean fixes;
@@ -54,7 +55,7 @@ final class BitbucketActivity {
         if (fromFork()) return List.of();
         String word = SlashCommand.word(root.path("comment").path("content").path("raw").asText(""));
         Comment comment = new Comment(root.path("comment").path("id").asText(null), fixes && SlashCommand.FIX.equals(word));
-        return List.of(activity("comment", accountId(), comment).withCommand(word));
+        return List.of(activity("comment", accountId(), comment).withCommand(ActivityCommand.readByEveryone(word)));
     }
 
     private RepositoryActivity activity(String kind, String actor, Comment comment) {

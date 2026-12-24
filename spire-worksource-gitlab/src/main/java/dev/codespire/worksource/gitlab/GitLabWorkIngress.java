@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.port.RawWebhook;
 import dev.codespire.contract.scm.ForgeOrigin;
 import dev.codespire.scm.gitlab.GitLabIngress;
+import dev.codespire.scm.gitlab.GitLabNoteReaders;
 import dev.codespire.worksource.*;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -42,8 +43,9 @@ public final class GitLabWorkIngress implements WorkSourceIngress {
                 return List.of(new WorkSourceSignal(scope,location,null,new WorkSourceActivity("retired:"+ref.issueId(),root.path("user").path("id").asText(null),null,null,true)));
             if(comment) {
                 String actor=root.path("user").path("id").isIntegralNumber()?id(root.path("user").path("id")):null;
-                return List.of(new WorkSourceSignal(scope,location,null,WorkSourceActivity.comment(id(attributes.path("id")),actor,attributes.path("note").asText(""))
-                        .at(time(attributes.path("created_at")))));
+                WorkSourceActivity written=WorkSourceActivity.comment(id(attributes.path("id")),actor,attributes.path("note").asText(""))
+                        .at(time(attributes.path("created_at")));
+                return List.of(new WorkSourceSignal(scope,location,null,GitLabNoteReaders.unrestricted(root)?written.withoutRestriction():written));
             }
             JsonNode delta = root.path("changes").path("labels");
             if (delta.isMissingNode()) return List.of(new WorkSourceSignal(scope, location, null));

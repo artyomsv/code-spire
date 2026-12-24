@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class GitLabWorkIngressTest {
     ObjectNode note() {
-        var root=payload().put("object_kind","note");root.set("issue",root.path("object_attributes"));
+        var root=payload().put("object_kind","note").put("event_type","note");root.set("issue",root.path("object_attributes"));
         root.putObject("object_attributes").put("noteable_type","Issue").put("action","create").put("id",70001)
                 .put("note","/approve 10000000-0000-0000-0000-000000000001 1 -");return root;
     }
@@ -26,6 +26,20 @@ class GitLabWorkIngressTest {
         attributes.put("created_at","2026-09-13 12:00:00 UTC");assertEquals(expected,comments(root).getFirst().activity().occurredAt());
         attributes.put("created_at","2026-09-13T12:00:00Z");assertEquals(expected,comments(root).getFirst().activity().occurredAt());
         attributes.put("created_at","TEST-unreadable");assertNull(comments(root).getFirst().activity().occurredAt());
+    }
+    @Test void onlyAnOrdinaryNoteIsReadByEveryone()throws Exception {
+        assertTrue(comments(note()).getFirst().activity().unrestricted());
+        var internal=note();((ObjectNode)internal.path("object_attributes")).put("internal",true);
+        var untyped=note();untyped.remove("event_type");
+        for(var root:java.util.List.of(internal,untyped,note().put("event_type","confidential_note"))) {
+            var activity=comments(root).getFirst().activity();
+            assertFalse(activity.unrestricted());assertNotNull(activity.answer(),"the command itself is unchanged");
+        }
+    }
+    /** GitLab sends an internal note, and any note on a confidential issue, as this kind of hook. */
+    @Test void aConfidentialNoteHookIsNotRead()throws Exception {
+        byte[] body=mapper.writeValueAsBytes(note().put("event_type","confidential_note"));
+        assertTrue(ingress.translate(Map.of("X-Gitlab-Event","Confidential Note Hook","X-Gitlab-Token","TEST-secret"),body,"https://gitlab.example.test").isEmpty());
     }
     @Test void systemIssueNoteIsNotHumanActivity()throws Exception {
         var root=note();((ObjectNode)root.path("object_attributes")).put("system",true);assertTrue(comments(root).isEmpty());

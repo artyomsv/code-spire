@@ -77,7 +77,7 @@ public sealed interface IntegrationEvent {
     /** Signed actor id for authorization; only a merge has a merger id. {@code command}: a comment's {@code /word} or null. */
     record RepositoryActivity(RepoRef repo, String kind, String actorId, String branch, String head, long prId,
                               String reviewId, String commentId, boolean fixCommand, String mergedBy,
-                              ActivityAttribution attribution, String command) implements IntegrationEvent {
+                              ActivityAttribution attribution, ActivityCommand command) implements IntegrationEvent {
         public RepositoryActivity(RepoRef repo, String kind, String actorId, String branch, String head, long prId,
                                   String reviewId, String commentId, boolean fixCommand, String mergedBy,
                                   ActivityAttribution attribution) {
@@ -104,7 +104,7 @@ public sealed interface IntegrationEvent {
                     mergedBy, value, command);
         }
 
-        public RepositoryActivity withCommand(String value) {
+        public RepositoryActivity withCommand(ActivityCommand value) {
             return new RepositoryActivity(repo, kind, actorId, branch, head, prId, reviewId, commentId, fixCommand,
                     mergedBy, attribution, value);
         }

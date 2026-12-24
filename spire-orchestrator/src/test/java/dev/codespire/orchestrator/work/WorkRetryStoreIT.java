@@ -83,7 +83,7 @@ class WorkRetryStoreIT extends WorkBuildStoreCase {
         WorkGate gate = store(id).gate();
         WorkSourceRegistry.Source row = sources.get(source).orElseThrow();
         WorkSourceActivity activity = new WorkSourceActivity(comment, "900123",
-                new WorkSourceActivity.GateAnswer(gate.id(), gate.generation(), gate.artifact(), approve));
+                new WorkSourceActivity.GateAnswer(gate.id(), gate.generation(), gate.artifact(), approve)).withoutRestriction();
         return channels.tracker(row, new WorkSourceDelivery(row.repositoryId(), row.id(), null, 0, row.scm().providerType(),
                 row.forgeOrigin(), row.repository(), "TEST-" + comment, new WorkSourceSignal(row.scope(), store(id).issue(), null, activity)));
     }

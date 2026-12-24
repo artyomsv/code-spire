@@ -58,7 +58,7 @@ class GitHubWorkIngressTest {
         comment.putObject("user").put("id",900123);
         byte[] body=mapper.writeValueAsBytes(root);
         WorkSourceActivity activity=ingress.translate(headers(body,"issue_comment"),body,"https://api.github.com").getFirst().activity();
-        assertEquals(new WorkSourceActivity.Command("approve",false),activity.command());
+        assertEquals(new WorkSourceActivity.Command("approve",false),activity.command());assertTrue(activity.unrestricted());
         assertEquals(java.time.Instant.parse("2026-09-13T12:00:00Z"),activity.occurredAt());
         assertFalse(activity.toString().contains("TEST-private-words"));
     }

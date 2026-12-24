@@ -55,8 +55,9 @@ public final class GitHubWorkIngress implements WorkSourceIngress {
                 if(!"created".equals(action))return List.of();
                 JsonNode comment=root.path("comment"),user=comment.path("user");
                 String actor=user.path("id").isIntegralNumber()?id(user.path("id")):null;
+                // GitHub has no comment that only some readers of the issue can read.
                 return List.of(new WorkSourceSignal(scope,location,null,WorkSourceActivity.comment(
-                        id(comment.path("id")),actor,comment.path("body").asText("")).at(time(comment.path("created_at")))));
+                        id(comment.path("id")),actor,comment.path("body").asText("")).at(time(comment.path("created_at"))).withoutRestriction()));
             }
             LabelEvent hint = null;
             if ("labeled".equals(action) || "unlabeled".equals(action)) {

@@ -2,6 +2,7 @@ package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.codespire.contract.event.ActivityAttribution;
+import dev.codespire.contract.event.ActivityCommand;
 import dev.codespire.contract.event.IntegrationEvent;
 import dev.codespire.contract.event.IntegrationEvent.RepositoryActivity;
 import dev.codespire.contract.scm.RepoRef;
@@ -9,7 +10,10 @@ import dev.codespire.worksource.SlashCommand;
 import java.util.List;
 import java.util.regex.Pattern;
 
-/** Factory activity from a verified delivery. Only the root sender identifies the actor. */
+/**
+ * Factory activity from a verified delivery. Only the root sender identifies the actor. GitHub has no comment that only
+ * some readers of the pull request can read.
+ */
 final class GitHubActivity {
     private static final Pattern LOGIN = Pattern.compile(
             "(?=[A-Za-z0-9_-]{1,100}(?:\\[|$))[A-Za-z0-9][A-Za-z0-9-]*(?:_[A-Za-z0-9]+)?(?:\\[bot\\])?");
@@ -66,7 +70,7 @@ final class GitHubActivity {
         if (submittedComment && body.isBlank()) return List.of();
         String description = "submitted".equals(action) ? "submitted a review" : "dismissed a review";
         return List.of(onPull(kind, review.path("id").asText(null)).withAttribution(attribution(description))
-                .withCommand(submittedComment ? SlashCommand.word(body) : null));
+                .withCommand(submittedComment ? ActivityCommand.readByEveryone(SlashCommand.word(body)) : null));
     }
 
     private RepositoryActivity onPull(String kind, String reviewId) {
@@ -83,7 +87,7 @@ final class GitHubActivity {
         String body = comment.path("body").asText("");
         return List.of(new RepositoryActivity(repo(), "comment", actorId(), null, null, target.path("number").asLong(),
                 null, comment.path("id").asText(null), ingress.isFixCommand(body))
-                .withAttribution(attribution(description)).withCommand(SlashCommand.word(body)));
+                .withAttribution(attribution(description)).withCommand(ActivityCommand.readByEveryone(SlashCommand.word(body))));
     }
 
     private RepoRef repo() {

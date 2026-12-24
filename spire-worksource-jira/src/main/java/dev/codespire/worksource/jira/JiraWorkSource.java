@@ -82,7 +82,8 @@ public final class JiraWorkSource implements WorkSource {
             String actor=writer(row);
             if(!row.path("body").isTextual())throw failure("Jira comment text could not be verified.");
             var created=Instant.parse(row.path("created").asText().replaceFirst("([+-][0-9]{2})([0-9]{2})$", "$1:$2"));
-            result.add(WorkSourceActivity.comment(id(row.path("id")),actor,row.path("body").asText()).at(created));
+            WorkSourceActivity written=WorkSourceActivity.comment(id(row.path("id")),actor,row.path("body").asText()).at(created);
+            result.add(unrestricted(row)?written.withoutRestriction():written);
         }
         return new WorkPage<>(result,next);
     }
@@ -97,6 +98,15 @@ public final class JiraWorkSource implements WorkSource {
         boolean unedited=!row.hasNonNull("updateAuthor")
                 && (!row.hasNonNull("updated") || row.path("updated").asText().equals(row.path("created").asText()));
         return unedited?author:null;
+    }
+    /**
+     * Whether everyone who can read the issue can read the comment. Jira names the role or group of a restricted comment in
+     * {@code visibility} and leaves the field out for any other. An internal comment of a service project has none, and
+     * {@code jsdPublic} false.
+     */
+    private static boolean unrestricted(JsonNode row) {
+        JsonNode shown=row.path("jsdPublic");
+        return !row.hasNonNull("visibility") && (shown.isMissingNode() || shown.isBoolean() && shown.booleanValue());
     }
     @Override public WorkIssueLocation resolve(String issueKey) {
         if (issueKey == null || !issueKey.matches(java.util.regex.Pattern.quote(scope.name()) + "-[1-9][0-9]*"))

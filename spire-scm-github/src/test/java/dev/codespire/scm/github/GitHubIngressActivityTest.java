@@ -1,6 +1,7 @@
 package dev.codespire.scm.github;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.codespire.contract.event.ActivityCommand;
 import dev.codespire.contract.event.IntegrationEvent.RepositoryActivity;
 import dev.codespire.contract.port.RawWebhook;
 import org.junit.jupiter.api.Test;
@@ -43,7 +44,7 @@ class GitHubIngressActivityTest {
     }
     @Test void aCommandInAReviewSummaryIsCarried()throws Exception {
         var activity=(RepositoryActivity)events(summary("/fix TEST-finding"),"pull_request_review").getFirst();
-        assertEquals("comment",activity.kind());assertEquals("fix",activity.command());
+        assertEquals("comment",activity.kind());assertEquals(ActivityCommand.readByEveryone("fix"),activity.command());
     }
     @Test void submittedApprovalCarriesOnlyAReferenceForLiveReread()throws Exception {
         var activity=(RepositoryActivity)events(review("approved"),"pull_request_review").getFirst();
@@ -56,11 +57,11 @@ class GitHubIngressActivityTest {
         var root=payload().put("action","created");root.putObject("issue").put("number",42).putObject("pull_request");
         root.putObject("comment").put("id",18).put("body","  /FIX  TEST-finding  ");
         var activity=(RepositoryActivity)events(root,"issue_comment").getFirst();assertTrue(activity.fixCommand());assertEquals("18",activity.commentId());
-        assertEquals("fix",activity.command());
+        assertEquals(ActivityCommand.readByEveryone("fix"),activity.command());
         ((ObjectNode)root.path("comment")).put("body","TEST says /fix");
         activity=(RepositoryActivity)events(root,"issue_comment").getFirst();assertFalse(activity.fixCommand());assertNull(activity.command());
         ((ObjectNode)root.path("comment")).put("body","/approve");
-        activity=(RepositoryActivity)events(root,"issue_comment").getFirst();assertFalse(activity.fixCommand());assertEquals("approve",activity.command());
+        activity=(RepositoryActivity)events(root,"issue_comment").getFirst();assertFalse(activity.fixCommand());assertEquals(ActivityCommand.readByEveryone("approve"),activity.command());
     }
     /** A pull request closed on GitHub, merged or not, at the item branch's head. */
     ObjectNode closed(String action,boolean merged)throws Exception {

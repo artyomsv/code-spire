@@ -3,6 +3,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import dev.codespire.contract.event.ActivityCommand;
 import dev.codespire.contract.event.IntegrationEvent.RepositoryActivity;
 import dev.codespire.contract.port.RawWebhook;
 import dev.codespire.contract.scm.RepositoryPermission;
@@ -32,7 +33,7 @@ class BitbucketCloudIngressActivityTest {
         return root;
     }
     @Test void humanCommentRetainsRegisteredFixPrecedence()throws Exception {
-        var activity=(RepositoryActivity)events(comment(),"pullrequest:comment_created").getFirst();assertEquals("comment",activity.kind());assertTrue(activity.fixCommand());assertEquals("fix",activity.command());assertEquals(42,activity.prId());
+        var activity=(RepositoryActivity)events(comment(),"pullrequest:comment_created").getFirst();assertEquals("comment",activity.kind());assertTrue(activity.fixCommand());assertEquals(ActivityCommand.readByEveryone("fix"),activity.command());assertEquals(42,activity.prId());
     }
     /** The two ids of one person differ, as they do at Bitbucket: only the account id can be measured. */
     @Test void aCommandIsAuthorizedByTheAccountIdOfItsWriter()throws Exception {

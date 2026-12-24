@@ -351,6 +351,19 @@ the right command to copy. Reasons are a command that is not complete, a decisio
 generation or artifact, no open decision, more than one, a comment that is not more than 30 seconds newer than the decision or that has no
 time, a protected-path decision (dashboard only), a build store that gives no answer to Retry build, and `/fix`, `/review` or `/finding`, which work on the pull request. The
 reply never quotes the comment. The factory never replies to its own account, and never twice to one delivery.
+
+**A comment that only some people can read gets no reply** (artyomsv/code-spire#621). Everyone who can read the ticket can read a reply,
+and the reply names the command. So when the comment is restricted, or the factory cannot tell who may read it, its command does what it does
+in any comment, or is refused with its receipt, and the ticket says nothing. The person sees the state on the dashboard. This holds for
+a command on the pull request too, because its reply goes to the ticket.
+
+| Tracker | A restricted comment | What the factory does with its command |
+|---|---|---|
+| Jira Cloud | A comment for a role or a group, or an internal comment of a service project | reads it; no reply |
+| GitLab, ticket | An internal note, and every note on a confidential issue. GitLab sends both as **Confidential Note Hook** | does not read it, so the command has no effect |
+| GitLab, merge request | An internal note | reads it when the webhook sends confidential comments; no reply |
+| GitHub, Bitbucket | There is none | replies as usual |
+
 A comment that waits while its decision is answered, replaced or expired is sent without the commands. A tracker
 to which the factory cannot write comments gets no reply.
 

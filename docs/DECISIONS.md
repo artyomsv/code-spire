@@ -1469,6 +1469,9 @@ long form names what its writer read, and it keeps its exact check. The factory 
 on the ticket, because most decisions post none. Every offered command is bound to one gate, and a comment that waited until that
 gate ended is sent without it. An unreadable permission gives
 no authority and does not suspend. Only a measured refusal leaves a pull request comment to the takeover rule.
+A comment that only some people can read, or whose readers are not known, gets no reply: the reply names the command and everyone who reads
+the ticket reads it. A reply with the same restriction was rejected. Each tracker states the restriction in its own way, the
+factory's account may not be allowed to set it, and a reply that loses it on the way discloses the command.
 
 All three channels enter `ResolveGate` and persist `GATE_RESOLVED`. Tracker answers require an exact
 `/approve <gate-id> <generation> <artifact>` or `/reject` command (`-` explicitly binds an absent

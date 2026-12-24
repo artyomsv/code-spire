@@ -39,6 +39,14 @@ class WorkSourceActivityTest {
             assertNull(WorkSourceActivity.comment("TEST-comment","900123",text).command(),text);
         assertNull(WorkSourceActivity.comment("TEST-comment","900123",null).command());
     }
+    @Test void readersAreLimitedUntilAnAdapterSaysOtherwise() {
+        var time=java.time.Instant.parse("1970-01-01T00:00:00Z");
+        var activity=WorkSourceActivity.comment("TEST-comment","900123","/fix").at(time);
+        assertFalse(activity.unrestricted());
+        var open=activity.withoutRestriction();
+        assertTrue(open.unrestricted());assertEquals(activity.command(),open.command());assertEquals(time,open.occurredAt());
+        assertTrue(open.at(time).unrestricted());
+    }
     @Test void theTimeKeepsTheCommand() {
         var time=java.time.Instant.parse("1970-01-01T00:00:00Z");
         var activity=WorkSourceActivity.comment("TEST-comment","900123","/fix").at(time);

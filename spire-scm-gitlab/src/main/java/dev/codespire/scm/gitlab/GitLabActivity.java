@@ -1,6 +1,7 @@
 package dev.codespire.scm.gitlab;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.codespire.contract.event.ActivityCommand;
 import dev.codespire.contract.event.IntegrationEvent;
 import dev.codespire.contract.event.IntegrationEvent.RepositoryActivity;
 import dev.codespire.worksource.SlashCommand;
@@ -50,7 +51,9 @@ final class GitLabActivity {
             return List.of();
         String word = SlashCommand.word(attributes.path("note").asText(""));
         Comment comment = new Comment(attributes.path("id").asText(null), fixes && SlashCommand.FIX.equals(word));
-        return List.of(on(merge, "comment", comment).withCommand(word));
+        ActivityCommand command = GitLabNoteReaders.unrestricted(root)
+                ? ActivityCommand.readByEveryone(word) : ActivityCommand.readBySome(word);
+        return List.of(on(merge, "comment", comment).withCommand(command));
     }
 
     private RepositoryActivity on(JsonNode merge, String kind, Comment comment) {

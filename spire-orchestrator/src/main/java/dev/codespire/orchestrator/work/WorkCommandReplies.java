@@ -16,6 +16,9 @@ import javax.sql.DataSource;
  * delivery and the reply commit together, so a redelivery finds the receipt and adds no second reply. The reply never
  * quotes the comment: it is built from the command word and a reason the factory chose. Nothing here reads the tracker:
  * an outage must not lose the reply, so {@link WorkSourceEffects} builds the client when it sends the row.
+ *
+ * <p>Everyone who can read the ticket can read the reply, and it names the command. So a comment that only some people can
+ * read, or whose readers are not known, gets its receipt and no reply.
  */
 @ApplicationScoped
 public class WorkCommandReplies {
@@ -25,8 +28,11 @@ public class WorkCommandReplies {
     @Inject WorkTicketComments comments;
     @Inject WorkClock clock;
 
-    /** @param word the command as {@link SlashCommand} names it */
-    record Refusal(String itemId, String channel, String delivery, String word, String reason) {}
+    /**
+     * @param word the command as {@link SlashCommand} names it
+     * @param unrestricted whether the comment has no readers' limit, as its adapter read it
+     */
+    record Refusal(String itemId, String channel, String delivery, String word, String reason, boolean unrestricted) {}
 
     /** Where the reply is read: the tracker's markup, and the moment the decision is judged at. */
     record Reader(UntrustedText.Markup markup, Instant now) {}
@@ -39,7 +45,7 @@ public class WorkCommandReplies {
                 WorkItemTransitions.lockItem(c, id);
                 if (interval != null && !interval.current(c, id)) return;
                 if (!WorkItemControl.receipt(c, id, refusal.channel(), refusal.delivery(), "command_refused:" + refusal.reason())) return;
-                if (!enabled) return;
+                if (!enabled || !refusal.unrestricted()) return;
                 WorkItemEvent item = store.load(id);
                 Reader reader = new Reader(UntrustedText.Markup.of(item.issue().ref().type()), clock.now());
                 comments.reply(c, new WorkTicketComments.Reply(id, refusal.channel(), refusal.delivery(), reply(refusal, item.gate(), reader)));

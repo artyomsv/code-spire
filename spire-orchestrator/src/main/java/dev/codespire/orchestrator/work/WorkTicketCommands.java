@@ -22,7 +22,7 @@ import javax.sql.DataSource;
 /**
  * A person's comment on the ticket (artyomsv/code-spire#621, artyomsv/code-spire#614). No comment here suspends the
  * item. Only a command answers a decision, and only from an allowed person; every other command of an allowed person is
- * refused with a reply. The state table is in docs/factory/AUTONOMY.md, "Comments and commands on the ticket".
+ * refused, with a reply when everyone can read the comment. The state table is in docs/factory/AUTONOMY.md, "Comments and commands on the ticket".
  */
 @ApplicationScoped
 public class WorkTicketCommands {
@@ -68,7 +68,8 @@ public class WorkTicketCommands {
         if (refusal == null) return;
         // The factory's own account never gets a reply, or two factories on one ticket could answer each other.
         if (machine) control.trackerComment(receipt(comment, "command_refused:" + refusal), comment.interval());
-        else replies.refuse(new WorkCommandReplies.Refusal(comment.id(), CHANNEL, comment.activity().id(), comment.word(), refusal), comment.interval());
+        else replies.refuse(new WorkCommandReplies.Refusal(comment.id(), CHANNEL, comment.activity().id(), comment.word(), refusal,
+                comment.activity().unrestricted()), comment.interval());
     }
 
     /** The receipt of a comment that is no command of an allowed person on an item the factory started; null when it is one. */

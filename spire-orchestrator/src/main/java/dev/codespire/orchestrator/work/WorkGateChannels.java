@@ -78,8 +78,9 @@ public class WorkGateChannels {
      * @return whether the comment was a command and is settled
      */
     private boolean command(WorkItemEvent item,IntegrationEvent.RepositoryActivity activity,String delivery) {
-        String word=activity.fixCommand()?SlashCommand.FIX:activity.command();
-        if(word==null)return false;
+        ActivityCommand typed=activity.command();
+        if(typed==null && !activity.fixCommand())return false;
+        String word=activity.fixCommand()?SlashCommand.FIX:typed.word();
         boolean bot=activity.attribution()!=null && activity.attribution().bot()
                 || item.control()!=null && item.control().machine(activity.actorId())
                 || control.currentMachine(item.repositoryId(),activity.actorId());
@@ -94,7 +95,8 @@ public class WorkGateChannels {
             if(bot || !unread)return false;
             receipt(item.workItemId(),"scm",delivery,"command_permission_unknown");
         } else if(SlashCommand.answers(word))
-            replies.refuse(new WorkCommandReplies.Refusal(item.workItemId(),"scm",delivery,word,"command_on_pull_request"),null);
+            replies.refuse(new WorkCommandReplies.Refusal(item.workItemId(),"scm",delivery,word,"command_on_pull_request",
+                    typed.unrestricted()),null);
         // The reviewer's own webhook runs a command in a comment and answers there. It reads no review summary, so one
         // written there runs nothing.
         else receipt(item.workItemId(),"scm",delivery,fix?"authorized_fix":"authorized_command");
