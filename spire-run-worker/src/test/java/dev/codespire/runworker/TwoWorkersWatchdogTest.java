@@ -62,12 +62,31 @@ class TwoWorkersWatchdogTest extends TwoWorkersCase {
         checking.get(30, TimeUnit.SECONDS);
     }
 
+    /** The recovery takes it over and answers for it. A kill before that would leave the check to end as a failure. */
     @Test
-    void aCheckOfADeadWorkerIsStopped() {
+    void aCheckOfASilentWorkerIsStoppedOnlyAfterItsRecovery() {
         RunCommand.VerifyWork check = HeldBuildFixture.checkOf(fixture.waiting());
         verifies.claim(check);
         ownerIsDead(check.runId());
 
+        other.watchdog.sweep();
+        assertEquals(List.of(), stopped());
+
+        other.worker.checks.recover();
+        other.watchdog.sweep();
+        assertEquals(List.of(check.runId()), stopped());
+    }
+
+    /** Every worker that is left has the build lane off, so nobody takes the check over. */
+    @Test
+    void aCheckThatNobodyEndsIsStopped() {
+        RunCommand.VerifyWork check = HeldBuildFixture.checkOf(fixture.waiting());
+        verifies.claim(check);
+        change("UPDATE runworker.work_verify SET owner_seen_at=now()-interval '11 days' WHERE run_id=?", check.runId());
+        other.watchdog.sweep();
+        assertEquals(List.of(), stopped());
+
+        change("UPDATE runworker.work_verify SET owner_seen_at=now()-interval '13 days' WHERE run_id=?", check.runId());
         other.watchdog.sweep();
 
         assertEquals(List.of(check.runId()), stopped());

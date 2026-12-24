@@ -56,7 +56,7 @@ class WorkVerifyWorkerTest {
         }
         @Override public List<RunVerification.RunWorkVerified> unsent() { return List.copyOf(unsent); }
         @Override public void sent(UUID id) { unsent.removeIf(result -> result.verification().attemptId().equals(id)); }
-        @Override public List<RunCommand.VerifyWork> endable() { return List.copyOf(running.values()); }
+        @Override public List<RunCommand.VerifyWork> endable(Set<UUID> inHand) { return List.copyOf(running.values()); }
         @Override public boolean takeOver(UUID id) { takenOver.add(id); return true; }
         @Override public boolean isMine(UUID id) { return isMine; }
         @Override public void giveUp(UUID id) { throw new AssertionError("no test here stops a check that runs"); }

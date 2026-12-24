@@ -149,21 +149,19 @@ public class WorkRunWorker {
             try {
                 var unit=units().recoverable(held,places);
                 if("publishing".equals(held.state())) {
-                    if(unit.isPresent() && store.claimPublicationRecovery(id,horizon.orElseThrow()))
+                    if(unit.isEmpty())new UnstartedPublication(this,publication).endWhenOver(held,horizon.orElseThrow());
+                    else if(store.claimPublicationRecovery(id,horizon.orElseThrow()))
                         new HeldPublication(this,publication).publish(store.find(id).orElseThrow(),unit.orElseThrow());
                 } else if("ready".equals(held.state()) && (cancelled(id) || store.revoked(held.execution()))) {
                     unit.ifPresent(publication::cancel);
                     store.terminal(cancelledResult(held.execution(),held.ready()));
                 } else if("building".equals(held.state()) && held.updatedAt().isBefore(horizon.orElseThrow())) {
-                    var lease=leases.find(id);
-                    if(lease.isPresent() && !lease.orElseThrow().preserved()
-                            && !lease.orElseThrow().heartbeatAt().isBefore(horizon.orElseThrow()))continue;
                     // Death before the ready commit is uncertainty, never permission to rebuild.
                     // Stop any remaining compute; preserve its held workspace and report unknown usage.
-                    // Not when the build became ready after this pass listed it: it may be checked by now.
+                    // Not when the build became ready after this pass listed it, or when a worker has it in hand.
                     store.abandonBuild(failures.of(held.execution().execution(),RunFailureCause.SALVAGE_FAILED.name(),
                             "The worker stopped before recording build readiness; its unpublished workspace is retained"),
-                            ()->unit.ifPresent(publication::cancel));
+                            horizon.orElseThrow(),()->unit.ifPresent(found->HeldUnits.stopForCertain(publication,found)));
                 }
             } catch(RuntimeException failure) {
                 LOG.warnf("run %s: retained work recovery deferred (%s)",id,failure.getClass().getSimpleName());

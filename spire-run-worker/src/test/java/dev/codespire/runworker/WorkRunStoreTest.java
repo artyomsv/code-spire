@@ -198,23 +198,43 @@ class WorkRunStoreTest {
     }
     @Test void staleBuildRecoveryCannotOverwriteCommittedReadiness() {
         var command=prepared();store.buildResult(ready(command));
-        assertFalse(store.abandonBuild(abandoned(command),()->fail("a build that is ready may be checked by now")));
+        assertFalse(store.abandonBuild(abandoned(command),aMinuteAgo(),()->fail("a build that is ready may be checked by now")));
         assertEquals("ready",store.find(command.runId()).orElseThrow().state());assertNull(store.find(command.runId()).orElseThrow().terminal());
+    }
+    private static Instant aMinuteAgo(){return Instant.now().minusSeconds(60);}
+    /** A worker that was slow took its lease after the pass had listed the build, or the lease came alive again. */
+    @Test void aBuildThatALivingWorkerHasIsNotAbandoned() throws Exception {
+        var command=prepared();
+        lease(command,"now()","NULL");
+        assertFalse(store.abandonBuild(abandoned(command),aMinuteAgo(),()->fail("its worker lives")));
+        assertEquals("building",store.find(command.runId()).orElseThrow().state());
+    }
+    @Test void aStaleOrPreservedLeaseKeepsNoBuild() throws Exception {
+        for(String[] over:List.of(new String[]{"now()-interval '2 minutes'","NULL"},new String[]{"now()","now()"})) {
+            var command=prepared();
+            lease(command,over[0],over[1]);
+            assertTrue(store.abandonBuild(abandoned(command),aMinuteAgo(),()->{}),over[0]);
+        }
+    }
+    private void lease(RunCommand.ExecuteWorkRun command,String heartbeat,String preserved) throws SQLException {
+        try(var c=dataSource.getConnection();var ps=c.prepareStatement("INSERT INTO runworker.run_lease(run_id,owner_id,heartbeat_at,preserved_at) VALUES (?,'TEST-worker',"+heartbeat+","+preserved+")")) {
+            ps.setString(1,command.runId());assertEquals(1,ps.executeUpdate());
+        }
     }
     private static RunResult.RunFailed abandoned(RunCommand.ExecuteWorkRun command) {
         return new RunResult.RunFailed(command.runId(),"SALVAGE_FAILED","TEST old observation",false,null, List.of());
     }
     @Test void anAbandonedBuildSaysWhetherItChanged() {
         var command=prepared();List<String> stops=new java.util.ArrayList<>();
-        assertTrue(store.abandonBuild(abandoned(command),()->stops.add("stopped")));
+        assertTrue(store.abandonBuild(abandoned(command),aMinuteAgo(),()->stops.add("stopped")));
         assertEquals("finished",store.find(command.runId()).orElseThrow().state());
-        assertFalse(store.abandonBuild(abandoned(command),()->stops.add("stopped again")));
+        assertFalse(store.abandonBuild(abandoned(command),aMinuteAgo(),()->stops.add("stopped again")));
         assertEquals(List.of("stopped"),stops);
     }
     /** The next pass tries again: a build that is reported as failed must not go on. */
     @Test void aBuildThatCouldNotBeStoppedIsNotAbandoned() {
         var command=prepared();
-        assertThrows(IllegalStateException.class,()->store.abandonBuild(abandoned(command),()->{throw new IllegalStateException("TEST daemon refused");}));
+        assertThrows(IllegalStateException.class,()->store.abandonBuild(abandoned(command),aMinuteAgo(),()->{throw new IllegalStateException("TEST daemon refused");}));
         assertEquals("building",store.find(command.runId()).orElseThrow().state());assertNull(store.find(command.runId()).orElseThrow().terminal());
     }
     @Test void readinessIsWrittenOnlyOnce() {

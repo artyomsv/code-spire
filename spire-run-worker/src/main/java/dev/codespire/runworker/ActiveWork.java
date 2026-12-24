@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -25,6 +26,11 @@ final class ActiveWork<K> {
     /** Gives back one {@link #enter}, or a successful {@link #enterAlone}. */
     void leave(K id) {
         inHand.computeIfPresent(id, (same, count) -> count > 1 ? count - 1 : null);
+    }
+
+    /** What is in hand at this moment. */
+    Set<K> ids() {
+        return Set.copyOf(inHand.keySet());
     }
 
     boolean contains(K id) {

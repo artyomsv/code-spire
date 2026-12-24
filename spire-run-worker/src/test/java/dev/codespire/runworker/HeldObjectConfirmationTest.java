@@ -82,7 +82,7 @@ class HeldObjectConfirmationTest extends HeldObjectCase {
             assertEquals(isConfirmed, isConfirmed && objects.stored(build.runId(), 1));
 
             runs.abandonBuild(new RunResult.RunFailed(build.runId(), "SALVAGE_FAILED", "TEST", false, null, List.of()),
-                    () -> { });
+                    java.time.Instant.now(), () -> { });
 
             assertFalse(ofThisTest(disks.owed()).contains(build.runId()), "it never became ready, so its disk stays");
             runs.released(build.runId());

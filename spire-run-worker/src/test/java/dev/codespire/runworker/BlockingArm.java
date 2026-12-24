@@ -138,6 +138,11 @@ public class BlockingArm extends RunLauncherTest.FakeRuntime implements Publicat
     }
 
     @Override
+    public boolean hasLiveProcess(RunHandle handle) {
+        return false;
+    }
+
+    @Override
     public void cancel(RunHandle handle) {
         touched.add("cancel " + handle.runId());
         end(handle.runId());

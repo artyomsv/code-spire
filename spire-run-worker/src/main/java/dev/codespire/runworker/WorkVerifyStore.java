@@ -16,7 +16,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * The verify claim and its result outbox (M4). The claim shares {@code runworker.run_claim} with builds, under
@@ -115,11 +117,16 @@ public class WorkVerifyStore {
         update("UPDATE runworker.work_verify SET sent_at=now() WHERE attempt_id=? AND sent_at IS NULL", attempt);
     }
 
-    /** The running checks that this worker may end: its own, and those whose owner is silent. */
-    public List<RunCommand.VerifyWork> endable() {
+    /**
+     * The running checks that this worker may end: its own, and those whose owner is silent.
+     *
+     * @param inHand the checks that this worker runs now. They are left out here, or they could be all that one list holds
+     */
+    public List<RunCommand.VerifyWork> endable(Set<UUID> inHand) {
         List<RunCommand.VerifyWork> commands = new ArrayList<>();
         for (Row row : rows("SELECT attempt_id,command FROM runworker.work_verify WHERE state='running' AND (owner_id=? OR "
-                + HeldBuildRows.OWNER_IS_SILENT + ") ORDER BY created_at LIMIT 20", leases.ownerId(), (double) staleAfterSeconds))
+                + HeldBuildRows.OWNER_IS_SILENT + ") AND NOT (attempt_id = ANY(?::uuid[])) ORDER BY created_at LIMIT 20",
+                leases.ownerId(), (double) staleAfterSeconds, arrayOf(inHand)))
             commands.add(decode(row.attempt(), "command", row.payload(), RunCommand.VerifyWork.class));
         return List.copyOf(commands);
     }
@@ -148,6 +155,10 @@ public class WorkVerifyStore {
     public void giveUp(UUID attempt) {
         update("UPDATE runworker.work_verify SET owner_id=NULL,owner_seen_at='-infinity' WHERE attempt_id=? AND state='running' AND owner_id=?",
                 attempt, leases.ownerId());
+    }
+
+    private static String arrayOf(Set<UUID> ids) {
+        return ids.stream().map(UUID::toString).collect(Collectors.joining(",", "{", "}"));
     }
 
     private record Row(UUID attempt, byte[] payload) {}

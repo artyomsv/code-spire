@@ -20,6 +20,21 @@ final class HeldBuildRows {
      */
     static final String OWNER_IS_SILENT = "COALESCE(owner_seen_at, created_at) < now() - make_interval(secs => ?)";
 
+    /**
+     * No worker has this row's run in hand: it has no lease, one that was preserved, or one that no worker kept alive since
+     * the time of its one parameter. For an update of {@code runworker.work_run}.
+     */
+    static final String NO_LIVE_OWNER = """
+            NOT EXISTS (SELECT 1 FROM runworker.run_lease l WHERE l.run_id=work_run.run_id AND l.preserved_at IS NULL
+                AND l.heartbeat_at >= ?)
+            """;
+
+    /**
+     * How many stale times a check may be silent and still count as in use. A worker with the build lane on ends a silent
+     * check within seconds after the first one, so a check that is silent for so long has nobody that ends it.
+     */
+    static final int NOBODY_ENDS_IT = 12;
+
     private HeldBuildRows() {
     }
 
@@ -93,7 +108,9 @@ final class HeldBuildRows {
 
     /**
      * Whether somebody checks or publishes the build now, in any worker. A publication counts whatever its lease says: its
-     * publisher may still push, and only the recovery, which waits for its end, takes it back. The caller holds {@link #lock}.
+     * publisher may still push, and only the recovery, which waits for its end, takes it back. A check whose owner is silent
+     * counts too, because the recovery takes it over and answers for it, but not for ever ({@link #NOBODY_ENDS_IT}). The
+     * caller holds {@link #lock}.
      */
     static boolean isInUse(Connection c, String heldRunId, Duration staleAfter) throws SQLException {
         double seconds = staleAfter.toMillis() / 1000.0;
@@ -106,7 +123,7 @@ final class HeldBuildRows {
                 SELECT 1 FROM runworker.work_run WHERE run_id=? AND state='publishing'
                 """.formatted(OWNER_IS_SILENT))) {
             ps.setString(1, heldRunId);
-            ps.setDouble(2, seconds);
+            ps.setDouble(2, seconds * NOBODY_ENDS_IT);
             ps.setString(3, heldRunId);
             ps.setDouble(4, seconds);
             ps.setString(5, heldRunId);

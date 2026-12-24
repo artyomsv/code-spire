@@ -61,6 +61,8 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
     volatile int exitCode = 137;
     /** Runs while the arm stops a unit. */
     volatile Runnable duringStop = () -> { };
+    /** Whether something of a unit still runs after a stop. */
+    volatile boolean isLive;
     /** Whether a listed unit carries its hold. */
     volatile boolean isHeld = true;
 
@@ -82,6 +84,7 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
         duringStop.run();
     }
 
+    @Override public boolean hasLiveProcess(RunHandle run) { return isLive; }
     @Override public boolean unitOutlivesItsWork() { return isUnitKept; }
     @Override public boolean isWholeOnDisk(RunHandle run) { return isWhole; }
 

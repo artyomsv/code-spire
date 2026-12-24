@@ -11,6 +11,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.Set;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -113,7 +114,7 @@ abstract class TwoWorkersCase extends HeldBuildCase {
     }
 
     static boolean lists(WorkVerifyStore store, RunCommand.VerifyWork check) {
-        return store.endable().stream().anyMatch(row -> row.attemptId().equals(check.attemptId()));
+        return store.endable(Set.of()).stream().anyMatch(row -> row.attemptId().equals(check.attemptId()));
     }
 
     /** What was reported of the check: each worker sends every stored result, so either one may have sent it. */

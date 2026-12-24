@@ -12,7 +12,9 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -117,6 +119,25 @@ class TwoWorkersCheckTest extends TwoWorkersCase {
 
         assertEquals(COULD_NOT_RUN, reasonOf(check));
         assertEquals(List.of(check.attemptId()), fixture.runtime.removals);
+    }
+
+    /** One list has 20 rows. A worker with as many checks in hand would never see the check of a dead one. */
+    @Test
+    void theChecksInHandDoNotHideAnotherOne() {
+        RunCommand.ExecuteWorkRun held = fixture.waiting();
+        Set<UUID> inHand = new HashSet<>();
+        for (int running = 0; running < 20; running++) {
+            RunCommand.VerifyWork check = HeldBuildFixture.checkOf(held);
+            verifies.claim(check);
+            inHand.add(check.attemptId());
+        }
+        RunCommand.VerifyWork left = HeldBuildFixture.checkOf(held);
+        verifies.claim(left);
+
+        List<UUID> listed = verifies.endable(inHand).stream().map(RunCommand.VerifyWork::attemptId).toList();
+
+        assertTrue(listed.contains(left.attemptId()));
+        assertTrue(listed.stream().noneMatch(inHand::contains));
     }
 
     /** An older worker claimed it. */

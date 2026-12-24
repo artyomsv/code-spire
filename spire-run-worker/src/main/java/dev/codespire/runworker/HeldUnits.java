@@ -66,6 +66,19 @@ final class HeldUnits {
                 && stored.isKeptBy(runId, runtime.type()) ? Optional.of(named(runId)) : Optional.empty();
     }
 
+    /**
+     * Stops an abandoned build. Its agent must be known to have been stopped before the build is called abandoned: a kill that
+     * did not work, or a look that failed, leaves both to the next pass.
+     *
+     * @throws RuntimeException when something of it may still work
+     */
+    static void stopForCertain(PublicationRuntime runtime, RunHandle unit) {
+        runtime.cancel(unit);
+        if (runtime.hasLiveProcess(unit)) {
+            throw new IllegalStateException("The abandoned build " + unit.runId() + " still has a live process");
+        }
+    }
+
     /** Stops whatever works on a held build: its own unit, a check, an upload, a publisher. */
     void cancel(String runId) {
         if (runtime instanceof PublicationRuntime publication) {

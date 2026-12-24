@@ -31,6 +31,10 @@ final class FakeHeldRuntime extends RunLauncherTest.FakeRuntime implements Publi
     /** Whether the agent of a build that is on the disk is gone: then it can be cloned and not published. */
     boolean isCut;
 
+    /** Whether something of a unit still runs after a stop, and what is thrown in place of that answer. */
+    boolean stillRuns;
+    RuntimeException lookFails;
+
     /** Thrown in place of an answer about the disk, and in place of the list of units. */
     RuntimeException diskUnread;
     RuntimeException unitsUnread;
@@ -52,6 +56,14 @@ final class FakeHeldRuntime extends RunLauncherTest.FakeRuntime implements Publi
             units.add(new RunHandle(test.alsoPresent, "TEST-previous-unit"));
         }
         return units;
+    }
+
+    @Override
+    public boolean hasLiveProcess(RunHandle run) {
+        if (lookFails != null) {
+            throw lookFails;
+        }
+        return stillRuns;
     }
 
     @Override

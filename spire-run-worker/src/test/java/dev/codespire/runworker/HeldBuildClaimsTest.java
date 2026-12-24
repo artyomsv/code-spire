@@ -11,6 +11,7 @@ import io.quarkus.test.junit.QuarkusTest;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -59,7 +60,7 @@ class HeldBuildClaimsTest extends HeldBuildCase {
 
         assertEquals(HeldClaim.Answer.REFUSED, verifies.claim(late).answer());
 
-        assertTrue(verifies.endable().stream().noneMatch(row -> row.attemptId().equals(late.attemptId())));
+        assertTrue(verifies.endable(Set.of()).stream().noneMatch(row -> row.attemptId().equals(late.attemptId())));
         assertEquals(List.of(), owedChecks(held));
         fixture.checks.flush();
         assertEquals(COULD_NOT_RUN, fixture.reasonOf(late));

@@ -219,15 +219,14 @@ public class WorkRunStore {
         } catch (SQLException e) { throw database(e); }
     }
 
-    /** @param stop runs only when the build is still unfinished; when it throws, the build stays as it was. */
-    public boolean abandonBuild(RunResult.RunFailed failure, Runnable stop) {
+    /** @param stop runs only when the build is unfinished and no worker lives that has it; when it throws, the build stays as it was. */
+    public boolean abandonBuild(RunResult.RunFailed failure, java.time.Instant staleBefore, Runnable stop) {
         byte[] result = encode(failure.runId(), "final", failure);
         try {
             return BuildTransaction.committed(dataSource, c -> {
-                if (changed(c, """
-                        UPDATE runworker.work_run SET final_result=?,state='finished',updated_at=now()
-                        WHERE run_id=? AND state='building'
-                        """, result, failure.runId()) != 1) return false;
+                if (changed(c, "UPDATE runworker.work_run SET final_result=?,state='finished',updated_at=now() WHERE run_id=?"
+                        + " AND state='building' AND " + HeldBuildRows.NO_LIVE_OWNER,
+                        result, failure.runId(), Timestamp.from(staleBefore)) != 1) return false;
                 stop.run();
                 return true;
             });

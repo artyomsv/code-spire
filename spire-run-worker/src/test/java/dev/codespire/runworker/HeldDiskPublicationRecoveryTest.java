@@ -84,7 +84,7 @@ class HeldDiskPublicationRecoveryTest extends HeldBuildCase {
                 result -> result instanceof RunResult.RunFailed && result.runId().equals(held.runId())));
     }
 
-    /** Nothing was started, so there is no end to report. */
+    /** Nothing was started, and its permit still counts. What ends it is in UnstartedPublicationTest. */
     @Test
     void anUnstartedPublicationOfABuildThatIsGoneIsLeft() {
         passOverABuildThatNoListHas();

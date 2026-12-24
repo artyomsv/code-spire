@@ -9,6 +9,7 @@ import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.runtime.VerifyRun;
+import dev.codespire.secrets.WithoutText;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -106,8 +107,8 @@ public class WorkVerifyWorker {
         try {
             store.giveUp(attempt);
         } catch (RuntimeException unrecorded) {
-            LOG.warnf("verify %s was not given up (%s); another worker ends it when this one counts as dead", attempt,
-                    unrecorded.getClass().getSimpleName());
+            LOG.warnf(WithoutText.of(unrecorded), "verify %s was not given up; another worker ends it when this one counts"
+                    + " as dead", attempt);
         } finally {
             if (isInterrupted) Thread.currentThread().interrupt();
         }
@@ -221,8 +222,8 @@ public class WorkVerifyWorker {
     public void recover() {
         // A worker that takes no check may have no way to the held builds, so it ends none.
         if (!buildLane.isOn()) return;
-        for (RunCommand.VerifyWork stranded : store.endable()) {
-            if (active.contains(stranded.attemptId())) continue;
+        for (RunCommand.VerifyWork stranded : store.endable(active.ids())) {
+            if (active.contains(stranded.attemptId())) continue; // It was claimed after that look.
             if (registry.isStopping()) return;
             if (store.takeOver(stranded.attemptId()) && !endedOrGivenUp(stranded)) return;
         }
