@@ -12,7 +12,7 @@ The checks ran on 2026-12-24. All times are UTC.
   on a copy of the dev database.
 - **The run worker, the publisher, the proxies and the agent** were the images that CI built. Nothing of them was built by hand.
 - **The model:** Codex `gpt-6-astra` at `medium`, paid with a subscription seat.
-- **The approvals** were given through the dashboard's API, not with clicks in a browser.
+- **The approvals** were given through the dashboard's API, not with clicks in a browser. One was a comment on the GitHub ticket (part 2).
 
 ## Part 1: this repository compiles and tests itself in a run
 
@@ -36,8 +36,8 @@ A build between the two was cancelled by hand: it had started from the old commi
 
 1. **Too few threads.** Every container had a limit of 512 processes and threads. Gradle with its test JVMs went over it:
    `unable to create native thread`. By hand in the same image, `testFast` needed 555 at its peak.
-2. **A test that asked the run's proxy.** `CheckedAddressesTest` let its HTTP client use the proxy of the JVM. The agent image gives a JVM the
-   proxy of the run, so the test spoke to that proxy and failed.
+2. **A test that asked the run's proxy.** `CheckedAddressesTest` let its HTTP client use the proxy of the JVM. The run worker gives a
+   check that proxy in `JAVA_TOOL_OPTIONS`, so the test spoke to the run's proxy and failed. The image alone does not set it.
 
 **What was seen besides.**
 
@@ -46,8 +46,10 @@ A build between the two was cancelled by hand: it had started from the old commi
   refused. `downloads.gradle.org`, `objects.githubusercontent.com` and `repo1.maven.org` were listed and not asked for. The model proxy opened
   `chatgpt.com` only.
 - **The memory.** The largest use seen in a container of the last run was 3.2 GiB of 8 GiB, read every few seconds.
-- **A ticket keeps its old start.** **Re-admit under current policy** reuses the prepared task with its old base commit. So a ticket that
-  waits for a repair on the base branch needs **Prepare again from the ticket** before its plan is approved. The cancelled build showed this.
+- **A ticket keeps its old start.** **Re-admit under current policy** reuses the prepared task with its old base commit. The
+  cancelled build showed this. When a ticket waits for a repair on the base branch, press **Prepare again from the ticket** before its plan is
+  approved. That is for a copied ticket, as here. For a ticket whose specification the factory writes, tick **Regenerate specification and
+  plan** when you re-admit it (not tried here).
 
 ## Part 2: a land that closes the threads and names what blocks it
 

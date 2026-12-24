@@ -331,8 +331,8 @@ resolve them before the merge, and a merge GitHub still blocks is handed over wi
 `WorkLandThreadsTest`, `GitHubReviewThreadsTest`, `GitHubMergeBlocksTest`, and the dashboard tests of the decision panel and the Land step.
 
 **What is open.**
-- **One pull request ran live** (2026-12-24, docs/factory/JAVA-BUILDS-ACCEPTANCE.md, part 2): two threads were resolved by the land, and one ruleset, a missing
-  approval, was named as the cause. No other rule was read live.
+- **One pull request ran live** (2026-12-24, docs/factory/JAVA-BUILDS-ACCEPTANCE.md, part 2): the land resolved two threads on a branch that requires
+  it, and named a missing approval as the cause. No other cause was named live.
 - **The bot's id in GraphQL.** A thread counts as the bot's own when the `databaseId` of its author equals the account id stored for the
   reviewer. The same comparison is live for `resolvedBy` on a user account. For a GitHub App, whose GraphQL author is a `Bot`, it was not
   tried. If the ids differ, no thread is resolved and the hand-over names it.
