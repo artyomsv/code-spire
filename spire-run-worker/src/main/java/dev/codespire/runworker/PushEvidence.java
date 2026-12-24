@@ -13,8 +13,12 @@ final class PushEvidence {
     /** A failure of one bundle, after which the publisher reads on: it is not the end. */
     private static final String BUNDLE_UNREADABLE = "BUNDLE_UNREADABLE";
 
-    /** Causes that can come after the forge took a push: the answer was lost, or the publisher stopped at an unknown point. */
-    private static final Set<String> UNCERTAIN_CAUSES = Set.of("PUSH_TRANSPORT_FAILED", "PUSH_FAILED", "PUBLISHER_FAILED");
+    /**
+     * Causes that can come after the forge took a push: the answer was lost, the publisher stopped at an unknown point, or
+     * the runtime could not read its end, whatever the lines before that said.
+     */
+    private static final Set<String> UNCERTAIN_CAUSES =
+            Set.of("PUSH_TRANSPORT_FAILED", "PUSH_FAILED", "PUBLISHER_FAILED", "PUBLICATION_UNKNOWN");
 
     private boolean hasPush;
 

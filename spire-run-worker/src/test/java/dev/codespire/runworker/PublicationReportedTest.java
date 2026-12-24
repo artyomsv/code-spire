@@ -84,6 +84,17 @@ class PublicationReportedTest {
         assertNull(outcome.pushed());
     }
 
+    /** The runtime adds its own cause when it could not read the end, and then the publisher may have pushed after all. */
+    @Test
+    void anEndThatNobodyReadUnsettlesASilentStore() {
+        outcome.accept("{\"event\":\"failed\",\"cause\":\"STORE_UNAVAILABLE\",\"detail\":\"TEST\",\"pushedBefore\":false}");
+        assertEquals(false, outcome.pushed());
+
+        outcome.accept("{\"event\":\"failed\",\"cause\":\"PUBLICATION_UNKNOWN\",\"detail\":\"TEST\"}");
+
+        assertNull(outcome.pushed());
+    }
+
     @Test
     void nothingToPublishIsNeitherAPushNorAFailure() {
         outcome.accept("{\"event\":\"nothing_to_publish\"}");
