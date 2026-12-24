@@ -1068,6 +1068,35 @@ operator's decisions and section 10 the review amendments.
 - **Closing the ticket by default.** A merged pull request is not finished work; testing follows it.
 - **Merge queues.** A repository that requires one is handed over (`land_blocked`), not driven.
 
+**Amended 2026-12-24 (artyomsv/code-spire#655): the approval covers the open threads it lists.** A finding that does not block left its thread
+open, and a branch that requires every thread resolved then held an approved land without a named cause.
+
+- When a land gate opens, the reviewer's own open threads whose findings `BlockingRule` does not count are written on the gate and shown in the
+  decision. The approval copies the list, so a later review can never add a thread to it. A review that cannot be read as a whole, or a
+  rule that cannot be determined, gives no list, and nothing is resolved. The list is encrypted, because it names open findings.
+- **Only an approval in the dashboard covers the threads,** because only the dashboard shows them. One from the ticket or from a pull request
+  review lands the pull request and resolves none.
+- After the approval, while it still stands, the REVIEWER account replies on each thread with the reason and resolves it. Then the merge goes
+  on. A thread stays open when a person opened it, when a person spoke after the bot, when its finding blocks by now, or when any of this cannot
+  be read.
+- **It must be the REVIEWER account.** The next review reads a thread that somebody else with push access resolved as a decline of the finding, and the
+  factory account has that access. The bot's own resolve never is a decline. No review row changes, so the finding stays open or deferred.
+- One pass at a time writes on the threads, under a claim that ends after two minutes, and it asks for that claim again before each write.
+  Stop land takes it away, and so does a change of the source or the policy. The ticket's labels are read once for each pass.
+  A write that is already on its way is not recalled.
+- A land's own reply never counts as the bot's last word, whichever attempt wrote it, so it hides no person who spoke before it. The bot
+  resolves a thread only after it saw its reply there.
+- Each thread stands alone: one that GitHub refuses to resolve stays open, and the others and the merge go on. A thread that a land resolved is
+  not listed again by the item's next land gate.
+- A fault while answering holds the merge back for 10 minutes at most, counted from the first such fault. GitHub's own rule decides after that.
+- A blocked merge, one whose checks took too long included, is handed over with each rule found (threads with links, requested changes, a missing approval, a code owner, a required
+  check) and each rule that could not be read. `required` is false when GitHub did not say that the branch demands it. An unread rule is
+  never taken for a met one, and with no known cause the screen says so. A code owner is always a possible cause only: another owner of the
+  same files can have approved, and GitHub's list of requests does not show it.
+
+**Rejected.** Resolving the threads when the review is posted, because nobody has agreed to it then. Resolving every open thread, because a person's
+question would disappear.
+
 ---
 
 ## ADR-047 — The reviewer posts a forge-native review where the forge has one
@@ -1095,6 +1124,19 @@ design is [the GitHub reviews specification](superpowers/specs/2026-10-15-github
   rejects a review for one bad anchor: post the body, then the findings one by one, then update the body.
 - **Idempotency.** The worker claims `REVIEW` and every anchor before any call, looks for a review an
   earlier attempt left on the forge, and marks the claim the moment the post returns.
+  *Amended 2026-12-24 (artyomsv/code-spire#727):* when the post is not confirmed (no answer, a server error, or an
+  accepted post whose answer could not be used), the worker looks for the review by its run marker in the same
+  command, up to 3 times, before it reports a failure. No look starts later than 60 seconds after the failure; the
+  last one may end later. So a review saved on the last try can complete its round, if a look finds it. A look that
+  fails is not "no review": the failure then says that the review may be on the pull request, and the next try looks
+  before it posts. A review that the forge confirmed, but whose comments cannot be read, is kept
+  (`CommentSink.ReviewThreadsUnread`); one whose comments are not all listed yet is looked at again in the same way. A
+  review that the mark names is kept when the forge cannot be read or does not list it. A failed update of the body fails
+  the try only when a finding has no known thread and the worker does not know that the review was sent with its comments. The worker keeps in the slot `REVIEW_FORM` whether the review was sent with its
+  comments or as a body only, so comments that the forge shows late are not posted a second time. The post of a review
+  may take 60 seconds (`CommentSink.REVIEW_POST_TIMEOUT`), and all pages of one look together 60
+  (`REVIEW_READ_TIMEOUT`), redirects and bodies included; every single GitHub request keeps its limit of 10. `LlmTimeoutBudget` counts the posts, the
+  paged reads and the looks.
 - **The factory asks.** After a delivered PR is ready, the factory requests the reviewer bot once per
   attempt and PR, with a receipt; a refusal is a receipt, never a wait.
 
@@ -3927,6 +3969,12 @@ that ran and failed, out of memory, a blocked egress and a harness run that time
 with no answer before their deadline are restarted. A wrong guess costs one paid run and the maximum bounds it. A claimed
 restart whose round the aggregate never accepted obeys the switch and the settings as they are now; only an accepted
 round is finished whatever they say.
+
+**Amended 2026-12-24 — a person's Re-run starts with every try (artyomsv/code-spire#727).** A Re-run on the same commit kept
+the counter of the round before it, so after a review that had used every try, the first temporary fault ended the
+Re-run. `markRerunStarted` now sets `attempt` to 1, as a new commit, a revived skip and an automatic restart already
+did. The charges do not depend on it: a charge is keyed by the commit and the run number (`CallRefs.reviewSlot`), and an
+automatic retry of one run keeps the worker's claims, so it still adds no charge.
 
 ---
 

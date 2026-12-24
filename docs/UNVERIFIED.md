@@ -250,6 +250,65 @@ labelled one, and check that the forge request count of a list visit is zero. Th
 
 ---
 
+## A review whose post was not confirmed (2026-12-24, artyomsv/code-spire#727)
+
+**The claim.** A review that GitHub saved without confirming it completes its round when a look finds it, with its verdict and the
+threads GitHub shows, also on the last try. A person's Re-run starts with every try.
+
+**What tests hold it.** `ReviewWorkerUncertainPostTest`, `ReviewWorkerKeptReviewTest` and `UncertainPostTest` for the look, against a stand-in for the forge.
+`GitHubUncertainReviewTest` for the time limits and the read-back, against WireMock. `RerunFreshTriesIT` and `RerunChargeIdentityIT` for the tries and the charges, with
+a real database.
+
+**What is open.**
+- **Nothing was run live.** No real GitHub answer was lost on purpose. That the 10 second limit cut off the post on
+  artyomsv/code-spire#720 is read from the times in the log, and nobody measured how long GitHub needs for a large review.
+- **How soon GitHub shows a saved review.** The looks begin 2, 6 and 14 seconds after the failure, plus the time of the looks
+  before. A review that appears later is found by the next try. After the last try nothing looks again, and the review stays
+  on the pull request unknown to Spire.
+- **A review found or confirmed without all its comments.** After the last look it is taken as it is, also when a try is left. The findings whose comments were not
+  visible are listed in its body as not posted inline, if that update works; when it fails, only the worker log says so. Their comments may appear on GitHub later, and Spire does not know their
+  threads.
+- **A last try with a finding that is nowhere.** GitHub refused the inline comments, a finding could then not be posted by
+  itself, and the update of the body failed too: the round fails, although the review is on the pull request.
+  The same holds for a review that an older worker posted, when its comments are not visible: its form is not known.
+- **A last try whose looks all fail.** The round fails, and its error says that the review may be there. A Re-run then posts
+  another one.
+- **A token with no known login.** When the account has no stored login and GitHub refuses to tell it, no review can be
+  found, and the next try posts a second one, as before.
+- **Other forges.** GitLab and Bitbucket post a summary comment without a run marker, so nothing is looked for there.
+
+---
+
+## A land that names what blocks it (2026-12-24, artyomsv/code-spire#655)
+
+**The claim.** The land decision lists the reviewer's open threads whose findings do not block. An approval in the dashboard makes the bot reply on them and
+resolve them before the merge, and a merge GitHub still blocks is handed over with the rule that blocks it.
+
+**What tests hold it.** `WorkLandThreadsIT` and `WorkLandThreadClaimIT` (production gate, approval, sweep and GitHub adapter against a WireMock GitHub),
+`WorkLandThreadsTest`, `GitHubReviewThreadsTest`, `GitHubMergeBlocksTest`, and the dashboard tests of the decision panel and the Land step.
+
+**What is open.**
+- **Nothing ran live.** No real thread was resolved by a land, and no real ruleset was read for the cause.
+- **The bot's id in GraphQL.** A thread counts as the bot's own when the `databaseId` of its author equals the account id stored for the
+  reviewer. The same comparison is live for `resolvedBy` on a user account. For a GitHub App, whose GraphQL author is a `Bot`, it was not
+  tried. If the ids differ, no thread is resolved and the hand-over names it.
+- **How fast GitHub works out the merge state after a resolve.** `blocked` is read again for 60 seconds before it counts. That time is a guess.
+- **What a token may read.** Classic branch protection needs more rights than a pull request does. Without them the threads are shown as a
+  possible cause and the rules of the branch as unread.
+- **A person who replies between the last read and the resolve.** The bot reads each thread again after its reply, checks its claim in the
+  database, and then resolves. A comment that arrives in between is not seen. GitHub offers no condition on a resolve.
+- **Stop land while a write is on its way.** The claim is asked before each write, so at most one reply or one resolve can still reach GitHub
+  after the stop. The stop, two instances and a lost answer are proven by tests only.
+- **Threads that people resolved.** The list comes from the stored review, and GitHub is not asked when the gate opens. A thread that a person
+  resolved on GitHub is still listed; the panel says that such a thread stays as it is.
+- **What GitHub answers when an account may not resolve a thread.** The code expects `FORBIDDEN` or `INSUFFICIENT_SCOPES` with HTTP 200, as other
+  GraphQL refusals have. So does `undefinedField`. The thread then stays open and
+  the merge goes on. Any other error type counts as a fault: it is tried again each minute, and holds the merge back for 10 minutes at most.
+- **Rules that are only listed.** Signed commits, a merge queue, deployments and others show as "the branch has other rules" when GitHub lists
+  them. Which of them it is, and whether the pull request meets it, is not read.
+
+---
+
 ## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)
 
 **The claim.** With S3 selected, each finished build on Kubernetes has an encrypted object in the bucket, and an upload never costs a build.
@@ -2561,7 +2620,8 @@ WireMock GitHub and a local origin only, unless a bullet says otherwise.
 - **Merge-queue repositories are handed over, never proven live.** A repository that requires GitHub's
   merge queue is expected to report `blocked`, which hands the item over with `land_blocked`. A ruleset
   requiring one approval was handed over that way live (#66), with no fix run. No test met a real merge
-  queue, and nothing reads the ruleset to say which rule was the cause.
+  queue. Since 2026-12-24 the hand-over reads the branch's rules (artyomsv/code-spire#655, its own entry above):
+  a merge queue then shows as a possible cause among the other rules, and the cause can still be unknown.
 - **Fork pull requests.** The factory opens its pull request from the item branch in the same repository,
   and the land read, the fix clone and the branch delete all assume that. No test lands, fixes or deletes a
   pull request whose head lives in a fork.

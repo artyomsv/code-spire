@@ -159,7 +159,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   land_head_moved: 'The pull request changed after its merge was approved. Retry land to decide on what is there now, or stop.',
   land_checks_timeout: 'The checks on the pull request did not finish in time. Look at them on GitHub, then retry land or stop.',
   land_checks_not_code: 'A check failed for a reason a code change cannot fix, such as a cancelled or stale run. Look at it on GitHub, then retry land or stop.',
-  land_blocked: 'GitHub requires something only a person can give, such as an approving review or a resolved conversation. Give it on GitHub, then retry land or stop.',
+  land_blocked: 'GitHub requires something only a person can give, such as an approving review or a resolved conversation. The Land step names what was found. Give it on GitHub, then retry land or stop.',
   land_pr_draft: 'The pull request is a draft, so GitHub will not merge it. Mark it ready for review, then retry land or stop.',
   land_merge_refused: 'GitHub refused the merge. Its message is shown with the item; fix the cause, then retry land or stop.',
   land_merge_method_not_allowed: 'This repository does not allow the saved merge method. Choose an allowed one in the land setup, then retry land or stop.',

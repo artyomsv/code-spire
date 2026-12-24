@@ -568,6 +568,13 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `FactoryConfig.fix()` and `FixSwitchUpgrade` are for one release: remove both with the two variables in the next
   (docs/UNVERIFIED.md, "`/fix` as a repository setting").
 
+- **Land names what blocks it** (artyomsv/code-spire#655, V174, ADR-048 amended 2026-12-24; built, not live-proven). A land gate lists the
+  reviewer's open threads that `BlockingRule` does not count (`LandThreads`, stored encrypted on the gate, null when unreadable); after an approval
+  in the dashboard, the only place that shows them, `WorkLandThreads` replies on them and resolves them, then the merge runs. Only the REVIEWER
+  account may resolve one: a resolve by the factory account reads as a decline at the next review. Ask `holdsThreads` before every write on a
+  thread (`WorkLandThreadStep` holds the claim), or Stop land and a second orchestrator cannot stop it. `land_blocked` carries `MergeBlocks`; a rule that could not be read goes to `unread`,
+  never treat it as met (docs/UNVERIFIED.md, "A land that names what blocks it").
+
 - **AI providers: shared keys** (V159, ADR-018/023/031 amended 2026-12-22; live-proven the same day on an isolated copy of the dev stack on Docker). `harness_credential` is the one
   pool of API keys for reviews and runs; a key belongs to a provider. `UsableKeys` is the one rule for "can pay": never
   test it another way. A harness takes keys only at the vendor's own address. One key per review round (`review_key_use`),

@@ -3,14 +3,10 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.contract.port.PullRequestLander.MergeOutcome;
-import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkLanding;
 import dev.codespire.orchestrator.factory.LandSettings;
-import dev.codespire.orchestrator.factory.MachineAccounts;
-import dev.codespire.orchestrator.provider.ProviderClients;
-import dev.codespire.orchestrator.provider.ScmProvider;
 import dev.codespire.orchestrator.work.WorkLandDecision.Next;
 import dev.codespire.orchestrator.work.WorkLandEffects.Detail;
 import dev.codespire.orchestrator.work.WorkLandEffects.Effect;
@@ -21,7 +17,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.jboss.logging.Logger;
@@ -40,6 +35,9 @@ import org.jboss.logging.Logger;
 public class WorkLandSweep {
     private static final Logger LOG = Logger.getLogger(WorkLandSweep.class);
     static final Duration RECHECK = Duration.ofSeconds(60), CHECKS_TIMEOUT = Duration.ofHours(6), FAILURE_BOUND = Duration.ofHours(6);
+    /** GitHub works out the merge state after a thread is resolved, so {@code blocked} can be the state before it. */
+    private static final Duration THREADS_RECHECK = Duration.ofSeconds(10);
+    private static final String BLOCKED = "land_blocked";
     /** Approval no longer stands: the labels, the policy or the source changed after it (review of the branch). */
     static final String LAND_POLICY_CHANGED = "land_policy_changed";
     static final String WORK_ITEM_CHANGED = "work_item_changed";
@@ -49,14 +47,12 @@ public class WorkLandSweep {
     @Inject WorkLandTransitions landTransitions;
     @Inject WorkLandEffects effects;
     @Inject WorkClock clock;
-    @Inject WorkSourceRegistry sources;
-    @Inject MachineAccounts accounts;
-    @Inject ProviderClients clients;
-    @Inject LandSettings settings;
+    @Inject WorkLandTargets targets;
     @Inject WorkLandObservations observations;
     @Inject WorkLandFixes fixes;
     @Inject WorkLandApproval approval;
     @Inject WorkLandCleanup cleanup;
+    @Inject WorkLandThreadStep threads;
 
     /** A read of the pull request, with GitHub's own words when it refused: what a hand-off or a fix keeps. */
     private record Seen(LandState pr, String message) {
@@ -75,7 +71,7 @@ public class WorkLandSweep {
         if (effect == null || !WorkLandEffects.LIVE.contains(effect.state())) return;
         WorkItemEvent item = store.load(effect.item());
         if (item == null) return;
-        WorkLandTarget target = target(item);
+        WorkLandTarget target = targets.of(item);
         if (target == null) { failed(effect, "land_account_unavailable"); return; }
         switch (effect.state()) {
             case "merging", "uncertain" -> recover(effect, item, target);
@@ -83,17 +79,6 @@ public class WorkLandSweep {
             case "cleaning" -> cleanup.clean(effect, item, target);
             default -> check(effect, item, target);
         }
-    }
-
-    private WorkLandTarget target(WorkItemEvent item) {
-        Optional<ScmProvider> resolved = accounts.resolve(item.repositoryId());
-        if (resolved.isEmpty()) return null;
-        ScmProvider account = resolved.orElseThrow();
-        PullRequestLander lander = clients.pullRequestLander(account);
-        if (!lander.available()) return null;
-        RepoRef repo = sources.get(item.sourceId()).orElseThrow(() -> new IllegalStateException("Work source " + item.sourceId() + " is missing"))
-                .repository();
-        return new WorkLandTarget(lander, repo, settings.get(item.repositoryId()).mergeMethod(), account.botAccountId());
     }
 
     /** pending, checking and waiting_checks: nothing has been sent yet, so the item must still be at this attempt. */
@@ -110,9 +95,24 @@ public class WorkLandSweep {
             return;
         }
         Next next = WorkLandDecision.checking(pr, effect.approvedHead(), new WorkLandDecision.Methods(allowed, target.method()));
-        if (next instanceof Next.Merge) merge(effect, item, target);
-        else if (next instanceof Next.Wait) waitForChecks(effect, pr);
+        boolean blocked = next instanceof Next.Hand hand && BLOCKED.equals(hand.reason());
+        if (effect.threads().unsettled() && (blocked || next instanceof Next.Merge)) answerThreads(effect, item);
+        else if (blocked && effect.threads().justSettled(clock.now())) effects.recheck(effect, clock.now().plus(THREADS_RECHECK));
+        else if (blocked) hand(effect, BLOCKED, target.detail(effect, pr, null));
+        else if (next instanceof Next.Merge) merge(effect, item, target);
+        else if (next instanceof Next.Wait) waitForChecks(effect, pr, target);
         else settle(effect, next, new Seen(pr, null));
+    }
+
+    /** The threads the approval listed are answered before the merge, and only while the approval stands. */
+    private void answerThreads(Effect effect, WorkItemEvent item) {
+        WorkItemTransitions.Observation observed = observedTicket(effect, item);
+        if (observed == null) return;
+        switch (threads.answer(effect, item, observed)) {
+            case SETTLED -> advance(effect.id());
+            case POLICY_CHANGED -> hand(effect, LAND_POLICY_CHANGED, null);
+            case WAITING -> { } // the next pass takes it up again
+        }
     }
 
     /** A found merge, a closed pull request, a hand-off or a land fix. */
@@ -146,10 +146,10 @@ public class WorkLandSweep {
         if (outcome.status() != 200) effects.move(effect, "handed", WORK_ITEM_CHANGED);
     }
 
-    private void waitForChecks(Effect effect, LandState pr) {
+    private void waitForChecks(Effect effect, LandState pr, WorkLandTarget target) {
         Instant now = clock.now();
         Instant since = effect.waitingSince() == null ? now : effect.waitingSince();
-        if (!now.isBefore(since.plus(CHECKS_TIMEOUT))) { hand(effect, "land_checks_timeout", new Detail(null, pr.checks())); return; }
+        if (!now.isBefore(since.plus(CHECKS_TIMEOUT))) { hand(effect, "land_checks_timeout", target.detail(effect, pr, null)); return; }
         effects.waitForChecks(effect, new Recheck(since, now.plus(RECHECK)), new Detail(null, pr.checks()));
     }
 
@@ -159,17 +159,22 @@ public class WorkLandSweep {
      * cannot be read now cannot confirm it either, so the row waits and reads again.
      */
     private void merge(Effect effect, WorkItemEvent item, WorkLandTarget target) {
-        WorkItemTransitions.Observation observed = transitions.observe(item.sourceId(), item.issue());
-        if (observed.source().enabled() && observed.evidence().failure() != null) {
-            LOG.warnf("Land effect %s could not read its ticket (%s); the merge waits for it", effect.id(), observed.evidence().failure());
-            failed(effect, "land_read_failed");
-            return;
-        }
+        WorkItemTransitions.Observation observed = observedTicket(effect, item);
+        if (observed == null) return;
         String method = LandSettings.wire(target.method());
         String refused = approval.claim(effect, method, observed);
         if (LAND_POLICY_CHANGED.equals(refused)) { hand(effect, LAND_POLICY_CHANGED, null); return; }
         if (refused != null) return;
         sendMerge(effect, target, method);
+    }
+
+    /** The ticket, policy and source as they are now; null, with the row backed off, when the ticket cannot be read. */
+    private WorkItemTransitions.Observation observedTicket(Effect effect, WorkItemEvent item) {
+        WorkItemTransitions.Observation observed = transitions.observe(item.sourceId(), item.issue());
+        if (!observed.source().enabled() || observed.evidence().failure() == null) return observed;
+        LOG.warnf("Land effect %s could not read its ticket (%s); the merge waits for it", effect.id(), observed.evidence().failure());
+        failed(effect, "land_read_failed");
+        return null;
     }
 
     private void sendMerge(Effect effect, WorkLandTarget target, String method) {
@@ -213,7 +218,7 @@ public class WorkLandSweep {
             Next next = WorkLandDecision.checking(pr, effect.approvedHead(), unchecked);
             if (next instanceof Next.Fix || next instanceof Next.Closed) { settle(effect, next, new Seen(pr, refused.message())); return; }
         }
-        hand(effect, "land_merge_refused", new Detail(refused.message(), pr == null ? null : pr.checks()));
+        hand(effect, "land_merge_refused", pr == null ? new Detail(refused.message(), null) : target.detail(effect, pr, refused.message()));
     }
 
     /**
