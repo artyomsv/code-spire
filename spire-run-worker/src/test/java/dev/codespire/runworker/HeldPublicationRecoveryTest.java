@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -66,6 +67,7 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
     private void assertNobodyKnows() {
         assertEquals("PUBLISHER_FAILED", failureOf(held).cause());
         assertTrue(failureOf(held).detail().contains("PUBLICATION_UNKNOWN"), failureOf(held).detail());
+        assertNull(failureOf(held).facts().pushed(), "the page must not say that nothing was pushed");
     }
 
     @Test
