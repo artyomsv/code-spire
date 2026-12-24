@@ -9,10 +9,13 @@ import io.quarkus.kafka.client.runtime.KafkaRuntimeConfigProducer;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Priority;
 import jakarta.interceptor.Interceptor;
+import java.lang.reflect.Proxy;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.common.config.ConfigException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -80,6 +83,25 @@ class RunTopicsTest {
         assertEquals(1, count(logged, REVIEWS + " needs 12 partitions"), logged);
         assertEquals(2, count(logged, "TimeoutException: Timed out"), "the client's own error: " + logged);
         assertFalse(logged.contains(NOBODY), logged);
+    }
+
+    /** The plain close waits for them, and so does the start. */
+    @Test
+    void theStartDoesNotWaitForCallsThatAreStillOpen() {
+        List<List<Object>> closes = new ArrayList<>();
+        RunTopics topics = topics("12", "on", Map.of());
+        topics.clients = settings -> (Admin) Proxy.newProxyInstance(Admin.class.getClassLoader(), new Class<?>[] {Admin.class},
+                (proxy, method, given) -> {
+                    if (method.getName().equals("close")) {
+                        closes.add(given == null ? List.of() : List.of(given));
+                        return null;
+                    }
+                    throw new IllegalStateException("TEST-refused");
+                });
+
+        logged(topics);
+
+        assertEquals(List.of(List.of(Duration.ZERO)), closes);
     }
 
     /** The client's own text of a refused setting has its value. */

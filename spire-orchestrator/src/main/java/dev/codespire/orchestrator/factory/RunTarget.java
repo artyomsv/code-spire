@@ -10,10 +10,4 @@ public record RunTarget(String workerId, Integer partition) {
 
     /** No worker is chosen: the producer picks the partition from the record's key. */
     public static final RunTarget BY_KEY = new RunTarget(null, null);
-
-    public RunTarget {
-        if ((workerId == null) != (partition == null)) {
-            throw new IllegalArgumentException("A worker and its partition belong together");
-        }
-    }
 }

@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.factory;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.contract.work.WorkDraftBinding;
 import dev.codespire.orchestrator.pipeline.BrokerAckFailure;
 import dev.codespire.orchestrator.work.RunPlacement;
 import org.apache.kafka.common.errors.RecordTooLargeException;
@@ -9,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -110,6 +112,21 @@ class RunLaunchTest {
         assertEquals(List.of(RUN_ID), published);
         assertTrue(failed.isEmpty(), failed.toString());
         assertTrue(uncertain.isEmpty(), uncertain.toString());
+    }
+
+    /** The emitter of {@link #launch()} refuses any other target. */
+    @Test
+    void aDraftGoesToTheWorkerThatItsClaimChose() {
+        UUID attempt = UUID.randomUUID();
+        RunCommand.ExecuteRun like = command();
+        RunCommand.ExecuteRun execution = new RunCommand.ExecuteRun(RUN_ID, like.repo(), like.remoteUri(), like.baseBranch(),
+                "a".repeat(40), RunCommand.ExecuteWorkDraftRun.DRAFT_BRANCH_PREFIX + attempt, like.prompt(), like.harness(),
+                like.model(), like.agentImage(), List.of(), 900, like.scmCredential(), like.harnessCredential());
+
+        launch().launch(new RunCommand.ExecuteWorkDraftRun(RUN_ID, execution,
+                new WorkDraftBinding("TEST-item", 1, attempt, WorkDraftBinding.Kind.SPEC, "d".repeat(64))), PLACED);
+
+        assertEquals(List.of(RUN_ID), published);
     }
 
     /**

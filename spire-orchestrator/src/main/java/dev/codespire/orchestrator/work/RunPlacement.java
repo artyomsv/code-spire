@@ -29,7 +29,7 @@ public class RunPlacement {
         try (Connection c = dataSource.getConnection()) {
             RunTarget target = slots.usage(c).target(runId);
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE factory_run SET dispatched_to = ? WHERE run_id = ? AND status = 'queued'")) {
+                    "UPDATE factory_run SET dispatched_to = ? WHERE run_id = ?")) {
                 ps.setString(1, target.workerId());
                 ps.setString(2, runId);
                 ps.executeUpdate();
