@@ -1,0 +1,111 @@
+package dev.codespire.runworker;
+
+import java.time.Duration;
+import java.util.concurrent.locks.LockSupport;
+import org.apache.kafka.common.errors.InvalidPartitionsException;
+import org.apache.kafka.common.errors.TopicExistsException;
+import org.jboss.logging.Logger;
+
+/**
+ * Brings a topic to the wanted number of partitions, and says what a person can do when that fails. Several workers
+ * start at once, so another one may create or raise the topic between a look and the change.
+ */
+final class TopicPartitions {
+
+    /** What the broker does; each call may throw the broker's or the client's own error. */
+    interface Topics {
+        /** @return 0 when the topic is not there */
+        int partitionsOf(String topic);
+
+        void create(String topic, int partitions);
+
+        void raise(String topic, int partitions);
+    }
+
+    static final int UNKNOWN = -1;
+
+    /** One look, and one after each change that another worker can make first: create it, and raise it. */
+    private static final int LOOKS = 4;
+
+    /** A cluster of brokers may show a new topic a moment later. */
+    private static final Duration BETWEEN_LOOKS = Duration.ofMillis(250);
+
+    private static final Logger LOG = Logger.getLogger(TopicPartitions.class);
+
+    private final Topics topics;
+
+    private final int wanted;
+
+    /** The number at the last look. */
+    private int present = UNKNOWN;
+
+    TopicPartitions(Topics topics, int wanted) {
+        this.topics = topics;
+        this.wanted = wanted;
+    }
+
+    /** Never throws: a worker works with the partitions that are there. */
+    void ensure(String topic) {
+        present = UNKNOWN;
+        try {
+            bring(topic);
+        } catch (RuntimeException failure) {
+            LOG.warn(advice(topic, wanted, present, failure.getClass().getSimpleName() + ": " + failure.getMessage()));
+        }
+    }
+
+    private void bring(String topic) {
+        RuntimeException overtaken = null;
+        for (int look = 1; look <= LOOKS; look++) {
+            present = topics.partitionsOf(topic);
+            if (present >= wanted) {
+                return;
+            }
+            if (look == LOOKS) {
+                break;
+            }
+            try {
+                change(topic);
+                return;
+            } catch (TopicExistsException | InvalidPartitionsException another) {
+                overtaken = another;
+                LockSupport.parkNanos(BETWEEN_LOOKS.toNanos());
+            }
+        }
+        throw overtaken;
+    }
+
+    private void change(String topic) {
+        if (present == 0) {
+            topics.create(topic, wanted);
+        } else {
+            topics.raise(topic, wanted);
+        }
+        LOG.infof("%s has %d partitions now", topic, wanted);
+    }
+
+    /** The commands are for a person, who fills in the broker's address: no setting is written to the log. */
+    static String advice(String topic, int wanted, int present, String why) {
+        return "%s needs %d partitions (%s) and %s: %s. This worker starts all the same. Beside other run workers it may get no work."
+                .formatted(topic, wanted, RunTopics.VARIABLE, foundOf(present), why) + " To do it by hand: "
+                + commandsOf(topic, wanted, present);
+    }
+
+    private static String foundOf(int present) {
+        return switch (present) {
+            case UNKNOWN -> "the broker did not say how many it has";
+            case 0 -> "the topic could not be created";
+            default -> "it has " + present;
+        };
+    }
+
+    /** {@code rpk} adds to the present number, so it needs that number; {@code kafka-topics.sh} takes the wanted one. */
+    private static String commandsOf(String topic, int wanted, int present) {
+        String kafka = "kafka-topics.sh --bootstrap-server <servers> --%s --topic " + topic + " --partitions " + wanted;
+        return switch (present) {
+            case UNKNOWN -> kafka.formatted("alter");
+            case 0 -> kafka.formatted("create") + " or rpk topic create " + topic + " -p " + wanted;
+            default -> kafka.formatted("alter") + " or rpk topic add-partitions " + topic + " --num " + (wanted - present);
+        };
+    }
+}

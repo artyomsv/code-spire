@@ -4,11 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
-import io.quarkus.test.kafka.KafkaCompanionResource;
 import io.smallrye.config.PropertiesConfigSource;
 import io.smallrye.config.SmallRyeConfigBuilder;
 import io.smallrye.reactive.messaging.health.HealthReport;
@@ -25,6 +23,7 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -38,16 +37,17 @@ import org.eclipse.microprofile.config.Config;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.eclipse.microprofile.reactive.messaging.spi.Connector;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * What the messaging library and a real broker do when {@link RunChannels} leaves a group (artyomsv/code-spire#678).
  * The library has no public call for it, so each statement that a drain relies on has a test here.
  *
- * <p>Each test makes channels of its own from the library's connector, with one partition and the settings of the run
- * lanes. A closed channel does not come back, and one test ends with a failed channel, so the application is of its own.
+ * <p>Each test makes channels of its own from the library's connector, with the settings of the run lanes. A closed
+ * channel does not come back, and one test ends with a failed channel, so the application is of its own.
  */
 @QuarkusTest
-@QuarkusTestResource(KafkaCompanionResource.class)
 @TestProfile(LeaveGroupTest.OfItsOwn.class)
 class LeaveGroupTest {
 
@@ -74,12 +74,18 @@ class LeaveGroupTest {
     private final class Lane implements Flow.Subscriber<Message<?>> {
         final String name = "TEST-lane-" + UUID.randomUUID();
         final List<Message<?>> taken = new CopyOnWriteArrayList<>();
+        final int partitions;
         private final int slots;
         private volatile Flow.Subscription subscription;
 
         Lane(int slots, Duration maxAge) throws Exception {
+            this(slots, maxAge, 1);
+        }
+
+        Lane(int slots, Duration maxAge, int partitions) throws Exception {
             this.slots = slots;
-            createTopic(name);
+            this.partitions = partitions;
+            createTopic(name, partitions);
             connector.getPublisher(settings(name, maxAge)).subscribe(this);
         }
 
@@ -140,19 +146,20 @@ class LeaveGroupTest {
         return new SmallRyeConfigBuilder().withSources(new PropertiesConfigSource(settings, "TEST-lane", 100)).build();
     }
 
-    private static void createTopic(String name) throws Exception {
+    private static void createTopic(String name, int partitions) throws Exception {
         try (AdminClient admin = AdminClient.create(Map.of("bootstrap.servers", BuildSlotsCase.brokers()))) {
-            admin.createTopics(List.of(new NewTopic(name, 1, (short) 1))).all().get(30, TimeUnit.SECONDS);
+            admin.createTopics(List.of(new NewTopic(name, partitions, (short) 1))).all().get(30, TimeUnit.SECONDS);
         }
     }
 
+    /** To each partition in turn. */
     private static void send(Lane lane, String... values) {
         try (KafkaProducer<String, String> producer = new KafkaProducer<>(Map.of(
                 ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, BuildSlotsCase.brokers(),
                 ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class,
                 ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class))) {
-            for (String value : values) {
-                producer.send(new ProducerRecord<>(lane.name, "TEST-key", value));
+            for (int i = 0; i < values.length; i++) {
+                producer.send(new ProducerRecord<>(lane.name, i % lane.partitions, "TEST-key", values[i]));
             }
             producer.flush();
         }
@@ -222,6 +229,26 @@ class LeaveGroupTest {
         assertTrue(lane.isAlive(), "and asking for more does not fail the channel");
     }
 
+    /** The chart gives the topics 12 partitions (artyomsv/code-spire#679). */
+    @Test
+    void aLeaveGivesEveryPartitionAway() throws Exception {
+        Lane lane = new Lane(12, LONG, 12);
+        send(lane, IntStream.range(0, 12).mapToObj(String::valueOf).toArray(String[]::new));
+        BuildSlotsCase.await(() -> lane.taken.size() == 12);
+        Object acked = lane.payloads().getFirst();
+        lane.ack(0);
+
+        channels.leave(lane.name);
+
+        try (KafkaConsumer<String, String> next = nextWorkerOf(lane)) {
+            List<String> read = read(next, 11);
+            assertEquals(11, read.size(), "every record that was not acked, once: " + read);
+            assertEquals(11, Set.copyOf(read).size(), "every record that was not acked, once: " + read);
+            assertFalse(read.contains(acked), "an acked one came again: " + read);
+        }
+        assertTrue(lane.isAlive());
+    }
+
     @Test
     void anUnackedRecordFailsNoChannelAfterTheClose() throws Exception {
         Lane left = new Lane(1, MAX_AGE);
@@ -252,13 +279,14 @@ class LeaveGroupTest {
         assertTrue(other.isAlive());
     }
 
-    @Test
-    void leavingWhileRecordsArriveKeepsLivenessUp() throws Exception {
+    @ParameterizedTest
+    @ValueSource(ints = {1, 3})
+    void leavingWhileRecordsArriveKeepsLivenessUp(int partitions) throws Exception {
         String[] many = new String[500];
         Arrays.fill(many, "one of many");
         List<Lane> lanes = new ArrayList<>();
         for (int round = 0; round < ROUNDS; round++) {
-            Lane lane = new Lane(many.length, LONG);
+            Lane lane = new Lane(many.length, LONG, partitions);
             lanes.add(lane);
             send(lane, many);
             BuildSlotsCase.await(() -> !lane.taken.isEmpty());
