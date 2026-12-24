@@ -196,6 +196,9 @@ describe('harness refusal reasons (harness reviews 3b)', () => {
     expect(workReason('subscription_not_allowed')).not.toBe('subscription_not_allowed');
     expect(workReason('harness_reviews_only')).not.toBe('harness_reviews_only');
   });
+  it('says that a prepared ticket keeps an agent image that is no longer listed', () => {
+    expect(workReason('toolchain_unconfigured')).toContain('prepare it again');
+  });
   it('no longer names Codex when no seat is signed in', () => {
     expect(workReason('subscription_not_signed_in')).toContain('No subscription seat');
   });

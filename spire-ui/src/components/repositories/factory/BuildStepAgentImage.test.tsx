@@ -8,9 +8,11 @@ import { field, renderFactory, step, stubFactoryApis } from './factoryTestSetup'
 beforeEach(stubFactoryApis);
 
 const types = ['INPUT', 'CACHED_INPUT', 'CACHE_WRITE', 'OUTPUT', 'REASONING'];
-const listing = (toolchains?: Record<string, string[]>) => vi.mocked(build.buildOptions).mockResolvedValue({
+const listing = (toolchains?: Record<string, string[]>, more: Partial<build.BuildOptions> = {}) => vi.mocked(build.buildOptions).mockResolvedValue({
   harnesses: ['codex', 'TEST-other'], buildHarnesses: ['codex', 'TEST-other'], subscriptionHarnesses: [],
-  reportedTypes: { codex: types, 'TEST-other': types }, toolchains });
+  reportedTypes: { codex: types, 'TEST-other': types }, toolchains, ...more });
+const runs = (slug: string): build.HarnessModels => ({ status: 'OK', keyPriced: [slug],
+  offered: [{ slug, displayName: slug, defaultEffort: 'medium', efforts: ['medium'], visible: true, priority: 1 }] });
 
 async function change(saved: Partial<build.BuildDefaults> = {}) {
   vi.mocked(build.buildDefaults).mockResolvedValue(buildSetup({ revision: 2, baseBranch: 'main', harness: 'codex', model: 'TEST-model', ...saved }));
@@ -52,6 +54,17 @@ it('names a saved image that is no longer listed', async () => {
   listing({ codex: [] });
   await change({ toolchain: 'test-gone' });
   expect(screen.getByRole('option', { name: 'test-gone (not configured here)' })).toBeInTheDocument();
+});
+
+it('offers the models of the chosen image, and saves no model that image does not run', async () => {
+  listing({ codex: ['test-java'] }, { models: { codex: runs('TEST-model') }, toolchainModels: { codex: { 'test-java': runs('TEST-java-model') } } });
+  await change();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save build setup' })).toBeEnabled());
+  fireEvent.change(screen.getByLabelText('Agent image', field), { target: { value: 'test-java' } });
+  expect(screen.getByRole('option', { name: 'TEST-model (not offered here)' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save build setup' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Model', field), { target: { value: 'TEST-java-model' } });
+  expect(await save()).toMatchObject({ model: 'TEST-java-model', toolchain: 'test-java' });
 });
 
 it('drops the image with its harness', async () => {

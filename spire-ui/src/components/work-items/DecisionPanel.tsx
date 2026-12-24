@@ -221,7 +221,9 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
         {admin && retryOffered && verification.reason === 'runtime_quota_full' && <p className="prov-note">Make room in the run namespace first, then press Retry build.</p>}</section>}
       {draftBound && written && <section className="decision-sec" aria-label="What you approve">
         <h4>What you approve</h4>
-        {gatePhase === 'plan' && draft.value?.plan ? <PlanView plan={draft.value.plan} internet={agentInternetLabel(draft.value.agentInternet)} agentImage={draft.value.toolchain} noChecks={draft.value.checksDeclared === false ? noChecksOutcome(loaded.item.effectiveModes) : undefined} />
+        {draft.value?.setupChanged && <p className="prov-error" role="alert">The build setup of this repository was saved after the factory began to write this {draftName}. Approving it starts no build: answer this decision, then readmit the item to have it written again.</p>}
+        {gatePhase === 'plan' && draft.value?.plan ? <PlanView plan={draft.value.plan} {...(draft.value.setupChanged ? {} : { internet: agentInternetLabel(draft.value.agentInternet), agentImage: draft.value.toolchain,
+          noChecks: draft.value.checksDeclared === false ? noChecksOutcome(loaded.item.effectiveModes) : undefined })} />
           : <SpecificationView specification={written} ticketLink={draft.value?.ticketLink ?? loaded.item.trackerUrl} />}
         {admin && <ReviseLine used={revisionsUsed} />}</section>}
       {draftChanged && <p className="prov-error" role="alert">The {draftName} changed after this decision was opened, so it is not what this decision binds. Approve is not offered; answering only closes this decision.</p>}

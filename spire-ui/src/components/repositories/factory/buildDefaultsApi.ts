@@ -79,6 +79,8 @@ export interface BuildOptions {
   preparations?: Preparation[];
   /** Per build harness, the names of the agent images with a toolchain that a setup may choose. Absent from an older server. */
   toolchains?: Record<string, string[]>;
+  /** Per build harness and name, the models THAT image runs. Absent from an older server. */
+  toolchainModels?: Record<string, Record<string, HarnessModels>>;
 }
 /** `account` is the role whose account answered: a REVIEWER-read head is not proof the factory can push. */
 export interface BranchHead { branch: string; commit: string; account: string }

@@ -7,8 +7,9 @@ import SettingField from '../../SettingField';
 import BuildModelFields, { modelChoices } from './BuildModelFields';
 import AgentImageField, { offersAgentImage } from './AgentImageField';
 import FactoryStep from './FactoryStep';
+import { imageModels } from './imageModels';
 import { harnessLabel } from '../../harnessLabels';
-import { PAY_WITH_LABEL, STORED_SEAT_LABEL, buildDefaultsKey, buildOptions, buildOptionsKey, harnessOffersModel, mayPayWithSubscription, repositoryBranchHead, subscriptionRefused, saveBuildDefaults, type BuildDefaults, type HarnessModels, type PayWith, type Preparation } from './buildDefaultsApi';
+import { PAY_WITH_LABEL, STORED_SEAT_LABEL, buildDefaultsKey, buildOptions, buildOptionsKey, harnessOffersModel, mayPayWithSubscription, repositoryBranchHead, subscriptionRefused, saveBuildDefaults, type BuildDefaults, type PayWith, type Preparation } from './buildDefaultsApi';
 
 interface Props {
   repositoryId: string;
@@ -31,10 +32,10 @@ interface Props {
 /** What the form offers: the harnesses and models this deployment can run. */
 interface Choices {
   harnesses: string[]; subscriptionHarnesses: string[]; models: LlmModelView[]; reportedTypes: Record<string, string[]>;
-  harnessModels: Record<string, HarnessModels>; verifyMaxSeconds?: number; preparations: Preparation[];
+  verifyMaxSeconds?: number; preparations: Preparation[];
   toolchains: Record<string, string[]>;
 }
-const NO_CHOICES: Choices = { harnesses: [], subscriptionHarnesses: [], models: [], reportedTypes: {}, harnessModels: {}, preparations: [], toolchains: {} };
+const NO_CHOICES: Choices = { harnesses: [], subscriptionHarnesses: [], models: [], reportedTypes: {}, preparations: [], toolchains: {} };
 
 /** How the specification and plan are made (M4 slice 3, §6.1). */
 const PREPARATION_LABEL: Record<Preparation, string> = { composed: 'Copy the ticket as one step', generated: 'Write them with the build model' };
@@ -64,7 +65,7 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
   // A wire answer of the wrong shape offers nothing rather than blanking the step.
   const choices: Choices = options && models
     ? { harnesses: options.buildHarnesses ?? [], subscriptionHarnesses: options.subscriptionHarnesses ?? [], models: (models ?? []).filter(model => model.enabled), reportedTypes: options.reportedTypes ?? {},
-      harnessModels: options.models ?? {}, verifyMaxSeconds: options.verifyMaxSeconds, preparations: options.preparations ?? [], toolchains: options.toolchains ?? {} }
+      verifyMaxSeconds: options.verifyMaxSeconds, preparations: options.preparations ?? [], toolchains: options.toolchains ?? {} }
     : NO_CHOICES;
   // The server offers generated only while it can honour it (M4 slice 3); otherwise the choice is not shown.
   const offersGenerated = choices.preparations.includes('generated');
@@ -102,7 +103,7 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
 
   // The chosen PAIR, not just three non-empty fields. Choosing a model and then changing the harness
   // can leave a selection the dispatch refuses; the option goes grey, and Save used to stay live.
-  const known = choices.harnessModels[form.harness];
+  const known = options && models ? imageModels(options, form) : undefined;
   const offered = modelChoices(form.harness, known, choices.models, choices.reportedTypes, form.payWith);
   const subscriptionOffered = mayPayWithSubscription(choices.subscriptionHarnesses, form.harness);
   // The model and level belong to the harness's model list, and a payment one harness allows another may not.
