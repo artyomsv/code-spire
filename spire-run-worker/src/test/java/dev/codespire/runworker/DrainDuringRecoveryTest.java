@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -179,17 +180,23 @@ class DrainDuringRecoveryTest extends HeldBuildCase {
         return store;
     }
 
-    /** The next worker takes it when the lease is old. This one may be cut at any moment. */
+    /**
+     * What the stop interrupted may still make the publisher that is not there now. So the next worker says that nobody
+     * knows its end, once the lease is old, and not this one a moment after its stop.
+     */
     @Test
-    void aStoppingWorkerDoesNotTakeAFailedPublicationBack() {
+    void aStoppingWorkerDoesNotSayThatAPublisherIsGone() {
         RunCommand.ExecuteWorkRun held = failedAfterItsClaim();
+        fixture.runtime.isUnitKept = false;
+        fixture.runtime.isPublisherGone = true;
+        assertTrue(places.starts(rowOf(held).permit()));
         fixture.builds.registry.stop();
 
         fixture.builds.recover();
 
         assertEquals("publishing", rowOf(held).state());
+        assertNull(rowOf(held).terminal());
         assertFalse(leases.find(held.runId()).orElseThrow().preserved());
-        assertEquals(List.of(), fixture.events, "no publisher was asked for");
     }
 
     /** The claim is committed, and its answer does not come back. */
