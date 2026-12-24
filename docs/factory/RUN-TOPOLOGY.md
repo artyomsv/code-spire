@@ -449,11 +449,14 @@ that refuses gets one warning in the log with the commands for a person, and the
 | A command that is open in the database | Counts against |
 |---|---|
 | listed by a worker at work (seen in the last 90 s, not stopped) | that worker only, with no limit of time |
-| listed last by a worker that stopped or went silent | the total, until its row closes or the hold limit passes |
+| still in the last list of a worker that stopped or went silent, also when it left the list of another worker later | the total, until its row closes or the hold limit passes |
 | never listed, sent to a worker that can still take it | that worker |
 | never listed, and sent by key or to a worker that is gone, drains or lost its partitions | the total |
 | gone from the list of its worker for less than 2 minutes | the total: its result is on the way, and its check comes next |
 | gone from the list for longer | nothing |
+
+A worker lists a command before its claim, so a second worker that gets it again and refuses it lists it for a moment too. That is why the list of the dead worker is
+stronger.
 
 The claim chooses the worker with the most room, writes it to `dispatched_to` in its own transaction, and the record goes to a partition of that
 worker. A partition belongs to the worker that was seen last of those that name it, because the broker gives the partitions of a dead worker

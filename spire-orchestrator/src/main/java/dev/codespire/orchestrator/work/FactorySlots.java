@@ -124,7 +124,8 @@ public class FactorySlots {
         }
         if (holdLimit.toSeconds() < factory.wallClockSeconds()) {
             LOG.warnf("%s (%s s) is shorter than the longest run (SPIRE_FACTORY_WALL_CLOCK_SECONDS, %s s): a run that still"
-                    + " works gives its slot back, and more runs are sent than the run workers can take.",
+                    + " works, on a run worker that went silent or does not report its runs, gives its slot back, and more runs are"
+                    + " sent than the run workers can take.",
                     VARIABLE, holdLimit.toSeconds(), factory.wallClockSeconds());
         }
     }
