@@ -205,6 +205,21 @@ class WorkGateTakeoverIT extends WorkGateFixture {
         assertEquals("OPEN",store.load(itemId).gate().state());
     }
 
+    /** The /fix list says who may start a paid fix. It takes away no other right, and it gives none. */
+    @Test void theFixListDecidesNoOtherCommand() throws Exception {
+        var activity=activityAtLandGate();
+        String override="INSERT INTO repository_fix_actor(repository_id,actor_id,effect) VALUES (?,?,?)";
+        executeWith(override,repository,"900123","DENY");
+        activity.replay(activity.webhook(comment("/review"),FactoryActivity.Sender.HUMAN,1));
+        activity.receipts(1,"authorized_command");
+        assertEquals("OPEN",store.load(itemId).gate().state());
+        executeWith(override,repository,"900456","ALLOW");
+        readOnly("900456");
+        activity.replay(activity.webhook(comment("/approve"),FactoryActivity.Sender.HUMAN.withId(900456),2));
+        activity.receipts(1,"suspended");
+        assertEquals(0,replies());
+    }
+
     private static Webhook comment(String text) {return new Webhook("issue_comment","created",text);}
 
     @Test void classifiedReviewsStillRequireLiveHumanApprovalOnTheBoundHead() throws Exception {

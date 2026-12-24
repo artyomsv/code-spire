@@ -3,51 +3,22 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.work.WorkGate;
 import dev.codespire.contract.work.WorkItemEvent;
 import io.quarkus.test.junit.QuarkusTest;
-import jakarta.inject.Inject;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** What a comment and a command on the ticket do (artyomsv/code-spire#621, artyomsv/code-spire#614). */
 @QuarkusTest
-class WorkTicketCommandsIT extends WorkGateFixture {
-    private static final String ALLOWED = "900123";
-    @Inject WorkSourceEffects effects;
-
-    private void says(long id, String text, Instant at) throws Exception {
-        intake.accept(comment(new TicketComment(id, text, ALLOWED, at), "TEST-delivery-" + id));
-    }
-
-    private long receipts(String outcome) throws Exception {
-        return count("SELECT count(*) FROM work_activity_receipt WHERE work_item_id=? AND channel='tracker' AND outcome=?", itemId, outcome);
-    }
-
-    private void stillOpen(WorkGate gate) {
-        WorkItemEvent item = store.load(itemId);
-        assertEquals(gate, item.gate());
-        assertEquals("waiting_approval", item.workflowStatus());
-    }
-
-    /** Sends the reply to one comment and reads what the tracker got. */
-    private String posted(long id) throws Exception {
-        forge.stubFor(get(urlEqualTo(path + "/comments?per_page=100&page=1")).willReturn(okJson("[]")));
-        forge.stubFor(post(urlEqualTo(path + "/comments")).willReturn(okJson("{\"id\":70999}")));
-        assertTrue(effects.dispatch(WorkSourceEffects.replyId(itemId, "tracker", String.valueOf(id))));
-        var requests = forge.findAll(postRequestedFor(urlEqualTo(path + "/comments")));
-        assertEquals(1, requests.size());
-        return mapper.readTree(requests.getFirst().getBodyAsString()).path("body").asText();
-    }
-
+class WorkTicketCommandsIT extends WorkTicketCommandFixture {
     @Test
     void aBareApproveAnswersTheOnlyOpenDecision() throws Exception {
         WorkGate gate = planGate();
 
-        says(70101, " /approve \n", gate.openedAt().plusSeconds(1));
+        says(70101, " /approve \n", wellAfter(gate));
 
         WorkGate answered = transitions.gateFromHistory(itemId, gate.id());
         assertEquals("APPROVED", answered.state());
@@ -61,7 +32,7 @@ class WorkTicketCommandsIT extends WorkGateFixture {
     void aBareRejectStopsTheItem() throws Exception {
         WorkGate gate = planGate();
 
-        says(70102, "/reject", gate.openedAt().plusSeconds(1));
+        says(70102, "/reject", wellAfter(gate));
 
         assertEquals("REJECTED", transitions.gateFromHistory(itemId, gate.id()).state());
         assertEquals("stopped", store.load(itemId).workflowStatus());
@@ -72,7 +43,7 @@ class WorkTicketCommandsIT extends WorkGateFixture {
     @Test
     void aBareAnswerDeliveredAgainWithoutItsReceiptIsNotRefused() throws Exception {
         WorkGate gate = planGate();
-        Instant later = gate.openedAt().plusSeconds(1);
+        Instant later = wellAfter(gate);
         says(70103, "/approve", later);
         long revision = store.history(itemId).size();
         execute("DELETE FROM work_activity_receipt WHERE work_item_id=?", itemId);
@@ -96,7 +67,7 @@ class WorkTicketCommandsIT extends WorkGateFixture {
         assertEquals(1, replies(), "one delivery gets one reply");
         String body = posted(70104);
         assertTrue(body.contains("```\n" + command(gate) + "\n```"), body);
-        assertTrue(body.contains("not newer than the open decision"), body);
+        assertTrue(body.contains("counts only from 30 seconds after a decision opens"), body);
     }
 
     @Test
@@ -150,7 +121,7 @@ class WorkTicketCommandsIT extends WorkGateFixture {
     @Test
     void aCommandAfterTheAnswerIsToldThatNoDecisionIsOpen() throws Exception {
         WorkGate gate = planGate();
-        says(70109, "/reject", gate.openedAt().plusSeconds(1));
+        says(70109, "/reject", wellAfter(gate));
         long revision = store.history(itemId).size();
 
         says(70110, "/approve", gate.openedAt().plusSeconds(2));

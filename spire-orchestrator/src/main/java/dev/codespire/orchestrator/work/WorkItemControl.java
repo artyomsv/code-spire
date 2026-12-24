@@ -103,16 +103,19 @@ public class WorkItemControl {
     void trackerRetired(String id,String delivery,WorkActivityPoller.Interval interval) {
         change(id,new Activity("tracker",delivery,null,null,true,null,null),interval);
     }
+    /** What the factory did with one tracker delivery. */
+    record TrackerReceipt(String itemId,String delivery,String outcome) {}
     /**
      * A comment on the ticket is recorded and changes nothing (artyomsv/code-spire#614): only a push to the branch or an
      * activity on the pull request is a takeover.
      */
-    void trackerComment(String id,String delivery,String outcome,WorkActivityPoller.Interval interval) {
+    void trackerComment(TrackerReceipt written,WorkActivityPoller.Interval interval) {
+        String id=written.itemId();
         QuarkusTransaction.requiringNew().run(()->{
             try(Connection c=dataSource.getConnection()) {
                 WorkItemTransitions.lockItem(c,id);
                 if(interval!=null && !interval.current(c,id))return;
-                receipt(c,id,"tracker",delivery,outcome);
+                receipt(c,id,"tracker",written.delivery(),written.outcome());
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
         });
     }

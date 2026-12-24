@@ -108,7 +108,7 @@ export default function DecisionEvidence({ item, approval, evidence, evidenceErr
     </section>
     {approval.trackerCommand && <section className="decision-sec" aria-label="Other ways to answer">
       <h4>Or answer on the ticket</h4>
-      <CopyField label="Tracker command" value={approval.trackerCommand} hint="Allowed people can post this on the ticket. Use /reject with the same values to refuse. While this is the only open decision, /approve or /reject alone also works. Other comments on the ticket change nothing." />
+      <CopyField label="Tracker command" value={approval.trackerCommand} hint="Allowed people can post this on the ticket. Use /reject with the same values to refuse. While this is the only open decision, /approve or /reject alone also works, from 30 seconds after it opened. Other comments on the ticket change nothing." />
       {gate.phase === 'land' && <p className="prov-note">{approval.prReviewAvailable ? 'Approving the pull request review also answers this decision.' : approval.prReviewDetail}</p>}
     </section>}
   </div>;

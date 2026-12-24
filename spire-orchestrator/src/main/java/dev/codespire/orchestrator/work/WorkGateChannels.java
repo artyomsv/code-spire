@@ -85,7 +85,9 @@ public class WorkGateChannels {
                 || control.currentMachine(item.repositoryId(),activity.actorId());
         boolean fix=SlashCommand.FIX.equals(word);
         if(bot && !fix)return false;
-        var decision=permissions.authorize(item.repositoryId(),activity.actorId());
+        // The /fix list decides /fix only; every other command needs the push access that the forge reports.
+        FixAuthorization.Decision decision=fix?permissions.authorize(item.repositoryId(),activity.actorId())
+                :permissions.authorizePush(item.repositoryId(),activity.actorId());
         if(!decision.allowed()) {
             boolean unread=Set.of(FixAuthorization.Reason.PERMISSION_UNAVAILABLE,FixAuthorization.Reason.REPOSITORY_UNAVAILABLE)
                     .contains(decision.reason());

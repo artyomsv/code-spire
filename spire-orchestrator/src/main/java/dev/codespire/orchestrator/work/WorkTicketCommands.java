@@ -13,6 +13,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -25,12 +27,18 @@ import javax.sql.DataSource;
 @ApplicationScoped
 public class WorkTicketCommands {
     private static final String CHANNEL = "tracker";
+    /**
+     * How far the tracker's clock may run ahead of this one. The tracker stamps a comment and the factory stamps a
+     * decision, so only a comment later than the decision by more than this counts as written after it.
+     */
+    static final Duration CLOCK_ALLOWANCE = Duration.ofSeconds(30);
 
     @Inject WorkItemTransitions transitions;
     @Inject WorkItemStore store;
     @Inject WorkItemControl control;
     @Inject WorkCommandReplies replies;
     @Inject DataSource dataSource;
+    @Inject WorkClock clock;
 
     record Comment(WorkItemEvent item, WorkSourceRegistry.Source source, WorkSourceActivity activity, WorkActivityPoller.Interval interval) {
         String id() { return item.workItemId(); }
@@ -52,14 +60,14 @@ public class WorkTicketCommands {
         boolean machine = machine(comment);
         String recorded = recordedOnly(comment, machine);
         if (recorded != null) {
-            control.trackerComment(comment.id(), comment.activity().id(), recorded, comment.interval());
+            control.trackerComment(receipt(comment, recorded), comment.interval());
             return;
         }
         Bound bound = SlashCommand.answers(comment.word()) ? bind(comment) : Bound.refused("command_not_for_ticket");
         String refusal = bound.refusal() == null ? answer(comment, bound) : bound.refusal();
         if (refusal == null) return;
         // The factory's own account never gets a reply, or two factories on one ticket could answer each other.
-        if (machine) control.trackerComment(comment.id(), comment.activity().id(), "command_refused:" + refusal, comment.interval());
+        if (machine) control.trackerComment(receipt(comment, "command_refused:" + refusal), comment.interval());
         else replies.refuse(new WorkCommandReplies.Refusal(comment.id(), CHANNEL, comment.activity().id(), comment.word(), refusal), comment.interval());
     }
 
@@ -98,8 +106,8 @@ public class WorkTicketCommands {
 
     /**
      * The short form binds what is open now: the gate, its version and its artifact, which the answer checks again under
-     * the item lock. The comment must be newer than the decision, so a late delivery cannot approve a text its writer
-     * never saw.
+     * the item lock. The comment must be written after the decision opened, as far as two clocks can tell
+     * ({@link #writtenAfter}). Only the complete command says which text its writer read.
      */
     private Bound bindOnlyOpen(Comment comment) {
         boolean approve = SlashCommand.APPROVE.equals(comment.word());
@@ -112,8 +120,19 @@ public class WorkTicketCommands {
         if (openDecisions(comment.id()) != 1) return Bound.refused("several_open_decisions");
         if (gate.refusal() != null) return Bound.refused("refusal_decision_required");
         if (comment.activity().occurredAt() == null) return Bound.refused("command_time_unknown");
-        if (!comment.activity().occurredAt().isAfter(gate.openedAt())) return Bound.refused("command_before_decision");
+        if (!writtenAfter(comment.activity().occurredAt(), gate.openedAt())) return Bound.refused("command_before_decision");
         return new Bound(gate, approve, null);
+    }
+
+    /**
+     * A comment exists when it arrives here, so its time is never later than now, whatever the tracker says. A comment
+     * from before the decision passes only when the tracker's clock is ahead by more than the allowance and the delivery
+     * is late by more than the allowance too.
+     */
+    private boolean writtenAfter(Instant written, Instant opened) {
+        Instant now = clock.now();
+        Instant latest = written.isAfter(now) ? now : written;
+        return latest.isAfter(opened.plus(CLOCK_ALLOWANCE));
     }
 
     /** The gate this same comment answered before its receipt was written: a redelivery must not look like a second answer. */
@@ -133,8 +152,12 @@ public class WorkTicketCommands {
         if ("activity_interval_ended".equals(result.reason())) return null;
         // 403: the person left the allowlist while the answer was read, so they are told nothing.
         if (result.status() != 200 && result.status() != 403) return result.reason();
-        control.trackerComment(comment.id(), activity.id(), "gate_answer:" + result.reason(), null);
+        control.trackerComment(receipt(comment, "gate_answer:" + result.reason()), null);
         return null;
+    }
+
+    private static WorkItemControl.TrackerReceipt receipt(Comment comment, String outcome) {
+        return new WorkItemControl.TrackerReceipt(comment.id(), comment.activity().id(), outcome);
     }
 
     /** The tracker writer recorded with the item, or the account the source writes with now. */

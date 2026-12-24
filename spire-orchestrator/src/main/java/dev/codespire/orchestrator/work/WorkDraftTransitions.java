@@ -174,8 +174,10 @@ public class WorkDraftTransitions {
                 review != null && !review.findings().isEmpty());
         // The comment names the decision it opens, so it is written once the gate is known, in this same transaction.
         WorkGate gate = after.gate();
-        comments.enqueue(locked.c(), next, markup -> (specification ? WorkDraftComments.specification(text, sha256, markup)
-                : WorkDraftComments.plan(validated.plan(), sha256, markup, review) + opened) + WorkGateCommand.invitation(gate, markup));
+        comments.enqueue(locked.c(), next, markup -> new WorkSourceEffects.Intent(WorkSourceEffects.Kind.COMMENT,
+                specification ? WorkDraftComments.specification(text, sha256, markup)
+                        : WorkDraftComments.plan(validated.plan(), sha256, markup, review) + opened,
+                WorkGateCommand.invitation(gate, markup, clock.now())));
         if ("DRAFT_APPROVED".equals(after.milestone())) {
             store.appendDecision(locked.c(), history, after, "draft-approved:" + result.attempt());
             after = registration.afterApproval(locked.c(), store.history(item.workItemId()), after);

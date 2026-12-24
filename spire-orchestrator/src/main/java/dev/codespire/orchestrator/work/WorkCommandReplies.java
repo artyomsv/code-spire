@@ -3,53 +3,63 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.work.WorkGate;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.worksource.SlashCommand;
-import dev.codespire.worksource.WorkSource;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Instant;
 import javax.sql.DataSource;
 
 /**
  * Tells an allowed person on the ticket why their command did nothing (artyomsv/code-spire#621). The receipt of the
  * delivery and the reply commit together, so a redelivery finds the receipt and adds no second reply. The reply never
- * quotes the comment: it is built from the command word and a reason the factory chose.
+ * quotes the comment: it is built from the command word and a reason the factory chose. Nothing here reads the tracker:
+ * an outage must not lose the reply, so {@link WorkSourceEffects} builds the client when it sends the row.
  */
 @ApplicationScoped
 public class WorkCommandReplies {
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
     @Inject WorkSourceRegistry sources;
-    @Inject WorkSourceEffects effects;
+    @Inject WorkTicketComments comments;
+    @Inject WorkClock clock;
 
     /** @param word the command as {@link SlashCommand} names it */
     record Refusal(String itemId, String channel, String delivery, String word, String reason) {}
 
+    /** Where the reply is read: the tracker's markup, and the moment the decision is judged at. */
+    record Reader(UntrustedText.Markup markup, Instant now) {}
+
     void refuse(Refusal refusal, WorkActivityPoller.Interval interval) {
         String id = refusal.itemId();
-        // Building a client can cost a forge request, so it comes before the locks.
-        boolean comments = sources.get(store.load(id).sourceId()).filter(WorkSourceRegistry.Source::enabled)
-                .map(source -> sources.client(source).capabilities().contains(WorkSource.Capability.COMMENT)).orElse(false);
+        boolean enabled = sources.get(store.load(id).sourceId()).filter(WorkSourceRegistry.Source::enabled).isPresent();
         QuarkusTransaction.requiringNew().run(() -> {
             try (Connection c = dataSource.getConnection()) {
                 WorkItemTransitions.lockItem(c, id);
                 if (interval != null && !interval.current(c, id)) return;
                 if (!WorkItemControl.receipt(c, id, refusal.channel(), refusal.delivery(), "command_refused:" + refusal.reason())) return;
-                if (!comments) return;
+                if (!enabled) return;
                 WorkItemEvent item = store.load(id);
-                String text = text(refusal, item.gate(), UntrustedText.Markup.of(item.issue().ref().type()));
-                effects.enqueueReply(c, new WorkSourceEffects.CommandReply(id, refusal.channel(), refusal.delivery(), text));
+                Reader reader = new Reader(UntrustedText.Markup.of(item.issue().ref().type()), clock.now());
+                comments.reply(c, new WorkTicketComments.Reply(id, refusal.channel(), refusal.delivery(), reply(refusal, item.gate(), reader)));
             } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
         });
     }
 
-    /** @param gate the item's decision now: its command is given only while a ticket can still answer it */
-    static String text(Refusal refusal, WorkGate gate, UntrustedText.Markup markup) {
+    /** @param gate the item's decision now: its commands are given only while a ticket can still answer it */
+    static WorkSourceEffects.Intent reply(Refusal refusal, WorkGate gate, Reader reader) {
         String said = "The factory did not act on /" + refusal.word() + ". " + sentence(refusal.reason());
-        if (!SlashCommand.answers(refusal.word()) || !WorkGateCommand.answerable(gate)) return said;
-        return said + "\n\nThe decision is still open. To answer it, post this as the whole comment on this ticket:\n\n"
-                + WorkGateCommand.block(WorkGateCommand.line(gate, refusal.word()), markup);
+        WorkInvitation offered = WorkGateCommand.answerable(gate, reader.now()) ? offered(refusal, gate, reader) : null;
+        return new WorkSourceEffects.Intent(WorkSourceEffects.Kind.COMMENT, said, offered);
+    }
+
+    /** The command the person typed, or both when the word answers nothing. A lost step can only be stopped. */
+    private static WorkInvitation offered(Refusal refusal, WorkGate gate, Reader reader) {
+        if (WorkStepAssembly.CHECKPOINT_LOST.equals(refusal.reason()))
+            return WorkGateCommand.invitation(gate, SlashCommand.REJECT, reader.markup());
+        if (SlashCommand.answers(refusal.word())) return WorkGateCommand.invitation(gate, refusal.word(), reader.markup());
+        return WorkGateCommand.invitation(gate, reader.markup(), reader.now());
     }
 
     private static String sentence(String reason) {
@@ -59,7 +69,8 @@ public class WorkCommandReplies {
             case "command_on_pull_request" -> "A comment on the pull request does not answer a decision. Answer it on the ticket or on the dashboard."
                     + " An approving review of the pull request can answer the decision to merge.";
             case "command_time_unknown" -> "The tracker did not say when the comment was written, so the short form cannot be used.";
-            case "command_before_decision" -> "The comment is not newer than the open decision, so it may be about an earlier one.";
+            case "command_before_decision" -> "The short form counts only from " + WorkTicketCommands.CLOCK_ALLOWANCE.toSeconds()
+                    + " seconds after a decision opens, because two clocks can differ. The comment may be about an earlier decision.";
             case "no_open_decision" -> "No decision is open on this work item.";
             case "several_open_decisions" -> "More than one decision is open, so the short form does not say which one it answers.";
             case "gate_unknown" -> "The command names a decision that this work item does not have.";
@@ -67,6 +78,8 @@ public class WorkCommandReplies {
             case "gate_changed" -> "The decision it names is already answered or replaced.";
             case "gate_expired" -> "The time to answer this decision has ended.";
             case "refusal_decision_required" -> "This decision is about protected files and is answered on the dashboard only.";
+            case WorkStepAssembly.CHECKPOINT_LOST -> "The work this step continues from is lost, so the step cannot run again."
+                    + " Reject the decision to stop.";
             case "item_not_active" -> "Work on this ticket is paused or has ended. The dashboard shows how to go on.";
             default -> "The decision could not be applied (" + reason + "). The dashboard shows the state of the work item.";
         };
