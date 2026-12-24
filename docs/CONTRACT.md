@@ -485,7 +485,7 @@ A batch is in progress from its request until the review phase completes, a land
 `READMITTED` is written. It runs as a land fix does (`EntryMode.REVIEW_FIX`, `fixesPullRequest()`): the build and
 deliver `approve` gates are skipped, verify keeps its gate, and the run clones the item branch at the reviewed head
 and pushes to it with that head as the lease. What the rule blocks on starts a batch; every open finding of the review is a target, the blocking ones first, so none is left for a person. A batch is made
-at most once per generation and reviewed head (`work_review_fix`, V152); a second blocking review of the same head
+once per generation and reviewed head unless an eligible Recheck releases it (`work_review_fix`, V162). A second blocking review of the same head
 waits with `review_blockers_open`. A person's `/fix` is refused while a batch is fixing, and a batch waits with `review_fix_waits_for_manual_fix` while a
 `/fix` run of the review may still push. Both read under one transaction lock per review
 (`WorkReviewFixRows.lock`), and a `/fix` checks again after its run is queued. A `/fix` run
@@ -664,8 +664,25 @@ without a reason or a commit. The round records `review_fix_checks_left` and kee
 explanation encrypted. The dashboard shows only the unresolved numbers.
 A failed run uses `review_fix_run_failed` and a cancelled check repair uses `review_fix_stopped`.
 These outcomes hold the unpublished build, account for its usage once (including unknown cost)
-and return to `review / awaiting_input` on the delivered execution. Recheck cannot dispatch
-another batch on that head. Stop ends the item and leaves the pull request open.
+and return to `review / awaiting_input` on the delivered execution. Stop ends the item and leaves the pull request open.
+
+**Recheck after an unresolved check.** With Review set to auto, a person can use **Recheck and resume**
+on a completed `review_fix_checks_left` build. If a log was cut short, raise **CI log limit** in
+Settings → General first. The command needs the current item revision, unchanged authority, the open
+pull request on the reviewed head, the skipped review and enough remaining item allowance. Unknown
+usage or an exhausted limit leaves the hand-off intact. A manual fix in progress prevents admission.
+
+The recorded dispatch, preparation, completed build, encrypted ready report, unresolved numbers,
+worker checkpoint and hold must agree. The worker may still be waiting for delivery or have acknowledged
+cancellation. Any delivery effect for that run, conflicting publication evidence or missing proof blocks
+the retry. The hold remains in force. A failure reason alone cannot authorize publication or another run.
+
+The new review attempt reads the live gate and diagnostics outside the decision locks. Only fresh
+actionable checks can start a replacement. The facts may be unchanged. Under lock the service checks
+the attempt, skipped round, head, scope, policy and publication evidence again. It supersedes the old
+round in the transaction that starts the new one. The item keeps both rounds, the original reason
+and LEFT numbers, and the cumulative usage. Duplicate commands and sweeps cannot buy another run.
+Other check repair hand-offs with a batch remain ineligible for this retry.
 
 `cs.registry-integration` carries `RepositoryRegistration`, keyed by registration UUID (not a
 review id). Its `type` discriminator is `RepositoryRegistration`; fields are `registrationId`,

@@ -4845,3 +4845,12 @@ GitHub Actions repairs can omit a result-only job when all its failing dependenc
 actionable blocking targets. The adapter checks the workflow at the reviewed head and the current
 run's failed step and job results. Uncertain mappings keep the summary. Gate counts and landing
 rules stay unchanged. Repair reports use the retained targets' numbers.
+
+### Explicit Recheck after an unresolved check
+
+A completed checks-left build now permits one new decision on the same reviewed head when a person
+selects Recheck and resume. The existing V162 index keeps the old round current until fresh evidence
+supports a new batch. The review start records the consumed revision, round and a digest of the review
+run token. The decision checks the encrypted readiness report against the saved LEFT numbers and locks
+the worker run and hold again after the provider reads. The original checkpoint never gets a delivery
+permit. Both rounds remain in history and share the item's allowance. No migration is required.

@@ -545,7 +545,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   review of a factory pull request starts one batch (`WorkReviewFixes`, `REVIEW_FIX_REQUESTED`, `EntryMode.REVIEW_FIX`):
   what `BlockingRule` blocks on starts it, and it fixes every open finding (blocking first), on the same branch from the reviewed head, verified and pushed with that
   head as the lease, then the reviewer looks again; it reuses the land fix path (`WorkLandFixes.current`). One batch
-  per generation and reviewed head (`work_review_fix`). It ends at land, or hands over (`REVIEW_FIX_HANDED`) on an item
+  per generation and reviewed head (`work_review_fix`), with explicit Recheck exceptions for eligible hand-offs
+  including a held, unpublished checks-left build (`WorkReviewRecheck`). It ends at land, or hands over (`REVIEW_FIX_HANDED`) on an item
   limit, a failed run, a stop, a `/fix` that pushed while the batch waited, or a `LEFT T<n>:` line on a blocking target in the
   step summary (nothing pushed); Stop (`REVIEW_FIX_STOPPED`) ends a handed-over item. A `/fix` and a batch never run at once: both
   take `WorkReviewFixRows.lock`. A pull request that conflicts with its base while its review waits for checks gets a

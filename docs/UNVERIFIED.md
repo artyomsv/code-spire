@@ -3162,3 +3162,12 @@ the expected job and failed-step names. Check that the gate counts the summary a
 while the repair numbers only the actionable shards when they explain the entire summary. Confirm
 an unresolved shard blocks publication and addressing every blocker allows verification and delivery.
 Record outcomes without raw logs or encrypted reports.
+
+### Recheck after a held checks-left build (unverified live)
+
+On a human-managed pull request with automatic review, use a small CI log limit that hides one of two
+failed tests. Confirm the fixer leaves that check unresolved and the worker holds the checkpoint without
+publishing. Raise the limit, select Recheck and resume, and confirm exactly one new repair sees the
+previously hidden test on the same head. Verify the earlier round retains its reason, unresolved numbers
+and usage, and the held build never pushes. Record the pull request, head, workflow run and outcome
+without copying raw logs or encrypted reports. Restore any temporary settings.
