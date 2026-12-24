@@ -97,6 +97,33 @@ class GitHubReviewSinkTest {
         server.stubFor(get(urlEqualTo(REVIEWS + "?per_page=100&page=1")).willReturn(okJson(json)));
     }
 
+    private static final String CONTENT = "You have exceeded a secondary rate limit for content creation.";
+
+    @Test
+    void onlyContentCreationOnTheWriteCanResize() {
+        var review = new ReviewSubmission(ReviewVerdict.COMMENT, BODY, List.of(single("A", 1)));
+        for (String message : List.of("Resource not accessible by integration", "secondary rate limit", CONTENT)) {
+            server.stubFor(post(urlEqualTo(REVIEWS)).willReturn(aResponse().withStatus(403)
+                    .withHeader("X-RateLimit-Remaining", message.equals(CONTENT) ? "0" : "100")
+                    .withBody(message)));
+            var failure = assertThrows(GitHubApiException.class, () -> sink.postReview(REPO, 42, HEAD, review));
+            assertEquals(false, failure.isContentCreationLimited());
+        }
+        server.stubFor(post(urlEqualTo(REVIEWS)).willReturn(aResponse().withStatus(403)
+                .withHeader("Retry-After", "-1").withBody(CONTENT + " TEST-private")));
+        var refusal = assertThrows(GitHubApiException.class, () -> sink.postReview(REPO, 42, HEAD, review));
+        assertTrue(refusal.isContentCreationLimited());
+        assertEquals(null, refusal.retryAfterSeconds());
+        assertEquals(false, refusal.getMessage().contains("TEST-private"));
+        server.verify(4, postRequestedFor(urlEqualTo(REVIEWS)));
+        stubCreated(501);
+        server.stubFor(get(urlEqualTo(PR_COMMENTS + "?per_page=100&page=1"))
+                .willReturn(aResponse().withStatus(403).withBody(CONTENT)));
+        var accepted = sink.postReview(REPO, 42, HEAD, review).orElseThrow();
+        assertEquals("501", accepted.reviewRef());
+        assertTrue(accepted.inlineThreads().isEmpty());
+    }
+
     @Test
     void exposesConservativeReviewLimits() {
         assertEquals(new CommentSink.ReviewLimits(50, 65_000, java.time.Duration.ofMinutes(1)),

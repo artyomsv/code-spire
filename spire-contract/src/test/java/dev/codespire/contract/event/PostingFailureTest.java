@@ -17,7 +17,9 @@ class PostingFailureTest {
         var posted = new IntegrationEvent.CommentsPosted("review", 1, "head", "review:7",
                 java.util.List.of(), java.util.List.of()).withDispatchRevision(8).withRunToken("run");
         var failed = new ReviewFailed("review", "head", "post-comments", "error", true, 1)
-                .withDispatchRevision(8).withRunToken("run");
+                .withPostingLimit(true, 7200).withDispatchRevision(8).withRunToken("run").withLlmKeyId(null);
+        assertEquals(true, failed.contentCreationLimited());
+        assertEquals(7200, failed.retryAfterSeconds());
         for (IntegrationEvent event : java.util.List.<IntegrationEvent>of(progress, posted, failed)) {
             assertEquals(event, mapper.readValue(mapper.writeValueAsBytes(event), IntegrationEvent.class));
         }

@@ -68,6 +68,9 @@ class GitHubLimitHeadersTest {
     void retryAfterIsSecondsOrNull() {
         assertEquals(60, GitHubLimitHeaders.retryAfterSeconds(TestHeaders.of("Retry-After", "60")));
         assertNull(GitHubLimitHeaders.retryAfterSeconds(TestHeaders.of("Retry-After", "soon")));
+        for (String invalid : java.util.List.of("-1", "+60", "1.5", "2147483648", "60, 90")) {
+            assertNull(GitHubLimitHeaders.retryAfterSeconds(TestHeaders.of("Retry-After", invalid)));
+        }
         assertNull(GitHubLimitHeaders.retryAfterSeconds(NONE));
     }
 }

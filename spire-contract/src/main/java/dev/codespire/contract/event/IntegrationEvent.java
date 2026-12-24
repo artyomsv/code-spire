@@ -477,15 +477,28 @@ public sealed interface IntegrationEvent {
 
     /** runToken identifies a posting failure. Older workers and other phases leave it null. */
     record ReviewFailed(String reviewId, String commit, String phase, String error, boolean retryable,
-                        int attempt, boolean credentialRejected, String llmKeyId, String runToken, int dispatchRevision)
+                        int attempt, boolean credentialRejected, String llmKeyId, String runToken, int dispatchRevision,
+                        boolean contentCreationLimited, Integer retryAfterSeconds)
             implements IntegrationEvent {
+        public ReviewFailed(String reviewId, String commit, String phase, String error, boolean retryable,
+                            int attempt, boolean credentialRejected, String llmKeyId, String runToken, int dispatchRevision) {
+            this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, llmKeyId, runToken,
+                    dispatchRevision, false, null);
+        }
+
+        public ReviewFailed withPostingLimit(boolean content, Integer seconds) {
+            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected,
+                    llmKeyId, runToken, dispatchRevision, content, seconds);
+        }
+
         public ReviewFailed(String reviewId, String commit, String phase, String error, boolean retryable,
                         int attempt, boolean credentialRejected, String llmKeyId, String runToken) {
             this(reviewId, commit, phase, error, retryable, attempt, credentialRejected, llmKeyId, runToken, 0);
         }
 
         public ReviewFailed withDispatchRevision(int revision) {
-            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, llmKeyId, runToken, revision);
+            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected,
+                    llmKeyId, runToken, revision, contentCreationLimited, retryAfterSeconds);
         }
 
         public ReviewFailed(String reviewId, String commit, String phase, String error,
@@ -503,10 +516,12 @@ public sealed interface IntegrationEvent {
         }
 
         public ReviewFailed withLlmKeyId(String keyId) {
-            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, keyId, runToken, dispatchRevision);
+            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected,
+                    keyId, runToken, dispatchRevision, contentCreationLimited, retryAfterSeconds);
         }
         public ReviewFailed withRunToken(String token) {
-            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected, llmKeyId, token, dispatchRevision);
+            return new ReviewFailed(reviewId, commit, phase, error, retryable, attempt, credentialRejected,
+                    llmKeyId, token, dispatchRevision, contentCreationLimited, retryAfterSeconds);
         }
     }
 
