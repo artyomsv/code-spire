@@ -107,6 +107,20 @@ public class HeldObjects {
         }
     }
 
+    /** Whether a build store has this build, and another arm holds it. Only a worker of that arm reads it. */
+    boolean isOfAnotherArm(String runId, RuntimeType arm) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM runworker.work_run WHERE run_id=? AND held_by<>? AND stored_at IS NOT NULL")) {
+            ps.setString(1, runId);
+            ps.setString(2, arm.name());
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
+        } catch (SQLException e) {
+            throw failed(e);
+        }
+    }
+
     /** The size with which the store confirmed the object of this build. Empty until then. */
     OptionalLong storedBytes(String runId) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(

@@ -14,6 +14,7 @@ import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.VerifyUnitSpec;
+import dev.codespire.secrets.WithoutText;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -97,7 +98,7 @@ final class DockerKeptWork {
     }
 
     /**
-     * Sends the build to its store with a container of its own, which is removed whatever happens.
+     * Sends the build to its store with a container of its own, which is removed when it has ended, also after a failure.
      *
      * @param environment the link and the key. They go into this one container only
      * @param lines       gets each line of the container, which says whether the build was sent
@@ -119,7 +120,8 @@ final class DockerKeptWork {
             }
             runtime.logLinesOf(upload).forEach(lines);
         } catch (IOException unreadable) {
-            LOG.log(System.Logger.Level.WARNING, "run " + run.runId() + ": the log of its upload could not be read");
+            LOG.log(System.Logger.Level.WARNING, "run " + run.runId() + ": the log of its upload could not be read",
+                    WithoutText.of(unreadable));
         } finally {
             removeUpload(run, upload);
         }
@@ -208,8 +210,8 @@ final class DockerKeptWork {
         } catch (NotFoundException gone) {
             // The outcome this call wanted.
         } catch (RuntimeException refused) {
-            LOG.log(System.Logger.Level.WARNING, "run " + run.runId() + ": the container of its upload was not removed ("
-                    + refused.getClass().getSimpleName() + ")");
+            LOG.log(System.Logger.Level.WARNING, "run " + run.runId() + ": the container of its upload was not removed; it goes"
+                    + " with the next removal of the build", WithoutText.of(refused));
         } finally {
             if (isInterrupted) {
                 Thread.currentThread().interrupt();

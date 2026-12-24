@@ -10,7 +10,7 @@ import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.Finalization;
-import dev.codespire.runtime.HeldStart;
+import dev.codespire.runtime.HeldPublish;
 import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
@@ -179,6 +179,10 @@ final class HeldBuildFixture {
         volatile boolean isPublisherGone;
         /** What the worker answered when a publisher was about to start. */
         final List<Boolean> marks = new CopyOnWriteArrayList<>();
+        /** Whether a publisher that is not here might be made. */
+        final List<Boolean> mayBeMade = new CopyOnWriteArrayList<>();
+        /** Runs when the arm is asked for the hold of a listed unit. */
+        volatile Runnable beforeTheHold = () -> { };
         /** What a check that did not pass exits with: the code of a kill, as on Docker for a removed container. */
         volatile int exitCode = 137;
 
@@ -194,12 +198,15 @@ final class HeldBuildFixture {
         @Override public boolean publisherGone(RunHandle run, UUID permit) { return isPublisherGone; }
 
         /** Marks as an arm does that keeps no mark of its own: only a publisher that it starts. */
-        @Override public Finalization publishHeld(RunHandle run, PublicationKey key, UUID permit, RunUnitSpec spec,
-                Consumer<String> lines, HeldStart start) {
-            if (!isUnitKept && start.allowed().getAsBoolean()) {
-                marks.add(start.marked().getAsBoolean());
+        @Override public Finalization publishHeld(RunHandle run, HeldPublish publish) {
+            BooleanSupplier allowed = publish.start().allowed();
+            if (!isUnitKept) {
+                mayBeMade.add(publish.start().mayBeMade().getAsBoolean());
+                if (allowed.getAsBoolean()) {
+                    marks.add(publish.start().marked().getAsBoolean());
+                }
             }
-            return publishHeld(run, key, permit, spec, lines, start.allowed());
+            return publishHeld(run, publish.binding(), publish.permitId(), publish.publication(), publish.lines(), allowed);
         }
 
         @Override public VerifyRun verifyHeld(RunHandle run, PublicationKey key, VerifyUnitSpec spec, BooleanSupplier mayContinue) {
@@ -230,7 +237,12 @@ final class HeldBuildFixture {
             throw new AssertionError("the fake launcher creates no unit");
         }
 
-        @Override public boolean publicationHeld(RunHandle run) { return true; }
+        volatile boolean isHeld = true;
+
+        @Override public boolean publicationHeld(RunHandle run) {
+            beforeTheHold.run();
+            return isHeld;
+        }
 
         @Override public Finalization publishHeld(RunHandle run, PublicationKey key, UUID permit, RunUnitSpec spec,
                 Consumer<String> lines, BooleanSupplier mayStart) {

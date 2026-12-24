@@ -25,7 +25,7 @@ public class PublicationPlaces {
     /**
      * What an earlier call decided for this permit.
      *
-     * @param isStarted a publisher that reads the store was started, or was about to be, so it may have pushed
+     * @param isStarted a publisher was started, or was about to be, so it may have pushed
      */
     record Chosen(Place from, boolean isStarted) {
     }
@@ -33,11 +33,15 @@ public class PublicationPlaces {
     @Inject
     DataSource dataSource;
 
-    /** Empty while nobody chose for this permit; then no publisher of it was made for a build in a store. */
+    /**
+     * Empty while nobody chose for this permit and nothing was started. A worker from before these columns wrote no time of the
+     * permit, no place and no mark. It read the disk, and nobody knows whether it started a publisher.
+     */
     Optional<Chosen> of(RunCommand.PublishWorkRun permit) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT publish_from,publisher_started_at IS NOT NULL FROM runworker.work_run
-                WHERE run_id=? AND permit_id=? AND permit_issued_at=? AND publish_from IS NOT NULL
+                SELECT COALESCE(publish_from,'DISK'),publisher_started_at IS NOT NULL OR permit_issued_at IS NULL
+                FROM runworker.work_run WHERE run_id=? AND permit_id=?
+                    AND (permit_issued_at IS NULL OR (permit_issued_at=? AND publish_from IS NOT NULL))
                 """)) {
             bindPermit(ps, permit);
             try (ResultSet row = ps.executeQuery()) {
@@ -90,14 +94,16 @@ public class PublicationPlaces {
     }
 
     /**
-     * Called when the publisher that reads the store exists, and right before it is started.
+     * Called when the publisher exists, and right before it is started. A build that no store has has no place yet: its
+     * publisher reads the disk.
      *
      * @return false when this permit does not publish the build any more; then nothing may be started
      */
     boolean starts(RunCommand.PublishWorkRun permit) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                UPDATE runworker.work_run SET publisher_started_at=COALESCE(publisher_started_at,now())
-                WHERE run_id=? AND permit_id=? AND permit_issued_at=? AND state='publishing' AND publish_from='STORE'
+                UPDATE runworker.work_run
+                SET publisher_started_at=COALESCE(publisher_started_at,now()),publish_from=COALESCE(publish_from,'DISK')
+                WHERE run_id=? AND permit_id=? AND (permit_issued_at IS NULL OR permit_issued_at=?) AND state='publishing'
                 """)) {
             bindPermit(ps, permit);
             return ps.executeUpdate() == 1;

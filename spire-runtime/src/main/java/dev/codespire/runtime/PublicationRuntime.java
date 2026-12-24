@@ -36,14 +36,15 @@ public interface PublicationRuntime extends RunRuntime {
                              RunUnitSpec publication,Consumer<String> lines,java.util.function.BooleanSupplier mayStart);
 
     /**
-     * {@link #publishHeld} for a build that may be in a build store: its publisher then has a {@link StoreLink} and mounts no
-     * disk of the build. An arm with a mark of its own never asks {@link HeldStart#marked}, which is the default.
+     * The same for a build that may be in a build store: its publisher then has a {@link StoreLink} and mounts no disk of the
+     * build. An arm with a mark of its own asks only {@link HeldStart#allowed}, which is the default. Every other arm asks for
+     * the mark before each start, also of a publisher that reads the disk.
      *
      * <p>A publication with neither a link nor a mount is only good to read a publisher that is there. It starts none.
      */
-    default Finalization publishHeld(RunHandle handle,PublicationKey binding,UUID permitId,
-                                     RunUnitSpec publication,Consumer<String> lines,HeldStart start) {
-        return publishHeld(handle,binding,permitId,publication,lines,start.allowed());
+    default Finalization publishHeld(RunHandle handle, HeldPublish publish) {
+        return publishHeld(handle, publish.binding(), publish.permitId(), publish.publication(), publish.lines(),
+                publish.start().allowed());
     }
 
     /**
@@ -65,7 +66,10 @@ public interface PublicationRuntime extends RunRuntime {
         throw new UnsupportedOperationException("this arm knows its publishers by its unit");
     }
 
-    /** The longest {@link #publishHeld} may hold its caller for a build that is read from a build store. */
+    /**
+     * The longest {@link #publishHeld} may hold its caller for a build that is read from a build store, a pull of the
+     * publisher image included. A link of that build must be good for as long.
+     */
     default Duration storedPublishWindow() {
         return publishWindow();
     }

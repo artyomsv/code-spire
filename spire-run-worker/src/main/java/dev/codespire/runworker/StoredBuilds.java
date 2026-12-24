@@ -67,6 +67,11 @@ public class StoredBuilds {
         return objects.isKeptBy(runId, arm);
     }
 
+    /** @see HeldObjects#isOfAnotherArm */
+    boolean isOfAnotherArm(String runId, RuntimeType arm) {
+        return objects.isOfAnotherArm(runId, arm);
+    }
+
     /** Asks the store that has the build of this run, once. */
     StoreAnswer ask(String runId) {
         return confirmed(runId).map(stored -> calls.ask(stored.storeId(), stored.name())).orElse(StoreAnswer.ON_DISK);

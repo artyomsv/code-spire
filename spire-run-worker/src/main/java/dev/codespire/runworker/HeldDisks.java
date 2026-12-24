@@ -23,7 +23,12 @@ public class HeldDisks {
     /** PostgreSQL's code for a lock that was not free within {@code lock_timeout}. */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
 
-    private static final String OWED = "stored_at IS NOT NULL AND handoff_dropped_at IS NULL AND state='ready'";
+    /**
+     * A removal may take minutes, so it waits until the orchestrator has the ready of the build. A ready that was not sent is
+     * sent again by each pass, also one of an older worker.
+     */
+    private static final String OWED = "stored_at IS NOT NULL AND handoff_dropped_at IS NULL AND state='ready'"
+            + " AND ready_sent_at IS NOT NULL";
 
     @Inject
     DataSource dataSource;

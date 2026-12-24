@@ -125,11 +125,16 @@ public class StoredReads {
     /**
      * The unit to create for a saved one: itself, unless its clone starts from another build that is read from a store. Then
      * the clone mounts no disk of that build, and gets a link and an address ({@link StoredBuilds#cloneAddress}).
+     *
+     * @throws UnitNotStartedException when no link could be made, or when another arm holds that build
      */
     RunUnitSpec started(RunUnitSpec unit) {
         Optional<String> previous = unit.init().mounts().stream().map(Mount::run).filter(run -> run != null).findFirst();
         if (previous.isEmpty() || !isReadFromStore(previous.orElseThrow(), PublicationRuntime::checkpointReadable)) {
             return unit;
+        }
+        if (stored.isOfAnotherArm(previous.orElseThrow(), runtime.type())) {
+            throw UnitNotStartedException.runtime(CheckpointStart.OF_ANOTHER_ARM);
         }
         Map<String, String> store = link(previous.orElseThrow(), new Use(runtime.fetchWindow().plus(LEAST), CLONE_BUDGET));
         try {

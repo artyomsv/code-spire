@@ -32,13 +32,19 @@ final class HeldUnits {
         return unit.isPresent() ? unit : withoutAUnit(runId);
     }
 
-    /** The same for a permit. A unit that is here must also carry its hold. */
+    /**
+     * The same for a permit. A unit that is here must also carry its hold. When it carries none it is looked for again: the
+     * disk of a build in a store can go between the list and the question, and its permit must still be answered.
+     */
     Optional<RunHandle> publishable(String runId) {
         if (!(runtime instanceof PublicationRuntime publication)) {
             return Optional.empty();
         }
         Optional<RunHandle> unit = local(runId);
-        return unit.isPresent() ? unit.filter(publication::publicationHeld) : withoutAUnit(runId);
+        if (unit.isPresent() && publication.publicationHeld(unit.orElseThrow())) {
+            return unit;
+        }
+        return unit.isPresent() && local(runId).isPresent() ? Optional.empty() : withoutAUnit(runId);
     }
 
     /** Only for a build of this arm: on another arm its unit may be whole, and its own worker has the build. */

@@ -9,7 +9,10 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.store.BuildStoresCurrent;
 import dev.codespire.contract.store.HeldObjectName;
+import dev.codespire.runtime.RunRuntime;
+import dev.codespire.runtime.RuntimeType;
 import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -23,6 +26,9 @@ import org.junit.jupiter.api.Test;
 /** The object of a build in the tables: named with the claim, and owed until it is deleted. */
 @QuarkusTest
 class HeldObjectsTest extends HeldObjectCase {
+
+    @Inject
+    RunRuntime arm;
 
     @Test
     void theClaimNamesTheObjectBeforeAnythingExists() {
@@ -55,6 +61,18 @@ class HeldObjectsTest extends HeldObjectCase {
                 assertFalse(new String(row.getBytes(1), StandardCharsets.ISO_8859_1).contains(key));
             }
         }
+    }
+
+    @Test
+    void aBuildInAStoreBelongsToTheArmThatHoldsIt() throws SQLException {
+        String build = ready(knownStore()).runId();
+        RuntimeType other = arm.type() == RuntimeType.DOCKER ? RuntimeType.KUBERNETES : RuntimeType.DOCKER;
+        assertFalse(objects.isOfAnotherArm(build, other), "no store has it");
+
+        execute("UPDATE runworker.work_run SET stored_at=now(),stored_bytes=1 WHERE run_id=?", build);
+
+        assertTrue(objects.isOfAnotherArm(build, other));
+        assertFalse(objects.isOfAnotherArm(build, arm.type()));
     }
 
     /** Every command of an orchestrator from before this change. */

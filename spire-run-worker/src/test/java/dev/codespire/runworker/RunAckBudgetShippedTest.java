@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.RunRuntime;
+import dev.codespire.runtime.docker.DockerRunRuntime;
 import dev.codespire.runtime.k8s.KubernetesRuntimeConfig;
 import io.quarkus.runtime.configuration.DurationConverter;
 import io.smallrye.config.SmallRyeConfig;
@@ -17,8 +18,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * The record ages in application.yml against the times in the same file, on the real cluster arm. No other test reads
- * both, so a longer default time would only show when a worker on Kubernetes refuses to start.
+ * The record ages in application.yml against the times of the real arms, which on the cluster are in the same file. No other
+ * test reads both, so a longer time would only show when a worker refuses to start.
  */
 class RunAckBudgetShippedTest {
 
@@ -37,16 +38,25 @@ class RunAckBudgetShippedTest {
 
     @Test
     void theShippedRecordAgesOutliveTheShippedTimesOnKubernetes() {
-        RunAckBudget budget = budget();
+        RunAckBudget budget = budget(clusterArm());
         assertTrue(budget.runtime.refusalOf(LaneWork.HELD_BUILD).isEmpty(), "a held build needs the longest age");
         assertTrue(budget.buildLane.isOn(), "a lane that is off is not checked");
 
         assertDoesNotThrow(() -> budget.check(null));
     }
 
-    private RunAckBudget budget() {
+    /** A permit there waits for a check, the pull of the publisher image and the publication. */
+    @Test
+    void theShippedRecordAgesOutliveTheTimesOnDocker() {
+        RunAckBudget budget = budget(new DockerRunRuntime());
+        assertTrue(budget.runtime.refusalOf(LaneWork.HELD_BUILD).isEmpty(), "a held build needs the longest age");
+
+        assertDoesNotThrow(() -> budget.check(null));
+    }
+
+    private RunAckBudget budget(RunRuntime arm) {
         RunAckBudget budget = new RunAckBudget();
-        budget.runtime = clusterArm();
+        budget.runtime = arm;
         budget.buildLane = BuildLaneTest.lane(shipped.getValue("spire.run.build-lane", String.class));
         budget.maxWallClockSeconds = shipped.getValue("spire.run.max-wall-clock-seconds", Long.class);
         budget.maxAgeMs = maxAge(RunAckBudget.WORK_CHANNEL);

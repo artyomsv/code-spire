@@ -93,7 +93,7 @@ class DockerRunRuntimeTest {
     /** Links and record ages are made from these. Without them a link could end while its container still works. */
     @Test
     void theTimesOfAStoredBuildAreSaid() {
-        assertEquals(Duration.ofMinutes(10), new DockerRunRuntime().storedPublishWindow());
+        assertEquals(Duration.ofMinutes(20), new DockerRunRuntime().storedPublishWindow(), "a pull of the image, then the publisher");
         assertEquals(Duration.ofMinutes(11), new DockerRunRuntime().keepWindow());
     }
 

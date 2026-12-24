@@ -3,6 +3,7 @@ package dev.codespire.runtime.docker;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -17,6 +18,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -87,6 +91,55 @@ class DockerKeptWorkIT {
         assertThrows(IllegalStateException.class, () -> upload(run, "true"));
 
         assertTrue(units.byRole(run.runId(), DockerKeptWork.UPLOAD).isEmpty());
+    }
+
+    /** The container has a link and a key, so an operator must hear of it. The text of a client is not for a log. */
+    @Test
+    void anUploadThatIsNotRemovedIsSaidWithoutTheTextOfTheRefusal() {
+        RunHandle run = units.finished("upload-stays");
+        DockerKeptWork refused = new DockerKeptWork(units.runtime, withoutRemovals(), null);
+        List<LogRecord> said = new ArrayList<>();
+        Handler listener = listenerTo(said);
+        Logger log = Logger.getLogger(DockerKeptWork.class.getName());
+        log.addHandler(listener);
+        try {
+            assertTrue(refused.store(run, Map.of("TEST_SCRIPT", "true"), lines::add));
+        } finally {
+            log.removeHandler(listener);
+        }
+
+        assertEquals(1, said.size());
+        assertNotNull(said.getFirst().getThrown(), "its stack says where it was refused");
+        String shown = said.getFirst().getMessage() + said.getFirst().getThrown();
+        assertFalse(shown.contains("TEST-text"), shown);
+        assertTrue(shown.contains(IllegalStateException.class.getName()), shown);
+        assertTrue(units.byRole(run.runId(), DockerKeptWork.UPLOAD).isPresent());
+    }
+
+    private DockerClient withoutRemovals() {
+        return (DockerClient) Proxy.newProxyInstance(DockerClient.class.getClassLoader(), new Class<?>[] {DockerClient.class},
+                (proxy, method, arguments) -> {
+                    if (method.getName().equals("removeContainerCmd")) {
+                        throw new IllegalStateException("TEST-text of a client");
+                    }
+                    return method.invoke(units.runtime.client(), arguments);
+                });
+    }
+
+    private static Handler listenerTo(List<LogRecord> said) {
+        return new Handler() {
+            @Override public void publish(LogRecord entry) {
+                said.add(entry);
+            }
+
+            @Override public void flush() {
+                // Nothing is buffered.
+            }
+
+            @Override public void close() {
+                // Nothing is open.
+            }
+        };
     }
 
     /** What a worker leaves that dies during an upload. */

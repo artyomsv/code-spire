@@ -11,6 +11,7 @@ import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.HeldPublish;
 import dev.codespire.runtime.HeldStart;
 import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.RunHandle;
@@ -59,7 +60,8 @@ class DockerStoredPublicationIT {
     }
 
     private Finalization publish(ContainerSpec publisher, HeldStart start) {
-        return units.runtime.publishHeld(run, StoredUnits.KEY, permit, publication(publisher), lines::add, start);
+        return units.runtime.publishHeld(run,
+                new HeldPublish(StoredUnits.KEY, permit, publication(publisher), lines::add, start));
     }
 
     private InspectContainerResponse publisher() {
@@ -169,8 +171,8 @@ class DockerStoredPublicationIT {
         publish(reading("true"), MAY_START);
         UUID next = UUID.randomUUID();
 
-        assertThrows(IllegalStateException.class, () -> units.runtime.publishHeld(run, StoredUnits.OTHER, next,
-                publication(reading("true")), lines::add, MAY_START));
+        assertThrows(IllegalStateException.class, () -> units.runtime.publishHeld(run, new HeldPublish(StoredUnits.OTHER,
+                next, publication(reading("true")), lines::add, MAY_START)));
 
         assertTrue(units.runtime.publisherGone(run, next));
     }

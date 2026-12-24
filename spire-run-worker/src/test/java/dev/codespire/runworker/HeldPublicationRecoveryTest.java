@@ -194,7 +194,6 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
             throw new AssertionError("the place is known already");
         }));
         assertEquals(Optional.of(new Chosen(Place.DISK, false)), places.of(permit));
-        assertFalse(places.starts(permit), "only a publisher of the store is marked");
     }
 
     @Test
@@ -231,9 +230,8 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
         fixture.builds.recover();
 
         assertEquals(List.of(permit.permit().deliveryAttemptId()), removed);
-        fixture.runtime.isPublisherGone = true;
         fixture.builds.recover();
-        assertEquals(1, removed.size(), "it is gone already");
+        assertEquals(1, removed.size(), "its row left the pass");
     }
 
     /** The next pass sends the next answers, so a daemon that is silent must not hold this one up for each build. */

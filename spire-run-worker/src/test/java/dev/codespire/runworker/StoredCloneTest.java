@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -58,6 +59,17 @@ class StoredCloneTest extends StoredReadsCase {
         isConfirmed = false;
         RunUnitSpec fromTheDisk = from(RUN);
         assertSame(fromTheDisk, reads.started(fromTheDisk));
+    }
+
+    /** Its own worker may be at work on it, and a link is a secret that nobody here needs then. */
+    @Test
+    void noLinkIsMadeForABuildThatAnotherArmHolds() {
+        isForeign = true;
+
+        UnitNotStartedException refused = assertThrows(UnitNotStartedException.class, () -> reads.started(from(RUN)));
+
+        assertEquals(CheckpointStart.OF_ANOTHER_ARM, refused.detail());
+        assertNull(life, "no link was signed");
     }
 
     @Test

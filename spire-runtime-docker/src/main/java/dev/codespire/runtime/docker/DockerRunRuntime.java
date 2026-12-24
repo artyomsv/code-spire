@@ -5,8 +5,6 @@ import com.github.dockerjava.api.async.ResultCallback;
 import com.github.dockerjava.api.command.PullImageCmd;
 import com.github.dockerjava.api.command.PullImageResultCallback;
 import com.github.dockerjava.api.exception.NotFoundException;
-import com.github.dockerjava.api.exception.ConflictException;
-import com.github.dockerjava.api.exception.NotModifiedException;
 import com.github.dockerjava.api.model.AccessMode;
 import com.github.dockerjava.api.model.AuthConfig;
 import com.github.dockerjava.api.model.Bind;
@@ -23,6 +21,7 @@ import com.github.dockerjava.httpclient5.ApacheDockerHttpClient;
 import com.github.dockerjava.transport.DockerHttpClient;
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.HeldPublish;
 import dev.codespire.runtime.HeldStart;
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.HostMount;
@@ -109,7 +108,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
      * bundle: fetch (up to the size cap), diff, gate, and a push to a forge that may be slow. Thirty
      * seconds cut a large last checkpoint off mid-push and reported the previous one as the result.
      */
-    private static final int PUBLISHER_DRAIN_SECONDS = 300;
+    static final int PUBLISHER_DRAIN_SECONDS = 300;
 
     /** The same window as a {@link Duration}, answered through {@link #drainWindow()}. */
     private static final Duration PUBLISHER_DRAIN = Duration.ofSeconds(PUBLISHER_DRAIN_SECONDS);
@@ -630,7 +629,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
      * treatment for opposite reasons: a unit volume may legitimately be writable, a HOST bind
      * never may.
      */
-    private List<Bind> bindsFor(RunUnitSpec spec, ContainerSpec container) {
+    List<Bind> bindsFor(RunUnitSpec spec, ContainerSpec container) {
         return bindsOf(spec.runId(), spec.hostMounts(), container);
     }
 
@@ -1028,78 +1027,20 @@ public final class DockerRunRuntime implements PublicationRuntime {
     public Finalization publishHeld(RunHandle handle, PublicationKey binding, UUID permitId,
                                      RunUnitSpec publication, Consumer<String> lines,
                                      java.util.function.BooleanSupplier mayStart) {
-        java.util.Objects.requireNonNull(permitId);
-        if (!handle.runId().equals(publication.runId())) {
-            throw new IllegalArgumentException("A publication must name its retained run");
-        }
-        requireHeld(handle, binding);
-        // This operation only resumes a publisher. Both original processes must have stopped,
-        // and its mounts must still be those of the trusted publisher, never the agent workspace.
-        for (String role : List.of(AGENT, PUBLISHER)) {
-            var state = client.inspectContainerCmd(containerOf(handle.runId(), role).orElseThrow()).exec().getState();
-            if (!"exited".equals(state.getStatus())) {
-                throw new IllegalStateException("Publication requires stopped build processes");
-            }
-        }
-        var original = client.inspectContainerCmd(containerOf(handle.runId(), PUBLISHER).orElseThrow()).exec();
-        if (!Set.copyOf(Arrays.asList(original.getHostConfig().getBinds()))
-                .equals(Set.copyOf(bindsFor(publication, publication.publisher())))) {
-            throw new IllegalArgumentException("Publication cannot change the retained publisher mounts");
-        }
-        String name = volumeName(handle.runId(), "publish-" + permitId);
-        String id;
-        try {
-            id = client.inspectContainerCmd(name).exec().getId();
-        } catch (NotFoundException absent) {
-            if (!mayStart.getAsBoolean()) return publicationCancelledBeforeStart(lines);
-            try {
-                id = createContainer(publication, publication.publisher(), DELIVERY, binding, permitId);
-            } catch (ConflictException raced) {
-                id = client.inspectContainerCmd(name).exec().getId();
-            }
-        }
-        var publisher = client.inspectContainerCmd(id).exec();
-        Map<String, String> labels = publisher.getConfig().getLabels();
-        if (!handle.runId().equals(labels.get(RUN_ID_LABEL))
-                || !binding.value().equals(labels.get(PUBLICATION_HOLD_LABEL))
-                || !permitId.toString().equals(labels.get(PUBLICATION_PERMIT_LABEL))) {
-            throw new IllegalStateException("The publisher instance does not match its permit");
-        }
-        if ("created".equals(publisher.getState().getStatus())) {
-            if (!mayStart.getAsBoolean()) return publicationCancelledBeforeStart(lines);
-            try {
-                client.startContainerCmd(id).exec();
-            } catch (NotModifiedException alreadyStarted) {
-                // Another observer of this same durable permit reached the same created instance.
-            }
-        }
-        // A cancel may have met a created-but-not-running container just before start. This
-        // second read closes that window; an already exited publisher is still read below.
-        if (!mayStart.getAsBoolean()) killQuietly(id);
-        try {
-            int exit = client.waitContainerCmd(id).exec(new WaitContainerResultCallback())
-                    .awaitStatusCode(PUBLISHER_DRAIN_SECONDS, TimeUnit.SECONDS);
-            logLinesOf(id).forEach(lines);
-            return Finalization.salvaged(exit, "publication exited " + exit);
-        } catch (RuntimeException | IOException unobserved) {
-            stopQuietly(id);
-            return Finalization.faulted("publication could not be observed; retained for recovery ("
-                    + unobserved.getClass().getSimpleName() + ")");
-        }
+        // This caller keeps no mark, so nothing is asked about one.
+        return diskPublication().publish(handle, new HeldPublish(binding, permitId, publication, lines,
+                new HeldStart(mayStart, () -> true)));
     }
 
     /** A build that a build store has is published without its unit ({@link DockerStoredPublication}). */
     @Override
-    public Finalization publishHeld(RunHandle handle, PublicationKey binding, UUID permitId, RunUnitSpec publication,
-                                    Consumer<String> lines, HeldStart start) {
-        if (!DockerStoredPublication.isFor(publication.publisher())) {
-            return publishHeld(handle, binding, permitId, publication, lines, start.allowed());
-        }
-        if (!handle.runId().equals(publication.runId())) {
-            throw new IllegalArgumentException("A publication must name its retained run");
-        }
-        return storedPublication().publish(new DockerStoredPublication.Permit(handle, binding, permitId),
-                new DockerStoredPublication.Asked(publication, start, lines));
+    public Finalization publishHeld(RunHandle handle, HeldPublish publish) {
+        return DockerStoredPublication.isFor(publish.publication().publisher())
+                ? storedPublication().publish(handle, publish) : diskPublication().publish(handle, publish);
+    }
+
+    private DockerDiskPublication diskPublication() {
+        return new DockerDiskPublication(this, client);
     }
 
     private DockerStoredPublication storedPublication() {
@@ -1108,7 +1049,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
 
     @Override
     public Duration storedPublishWindow() {
-        return DockerStoredPublication.WINDOW;
+        return PULL_TIMEOUT.plus(DockerStoredPublication.WINDOW);
     }
 
     @Override

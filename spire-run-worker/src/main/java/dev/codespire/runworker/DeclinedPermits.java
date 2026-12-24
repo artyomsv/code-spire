@@ -116,7 +116,7 @@ public class DeclinedPermits {
      * Takes from the arm what it still has of a permit that was given back, or its next publisher would only read that old
      * end again. {@link #waitsAgain} alone leaves a build that waits and has a permit, so the row proves that this permit
      * pushed nothing. The build's lock is held meanwhile: a claim takes it too and moves the row on, so the publisher of a
-     * permit that may have pushed is never taken away here.
+     * permit that may have pushed is never taken away here. Once the arm has nothing more, the row forgets the permit.
      *
      * @param takeBack may throw; then the next permit must not be claimed, and a later call tries again
      */
@@ -137,14 +137,28 @@ public class DeclinedPermits {
         try {
             HeldBuildRows.limitLockWaits(c, clearWait);
             HeldBuildRows.lock(c, runId);
-            givenBackOf(c, runId).ifPresent(left -> takeBack.accept(left.binding(), left.permit()));
+            Optional<GivenBack> left = givenBackOf(c, runId);
+            if (left.isPresent()) {
+                takeBack.accept(left.orElseThrow().binding(), left.orElseThrow().permit());
+                forgetPermit(c, runId);
+                c.commit();
+            }
         } finally {
-            c.rollback(); // Nothing was written; this only frees the lock.
+            c.rollback(); // Frees the lock. After the commit there is nothing left to undo.
+        }
+    }
+
+    /** Still under the lock, so the row is the one that was read. */
+    private static void forgetPermit(Connection c, String runId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE runworker.work_run SET permit_id=NULL WHERE run_id=? AND state='ready'")) {
+            ps.setString(1, runId);
+            ps.executeUpdate();
         }
     }
 
     /**
-     * The builds of an arm that wait after a give-back. In a new order each time, so that a publisher whose removal fails
+     * The builds of an arm that wait after a give-back and were not cleared. In a new order each time, so that a publisher whose removal fails
      * holds up no other one.
      */
     List<Left> leftOn(String arm) {

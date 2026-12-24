@@ -16,6 +16,8 @@ class FakeStoredBuilds extends StoredBuilds {
 
     StoreAnswer answer = StoreAnswer.ON_DISK;
     boolean isConfirmed;
+    /** Whether another arm holds the builds. */
+    boolean isForeign;
     List<String> owedDrops = List.of();
     final List<String> dropped = new ArrayList<>();
     /** Runs while a disk is freed. */
@@ -34,6 +36,10 @@ class FakeStoredBuilds extends StoredBuilds {
 
     @Override boolean isKeptBy(String runId, RuntimeType arm) {
         return isConfirmed;
+    }
+
+    @Override boolean isOfAnotherArm(String runId, RuntimeType arm) {
+        return isForeign;
     }
 
     @Override StoreAnswer ask(String runId) {

@@ -9,6 +9,7 @@ import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.RuntimeCallFailedException;
+import dev.codespire.runtime.RuntimeType;
 import java.net.InetAddress;
 import java.net.URI;
 import java.time.Duration;
@@ -88,6 +89,8 @@ abstract class StoredReadsCase {
     final Arm arm = new Arm();
     final StoredReads reads = new StoredReads();
     boolean isConfirmed = true;
+    /** Whether another arm holds the build. */
+    boolean isForeign;
     StoreAnswer answer = StoreAnswer.THERE;
     long sizeNow = SIZE;
     String host = "https://test-store.example";
@@ -104,6 +107,10 @@ abstract class StoredReadsCase {
 
             @Override Optional<HeldObject> find(String runId) {
                 return Optional.of(new HeldObject(runId, FakeStoredBuilds.STORE, "TEST-object", DATA_KEY));
+            }
+
+            @Override boolean isOfAnotherArm(String runId, RuntimeType asked) {
+                return isForeign;
             }
 
             @Override OptionalLong storedBytes(String runId) {

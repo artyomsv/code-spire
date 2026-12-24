@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.HeldPublish;
 import dev.codespire.runtime.HeldStart;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
@@ -54,6 +55,8 @@ final class HeldPublication {
         NOTHING,
         /** Its publisher may have pushed and is still here, so it is read and no other one is made. */
         A_PUBLISHER,
+        /** The same with its disk whole. A worker may have died just before the start: such a publisher is started now. */
+        A_PUBLISHER_ON_ITS_DISK,
         /** Its publisher may have pushed, and nobody can read it any more. */
         NOT_KNOWN
     }
@@ -165,9 +168,9 @@ final class HeldPublication {
     }
 
     /**
-     * A build that was to be published from its disk had a publisher only while that disk was whole. So when the disk is not
-     * whole any more, its publisher was started, or may have been: other work on this host can remove ended containers. It
-     * never goes to the store then. A build that is published from the store has a mark in its row.
+     * Each start has a mark in the row, because other work on this host can remove ended containers, and then only the row
+     * knows. A build that was to be published from its disk never goes to the store: when that disk is not whole any more, its
+     * publisher is only read, with a mark or without.
      */
     private Earlier earlierOf(WorkRunStore.Held held, RunHandle handle) {
         if (publication.unitOutlivesItsWork()) {
@@ -177,12 +180,15 @@ final class HeldPublication {
         if (chosen.isEmpty()) {
             return Earlier.NOTHING;
         }
-        boolean isDiskCut = chosen.orElseThrow().from() == PublicationPlaces.Place.DISK
-                && !publication.isWholeOnDisk(handle);
+        boolean isFromDisk = chosen.orElseThrow().from() == PublicationPlaces.Place.DISK;
+        boolean isDiskCut = isFromDisk && !publication.isWholeOnDisk(handle);
         if (!isDiskCut && !chosen.orElseThrow().isStarted()) {
             return Earlier.NOTHING;
         }
-        return isPublisherGone(held, handle) ? Earlier.NOT_KNOWN : Earlier.A_PUBLISHER;
+        if (isPublisherGone(held, handle)) {
+            return Earlier.NOT_KNOWN;
+        }
+        return isFromDisk && !isDiskCut ? Earlier.A_PUBLISHER_ON_ITS_DISK : Earlier.A_PUBLISHER;
     }
 
     private boolean isPublisherGone(WorkRunStore.Held held, RunHandle handle) {
@@ -220,8 +226,9 @@ final class HeldPublication {
         PublisherOutcome outcome = new PublisherOutcome();
         BooleanSupplier isLeft = () -> worker.registry.isAbandoned(id);
         WorkerStopped.check(isLeft); // The claim may have waited minutes for a check.
-        Finalization end = WorkerStopped.after(isLeft, () -> publication.publishHeld(handle, keyOf(held),
-                held.permit().permit().deliveryAttemptId(), publisher.unit(), outcome::accept, startOf(held, publisher)));
+        HeldPublish publish = new HeldPublish(keyOf(held), held.permit().permit().deliveryAttemptId(), publisher.unit(),
+                outcome::accept, startOf(held, publisher, earlier));
+        Finalization end = WorkerStopped.after(isLeft, () -> publication.publishHeld(handle, publish));
         if (outcome.pushedRef().isPresent() && !outcome.refused()) {
             return Optional.of(finished(held, outcome.pushedRef().orElseThrow(), List.of()));
         }
@@ -258,9 +265,9 @@ final class HeldPublication {
                 .withUsage(held.ready().tokenUsage());
     }
 
-    private HeldStart startOf(WorkRunStore.Held held, Publisher publisher) {
+    private HeldStart startOf(WorkRunStore.Held held, Publisher publisher, Earlier earlier) {
         return new HeldStart(() -> publisher.mayStart() && worker.publicationAllowed(held.execution()),
-                () -> worker.places.starts(held.permit()));
+                () -> worker.places.starts(held.permit()), () -> earlier != Earlier.A_PUBLISHER_ON_ITS_DISK);
     }
 
     private static PublicationKey keyOf(WorkRunStore.Held held) {

@@ -43,11 +43,10 @@ final class LeftPublishers {
         try {
             // Such an arm finds a publisher by its run and its permit, so nothing has to be listed for each one.
             RunHandle handle = new RunHandle(left.runId(), left.runId());
-            if (!publication.publisherGone(handle, left.permit())) {
-                // Under the build's lock, and only while the row still says that this permit pushed nothing.
-                worker.declined.clearGivenBack(left.runId(),
-                        (binding, permit) -> publication.takeBackPermit(handle, binding, permit));
-            }
+            // Under the build's lock, and only while the row still says that this permit pushed nothing. A publisher that is
+            // gone already is no failure, and then the row leaves the next pass.
+            worker.declined.clearGivenBack(left.runId(),
+                    (binding, permit) -> publication.takeBackPermit(handle, binding, permit));
             return true;
         } catch (RuntimeException failure) {
             LOG.warnf(WithoutText.of(failure), "run %s: the publisher of a permit that was given back was not removed; a"

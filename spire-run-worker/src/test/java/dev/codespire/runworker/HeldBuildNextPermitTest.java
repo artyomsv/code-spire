@@ -11,6 +11,9 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.secrets.SecretScrub;
 import io.quarkus.test.junit.QuarkusTest;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -81,6 +84,44 @@ class HeldBuildNextPermitTest extends HeldBuildCase {
 
         assertEquals(List.of(permit.permit().deliveryAttemptId()), takenBack);
         assertInstanceOf(RunResult.RunFinished.class, rowOf(held).terminal());
+    }
+
+    /** Otherwise each build that waits in the store would be asked about in every pass, and hide the ones that need it. */
+    @Test
+    void aBuildThatWasClearedLeavesTheSweep() {
+        givenBack(permit);
+        assertTrue(isLeft());
+
+        declined.clearGivenBack(held.runId(), (binding, attempt) -> takenBack.add(attempt));
+        declined.clearGivenBack(held.runId(), (binding, attempt) -> takenBack.add(attempt));
+
+        assertFalse(isLeft());
+        assertEquals(List.of(permit.permit().deliveryAttemptId()), takenBack);
+        assertTrue(declined.isDeclined(permit));
+        assertTrue(publications.claim(later(permit)));
+    }
+
+    @Test
+    void aBuildWhosePublisherStaysIsStillLeft() {
+        givenBack(permit);
+
+        assertThrows(IllegalStateException.class, () -> declined.clearGivenBack(held.runId(), (binding, attempt) -> {
+            throw new IllegalStateException("TEST daemon refused");
+        }));
+
+        assertTrue(isLeft());
+    }
+
+    private boolean isLeft() {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM runworker.work_run WHERE run_id=? AND state='ready' AND permit_id IS NOT NULL")) {
+            ps.setString(1, held.runId());
+            try (ResultSet row = ps.executeQuery()) {
+                return row.next();
+            }
+        } catch (SQLException unreadable) {
+            throw new IllegalStateException(unreadable);
+        }
     }
 
     @Test

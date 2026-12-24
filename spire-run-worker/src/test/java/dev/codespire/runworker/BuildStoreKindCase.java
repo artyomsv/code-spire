@@ -18,6 +18,7 @@ import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.k8s.KindRuntime;
+import dev.codespire.runtime.RuntimeType;
 import dev.codespire.runtime.k8s.KubernetesRunRuntime;
 import dev.codespire.runtime.k8s.StorePeer;
 import java.net.URI;
@@ -207,6 +208,10 @@ abstract class BuildStoreKindCase {
 
             @Override Optional<HeldObject.Place> confirmed(String run) {
                 return confirmed.containsKey(run) ? Optional.of(new HeldObject.Place(STORE, objectOf(run))) : Optional.empty();
+            }
+
+            @Override boolean isOfAnotherArm(String run, RuntimeType asked) {
+                return false;
             }
 
             @Override OptionalLong storedBytes(String run) {

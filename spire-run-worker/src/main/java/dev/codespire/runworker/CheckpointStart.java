@@ -24,6 +24,8 @@ final class CheckpointStart {
     static final String BASE_FALLBACK_NOTE = "\n\nNote: the previous build's commits are not available, so this build"
             + " starts again from the base, not from its last commit. Make the whole change, then fix what the checks found.";
 
+    static final String OF_ANOTHER_ARM = "Another runtime holds the build that this one starts from; nothing was started";
+
     private final RunRuntime runtime;
 
     private final StoredBuilds stored;
@@ -31,6 +33,15 @@ final class CheckpointStart {
     CheckpointStart(RunRuntime runtime, StoredBuilds stored) {
         this.runtime = runtime;
         this.stored = stored;
+    }
+
+    /**
+     * A build store has the checkpoint, and another arm holds that build. Its own workers may start from it. Here it is not
+     * gone, so a retry does not start from the base for it.
+     */
+    boolean isOfAnotherArm(RunCommand.ExecuteWorkRun command) {
+        String previous = command.execution().startFromRunId();
+        return previous != null && readsStores() && stored.isOfAnotherArm(previous, runtime.type());
     }
 
     /**

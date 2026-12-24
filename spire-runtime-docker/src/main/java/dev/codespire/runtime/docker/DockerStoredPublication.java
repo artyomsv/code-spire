@@ -7,6 +7,7 @@ import com.github.dockerjava.api.exception.NotFoundException;
 import com.github.dockerjava.api.exception.NotModifiedException;
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.HeldPublish;
 import dev.codespire.runtime.HeldStart;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.RunHandle;
@@ -30,13 +31,13 @@ import java.util.function.Consumer;
  */
 final class DockerStoredPublication {
 
-    /** From the start of the publisher to its end: the download, a clone and the push. */
+    /** From the start of the publisher to its end: the download, a clone and the push. The pull of its image comes before. */
     static final Duration WINDOW = Duration.ofMinutes(10);
 
     /** The daemon's words for a container that does nothing now and will not by itself. */
     private static final Set<String> NOT_AT_WORK = Set.of("created", "exited", "dead");
 
-    private static final String CREATED = "created";
+    static final String CREATED = "created";
 
     private final DockerRunRuntime runtime;
 
@@ -70,6 +71,18 @@ final class DockerStoredPublication {
         }
     }
 
+    Finalization publish(RunHandle run, HeldPublish publish) {
+        requireNames(run, publish);
+        return publish(new Permit(run, publish.binding(), publish.permitId()),
+                new Asked(publish.publication(), publish.start(), publish.lines()));
+    }
+
+    static void requireNames(RunHandle run, HeldPublish publish) {
+        if (!run.runId().equals(publish.publication().runId())) {
+            throw new IllegalArgumentException("A publication must name its retained run");
+        }
+    }
+
     Finalization publish(Permit permit, Asked asked) {
         requireNoDisk(asked.publication().publisher());
         runtime.requireOnly(permit.binding(), permit.run());
@@ -86,7 +99,7 @@ final class DockerStoredPublication {
             if (!asked.start().marked().getAsBoolean()) {
                 return Finalization.faulted("this publication has another owner; its publisher was not started");
             }
-            start(publisher.getId());
+            start(client, publisher.getId());
         }
         // A cancel may have met the container just before its start. One that is only observed goes on: it may push now.
         if (asked.hasTheBuild() && !asked.start().allowed().getAsBoolean()) {
@@ -125,7 +138,7 @@ final class DockerStoredPublication {
         return inspected(permit);
     }
 
-    private static void requireIsFor(Permit permit, InspectContainerResponse publisher) {
+    static void requireIsFor(Permit permit, InspectContainerResponse publisher) {
         Map<String, String> labels = publisher.getConfig().getLabels();
         if (!permit.run().runId().equals(labels.get(DockerRunRuntime.RUN_ID_LABEL))
                 || !permit.binding().value().equals(labels.get(DockerRunRuntime.PUBLICATION_HOLD_LABEL))
@@ -134,7 +147,7 @@ final class DockerStoredPublication {
         }
     }
 
-    private void start(String id) {
+    static void start(DockerClient client, String id) {
         try {
             client.startContainerCmd(id).exec();
         } catch (NotModifiedException alreadyStarted) {

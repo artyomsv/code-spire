@@ -44,6 +44,29 @@ class HeldBuildWithoutUnitTest extends HeldBuildCase {
         assertInstanceOf(RunResult.RunFinished.class, rowOf(held).terminal());
     }
 
+    /** Its disk goes between the list of the units and the question about its hold. The permit must still be answered. */
+    @Test
+    void aPermitThatMeetsTheRemovalOfTheDiskPublishesIt() {
+        fixture.runtime.isListed = true;
+        fixture.runtime.isHeld = false;
+        fixture.runtime.beforeTheHold = () -> fixture.runtime.isListed = false;
+
+        fixture.builds.publish(permitOf(held));
+
+        assertInstanceOf(RunResult.RunFinished.class, rowOf(held).terminal());
+    }
+
+    /** Whatever is here without a hold was made by nobody who may publish it. */
+    @Test
+    void aUnitThatStaysWithoutItsHoldIsNotPublished() {
+        fixture.runtime.isListed = true;
+        fixture.runtime.isHeld = false;
+
+        fixture.builds.publish(permitOf(held));
+
+        assertEquals("ready", rowOf(held).state());
+    }
+
     /** Another arm may have it whole on its disk, and a store that did not confirm it has nothing. */
     @Test
     void aBuildThatNoStoreConfirmedIsNotTaken() {

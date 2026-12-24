@@ -4,8 +4,9 @@
 -- permit_issued_at: with permit_id it names the one permit of a publication. One delivery attempt gets several permits.
 -- publish_from: where the publisher of this permit reads the build. Written once, before the publisher is made, so a
 --   recovery never takes the other place: a publisher that read the first one may have pushed already.
--- publisher_started_at: written after a publisher that reads the store was made, and right before it is started. From here
---   it may have pushed, whether its container can still be found or not.
+-- publisher_started_at: written after a publisher was made, and right before it is started. From here it may have pushed,
+--   whether its container can still be found or not.
+-- A row that an older worker claimed has a permit_id and no permit_issued_at: nobody knows whether its publisher started.
 ALTER TABLE runworker.work_run
     ADD COLUMN permit_issued_at TIMESTAMPTZ,
     ADD COLUMN publish_from TEXT,

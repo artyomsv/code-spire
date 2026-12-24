@@ -32,6 +32,9 @@ final class HeldBuildAdmission {
         }
         // A plan step never falls back to the base (M4 slice 3, A2): nothing is launched and nothing is bought.
         CheckpointStart start = new CheckpointStart(worker.runtime, worker.stored);
+        if (start.isOfAnotherArm(command)) {
+            return failed(command, RunFailureCause.RUNTIME_UNAVAILABLE, CheckpointStart.OF_ANOTHER_ARM);
+        }
         if (start.isUnanswered(command)) {
             return failed(command, RunFailureCause.RUNTIME_UNAVAILABLE,
                     "The build store that has the checkpoint gave no answer; nothing was started");
