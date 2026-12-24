@@ -199,7 +199,7 @@ class HeldBuildNextPermitTest extends HeldBuildCase {
             fixture.builds.publish(later(permit));
         });
 
-        assertTrue(logged.contains("its publisher was not removed"), logged);
+        assertTrue(logged.contains("what its publication left was not removed"), logged);
         assertTrue(logged.contains("the publisher of its last permit was not removed"), logged);
         assertFalse(logged.contains("test-store.example"), logged);
     }
