@@ -297,9 +297,14 @@ harness and satisfy `docs/factory/AGENT-IMAGE-CONTRACT.md`.
 **2. Choose it.** Repositories → Factory → How it builds → Agent image. The choice is part of what a person approves with the plan. Every build
 of that ticket uses it: each plan step, a retry, a fix, and the check commands. A later change in the build setup changes only tickets
 prepared after it. The other runs keep the harness's own image: reviews, replies, specifications, plans, `/fix` and runs started by hand.
-When a name is taken off the list, a build that needs it does not start (`toolchain_unconfigured`). List the name again, or choose another
-image in the build setup and prepare the ticket again: **Prepare again from the ticket** for a copied ticket, Readmit with **Regenerate
-specification and plan** for one that the factory wrote. A changed build setup alone does not change a prepared ticket.
+When a name is taken off the list, a build that needs it does not start and its ticket stops (`toolchain_unconfigured`). A changed build
+setup alone does not change a prepared ticket. There are two ways on:
+
+- **Keep the image.** List the name again, then press **Re-admit under current policy** on the ticket. This works for every stopped ticket.
+- **Use another image.** Choose it in the build setup, then re-admit the ticket. When the factory wrote its specification and plan, tick
+  **Regenerate specification and plan** before you re-admit. A copied ticket keeps its old image when it is re-admitted: press
+  **Prepare again from the ticket** while its approval before the build is open. When its plan and build need no approval, the build starts
+  at once with the old name and stops again, so list the name again instead.
 
 The model must run in the chosen image, and the form offers that image's models. When the factory writes the specification and the plan,
 the model and its level must also run in the harness's own image, because those two runs use it.
