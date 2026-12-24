@@ -59,6 +59,7 @@ abstract class WorkerStopCase extends BuildSlotsCase {
         send(REVIEW_LANE, review);
         await(() -> arm.started.size() == factory.size() + 1);
         List<String> before = rowsOf(factory);
+        beforeTheStop(factory);
 
         long begun = System.nanoTime();
         stops();
@@ -73,6 +74,11 @@ abstract class WorkerStopCase extends BuildSlotsCase {
         assertEveryCheckIsGivenUp(factory);
         assertNothingIsReportedOf(factory);
         assertTheReviewIsReported(review);
+    }
+
+    /** The rows were read already, so whatever happens here must not change one either. */
+    void beforeTheStop(List<RunCommand> factory) throws Exception {
+        // Most stops come without a warning.
     }
 
     void stops() {
@@ -159,8 +165,8 @@ abstract class WorkerStopCase extends BuildSlotsCase {
                 .filter(result -> !"RunStarted".equals(result.get("type").asText())).toList();
     }
 
-    /** All that the topic holds of one run now. */
-    private List<JsonNode> sent(String topic, String runId) throws Exception {
+    /** All that the topic holds of one key now: a run, or a worker. */
+    List<JsonNode> sent(String topic, String runId) throws Exception {
         List<JsonNode> sent = new ArrayList<>();
         try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(Map.of(
                 ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, brokers(),
