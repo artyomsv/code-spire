@@ -15,15 +15,23 @@ public final class WorkSourceException extends RuntimeException {
      */
     public WorkSourceException(String safeReason, boolean accessLost) { this(safeReason, accessLost, false); }
 
-    private WorkSourceException(String safeReason, boolean accessLost, boolean nothingWritten) {
+    WorkSourceException(String safeReason, boolean accessLost, boolean nothingWritten) {
         super(safeReason);
         this.accessLost = accessLost;
         this.nothingWritten = nothingWritten;
     }
 
-    /** Runs the reads an adapter makes before a write. A failure here proves that the write was never sent. */
+    /**
+     * Runs the reads an adapter makes before a write. A failure here proves that the write was never sent, and so does a
+     * caller that stopped waiting before the reads ended: see {@link WriteBoundary}.
+     */
     public static <T> T beforeWrite(Supplier<T> reads) {
-        try { return reads.get(); }
+        WriteBoundary.reading();
+        try {
+            T read = reads.get();
+            WriteBoundary.cross();
+            return read;
+        }
         catch (RuntimeException failure) {
             if (failure instanceof WorkSourceException safe) throw new WorkSourceException(safe.getMessage(), safe.accessLost, true);
             throw new WorkSourceException("The tracker could not be read; no write was sent.", false, true);

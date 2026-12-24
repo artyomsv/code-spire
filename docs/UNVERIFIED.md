@@ -2491,8 +2491,12 @@ webhook missed during downtime.
 Slice 6 adds a real PostgreSQL tracker outbox and a WireMock write that succeeds remotely before
 the client times out. A fresh dispatcher reads the durable uncertain claim and finds the exact
 comment marker, with one POST in the server journal. Missing recovery evidence leaves the effect
-uncertain; it never authorizes another write. A read that fails before the write is different: no write was sent, so the
-effect waits and is tried again (artyomsv/code-spire#621, WireMock only; a Jira transition still stays uncertain). This has not been measured against a live GitHub
+uncertain; it never authorizes another write. A read before the write that fails, or that has not ended after 20 seconds, is different: no
+write was sent and none can follow (`WriteBoundary`), so the effect is pending again (artyomsv/code-spire#621, WireMock and fakes only). Pending
+is not a promise to send: each try checks the row again. A preparation comment, a `phase` row, is refused
+(`current_policy_refused`) when the ticket still cannot be read then; a new generation refuses every row, and a takeover refuses a specification or a plan.
+A Jira transition does not say where its reads end, so it still stays uncertain, and so does a row whose
+process died after the claim. This has not been measured against a live GitHub
 token. Admission still emits only work notifications; later phase decisions enqueue tracker effects.
 
 ## Work-source GitLab label audit, hooks and writes (2026-09-13)

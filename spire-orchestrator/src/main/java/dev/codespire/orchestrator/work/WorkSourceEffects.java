@@ -15,8 +15,8 @@ import java.sql.*;
 import java.util.*;
 
 /**
- * One durable write claim. Uncertain outcomes are inspected, never blindly sent a second time. Only a write that the
- * adapter proves was never sent ({@link WorkSourceException#nothingWritten}) is tried again.
+ * One durable write claim. Uncertain outcomes are inspected, never blindly sent a second time. Only a write that is
+ * proved never sent ({@link WorkSourceException#nothingWritten}) is tried again.
  *
  * <p>Four classes of row (M4 land, spec §7.7, A1). A {@code phase} row is bound to the revision and phase that
  * enqueued it and to that phase's current policy mode. A {@code post_land} row is the ticket after land: enqueued
