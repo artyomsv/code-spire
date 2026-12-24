@@ -44,6 +44,7 @@ public class WorkReviewFixes {
     @Inject WorkItemStore store;
     @Inject WorkClock clock;
     @Inject WorkReviewFixRows rows;
+    @Inject WorkReviewRecheck recheck;
     @Inject ReviewFixFindings findings;
     @Inject WorkReviewFixModel models;
 
@@ -102,23 +103,23 @@ public class WorkReviewFixes {
                          WorkReviewFixRows.Base base) {}
 
     /**
-     * One batch for failed checks and a conflict. A conflict starts it also when no failed check is located: the merge gives
-     * the pull request a new CI run, which says again what fails. Caller has revalidated the skip or the
-     * wait and excluded live manual fixes under both locks. {@link #MANUAL_FIX_RUNNING} when one is still waited for; then
-     * the caller records that wait. No provider calls here.
+     * Caller revalidated the skip or conflict wait and excluded live manual fixes under both locks.
+     * A conflict alone can start a fresh batch, but cannot reopen a checks-left hand-off. {@link #MANUAL_FIX_RUNNING} when a
+     * manual fix is still waited for; then the caller records that wait. No provider calls here.
      */
     WorkItemTransitions.Outcome checks(Connection c, List<EventEnvelope> history, CheckRepair repair) throws SQLException, IOException {
         WorkReviewChecks.Evidence evidence = repair.evidence();
         List<WorkItemEvent> facts = WorkItemTransitions.facts(history);
         WorkItemEvent item = facts.getLast();
         String head = item.progress().execution().head();
-        WorkReviewFixHeads.release(c, item, head);
+        boolean eligible = recheck.replace(c, history, repair);
+        if (eligible) WorkReviewFixHeads.release(c, item, head);
         if (repair.cause() == CheckRepair.Cause.CONFLICT_WAIT) WorkReviewFixPush.conflicted(c, facts, repair.reviewId());
         else WorkReviewFixPush.ciFailed(c, facts, repair.reviewId());
         CheckLogNotices.record(c, item, evidence.logs());
-        boolean made = WorkReviewFixHeads.made(c, item, head);
+        boolean made = !eligible || WorkReviewFixHeads.made(c, item, head);
         if (made || repair.base() == null && !repair.checksLocated()) {
-            String reason = made ? repair.base() == null ? "review_fix_already_made" : "review_fix_conflict_already_tried"
+            String reason = made && (eligible || repair.checksLocated()) ? repair.base() == null ? "review_fix_already_made" : "review_fix_conflict_already_tried"
                     : evidence.outcome() == WorkReviewChecks.Outcome.UNLOCATED ? "review_fix_checks_unlocated" : "review_fix_checks_insufficient";
             WorkItemEvent next = WorkReviewFixLifecycle.handed(item, reason, item.progress().execution());
             store.appendDecision(c, history, next, "review-fix-evidence:" + item.progress().attemptId());
@@ -271,8 +272,7 @@ public class WorkReviewFixes {
     }
 
     /**
-     * Whether the item waited for a person's {@code /fix} on its current review attempt. Read from its history, so a later
-     * wait reason (a re-review in progress) cannot erase it.
+     * Whether this review attempt waited for a manual fix, even if its wait reason changed later.
      */
     static boolean waitedForManualFix(List<WorkItemEvent> facts, WorkItemEvent item) {
         for (WorkItemEvent event : facts)

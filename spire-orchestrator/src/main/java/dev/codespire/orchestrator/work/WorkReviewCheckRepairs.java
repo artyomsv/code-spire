@@ -77,7 +77,7 @@ public class WorkReviewCheckRepairs {
         Decision decision = new Decision(skip, measured);
         // The round lock owns a separate connection and outlives the item transaction's commit.
         rounds.holding(skip.observed().review(), () -> transitions.underLock(skip.item().workItemId(),
-                (c, history, item) -> still(c, item, decision) ? decide(c, history, decision) : null));
+                (c, history, item) -> still(c, history, decision) ? decide(c, history, decision) : null));
     }
 
     private record Decision(Skip skip, Measured measured) {}
@@ -112,7 +112,9 @@ public class WorkReviewCheckRepairs {
         if (!verdict.pullRequestOpen() || skip.waiting() && !verdict.conflicting()) return null;
         if (verdict.conflicting() && !verdict.merge().repairable()) return null;
         boolean conflict = verdict.conflicting() && verdict.kind() != ChecksVerdict.Kind.GREEN;
-        if (verdict.kind() == ChecksVerdict.Kind.RED || conflict && !verdict.red().isEmpty()) return checks.read(skip.item(), verdict.red());
+        if (verdict.kind() == ChecksVerdict.Kind.RED || conflict && !verdict.red().isEmpty()) {
+            return checks.read(skip.item(), verdict.red(), verdict.counts() == null ? null : verdict.counts().scope());
+        }
         return conflict || verdict.lasting() ? new WorkReviewChecks.Evidence(WorkReviewChecks.Outcome.INSUFFICIENT) : null;
     }
 
@@ -122,8 +124,12 @@ public class WorkReviewCheckRepairs {
                 && transitions.select(authority, item).equals(item.policy());
     }
 
-    private boolean still(Connection c, WorkItemEvent item, Decision decision) throws SQLException {
+    private boolean still(Connection c, List<EventEnvelope> history, Decision decision) throws SQLException {
+        WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
         WorkReviewStatusReader.Observation observed = decision.skip().observed();
+        if (WorkReviewRecheck.start(history) >= 0 && (!decision.skip().item().equals(item)
+                || !item.authority().sameDecisionAuthority(WorkItemTransitions.authority(decision.measured().authority().source()))))
+            return false;
         if (!WorkReview.sameAttempt(decision.skip().item(), item) || !WorkReview.reviewAuto(item)
                 || !transitions.current(c, decision.measured().authority())) return false;
         // Taken before the person's /fix is looked for and held until the batch's row commits.

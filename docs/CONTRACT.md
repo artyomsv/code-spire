@@ -580,7 +580,7 @@ A batch is in progress from its request until the review phase completes, a land
 `READMITTED` is written. It runs as a land fix does (`EntryMode.REVIEW_FIX`, `fixesPullRequest()`): the build and
 deliver `approve` gates are skipped, verify keeps its gate, and the run clones the item branch at the reviewed head
 and pushes to it with that head as the lease. What the rule blocks on starts a batch; every open finding of the review is a target, the blocking ones first, so none is left for a person. A batch is made
-at most once per generation and reviewed head (`work_review_fix`, V152); a second blocking review of the same head
+once per generation and reviewed head unless an eligible Recheck releases it (`work_review_fix`, V162). A second blocking review of the same head
 waits with `review_blockers_open`. A person's `/fix` is refused while a batch is fixing, and a batch waits with `review_fix_waits_for_manual_fix` while a
 `/fix` run of the review may still push. Both read under one transaction lock per review
 (`WorkReviewFixRows.lock`), and a `/fix` checks again after its run is queued. A `/fix` run
@@ -673,8 +673,9 @@ uses the bound build settings and verify policy, pushes to the original branch w
 failed head as the lease and returns to review with a new attempt and reviewer request.
 Each new head remains subject to the cumulative item limits.
 
-**Check repair evidence.** `WorkReviewChecks.read(item, red)` gets the failed checks of the gate's own verdict
-(`ChecksVerdict.red`) and uses the repository's bound reviewer to read their logs. It lists no checks itself. Each
+**Check repair evidence.** `WorkReviewChecks.read(item, red, scope)` gets the failed checks of the gate's own verdict
+(`ChecksVerdict.red`) and uses the repository's bound reviewer to read their logs. The gate selects the counted
+failures. In ALL scope the repair may omit a proven redundant summary before numbering targets. Each
 `FailedCheck` carries `logRef`, the handle of that very check's log, so a check is never looked up by its name: an
 optional check of another app with the same name is not a target, and two workflows that both name a job `test` are two
 checks. Only a cancelled run that a newer run of its workflow replaced is left out. A result that is neither passing
@@ -684,17 +685,59 @@ the check runs (`GitHubHeadChecks`, for the land path too) fails when GitHub sen
 reports, because rows that moved between two pages can hide a job. Revalidate the skipped run and delivery under the
 decision locks after reading evidence. The reader itself neither requests a run nor changes the item.
 
-The proposed fallback accepts a mixed batch when at least one failed job supplies a concrete
-error or failing test. Each other failure still has a blocking target marked “Diagnostics
-unavailable for this job.” An alternative diagnostic would have to come from a trusted provider
-endpoint for that exact job and head and would still be quoted as untrusted data. The current
-`CheckRun` name, conclusion and log handle alone cannot qualify. A generic exit code, an
-incomplete log read or no useful error across the whole batch cannot justify a repair. Without a useful error the
-outcome is `UNLOCATED` when every log and annotation list was read, and `INSUFFICIENT` when one was not.
+**Related job discovery.** The bound reviewer's `DiffSource.fetchRelatedFailures(repo, head, check)` is a
+metadata read separate from the gate and from log and annotation reads. Unsupported sources return a complete
+empty list. GitHub verifies the Actions app on the exact check run, then checks the job's ID, reviewed head
+and repository-scoped check-run link. Only the job's `run_id` selects the workflow run. The latest listing must
+contain the original failed job and fit in three pages of 100. Related failures must match the same repository,
+head, run and attempt. Job names remain untrusted. Each job carries separate log and annotation handles.
+Sharing a run alone proves no aggregation relationship. GitHub sets `aggregated` only for failed dependencies
+of a verified result-only job. It checks the run ID, attempt, repository, head and workflow path, then reads
+that file at the head. For a pull request the run must identify one matching pair of parents and the file
+must also be identical at the base. Push runs use the pushed head. Other events keep every blocker.
 
-The log reads have a 20-second budget. At most 12 failures fit. Each gets its own log tail request when a handle exists
-(256 KiB, or the CI log limit: `GET`/`PUT /api/settings/check-log-limit`, app setting `factory.check-log-limit-kib`, 16 to 4096), and one read
-of its check run's annotations (`FailedCheck.runRef`, `DiffSource.fetchCheckAnnotations`; failures among the first 100).
+After downloading the Contents response, the adapter accepts at most 128 KiB of workflow YAML
+for proof and limits nesting to 32. It rejects aliases, anchors,
+explicit tags, merges and duplicate keys. Every job in the listing must match a unique definition entry,
+including each literal numeric shard. The supported summary runs unconditionally with explicit dependencies
+and one named step that checks the joined results and exits on any non-success. That step must have failed
+and its name must differ from the runner phases `Set up job` and `Complete job`.
+Missing shards, skipped or cancelled dependencies, and extra work prevent grouping.
+
+Failed or ambiguous reads and truncated listings return incomplete evidence. An invalid candidate can also
+leave verified siblings with `complete=false`. Discovery alone neither adds targets nor removes blockers.
+
+When the gate actually counted required checks only, each failed check first uses its own log and failure
+annotations. Only a check without a concrete fact can request related jobs. If the provider verifies
+dependencies, only those jobs contribute. Otherwise the prompt identifies same-run failures as possible
+clues. Each contributor's name is checked separately against the reviewed head. Related facts require a
+tracked path or a JVM class matching a source filename in the reviewed commit's tree. The reader verifies and
+deduplicates log facts and annotations before applying the four-fact limit per contributing job.
+An unavailable or truncated tree leaves verification incomplete. Safe facts stay inside
+the counted check's fence, even if its name is withheld. Discovery stops after one level. The all-checks
+scope, including fallback when the branch has no requirements, uses only the counted jobs' direct evidence.
+A complete, untruncated read with no fact can prompt a metadata lookup. The repair omits a proven summary
+only when every failed dependency matches a counted failure by both handles and has a concrete fact.
+The gate still counts the summary. The remaining repair targets get contiguous numbers before storage and
+rendering. Leaving any of them blocks publication, as does an out-of-range report.
+
+One concrete fact can start a mixed batch. Independent failures remain blocking even without diagnostics.
+With no facts, complete diagnostic reads yield `UNLOCATED` and incomplete reads or
+discovery yield `INSUFFICIENT`. A generic exit code alone cannot start a repair.
+
+Definitions, tree verification, discovery, logs and failure annotations share 20 seconds. Direct jobs have first claim on the
+12 distinct job slots. Each log handle and each annotation handle is read once, including failed reads.
+The size notice counts unique fetched logs across direct and related jobs. Once all applicable logs
+are measured, an annotation failure does not prevent clearing an earlier size warning. The reader rejects an oversized
+set as a whole. Failure annotations come from the first 100 annotations on each check run.
+
+**CI log limit** (Settings → General, admin only). Each repair reads `factory.check-log-limit-kib` afresh.
+`PUT /api/settings/check-log-limit` accepts a whole `limitKib` from 16 through 4096 or `null` to clear it.
+The default is the last 4096 KiB per failed job. Saved limits, including 256, stay in effect until changed or cleared.
+An invalid or unreadable setting also uses 4096 KiB and logs a warning. `GET` returns `limitKib: null` for an absent,
+unreadable or invalid setting and sets `invalidStoredValue` only for an invalid row. Changing the setting leaves
+earlier log notices at the limit used for that read.
+
 Of the log only the steps that failed count: from `##[group]Run ` to `##[error]Process completed with exit code`; a log
 without that mark is read whole. From the end the reader keeps up to four facts per job, and only their structure: a source position
 with the tool's error code or a known phrase (`src/Main.ts:7 error TS2322`,
@@ -734,8 +777,27 @@ without a reason or a commit. The round records `review_fix_checks_left` and kee
 explanation encrypted. The dashboard shows only the unresolved numbers.
 A failed run uses `review_fix_run_failed` and a cancelled check repair uses `review_fix_stopped`.
 These outcomes hold the unpublished build, account for its usage once (including unknown cost)
-and return to `review / awaiting_input` on the delivered execution. Recheck cannot dispatch
-another batch on that head. Stop ends the item and leaves the pull request open.
+and return to `review / awaiting_input` on the delivered execution. Stop ends the item and leaves the pull request open.
+
+**Recheck after an unresolved check.** With Review set to auto, a person can use **Recheck and resume**
+on a completed `review_fix_checks_left` build. If a log was cut short, raise **CI log limit** in
+Settings → General first. The command needs the current item revision, unchanged authority, the open
+pull request on the reviewed head and enough remaining item allowance. A completed review on that
+head resumes normal review without releasing the held build. A replacement requires a skipped review. Unknown
+usage or an exhausted limit leaves the hand-off intact. A manual fix in progress prevents admission.
+
+The recorded dispatch, preparation, completed build, encrypted ready report, unresolved numbers,
+worker checkpoint and hold must agree. The worker may still be waiting for delivery or have acknowledged
+cancellation. Any delivery effect for that run, conflicting publication evidence or missing proof blocks
+the retry. The hold remains in force. A failure reason alone cannot authorize publication or another run.
+
+The new review attempt reads the live gate and diagnostics outside the decision locks. Only fresh
+actionable checks can start a replacement. The facts may be unchanged. Under lock the service checks
+the attempt, skipped round, head, scope, policy and publication evidence again. It supersedes the old
+round in the transaction that starts the new one. The item keeps both rounds, the original reason
+and LEFT numbers, and the cumulative usage. Duplicate commands and sweeps cannot buy another run.
+If diagnostics are insufficient or unlocated and no batch starts, a fresh explicit Recheck can
+try again subject to the same proof and limits. Other check repair hand-offs with a batch remain ineligible for this retry.
 
 `cs.registry-integration` carries `RepositoryRegistration`, keyed by registration UUID (not a
 review id). Its `type` discriminator is `RepositoryRegistration`; fields are `registrationId`,

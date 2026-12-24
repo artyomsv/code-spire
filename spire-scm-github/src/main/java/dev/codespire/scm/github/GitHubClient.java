@@ -39,7 +39,7 @@ public class GitHubClient {
 
     private final HttpClient http;
     private final ObjectMapper mapper;
-    private final URI baseUri;
+    final URI baseUri;
     private final String authorization;
     private final ForgeApiMeter meter;
     private final Duration limit;

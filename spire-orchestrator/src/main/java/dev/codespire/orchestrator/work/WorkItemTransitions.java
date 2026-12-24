@@ -27,6 +27,7 @@ public class WorkItemTransitions {
     @Inject WorkGateAnswers answers;
     @Inject dev.codespire.orchestrator.factory.FixPermissionService permissions;
     @Inject WorkVerifyNotPassed notPassed;
+    @Inject WorkReviewRecheck recheck;
     @Inject WorkRetryStores retryStores;
     public record Observation(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence, WorkArtifacts.Evidence artifacts,WorkPreparation preparation) {
         public Observation(WorkSourceRegistry.Source source,WorkPolicyRegistry.Policy policy,WorkEvidence evidence) {
@@ -62,7 +63,9 @@ public class WorkItemTransitions {
     }
 
     public Outcome resume(String id,long expectedRevision,boolean readmit) {
-        return advance(id,expectedRevision,observe(require(id)),readmit,null);
+        WorkItemEvent item=require(id);
+        if(!readmit && WorkReviewRecheck.retry(item,store))return recheck.resume(item,expectedRevision,observe(item));
+        return advance(id,expectedRevision,observe(item),readmit,null);
     }
 
     Outcome resumeControlled(String id,long expected,Observation observed,String subject,String note,String head) {
@@ -181,7 +184,7 @@ public class WorkItemTransitions {
                     if(!"active".equals(item.workflowStatus()))return new Outcome(409,"item_not_active",item);
                     if(!validExecution(item,result,mode))return new Outcome(409,"phase_evidence_mismatch",item);
                 } else {
-                    Outcome refused=readmit?WorkReadmission.readmitRefusal(c,history,item):recheckRefusal(item);
+                    Outcome refused=readmit?WorkReadmission.readmitRefusal(c,history,item):WorkReviewRecheck.refusal(item);
                     if(refused!=null)return refused;
                 }
                 WorkPolicy.Selection selection=select(observed,readmit?null:item);
@@ -285,18 +288,6 @@ public class WorkItemTransitions {
      */
     static WorkItemLifecycle.EntryMode entryMode(List<dev.codespire.contract.event.EventEnvelope> history) {
         return WorkStepLifecycle.entryMode(facts(history));
-    }
-    /**
-     * Why a recheck may not continue this item: it stopped or is running, so only readmission may; or land handed it
-     * over, where only Retry land goes on, with a note and the verified head (A3). Null when it may.
-     */
-    private static Outcome recheckRefusal(WorkItemEvent item) {
-        if(Set.of("active","waiting_approval","not_eligible","stopped","failed","retired","suspended","completed").contains(item.workflowStatus()))
-            return new Outcome(409,"explicit_readmission_required",item);
-        if(WorkItemLifecycle.landHandedOver(item))return new Outcome(409,"retry_land_required",item);
-        // A plan whose every step was empty has nothing left to build: a recheck would start a step past its end.
-        if(WorkStepLifecycle.NO_CHANGE.equals(item.reason()))return new Outcome(409,"explicit_readmission_required",item);
-        return null;
     }
     interface Locked {
         Outcome apply(Connection c,List<dev.codespire.contract.event.EventEnvelope> history,WorkItemEvent item) throws SQLException,java.io.IOException;

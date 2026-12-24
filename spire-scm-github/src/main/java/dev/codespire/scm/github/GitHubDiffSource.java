@@ -3,6 +3,7 @@ package dev.codespire.scm.github;
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.port.IdentitySource;
+import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.Author;
 import dev.codespire.contract.scm.CheckAnnotation;
@@ -207,6 +208,24 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
     @Override
     public LogTail fetchCheckLogTail(RepoRef repo, CheckRun check, int maxBytes) {
         return new GitHubCiReads(client).logTail(repo, check, maxBytes);
+    }
+
+    @Override
+    public List<String> fetchDiagnosticPaths(RepoRef repo, String commit) {
+        if (commit == null || !commit.matches("[a-fA-F0-9]{40}")) return null;
+        JsonNode response = client.getIdentityJson("/repos/" + repo.full() + "/git/trees/" + commit + "?recursive=1");
+        if (!response.path("tree").isArray() || response.path("truncated").asBoolean(true)) return null;
+        List<String> paths = new ArrayList<>();
+        for (JsonNode entry : response.path("tree")) {
+            if ("blob".equals(entry.path("type").textValue()) && entry.path("path").isTextual())
+                paths.add(entry.path("path").textValue());
+        }
+        return List.copyOf(paths);
+    }
+
+    @Override
+    public RelatedFailures fetchRelatedFailures(RepoRef repo, String head, FailedCheck check) {
+        return new GitHubRelatedFailures(client).read(repo, head, check);
     }
 
     @Override
