@@ -3,6 +3,8 @@ package dev.codespire.orchestrator.work;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.equalTo;
 
 import dev.codespire.contract.attention.AttentionView;
 import dev.codespire.contract.command.RunCommand;
@@ -118,6 +120,12 @@ abstract class WorkBuildStoreCase extends WorkPreparedFixture {
 
     long effects(UUID attempt, String condition) throws Exception {
         return count("SELECT count(*) FROM work_delivery_effect WHERE attempt_id = ? AND " + condition, attempt);
+    }
+
+    /** What the item page says about the delivery of its first build. */
+    void shownOnItem(RunCommand.ExecuteWorkRun command, String reason) {
+        given().get("/api/work-items/" + itemOf(command)).then().statusCode(200)
+                .body("builds[0].runId", equalTo(command.runId())).body("builds[0].deliveryReason", equalTo(reason));
     }
 
     List<AttentionView> bell() {
