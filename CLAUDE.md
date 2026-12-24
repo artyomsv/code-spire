@@ -568,7 +568,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `FactoryConfig.fix()` and `FixSwitchUpgrade` are for one release: remove both with the two variables in the next
   (docs/UNVERIFIED.md, "`/fix` as a repository setting").
 
-- **Land names what blocks it** (artyomsv/code-spire#655, V173, ADR-048 amended 2026-12-24; built, not live-proven). A land gate lists the
+- **Land names what blocks it** (artyomsv/code-spire#655, V174, ADR-048 amended 2026-12-24; built, not live-proven). A land gate lists the
   reviewer's open threads that `BlockingRule` does not count (`LandThreads`, stored encrypted on the gate, null when unreadable); after an approval
   in the dashboard, the only place that shows them, `WorkLandThreads` replies on them and resolves them, then the merge runs. Only the REVIEWER
   account may resolve one: a resolve by the factory account reads as a decline at the next review. Ask `holdsThreads` before every write on a
