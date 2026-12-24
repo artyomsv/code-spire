@@ -92,8 +92,8 @@ final class StoredWork {
     }
 
     /**
-     * The same at once for a build whose ready is stored, so that a disk is not kept for the next pass. A disk that cannot
-     * go now changes nothing about the build.
+     * The same at once for a build whose ready was sent, so that a disk is not kept for the next pass. By then a check, a
+     * next step or a permit may use the build: the lock of the build decides. A disk that cannot go now changes nothing.
      */
     void dropNow(RunResult.RunWorkReady ready) {
         boolean isInStore = ready.heldIn() != null && ready.heldIn().kind() == HeldIn.Kind.STORE;

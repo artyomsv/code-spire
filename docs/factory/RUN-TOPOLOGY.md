@@ -777,7 +777,7 @@ Pod G  "gate"    unit-<d>-gate          role=gate; seal, then spire-publish-held
          once more                      when its answer was lost: the first pod is removed, and the second gets no link
 confirm      the run worker asks the store for the object's size, and writes stored_at
 park         every pod, Secret and policy of the unit is deleted; the anchor and the claim stay
-drop         with stored_at written and the ready saved, the claim is deleted too; the anchor stays
+drop         with stored_at written, and after the ready was sent, the claim is deleted too; the anchor stays
    ... a decision, hours or days later; the worker may have restarted ...
 publishHeld  dev.codespire/publication-permit: <permit id> is written on the anchor, then
 Pod B  "publish" unit-<d>-publish       spire-publish-permitted: checks the head against the permit, pushes
@@ -808,7 +808,7 @@ worker that dies between the two leaves the unit to recovery, as it does during 
 The ready says `heldIn` = the store only after the run worker has seen the object with the size that the gate gave. Else it says the
 disk and why, and the claim stays.
 
-**A build without a claim** (artyomsv/code-spire#683). When the store has the build, the worker deletes the claim right after the ready is saved, and writes
+**A build without a claim** (artyomsv/code-spire#683). When the store has the build, the worker saves the ready, sends it, then deletes the claim, and writes
 `handoff_dropped_at`. With an `http` store it waits until the link of the upload has ended, 45 minutes or more, looks up an IPv4 address of the store for a clone, and opens the whole object; until then the readers use the disk. The unit is then its anchor alone, which carries the hold and the permit. Its readers mount no claim of it:
 
 | Reader | How it reaches the store | When the store is silent |
@@ -834,7 +834,7 @@ that has no permit on the anchor, and stops when that one still runs. The four p
 gate         spire-publish-held names the one bundle (store_bundle); it gets no link
 upload       spire-<d>-store, role store-upload: spire-handoff-store, /handoff read-only; at most 11 minutes; always removed
 confirm      the run worker asks the store for the object's size, and writes stored_at
-drop         with the ready saved: every container, volume and network of the run is removed; handoff_dropped_at
+drop         after the ready is saved and sent: every container, volume and network of the run is removed; handoff_dropped_at
    ... a decision, hours or days later ...
 publishHeld  spire-<d>-publish-<attempt>  mounts nothing of the build; it gets a link for reading and the data key
 ```
@@ -853,8 +853,9 @@ remembers what its publisher did. A worker that finds a publication that has not
 | `DISK` | null | not the whole unit, but its publisher | it is read to its end |
 | `DISK` | null | not the whole unit, and no publisher | `PUBLISHER_FAILED` with `PUBLICATION_UNKNOWN`. It never goes to the store then |
 
-A publisher that says `STORE_UNAVAILABLE` has pushed nothing. The row goes back to `ready` and the report is owed, in one transaction; then the container is removed; then
-the report is sent. When the container could not be removed, the next permit does it before it is claimed.
+A publisher that says `STORE_UNAVAILABLE` has pushed nothing. The row goes back to `ready` and the report is owed, in one transaction; then
+the report is sent; then the container is removed. When it could not be removed, a later pass of the run worker (`LeftPublishers`) or the next
+permit does it, the next permit before it is claimed.
 
 **A verify of a parked build (step 5, 2026-12-18).** One attempt is a claim of its own, `unit-<d>-verify-<a>` (`<a>` is
 8 hex digits of the attempt id's digest), and two pods that use it one after the other. Every object carries the unit's

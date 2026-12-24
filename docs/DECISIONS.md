@@ -91,7 +91,7 @@ everything reads it" above.
   only silent. A build that no store confirmed is read from the disk only. The disk is not first, because a claim that is bound to a
   dead node looks whole and its pod would never be placed. "Has the build" means the size that was confirmed: a cut object is never taken before a
   good disk. With an `http` store the disk is first, because until the disk goes somebody may have replaced the object.
-- **The disk goes when the ready is stored.** The run worker asks the store for the size once more, at that moment. Only the same size
+- **The disk goes when the ready is stored.** The run worker sends the ready first, because a removal may take minutes. Then it asks the store for the size once more. Only the same size
   as before frees the disk. No answer, another size or a refused delete keeps it, and a sweep tries again. By then the gate has ended for
   good, a second one included, so no gate can need the claim. The drop takes the lock of the build and is refused while anything uses it.
 - **With an `http` store the size is not enough.** Somebody on the network path can read the PUT link and replace the object with one of the same size. So

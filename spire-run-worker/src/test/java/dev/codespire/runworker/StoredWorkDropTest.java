@@ -42,18 +42,19 @@ class StoredWorkDropTest {
         assertEquals(List.of(run), base.builds.dropped);
     }
 
-    /** Not before the ready is stored, and not after another slot may use the build. */
+    /** A removal may take minutes, and nothing sends the result of a run that is still in hand. */
     @Test
-    void theDiskOfAReadyBuildIsFreedAtOnce() {
+    void theDiskOfAReadyBuildIsFreedOnceItsReadyIsSent() {
         base.builds.isConfirmed = true;
         base.builds.answer = StoreAnswer.THERE;
 
         base.execute();
 
-        int freed = base.events.indexOf("drop");
-        assertTrue(base.events.indexOf("build-result") < freed, base.events.toString());
-        assertTrue(freed < base.events.indexOf("preserve"), base.events.toString());
+        List<String> order = base.events.stream()
+                .filter(List.of("build-result", "preserve", "ack-result", "drop")::contains).toList();
+        assertEquals(List.of("build-result", "preserve", "ack-result", "drop"), order);
         assertInstanceOf(RunResult.RunWorkReady.class, base.reported.getLast());
+        assertEquals(List.of(run), base.builds.dropped);
     }
 
     @Test

@@ -53,21 +53,20 @@ public class WorkRunWorker {
         stored.learn(id,command.store(),command.startStore()); // Before the claim, which names the object only for a store it knows.
         HeldClaim claim=store.claim(command); // No ack until the command and shared M2 execute slot commit together.
         message.ack().toCompletableFuture().join();
-        if(claim.isClaimed()) {
-            active.enter(id);
-            build(command,claim);
-        } else {
-            // A refused build is stored finished with its result, so all that is left is to send it.
-            LOG.infof("run %s: nothing is built by this delivery (%s)",id,claim.answer());
-        }
-        if(!registry.isStopping())flushResults(); // A stored result waits for the next worker.
+        // A refused build is stored finished with its result, so all that is left is to send it.
+        if(!claim.isClaimed())LOG.infof("run %s: nothing is built by this delivery (%s)",id,claim.answer());
+        Optional<RunResult.RunWorkReady> built=claim.isClaimed()?build(command,claim):Optional.empty();
+        if(registry.isStopping())return RunExecution.DONE; // A stored result waits for the next worker, and so does its disk.
+        flushResults();
+        built.ifPresent(new StoredWork(this)::dropNow); // Only now: a removal may take minutes, and the ready must not wait for it.
         return RunExecution.DONE;
     }
 
-    /** Builds a claimed run and stores its result, unless the worker stops first: the next worker's recovery answers then. */
-    private void build(RunCommand.ExecuteWorkRun command,HeldClaim claim) {
+    /** Builds a claimed run and stores its result, unless the worker stops first: the next worker's recovery answers then. Returns a stored ready with a bundle. */
+    private Optional<RunResult.RunWorkReady> build(RunCommand.ExecuteWorkRun command,HeldClaim claim) {
         String id=command.runId();
         boolean isStored=false;
+        active.enter(id);
         try {
             RunResult result=WorkerStopped.after(()->registry.isAbandoned(id),()->launched(command,claim));
             if(cancelled(id) || store.revoked(command)) result=cancelledResult(command,result);
@@ -78,7 +77,7 @@ public class WorkRunWorker {
             // An empty ready holds no bundle (amendment 3): it supersedes nothing, and nothing can start from it or publish it.
             if(result instanceof RunResult.RunWorkReady ready){
                 if(ready.empty())retireEmpty(command);
-                else {retireSuperseded(command);new StoredWork(this).dropNow(ready);} // Its gate ended and its ready is stored.
+                else {retireSuperseded(command);return Optional.of(ready);}
             }
         } catch(WorkerStopped stopped) {
             LOG.infof("run %s: the worker stops; this build is left to the next worker's recovery",id);
@@ -88,11 +87,11 @@ public class WorkRunWorker {
         } finally {
             // A build that a stop leaves keeps its ageing lease, and this process's own recovery passes it by.
             if(isStored || !registry.isAbandoned(id)) {
-                registry.forget(id);
-                leases.preserve(id);
+                registry.forget(id);leases.preserve(id);
                 active.leave(id); // Last: from here any slot may send the result, and a check may use the build.
             }
         }
+        return Optional.empty();
     }
 
     private RunResult launched(RunCommand.ExecuteWorkRun command,HeldClaim claim) {
