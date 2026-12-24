@@ -130,13 +130,16 @@ const PREPARATION_REASONS = new Set(['specification_required', 'artifacts_change
 
 /**
  * The one thing a person can do next, or null when the item waits on nobody. An open decision opens
- * in the side panel of the list itself, so approving never needs a second page.
+ * in the side panel of the list itself, so approving never needs a second page; the list behind it keeps `repo` and the
+ * search `q`.
  */
-export function nextAction(item: WorkItemRow, repo = ''): NextAction | null {
-  if (item.preparing) return null;
+export function nextAction(item: WorkItemRow, repo = '', q = ''): NextAction | null {
+  // A search found it by its row alone. Its page cannot be read either, so there is nothing to lead to.
+  if (item.preparing || item.reason === 'history_unreadable') return null;
   if (item.workflowStatus === 'waiting_approval' && item.gate?.state === 'OPEN') {
     const params = new URLSearchParams({ filter: 'needs-you', decide: item.id });
     if (repo) params.set('repo', repo);
+    if (q) params.set('q', q);
     return { label: `Review the ${item.gate.phase} decision`, to: `/work-items?${params}` };
   }
   // Unknown usage is a missing price or a missing measurement; the row cannot tell which, so it sends

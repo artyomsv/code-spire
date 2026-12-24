@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkItemIntakeIT extends WorkSourceParityCases {
     @Override WorkSourceType type() { return WorkSourceType.GITHUB; }
     private ListPage<WorkItemResource.View> list(String limit, String status) {
-        WorkItemResource.WorkItemListParams params = new WorkItemResource.WorkItemListParams();
+        WorkItemListParams params = new WorkItemListParams();
         params.offset = "0";
         params.limit = limit;
         params.status = status;

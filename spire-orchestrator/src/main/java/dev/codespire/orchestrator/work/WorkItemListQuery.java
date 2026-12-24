@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.orchestrator.web.ListPage;
 import dev.codespire.orchestrator.web.PageParams;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 import java.sql.Array;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -18,7 +19,8 @@ import java.util.TreeMap;
 import java.util.UUID;
 
 /**
- * Select the page before loading any event histories. Counts span every status in the same repository.
+ * Select the page before loading any event histories. Counts span every status in the same repository, whatever the search,
+ * as on the reviews list.
  *
  * <p>This is the one place that decides whether an {@code awaiting_input} item waits for the factory or for a person
  * (artyomsv/code-spire#613): the filter, the counts and the mark on each row all read {@link #UNDER_PREPARATION}.
@@ -47,6 +49,10 @@ class WorkItemListQuery {
     /** The status an item is filtered and counted by: its workflow status, or {@link #PREPARING}. */
     static final String LIST_STATUS = "CASE WHEN " + UNDER_PREPARATION + " THEN '" + PREPARING + "' ELSE workflow_status END";
     private static final String STATUSES = " AND (?::text[] IS NULL OR " + LIST_STATUS + " = ANY(?::text[]))";
+    private static final String ORDER = " ORDER BY updated_at DESC, id";
+
+    @Inject
+    WorkItemSearch search;
 
     ListPage<String> list(Connection connection, WorkItemSnapshot.Query query) throws SQLException {
         PageParams page = query.page();
@@ -56,9 +62,30 @@ class WorkItemListQuery {
         if (scoped && repository == null) return new ListPage<>(List.of(), 0, page.offset(), page.limit(), Map.of());
         Array filter = query.statuses() == null ? null : connection.createArrayOf("text", query.statuses());
         Filters filters = new Filters(repository, filter);
-        long total = total(connection, filters);
         Map<String, Long> counts = counts(connection, filters);
+        if (query.search() != null) {
+            List<String> found = search.matching(connection, candidates(connection, filters), query.search());
+            return new ListPage<>(cut(found, page), found.size(), page.offset(), page.limit(), counts);
+        }
+        long total = total(connection, filters);
         return new ListPage<>(ids(connection, filters, page), total, page.offset(), page.limit(), counts);
+    }
+
+    private static List<String> cut(List<String> ids, PageParams page) {
+        return ids.stream().skip(page.offset()).limit(page.limit()).toList();
+    }
+
+    /** Every item the repository and status filters select, in the order of the list. */
+    private List<WorkItemSearch.Candidate> candidates(Connection connection, Filters filters) throws SQLException {
+        List<WorkItemSearch.Candidate> candidates = new ArrayList<>();
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT id, issue_key" + filters.scope() + STATUSES + ORDER)) {
+            filters.bindAll(query);
+            try (ResultSet rows = query.executeQuery()) {
+                while (rows.next()) candidates.add(new WorkItemSearch.Candidate(rows.getString(1), rows.getString(2)));
+            }
+        }
+        return candidates;
     }
 
     /** Which of these items wait for the factory's own next step, by the rule the filter and the counts use. */
@@ -152,7 +179,7 @@ class WorkItemListQuery {
     private List<String> ids(Connection connection, Filters filters, PageParams page) throws SQLException {
         List<String> ids = new ArrayList<>();
         try (PreparedStatement query = connection.prepareStatement(
-                "SELECT id" + filters.scope() + STATUSES + " ORDER BY updated_at DESC, id LIMIT ? OFFSET ?")) {
+                "SELECT id" + filters.scope() + STATUSES + ORDER + " LIMIT ? OFFSET ?")) {
             int next = filters.bindAll(query);
             query.setInt(next, page.limit());
             query.setInt(next + 1, page.offset());

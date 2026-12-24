@@ -34,11 +34,13 @@ import org.jboss.logging.Logger;
 /**
  * Reads a few tickets again that a finished scan pass did not return (artyomsv/code-spire#643, ADR-043). A tracker says nothing
  * about a ticket that it leaves out of its list, for example a GitLab issue made confidential, so only a read of that ticket
- * shows whether the account may still see its title. {@link WorkTitleAccess} hides the title when that read is refused.
+ * shows whether the account may still see its title. {@link WorkTitleAccess} hides the title, and the labels with it, when that
+ * read is refused.
  *
- * <p>The ticket that was checked longest ago is first, so every shown title has its turn. A pass that asks for changes does not
- * return the unchanged tickets, so they have a turn too; after a full pass the ones it left out are first again. Only titles
- * are written: no decision and no event.
+ * <p>The ticket that was checked longest ago is first, so every stored title has its turn. A hidden one has it too: after a
+ * refusal of the whole source, or a new token, this is what brings back the title of a ticket that no list names. A pass that
+ * asks for changes does not return the unchanged tickets, so they have a turn too; after a full pass the ones it left out are
+ * first again. Only titles and labels are written: no decision and no event.
  *
  * <p>The reads are part of the scan's request budget (artyomsv/code-spire#638), and the scan leaves room for one round of them.
  * One long label history can still use that room, and a long pass may not end for many windows. So a round that had no room, or
@@ -54,9 +56,9 @@ class WorkTitleRecheck {
     private static final String PASS_ENDED = "SELECT 1 FROM work_source"
             + " WHERE id = ? AND scan_batch IS NULL AND scan_cursor IS NULL AND health = 'healthy'";
     /** A ticket checked after the previous round was returned by this pass, or read by something else since. */
-    private static final String LINE = "SELECT w.id, w.issue_id, w.issue_key, w.tracker_url" + WorkItemTitles.FROM
-            + " WHERE w.source_id = ? AND w.title IS NOT NULL AND (w.title_checked_at IS NULL OR w.title_checked_at <= ?) AND "
-            + WorkItemTitles.SHOWN + " ORDER BY w.title_checked_at NULLS FIRST, w.id LIMIT " + TICKETS_PER_PASS;
+    private static final String LINE = "SELECT w.id, w.issue_id, w.issue_key, w.tracker_url FROM work_item w"
+            + " WHERE w.source_id = ? AND w.title IS NOT NULL AND (w.title_checked_at IS NULL OR w.title_checked_at <= ?)"
+            + " ORDER BY w.title_checked_at NULLS FIRST, w.id LIMIT " + TICKETS_PER_PASS;
 
     @Inject
     DataSource dataSource;
@@ -193,7 +195,7 @@ class WorkTitleRecheck {
             WorkSource.Fetch read = answer.value();
             retryAt = read instanceof WorkSource.Fetch.Unavailable unavailable ? unavailable.retryAt() : answer.retryAt();
             answered = read instanceof WorkSource.Fetch.Found || read != null && read.accessLost();
-            if (read instanceof WorkSource.Fetch.Found found) keep(source, kept.id(), found.ticket().observedTitle());
+            if (read instanceof WorkSource.Fetch.Found found) keep(source, kept.id(), found.ticket().observedTitle().labelled(found.ticket().currentLabels()));
             else if (!answered) moveToTheEnd(kept.id());
         }
         // The reason stays out of the log, because it may quote the tracker.

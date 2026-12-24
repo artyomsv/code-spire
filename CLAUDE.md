@@ -615,15 +615,23 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   that cannot be stored undoes itself alone (savepoint as SQL: Agroal refuses `rollback(Savepoint)` in a JTA transaction) and never the
   decision beside it.
   `title_account` is the account and token that saw it: a title of another one is not served, so read the column through `WorkItemTitles` only.
-  Nor is it served while the source, its repository or its account is off, or while the tracker refuses the account (`title_refused`,
-  `work_source.titles_refused`): `WorkTitleAccess` marks that around every client of `WorkSourceRegistry.client`, so take no tracker client
+  Nor is it served while the source, its repository or its account is off, or until the account has seen the ticket after the newest
+  refusal (`TitleReadOrder`): `WorkTitleAccess` notes that around every client of `WorkSourceRegistry.client`, so take no tracker client
   another way, and give a new method of `WorkSource` a place there. A new adapter must pass `AccessLost` on in its fixed reasons,
   `ofTickets` (a 410 counts) for a ticket and the list only. A refused `fetch` asks the list once: a pending batch never reads it.
-  A list only leaves out a ticket that the bot may no longer read, so `WorkTitleRecheck` reads 3 omitted tickets after each finished scan pass, by
-  `title_checked_at`; it may write titles only, and stops at the first answer that is neither the ticket nor a refusal. Its reads are part of the
+  A list only leaves out a ticket that the bot may no longer read, so `WorkTitleRecheck` reads 3 omitted tickets, hidden ones too, after each finished scan pass, by
+  `title_checked_at`; it may write titles and labels only, and stops at the first answer that is neither the ticket nor a refusal. Its reads are part of the
   scan's budget (`WorkScanWaits.hasRoomFor`, then `spent` before each request), and a rate limit there pauses the scan. The scan stops at `WorkScanWaits.scanShare`, so a round still fits, and a round that
   was left out goes before a scan in the next window or 5 minutes after the last one (`beforeScan`; a window can begin inside a scan, so never ask for its start alone): work that takes from this budget must not be able to starve it.
   Never log it, put it in an event or read it for a decision. The list makes no tracker read. The body stays unstored.
+  **Labels and search** (artyomsv/code-spire#644, V180, ADR-043 amended; built, not live-proven): `work_item.labels` holds the names of all labels of the
+  ticket, encrypted under `work-item:<id>:labels`, written, compared and hidden with the title (`TicketTitle.labels`; null means "not a complete list" and
+  replaces nothing). A tracker list that gives the title must give the labels too. `POST /api/work-items/search` decrypts what the filters select, in memory
+  (`WorkItemSearch`): number, title, label names. It is a POST so that the words are in no request line: never put them in an address, SQL, a log line or
+  an exception. `WorkItemSearchSlots` lets 4 run at a time and answers 503 after 3 s, before a connection is taken. A found item of whose
+  history no view can be made is shown by its row (`UnreadableWorkItem`); the plain list still fails on it. A tracker read counts by when it began, by the database's clock. `TitleReadOrder` has the
+  one rule: shown when `title_seen_at` is later than `title_refused_at` and `work_source.titles_refused_at` (SQL function `title_shown`); never decide it another way. The three times only move
+  forward, and a list that leaves a ticket out, as a list of changes does with each unchanged one, moves none. `title_read_at` and `labels_read_at` say which read each value is from. The `Watched` client puts the time on every title, and a title without it is not stored. `counts` ignores the search. The cost is in docs/DATA-MODEL.md.
 
 - **A run's failure in parts** (artyomsv/code-spire#626, V178; built, not live-proven). `RunFailed.facts` (`RunFailureFacts`) carries the
   vendor's code and message, the session, the request id and `pushed`, where null is "not known": never turn a silent publisher into

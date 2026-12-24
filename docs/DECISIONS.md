@@ -1621,8 +1621,8 @@ forge for the title of every row on every visit, and a read that was slow or fai
   returns to an account whose token did not change shows what that same token saw.
 - **It is not shown where the live read would be refused.** While the source, its repository or its account is switched off, the title counts as
   none. When the tracker itself answers 401, 404, or a 403 that is no rate limit, or 410 for a ticket or the ticket list (GitHub, when Issues are switched off), the titles that this read covers are hidden: all of the source for
-  its repository, project or ticket list, one for a ticket. `WorkTitleAccess` sees this around the one client that every tracker read uses, and a later successful
-  read of the same thing shows them again. A rate limit, a timeout and a server fault hide nothing, because they say nothing about access. The
+  its repository, project or ticket list, one for a ticket. `WorkTitleAccess` sees this around the one client that every tracker read uses, and each comes back when the
+  account has seen that ticket again (the amendment for artyomsv/code-spire#644 below). A rate limit, a timeout and a server fault hide nothing, because they say nothing about access. The
   label audit alone hides nothing: the ticket is always read again right after it, and that answer decides.
 - **A refused ticket makes the same client ask the list, once.** A scan with a pending batch reads the next ticket and not the list. With GitHub Issues
   switched off that ticket answers 410 at each scan, while the repository still answers, so nothing would tell that all tickets are refused. The list decides:
@@ -1642,6 +1642,37 @@ forge for the title of every row on every visit, and a read that was slow or fai
 - **The item's page shows both titles when they differ.** Its heading is the stored title, and its Ticket section names the title that the
   tracker has now, so a rename that no scan has seen yet explains why the specification counts as changed.
 - **The body and the comments of a ticket stay unstored,** and so does its status.
+
+**Amended 2026-12-24, for label names and the search of the list (artyomsv/code-spire#644).** A person searches by ticket number, title and label name. So
+`work_item.labels` (V180) keeps the names of all labels of the ticket, encrypted under `work-item:<id>:labels`, and the orchestrator decrypts the titles and the labels
+of the items that the filters select, in memory and in the snapshot of the list.
+
+- **All labels are kept, not only the ones a policy maps.** An item's event has the labels that its policy saw, and leaves the others out. To read the labels from the
+  events would miss `customer-reported` on a ticket that `automation` admitted, and would let one damaged event stop a search.
+- **They follow every rule of the title above.** The same read of the tracker gives both, with no request of its own, so they share the account, the times that show or hide them and
+  the savepoint. A list that does not give all labels replaces none, so each value has its own time of the read it is from. They are a copy for the search and no evidence: the policy still reads the labels and their history from the tracker.
+- **A search key in the database was refused.** Keyed hashes of the words find whole words only, not a part of one. They also show in the clear which
+  tickets share a word and how often each word occurs, and they would need a backfill and a new hash of everything with a new key.
+- **The search uses the same reader as the screens,** so it finds a title exactly when the list shows it, and a label under the same conditions. Otherwise a person could guess the
+  title of a ticket that the tracker refuses, word by word.
+- **The words are ticket text, so they travel in the body of a POST that changes nothing.** Web servers and proxies log the address of a request, and the format of nginx's error log is
+  fixed. To cut the query out of each log was tried first and refused: it needs a rule in every log on the way, and one of them cannot have it. The words
+  stay in the dashboard's own address, after the `#`, which a browser does not send. They go into no exception, log line or SQL statement of the orchestrator.
+- **Four searches run at a time, and a waiting one holds no connection.** One change notice repeats the search of every open screen. Without a limit they could take all
+  connections from the factory and the other screens. A 503 that a person can try again is the smaller harm.
+- **One rule says when a title and its labels are shown: the account has seen the ticket after the newest refusal of the ticket and of its source.** It replaces the two flags of artyomsv/code-spire#643. A good list of the source
+  is not enough to show its tickets again, because it can leave out one that the account may no longer read. Only a read of the ticket, or a list that names it, counts.
+  - The rule needs three times, the good and the refused one of the ticket and the refused one of the source. The source has no time of a good list: when the ticket was seen after the
+    source's refusal, the source is readable.
+  - Each time is when the read began and not when it ended, because a slow answer can be an old one. It is the database's clock, because several orchestrators can read. The tracker's own time of the change cannot
+    do it: a refusal has none. Each only moves forward, in one statement, so it does not matter which of two reads is noted first.
+  - What is stored has times of its own. A read that carries no labels says that the account may see them, and not what they are.
+  - A list that is asked only because a ticket was refused shows nothing, also when it names that ticket: the refusal of the ticket is the more direct answer. The next scan decides.
+  - A hidden ticket has its turn in `WorkTitleRecheck`, or a closed one would never come back. So a deleted ticket takes a turn again and again; the 3 reads for each pass stay the bound.
+- **A found item whose history cannot be read is shown by its row.** That includes an event that can be read and lacks a field which the view needs. The words can bring it onto a page that the plain list would show without it. To leave it out would make the total and
+  the pages untrue, and to count it out would mean reading every history of every match.
+- **The cost grows with the list,** see docs/DATA-MODEL.md. When it becomes too much, keep the decrypted titles in the orchestrator's memory before adding
+  anything to the database.
 
 ---
 

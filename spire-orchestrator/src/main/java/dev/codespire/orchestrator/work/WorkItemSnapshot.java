@@ -6,6 +6,7 @@ import dev.codespire.orchestrator.factory.WorkItemCostReader.Costs;
 import dev.codespire.orchestrator.readmodel.ReadSnapshot;
 import dev.codespire.orchestrator.web.ListPage;
 import dev.codespire.orchestrator.web.PageParams;
+import dev.codespire.orchestrator.web.SearchText;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.Connection;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.jboss.logging.Logger;
 
 /**
  * What the work-item screens show together and what must therefore be of one moment: which items a page has, how each
@@ -25,9 +27,14 @@ import java.util.UUID;
  */
 @ApplicationScoped
 class WorkItemSnapshot {
+    private static final Logger LOG = Logger.getLogger(WorkItemSnapshot.class);
 
-    /** The items a page asks for. */
-    record Query(PageParams page, String[] statuses, String repository) {
+    /**
+     * The items a page asks for.
+     *
+     * @param search what the number, the title or a label name must have, or null for every item
+     */
+    record Query(PageParams page, String[] statuses, String repository, SearchText search) {
     }
 
     /**
@@ -37,9 +44,10 @@ class WorkItemSnapshot {
      * @param preparing the item waits for the factory's own next step, as {@link WorkItemListQuery} decides it
      * @param preparationHealth why the last automatic try failed, or null; while {@code preparing} is set, only a wait for a rate limit
      * @param title the ticket's title, or null when none is stored or it cannot be decrypted
+     * @param fallback the item as its row alone tells it, for when no view can be made of its history; only a search gives one
      */
     record Facts(String id, List<EventEnvelope> events, List<WorkItemResource.Build> builds, Costs costs, boolean preparing,
-                 WorkPreparationAttempts.Health preparationHealth, String title) {
+                 WorkPreparationAttempts.Health preparationHealth, String title, UnreadableWorkItem fallback) {
     }
 
     /** What is read once for every item of an answer. */
@@ -72,14 +80,22 @@ class WorkItemSnapshot {
     @Inject
     WorkItemTitles titles;
 
-    /** The queue, the run costs and the titles are each read once for the whole page. */
+    @Inject
+    WorkItemSearchSlots searches;
+
+    /** A search waits for its turn before it takes a connection. */
     Moment<ListPage<Facts>> page(Query query) {
+        return query.search() == null ? read(query) : searches.run(() -> read(query));
+    }
+
+    /** The queue, the run costs and the titles are each read once for the whole page. */
+    private Moment<ListPage<Facts>> read(Query query) {
         return moment(c -> {
             ListPage<String> ids = items.list(c, query);
             Shared shared = shared(c, ids.items());
             List<Facts> facts = new ArrayList<>();
             for (String id : ids.items()) {
-                facts.add(facts(c, id, shared));
+                facts.add(query.search() == null ? facts(c, id, shared) : found(c, id, shared));
             }
             return new ListPage<>(facts, ids.total(), ids.offset(), ids.limit(), ids.counts());
         });
@@ -106,7 +122,31 @@ class WorkItemSnapshot {
 
     private Facts facts(Connection c, String id, Shared shared) throws SQLException {
         return new Facts(id, store.history(c, id), builds(c, id), shared.prices().getOrDefault(id, Costs.EMPTY),
-                shared.preparing().contains(id), shared.preparationHealth().get(id), shared.titles().get(id));
+                shared.preparing().contains(id), shared.preparationHealth().get(id), shared.titles().get(id), null);
+    }
+
+    /**
+     * An item that a search found. A damaged history must not hide the other items of the page, and leaving the item out would
+     * make the total and the pages disagree with the rows. Whether a history that can be read is whole shows only when
+     * {@link WorkItemResource} makes the view, so the row is read for every item.
+     */
+    private Facts found(Connection c, String id, Shared shared) throws SQLException {
+        return new Facts(id, readable(c, id), builds(c, id), shared.prices().getOrDefault(id, Costs.EMPTY), shared.preparing().contains(id),
+                shared.preparationHealth().get(id), shared.titles().get(id), UnreadableWorkItem.read(c, id));
+    }
+
+    /** The history, or none when it cannot be read. */
+    private List<EventEnvelope> readable(Connection c, String id) throws SQLException {
+        try {
+            List<EventEnvelope> events = store.history(c, id);
+            if (events.isEmpty()) LOG.warnf("Work item %s has no history, so a search shows its row alone", id);
+            return events;
+        } catch (RuntimeException damaged) {
+            // Without the exception: the message of a parser can quote the event.
+            LOG.warnf("The history of work item %s cannot be read (%s), so a search shows its row alone", id,
+                    damaged.getClass().getSimpleName());
+            return List.of();
+        }
     }
 
     private static List<WorkItemResource.Build> builds(Connection c, String id) throws SQLException {

@@ -260,11 +260,11 @@ public class WorkSourceScanner {
         return pending;
     }
 
-    /** What the list says, so a ticket that needs no read of its own still gets its new title. */
+    /** What the list says, so a ticket that needs no read of its own still gets its new title and labels. */
     private static Map<String, TicketTitle> listedTitles(Scope scope, WorkPage<ListedIssue> page) {
         Map<String, TicketTitle> listed = new HashMap<>();
         for (ListedIssue candidate : page.items())
-            if (candidate.title() != null) listed.put(scope.id(candidate.issue()), candidate.title());
+            if (candidate.title() != null) listed.put(scope.id(candidate.issue()), candidate.title().labelled(candidate.labels()));
         return listed;
     }
 

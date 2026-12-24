@@ -34,7 +34,7 @@ class WorkIdleItemsTest extends WorkFixture {
     }
 
     private ListPage<WorkItemResource.View> listed() {
-        WorkItemResource.WorkItemListParams params = new WorkItemResource.WorkItemListParams();
+        WorkItemListParams params = new WorkItemListParams();
         params.offset = "0";
         params.limit = "200";
         params.repo = repository.toString();

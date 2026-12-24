@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @TestSecurity(user = "TEST-operator", roles = "spire-admin")
 class WorkItemCostsTest extends WorkCostFixture {
     private List<WorkItemResource.View> listedItems(String status) {
-        var params = new WorkItemResource.WorkItemListParams();
+        var params = new WorkItemListParams();
         params.offset = "0";
         params.limit = "200";
         params.status = status;

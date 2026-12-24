@@ -47,6 +47,8 @@ it('opens an open decision beside the list', () => {
   expect(nextAction(row({ workflowStatus: 'waiting_approval', gate }), 'TEST-repo')?.to)
     .toBe('/work-items?filter=needs-you&decide=TEST-item&repo=TEST-repo');
   expect(nextAction(row({ workflowStatus: 'waiting_approval', gate }))).toEqual({ label: 'Review the plan decision', to: '/work-items?filter=needs-you&decide=TEST-item' });
+  expect(nextAction(row({ workflowStatus: 'waiting_approval', gate }), '', 'TEST words')?.to)
+    .toBe('/work-items?filter=needs-you&decide=TEST-item&q=TEST+words');
   // A decision that is no longer open offers nothing to answer.
   expect(nextAction(row({ workflowStatus: 'waiting_approval', gate: { ...gate, state: 'SUPERSEDED' } }))).toBeNull();
 });

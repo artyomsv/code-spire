@@ -190,9 +190,22 @@ is every row in the line, and `workers` are those seen in the last 90 s. Each an
 item's names, land row, preparation health and settings are read a moment later. `GET /api/work-items` (each row) and
 `GET /api/work-items/{id}` have `title`, the ticket's title as it was last observed, from the same snapshot; it is null until then,
 when it cannot be decrypted, when the source's account or its token has changed since, while the source, its repository or its account is
-switched off, and while the tracker refuses that account the ticket or its repository. A refusal is noticed when the tracker is read, and a refused ticket makes that client ask the ticket list once: each scan pass
-reads 3 tickets again that its list left out (`WorkTitleRecheck`), a list of changes leaves out the unchanged ones too. The list then shows `issueKey`; the item's page shows
-the title that `GET /api/work-items/{id}/tracker` reads, and `issueKey` when that read gives none (artyomsv/code-spire#643). Both have `queue: {position, waiting, reason}`. `position` counts from 1 over every kind and repository.
+switched off, and from the moment the tracker refuses that account the ticket or its repository until the account has seen that ticket again: a read of it, or a list
+that names it, which began after the refusal. A refusal is noticed when the tracker is read, and a refused ticket makes that client ask the ticket list once: each scan pass
+reads 3 tickets again that its list left out, hidden ones too (`WorkTitleRecheck`); a list of changes leaves out the unchanged ones too. The list then shows `issueKey`; the item's page shows
+the title that `GET /api/work-items/{id}/tracker` reads, and `issueKey` when that read gives none (artyomsv/code-spire#643).
+`POST /api/work-items/search` searches the whole list (artyomsv/code-spire#644) for the same roles and with the same answer as `GET /api/work-items`. Its JSON body is
+`{q, status, repo, offset, limit}`: the last four are those of the `GET`, in the same form. It changes nothing. It is a `POST` because the words can quote a
+ticket and web servers log the address of a request. It keeps the items whose `issueKey`, shown `title`, or one of whose
+label names has the text anywhere, in either letter case. The text is plain: `%`, `_` and `.*` are ordinary characters. Several words are one text,
+not a list. A `#` in front is left out for `issueKey` only, so `#42` finds ticket 42. White space around `q` is removed; when more than 200 characters (UTF-16
+code units) are left it is a 400, and when none are left it is no search. `total`
+counts what was found. An item that the list leaves out (artyomsv/code-spire#638) is in neither the search nor its counts. `counts` ignores the search, as on `GET /api/reviews`: it says how many items each filter holds in that repository.
+The label names are all those of the ticket when it was last observed, also of labels that no policy maps. They are stored and hidden as the title is, so an item
+whose `title` is null for a reason of access is found by its number only. The answer does not give them.
+A found item whose history cannot be read, or whose events lack something that the item's view needs, keeps its place on the page and in `total`: it has what its row knows, the `reason` `history_unreadable`, no
+`events` and no policy, gate or progress. The `GET` fails on a page with such an item. Four searches run at the same time; one more waits up to 3 seconds and
+is then a 503 with `Retry-After` and a sentence. The list and the item have `queue: {position, waiting, reason}`. `position` counts from 1 over every kind and repository.
 `reason` is `no_run_worker` when workers are known and give no slot, else `waiting_for_slot`; it is derived at each read. `queue` is
 null when the item has no waiting row, when no worker ever reported, and when the item's first row is one of those at the
 front of the line that find a free slot. A position counts the rows ahead as sent and still at work, so it is a forecast: a run that ends, new work or a longer wait can

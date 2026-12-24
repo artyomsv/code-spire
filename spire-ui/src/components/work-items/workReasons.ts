@@ -19,6 +19,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   preparation_failed: 'The factory could not prepare this task. The log names what failed; it will try again shortly.',
   already_prepared: 'This task is already prepared.',
   work_item_unknown: 'That work item no longer exists.',
+  history_unreadable: 'The stored history of this item cannot be read, so only its ticket and its status are shown. The log of the orchestrator names the item.',
   specification_required: 'A specification is required before work can continue.',
   // Generated preparation (M4 slice 3): the factory writes these itself, so nobody is asked to prepare the task.
   specification_to_write: 'The factory will write the specification with the build model, from this ticket and the repository.',

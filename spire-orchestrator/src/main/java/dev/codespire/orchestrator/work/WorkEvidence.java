@@ -77,6 +77,11 @@ public record WorkEvidence(WorkIssueLocation issue, List<CurrentLabel> labels, S
         return fetch instanceof WorkSource.Fetch.Unavailable unavailable ? unavailable.retryAt() : null;
     }
 
+    /** What the work item keeps of the ticket: its title and the names of all its labels, or null when it was not read. */
+    TicketTitle observed() {
+        return title == null ? null : title.labelled(labels.stream().map(CurrentLabel::label).collect(java.util.stream.Collectors.toSet()));
+    }
+
     public static WorkEvidence collect(Supplier<WorkSource> factory, WorkIssueLocation issue, LabelEvent hint) {
         Request request = new Request(issue, hint, new AtomicInteger());
         FutureTask<WorkEvidence> task = new FutureTask<>(() -> read(factory.get(), request));
