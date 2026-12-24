@@ -7,8 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.objectstore.TestAddresses;
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ProxySelector;
+import java.net.Socket;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -162,5 +167,65 @@ class ConnectRelayTest extends StoredHandoffCase {
         int exit = HandoffStoreMain.run(upload(), stdout);
         assertTrue(proxy.asked.isEmpty());
         return exit;
+    }
+
+    /** An answer that never ends must not fill the memory of the clone. */
+    @Test
+    void aProxyThatAnswersWithoutEndOpensNoTunnel() {
+        proxy.answer = "HTTP/1.0 200 OK\r\nTEST: " + "a".repeat(8 * 1024);
+
+        StoreUnavailableException cut = assertThrows(StoreUnavailableException.class, () -> read(NAMED));
+
+        assertEquals(StoreUnavailableException.UNREACHABLE, cut.why());
+        assertEquals(0, store.requests);
+    }
+
+    private static Socket connected(String host, ConnectRelay relay) throws IOException {
+        Socket client = new Socket();
+        try {
+            client.connect(new InetSocketAddress(host, URI.create("http://" + relay.authority()).getPort()), 5_000);
+            client.setSoTimeout(10_000);
+            return client;
+        } catch (IOException refused) {
+            client.close();
+            throw refused;
+        }
+    }
+
+    /** Whoever can connect gets a way to the store, so no other machine may. */
+    @Test
+    void onlyThisMachineCanAskTheRelay() throws Exception {
+        try (ConnectRelay relay = ConnectRelay.to(GIVEN + ":39000", proxy.address())) {
+            assertThrows(IOException.class, () -> connected(TestAddresses.ofThisMachine(), relay).close());
+
+            connected("127.0.0.1", relay).close();
+        }
+    }
+
+    @Test
+    void aClosedRelayTakesNobodyAndCutsWhoIsThere() throws Exception {
+        ConnectRelay relay = ConnectRelay.to(GIVEN + ":39000", proxy.address());
+        try (Socket client = connected("127.0.0.1", relay)) {
+            long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            while (proxy.asked.isEmpty()) {
+                assertTrue(System.nanoTime() < deadline, "no tunnel was asked for");
+                Thread.onSpinWait();
+            }
+
+            relay.close();
+
+            assertTrue(isCut(client), "the connection stayed open");
+            assertThrows(IOException.class, () -> connected("127.0.0.1", relay).close());
+        }
+    }
+
+    private static boolean isCut(Socket client) throws IOException {
+        try {
+            return client.getInputStream().read() < 0;
+        } catch (SocketTimeoutException stillOpen) {
+            return false;
+        } catch (SocketException reset) {
+            return true;
+        }
     }
 }

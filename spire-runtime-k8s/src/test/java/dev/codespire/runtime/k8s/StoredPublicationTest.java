@@ -90,22 +90,46 @@ class StoredPublicationTest {
         assertEquals(List.of(PUSHED), lines);
     }
 
-    /** The scheduler says "volume" for a full node too, and nothing here waits for the build's disk. */
-    @Test
-    void aPodThatIsNotPlacedLeavesThePermitFree() throws Exception {
-        CompletableFuture<Finalization> publishing = publishing();
-        units.awaitPod(UnitNames.publisherPod(RUN));
+    private void thePodIsNotPlaced() {
         client.pods().inNamespace(NAMESPACE).withName(UnitNames.publisherPod(RUN)).editStatus(pod ->
                 new PodBuilder(pod).withNewStatus().withPhase("Pending")
                         .addNewCondition().withType("PodScheduled").withStatus("False").withReason("Unschedulable")
                         .withMessage("0/3 nodes are available: 3 node(s) exceed max volume count.")
                         .endCondition().endStatus().build());
+    }
+
+    private void thePodCannotBeRemoved() {
+        server.expect().delete().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + UnitNames.publisherPod(RUN))
+                .andReturn(403, new StatusBuilder().withCode(403).withReason("Forbidden").build()).always();
+    }
+
+    /** The scheduler says "volume" for a full node too, and nothing here waits for the build's disk. */
+    @Test
+    void aPodThatIsNotPlacedLeavesThePermitFree() throws Exception {
+        CompletableFuture<Finalization> publishing = publishing();
+        units.awaitPod(UnitNames.publisherPod(RUN));
+        thePodIsNotPlaced();
 
         assertFalse(publishing.get(60, TimeUnit.SECONDS).salvaged(), "not final: the permit is tried again");
 
         assertFalse(said(PublicationEnds.HANDOFF_LOST), lines.toString());
         assertNull(pod());
         assertNull(permitOnTheAnchor());
+    }
+
+    /** It may still be placed, and then it pushes: without its mark the next call would make a second one. */
+    @Test
+    void aPodThatIsNotPlacedAndCannotBeRemovedKeepsItsPermit() throws Exception {
+        thePodCannotBeRemoved();
+        CompletableFuture<Finalization> publishing = publishing();
+        units.awaitPod(UnitNames.publisherPod(RUN));
+        thePodIsNotPlaced();
+
+        publishing.get(60, TimeUnit.SECONDS);
+
+        assertTrue(said(PublicationEnds.UNKNOWN), lines.toString());
+        assertNotNull(pod());
+        assertEquals(PERMIT.toString(), permitOnTheAnchor());
     }
 
     /** The publisher says itself that the object is gone, and exits 3 before it pushes. */
@@ -182,8 +206,7 @@ class StoredPublicationTest {
     void theMarkGoesBeforeThePod() throws Exception {
         publisherPrints(PUSHED + "\n");
         endedWith(0);
-        server.expect().delete().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + UnitNames.publisherPod(RUN))
-                .andReturn(403, new StatusBuilder().withCode(403).withReason("Forbidden").build()).always();
+        thePodCannotBeRemoved();
 
         assertThrows(RuntimeCallFailedException.class, () -> takeBack(PERMIT));
 

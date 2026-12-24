@@ -89,7 +89,7 @@ class StoredUnitsTest {
     @Test
     void aPlainLinkWithoutAPrivateIpv4AddressIsRefused() {
         for (String address : new String[] {null, "", "198.51.100.9", "127.0.0.1", "169.254.169.254", "test-store.example",
-                "fd00::5", "10.5"}) {
+                "fd00::5", "fd00:0:0:0:0:0:0:5", "10.5"}) {
             assertEquals(Optional.of("store_link_not_usable"), refusalOf(StoredUnits.PLAIN_LINK, address), address);
         }
     }

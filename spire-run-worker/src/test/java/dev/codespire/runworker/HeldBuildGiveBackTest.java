@@ -10,6 +10,7 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkStoreUnavailable;
 import dev.codespire.runtime.UnitNotStartedException;
 import io.quarkus.test.junit.QuarkusTest;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -160,6 +161,38 @@ class HeldBuildGiveBackTest extends HeldBuildCase {
         fixture.builds.publish(permit);
 
         assertEquals("CANCELLED", failureOf(held).cause());
+        assertEquals(List.of(), reports());
+    }
+
+    /** Then the mark on the unit is the other permit's, or its publisher may have pushed. */
+    @Test
+    void aBuildThatIsNoLongerPublishedWithThisPermitTakesNothingBack() {
+        fixture.runtime.duringPublication = this::anotherPermitHasTheBuild;
+
+        fixture.builds.publish(permit);
+
+        assertEquals("publishing", rowOf(held).state());
+        assertEquals(List.of(), takenBack);
+        assertEquals(List.of(), reports());
+    }
+
+    private void anotherPermitHasTheBuild() {
+        try {
+            execute("UPDATE runworker.work_run SET permit_id=gen_random_uuid() WHERE run_id=?", held.runId());
+        } catch (SQLException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    /** With a link only a stop, or a stop that could not be read, keeps a publisher from its start. */
+    @Test
+    void aPublisherThatWasNotAllowedToStartIsAnEnd() {
+        fixture.runtime.publisher = mayStart -> failed("PUBLICATION_CANCELLED");
+
+        fixture.builds.publish(permit);
+
+        assertEquals("CANCELLED", failureOf(held).cause());
+        assertEquals(List.of(), takenBack);
         assertEquals(List.of(), reports());
     }
 

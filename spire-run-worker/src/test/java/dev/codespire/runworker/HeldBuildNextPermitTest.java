@@ -13,6 +13,8 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -100,5 +102,20 @@ class HeldBuildNextPermitTest extends HeldBuildCase {
         assertFalse(declined.isDeclined(permit));
         assertTrue(declined.isDeclined(waits), "it is not old");
         assertTrue(declined.isDeclined(later(permit)));
+    }
+
+    /** Every change of a held build waits for its lock, and a give-back is one. */
+    @Test
+    void aGiveBackWaitsForTheLockOfTheBuild() throws Exception {
+        assertTrue(publications.claim(permit));
+        Future<Boolean> returned;
+        try (LockHolder holder = new LockHolder(held)) {
+            returned = threads.submit(() -> declined.giveBack(permit));
+            until(() -> holder.waiting() == 1);
+            assertEquals("publishing", rowOf(held).state());
+        }
+
+        assertTrue(returned.get(30, TimeUnit.SECONDS));
+        assertEquals("ready", rowOf(held).state());
     }
 }

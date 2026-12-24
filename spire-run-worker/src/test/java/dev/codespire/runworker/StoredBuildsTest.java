@@ -187,4 +187,14 @@ class StoredBuildsTest {
         assertEquals(StoreAnswer.MISSING, stored.askAgain(RUN));
         assertEquals(2, asked);
     }
+
+    @Test
+    void theTextOfAFailureIsNotLogged() {
+        sizeFailure = new IllegalStateException("TEST https://test-store.example/TEST");
+
+        String logged = LoggedText.of(StoredBuilds.class, () -> assertFalse(stored.isWhole(RUN)));
+
+        assertTrue(logged.contains("IllegalStateException"), logged);
+        assertFalse(logged.contains("test-store.example"), logged);
+    }
 }

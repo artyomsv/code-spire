@@ -133,4 +133,15 @@ class StoredReadsTest extends StoredReadsCase {
         assertEquals("the build store's link could not be made (tls)",
                 assertThrows(UnitNotStartedException.class, this::read).detail());
     }
+
+    /** The link in the text was never registered, so no filter of the log knows it. */
+    @Test
+    void aLinkThatCannotBeMadeIsNotInTheLog() {
+        linkFailure = new IllegalStateException("TEST https://test-store.example/TEST?X-Amz-Signature=" + SIGNATURE);
+
+        String logged = LoggedText.of(StoredReads.class, () -> assertThrows(UnitNotStartedException.class, this::read));
+
+        assertTrue(logged.contains("IllegalStateException"), logged);
+        assertFalse(logged.contains(SIGNATURE), logged);
+    }
 }

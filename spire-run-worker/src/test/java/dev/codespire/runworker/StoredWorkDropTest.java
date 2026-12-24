@@ -165,4 +165,31 @@ class StoredWorkDropTest {
         assertTrue(base.events.contains("drop"));
         assertTrue(base.builds.dropped.isEmpty());
     }
+
+    /** One disk that the cluster keeps must not keep the disks of all other builds. */
+    @Test
+    void aDiskThatCannotBeFreedDoesNotStopThePass() {
+        base.builds.owedDrops = List.of(run, run);
+        base.builds.answer = StoreAnswer.THERE;
+        base.runtime.dropFails = new RuntimeCallFailedException("TEST cluster refused");
+
+        String logged = LoggedText.of(WorkRunWorker.class, base.worker::recover);
+
+        assertEquals(2, base.events.stream().filter("drop"::equals).count(), base.events.toString());
+        assertTrue(logged.contains("still on the disk"), logged);
+        assertFalse(logged.contains("TEST cluster refused"), logged);
+    }
+
+    @Test
+    void anArmThatRemovesNoDiskIsNotAskedForANewBuildEither() {
+        base.builds.isConfirmed = true;
+        base.builds.answer = StoreAnswer.THERE;
+        base.runtime.canDrop = false;
+
+        base.execute();
+
+        assertTrue(base.events.contains("build-result"));
+        assertEquals(0, base.builds.asked);
+        assertFalse(base.events.contains("drop"));
+    }
 }
