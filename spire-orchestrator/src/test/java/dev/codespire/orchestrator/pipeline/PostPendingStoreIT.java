@@ -10,9 +10,9 @@ import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.contract.review.Severity;
-import dev.codespire.contract.scm.RepoRef;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import javax.sql.DataSource;
@@ -43,8 +43,18 @@ class PostPendingStoreIT {
     @Inject
     DataSource dataSource;
 
-    private static String reviewId() {
-        return "review::TEST-WS/TEST-" + UUID.randomUUID() + "#7";
+    private final String fixtureId = "review::TEST-WS/TEST-" + UUID.randomUUID() + "#7";
+
+    @AfterEach
+    void removeTestRun() throws Exception {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement posts = c.prepareStatement("DELETE FROM review_post_pending WHERE review_id = ?");
+             PreparedStatement status = c.prepareStatement("DELETE FROM review_status WHERE review_id = ?")) {
+            posts.setString(1, fixtureId);
+            posts.executeUpdate();
+            status.setString(1, fixtureId);
+            status.executeUpdate();
+        }
     }
 
     private static PostComments post(String reviewId, String runToken, String message) {
@@ -69,7 +79,7 @@ class PostPendingStoreIT {
 
     @Test
     void terminalFailureRetainsEncryptedPostWithoutCredentialsOrDiff() {
-        String id = reviewId();
+        String id = fixtureId;
         PostComments sent = start(id);
         PostRun run = PostRun.of(sent);
         assertTrue(store.hold(sent));
@@ -88,7 +98,7 @@ class PostPendingStoreIT {
 
     @Test
     void replacementRetiresOnlyItsPredecessorAndRejectsLateWrites() {
-        String id = reviewId();
+        String id = fixtureId;
         PostComments old = start(id);
         PostRun previous = PostRun.of(old);
         assertTrue(store.hold(old));
@@ -110,7 +120,7 @@ class PostPendingStoreIT {
 
     @Test
     void aClaimSurvivesLostDispatchAndCannotRescheduleAReplacement() {
-        String id = reviewId();
+        String id = fixtureId;
         PostComments sent = start(id);
         PostRun run = PostRun.of(sent);
         assertTrue(store.hold(sent));
@@ -137,7 +147,7 @@ class PostPendingStoreIT {
 
     @Test
     void missingAndDamagedRowsStillBelongToPosting() throws Exception {
-        String id = reviewId();
+        String id = fixtureId;
         PostComments sent = start(id);
         PostRun run = PostRun.of(sent);
         assertTrue(store.hold(sent));
@@ -155,7 +165,7 @@ class PostPendingStoreIT {
 
     @Test
     void ciphertextOfAnotherRunWithTheSameAssociatedDataIsRejected() throws Exception {
-        String id = reviewId();
+        String id = fixtureId;
         assertTrue(store.hold(start(id)));
         String stale = stored(id).orElseThrow();
         PostComments next = start(id);
@@ -167,7 +177,7 @@ class PostPendingStoreIT {
 
     @Test
     void noRunTokenCannotDispatch() {
-        String id = reviewId();
+        String id = fixtureId;
         assertThrows(IllegalStateException.class, () -> store.hold(start(id).withRunToken(null)));
         assertTrue(stored(id).isEmpty());
     }
