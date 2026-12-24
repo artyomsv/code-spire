@@ -1063,6 +1063,19 @@ design is [the GitHub reviews specification](superpowers/specs/2026-10-15-github
   rejects a review for one bad anchor: post the body, then the findings one by one, then update the body.
 - **Idempotency.** The worker claims `REVIEW` and every anchor before any call, looks for a review an
   earlier attempt left on the forge, and marks the claim the moment the post returns.
+  *Amended 2026-12-24 (artyomsv/code-spire#727):* when the post is not confirmed (no answer, a server error, or an
+  accepted post whose answer could not be used), the worker looks for the review by its run marker in the same
+  command, up to 3 times, before it reports a failure. No look starts later than 60 seconds after the failure; the
+  last one may end later. So a review saved on the last try can complete its round, if a look finds it. A look that
+  fails is not "no review": the failure then says that the review may be on the pull request, and the next try looks
+  before it posts. A review that the forge confirmed, but whose comments cannot be read, is kept
+  (`CommentSink.ReviewThreadsUnread`); one whose comments are not all listed yet is looked at again in the same way. A
+  review that the mark names is kept when the forge cannot be read or does not list it. A failed update of the body fails
+  the try only when a finding has no known thread and the worker does not know that the review was sent with its comments. The worker keeps in the slot `REVIEW_FORM` whether the review was sent with its
+  comments or as a body only, so comments that the forge shows late are not posted a second time. The post of a review
+  may take 60 seconds (`CommentSink.REVIEW_POST_TIMEOUT`), and all pages of one look together 60
+  (`REVIEW_READ_TIMEOUT`), redirects and bodies included; every single GitHub request keeps its limit of 10. `LlmTimeoutBudget` counts the posts, the
+  paged reads and the looks.
 - **The factory asks.** After a delivered PR is ready, the factory requests the reviewer bot once per
   attempt and PR, with a receipt; a refusal is a receipt, never a wait.
 
@@ -3895,6 +3908,12 @@ that ran and failed, out of memory, a blocked egress and a harness run that time
 with no answer before their deadline are restarted. A wrong guess costs one paid run and the maximum bounds it. A claimed
 restart whose round the aggregate never accepted obeys the switch and the settings as they are now; only an accepted
 round is finished whatever they say.
+
+**Amended 2026-12-24 — a person's Re-run starts with every try (artyomsv/code-spire#727).** A Re-run on the same commit kept
+the counter of the round before it, so after a review that had used every try, the first temporary fault ended the
+Re-run. `markRerunStarted` now sets `attempt` to 1, as a new commit, a revived skip and an automatic restart already
+did. The charges do not depend on it: a charge is keyed by the commit and the run number (`CallRefs.reviewSlot`), and an
+automatic retry of one run keeps the worker's claims, so it still adds no charge.
 
 ---
 
