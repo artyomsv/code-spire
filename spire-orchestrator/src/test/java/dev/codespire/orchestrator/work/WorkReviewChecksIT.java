@@ -162,7 +162,7 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         requires("TEST-passing");
         observer.advance(id);
         untouched(id);
-        noDiagnostics();
+        noRepairDiagnostics();
     }
 
     @Test void aPullRequestClosedOnTheForgeIsNotRepaired() throws Exception {
@@ -242,19 +242,24 @@ class WorkReviewChecksIT extends WorkReviewChecksFixture {
         assertTrue(fixResource.get(id).rounds().isEmpty());
     }
 
-    @Test void aMissingRequiredCheckStillHoldsTheGateWithoutReadingFailures() throws Exception {
+    @Test void aMissingRequiredCheckStillHoldsTheGateWithoutReadingRepairDiagnostics() throws Exception {
         String id = delivered(61);
         failedChecks(id);
         requires("TEST-types", "TEST-missing");
         observer.advance(id);
         untouched(id);
-        noDiagnostics();
+        noRepairDiagnostics(11);
     }
 
-    private void noDiagnostics() {
+    private void noRepairDiagnostics(int... failedGateChecks) {
         // The gate lists /actions/runs to check whether a cancelled run was superseded.
         forge.verify(0, getRequestedFor(urlPathMatching("/repos/" + scope + "/actions/jobs/.*")));
         forge.verify(0, getRequestedFor(urlPathMatching("/repos/" + scope + "/actions/runs/.*")));
-        forge.verify(0, getRequestedFor(urlPathMatching("/repos/" + scope + "/check-runs/.*")));
+        // The REST gate summarizes each counted failure even when a missing check keeps the gate pending.
+        String checks = "/repos/" + scope + "/check-runs/";
+        forge.verify(failedGateChecks.length, getRequestedFor(urlPathMatching(checks + ".*")));
+        for (int check : failedGateChecks) {
+            forge.verify(1, getRequestedFor(urlEqualTo(checks + check + "/annotations?per_page=5")));
+        }
     }
 }
