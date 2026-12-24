@@ -74,6 +74,19 @@ public interface PublicationRuntime extends RunRuntime {
         return publishWindow();
     }
 
+    /**
+     * Whether {@link #publishHeld} can make its publisher without a pull of this image first. A pull can take longer than a
+     * permit lives. An arm that says no can do {@link #fetchPublisherImage} and {@link #takeBackPermit}.
+     */
+    default boolean hasPublisherImage(String image) {
+        return true;
+    }
+
+    /** Gets the image of a publisher, for as long as a pull may take. It throws when the image is not here afterwards. */
+    default void fetchPublisherImage(String image) {
+        // Nothing to get: the arm gets it when it makes the publisher.
+    }
+
     /** Whether this arm can do {@link #takeBackPermit}. While it cannot, a publication that found no build is over. */
     default boolean takesBackPermits() {
         return false;

@@ -64,7 +64,12 @@ publisher then read it from the bucket. No build is published twice, also when t
 - **A second Docker host on the same database.** Not supported (artyomsv/code-spire#680), and nothing refuses it.
 - **The upgrade and the rollback on Docker** in docs/HISTORY.md come from reading the code. A publication that an older worker had begun is tested as a row, not with that worker.
 - **Two arms on one database.** That a step of a build of the other arm fails `CHECKPOINT_MISSING`, that a retry starts from the base, and that no link is signed is tested with stand-ins and one query on a real database.
-- **A pull of the publisher image during a delivery.** The record age has room for its 10 minutes; no test pulls one that slowly.
+- **A pull of the publisher image at a delivery.** When the image is not on the host, the worker does not take the permit. It pulls the image beside its other work and gets a new
+  permit about each minute until then. This is tested on a real database with a stand-in for the arm; no slow pull ran. The item shows `build_store_unavailable` meanwhile, and for a minute the
+  orchestrator counts the store as silent, although only the image was missing. After a pull that failed, the next permit is taken and pulls once more, for 10 minutes at most: that delivery
+  ends as an expired permit when the image is nowhere.
+- **A build whose containers and networks were all pruned during a delivery.** When its publisher was started, the end is reported as `PUBLICATION_UNKNOWN`. This is tested with a stand-in for
+  the arm. When it was not started, the row stays in the run worker's table as `publishing` and the orchestrator ends the delivery when the permit ends.
 
 **What would settle it.** One work item on the local Docker stack with S3 selected and several plan steps, with the run worker killed once during a delivery and the store stopped once.
 

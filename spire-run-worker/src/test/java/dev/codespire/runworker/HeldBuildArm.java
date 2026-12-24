@@ -49,6 +49,9 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
     volatile boolean listFails;
     volatile boolean isWhole = true;
     volatile boolean isPublisherGone;
+    /** Whether the image of a publisher is here, and what a pull of it does. */
+    volatile boolean hasImage = true;
+    volatile Runnable duringPull = () -> { };
     /** Runs when the arm is asked whether a publisher is gone. */
     volatile Runnable beforeThePublisherIsLookedFor = () -> { };
     /** What the worker answered when a publisher was about to start. */
@@ -84,6 +87,8 @@ final class HeldBuildArm extends RunLauncherTest.FakeRuntime implements Publicat
 
     @Override public boolean unitOutlivesItsWork() { return isUnitKept; }
     @Override public boolean isWholeOnDisk(RunHandle run) { return isWhole; }
+    @Override public boolean hasPublisherImage(String image) { return hasImage; }
+    @Override public void fetchPublisherImage(String image) { duringPull.run(); }
 
     @Override public boolean publisherGone(RunHandle run, UUID permit) {
         beforeThePublisherIsLookedFor.run();

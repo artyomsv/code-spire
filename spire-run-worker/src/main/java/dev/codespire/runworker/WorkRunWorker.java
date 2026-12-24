@@ -40,6 +40,7 @@ public class WorkRunWorker {
     @Inject StoredReads reads;
     @ConfigProperty(name="spire.run.orphan-stale-after-seconds") long staleAfterSeconds;
     private final ActiveWork<String> active=new ActiveWork<>();
+    final PublisherImages images=new PublisherImages(this);
     /** Keys a publication's own credential apart from the build's, under the same run id. */
     static final String PUBLICATION_SECRETS=":publication";
 
@@ -120,7 +121,8 @@ public class WorkRunWorker {
         boolean isClaimed;
         try {
             stored.learn(request.runId(),request.store());
-            isClaimed=!new StoredWork(this).isUnanswered(request) && claimed(request,publication,unit.orElseThrow());
+            isClaimed=!new StoredWork(this).isUnanswered(request) && !images.isAwaited(request,publication)
+                    && claimed(request,publication,unit.orElseThrow());
         } finally {active.leave(request.runId());}
         flush(request.runId()::equals); // Before any removal: the orchestrator waits for the answer only while the permit lives.
         if(isClaimed)new HeldPublication(this,publication).cleanUp(request.runId());

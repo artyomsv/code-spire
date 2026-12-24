@@ -1053,6 +1053,21 @@ public final class DockerRunRuntime implements PublicationRuntime {
     }
 
     @Override
+    public boolean hasPublisherImage(String image) {
+        try {
+            client.inspectImageCmd(image).exec();
+            return true;
+        } catch (NotFoundException absent) {
+            return false;
+        }
+    }
+
+    @Override
+    public void fetchPublisherImage(String image) {
+        ensureImage(image);
+    }
+
+    @Override
     public boolean publisherGone(RunHandle handle, UUID permitId) {
         return storedPublication().isGone(handle, permitId);
     }

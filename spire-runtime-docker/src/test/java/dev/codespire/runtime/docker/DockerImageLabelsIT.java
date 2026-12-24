@@ -52,6 +52,18 @@ class DockerImageLabelsIT {
                 "learning what an image runs must not run it");
     }
 
+    /** A publication asks this first, because a pull can take longer than its permit lives. */
+    @Test
+    void thePublisherImageIsHereOnlyAfterItWasPulled() {
+        String missing = "spire-test-no-such-image-" + System.nanoTime() + ":never";
+
+        assertFalse(runtime.hasPublisherImage(missing));
+        assertThrows(RuntimeException.class, () -> runtime.fetchPublisherImage(missing));
+
+        runtime.fetchPublisherImage(StoredUnits.ALPINE);
+        assertTrue(runtime.hasPublisherImage(StoredUnits.ALPINE));
+    }
+
     /** An image that does not exist is a failure to REACH it, not an image that declares nothing. */
     @Test
     void anImageThatCannotBeReachedIsAFailureNotAnEmptyAnswer() {
