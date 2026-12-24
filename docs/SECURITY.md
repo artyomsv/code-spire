@@ -192,8 +192,8 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   was saved before uses its own keys, and a new path in the selected bucket takes those of the selected place. The card shows
   which one by the end of the access key. A typed key stays in its input and is cleared by a save. No key, no signed link and no text of the store reaches a log
   line or an exception: the client (`spire-object-store`) gives a named cause only.
-- **A finished build in a build store** (ADR-053, artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683 and artyomsv/code-spire#675). The agent's container gets no link, no key and no way to
-  the store. After it ended, a container of the publisher image encrypts one bundle and sends it. That container gets a signed
+- **A finished build in a build store** (ADR-053, artyomsv/code-spire#674, artyomsv/code-spire#682, artyomsv/code-spire#683 and artyomsv/code-spire#675). The agent's container gets no link and no key, on both
+  arms. On Kubernetes no network rule opens the store for it. After it ended, a container of the publisher image encrypts one bundle and sends it. That container gets a signed
   link to one object and the data key of one build, and never the store's keys: only the run worker holds those, signs the
   link, and gives it the time that the container may run. On Kubernetes that container is the gate of the build, which holds the
   forge's write credential too. The link and the data key are in the Secret of that one pod, made with it and deleted after it. They
@@ -202,7 +202,12 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
   the container that uses them. So who may use the Docker socket can read them with `docker inspect`, as the forge credential today: in the upload while it runs, in the
   container that prepares a check until the check is removed, in the publisher until the build is released, and in the init container of a build that started from this one for as
   long as that build is on this disk. The link has ended by then or ends soon; the data key does not end, and it opens only this one object. The agent has no
-  Docker socket. The network needs no rule there: these containers are on Docker's default bridge, and the agent is not.
+  Docker socket.
+  There is no network rule for the store on Docker, and the network does not protect the build there. The containers that use the store are on the default bridge. With
+  `SPIRE_RUN_EGRESS_MODE` `report` or `enforce` the agent is not on that bridge and has only its egress proxy. `report` lets it open any host on ports 443 and 80 through
+  that proxy, a store there too. `enforce` lets it open only the hosts that the run may open. With `off` the agent is on the bridge and can open a connection to the store's
+  address. So can the check commands of a repository with no internet setting, in every mode. None of them has a link, a data key or a key of the store, so none can read or write
+  an object of a private bucket.
   Three readers get a link that can only read, with the same data key: the clone of a build that starts from this one, the pod that
   prepares a check, and the publisher of a permit. The Secrets of the last two go with their pods. The Secret of the clone goes just after
   the agent has started, as its forge credential does, so for that moment both are in the cluster while the agent runs. The agent cannot

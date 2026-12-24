@@ -45,6 +45,10 @@ public class StoredReads {
     private static final Duration CLONE_BUDGET = Duration.ofSeconds(240);
     private static final Duration CHECK_BUDGET = Duration.ofSeconds(600);
     private static final Duration PUBLISHER_BUDGET = Duration.ofSeconds(120);
+    /** The same on an arm whose publisher may work for ten minutes: what is left is for the clone and the push. */
+    private static final Duration LONG_PUBLISHER_BUDGET = Duration.ofSeconds(480);
+    /** What such a publisher keeps of its permit for the clone and the push. */
+    private static final Duration AFTER_THE_READ = Duration.ofSeconds(60);
     /** Beside the time limit of a check: its pod needs time to start. */
     private static final Duration CHECK_START = Duration.ofMinutes(5);
     private static final Duration LEAST = Duration.ofSeconds(1);
@@ -88,8 +92,17 @@ public class StoredReads {
         }
         Duration left = Duration.between(Instant.now(), permitEnd);
         Duration open = left.isNegative() ? Duration.ZERO : left;
-        return Optional.of(link(heldRunId, new Use(open.plus(publishWindow()).plus(LEAST),
-                atMost(PUBLISHER_BUDGET, open.dividedBy(2)))));
+        return Optional.of(link(heldRunId, new Use(open.plus(publishWindow()).plus(LEAST), publisherBudget(open))));
+    }
+
+    /** @param open what is left of the permit */
+    private Duration publisherBudget(Duration open) {
+        return isUnitKept() ? atMost(PUBLISHER_BUDGET, open.dividedBy(2))
+                : atMost(LONG_PUBLISHER_BUDGET, open.minus(AFTER_THE_READ));
+    }
+
+    private boolean isUnitKept() {
+        return !(runtime instanceof PublicationRuntime publication) || publication.unitOutlivesItsWork();
     }
 
     private Duration publishWindow() {
@@ -101,8 +114,7 @@ public class StoredReads {
      * later look could give the other place, and a publisher that read the first one may have pushed already.
      */
     private boolean isPublishedFromStore(String heldRunId) {
-        boolean isKeptInItsRow = runtime instanceof PublicationRuntime publication && !publication.unitOutlivesItsWork()
-                && stored.confirmed(heldRunId).isPresent();
+        boolean isKeptInItsRow = !isUnitKept() && stored.confirmed(heldRunId).isPresent();
         if (!isKeptInItsRow) {
             return isReadFromStore(heldRunId, PublicationRuntime::isWholeOnDisk);
         }

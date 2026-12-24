@@ -291,9 +291,8 @@ saved with the same `pathStyle`, because it decides the host that is called. Els
 (`revision` is needed only for the saved keys, and an older one is 409), saves nothing,
 writes, reads and deletes one small object, asks for one that does not exist, and answers `ok` and `cause`: `unreachable`,
 `tls`, `access_denied`, `no_such_bucket`, `region_mismatch`, `cannot_tell_missing`, `address_refused` or `other`. The
-text of the store is never in an answer. A run worker on Kubernetes puts an encrypted copy of each finished build in the
-selected place, reads it from there and frees the disk of the build; one on Docker does not yet and keeps the disk. A build that could not
-be stored stays on its disk.
+text of the store is never in an answer. A run worker puts an encrypted copy of each finished build in the
+selected place, reads it from there and frees the disk of the build. A build that could not be stored stays on its disk.
 
 A key is added with `POST /api/llm-providers/{id}/keys` and changed with `PUT …/keys/{keyId}`: `label`, `apiKey`
 (write-only), `baseUrl`, `budgetMillicents`, `budgetResetDay`. `baseUrl` is the provider's address as the caller saw it,

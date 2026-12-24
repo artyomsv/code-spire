@@ -135,6 +135,9 @@ everything reads it" above.
 - **A permit that is given back:** the row first, then the container. The other order could leave a mark without a container, and that reads as "may have pushed".
 - **The permit of a stored build lives 300 seconds or more,** on both arms. The default of 30 is enough to push from a disk, not to download first. The orchestrator
   raises it for a build that it knows to be in a store. Rejected: a higher default for all, because the permit is also how long a push may still land after a stop.
+- **The publisher on Docker reads for longer than on Kubernetes:** until 60 seconds before its permit ends, and 480 seconds at most. An upload may take 600 seconds, and two minutes
+  for the download would leave some builds in the store for ever. This arm waits 600 seconds for the whole publication.
+
 **Consequences.** The orchestrator grows by the AWS SDK, and since artyomsv/code-spire#674 the run worker too. A store that is reached only through a proxy cannot be used, because a
 proxy looks names up itself and the check would see the proxy. A save does not need a passed test, so a wrong setting can be
 saved; the form warns. MinIO is no longer named as the store to install, because its repository is archived.

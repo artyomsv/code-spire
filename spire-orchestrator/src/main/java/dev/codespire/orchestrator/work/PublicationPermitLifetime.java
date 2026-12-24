@@ -21,7 +21,8 @@ public class PublicationPermitLifetime {
 
     /**
      * What a permit has at least when a build store has the build: its publisher downloads and opens the build first. The
-     * run worker gives that half of the permit at most, and two minutes.
+     * run worker on Docker lets it read until 60 s before the end, the one on Kubernetes for half of the permit and 120 s
+     * at most.
      */
     static final long STORED_FLOOR_SECONDS = 300;
 

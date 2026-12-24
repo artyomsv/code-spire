@@ -766,8 +766,9 @@ goes on from there, and the run page says why. The time of an upload does not co
   repeated. **Retry build** is refused, says that the store gives no answer, and the decision stays open; press it again later. The next plan
   step, and a retry that already waits for a slot, are sent when the store answers. One answer of the store counts for a minute.
   An `/approve` comment on the ticket is not taken then, and nothing on the ticket says so: write a new comment when the store answers. `/reject` works as always.
-- **An item waits, and the store answers.** The publisher has 2 minutes to download and open the build. A build that is too large for that, or an object that is damaged, is tried
-  again each minute and never delivered. The log of the run worker names the cause. Stop the item, and build it again, with **Disk** selected when the size is the cause.
+- **An item waits, and the store answers.** The publisher has about 4 minutes on Docker and 2 on Kubernetes to download and open the build. A build that needs longer, or an object that is damaged,
+  is tried again each minute and is not delivered. The log of the run worker names the cause. On Docker, `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS=540` on the orchestrator gives the longest time, 8 minutes; a push may then
+  also land that long after a stop. If that is not enough, stop the item and build it again with **Disk** selected.
 - **A store that goes silent just after a build was sent** still ends that build. A later plan step then opens the verify gate again. A retry
   of the first build, or of an item without plan steps, fails the item; Readmit builds again from the base.
 - **Keep the quota.** A waiting build needs no claim, but each build slot still needs two while it works. Leave room for builds whose

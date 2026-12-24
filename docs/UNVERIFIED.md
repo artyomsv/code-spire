@@ -42,15 +42,19 @@ from the bucket. No build is published twice, also when the run worker or the co
 - **On a Docker daemon** (`DockerKeptWorkIT`, `DockerStoredPublicationIT`): the upload container and what it gets, the drop, a publisher without a unit, the mark, a second
   call with one permit, and the removal after a give-back. The publisher is a stand-in script.
 - **On a Docker daemon with a SeaweedFS over `http`** (`StoredBuildDeliveryIT`): a build with nothing left on the daemon is published, checked, and used as the start of another build. A
-  permit that comes while the store is silent changes nothing, and the next one publishes. A publisher that is gone with its result is not made again.
+  permit that comes while the store is silent changes nothing, and the next one publishes. A publisher that is gone with its result is not made again
+  (`StoredBuildFaultIT`, and so are the next three). A build whose upload was refused is checked and published from its disk. A removal that was not written down is written by a later pass. A build whose object was
+  deleted ends with `CHECKPOINT_MISSING` and pushes nothing.
 - **On a real database with a stand-in for the arm** (`HeldPublicationRecoveryTest`, `HeldBuildWithoutUnitTest`): each row of the recovery table in docs/factory/RUN-TOPOLOGY.md.
 
 **What is open.**
 - **No live run** from a ticket to a pull request on Docker with S3 selected.
-- **A killed process.** The points between the choice of the place, the mark, the start and the give-back are tested as rows that a test made. No run worker process was killed at one of them.
+- **A killed process.** No run worker process was killed on Docker with a build store. Not run at all: a stop just after the upload container ended, and a stop after `stored_at` and before the ready. Then the
+  build counts as abandoned and is released later; that comes from reading the code. Tested only as a row or a container that a test made: an upload container that was left, a removal without
+  `handoff_dropped_at`, a claimed permit without a place, and the points between the choice of the place, the mark, the start and the give-back.
 - **A store that goes silent while the publisher reads it,** from the publisher's exit to the next permit, never ran in one piece on Docker. Each half is tested with a stand-in.
 - **`https`, a company CA and a company proxy** with a real upload container. An `http` store behind a proxy must be in `SPIRE_RUN_NO_PROXY`; that comes from reading the code.
-- **The time for a large build.** The publisher may read for 2 minutes. Nobody measured how large a build may be for that. A build that is too large, or an object that does not open, is
+- **The time for a large build.** The publisher on Docker may read until 60 seconds before its permit ends, which is 4 minutes at the default. Nobody measured how large a build may be for that. A build that is too large, or an object that does not open, is
   given back and tried again each minute. The item waits with `build_store_unavailable` until a person stops it.
 - **A volume that a later build still names.** The init container of a build that started from this one's disk stays as long as that build does. Docker should refuse to remove the volume until
   then, and the drop is tried again. This comes from reading about Docker and is not tested.

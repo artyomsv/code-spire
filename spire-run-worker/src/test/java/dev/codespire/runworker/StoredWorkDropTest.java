@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RuntimeCallFailedException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -188,6 +189,22 @@ class StoredWorkDropTest {
 
         assertTrue(base.events.contains("drop"));
         assertTrue(base.builds.dropped.isEmpty());
+    }
+
+    /** A store that hangs would otherwise hold up every removal that is owed. */
+    @Test
+    void aRemovalThatIsOwedComesBeforeTheStoreIsAsked() {
+        base.terminal = new RunResult.RunFailed(run, "CANCELLED", "TEST superseded", false, null, List.of());
+        base.state = "finished";
+        base.awaiting = List.of(new WorkRunStore.Held(base.command, null, "TEST-unit", "finished", base.ready, base.terminal,
+                null, Instant.now()));
+        base.builds.owedDrops = List.of(run);
+        base.builds.answer = StoreAnswer.THERE;
+
+        base.worker.recover();
+
+        int released = base.events.indexOf("released");
+        assertTrue(released >= 0 && released < base.events.indexOf("drop"), base.events.toString());
     }
 
     /** One disk that the cluster keeps must not keep the disks of all other builds. */

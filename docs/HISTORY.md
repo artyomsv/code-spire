@@ -4794,7 +4794,7 @@ reading the code of both versions.
    together for a moment, and the old one takes a build without a disk for a lost one. On Docker, stop the old run worker too before the new one starts.
 4. **Update the orchestrator, then the dashboard, then the run worker with its publisher image, all to one version.** With Helm all of
    this is one `helm upgrade`, which does not keep the order. Each side ignores a field that it does not know. An older orchestrator gives a permit of 30 seconds
-   on Docker. That is too short for a build in a bucket, so its delivery waits until the orchestrator is updated. While the orchestrator is
+   on Docker. That is too short for a build in a bucket, and an older orchestrator does not wait: it stops the item with `publication_permit_expired`. While the orchestrator is
    the older one, the dashboard cannot delete an earlier place. Then look that the run worker has one pod again. If not, scale it to 1.
    Helm 4 may refuse because of the scale by hand; then add `--force-conflicts`. This was not tried.
 5. **Check, then allow work again.** The orchestrator logged V169 and the run worker V9. The run worker is Ready, and
@@ -4862,7 +4862,9 @@ the builds that are left, you may go back earlier.
 needs no change here: the run worker of v0.5.0 reports its slots. The older one does not delete the objects: the new one does that when it is back, for builds that were released meanwhile too.
 
 **To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
-an older one cannot read. A deleted place has no keys, and the older setting page cannot read it. Then use the backup.
+an older one cannot read. A deleted place has no keys, and the older setting page cannot read it. Then use the backup. With S3 selected, first select Disk, let the new
+versions run on, and finish or stop the items whose builds are in the bucket, until the query above gives 0. The orchestrator of v0.5.0 stops the delivery of such a build
+when its permit ends.
 
 ## `/fix` as a repository setting (artyomsv/code-spire#625)
 

@@ -69,6 +69,30 @@ class StoredReadsWithoutUnitTest extends StoredReadsCase {
         assertSame(saved, reads.started(saved));
     }
 
+    private long budgetWith(long secondsLeft) {
+        return Long.parseLong(reads.forPublisher(RUN, Instant.now().plusSeconds(secondsLeft)).orElseThrow()
+                .get("SPIRE_STORE_BUDGET_SECONDS"));
+    }
+
+    /** The upload may take ten minutes, so the download needs more than the two minutes of the cluster. */
+    @Test
+    void aPublisherReadsUntilAMinuteBeforeItsPermitEnds() {
+        long budget = budgetWith(300);
+        assertTrue(budget > 230 && budget <= 240, budget + " s");
+        assertEquals(480, budgetWith(3600), "the arm waits ten minutes for the whole publication");
+        assertEquals(1, budgetWith(30));
+    }
+
+    /** A publisher of a build in a store works longer than another one of this arm. */
+    @Test
+    void theLinkOfAPublisherLivesAsLongAsItMayWork() {
+        arm.storedPublishWindow = Duration.ofSeconds(700);
+
+        reads.forPublisher(RUN, Instant.EPOCH);
+
+        assertEquals(Duration.ofSeconds(701), life);
+    }
+
     /** Its create may pull an image for minutes, and its clone comes after that. */
     @Test
     void theLinkOfACloneLivesAsLongAsTheArmMayNeedForIt() {

@@ -3,6 +3,7 @@ package dev.codespire.runtime.docker;
 import dev.codespire.runtime.RegistryCredential;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -87,6 +88,13 @@ class DockerRunRuntimeTest {
     @Test
     void aBuildWithNoInternetSettingKeepsTheDeployments() {
         assertTrue(new DockerRunRuntime().keepsInstalledInternet());
+    }
+
+    /** Links and record ages are made from these. Without them a link could end while its container still works. */
+    @Test
+    void theTimesOfAStoredBuildAreSaid() {
+        assertEquals(Duration.ofMinutes(10), new DockerRunRuntime().storedPublishWindow());
+        assertEquals(Duration.ofMinutes(11), new DockerRunRuntime().keepWindow());
     }
 
     /**

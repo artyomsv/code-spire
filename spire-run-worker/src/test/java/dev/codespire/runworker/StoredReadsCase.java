@@ -71,6 +71,13 @@ abstract class StoredReadsCase {
         }
 
         /** Null leaves what the arm says by default. */
+        Duration storedPublishWindow;
+
+        @Override public Duration storedPublishWindow() {
+            return storedPublishWindow == null ? super.storedPublishWindow() : storedPublishWindow;
+        }
+
+        /** Null leaves what the arm says by default. */
         Duration fetchWindow;
 
         @Override public Duration fetchWindow() {
