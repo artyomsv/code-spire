@@ -209,19 +209,28 @@ class StoredWorkTest {
         assertEquals("RUNTIME_UNAVAILABLE", assertInstanceOf(RunResult.RunFailed.class, base.terminal).cause());
     }
 
-    /** Nor from the base: that retry would end the other arm's build. A plan step is not told that its checkpoint is gone. */
+    /** The cause opens the gate of the step, so that the next try can ask for another start. */
     @Test
-    void aStartThatAnotherArmHoldsFailsAndLaunchesNothing() {
+    void aStepWhoseCheckpointAnotherArmHoldsHasLostIt() {
         base.builds.answer = StoreAnswer.THERE;
         base.builds.isForeign = true;
 
         execute(retry().requiringCheckpoint());
 
         assertEquals(0, base.launches);
-        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, base.terminal);
-        assertEquals("RUNTIME_UNAVAILABLE", failed.cause());
-        assertEquals(CheckpointStart.OF_ANOTHER_ARM, failed.detail());
-        assertEquals(0, base.builds.asked, "no store was asked for it");
+        assertEquals("CHECKPOINT_MISSING", assertInstanceOf(RunResult.RunFailed.class, base.terminal).cause());
+    }
+
+    /** A failed retry of a first build would fail its whole item. */
+    @Test
+    void aRetryWhoseCheckpointAnotherArmHoldsStartsFromTheBase() {
+        base.builds.answer = StoreAnswer.NO_ANSWER;
+        base.builds.isForeign = true;
+
+        execute(retry());
+
+        assertEquals(1, base.launches);
+        assertNull(base.launched.execution().startFromRunId());
     }
 
     /** The launch lists them again and fails with a cause. Without a result the build would be called abandoned later. */

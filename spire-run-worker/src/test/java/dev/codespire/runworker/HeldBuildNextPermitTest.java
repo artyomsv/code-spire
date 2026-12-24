@@ -101,6 +101,18 @@ class HeldBuildNextPermitTest extends HeldBuildCase {
         assertTrue(publications.claim(later(permit)));
     }
 
+    /** Its publisher is on that arm. When the row forgot it, its next publisher would only read the old end again. */
+    @Test
+    void aBuildOfAnotherArmIsClearedByItsOwnWorkerOnly() throws SQLException {
+        givenBack(permit);
+        execute("UPDATE runworker.work_run SET held_by='KUBERNETES' WHERE run_id=?", held.runId());
+
+        declined.clearGivenBack(held.runId(), (binding, attempt) -> takenBack.add(attempt));
+
+        assertEquals(List.of(), takenBack);
+        assertTrue(isLeft());
+    }
+
     @Test
     void aBuildWhosePublisherStaysIsStillLeft() {
         givenBack(permit);

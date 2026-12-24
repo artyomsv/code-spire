@@ -4914,6 +4914,7 @@ the builds that are left, you may go back earlier.
 
 **To go back with the run worker only,** start the older one with the publisher and proxy images of its own version. The table `run_worker`
 needs no change here: the run worker of v0.5.0 reports its slots. The older one does not delete the objects: the new one does that when it is back, for builds that were released meanwhile too.
+On Docker, let open deliveries end before you stop the new run worker, also with Disk selected.
 
 **To go back with the orchestrator,** no backup is needed while no earlier place was deleted in Settings: this change records no reason that
 an older one cannot read. A deleted place has no keys, and the older setting page cannot read it. Then use the backup. With S3 selected, first select Disk, let the new

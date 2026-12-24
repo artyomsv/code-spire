@@ -854,7 +854,7 @@ remembers what its publisher did. A worker that finds a publication that has not
 | `DISK` | set | the whole unit and its publisher | it is read to its end. When it was only made, it starts now |
 | `DISK` | set | no publisher | `PUBLISHER_FAILED` with `PUBLICATION_UNKNOWN`: it may have pushed |
 | `DISK` | set or null | not the whole unit, but its publisher | it is read to its end |
-| `DISK` | null | not the whole unit, and no publisher | `PUBLISHER_FAILED` with `PUBLICATION_UNKNOWN`. It never goes to the store then |
+| `DISK` | null | not the whole unit, and no publisher | nothing was started: the permit is given back, and the next one chooses again. When the mark comes meanwhile, the claim stays |
 
 A row that an older run worker claimed has no `permit_issued_at`. It counts as `DISK` with the mark set, because nobody knows whether its publisher started.
 With Disk selected the table is the same: the mark writes `DISK` into the row.

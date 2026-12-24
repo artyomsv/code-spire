@@ -15,7 +15,8 @@ import org.jboss.logging.Logger;
  * does: a refused build fails the item, and starting from the base keeps the retry the operator asked for.
  *
  * <p>A build store counts only on an arm that frees disks ({@link PublicationRuntime#dropsKeptWork}). Every other arm
- * mounts the disk of the earlier build, so an object in a store does not help it.
+ * mounts the disk of the earlier build, so an object in a store does not help it. Nor does an object of a build that another
+ * arm holds: only its own workers read it, so here it is a checkpoint that cannot be read, as its disk would be.
  */
 final class CheckpointStart {
     private static final Logger LOG = Logger.getLogger(CheckpointStart.class);
@@ -23,8 +24,6 @@ final class CheckpointStart {
     /** Corrects a retry prompt that promised the previous build's commits, when they cannot be read here. */
     static final String BASE_FALLBACK_NOTE = "\n\nNote: the previous build's commits are not available, so this build"
             + " starts again from the base, not from its last commit. Make the whole change, then fix what the checks found.";
-
-    static final String OF_ANOTHER_ARM = "Another runtime holds the build that this one starts from; nothing was started";
 
     private final RunRuntime runtime;
 
@@ -36,21 +35,12 @@ final class CheckpointStart {
     }
 
     /**
-     * A build store has the checkpoint, and another arm holds that build. Its own workers may start from it. Here it is not
-     * gone, so a retry does not start from the base for it.
-     */
-    boolean isOfAnotherArm(RunCommand.ExecuteWorkRun command) {
-        String previous = command.execution().startFromRunId();
-        return previous != null && readsStores() && stored.isOfAnotherArm(previous, runtime.type());
-    }
-
-    /**
      * The checkpoint is only in a build store, and that gives no answer. It may well be there, so it is not gone, and a
      * retry must not start from the base for it. A checkpoint that is still on the disk is read from there.
      */
     boolean isUnanswered(RunCommand.ExecuteWorkRun command) {
         String previous = command.execution().startFromRunId();
-        return previous != null && readsStores() && !isOnDisk(command)
+        return previous != null && readsStores() && !isOnDisk(command) && !isOfAnotherArm(previous)
                 && stored.askAgain(previous) == StoreAnswer.NO_ANSWER;
     }
 
@@ -76,7 +66,7 @@ final class CheckpointStart {
         if (isOnDisk(command)) {
             return true;
         }
-        if (!readsStores()) {
+        if (!readsStores() || isOfAnotherArm(command.execution().startFromRunId())) {
             return false;
         }
         return switch (stored.ask(command.execution().startFromRunId())) {
@@ -84,6 +74,10 @@ final class CheckpointStart {
             case THERE, NO_ANSWER -> true;
             case MISSING, ON_DISK -> false;
         };
+    }
+
+    private boolean isOfAnotherArm(String previous) {
+        return stored.isOfAnotherArm(previous, runtime.type());
     }
 
     private boolean readsStores() {

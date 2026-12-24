@@ -142,19 +142,20 @@ public class WorkRunStore {
                         && !finished.agentUnobserved(), result.runId());
     }
 
+    /** Only the arm that holds a build can say anything about its publication, so another one gets no such row. */
     public List<Held> unfinished() {
         List<Held> held = new ArrayList<>();
         try (Connection c=dataSource.getConnection(); PreparedStatement ps=c.prepareStatement(
                 """
-                SELECT * FROM runworker.work_run WHERE state IN ('building','publishing')
+                SELECT * FROM runworker.work_run WHERE state='building' OR (state='publishing' AND held_by=?)
                     OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.run_claim c
                         WHERE c.run_id=work_run.run_id AND c.slot='cancel'))
                     OR (state='ready' AND EXISTS (SELECT 1 FROM runworker.work_publication_revocation h
                         WHERE h.run_id=work_run.run_id AND h.binding=work_run.binding))
                 ORDER BY updated_at LIMIT 20
-                """);
-             ResultSet rows=ps.executeQuery()) {
-            while(rows.next())held.add(read(rows));
+                """)) {
+            ps.setString(1,arm());
+            try(ResultSet rows=ps.executeQuery()){while(rows.next())held.add(read(rows));}
         } catch(SQLException e){throw database(e);}
         return List.copyOf(held);
     }

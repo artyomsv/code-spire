@@ -64,6 +64,30 @@ class HeldPublicationRowTest extends HeldBuildCase {
         assertFalse(places.starts(permit));
     }
 
+    /** The publisher can be started between the look at the row and the give-back. */
+    @Test
+    void aPermitIsNotGivenBackAsUnstartedOnceItHasItsMark() {
+        assertTrue(places.starts(permit));
+
+        assertFalse(declined.giveBackUnstarted(permit));
+
+        assertEquals("publishing", rowOf(held).state());
+        assertFalse(declined.isDeclined(permit));
+    }
+
+    @Test
+    void aPublicationOfAnotherArmIsNotRecoveredHere() throws SQLException {
+        assertTrue(isUnfinished());
+
+        execute("UPDATE runworker.work_run SET held_by='KUBERNETES' WHERE run_id=?", held.runId());
+
+        assertFalse(isUnfinished());
+    }
+
+    private boolean isUnfinished() {
+        return runs.unfinished().stream().anyMatch(row -> row.execution().runId().equals(held.runId()));
+    }
+
     /** It wrote no time of the permit, and its publications go on after the upgrade. */
     @Test
     void theClaimOfAnOlderWorkerCanBeGivenBack() throws SQLException {

@@ -41,6 +41,8 @@ public class StoredReads {
 
     static final String BUDGET = "SPIRE_STORE_BUDGET_SECONDS";
 
+    static final String OF_ANOTHER_ARM = "Another runtime holds the build that this one starts from; nothing was started";
+
     /** Less than an init container may take (300 s), so a silent store is named as the reason. */
     private static final Duration CLONE_BUDGET = Duration.ofSeconds(240);
     private static final Duration CHECK_BUDGET = Duration.ofSeconds(600);
@@ -134,7 +136,7 @@ public class StoredReads {
             return unit;
         }
         if (stored.isOfAnotherArm(previous.orElseThrow(), runtime.type())) {
-            throw UnitNotStartedException.runtime(CheckpointStart.OF_ANOTHER_ARM);
+            throw UnitNotStartedException.runtime(OF_ANOTHER_ARM);
         }
         Map<String, String> store = link(previous.orElseThrow(), new Use(runtime.fetchWindow().plus(LEAST), CLONE_BUDGET));
         try {

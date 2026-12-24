@@ -159,8 +159,9 @@ class HeldPublicationRecoveryTest extends HeldBuildCase {
     }
 
     @Test
-    void aDiskThatIsCutWithItsPublisherIsNeverPublishedFromTheStore() {
+    void aDiskThatIsCutWithItsStartedPublisherIsNeverPublishedFromTheStore() {
         cutAfter(Place.DISK);
+        assertTrue(places.starts(permit));
         fixture.runtime.isWhole = false;
         fixture.runtime.isPublisherGone = true;
 

@@ -45,7 +45,7 @@ publisher then read it from the bucket. No build is published twice, also when t
   permit that comes while the store is silent changes nothing, and the next one publishes. A publisher that is gone with its result is not made again
   (`StoredBuildFaultIT`, and so are the next three). A build whose upload was refused is checked and published from its disk. A removal that was not written down is written by a later pass. A build whose object was
   deleted ends with `CHECKPOINT_MISSING` and pushes nothing.
-- **On a real database with a stand-in for the arm** (`HeldPublicationRecoveryTest`, `HeldDiskPublicationRecoveryTest`, `HeldBuildWithoutUnitTest`): each row of the recovery table in docs/factory/RUN-TOPOLOGY.md.
+- **On a real database with a stand-in for the arm** (`HeldPublicationRecoveryTest`, `HeldDiskPublicationRecoveryTest`, `HeldUnstartedPublicationTest`, `HeldBuildWithoutUnitTest`): each row of the recovery table in docs/factory/RUN-TOPOLOGY.md.
 
 **What is open.**
 - **No live run** from a ticket to a pull request on Docker with S3 selected.
@@ -63,7 +63,7 @@ publisher then read it from the bucket. No build is published twice, also when t
 - **The ended publisher of a delivery that failed for another reason.** It keeps the forge credential until the build is released, as with Disk selected: what it did is still read from it.
 - **A second Docker host on the same database.** Not supported (artyomsv/code-spire#680), and nothing refuses it.
 - **The upgrade and the rollback on Docker** in docs/HISTORY.md come from reading the code. A publication that an older worker had begun is tested as a row, not with that worker.
-- **Two arms on one database.** That a step or a retry of a build of the other arm fails before a link is signed is tested with stand-ins and one query on a real database.
+- **Two arms on one database.** That a step of a build of the other arm fails `CHECKPOINT_MISSING`, that a retry starts from the base, and that no link is signed is tested with stand-ins and one query on a real database.
 - **A pull of the publisher image during a delivery.** The record age has room for its 10 minutes; no test pulls one that slowly.
 
 **What would settle it.** One work item on the local Docker stack with S3 selected and several plan steps, with the run worker killed once during a delivery and the store stopped once.

@@ -14,6 +14,7 @@ import dev.codespire.secrets.WithoutText;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import org.jboss.logging.Logger;
 
 /** One claimed publication of a held build: its publisher is started or found again, observed, and recorded. */
@@ -57,6 +58,8 @@ final class HeldPublication {
         A_PUBLISHER,
         /** The same with its disk whole. A worker may have died just before the start: such a publisher is started now. */
         A_PUBLISHER_ON_ITS_DISK,
+        /** Its disk is cut and it has neither a mark nor a publisher: nothing was started, and the next permit may choose again. */
+        NEVER_STARTED,
         /** Its publisher may have pushed, and nobody can read it any more. */
         NOT_KNOWN
     }
@@ -169,8 +172,8 @@ final class HeldPublication {
 
     /**
      * Each start has a mark in the row, because other work on this host can remove ended containers, and then only the row
-     * knows. A build that was to be published from its disk never goes to the store: when that disk is not whole any more, its
-     * publisher is only read, with a mark or without.
+     * knows. One permit never changes its place: when the disk that it chose is not whole any more, a publisher that is here is
+     * only read, and one that is gone without a mark was never started.
      */
     private Earlier earlierOf(WorkRunStore.Held held, RunHandle handle) {
         if (publication.unitOutlivesItsWork()) {
@@ -182,11 +185,12 @@ final class HeldPublication {
         }
         boolean isFromDisk = chosen.orElseThrow().from() == PublicationPlaces.Place.DISK;
         boolean isDiskCut = isFromDisk && !publication.isWholeOnDisk(handle);
-        if (!isDiskCut && !chosen.orElseThrow().isStarted()) {
+        boolean isStarted = chosen.orElseThrow().isStarted();
+        if (!isDiskCut && !isStarted) {
             return Earlier.NOTHING;
         }
         if (isPublisherGone(held, handle)) {
-            return Earlier.NOT_KNOWN;
+            return isStarted ? Earlier.NOT_KNOWN : Earlier.NEVER_STARTED;
         }
         return isFromDisk && !isDiskCut ? Earlier.A_PUBLISHER_ON_ITS_DISK : Earlier.A_PUBLISHER;
     }
@@ -199,13 +203,15 @@ final class HeldPublication {
      * The build store gave no answer and nothing was pushed: the build waits again, and its next permit tries again. The row
      * is the decision. What the arm still keeps of this permit goes after the report ({@link #cleanUp}), and in any case
      * before the next one is claimed.
+     *
+     * @param giveBack changes the row, or says that this permit may not go back; then its claim stays
      */
-    private Optional<RunResult> givenBack(WorkRunStore.Held held, String reason) {
+    private Optional<RunResult> givenBack(WorkRunStore.Held held, String reason, Predicate<RunCommand.PublishWorkRun> giveBack) {
         String id = held.execution().runId();
         if (isStopped(held)) {
             return Optional.of(worker.cancelledResult(held.execution(), held.ready()));
         }
-        if (!worker.declined.giveBack(held.permit())) {
+        if (!giveBack.test(held.permit())) {
             return Optional.empty();
         }
         // Before the secrets are forgotten: the reason is the publisher's text.
@@ -221,6 +227,10 @@ final class HeldPublication {
         Earlier earlier = earlierOf(held, handle);
         if (earlier == Earlier.NOT_KNOWN) {
             return Optional.of(failed(held, NOT_KNOWN));
+        }
+        if (earlier == Earlier.NEVER_STARTED) {
+            // A thread of the last worker may start it right now: then its mark is there, and the next recovery reads that.
+            return givenBack(held, NOT_MADE, worker.declined::giveBackUnstarted);
         }
         Publisher publisher = earlier == Earlier.A_PUBLISHER ? onlyToRead(held) : publisherOf(held);
         PublisherOutcome outcome = new PublisherOutcome();
@@ -241,7 +251,7 @@ final class HeldPublication {
             }
             // It was here a moment ago. When it is gone now, nobody saw whether it had been started.
             return earlier == Earlier.A_PUBLISHER && isPublisherGone(held, handle)
-                    ? Optional.of(failed(held, NOT_KNOWN)) : givenBack(held, NOT_MADE);
+                    ? Optional.of(failed(held, NOT_KNOWN)) : givenBack(held, NOT_MADE, worker.declined::giveBack);
         }
         if (!end.salvaged()) {
             // A restarted publisher may already have written remotely. Keep its claim
@@ -254,7 +264,7 @@ final class HeldPublication {
     private Optional<RunResult> endedWithoutAPush(WorkRunStore.Held held, PublisherOutcome outcome) {
         // The last cause: an end that nobody read adds its own after it, and then the publisher may have pushed.
         if (outcome.failureCause().filter(STORE_UNAVAILABLE::equals).isPresent() && publication.takesBackPermits()) {
-            return givenBack(held, outcome.failureDetail());
+            return givenBack(held, outcome.failureDetail(), worker.declined::giveBack);
         }
         return Optional.of(failed(held,
                 outcome.failureCause().orElse("Publication was not observed") + ": " + outcome.failureDetail()));

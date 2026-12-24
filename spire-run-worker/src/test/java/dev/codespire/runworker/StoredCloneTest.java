@@ -68,7 +68,7 @@ class StoredCloneTest extends StoredReadsCase {
 
         UnitNotStartedException refused = assertThrows(UnitNotStartedException.class, () -> reads.started(from(RUN)));
 
-        assertEquals(CheckpointStart.OF_ANOTHER_ARM, refused.detail());
+        assertEquals(StoredReads.OF_ANOTHER_ARM, refused.detail());
         assertNull(life, "no link was signed");
     }
 

@@ -27,6 +27,10 @@ class FakeDeclinedPermits extends DeclinedPermits {
         return decline(request);
     }
 
+    @Override boolean giveBackUnstarted(RunCommand.PublishWorkRun request) {
+        return giveBack(request);
+    }
+
     @Override void clearGivenBack(String runId, BiConsumer<PublicationKey, UUID> takeBack) {
         RunCommand.PublishWorkRun left = uncleared.get(runId);
         if (left != null) {

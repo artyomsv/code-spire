@@ -9,30 +9,20 @@ import dev.codespire.contract.work.WorkRunBinding;
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.EnterpriseEnvironment;
-import dev.codespire.runtime.Finalization;
-import dev.codespire.runtime.HeldPublish;
 import dev.codespire.runtime.Mount;
-import dev.codespire.runtime.PublicationKey;
-import dev.codespire.runtime.PublicationRuntime;
-import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
-import dev.codespire.runtime.RuntimeType;
-import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import org.eclipse.microprofile.reactive.messaging.Message;
 
 /**
@@ -49,7 +39,7 @@ final class HeldBuildFixture {
     final List<String> events = new CopyOnWriteArrayList<>();
     final List<RunResult> reported = new CopyOnWriteArrayList<>();
     final Map<UUID, RunVerification.RunWorkVerified> checked = new ConcurrentHashMap<>();
-    final Runtime runtime = new Runtime();
+    final HeldBuildArm runtime = new HeldBuildArm(ids, events);
     final WorkVerifyWorker checks = new WorkVerifyWorker();
     final WorkRunWorker builds = new WorkRunWorker();
     /** When set, a check that has claimed waits here, before it has made anything. */
@@ -153,113 +143,6 @@ final class HeldBuildFixture {
             org.junit.jupiter.api.Assertions.assertTrue(latch.await(30, TimeUnit.SECONDS), "TEST waited 30 s in vain");
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
-        }
-    }
-
-    /** Its checks run until they are removed, as a pod does; one that {@code passes} names ends at once. */
-    final class Runtime extends RunLauncherTest.FakeRuntime implements PublicationRuntime {
-        final Map<UUID, CountDownLatch> live = new ConcurrentHashMap<>();
-        final Set<UUID> passes = ConcurrentHashMap.newKeySet();
-        final List<UUID> removals = new CopyOnWriteArrayList<>();
-        volatile boolean removalFails;
-        /** Runs inside each removal, before it takes effect. */
-        volatile Consumer<UUID> duringRemoval = attempt -> { };
-        /** Runs while the publisher of a permit works. */
-        volatile Runnable duringPublication = () -> { };
-        /** The last line of the publisher, which is told whether a new one may start. */
-        volatile Function<Boolean, String> publisher = mayStart -> PUSHED;
-        /** Runs when a permit is taken back. An arm that cannot do it has none. */
-        volatile Consumer<UUID> takesBack;
-        /** Runs while the kept work of a build is removed. */
-        volatile Runnable duringDestroy = () -> { };
-        /** Whether this arm keeps a unit, and the mark of a publication on it, for a build that a store has. */
-        volatile boolean isUnitKept = true;
-        volatile boolean isListed = true;
-        volatile boolean isWhole = true;
-        volatile boolean isPublisherGone;
-        /** What the worker answered when a publisher was about to start. */
-        final List<Boolean> marks = new CopyOnWriteArrayList<>();
-        /** Whether a publisher that is not here might be made. */
-        final List<Boolean> mayBeMade = new CopyOnWriteArrayList<>();
-        /** Runs when the arm is asked for the hold of a listed unit. */
-        volatile Runnable beforeTheHold = () -> { };
-        /** What a check that did not pass exits with: the code of a kill, as on Docker for a removed container. */
-        volatile int exitCode = 137;
-
-        /** The arm that the test profile's stores write on a build. */
-        @Override public RuntimeType type() { return RuntimeType.DOCKER; }
-
-        @Override public List<RunHandle> discoverUnits() {
-            return isListed ? ids.stream().map(id -> new RunHandle(id, "TEST-unit")).toList() : List.of();
-        }
-
-        @Override public boolean unitOutlivesItsWork() { return isUnitKept; }
-        @Override public boolean isWholeOnDisk(RunHandle run) { return isWhole; }
-        @Override public boolean publisherGone(RunHandle run, UUID permit) { return isPublisherGone; }
-
-        /** Marks as an arm does that keeps no mark of its own: only a publisher that it starts. */
-        @Override public Finalization publishHeld(RunHandle run, HeldPublish publish) {
-            BooleanSupplier allowed = publish.start().allowed();
-            if (!isUnitKept) {
-                mayBeMade.add(publish.start().mayBeMade().getAsBoolean());
-                if (allowed.getAsBoolean()) {
-                    marks.add(publish.start().marked().getAsBoolean());
-                }
-            }
-            return publishHeld(run, publish.binding(), publish.permitId(), publish.publication(), publish.lines(), allowed);
-        }
-
-        @Override public VerifyRun verifyHeld(RunHandle run, PublicationKey key, VerifyUnitSpec spec, BooleanSupplier mayContinue) {
-            if (passes.contains(spec.attemptId())) {
-                return new VerifyRun(HEAD, VerifyRun.Prepare.PREPARED, List.of(new VerifyRun.Check(0, 5, List.of())), false);
-            }
-            CountDownLatch check = live.get(spec.attemptId());
-            if (check != null) { // Null when it was removed before it could wait.
-                HeldBuildFixture.await(check);
-            }
-            return new VerifyRun(HEAD, VerifyRun.Prepare.PREPARED, List.of(new VerifyRun.Check(exitCode, 5, List.of())), false);
-        }
-
-        @Override public void removeVerify(RunHandle run, UUID attempt) {
-            removals.add(attempt);
-            duringRemoval.accept(attempt);
-            if (removalFails) {
-                throw new IllegalStateException("TEST daemon refused");
-            }
-            CountDownLatch check = live.remove(attempt);
-            if (check != null) {
-                events.add("check removed");
-                check.countDown();
-            }
-        }
-
-        @Override public RunHandle createHeld(RunUnitSpec spec, PublicationKey key) {
-            throw new AssertionError("the fake launcher creates no unit");
-        }
-
-        volatile boolean isHeld = true;
-
-        @Override public boolean publicationHeld(RunHandle run) {
-            beforeTheHold.run();
-            return isHeld;
-        }
-
-        @Override public Finalization publishHeld(RunHandle run, PublicationKey key, UUID permit, RunUnitSpec spec,
-                Consumer<String> lines, BooleanSupplier mayStart) {
-            events.add("published with " + live.size() + " checks");
-            duringPublication.run();
-            String said = publisher.apply(mayStart.getAsBoolean());
-            said.lines().forEach(lines);
-            boolean isStarted = !said.contains("PUBLICATION_CANCELLED");
-            return isStarted ? Finalization.salvaged(0, "TEST exited") : Finalization.faulted("TEST not started");
-        }
-
-        @Override public boolean takesBackPermits() { return takesBack != null; }
-        @Override public void takeBackPermit(RunHandle run, PublicationKey key, UUID permit) { takesBack.accept(permit); }
-
-        @Override public void destroyHeld(RunHandle run, PublicationKey key) {
-            events.add("destroyed with " + live.size() + " checks");
-            duringDestroy.run();
         }
     }
 

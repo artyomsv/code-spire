@@ -134,9 +134,11 @@ everything reads it" above.
   The mark (`publisher_started_at`) is written after the container was made and just before
   it is started. A container that was only made has done nothing, so a failed create costs nothing. From the mark on the publisher may have pushed, and is only read. When it
   is gone, for example after `docker container prune`, the delivery ends as `PUBLICATION_UNKNOWN`. Nothing is published a second time.
-  A publication that a worker without these columns had claimed counts as marked, because nobody knows.
-- **Only the arm that holds a build reads it, a clone too.** The store would give the build to every worker, but the arm that holds it also ends it. A step or a retry on another
-  arm fails with `RUNTIME_UNAVAILABLE` before a link is signed. It does not start from the base, because that would end the earlier build.
+  A publication that a worker without these columns had claimed counts as marked, because nobody knows. No mark means that nothing was started: when the disk and the publisher
+  are gone then, the permit goes back. The give-back asks for the missing mark in the same statement, because a start may come meanwhile.
+- **Only the arm that holds a build reads it, a clone too.** The store would give the build to every worker, but the arm that holds it also ends it. On another arm
+  its checkpoint cannot be read, as with Disk: a step fails `CHECKPOINT_MISSING` and a retry starts from the base. No link is signed there. Rejected: `RUNTIME_UNAVAILABLE`. It
+  fails the whole item for the retry of a first build, and a later step would ask for the same start for ever.
 - **A disk goes only after the orchestrator has the ready of the build.** The row says so (`ready_sent_at`), and each removal asks it, on both arms. A ready that was not sent is sent again by each pass.
 - **A permit that is given back:** the row first, then the container. The other order could leave a mark without a container, and that reads as "may have pushed".
   The ended container holds the forge credential, and no other permit may come. So each pass of the run worker also removes the ones that a dead worker or a refusal left.

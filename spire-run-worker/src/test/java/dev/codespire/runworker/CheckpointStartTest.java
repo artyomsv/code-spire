@@ -239,18 +239,21 @@ class CheckpointStartTest {
         assertEquals(PREVIOUS, start.readable(retry()).execution().startFromRunId());
     }
 
+    /** Only that arm reads it. Another cause than "gone" would fail the item of a retry, and end every later try of a step. */
     @Test
-    void aStoredBuildThatAnotherArmHoldsIsNamed() {
-        stored.isForeign = true;
-        assertFalse(new CheckpointStart(arm(), stored).isOfAnotherArm(retry()), "an arm that reads no store has its own answer");
+    void aStoredCheckpointThatAnotherArmHoldsCannotBeReadHere() {
         drops = true;
-        CheckpointStart start = new CheckpointStart(arm(), stored);
+        found = false;
+        stored.isForeign = true;
+        for (StoreAnswer answer : List.of(StoreAnswer.THERE, StoreAnswer.NO_ANSWER)) {
+            stored.answer = answer;
+            CheckpointStart start = new CheckpointStart(arm(), stored);
 
-        assertTrue(start.isOfAnotherArm(retry()));
-        assertTrue(start.isOfAnotherArm(retry().requiringCheckpoint()));
-        assertFalse(start.isOfAnotherArm(FIRST));
-        stored.isForeign = false;
-        assertFalse(start.isOfAnotherArm(retry()));
+            assertFalse(start.isUnanswered(retry()), answer.name());
+            assertTrue(start.gone(retry().requiringCheckpoint()), answer.name());
+            assertNull(start.readable(retry()).execution().startFromRunId(), answer.name());
+        }
+        assertEquals(0, stored.asked);
     }
 
     @Test
