@@ -4924,7 +4924,7 @@ saved the review with its 56 inline comments, but the answer was lost, no try wa
   (`UncertainPost`). A review it finds completes the round, and no second one is posted. A look that fails is never
   read as "no review". For that reason a failed look-up of the bot's login now fails the look too.
 - The post of a review may take 60 seconds. The ack budget of the review worker counts the longer of its two kinds of
-  command: the one with model calls, or the post of a review (540 seconds at most).
+  command: the one with model calls, or the post of a review, for which it allows 540 seconds.
 
 This is recovery for a review that is posted in one request. The parts of a large review, a smaller post after a
 refusal and "Retry posting" are artyomsv/code-spire#721.

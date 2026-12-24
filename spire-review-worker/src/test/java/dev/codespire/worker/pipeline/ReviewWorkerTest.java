@@ -522,6 +522,22 @@ class ReviewWorkerTest {
         assertTrue(sink.calls.isEmpty(), sink.calls.toString());
     }
 
+    /** After the last look the review is taken as it is: posting the findings again could double their comments. */
+    @Test
+    void aSavedReviewStillWithoutItsCommentsAtTheLastLookCompletesTheRound() {
+        sink.nativeReviews = true;
+        sink.savesOnFailure = true;
+        sink.looksWithoutComments = UncertainPost.LOOKS;
+        sink.reviewFailures.add(ioFailure());
+        postOneFinding();
+        assertEquals(UncertainPost.LOOKS, sink.looks);
+        assertEquals(1, emitted.size(), emitted.toString());
+        assertEquals("rv-saved", lastCommentsPosted().reviewRef());
+        assertTrue(lastCommentsPosted().inline().isEmpty(), "no thread is known");
+        assertEquals(List.of("body"), sink.calls, "no second review and no separate inline post");
+        assertTrue(sink.updatedReviewBodies.getFirst().contains("Could not be posted inline"));
+    }
+
     @Test
     void aFailedLookIsNotReadAsNoReview() {
         sink.nativeReviews = true;

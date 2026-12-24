@@ -1065,7 +1065,8 @@ design is [the GitHub reviews specification](superpowers/specs/2026-10-15-github
   earlier attempt left on the forge, and marks the claim the moment the post returns.
   *Amended 2026-12-24 (artyomsv/code-spire#727):* when the post is not confirmed (no answer, a server error, or an
   accepted post whose answer could not be used), the worker looks for the review by its run marker in the same
-  command, up to 3 times within 60 seconds, before it reports a failure. So a review saved on the last try completes
+  command, up to 3 times, before it reports a failure. No look starts later than 60 seconds after the failure; the
+  last one may end later. So a review saved on the last try completes
   its round, with the verdict and the threads that the forge holds. A look that fails is not "no review": the failure
   then says that the review may be on the pull request, and the next try looks before it posts. The post of a review
   may take 60 seconds (`CommentSink.REVIEW_POST_TIMEOUT`); every other GitHub request keeps 10.

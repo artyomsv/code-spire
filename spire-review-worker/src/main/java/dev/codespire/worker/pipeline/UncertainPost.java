@@ -10,6 +10,7 @@ import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.TimeoutException;
+import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -30,10 +31,17 @@ final class UncertainPost {
     }
 
     private final long firstWaitMs;
+    private final LongSupplier nanoTime;
 
     /** @param firstWaitMs the wait before the first look; each next one is twice as long. 0 waits never (tests) */
     UncertainPost(long firstWaitMs) {
+        this(firstWaitMs, System::nanoTime);
+    }
+
+    /** @param nanoTime the clock the limit on the looks is read from (tests) */
+    UncertainPost(long firstWaitMs, LongSupplier nanoTime) {
         this.firstWaitMs = firstWaitMs;
+        this.nanoTime = nanoTime;
     }
 
     /**
@@ -54,7 +62,7 @@ final class UncertainPost {
 
     /**
      * The review the forge holds. A found one that still lacks threads is looked at again, and taken as it is after the
-     * last look.
+     * last look. A look whose wait would end after the limit is not made, so none starts after it.
      *
      * @throws RuntimeException {@code failure} itself when the forge answered that it holds none; a retryable failure
      *                          that says the review may be there when the last look could not be read
@@ -62,11 +70,11 @@ final class UncertainPost {
     PostedReview settle(RuntimeException failure, Search search) {
         LOG.infof("review %s: the forge did not confirm the post (%s) — looking for the review",
                 search.reviewId(), failure.getMessage());
-        long deadline = System.nanoTime() + Duration.ofMillis(LlmTimeoutBudget.REVIEW_LOOK_MS).toNanos();
+        long deadline = nanoTime.getAsLong() + Duration.ofMillis(LlmTimeoutBudget.REVIEW_LOOK_MS).toNanos();
         PostedReview held = null;
         RuntimeException unread = null;
         long waitMs = firstWaitMs;
-        for (int look = 1; look <= LOOKS && System.nanoTime() < deadline; look++, waitMs *= 2) {
+        for (int look = 1; look <= LOOKS && startsInTime(waitMs, deadline); look++, waitMs *= 2) {
             pause(waitMs, failure);
             try {
                 Optional<PostedReview> found = search.look().get();
@@ -94,6 +102,10 @@ final class UncertainPost {
                 new IOException(failure.getMessage(), failure));
         unknown.addSuppressed(unread);
         throw unknown;
+    }
+
+    private boolean startsInTime(long waitMs, long deadline) {
+        return deadline - nanoTime.getAsLong() > Duration.ofMillis(waitMs).toNanos();
     }
 
     private static void pause(long waitMs, RuntimeException failure) {

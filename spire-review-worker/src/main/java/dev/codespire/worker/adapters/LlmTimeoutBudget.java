@@ -76,11 +76,15 @@ public class LlmTimeoutBudget {
     /** Posts of one review that a PostComments may make: the full review, then one for each of two refusals. */
     public static final int REVIEW_POSTS_PER_COMMAND = 3;
 
-    /** How long a PostComments may look for a review whose post was not confirmed; no look starts after it. */
+    /**
+     * How long after an unconfirmed post a look for the review may start. No look starts after it, but the last one
+     * may end after it: its requests are reads, and like every read of the command they are in the part of
+     * {@link #NON_LLM_OVERHEAD_MS} that is not sleep.
+     */
     public static final long REVIEW_LOOK_MS = 60_000L;
 
     /**
-     * What one PostComments may take: the fetches and the posting sleep of {@link #NON_LLM_OVERHEAD_MS}, each post of
+     * What is allowed for one PostComments: the fetches and the posting sleep of {@link #NON_LLM_OVERHEAD_MS}, each post of
      * the review at its own limit, and the look for one that was not confirmed (artyomsv/code-spire#727). It makes no
      * model call and a command with model calls posts no review, so a record needs the longer of the two, not the sum.
      */
