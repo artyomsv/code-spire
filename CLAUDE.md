@@ -560,6 +560,13 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   empty list, so ask `ReviewEvidence` before you say that nothing is open. A comment link is made in
   `ProviderTypes.commentUrl` only (docs/CONTRACT.md; docs/UNVERIFIED.md, "The review on the work item page").
 
+- **`/fix` is a repository setting** (artyomsv/code-spire#625, V169, ADR-040 amended 2026-12-24; built, not live-proven). A switch on the
+  Factory tab (step 8, `FixSettings`); a fix runs on the repository's build setup, a seat included. `FixRunDispatcher` pays only through
+  `RunFunding`: never pick a key or test a price there another way. `FixReadiness` says why a `/fix` cannot run (the tab and the bell's
+  `FIX_CANNOT_RUN`); it must never pick a key, and what passes by itself is not a problem there. The sentences are in `FixSentences` only.
+  `FactoryConfig.fix()` and `FixSwitchUpgrade` are for one release: remove both with the two variables in the next
+  (docs/UNVERIFIED.md, "`/fix` as a repository setting").
+
 - **AI providers: shared keys** (V159, ADR-018/023/031 amended 2026-12-22; live-proven the same day on an isolated copy of the dev stack on Docker). `harness_credential` is the one
   pool of API keys for reviews and runs; a key belongs to a provider. `UsableKeys` is the one rule for "can pay": never
   test it another way. A harness takes keys only at the vendor's own address. One key per review round (`review_key_use`),

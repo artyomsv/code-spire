@@ -87,6 +87,11 @@ Sizes only, so nothing is encrypted. A read whose logs all fit deletes the row; 
 
 V149 adds `repository_agent_internet`: `revision`, `mode` (`installed`, `off`, `hosts`, `open`), `hosts`, `updated_by` and
 `updated_at`. No row is `installed`. `run_egress` gains `source` (`model`, `web`; part of its key) and `unreached`.
+V169 adds `repository_fix_settings`: `revision`, `enabled`, `updated_by` and `updated_at`, one row for each repository whose `/fix` switch
+was saved. No row is off. What a `/fix` runs with is in `repository_build_defaults`. The first start after V169 writes the key
+`factory-fix.switches-seeded` to `app_setting`, and rows with `updated_by = 'upgrade'` when the two old variables are set. It has no work-item trigger:
+no work-item screen shows it.
+
 V96 adds `repository_build_defaults.preparation` (`composed`, `generated`), default `composed` for every
 existing row; a repository with no row reads `composed` in code. A save that omits it keeps the stored value.
 Admission reads it for an item not admitted before (ADR-049); the feature flag that kept it dark until slice 11

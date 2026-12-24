@@ -1673,6 +1673,19 @@ to tell which is true — worse than not shipping the feature.
   **`existing` mode**. That half passes trivially if a variable is renamed, which is the failure
   shape this repository has paid for repeatedly.
 
+**Amended 2026-12-24: `/fix` is a setting of the repository (artyomsv/code-spire#625, decided by the operator on 2026-12-20).** Two
+variables of the deployment named the harness and the model of every fix, and only an API key could pay.
+- **One switch for each repository, and nothing else to choose.** A fix changes the code that a build would change, so it runs on the
+  repository's build setup, whole: harness, model, thinking level and payment. A second model setting for fixes would be a
+  second place to forget.
+- **On with no build setup is allowed to be saved and refused to run.** The Factory tab says so when the switch is turned on, and the
+  bell has a row while it lasts. The variables are no fallback: a fix on another model than the screen shows is worse than a refusal.
+- **A seat pays by the rules of a build**, because both ask `RunFunding`: no cap, a resting seat refuses with its time, and never an API key
+  in its place (ADR-031).
+- **The upgrade keeps `/fix` on where it was on.** With both variables set, the first start switches on every repository that exists, once.
+  They are ignored after that and are removed in the next release.
+- Who may type `/fix`, the caps for each finding and review, and where a fix may push do not change.
+
 ---
 
 ## ADR-039 — The run environment clones itself, checkpoints continuously, and the gate runs in a clean clone
