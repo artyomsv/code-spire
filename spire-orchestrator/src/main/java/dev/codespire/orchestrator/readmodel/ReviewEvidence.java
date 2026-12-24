@@ -45,7 +45,7 @@ public class ReviewEvidence {
         if (stored == null) {
             return true;
         }
-        JsonNode entries = decoded(stored, review);
+        JsonNode entries = decoded(stored, review, ReviewDetail.FindingView.class);
         if (entries == null) {
             return false;
         }
@@ -61,7 +61,7 @@ public class ReviewEvidence {
         if (stored == null) {
             return true;
         }
-        JsonNode entries = decoded(stored, review);
+        JsonNode entries = decoded(stored, review, ReviewProjection.ReconciliationEntry.class);
         if (entries == null) {
             return false;
         }
@@ -78,8 +78,11 @@ public class ReviewEvidence {
                 && SEVERITIES.contains(entry.path("sev").asText());
     }
 
-    /** The stored list, or null when it is not one. A row written before encryption is read as it is. */
-    private JsonNode decoded(String stored, String review) {
+    /**
+     * The stored list, or null when it is not one, or when {@link ReviewProjection} could not read it as a list of
+     * {@code type}: one field of a wrong type makes it drop the whole list. A row written before encryption is read as it is.
+     */
+    private JsonNode decoded(String stored, String review, Class<?> type) {
         String json;
         try {
             json = encryption.decryptString(stored, review);
@@ -88,7 +91,11 @@ public class ReviewEvidence {
         }
         try {
             JsonNode array = mapper.readTree(json);
-            return array.isArray() ? array : null;
+            if (!array.isArray()) {
+                return null;
+            }
+            mapper.readerForListOf(type).readValue(json);
+            return array;
         } catch (IOException | RuntimeException unreadable) {
             return null;
         }

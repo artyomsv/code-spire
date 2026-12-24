@@ -31,6 +31,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @TestSecurity(user = "TEST-review-viewer", roles = "spire-viewer")
 class WorkItemReviewEvidenceIT extends WorkItemReviewFixture {
 
+    /** A list whose one entry is right but for the type of its thread, which makes the reader drop the whole list. */
+    private static final String THREAD_IS_AN_OBJECT = "'[{\"sev\":\"critical\",\"loc\":\"TEST-file:9\",\"msg\":\"TEST blocker\","
+            + "\"status\":\"STILL_OPEN\",\"threadRef\":{\"id\":\"9002\"}}]'";
+
     private static List<String> messages(PullRequestFindings.Summary shown) {
         return shown.findings().stream().map(Line::message).toList();
     }
@@ -83,7 +87,9 @@ class WorkItemReviewEvidenceIT extends WorkItemReviewFixture {
     /** The factory waits with review_evidence_unreadable on the same rows, so the page never calls them clean. */
     @ParameterizedTest
     @ValueSource(strings = {"findings_json='TEST-damaged'", "open_findings_json='TEST-damaged'",
-            "reconciliation_json='TEST-damaged'", "findings_json=NULL", "open_findings_json=NULL"})
+            "reconciliation_json='TEST-damaged'", "findings_json=NULL", "open_findings_json=NULL",
+            "findings_json=" + THREAD_IS_AN_OBJECT, "open_findings_json=" + THREAD_IS_AN_OBJECT,
+            "reconciliation_json=" + THREAD_IS_AN_OBJECT})
     void unreadableFindingsAreNeverShownAsAnEmptyReview(String damage) throws Exception {
         String id = reviewedOnce();
         assertFalse(summary(id).unreadable());
