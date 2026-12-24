@@ -14,7 +14,6 @@ import org.jboss.logging.Logger;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 /**
  * The one place the worker turns a failure into a {@link RunResult.RunFailed}.
@@ -67,22 +66,28 @@ public class RunFailures {
     }
 
     /**
-     * The same failure with what the harness reported and the vendor's request id, each on its own. Every part goes through
-     * the detail's scrub: control characters first, so a credential that one breaks up is whole when it is looked for, then
-     * the credentials, and the record's own bounds last, so a cut never leaves half of one.
+     * The same failure with what the harness reported and the vendor's request id, each on its own. Every part is cleaned:
+     * control characters first, so a credential that one breaks up is whole when it is looked for, then the credentials and
+     * the addresses ({@link FailureText}), and the record's own bounds last, so a cut never leaves half of one. An
+     * identifier is not vendor prose, so only the run's own credentials are looked for in it.
      */
-    RunResult.RunFailed reported(RunCommand.ExecuteRun command, RunResult.RunFailed failed, ReportedFailure reported,
-                                 Optional<String> requestId) {
-        if (reported.equals(ReportedFailure.NONE) && requestId.isEmpty()) {
+    RunResult.RunFailed reported(RunCommand.ExecuteRun command, RunResult.RunFailed failed, FailureReport report) {
+        if (report.isEmpty()) {
             return failed;
         }
         SecretScrub scrub = scrubFor(command);
-        return failed.withFacts(new RunFailureFacts(clean(scrub, reported.code()), clean(scrub, reported.message()),
-                clean(scrub, reported.sessionId()), clean(scrub, requestId.orElse("")),
-                RunFailureFacts.orNone(failed.facts()).pushed()));
+        ReportedFailure harness = report.harness();
+        return failed.withFacts(new RunFailureFacts(FailureText.clean(scrub, harness.code()),
+                FailureText.clean(scrub, harness.message()), identifier(scrub, harness.sessionId()),
+                identifier(scrub, report.requestId()), RunFailureFacts.orNone(failed.facts()).pushed()));
     }
 
-    private static String clean(SecretScrub scrub, String text) {
+    /** A vendor's words for the detail, cleaned as the parts are: the same text must not be safe in one and leak in the other. */
+    String vendorText(RunCommand.ExecuteRun command, String text) {
+        return FailureText.clean(scrubFor(command), text);
+    }
+
+    private static String identifier(SecretScrub scrub, String text) {
         return scrub.clean(ControlCharacters.strip(text));
     }
 

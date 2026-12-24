@@ -33,6 +33,8 @@ final class LatePublish {
     private final boolean late;
     /** A held build: its late publisher is a gate, which answers with a checkpoint and can never have pushed. */
     private final boolean held;
+    /** A held build, a draft and a review: their publisher has no permit to push, beside the agent or after it. */
+    private final boolean cannotPush;
     private PublisherOutcome outcome;
     private PublishEnd end = PublishEnd.beside();
 
@@ -42,6 +44,7 @@ final class LatePublish {
         this.handle = handle;
         this.outcome = PublisherOutcome.forUnit(wrapper);
         this.held = wrapper instanceof RunCommand.ExecuteWorkRun;
+        this.cannotPush = wrapper != null;
         this.late = (wrapper == null || held) && publishesLate(runtime);
     }
 
@@ -50,9 +53,10 @@ final class LatePublish {
         return outcome;
     }
 
-    /** Whether the publisher was to run after the agent and was never started, so nothing can have been pushed. */
-    boolean neverRan() {
-        return end.state() == PublishEnd.State.NOT_STARTED || (late && end.state() == PublishEnd.State.BESIDE);
+    /** What the publisher's silence says of a push: one that was to run after the agent and never did pushed nothing. */
+    PushFacts.Silence silence() {
+        boolean neverRan = end.state() == PublishEnd.State.NOT_STARTED || (late && end.state() == PublishEnd.State.BESIDE);
+        return cannotPush || neverRan ? PushFacts.Silence.NOTHING_PUSHED : PushFacts.Silence.UNKNOWN;
     }
 
     static boolean publishesLate(RunRuntime runtime) {

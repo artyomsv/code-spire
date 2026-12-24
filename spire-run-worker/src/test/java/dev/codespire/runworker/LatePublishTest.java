@@ -5,7 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.contract.event.RunFailureFacts;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.harness.FailureCause;
+import dev.codespire.harness.ReportedFailure;
+import dev.codespire.harness.RunEventSummary;
+import dev.codespire.harness.TerminalOutcome;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.PublishEnd;
@@ -142,6 +147,25 @@ class LatePublishTest {
         arm.publishFails = new IllegalStateException("TEST-api away");
 
         assertUnknown(launch());
+    }
+
+    /** The agent failed and its publisher's end is unknown: the result is replaced, and why the agent failed stays. */
+    @Test
+    void anUnreadablePublisherKeepsWhatTheAgentReported() {
+        arm.late = List.of();
+        arm.end = PublishEnd.unread("TEST-log lost");
+        arm.finalization = Finalization.salvaged(1, "TEST exit");
+        ReportedFailure reported = new ReportedFailure("TEST_code", "TEST message", "TEST-session");
+        RunLauncher launcher = RunLauncherTest.launcher(arm, new RunLauncherTest.FakeAdapter() {
+            @Override
+            public TerminalOutcome classify(int exitCode, RunEventSummary seen) {
+                return TerminalOutcome.failure(FailureCause.PROVIDER_ERROR, "TEST", reported);
+            }
+        });
+
+        RunResult.RunFailed failed = assertUnknown(launcher.launch(RunLauncherTest.COMMAND, observer));
+
+        assertEquals(new RunFailureFacts("TEST_code", "TEST message", "TEST-session", null, null), failed.facts());
     }
 
     @Test

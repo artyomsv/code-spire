@@ -18,7 +18,6 @@ import dev.codespire.runtime.ModelProxyReport;
 import dev.codespire.runtime.RunHandle;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -40,16 +39,27 @@ class RunFailureFactsTest {
 
     private ReportedFailure reported = ReportedFailure.NONE;
 
+    private String detail = "TEST exit";
+
     private final RunLauncher launcher = RunLauncherTest.launcher(runtime, new RunLauncherTest.FakeAdapter() {
         @Override
         public TerminalOutcome classify(int exitCode, RunEventSummary seen) {
             return exitCode == 0 ? TerminalOutcome.success("ok")
-                    : TerminalOutcome.failure(FailureCause.NO_MODEL_RESPONSE, "exit " + exitCode, reported);
+                    : TerminalOutcome.failure(FailureCause.NO_MODEL_RESPONSE, detail, reported);
+        }
+
+        @Override
+        public ReportedFailure reported(RunEventSummary seen) {
+            return reported;
         }
     });
 
     private RunResult.RunFailed failed() {
-        runtime.finalization = Finalization.salvaged(1, "exited 1");
+        return failedAs(Finalization.salvaged(1, "exited 1"));
+    }
+
+    private RunResult.RunFailed failedAs(Finalization finalization) {
+        runtime.finalization = finalization;
         return assertInstanceOf(RunResult.RunFailed.class,
                 launcher.launch(RunLauncherTest.COMMAND, RunObserver.IGNORING));
     }
@@ -105,7 +115,45 @@ class RunFailureFactsTest {
         RunFailures failures = launcher.failures;
         RunResult.RunFailed plain = failures.of(RunLauncherTest.COMMAND, "AGENT_FAILED", "TEST");
 
-        assertSame(plain, failures.reported(RunLauncherTest.COMMAND, plain, ReportedFailure.NONE, Optional.empty()));
+        assertSame(plain, failures.reported(RunLauncherTest.COMMAND, plain, new FailureReport(ReportedFailure.NONE, "")));
+    }
+
+    /** The vendor's id is text from outside too: one that repeats the key it was sent is not kept as it came. */
+    @Test
+    void aRequestIdThatRepeatsTheKeyIsRedacted() {
+        RunFailures failures = launcher.failures;
+        RunResult.RunFailed plain = failures.of(RunLauncherTest.COMMAND, "AGENT_FAILED", "TEST");
+
+        String requestId = failures.reported(RunLauncherTest.COMMAND, plain,
+                new FailureReport(ReportedFailure.NONE, "TEST-" + RunLauncherTest.MODEL_KEY)).facts().requestId();
+
+        assertEquals("TEST-[redacted]", requestId);
+    }
+
+    /** What the parts lose the joined detail loses too, since both are stored and shown. */
+    @Test
+    void anAddressAndALinksQueryAreInNoPartAndNotInTheDetail() {
+        detail = "exit 1; TEST-person@example.invalid https://TEST.example.invalid/a?sig=TEST1";
+        reported = new ReportedFailure("TEST_code", detail, "");
+
+        RunResult.RunFailed failed = failed();
+
+        for (String text : List.of(failed.detail(), failed.facts().message())) {
+            assertFalse(text.contains("TEST-person"), text);
+            assertFalse(text.contains("sig="), text);
+            assertTrue(text.contains("https://TEST.example.invalid/a"), text);
+        }
+    }
+
+    /** The clock ended the run, and what the harness had said by then is the only word of why. */
+    @Test
+    void aRunThatWasStoppedKeepsWhatTheHarnessReported() {
+        reported = new ReportedFailure("TEST_code", "TEST message", "TEST-session");
+
+        RunFailureFacts facts = failedAs(Finalization.overran("TEST overran")).facts();
+
+        assertEquals("TEST_code", facts.code());
+        assertEquals("TEST-session", facts.sessionId());
     }
 
     /** A publisher beside its agent that said nothing: its log may be lost, so nobody may read "nothing was pushed". */
@@ -117,7 +165,7 @@ class RunFailureFactsTest {
     @ParameterizedTest
     @ValueSource(strings = {
         "{\"event\":\"nothing_to_publish\"}",
-        "{\"event\":\"failed\",\"cause\":\"PUSH_REJECTED\",\"detail\":\"TEST\"}"})
+        "{\"event\":\"failed\",\"cause\":\"PUSH_REJECTED\",\"detail\":\"TEST\",\"pushedBefore\":false}"})
     void aPublisherThatSaysItsEndSettlesThatNothingWasPushed(String line) {
         runtime.publisherLines = List.of(line);
 
@@ -128,7 +176,8 @@ class RunFailureFactsTest {
     @ParameterizedTest
     @ValueSource(strings = {"PUSH_TRANSPORT_FAILED", "PUBLISHER_FAILED"})
     void aPushWhoseEndWasNotSeenIsUnknown(String cause) {
-        runtime.publisherLines = List.of("{\"event\":\"failed\",\"cause\":\"" + cause + "\",\"detail\":\"TEST\"}");
+        runtime.publisherLines = List.of("{\"event\":\"failed\",\"cause\":\"" + cause
+                + "\",\"detail\":\"TEST\",\"pushedBefore\":false}");
 
         assertNull(failed().facts().pushed());
     }

@@ -143,12 +143,10 @@ public final class ClaudeCodeAdapter implements HarnessAdapter {
      */
     @Override
     public TerminalOutcome classify(int exitCode, RunEventSummary seen) {
-        Optional<String> result = lastOf(seen, ClaudeCodeEvents.RESULT);
-        if (result.isPresent() && result.orElseThrow().startsWith(ClaudeCodeEvents.ERROR_PREFIX)) {
+        Optional<String> result = lastResult(seen);
+        if (isError(result)) {
             return TerminalOutcome.failure(FailureCause.PROVIDER_ERROR,
-                    "claude reported " + result.orElseThrow() + ", exit " + exitCode,
-                    new ReportedFailure(result.orElseThrow().substring(ClaudeCodeEvents.ERROR_PREFIX.length()),
-                            lastOf(seen, ClaudeCodeEvents.ERROR).orElse(""), lastOf(seen, ClaudeCodeEvents.SESSION).orElse("")));
+                    "claude reported " + result.orElseThrow() + ", exit " + exitCode, reported(seen));
         }
         if (result.isEmpty() && !seen.sawAnyOutput()) {
             return TerminalOutcome.failure(FailureCause.NO_MODEL_RESPONSE, "exit " + exitCode + ", no result, no output");
@@ -174,10 +172,20 @@ public final class ClaudeCodeAdapter implements HarnessAdapter {
         return latest;
     }
 
-    private static Optional<String> lastOf(RunEventSummary seen, String state) {
+    /** Only of a run whose last result is an error: a success after an error result leaves nothing to report. */
+    @Override
+    public ReportedFailure reported(RunEventSummary seen) {
+        return isError(lastResult(seen)) ? HarnessAdapter.super.reported(seen) : ReportedFailure.NONE;
+    }
+
+    private static boolean isError(Optional<String> result) {
+        return result.filter(detail -> detail.startsWith(ClaudeCodeEvents.ERROR_PREFIX)).isPresent();
+    }
+
+    private static Optional<String> lastResult(RunEventSummary seen) {
         String detail = null;
         for (RunEvent event : seen.events()) {
-            if (event instanceof RunEvent.StateChange change && state.equals(change.state())) {
+            if (event instanceof RunEvent.StateChange change && ClaudeCodeEvents.RESULT.equals(change.state())) {
                 detail = change.detail();
             }
         }

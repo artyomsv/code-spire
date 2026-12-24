@@ -76,6 +76,15 @@ class RunEventFoldResultTest {
         assertEquals(10L, adapter.usage(seen).tokens(TokenBucket.INPUT));
     }
 
+    /** The last report stands alone: no part of the one before is read beside it. */
+    @Test
+    void theFoldKeepsTheLastReportWhole() {
+        String second = RESULT_ERROR.replace("API Error: TEST-unreachable", "").replace("connection_failed", "TEST_second");
+
+        assertEquals(new ReportedFailure("TEST_second", "", "TEST-session"),
+                adapter.reported(fold(RESULT_ERROR, second)));
+    }
+
     /** Only the last result is carried: every other state change is counted and dropped, as before. */
     @Test
     void theFoldKeepsOnlyTheLastResult() {

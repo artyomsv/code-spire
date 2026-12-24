@@ -3,6 +3,7 @@ package dev.codespire.harness.claudecode;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.harness.ReportedFailure;
 import dev.codespire.harness.RunEvent;
 import dev.codespire.harness.TokenBucket;
 import dev.codespire.harness.UsageReport;
@@ -33,12 +34,6 @@ final class ClaudeCodeEvents {
 
     /** The state a result line reports under; {@code classify} and the run worker's fold read it. */
     static final String RESULT = "result";
-
-    /** The state an error result's own text is reported under, as the CLI wrote it; never an answer. */
-    static final String ERROR = "error";
-
-    /** The state an error result's session id is reported under: what a report to the vendor names. */
-    static final String SESSION = "session";
 
     private static final Pattern SESSION_ID = Pattern.compile("[A-Za-z0-9-]{1,64}");
 
@@ -146,23 +141,17 @@ final class ClaudeCodeEvents {
         }
         events.add(new RunEvent.StateChange(at, RESULT, outcome(node)));
         if (node.path("is_error").asBoolean(false)) {
-            events.addAll(reported(node, at));
+            events.add(new RunEvent.Reported(at, reported(node)));
         }
         return List.copyOf(events);
     }
 
-    /** What an error result says beside its reason: the vendor's text and the session, each only when it is there. */
-    private static List<RunEvent> reported(JsonNode node, Instant at) {
-        List<RunEvent> events = new ArrayList<>();
+    /** An error result in parts: its reason, the CLI's own text whole, and the session a report to the vendor names. */
+    private static ReportedFailure reported(JsonNode node) {
         JsonNode text = node.path(RESULT);
-        if (text.isTextual() && !text.asText().isBlank()) {
-            events.add(new RunEvent.StateChange(at, ERROR, clip(text.asText())));
-        }
         String session = node.path("session_id").asText("");
-        if (SESSION_ID.matcher(session).matches()) {
-            events.add(new RunEvent.StateChange(at, SESSION, session));
-        }
-        return events;
+        return new ReportedFailure(errorReason(node), text.isTextual() && !text.asText().isBlank() ? text.asText() : "",
+                SESSION_ID.matcher(session).matches() ? session : "");
     }
 
     private static String outcome(JsonNode node) {

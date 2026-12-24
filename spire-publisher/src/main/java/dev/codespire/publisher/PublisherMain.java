@@ -162,7 +162,7 @@ public final class PublisherMain {
                 exitCode = 1;
             } else {
                 bundle.report(cycle.checkpoint(), outcome);
-                if (mode == PublicationPolicy.Mode.AUTOMATIC && cycle.sawNoBundle()) {
+                if (mode == PublicationPolicy.Mode.AUTOMATIC && watcher.sawNone()) {
                     // Said, so a failed run can say that nothing was pushed. Silence can also be a lost log.
                     outcome.nothingToPublish();
                 }

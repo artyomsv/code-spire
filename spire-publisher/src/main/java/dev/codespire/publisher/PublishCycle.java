@@ -283,11 +283,6 @@ public final class PublishCycle {
         return false;
     }
 
-    /** Whether the agent handed over no bundle at all. */
-    boolean sawNoBundle() {
-        return !bundleSeen;
-    }
-
     /**
      * The last word, once no bundle can follow. A merge whose last state still holds conflict marks fails, and permitted
      * publication that pushed nothing is visible as missing work.

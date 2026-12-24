@@ -13,18 +13,20 @@ final class PushFacts {
     private PushFacts() {
     }
 
-    /**
-     * @param publisherNeverRan whether the unit's publisher was to run after the agent and was never started
-     */
-    static RunResult attached(RunResult result, RunLauncher.Launch launch, PublisherOutcome outcome,
-                              boolean publisherNeverRan) {
+    /** What it means that a publisher did not say whether it pushed. */
+    enum Silence {
+        /** Its log may be lost, so nobody can tell. */
+        UNKNOWN,
+        /** It cannot push, or it never ran. */
+        NOTHING_PUSHED
+    }
+
+    static RunResult attached(RunResult result, PublisherOutcome outcome, Silence silence) {
         if (!(result instanceof RunResult.RunFailed failed)) {
             return result;
         }
-        // A held build, a draft and a review have a publisher that cannot push, so its silence is an answer too.
-        boolean cannotPush = launch.wrapper() != null;
         Boolean reported = outcome.pushed();
-        return of(failed, reported == null && (cannotPush || publisherNeverRan) ? Boolean.FALSE : reported);
+        return of(failed, reported == null && silence == Silence.NOTHING_PUSHED ? Boolean.FALSE : reported);
     }
 
     static RunResult.RunFailed of(RunResult.RunFailed failed, Boolean pushed) {

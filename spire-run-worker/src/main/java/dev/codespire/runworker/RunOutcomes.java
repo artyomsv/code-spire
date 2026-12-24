@@ -70,7 +70,8 @@ final class RunOutcomes {
             // as much as one that ran and succeeded, and this failure is the only record of it
             // the orchestrator will ever see.
             return agentFailure(launch, new Blame(terminal.cause().orElseThrow().name(),
-                    terminal.detail() + finalization.beyondTheExit(), terminal.reported()), observed)
+                    failures.vendorText(launch.command(), terminal.detail()) + finalization.beyondTheExit(),
+                    terminal.reported()), observed)
                     .withUsage(usageOf(launch.adapter(), summary));
         }
         return new RunResult.RunFinished(launch.command().runId(), outcome.pushedRef().orElse(null),
@@ -145,7 +146,9 @@ final class RunOutcomes {
         RunFailureCause cause = finalization.overran()
                 ? RunFailureCause.AGENT_TIMEOUT
                 : RunFailureCause.SALVAGE_FAILED;
-        return agentFailure(launch, new Blame(cause.name(), finalization.detail(), ReportedFailure.NONE), observed);
+        // Stopped by the clock, the agent may still have said why it was not getting on.
+        ReportedFailure said = launch.adapter().reported(observed.seen().summary());
+        return agentFailure(launch, new Blame(cause.name(), finalization.detail(), said), observed);
     }
 
     /**
@@ -155,8 +158,8 @@ final class RunOutcomes {
      * Whichever cause wins, what the harness reported and the last model request go with it in parts.
      */
     private RunResult.RunFailed agentFailure(RunLauncher.Launch launch, Blame agents, Observed observed) {
-        return failures.reported(launch.command(), blamed(launch, agents, observed), agents.reported(),
-                observed.modelProxy().lastRequestOn(launch.modelCallPaths()));
+        return failures.reported(launch.command(), blamed(launch, agents, observed),
+                FailureReport.of(agents.reported(), observed.modelProxy(), launch.modelCallPaths()));
     }
 
     private RunResult.RunFailed blamed(RunLauncher.Launch launch, Blame agents, Observed observed) {

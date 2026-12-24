@@ -57,6 +57,33 @@ class PublicationReportedTest {
         assertEquals(true, outcome.pushed());
     }
 
+    /** A failure at one checkpoint says nothing of the one before, and the line of an earlier push can be lost. */
+    @Test
+    void aFailureAloneDoesNotSayThatNothingWasPushed() {
+        outcome.accept("{\"event\":\"failed\",\"cause\":\"PUSH_REJECTED\",\"detail\":\"TEST\"}");
+
+        assertNull(outcome.pushed());
+    }
+
+    @Test
+    void aFailureSaysItselfWhetherAnEarlierPushWasMade() {
+        PublisherOutcome none = new PublisherOutcome();
+        none.accept("{\"event\":\"failed\",\"cause\":\"PUSH_REJECTED\",\"detail\":\"TEST\",\"pushedBefore\":false}");
+        outcome.accept("{\"event\":\"failed\",\"cause\":\"PUSH_REJECTED\",\"detail\":\"TEST\",\"pushedBefore\":true}");
+
+        assertEquals(false, none.pushed());
+        assertEquals(true, outcome.pushed());
+        assertEquals(Optional.empty(), outcome.pushedRef(), "nobody saw the ref, so none is made up");
+    }
+
+    /** The publisher reads on after it, so what it had pushed by then settles nothing yet. */
+    @Test
+    void anUnreadableBundleBeforeAnyPushSettlesNothing() {
+        outcome.accept("{\"event\":\"failed\",\"cause\":\"BUNDLE_UNREADABLE\",\"detail\":\"TEST\",\"pushedBefore\":false}");
+
+        assertNull(outcome.pushed());
+    }
+
     @Test
     void nothingToPublishIsNeitherAPushNorAFailure() {
         outcome.accept("{\"event\":\"nothing_to_publish\"}");

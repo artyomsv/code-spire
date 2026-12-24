@@ -77,6 +77,11 @@ public final class HandoffWatcher {
         }
     }
 
+    /** Whether no bundle was handed over so far, readable or not. */
+    boolean sawNone() {
+        return handled.isEmpty();
+    }
+
     private static boolean isBundle(Path path) {
         String name = path.getFileName().toString();
         return name.endsWith(SUFFIX) && name.length() > SUFFIX.length() && Files.isRegularFile(path);

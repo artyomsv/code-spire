@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
 /**
@@ -57,6 +58,12 @@ public final class OutcomeWriter {
     /** What {@link #scrub} was made from, so {@link #hiding} can add to it. */
     private final List<SecretScrub.Credential> hidden;
 
+    /**
+     * Whether a push was reported, shared by every writer made from this one. Each failure repeats it, because the line of
+     * an earlier push can be lost, and the end alone does not say whether something reached the forge before.
+     */
+    private final AtomicBoolean hasPushed;
+
     public OutcomeWriter() {
         this(System.out);
     }
@@ -76,12 +83,13 @@ public final class OutcomeWriter {
     }
 
     public OutcomeWriter(PrintStream out, String username, String secret) {
-        this(out, List.of(new SecretScrub.Credential(username, secret)));
+        this(out, List.of(new SecretScrub.Credential(username, secret)), new AtomicBoolean());
     }
 
-    private OutcomeWriter(PrintStream out, List<SecretScrub.Credential> hidden) {
+    private OutcomeWriter(PrintStream out, List<SecretScrub.Credential> hidden, AtomicBoolean hasPushed) {
         this.out = out;
         this.hidden = hidden;
+        this.hasPushed = hasPushed;
         this.scrub = SecretScrub.of(hidden);
     }
 
@@ -89,12 +97,12 @@ public final class OutcomeWriter {
     OutcomeWriter hiding(List<SecretScrub.Credential> more) {
         List<SecretScrub.Credential> all = new ArrayList<>(hidden);
         all.addAll(more);
-        return new OutcomeWriter(out, List.copyOf(all));
+        return new OutcomeWriter(out, List.copyOf(all), hasPushed);
     }
 
     /** A writer to another stream, which removes the same secrets. */
     OutcomeWriter to(PrintStream other) {
-        return new OutcomeWriter(other, hidden);
+        return new OutcomeWriter(other, hidden, hasPushed);
     }
 
     /** Writes the lines that a writer {@link #to} another stream wrote there. */
@@ -118,6 +126,7 @@ public final class OutcomeWriter {
     }
 
     public void pushed(String ref, List<ChangedPath> changed) {
+        hasPushed.set(true);
         write(entry("event", "pushed", "ref", ref, "changed", describe(changed)));
     }
 
@@ -191,7 +200,7 @@ public final class OutcomeWriter {
     }
 
     public void failed(String cause, String detail) {
-        write(entry("event", "failed", "cause", cause, "detail", scrub.clean(detail)));
+        write(entry("event", "failed", "cause", cause, "detail", scrub.clean(detail), "pushedBefore", hasPushed.get()));
     }
 
     private static List<Map<String, String>> describe(List<ChangedPath> paths) {

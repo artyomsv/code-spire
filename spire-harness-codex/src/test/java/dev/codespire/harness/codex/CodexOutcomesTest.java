@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A failed run names the error Codex printed, read through the real parser. */
@@ -60,6 +61,27 @@ class CodexOutcomesTest {
 
         assertEquals("x".repeat(1_000), outcome.reported().message());
         assertEquals("", outcome.reported().code(), "a plain text names no code, and none is made up");
+    }
+
+    /** A vendor that names only its code still names it, and the detail has no colon with nothing after it. */
+    @Test
+    void aCodeWithNoMessageIsReportedAsACode() {
+        TerminalOutcome outcome = outcomeAfter("""
+                {"type":"error","message":"{\\"error\\": {\\"code\\": \\"TEST_disabled\\", \\"message\\": null}}"}""");
+
+        assertEquals(new ReportedFailure("TEST_disabled", "", ""), outcome.reported());
+        assertEquals("exit 1, no output; codex reported: TEST_disabled", outcome.detail());
+    }
+
+    /** The timeline cuts the line, and a cut could divide a credential before the run worker looks for it. */
+    @Test
+    void theReportHoldsTheWholeErrorAndTheTimelineItsCutLine() {
+        String text = "x".repeat(5_000);
+        List<RunEvent> events = adapter.parseAll("{\"type\":\"error\",\"message\":\"" + text + "\"}");
+
+        assertEquals(2, events.size());
+        assertFalse(events.getFirst().toString().contains(text));
+        assertEquals(text, adapter.reported(RunEventSummary.of(events)).message());
     }
 
     /** The dashboard offers the way to the credential for a reported code, and never reads the joined line for it. */

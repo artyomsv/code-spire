@@ -10,6 +10,7 @@ import dev.codespire.harness.RunEventSummary;
 import dev.codespire.harness.TerminalOutcome;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
@@ -40,6 +41,26 @@ final class CodexOutcomes {
         return Optional.of(new RunEvent.StateChange(at, envelope, detail));
     }
 
+    /**
+     * An error line's events with one more: the vendor's error whole. The timeline's line is cut, and a cut can divide a
+     * credential that the run worker's scrub then no longer finds.
+     */
+    static List<RunEvent> withReport(List<RunEvent> events, String line) {
+        if (events.isEmpty() || !(events.getFirst() instanceof RunEvent.StateChange change)
+                || !change.state().equals(ERROR_STATE)) {
+            return events;
+        }
+        return List.of(change, new RunEvent.Reported(change.at(), VendorError.in(messageOf(line)).asReport()));
+    }
+
+    private static String messageOf(String line) {
+        try {
+            return JSON.readTree(line).path("message").asText("");
+        } catch (JsonProcessingException unreadable) {
+            return "";
+        }
+    }
+
     static TerminalOutcome of(int exitCode, RunEventSummary seen) {
         if (exitCode == 0) {
             return TerminalOutcome.success("codex exec completed");
@@ -65,15 +86,15 @@ final class CodexOutcomes {
     }
 
     /** What Codex reported, in parts: its last error, and the session a report to the vendor names. */
-    private static ReportedFailure reported(RunEventSummary seen) {
-        VendorError error = VendorError.in(lastError(seen));
+    static ReportedFailure reported(RunEventSummary seen) {
+        ReportedFailure error = seen.reported().orElseGet(() -> VendorError.in(lastError(seen)).asReport());
         return new ReportedFailure(error.code(), error.message(), session(seen));
     }
 
     /** The same facts as one line for the detail, which a log and an older dashboard read. */
     private static String joined(ReportedFailure reported) {
-        String readable = (reported.code().isEmpty() ? reported.message() : reported.code() + ": " + reported.message())
-                .replaceAll("\\s+", " ").strip();
+        String separator = reported.code().isEmpty() || reported.message().isEmpty() ? "" : ": ";
+        String readable = (reported.code() + separator + reported.message()).replaceAll("\\s+", " ").strip();
         String error = readable.isEmpty() ? "" : "; codex reported: " + (readable.length() <= MAX_ERROR_CHARS ? readable
                 : readable.substring(0, MAX_ERROR_CHARS) + "…");
         return reported.sessionId().isEmpty() ? error : error + "; codex session: " + reported.sessionId();
@@ -105,18 +126,25 @@ final class CodexOutcomes {
         return last;
     }
 
-    /** The vendor's own error body is JSON inside the message: its code and its sentence, or the text as it came. */
+    /**
+     * The vendor's own error body is JSON inside the message: its code and its sentence, each when it is there. A text that
+     * holds neither is kept as it came.
+     */
     private record VendorError(String code, String message) {
 
         static VendorError in(String message) {
             try {
                 JsonNode error = JSON.readTree(message).path("error");
-                String sentence = error.path("message").asText("");
-                return sentence.isEmpty() ? new VendorError("", message)
-                        : new VendorError(error.path("code").asText(""), sentence);
+                VendorError named = new VendorError(error.path("code").asText("").strip(),
+                        error.path("message").asText("").strip());
+                return named.code().isEmpty() && named.message().isEmpty() ? new VendorError("", message) : named;
             } catch (JsonProcessingException plainText) {
                 return new VendorError("", message);
             }
+        }
+
+        ReportedFailure asReport() {
+            return new ReportedFailure(code, message, "");
         }
     }
 }
