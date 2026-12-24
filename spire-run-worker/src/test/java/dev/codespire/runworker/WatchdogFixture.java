@@ -82,6 +82,10 @@ final class WatchdogFixture {
             byRun.put(runId, new Lease(runId, "TEST-dead-worker", "TEST-unit", heartbeat, null));
         }
 
+        void alive(String runId) {
+            byRun.put(runId, new Lease(runId, "TEST-other-worker", "TEST-unit", Instant.now(), null));
+        }
+
         @Override
         public Optional<Instant> staleBefore(Duration staleAfter) {
             return Optional.of(Instant.now().minus(staleAfter));

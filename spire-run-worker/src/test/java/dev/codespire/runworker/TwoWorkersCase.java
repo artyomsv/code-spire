@@ -52,6 +52,8 @@ abstract class TwoWorkersCase extends HeldBuildCase {
         Sibling() {
             leases.dataSource = dataSource;
             leases.liveness = new HeartbeatLiveness();
+            leases.checks = new CheckHeartbeat();
+            leases.checks.dataSource = dataSource;
             verifies.dataSource = dataSource;
             verifies.mapper = mapper;
             verifies.encryption = encryption;

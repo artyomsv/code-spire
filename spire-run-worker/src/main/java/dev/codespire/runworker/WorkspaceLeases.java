@@ -73,6 +73,9 @@ public class WorkspaceLeases {
     @Inject
     HeartbeatLiveness liveness;
 
+    @Inject
+    CheckHeartbeat checks;
+
     /** This process's identity, as written into every lease it takes. */
     public String ownerId() {
         return ownerId;
@@ -164,14 +167,10 @@ public class WorkspaceLeases {
     @Scheduled(every = "${spire.run.lease-heartbeat}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void heartbeat() {
         if (update("""
-                WITH checks AS (
-                    UPDATE runworker.work_verify SET owner_seen_at = now() WHERE owner_id = ? AND state = 'running')
                 UPDATE runworker.run_lease SET heartbeat_at = now()
                  WHERE owner_id = ? AND preserved_at IS NULL
-                """, "heartbeat the leases of", ownerId, statement -> {
-                    statement.setString(1, ownerId);
-                    statement.setString(2, ownerId);
-                })) {
+                """, "heartbeat the leases of", ownerId, statement -> statement.setString(1, ownerId))
+                && checks.isWritten(ownerId)) {
             liveness.written();
         }
     }

@@ -1,5 +1,8 @@
 package dev.codespire.runworker;
 
+import dev.codespire.runtime.PublicationRuntime;
+import dev.codespire.runtime.RunHandle;
+import dev.codespire.runtime.RunRuntime;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.SQLException;
@@ -16,6 +19,20 @@ public class HeldStops {
 
     @Inject
     DataSource dataSource;
+
+    /**
+     * Stops what still works of a held build that nobody uses. An abandoned build may still be running, but its checkpoint
+     * stays held: no ordinary salvage, terminal failure or deletion can stand in for a delivery decision.
+     *
+     * @return whether the unit is a held build. The watchdog then leaves it, stopped or not
+     */
+    boolean keeps(RunRuntime runtime, RunHandle unit, Duration staleAfter) {
+        if (!(runtime instanceof PublicationRuntime publication) || !publication.publicationHeld(unit)) {
+            return false;
+        }
+        whileUnused(unit.runId(), staleAfter, () -> new HeldStop(publication).stop(unit));
+        return true;
+    }
 
     /**
      * @param staleAfter how long a user may be silent before it counts as dead

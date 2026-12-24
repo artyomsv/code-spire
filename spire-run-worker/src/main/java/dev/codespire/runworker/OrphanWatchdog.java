@@ -208,13 +208,7 @@ public class OrphanWatchdog {
         if (lease.isPresent() && !isOrphaned(lease.orElseThrow(), staleBefore)) {
             return;
         }
-        if (runtime instanceof dev.codespire.runtime.PublicationRuntime publication && publication.publicationHeld(unit)) {
-            // An abandoned build may still be running, but its checkpoint remains held. No
-            // ordinary salvage, terminal failure or deletion can stand in for a delivery decision.
-            stops.whileUnused(unit.runId(), Duration.ofSeconds(staleAfterSeconds),
-                    () -> new HeldStop(publication).stop(unit));
-            return;
-        }
+        if (stops.keeps(runtime, unit, Duration.ofSeconds(staleAfterSeconds))) return;
         AbandonedPublication publication = AbandonedPublication.of(runtime, unit);
         if (publication.isRunning()) return; // it needs no worker, and its own deadline ends it
         boolean preserved = lease.map(WorkspaceLeases.Lease::preserved).orElse(false);
