@@ -14,6 +14,7 @@ import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.contract.review.Severity;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.orchestrator.pipeline.PostingRetry;
 import dev.codespire.orchestrator.attention.AttentionBroadcaster;
 import dev.codespire.orchestrator.llm.ChargeCall;
 import dev.codespire.orchestrator.llm.ChargeSubject;
@@ -236,7 +237,7 @@ public class ReviewProjection {
     public void projectTerminalFailure(String reviewId) {
         update("""
                 UPDATE review_status SET status = 'failed', updated_at = now()
-                 WHERE review_id = ? AND lower(status) <> 'refused'
+                 WHERE review_id = ? AND lower(status) <> 'refused' AND post_state IS NULL
                 """, ps -> ps.setString(1, reviewId));
         broadcast(reviewId);
     }
@@ -469,7 +470,11 @@ public class ReviewProjection {
     }
 
     public record RetryClaim(String reviewId, String commit, String token, String postState, Timestamp lease,
-                             int revision) {
+                             int revision, int round) {
+        public RetryClaim(String reviewId, String commit, String token, String postState, Timestamp lease, int revision) {
+            this(reviewId, commit, token, postState, lease, revision, 0);
+        }
+
         public RetryClaim(String reviewId, String commit, String token, String postState, Timestamp lease) {
             this(reviewId, commit, token, postState, lease, 0);
         }
@@ -510,8 +515,8 @@ public class ReviewProjection {
                      UPDATE review_status SET retry_at = CASE WHEN post_state = 'pending' THEN ?::timestamptz END, updated_at = now()
                       WHERE retry_at IS NOT NULL AND retry_at <= ? AND archived_at IS NULL
                         AND (post_resume_at IS NULL OR post_resume_at <= ?)
-                        AND (post_state IS NULL OR post_state = 'pending') AND lower(status) = 'reviewing'
-                      RETURNING review_id, commit_sha, run_token, post_state, retry_at, post_revision
+                        AND (post_state IS NULL OR (post_state = 'pending' AND pr_state = 'OPEN')) AND lower(status) = 'reviewing'
+                      RETURNING review_id, commit_sha, run_token, post_state, retry_at, post_revision, run_round
                      """)) {
             ps.setTimestamp(1, Timestamp.from(now.plusSeconds(120)));
             ps.setTimestamp(2, Timestamp.from(now));
@@ -519,7 +524,7 @@ public class ReviewProjection {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     claimed.add(new RetryClaim(rs.getString(1), rs.getString(2), rs.getString(3),
-                            rs.getString(4), rs.getTimestamp(5), rs.getInt(6)));
+                            rs.getString(4), rs.getTimestamp(5), rs.getInt(6), rs.getInt(7)));
                 }
             }
         } catch (SQLException e) {
@@ -2266,7 +2271,8 @@ public class ReviewProjection {
                              String findingsJson, String openFindingsJson, String reconciliationJson,
                              String note, String errorDetail, int attempt, Instant createdAt,
                              Instant updatedAt, String prState, Instant archivedAt,
-                             boolean degraded, String postedVerdict, String postedReviewRef, String postedReviewUrl) {
+                             boolean degraded, String postedVerdict, String postedReviewRef, String postedReviewUrl,
+                             String postState, String token, int round, int revision) {
         private ReviewSummary toSummary(LedgerSummary ledger, OpenFindingCounts openCounts, UntypedSummary read) {
             return new ReviewSummary(id, workspace, slug, slug, pr, title, author, authorId, branch, base, sha,
                     htmlUrl, providerType, status, stage, openCounts.open(), openCounts.openBlockers(),
@@ -2436,7 +2442,8 @@ public class ReviewProjection {
                 rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("updated_at").toInstant(),
                 rs.getString("pr_state"), instantOrNull(rs.getTimestamp("archived_at")),
                 rs.getBoolean("degraded"), rs.getString("posted_verdict"), rs.getString("posted_review_ref"),
-                rs.getString("posted_review_url"));
+                rs.getString("posted_review_url"), rs.getString("post_state"), rs.getString("run_token"),
+                rs.getInt("run_round"), rs.getInt("post_revision"));
     }
 
     /** NULL means live, so it must stay null — {@code getTimestamp} yields null and only the
@@ -2464,10 +2471,20 @@ public class ReviewProjection {
                                BlockingRule rule, boolean waitsOnConflict) {
     }
 
+    @Inject dev.codespire.orchestrator.pipeline.PostPendingStore posts;
+
     private ReviewDetail toDetail(ReviewRow r, DetailParts parts) {
         // Same reconciled-open figures the list row shows (openCounts) — the header badge must
         // agree with the list instead of quoting this run's raw (possibly stale) outcome.
         OpenFindingCounts openCounts = openCounts(r);
+        PostingRetry.Binding retry = null;
+        String unavailable = null;
+        if ("failed".equals(r.status) && "failed".equals(r.postState) && r.archivedAt == null
+                && "OPEN".equals(r.prState) && r.round > 0 && r.token != null) {
+            retry = new PostingRetry.Binding(r.id, r.sha, r.token, r.revision);
+            unavailable = posts.unavailableReason(retry);
+            if (unavailable != null) retry = null;
+        }
         return new ReviewDetail(r.id, r.workspace, r.slug, r.slug, r.pr, r.title, r.author, r.authorId,
                 r.branch, r.base, r.sha, r.htmlUrl, r.providerType, r.status, r.answering, r.stage, r.findings,
                 blockerCount(r), openCounts.open(), openCounts.openBlockers(), r.updatedAt, r.attempt,
@@ -2476,7 +2493,7 @@ public class ReviewProjection {
                 parts.events(), r.prState, r.archivedAt, r.degraded, verdictSlug(r.postedVerdict), reviewUrl(r),
                 openCounts.blocking(parts.rule()), parts.rule().level().name(),
                 restarts.viewOf(r.id, restartSettings.orDefault().maximum()).orElse(null), deferredFindings.viewsOf(r.id),
-                parts.waitsOnConflict());
+                parts.waitsOnConflict(), retry, unavailable);
     }
 
     /** Decrypt the stored error detail (AAD = reviewId); tolerate a legacy plaintext value. */

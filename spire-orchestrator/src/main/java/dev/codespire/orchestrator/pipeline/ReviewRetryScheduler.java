@@ -96,6 +96,7 @@ public class ReviewRetryScheduler {
             return;
         }
         if (due.postState() != null) {
+            if (due.round() > 0 && due.round() != state.round()) return;
             post(run, due.revision());
             return;
         }
@@ -110,11 +111,11 @@ public class ReviewRetryScheduler {
         try {
             held = posts.heldFor(run);
         } catch (PostPendingStore.Unreadable invalid) {
-            fail(run, "Posting cannot resume because the saved review is unreadable.");
+            fail(run, PostingRetry.UNREADABLE);
             return;
         }
         if (held.isEmpty()) {
-            fail(run, "Posting cannot resume because the saved review is missing.");
+            fail(run, PostingRetry.MISSING);
             return;
         }
         Optional<String> credential = workerCredentials.packForReview(run.reviewId());

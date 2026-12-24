@@ -113,6 +113,7 @@ public class PostPendingStore {
              PreparedStatement ps = c.prepareStatement("""
                      SELECT 1 FROM review_status WHERE review_id = ? AND commit_sha = ?
                        AND run_token IS NOT DISTINCT FROM ? AND post_state IS NOT DISTINCT FROM ?
+                       AND (post_state IS NULL OR pr_state = 'OPEN')
                        AND post_revision = ? AND archived_at IS NULL AND retry_at IS NOT DISTINCT FROM ? AND lower(status) = 'reviewing'
                      """)) {
             new PostRun(claim.reviewId(), claim.commit(), claim.token()).bind(ps);
@@ -180,18 +181,84 @@ public class PostPendingStore {
         }
     }
 
+    private static final String FAILED = """
+            WHERE review_id = ? AND commit_sha = ? AND run_token = ? AND post_revision = ?
+              AND status = 'failed' AND post_state = 'failed' AND run_round > 0
+              AND archived_at IS NULL AND pr_state = 'OPEN' AND retry_at IS NULL
+            """;
+
+    /** Reject stale clicks before contacting the provider. Recheck after that read in the transaction below. */
+    void checkFailure(PostRun run, int revision) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("SELECT 1 FROM review_status " + FAILED)) {
+            run.bind(ps);
+            ps.setInt(4, revision);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) throw new PostingRetry.Refused(PostingRetry.STALE);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not check posting failure", e);
+        }
+        requirePost(run, false);
+    }
+
+    /** The phase transition, locked ciphertext validation and aggregate append commit together.
+     * Keep the worker cursor, token, wait reason and provider minimum even after exhaustion. */
+    @jakarta.transaction.Transactional
+    public void resume(PostRun run, int revision, java.util.function.IntConsumer transition) {
+        String sql = """
+                UPDATE review_status SET status = 'reviewing', post_state = 'pending', attempt = 1,
+                    post_revision = post_revision + 1, retry_at = greatest(now(), post_resume_at),
+                    note = 'Retrying the saved review post.', updated_at = now()
+                """ + FAILED + " RETURNING run_round";
+        int round;
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            run.bind(ps);
+            ps.setInt(4, revision);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) throw new PostingRetry.Refused(PostingRetry.STALE);
+                round = rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not resume posting", e);
+        }
+        requirePost(run, true);
+        transition.accept(round);
+    }
+
+    private void requirePost(PostRun run, boolean lock) {
+        try {
+            if (heldFor(run, lock).isEmpty()) throw new PostingRetry.Refused(PostingRetry.MISSING);
+        } catch (Unreadable unreadable) {
+            throw new PostingRetry.Refused(PostingRetry.UNREADABLE);
+        }
+    }
+
     /** Empty means missing. A malformed, substituted or credential-bearing command is never dispatched. */
     Optional<PostComments> heldFor(PostRun run) {
+        return heldFor(run, false);
+    }
+
+    private Optional<PostComments> heldFor(PostRun run, boolean lock) {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
                      SELECT post FROM review_post_pending WHERE review_id = ? AND commit_sha = ? AND run_token = ?
-                     """)) {
+                     """ + (lock ? " FOR UPDATE" : ""))) {
             run.bind(ps);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? Optional.of(read(run, rs.getString(1))) : Optional.empty();
             }
         } catch (SQLException e) {
             throw new IllegalStateException("Could not access stored post", e);
+        }
+    }
+
+    public String unavailableReason(PostingRetry.Binding binding) {
+        try {
+            requirePost(new PostRun(binding.reviewId(), binding.head(), binding.runToken()), false);
+            return null;
+        } catch (PostingRetry.Refused refused) {
+            return refused.getMessage();
         }
     }
 

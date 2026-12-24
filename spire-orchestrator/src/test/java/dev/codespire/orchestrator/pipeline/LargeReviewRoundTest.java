@@ -82,6 +82,128 @@ class LargeReviewRoundTest {
         completeOnce(saga);
     }
 
+    @Inject dev.codespire.orchestrator.lifecycle.ReviewLifecycleService lifecycle;
+    @Inject dev.codespire.orchestrator.review.run.ReviewRoundLock rounds;
+    @Inject dev.codespire.orchestrator.ws.ReviewChangeNotices notices;
+
+    private PostingRetry recovery(boolean open) {
+        PostingRetry retry = new PostingRetry() {
+            @Override boolean openAt(RepoRef repo, long pr, String head) { return open; }
+        };
+        retry.posts = posts;
+        retry.rounds = rounds;
+        retry.lifecycle = lifecycle;
+        retry.notices = notices;
+        return retry;
+    }
+
+    @Test
+    void exhaustedHarnessPostResumesOnceOnTheSameRoundWithFreshCredentials() throws Exception {
+        header(1);
+        lifecycle.handle(id, new dev.codespire.contract.command.RecordCommand.RequestReview(COMMIT, "TEST", false));
+        ResultSaga saga = receiver();
+        saga.lifecycle = lifecycle;
+        var generated = new dev.codespire.contract.event.IntegrationEvent.HarnessReviewGenerated(
+                id, 412, COMMIT, 1, held.findings(), List.of());
+        saga.acceptHarnessOutcome(generated.toReviewGenerated());
+        PostComments original = assertInstanceOf(PostComments.class, fixture.emitted.getFirst());
+        assertEquals(TOKEN, original.runToken());
+        for (int i = 0; i < 3; i++) {
+            saga.postClock = Clock.fixed(START.plusSeconds(120L * i), ZoneOffset.UTC);
+            saga.on(new ReviewFailed(id, COMMIT, "post-comments", "limited", true, 1)
+                    .withRunToken(TOKEN).withDispatchRevision(i).withPostingLimit(true, 120));
+            if (i < 2) sweep(START.plusSeconds(120L * (i + 1)), saga);
+        }
+        assertEquals(3, fixture.emitted.size());
+        assertEquals("post-comments", lifecycle.currentState(id).failurePhase());
+        var detail = projection.loadDetail(repo.workspace(), repo.slug(), 412).orElseThrow();
+        var binding = new PostingRetry.Binding(id, COMMIT, TOKEN, 2);
+        assertEquals(binding, detail.postingRetry());
+        assertThrows(PostingRetry.Refused.class, () -> recovery(false).retry(repo, 412, binding));
+        PostingRetry action = recovery(true);
+        var start = new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.Callable<Integer> click = () -> {
+            start.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            try {
+                action.retry(repo, 412, binding);
+                return 1;
+            } catch (PostingRetry.Refused stale) {
+                return 0;
+            }
+        };
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(click);
+            var second = pool.submit(click);
+            assertEquals(1, first.get() + second.get());
+        }
+        assertThrows(PostingRetry.Refused.class, () -> action.retry(repo, 412, binding));
+        projection.projectTerminalFailure(id); // delayed failure must not undo the resume
+        assertTrue(posts.revision(PostRun.of(original), 3));
+        assertEquals(1, projection.currentAttempt(id));
+        assertNull(projection.loadDetail(repo.workspace(), repo.slug(), 412).orElseThrow().postingRetry());
+        saga.acceptHarnessOutcome(generated.toReviewGenerated());
+        saga.workerCredentials = new dev.codespire.orchestrator.provider.WorkerCredentials() {
+            @Override public java.util.Optional<String> packForReview(String id) {
+                return java.util.Optional.of("TEST-rotated");
+            }
+        };
+        sweep(START.plusSeconds(359), saga);
+        assertEquals(3, fixture.emitted.size());
+        sweep(START.plusSeconds(360), saga);
+        assertEquals(original.withDispatchRevision(3).withScmCredential("TEST-rotated"), fixture.emitted.getLast());
+        var result = new CommentsPosted(id, 412, COMMIT, "review:701", readBack(), List.of(),
+                REQUEST_CHANGES, "701", "https://example.invalid/reviews/701", null, TOKEN, 3);
+        saga.on(result);
+        saga.on(result);
+        assertCompleted(result);
+        assertEquals(1, lifecycle.currentState(id).round());
+        assertEquals(dev.codespire.contract.lifecycle.ReviewState.Status.COMPLETED, lifecycle.currentState(id).status());
+        assertEquals(4, fixture.emitted.size());
+        assertTrue(fixture.emitted.stream().allMatch(PostComments.class::isInstance));
+        assertTrue(projection.chargeLines(id).isEmpty());
+        assertTrue(posts.heldFor(PostRun.of(original)).isEmpty());
+        assertThrows(PostingRetry.Refused.class, () -> action.retry(repo, 412, binding));
+    }
+
+    @Test
+    void staleClosedUnreadableAndMissingPostsRejectWithoutDispatch() throws Exception {
+        header(1);
+        var run = PostRun.of(held);
+        assertTrue(posts.hold(held));
+        assertTrue(posts.fail(run, "TEST"));
+        var action = recovery(true);
+        var binding = new PostingRetry.Binding(id, COMMIT, TOKEN, 0);
+        for (var stale : List.of(new PostingRetry.Binding("other", COMMIT, TOKEN, 0),
+                new PostingRetry.Binding(id, "other", TOKEN, 0), new PostingRetry.Binding(id, COMMIT, "other", 0),
+                new PostingRetry.Binding(id, COMMIT, TOKEN, 1))) {
+            assertThrows(PostingRetry.Refused.class, () -> action.retry(repo, 412, stale));
+        }
+        projection.setPrState(id, "CLOSED");
+        assertThrows(PostingRetry.Refused.class, () -> action.retry(repo, 412, binding));
+        projection.setPrState(id, "OPEN");
+        // No matching failed aggregate. The conditional update must roll back.
+        assertThrows(PostingRetry.Refused.class, () -> action.retry(repo, 412, binding));
+        posts.checkFailure(run, 0);
+        try (Connection c = database.getConnection()) {
+            for (String reason : List.of(PostingRetry.UNREADABLE, PostingRetry.MISSING)) {
+                String sql = reason.equals(PostingRetry.UNREADABLE)
+                        ? "UPDATE review_post_pending SET post = 'invalid' WHERE review_id = ?"
+                        : "DELETE FROM review_post_pending WHERE review_id = ?";
+                try (PreparedStatement ps = c.prepareStatement(sql)) {
+                    ps.setString(1, id);
+                    assertEquals(1, ps.executeUpdate());
+                }
+                var detail = projection.loadDetail(repo.workspace(), repo.slug(), 412).orElseThrow();
+                assertNull(detail.postingRetry());
+                assertEquals(reason, detail.postingUnavailable());
+                assertEquals(reason, assertThrows(PostingRetry.Refused.class,
+                        () -> action.retry(repo, 412, binding)).getMessage());
+            }
+        }
+        sweep(START);
+        assertTrue(fixture.emitted.isEmpty());
+    }
+
     private void resumeAt(Instant due, int revision) {
         assertTrue(fixture.handledCommands.isEmpty());
         assertTrue(posts.pending(PostRun.of(held)));
@@ -158,7 +280,10 @@ class LargeReviewRoundTest {
     }
 
     private void sweep(Instant at) {
-        ResultSaga ports = fixture.saga();
+        sweep(at, fixture.saga());
+    }
+
+    private void sweep(Instant at, ResultSaga ports) {
         ReviewRetryScheduler restarted = new ReviewRetryScheduler();
         restarted.posts = posts;
         restarted.projection = projection;
@@ -190,22 +315,31 @@ class LargeReviewRoundTest {
     }
 
     private void seed() throws SQLException {
+        header(null);
+        assertTrue(posts.hold(held));
+        posts.dispatched(PostRun.of(held));
+    }
+
+    private void header(Integer round) throws SQLException {
         try (Connection c = database.getConnection();
              PreparedStatement ps = c.prepareStatement("""
-                     INSERT INTO review_status (review_id, commit_sha, run_token, workspace, slug, pr_id, status)
-                     VALUES (?, ?, ?, ?, 'web', 412, 'reviewing')
+                     INSERT INTO review_status (review_id, commit_sha, run_token, workspace, slug, pr_id, status, run_round)
+                     VALUES (?, ?, ?, ?, 'web', 412, 'reviewing', ?)
                      """)) {
             PostRun.of(held).bind(ps);
             ps.setString(4, repo.workspace());
+            ps.setObject(5, round, java.sql.Types.INTEGER);
             ps.executeUpdate();
         }
-        assertTrue(posts.hold(held));
-        posts.dispatched(PostRun.of(held));
     }
 
     @AfterEach
     void remove() throws SQLException {
         try (Connection c = database.getConnection()) {
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM event_log WHERE stream_id = ?")) {
+                ps.setString(1, id);
+                ps.executeUpdate();
+            }
             for (String table : List.of("review_thread", "review_event", "review_post_pending", "review_status")) {
                 try (PreparedStatement ps = c.prepareStatement("DELETE FROM " + table + " WHERE review_id = ?")) {
                     ps.setString(1, id);
