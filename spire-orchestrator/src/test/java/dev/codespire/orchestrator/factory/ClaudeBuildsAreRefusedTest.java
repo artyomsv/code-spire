@@ -71,7 +71,10 @@ class ClaudeBuildsAreRefusedTest {
     // --- build defaults ------------------------------------------------------------------------------
 
     private BuildDefaults buildDefaults() {
-        BuildDefaults defaults = new BuildDefaults();
+        BuildDefaults defaults = new BuildDefaults() {
+            // A save that names no agent image reads the stored one, and there is no database here.
+            @Override public Defaults get(UUID repository) { return Defaults.none(); }
+        };
         defaults.config = bothHarnesses();
         defaults.catalogues = new HarnessCatalogues() {
             @Override public Optional<String> refusal(String harness, String model, String effort) {

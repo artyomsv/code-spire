@@ -16,6 +16,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /** The build setup's agent image is copied into a prepared task, so that its approval covers it. */
 @QuarkusTest
@@ -50,7 +51,8 @@ class WorkPreparationToolchainIT extends WorkPreparedFixture {
         assertNotNull(prepared);
         assertEquals("test-java", prepared.toolchain());
         assertNotEquals(prepared.withToolchain(null).binding(), prepared.binding(), "the approval covers it");
-        save(null);
+        save("");
+        assertNull(defaults.get(repository).toolchain());
         assertEquals("test-java", store.load(id).preparation().toolchain());
     }
 }

@@ -34,11 +34,11 @@ it('offers the listed images and saves the chosen name', async () => {
   expect(await save()).toMatchObject({ harness: 'codex', toolchain: 'test-java' });
 });
 
-it('saves the harness\'s own image as no name', async () => {
+it('says so when the harness\'s own image is chosen, because no name would keep the saved one', async () => {
   listing({ codex: ['test-java'] });
   await change({ toolchain: 'test-java' });
   fireEvent.change(screen.getByLabelText('Agent image', field), { target: { value: '' } });
-  expect(await save()).toHaveProperty('toolchain', null);
+  expect(await save()).toHaveProperty('toolchain', '');
 });
 
 it('shows no choice and sends none when the deployment lists no image', async () => {

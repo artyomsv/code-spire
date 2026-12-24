@@ -101,7 +101,7 @@ export const buildDefaults = (repository: string) => read<BuildDefaults>(`${base
 export const buildOptionsKey = (repositoryId: string) => ['build-options', repositoryId] as const;
 export const buildOptions = (repository: string) => read<BuildOptions>(`${base(repository)}/build/options`);
 export const saveBuildDefaults = (repository: string, input: { expectedRevision: number; baseBranch: string; harness: string; model: string; effort: string | null; payWith: PayWith;
-  verifyCommands: string[]; verifyTimeoutSeconds: number; preparation?: Preparation; toolchain?: string | null }) =>
+  verifyCommands: string[]; verifyTimeoutSeconds: number; preparation?: Preparation; toolchain?: string }) =>
   read<BuildDefaults>(`${base(repository)}/build`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
 export const repositoryBranchHead = (repository: string, branch: string) =>
   read<BranchHead>(`${base(repository)}/branch-head?branch=${encodeURIComponent(branch)}`);

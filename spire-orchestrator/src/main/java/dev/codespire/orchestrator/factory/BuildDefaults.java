@@ -57,11 +57,12 @@ public class BuildDefaults {
      * @param effort null for the model's own default
      * @param payWith null or blank for an API key, which is what every setup paid with before part F
      * @param preparation null keeps the stored value: a form that does not offer the choice must not reset it
-     * @param toolchain a name listed for the harness; null or blank for the harness's own image
+     * @param toolchain a name listed for the harness, or blank for the harness's own image. Null is a caller that does not
+     *     know the choice: it keeps the stored name while the harness stays the same, because names belong to one harness
      */
     public record Input(long expectedRevision, String baseBranch, String harness, String model, String effort,
                         String payWith, List<String> verifyCommands, Long verifyTimeoutSeconds, String preparation, String toolchain) {
-        /** Every caller written before the toolchain images builds in the harness's own image. */
+        /** Every caller written before the toolchain images keeps what is stored. */
         public Input(long expectedRevision, String baseBranch, String harness, String model, String effort, String payWith,
                      List<String> verifyCommands, Long verifyTimeoutSeconds, String preparation) {
             this(expectedRevision, baseBranch, harness, model, effort, payWith, verifyCommands, verifyTimeoutSeconds, preparation, null);
@@ -155,7 +156,7 @@ public class BuildDefaults {
             throw new Refused("harness_unconfigured");
         if (model == null || !DispatchRequestParser.isModelName(model)) throw new Refused("model_name_invalid");
         String payWith = HarnessRefusals.buildSetupPayWith(harness, input.payWith());
-        HarnessImage image = new HarnessImage(harness, input.toolchain());
+        HarnessImage image = imageToStore(harness, input.toolchain(), input.toolchain() == null ? get(repository) : Defaults.none());
         checkAgainstTheHarness(image, model, effort);
         if (payWith.equals(dev.codespire.contract.work.PayWith.SUBSCRIPTION)) {
             // A subscription is not priced per token, so the model needs no rates and no catalogue entry
@@ -182,7 +183,9 @@ public class BuildDefaults {
                 ps.setObject(1, repository);
                 try (ResultSet rs = ps.executeQuery()) { if (!rs.next()) throw new Refused("repository_unknown"); }
             }
-            if (get(c, repository, true).revision() != input.expectedRevision())
+            Defaults stored = get(c, repository, true);
+            // The image was read and checked before the lock. A save that landed in between may have changed it.
+            if (stored.revision() != input.expectedRevision() || !image.equals(imageToStore(harness, input.toolchain(), stored)))
                 throw new Refused("build_defaults_changed");
             try (PreparedStatement ps = c.prepareStatement("""
                     INSERT INTO repository_build_defaults(repository_id,base_branch,harness,model,effort,updated_by,pay_with,
@@ -236,6 +239,15 @@ public class BuildDefaults {
      */
     private void checkAgainstTheHarness(HarnessImage image, String model, String effort) {
         catalogues.refusal(image, model, effort).ifPresent(reason -> { throw new Refused(reason); });
+    }
+
+    /**
+     * The image a save stores: the one it names, or the stored one when it names none. A caller that does not know the
+     * choice must not drop it unseen, or the next build runs without its toolchain.
+     */
+    private static HarnessImage imageToStore(String harness, String typed, Defaults stored) {
+        if (typed != null) return new HarnessImage(harness, typed);
+        return new HarnessImage(harness, harness.equals(stored.harness()) ? stored.toolchain() : null);
     }
 
     /**

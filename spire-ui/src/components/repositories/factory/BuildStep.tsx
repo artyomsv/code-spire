@@ -87,10 +87,11 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
       // Blank lines are dropped here as the server drops them: a blank command would run, exit 0 and pass.
       // The preparation is sent only when the choice is on screen: none keeps what is stored, so a server that
       // stopped offering generated is never switched back by a form that could not show it.
+      // The agent image is the same: '' is the harness's own image, and none keeps what is stored.
       const { preparation, toolchain, ...coordinates } = form;
       const saved = await saveBuildDefaults(repositoryId, { expectedRevision: defaults.revision, ...coordinates, effort: form.effort || null,
         verifyCommands: verifyLines(form.verifyCommands), verifyTimeoutSeconds: Number(form.verifyTimeoutSeconds),
-        ...(offersGenerated ? { preparation } : {}), ...(showsAgentImage ? { toolchain: toolchain || null } : {}) });
+        ...(offersGenerated ? { preparation } : {}), ...(showsAgentImage ? { toolchain } : {}) });
       // The saved row goes into its key first, so the list and the preparation form are right even if the re-read fails.
       // Written whether or not this form is still open, and after cancelling an older read that would overwrite it.
       writeLive(client, buildDefaultsKey(repositoryId), saved);
