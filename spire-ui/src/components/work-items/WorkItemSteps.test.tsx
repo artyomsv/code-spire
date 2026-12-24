@@ -7,6 +7,7 @@ import * as draftApi from './workDraftApi';
 import type { WrittenPlan } from './workDraftApi';
 import * as preparationApi from './workPreparationApi';
 import type { StepRow, WorkExecution } from './workPreparationApi';
+import * as reviewApi from './workReviewApi';
 import { FakeSocket } from '../../test/fakeSocket';
 import { queryWrapper } from '../../test/queryWrapper';
 import { useWorkItemChanges } from './useWorkItemChanges';
@@ -77,14 +78,28 @@ it('shows build evidence and the observed delivery state', () => {
   const delivered = { ...base, phase: 'land', workflowStatus: 'waiting_approval', progress: { execution: { ...execution, verificationAttempt: 'TEST-verification', pullRequest, reviewId: 'TEST-review' } } };
   rerender(<MemoryRouter><WorkItemSteps item={delivered} current={null} /></MemoryRouter>);
   expect(step('Verify').getByText('Verification recorded without a result')).toBeInTheDocument();
-  expect(step('Deliver').getByRole('link', { name: 'Draft pull request #901' })).toHaveAttribute('href', pullRequest.url);
+  expect(step('Deliver').getByText(/Draft pull request #901/)).toBeInTheDocument();
+  expect(step('Deliver').getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', pullRequest.url);
   expect(step('Review').getByText(/Review recorded for this build/)).toBeInTheDocument();
-  expect(step('Review').queryByRole('link', { name: 'Open the review' })).toBeNull();
-  rerender(<MemoryRouter><WorkItemSteps item={{ ...delivered, progress: { execution: { ...delivered.progress.execution, reviewId: 'review::TEST-owner/TEST-repo#901' } } }} current={null} /></MemoryRouter>);
-  expect(step('Review').getByRole('link', { name: 'Open the review' })).toHaveAttribute('href', '#/r/TEST-owner/TEST-repo/901');
   expect(step('Build').getByText(/Built commit/)).not.toHaveTextContent('held, not pushed');
   rerender(<MemoryRouter><WorkItemSteps item={{ ...delivered, progress: { execution: { ...delivered.progress.execution, pullRequest: { ...pullRequest, draft: null } } } }} current={null} /></MemoryRouter>);
-  expect(step('Deliver').getByRole('link', { name: 'Pull request · draft state unknown #901' })).toBeInTheDocument();
+  expect(step('Deliver').getByText(/Pull request · draft state unknown #901/)).toBeInTheDocument();
+});
+// artyomsv/code-spire#624: a fix moves the item back to build, and its pull request and review are still on the forge.
+it('keeps the pull request and the review while a later build runs', async () => {
+  vi.spyOn(reviewApi, 'workItemReview').mockResolvedValue({ review: null });
+  show(item({ phase: 'build', workflowStatus: 'active', reason: 'phase_started', gate: null,
+    pullRequest: { number: 901, url: 'https://forge.example.test/TEST-pull/901', draft: false } }));
+  expect(step('Deliver').getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', 'https://forge.example.test/TEST-pull/901');
+  expect(await step('Review').findByText('The reviewer has not seen this pull request yet.')).toBeInTheDocument();
+  expect(screen.getByRole('listitem', { name: 'Step 8: Land' })).not.toHaveTextContent('pull request');
+});
+it('does not link a pull request whose address is no web address', () => {
+  vi.spyOn(reviewApi, 'workItemReview').mockResolvedValue({ review: null });
+  show(item({ phase: 'review', workflowStatus: 'active', reason: 'phase_started', gate: null,
+    pullRequest: { number: 901, url: 'javascript:alert(1)', draft: false } }));
+  expect(step('Deliver').getByText('Pull request #901')).toBeInTheDocument();
+  expect(step('Deliver').queryByRole('link')).toBeNull();
 });
 it('links the pinned specification and plan', () => {
   const artifact = (key: string) => ({ sha256: 'c'.repeat(64), location: { ref: { type: 'GITHUB', origin: 'https://TEST.example', projectId: 'TEST-project', issueId: key }, issueKey: key, link: `https://TEST.example/${key}` } });

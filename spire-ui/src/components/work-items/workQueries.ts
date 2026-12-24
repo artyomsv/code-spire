@@ -19,6 +19,9 @@ export const workKeys = {
   steps: (id: string) => ['work-items', 'steps', id] as const,
   /** The review fix rounds of the item's current attempt (artyomsv/code-spire#623). */
   reviewFixes: (id: string) => ['work-items', 'review-fixes', id] as const,
+  /** The newest review of the item's pull request (artyomsv/code-spire#624); the reviews feed re-reads it too. */
+  reviews: () => ['work-items', 'review'] as const,
+  review: (id: string) => [...workKeys.reviews(), id] as const,
   /** The open (`false`) or the answered (`true`) decisions. */
   approvals: (answered: boolean) => ['work-items', 'approvals', answered] as const,
   allApprovals: () => ['work-items', 'approvals'] as const,
