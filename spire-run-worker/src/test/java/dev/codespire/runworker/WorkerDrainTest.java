@@ -1,6 +1,5 @@
 package dev.codespire.runworker;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,59 +11,11 @@ import jakarta.annotation.Priority;
 import jakarta.interceptor.Interceptor;
 import jakarta.json.Json;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
-/** The drain's own rules, on fakes. What it does to a whole worker is in {@link DrainWithWorkTest}. */
-class WorkerDrainTest {
-
-    @TempDir
-    Path directory;
-
-    private final List<String> done = new ArrayList<>();
-
-    private final WorkInHand hand = new WorkInHand();
-
-    private final WorkerDrain drain = new WorkerDrain();
-
-    private boolean isDown;
-
-    @BeforeEach
-    void wire() {
-        drain.directory = directory;
-        drain.hand = hand;
-        drain.heartbeat = HeartbeatLivenessTest.started();
-        drain.isNotLive = () -> isDown;
-        drain.status = new RunWorkerStatusReporter() {
-            @Override
-            public synchronized void report() {
-                done.add("status, draining " + hand.isDraining());
-            }
-        };
-        drain.channels = new RunChannels() {
-            @Override
-            void leaveAll() {
-                done.add("leave");
-            }
-        };
-    }
-
-    private void ask() throws IOException {
-        Files.createFile(directory.resolve(WorkerDrain.ASKED));
-    }
-
-    private boolean has(String file) {
-        return Files.exists(directory.resolve(file));
-    }
-
-    private String answer() throws IOException {
-        return Files.readString(directory.resolve(WorkerDrain.ENDED));
-    }
+/** When a drain begins, what it does, and when it ends. The races of its files are in {@link DrainRequestRacesTest}. */
+class WorkerDrainTest extends WorkerDrainCase {
 
     @Test
     void nothingHappensUntilItIsAsked() {
@@ -72,134 +23,89 @@ class WorkerDrainTest {
 
         assertEquals(List.of(), done);
         assertFalse(hand.isDraining());
-        assertFalse(has(WorkerDrain.SEEN) || has(WorkerDrain.ENDED));
     }
 
     @Test
     void itRefusesNewWorkThenOffersNoSlotsThenLeavesTheGroups() throws IOException {
-        ask();
+        DrainRequestFiles asked = ask();
 
         drain.look();
 
         assertEquals(List.of("status, draining true", "leave"), done);
-        assertTrue(has(WorkerDrain.SEEN));
+        assertTrue(asked.isTaken());
     }
 
     @Test
     void itEndsOnlyWhenNothingIsInHand() throws IOException {
         hand.enter("TEST-run");
-        ask();
+        DrainRequestFiles asked = ask();
 
         drain.look();
         drain.look();
-        assertFalse(has(WorkerDrain.ENDED), "the stop that follows would cut the run");
+        assertFalse(asked.isAnswered(), "the stop that follows would cut the run");
 
         hand.leave("TEST-run");
         drain.look();
-        assertEquals("", answer(), "a text would say that the drain failed");
+        assertEquals(WorkerDrain.DRAINED, asked.answer());
         assertEquals(2, done.size(), "each later look only waits: " + done);
     }
 
     @Test
     void anIdleWorkerIsDrainedAtTheFirstLook() throws IOException {
-        ask();
+        DrainRequestFiles asked = ask();
 
         drain.look();
 
-        assertEquals("", answer());
+        assertEquals(WorkerDrain.DRAINED, asked.answer());
     }
 
     @Test
     void aHeartbeatPastItsLimitEndsItAndSaysWhatIsLeft() throws IOException {
         hand.enter("TEST-run");
-        ask();
+        DrainRequestFiles asked = ask();
         drain.look();
 
-        drain.heartbeat.clock = HeartbeatLivenessTest.at(HeartbeatLivenessTest.LIMIT.plusSeconds(1));
+        theHeartbeatIsPastItsLimit();
         drain.look();
 
-        assertTrue(answer().contains("heartbeat") && answer().contains("TEST-run"), answer());
+        assertTrue(asked.answer().contains("heartbeat") && asked.answer().contains("TEST-run"), asked.answer());
     }
 
     @Test
     void anIdleWorkerIsDrainedWhateverItsHeartbeatSays() throws IOException {
-        drain.heartbeat.clock = HeartbeatLivenessTest.at(HeartbeatLivenessTest.LIMIT.plusSeconds(1));
-        ask();
+        theHeartbeatIsPastItsLimit();
+        DrainRequestFiles asked = ask();
 
         drain.look();
 
-        assertEquals("", answer());
+        assertEquals(WorkerDrain.DRAINED, asked.answer());
     }
 
-    /** A delivery that is approved after the drain is still made. */
+    /** Whoever waits with no script reads the log. It looks each second, so it must not say the same each time. */
     @Test
-    void workThatComesAfterTheEndTakesTheAnswerBackUntilItIsDone() throws IOException {
+    void theLogSaysOnceWhenItIsDrainedAndWhenWorkComesAfterThat() throws IOException {
         ask();
-        drain.look();
-        assertEquals("", answer());
+        assertTrue(lookedAndLogged().contains("is drained"));
+        assertEquals("", lookedAndLogged());
 
         hand.during("TEST-publication", () -> {
-            drain.look();
-            assertFalse(has(WorkerDrain.ENDED), "whoever asks again would hear that nothing is left");
-        });
-        drain.look();
-
-        assertEquals("", answer());
-        assertEquals(2, done.size(), "the drain does not begin again: " + done);
-    }
-
-    /** It looks each second, so what it says at each look would fill the log. */
-    @Test
-    void anAnswerIsTakenBackOnceForEachPublication() throws IOException {
-        ask();
-        drain.look();
-        assertEquals("", lookedAndLogged(), "nothing came after the end");
-
-        hand.during("TEST-publication", () -> {
-            assertTrue(lookedAndLogged().contains("has work again"), "guards the guard: this log is read");
+            assertTrue(lookedAndLogged().contains("has work again"));
             assertEquals("", lookedAndLogged());
         });
-    }
 
-    private String lookedAndLogged() {
-        return LoggedText.of(WorkerDrain.class, drain::look);
-    }
-
-    /** The script takes a file that it sees for the whole answer, so half of one must never be there. */
-    @Test
-    void anAnswerThatCannotBeWrittenIsNotThereAndEndsNoLook() throws IOException {
-        Files.createDirectory(directory.resolve(WorkerDrain.ENDED + ".part"));
-        ask();
-
-        assertDoesNotThrow(drain::look);
-
-        assertFalse(has(WorkerDrain.ENDED));
-    }
-
-    @Test
-    void aReasonIsNotTakenBack() throws IOException {
-        isDown = true;
-        hand.enter("TEST-run");
-        ask();
-        drain.look();
-        String reason = answer();
-
-        drain.look();
-
-        assertEquals(reason, answer());
-        assertFalse(hand.isDraining());
+        assertTrue(lookedAndLogged().contains("is drained"));
     }
 
     /** It still takes new work, so "nothing is left" would be true for a moment only. */
     @Test
     void anIdleWorkerThatIsNotLiveIsNotCalledDrained() throws IOException {
         isDown = true;
-        ask();
+        DrainRequestFiles asked = ask();
 
         drain.look();
 
         assertFalse(hand.isDraining());
-        assertTrue(answer().contains("nothing was drained"), answer());
+        assertTrue(asked.answer().contains("nothing was drained"), asked.answer());
     }
 
     /** Then the restart by the probe is under way, and the stop needs the time. */
@@ -207,13 +113,13 @@ class WorkerDrainTest {
     void aWorkerThatIsNotLiveDoesNotDrain() throws IOException {
         isDown = true;
         hand.enter("TEST-run");
-        ask();
+        DrainRequestFiles asked = ask();
 
         drain.look();
 
         assertEquals(List.of(), done);
         assertFalse(hand.isDraining());
-        assertTrue(answer().contains("liveness is down") && answer().contains("TEST-run"), answer());
+        assertTrue(asked.answer().contains("liveness is down") && asked.answer().contains("TEST-run"), asked.answer());
     }
 
     /** The other tests set the answer themselves, so only this one shows what a worker asks. */
@@ -237,13 +143,13 @@ class WorkerDrainTest {
     @Test
     void aLivenessThatGoesDownLaterDoesNotEndIt() throws IOException {
         hand.enter("TEST-run");
-        ask();
+        DrainRequestFiles asked = ask();
         drain.look();
 
         isDown = true;
         drain.look();
 
-        assertFalse(has(WorkerDrain.ENDED), "the runs go on, whatever became of a channel");
+        assertFalse(asked.isAnswered(), "the runs go on, whatever became of a channel");
     }
 
     @Test
@@ -256,30 +162,6 @@ class WorkerDrainTest {
         drain.look();
 
         assertTrue(hand.isDraining());
-    }
-
-    @Test
-    void theFilesOfTheLastProcessGoAtTheStart() throws IOException {
-        for (String file : List.of(WorkerDrain.ASKED, WorkerDrain.SEEN, WorkerDrain.ENDED)) {
-            Files.createFile(directory.resolve(file));
-        }
-
-        drain.clean(null);
-        drain.look();
-
-        assertFalse(has(WorkerDrain.ASKED) || has(WorkerDrain.SEEN) || has(WorkerDrain.ENDED));
-        assertFalse(hand.isDraining());
-    }
-
-    /** Else a new process would take no work, for ever, because of a question to the last one. */
-    @Test
-    void aQuestionThatCannotBeDeletedIsNotAnswered() throws IOException {
-        Files.createDirectories(directory.resolve(WorkerDrain.ASKED).resolve("TEST-not-empty"));
-
-        drain.clean(null);
-        drain.look();
-
-        assertFalse(hand.isDraining());
     }
 
     @Test

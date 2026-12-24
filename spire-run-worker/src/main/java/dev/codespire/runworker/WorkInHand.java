@@ -62,6 +62,20 @@ public class WorkInHand {
         return inHand.isEmpty();
     }
 
+    /**
+     * Runs {@code answer} when nothing is in hand, and lets nothing begin meanwhile. So the answer is true when it is given;
+     * a permit can still bring work after it.
+     *
+     * @return whether nothing was in hand
+     */
+    synchronized boolean whenEmpty(Runnable answer) {
+        if (!inHand.isEmpty()) {
+            return false;
+        }
+        answer.run();
+        return true;
+    }
+
     synchronized List<String> names() {
         return inHand.names();
     }

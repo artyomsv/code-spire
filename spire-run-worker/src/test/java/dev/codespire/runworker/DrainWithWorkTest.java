@@ -126,12 +126,8 @@ class DrainWithWorkTest extends DrainCase {
     }
 
     private boolean saysTwiceThatItHasNoSlots() {
-        try {
-            List<Integer> slots = sent("cs.run-worker-status", leases.ownerId()).stream()
-                    .map(said -> said.get("buildSlots").asInt()).toList();
-            return slots.equals(List.of(SLOTS, 0, 0));
-        } catch (Exception unread) {
-            throw new IllegalStateException(unread);
-        }
+        List<Integer> slots = sent("cs.run-worker-status", leases.ownerId()).stream()
+                .map(said -> said.get("buildSlots").asInt()).toList();
+        return slots.equals(List.of(SLOTS, 0, 0));
     }
 }

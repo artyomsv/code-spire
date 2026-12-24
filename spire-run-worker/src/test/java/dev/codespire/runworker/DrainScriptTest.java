@@ -10,14 +10,22 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** The script that asks for a drain and waits. The worker's files are written by the test. */
+/**
+ * The script that asks for a drain and waits. The worker's part is played by {@link DrainRequests}. The script has no
+ * setting for its directory, so a copy of it runs here with that one line changed.
+ */
 class DrainScriptTest {
 
+    static final Path SCRIPT = Path.of(System.getProperty("spire.repoRoot"), "deploy/run-worker/spire-drain.sh");
+
     private static final Path SHELL = Path.of("/bin/sh");
+
+    private static final String ITS_DIRECTORY = "\ndir=/tmp\n";
 
     /** Far longer than any case may take, so a script that never ends fails the test and not the build. */
     private static final long PATIENCE_SECONDS = 60;
@@ -27,21 +35,27 @@ class DrainScriptTest {
     @TempDir
     Path directory;
 
+    @TempDir
+    Path scripts;
+
+    private DrainRequests worker;
+
     private record Ended(int code, String text) {
     }
 
     @BeforeEach
-    void onlyWhereThereIsAShell() {
+    void onlyWhereThereIsAShell() throws IOException {
         assumeTrue(Files.isExecutable(SHELL), "this host has no /bin/sh");
+        String script = Files.readString(SCRIPT);
+        assertEquals(2, script.split(ITS_DIRECTORY, -1).length, "guards the guard: the script names its directory once");
+        Files.writeString(scripts.resolve("spire-drain"), script.replace(ITS_DIRECTORY, "\ndir='" + directory + "'\n"));
+        worker = new DrainRequests(directory);
     }
 
     private Process start(String... arguments) throws IOException {
-        List<String> command = new ArrayList<>(List.of(SHELL.toString(),
-                Path.of(System.getProperty("spire.repoRoot"), "deploy/run-worker/spire-drain.sh").toString()));
+        List<String> command = new ArrayList<>(List.of(SHELL.toString(), scripts.resolve("spire-drain").toString()));
         command.addAll(List.of(arguments));
-        ProcessBuilder script = new ProcessBuilder(command).redirectErrorStream(true);
-        script.environment().put("SPIRE_DRAIN_DIR", directory.toString());
-        return script.start();
+        return new ProcessBuilder(command).redirectErrorStream(true).start();
     }
 
     private static Ended end(Process script) throws Exception {
@@ -53,51 +67,78 @@ class DrainScriptTest {
         return new Ended(script.exitValue(), new String(script.getInputStream().readAllBytes()));
     }
 
-    private void write(String file, String text) throws IOException {
-        Files.writeString(directory.resolve(file), text);
+    /** The request of a script that was just started. */
+    private Path taken() throws InterruptedException {
+        List<Path> taken = new ArrayList<>();
+        BuildSlotsCase.await(() -> {
+            taken.addAll(worker.take());
+            return !taken.isEmpty();
+        });
+        return taken.getFirst();
     }
 
-    private boolean isAsked() {
-        return Files.exists(directory.resolve(WorkerDrain.ASKED));
+    private void assertNothingIsLeft() throws IOException {
+        try (Stream<Path> files = Files.list(directory)) {
+            assertEquals(List.of(), files.toList(), "the script did not clean up");
+        }
     }
 
     @Test
     void itAsksAndEndsWhenTheWorkerIsDrained() throws Exception {
         Process script = start(LONG);
-        BuildSlotsCase.await(this::isAsked);
-        assertTrue(script.isAlive(), "it did not wait for the worker");
+        Path request = taken();
+        assertTrue(script.isAlive(), "it did not wait for the answer");
 
-        write(WorkerDrain.SEEN, "");
-        write(WorkerDrain.ENDED, "");
+        assertTrue(worker.answer(request, WorkerDrain.DRAINED));
 
         assertEquals(new Ended(0, ""), end(script));
+        assertNothingIsLeft();
     }
 
     @Test
     void aReasonIsShownAndIsNoSuccess() throws Exception {
-        write(WorkerDrain.SEEN, "");
-        write(WorkerDrain.ENDED, "TEST reason\n");
+        Process script = start(LONG);
 
-        assertEquals(new Ended(1, "TEST reason\n"), end(start(LONG)));
+        assertTrue(worker.answer(taken(), "TEST reason"));
+
+        assertEquals(new Ended(1, "TEST reason\n"), end(script));
     }
 
-    /** Kubernetes may call a hook more than once. */
+    /** A disk that was full may leave a file with nothing in it. */
     @Test
-    void aSecondCallAfterTheDrainEndsAtOnceAndAsksNothing() throws Exception {
-        write(WorkerDrain.ENDED, "");
+    void anEmptyAnswerIsNoSuccess() throws Exception {
+        Process script = start(LONG);
 
-        assertEquals(0, end(start("0")).code());
-        assertTrue(!isAsked());
+        assertTrue(worker.answer(taken(), ""));
+
+        assertEquals(1, end(script).code());
+    }
+
+    @Test
+    void eachCallHearsItsOwnAnswer() throws Exception {
+        Process first = start(LONG);
+        Path ofTheFirst = taken();
+        Process second = start(LONG);
+        Path ofTheSecond = taken();
+
+        assertTrue(worker.answer(ofTheFirst, "TEST reason"));
+        assertEquals(1, end(first).code());
+        assertTrue(second.isAlive(), "it took the answer to another call");
+
+        assertTrue(worker.answer(ofTheSecond, WorkerDrain.DRAINED));
+        assertEquals(0, end(second).code());
     }
 
     @Test
     void itEndsWhenItsTimeIsOver() throws Exception {
-        write(WorkerDrain.SEEN, "");
+        Process script = start("3");
+        taken();
 
-        Ended ended = end(start("1"));
+        Ended ended = end(script);
 
-        assertEquals(1, ended.code());
-        assertTrue(ended.text().contains("after 1 s"), ended.text());
+        assertEquals(1, ended.code(), ended.text());
+        assertTrue(ended.text().contains("after 3 s"), ended.text());
+        assertNothingIsLeft();
     }
 
     /** A worker that hangs, or that has not started, must not hold a stop for the whole time. */
@@ -107,7 +148,8 @@ class DrainScriptTest {
 
         assertEquals(2, ended.code());
         assertTrue(ended.text().contains("did not answer"), ended.text());
-        assertTrue(!isAsked(), "a worker that was only slow would drain later");
+        assertEquals(List.of(), worker.take(), "a worker that was only slow would drain later");
+        assertNothingIsLeft();
     }
 
     @Test
@@ -115,14 +157,40 @@ class DrainScriptTest {
         Ended ended = end(start("1"));
 
         assertEquals(2, ended.code(), ended.text());
-        assertTrue(!isAsked(), "a worker that was only slow would drain later");
+        assertEquals(List.of(), worker.take(), "a worker that was only slow would drain later");
+    }
+
+    /** The start of the worker deletes every request. */
+    @Test
+    void aWorkerThatStartedAgainIsNotWaitedFor() throws Exception {
+        Process script = start(LONG);
+        taken();
+
+        worker.clean();
+
+        Ended ended = end(script);
+        assertEquals(2, ended.code());
+        assertTrue(ended.text().contains("started again"), ended.text());
+    }
+
+    /** This is how a person ends the wait from another terminal. The drain goes on. */
+    @Test
+    void aCallThatIsInterruptedCleansUpAndIsNoSuccess() throws Exception {
+        Process script = start(LONG);
+        taken();
+
+        script.toHandle().destroy(); // Process.destroy closes the output too, which is read below.
+
+        assertEquals(143, end(script).code());
+        assertNothingIsLeft();
     }
 
     @Test
-    void anythingButANumberOfSecondsIsRefused() throws Exception {
-        for (String[] wrong : List.of(new String[0], new String[] { "" }, new String[] { "5m" }, new String[] { "-1" })) {
+    void anythingButOneNumberOfSecondsIsRefusedBeforeItAsks() throws Exception {
+        for (String[] wrong : List.of(new String[0], new String[] {""}, new String[] {"5m"}, new String[] {"-1"},
+                new String[] {"0"}, new String[] {"010"}, new String[] {"100000"}, new String[] {"5", "5"})) {
             assertEquals(64, end(start(wrong)).code(), String.join(" ", wrong));
         }
-        assertTrue(!isAsked());
+        assertNothingIsLeft();
     }
 }

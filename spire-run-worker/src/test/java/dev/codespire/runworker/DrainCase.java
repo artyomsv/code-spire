@@ -13,7 +13,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -24,7 +26,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 
 /**
- * A whole worker that drains while it works (artyomsv/code-spire#678). The script's part, the file, is played by the test.
+ * A whole worker that drains while it works (artyomsv/code-spire#678). The script's part, the files, is played by the test.
  *
  * <p>One test for each class: a channel that was closed does not come back. The scheduler is off in a test, so each look
  * is a call here.
@@ -43,41 +45,40 @@ abstract class DrainCase extends WorkerStopCase {
     /** The bean itself: a field that is set on its proxy changes nothing. */
     WorkerDrain drain;
 
+    private Path directory;
+
+    private DrainRequestFiles asked;
+
     @BeforeEach
     void aDirectoryOfItsOwn() throws IOException {
         drain = ClientProxy.unwrap(injected);
-        drain.directory = Files.createTempDirectory("TEST-drain");
+        directory = Files.createTempDirectory("TEST-drain");
+        drain.requests = new DrainRequests(directory);
     }
 
     @AfterEach
     void removeTheDirectory() throws IOException {
-        for (String file : List.of(WorkerDrain.ASKED, WorkerDrain.SEEN, WorkerDrain.ENDED)) {
-            Files.deleteIfExists(file(file));
-        }
-        Files.deleteIfExists(drain.directory);
-    }
-
-    private Path file(String name) {
-        return drain.directory.resolve(name);
+        new DrainRequests(directory).clean();
+        Files.delete(directory);
     }
 
     void asksForADrain() throws IOException {
-        Files.createFile(file(WorkerDrain.ASKED));
+        asked = DrainRequestFiles.ask(directory);
         drain.look();
         assertTrue(hand.isDraining(), "the drain did not begin; is this worker live?");
     }
 
     void assertStillDraining() {
         drain.look();
-        assertFalse(Files.exists(file(WorkerDrain.ENDED)), "the stop that follows would cut " + hand.names());
+        assertFalse(asked.isAnswered(), "the stop that follows would cut " + hand.names());
     }
 
     void waitUntilDrained() throws Exception {
         await(() -> {
             drain.look();
-            return Files.exists(file(WorkerDrain.ENDED));
+            return asked.isAnswered();
         });
-        assertEquals("", Files.readString(file(WorkerDrain.ENDED)));
+        assertEquals(WorkerDrain.DRAINED, asked.answer());
     }
 
     /** The runs whose commands the lane's group gives to another member now, until there are so many. */
@@ -87,7 +88,7 @@ abstract class DrainCase extends WorkerStopCase {
         try (KafkaConsumer<String, String> next = new KafkaConsumer<>(Map.of(
                 ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, brokers(),
                 ConsumerConfig.GROUP_ID_CONFIG, valueOf(channel + ".group.id"),
-                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest",
+                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, valueOf(channel + ".auto.offset.reset"),
                 ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class,
                 ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class))) {
             next.subscribe(List.of(valueOf(channel + ".topic")));
@@ -107,7 +108,10 @@ abstract class DrainCase extends WorkerStopCase {
         try (AdminClient admin = AdminClient.create(Map.of("bootstrap.servers", brokers()))) {
             return admin.describeConsumerGroups(List.of(group)).describedGroups().get(group).get(30, TimeUnit.SECONDS)
                     .members().size();
-        } catch (Exception unread) {
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while the members of " + group + " were read", interrupted);
+        } catch (ExecutionException | TimeoutException unread) {
             throw new IllegalStateException("the members of " + group + " could not be read", unread);
         }
     }

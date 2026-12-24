@@ -79,6 +79,18 @@ class WorkInHandTest {
         assertTrue(hand.isEmpty());
     }
 
+    @Test
+    void anAnswerForAnEmptyHandIsGivenOnlyThen() {
+        List<String> given = new ArrayList<>();
+        hand.enter("TEST-run");
+        assertFalse(hand.whenEmpty(() -> given.add("too early")));
+
+        hand.leave("TEST-run");
+        assertTrue(hand.whenEmpty(() -> given.add("in time")));
+
+        assertEquals(List.of("in time"), given);
+    }
+
     /** A drain that saw nothing in hand must not find something there later. */
     @Test
     void nothingIsEnteredOnceADrainSawTheHandEmpty() throws InterruptedException {

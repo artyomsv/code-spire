@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.codespire.contract.command.RunCommand;
 import io.smallrye.reactive.messaging.providers.connectors.WorkerPoolRegistry;
@@ -160,13 +161,13 @@ abstract class WorkerStopCase extends BuildSlotsCase {
     }
 
     /** How the run ended, as the broker has it now. */
-    List<JsonNode> resultsOf(RunCommand command) throws Exception {
+    List<JsonNode> resultsOf(RunCommand command) {
         return sent("cs.run-results", command.runId()).stream()
                 .filter(result -> !"RunStarted".equals(result.get("type").asText())).toList();
     }
 
     /** All that the topic holds of one key now: a run, or a worker. */
-    List<JsonNode> sent(String topic, String runId) throws Exception {
+    List<JsonNode> sent(String topic, String runId) {
         List<JsonNode> sent = new ArrayList<>();
         try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(Map.of(
                 ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, brokers(),
@@ -180,11 +181,19 @@ abstract class WorkerStopCase extends BuildSlotsCase {
             while (partitions.stream().anyMatch(partition -> consumer.position(partition) < ends.get(partition))) {
                 for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(500))) {
                     if (runId.equals(record.key())) {
-                        sent.add(mapper.readTree(record.value()));
+                        sent.add(read(record.value()));
                     }
                 }
             }
         }
         return sent;
+    }
+
+    private JsonNode read(String value) {
+        try {
+            return mapper.readTree(value);
+        } catch (JsonProcessingException notJson) {
+            throw new IllegalStateException("a record on the topic is no JSON", notJson);
+        }
     }
 }

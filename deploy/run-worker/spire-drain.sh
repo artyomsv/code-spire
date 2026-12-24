@@ -1,34 +1,54 @@
 #!/bin/sh
 # Asks the run worker in this container to take no new work and to finish what it has, and waits for that.
-# Usage: spire-drain <seconds>. The worker's side is WorkerDrain.java.
-# Exit: 0 nothing is left, 1 work is left (time over, or the worker ended the drain), 2 no answer, 64 wrong use.
-case "${1:-}" in ''|*[!0-9]*) echo "usage: spire-drain <seconds>" >&2; exit 64 ;; esac
-
-dir="${SPIRE_DRAIN_DIR:-/tmp}"
-answer_within=10
-
-end_when_answered() {
-    [ -e "$dir/spire-drained" ] || return 0
-    # A text says why the drain ended with work left.
-    [ -s "$dir/spire-drained" ] || exit 0
-    cat "$dir/spire-drained" >&2
-    exit 1
+# Usage: spire-drain <seconds>. The worker's side is WorkerDrain.java, and DrainRequests.java for the files.
+# Exit: 0 nothing is left, 1 work is left (time over, or the worker said why), 2 no answer, 64 wrong use.
+usage() {
+    echo "usage: spire-drain <seconds>, a whole number from 1 to 99999" >&2
+    exit 64
 }
 
-end_when_answered
-start=$(date +%s)
-: > "$dir/spire-drain" || exit 2
+# Of the time since the host started: a clock that is set would change how long this waits.
+seconds_up() {
+    read -r up rest < /proc/uptime
+    echo "${up%%.*}"
+}
+
+[ "$#" -eq 1 ] || usage
+case "$1" in ''|0*|*[!0-9]*|??????*) usage ;; esac
+
+dir=/tmp
+answer_within=10
+
+# A directory for this call alone, so no other call can answer it, or take its question back.
+mine=$(mktemp -d "$dir/spire-drain.XXXXXX") || exit 2
+trap 'rm -rf "$mine" 2>/dev/null' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+start=$(seconds_up)
+touch "$mine/ask" || exit 2
 while :; do
-    end_when_answered
-    waited=$(( $(date +%s) - start ))
-    if [ ! -e "$dir/spire-draining" ] && { [ "$waited" -ge "$answer_within" ] || [ "$waited" -ge "$1" ]; }; then
-        # Else a worker that was only slow would drain later, when nobody expects it.
-        rm -f "$dir/spire-drain"
-        echo "the run worker did not answer; it is not asked any more" >&2
+    # One read: the worker puts the whole answer there at once, and never takes it back.
+    if answer=$(cat "$mine/answer" 2>/dev/null); then
+        [ "$answer" = drained ] && exit 0
+        echo "$answer" >&2
+        exit 1
+    fi
+    if [ ! -d "$mine" ]; then
+        echo "the run worker started again; it does not drain" >&2
         exit 2
     fi
+    waited=$(( $(seconds_up) - start ))
+    if [ ! -e "$mine/taken" ] && { [ "$waited" -ge "$answer_within" ] || [ "$waited" -ge "$1" ]; }; then
+        # Else a worker that was only slow would drain later, when nobody expects it. The worker renames the same file, so
+        # one of the two wins.
+        if mv "$mine/ask" "$mine/withdrawn" 2>/dev/null || [ ! -e "$mine/taken" ]; then
+            echo "the run worker did not answer; it is not asked any more" >&2
+            exit 2
+        fi
+    fi
     if [ "$waited" -ge "$1" ]; then
-        echo "the run worker still has work after $1 s; its log names it" >&2
+        echo "the run worker has not finished after $1 s; its log names what is left" >&2
         exit 1
     fi
     sleep 1
