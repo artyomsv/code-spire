@@ -178,6 +178,12 @@ class GitHubRelatedFailuresTest {
                 job(105).replace("TEST-same", "other"));
     }
 
+    private String withSuccess(String name) {
+        return listing().replace("\"steps\":[", """
+                "steps":[{"name":"%s","status":"completed","conclusion":"success"},
+                """.formatted(name));
+    }
+
     private List<String> aggregated() {
         return read().jobs().stream().filter(RelatedJob::aggregated).map(RelatedJob::logRef).toList();
     }
@@ -191,7 +197,12 @@ class GitHubRelatedFailuresTest {
         assertEquals(List.of(), aggregated());
         workflow(PARENT, WORKFLOW);
         assertEquals(List.of("102", "103"), aggregated());
-        for (String invalid : List.of(META.replace("7001", "7002"), META.replace(HEAD, PARENT),
+        stub(PAGE + 1, withSuccess("Set up job"));
+        assertEquals(List.of("102", "103"), aggregated());
+        stub(PAGE + 1, withSuccess("Build"));
+        assertEquals(List.of(), aggregated());
+        stub(PAGE + 1, listing());
+        for (String invalid : List.of(META.replace("7001", "7002"), META.replace("7001", "\"7001\""), META.replace(HEAD, PARENT),
                 META.replace("TEST-owner", "other"), META.replace("attempt\":2", "attempt\":1"),
                 META.replace(PATH, "../build.yml"), META.replace("pull_request", "pull_request_target"))) {
             stub(RUN, invalid);

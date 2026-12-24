@@ -15,7 +15,7 @@ record GitHubRunDefinition(GitHubClient client, String base, String head) {
         JsonNode meta = client.getIdentityJson(base + "/actions/runs/" + run);
         String path = meta.path("path").asText("");
         if (!PATH.matcher(path).matches() || !SHA.matcher(head).matches()
-                || !run.equals(meta.path("id").asText()) || !meta.path("run_attempt").isIntegralNumber()
+                || !meta.path("id").isIntegralNumber() || !run.equals(meta.path("id").asText()) || !meta.path("run_attempt").isIntegralNumber()
                 || !Integer.toString(attempt).equals(meta.path("run_attempt").asText())
                 || !head.equals(meta.path("head_sha").textValue())
                 || !base.equalsIgnoreCase("/repos/" + meta.path("repository").path("full_name").textValue())) return null;

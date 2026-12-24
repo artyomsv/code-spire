@@ -1,11 +1,11 @@
 package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.yaml.snakeyaml.events.CollectionStartEvent;
 import org.yaml.snakeyaml.events.Event;
 import org.yaml.snakeyaml.events.NodeEvent;
@@ -77,7 +77,7 @@ final class GitHubWorkflowSummary {
         return only(step, "name", "env", "run") && literal(name)
                 && only(step.path("env"), "RESULTS")
                 && "${{ join(needs.*.result, ' ') }}".equals(step.path("env").path("RESULTS").textValue())
-                && SCRIPT.equals(step.path("run").asText("").lines().map(String::strip).toList())
+                && SCRIPT.equals(step.path("run").asText("").lines().map(line -> line.replaceFirst("^[ \\t]+", "")).toList())
                 && failedStep(row.path("steps"), name);
     }
 
@@ -86,7 +86,11 @@ final class GitHubWorkflowSummary {
         int failures = 0;
         for (JsonNode step : steps) {
             if (!"completed".equals(step.path("status").textValue())) return false;
-            if ("success".equals(step.path("conclusion").textValue())) continue;
+            if ("success".equals(step.path("conclusion").textValue())) {
+                String phase = step.path("name").asText("");
+                if (!phase.equals("Set up job") && !phase.equals("Complete job")) return false;
+                continue;
+            }
             if (!"failure".equals(step.path("conclusion").textValue())
                     || !name.equals(step.path("name").textValue())) return false;
             failures++;
