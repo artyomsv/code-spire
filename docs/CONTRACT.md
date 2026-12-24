@@ -401,7 +401,7 @@ start left is refused `step_checkpoint_lost` and the gate stays open with Stop. 
 `failed / phase_failed`.
 Retry build at a verify gate, of a plan step or of an item without steps, is refused with 503 `build_store_silent` while the build store that has the
 build it starts from gives no answer (artyomsv/code-spire#683). The gate stays open and the item does not change. "There is no such object" is an answer.
-An `/approve` comment on the ticket gets the receipt `gate_answer:build_store_silent` and is not tried again, so later comments are read; the person comments again.
+An `/approve` command on the ticket gets the receipt `command_refused:build_store_silent` and one reply. It is not tried again, so later comments are read; the person comments again.
 A step's build whose head is the step's start head (the last changed step's head, or the base while none changed)
 completed empty, whether or not the ready said so (A3): `STEP_EMPTY`, no verify, and the step counts. Its result holds
 a bundle only when it started from a checkpoint, so an empty step from the base leaves the next step starting from the

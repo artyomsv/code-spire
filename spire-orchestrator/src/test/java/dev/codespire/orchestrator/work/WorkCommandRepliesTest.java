@@ -95,6 +95,14 @@ class WorkCommandRepliesTest {
         assertFalse(text.contains("/approve" + VALUES), text);
     }
 
+    /** The decision is still open, so the same command works when the store answers. */
+    @Test
+    void aSilentBuildStoreAsksForTheSameCommandAgain() {
+        String text = reply("approve", "build_store_silent", gate("OPEN"));
+        assertTrue(text.contains("Comment again when the store answers"), text);
+        assertTrue(text.contains("/approve" + VALUES), text);
+    }
+
     /** A line of the reply that starts with a slash would be a command to GitLab, and to the factory. */
     @Test
     void noReplyIsItselfACommand() {

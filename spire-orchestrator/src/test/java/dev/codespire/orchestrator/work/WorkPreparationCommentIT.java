@@ -9,6 +9,7 @@ import jakarta.inject.Inject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -57,6 +58,20 @@ class WorkPreparationCommentIT extends WorkPreparedFixture {
         assertTrue(body.startsWith("Prepared by the factory from this ticket."), body);
         assertFalse(body.contains("/approve"), body);
         assertFalse(body.contains("/reject"), body);
+    }
+
+    /** The approval covers the agent image, so the ticket names it. */
+    @Test
+    void aPreparationNamesItsAgentImage() throws Exception {
+        defaults.save(repository, new BuildDefaults.Input(defaults.get(repository).revision(), "main", "codex", model, null, null,
+                List.of(), null, null, "test-java"), "TEST-prepared-admin");
+        String id = admit("assisted", 93);
+        sweep.sweep();
+        assertEquals("test-java", store.load(id).preparation().toolchain());
+
+        String body = posted(id, 93);
+
+        assertTrue(body.contains(" on " + model + " in the agent image test-java\n"), body);
     }
 
     private String posted(String id, int number) throws Exception {

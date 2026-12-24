@@ -80,6 +80,8 @@ public class WorkCommandReplies {
             case "refusal_decision_required" -> "This decision is about protected files and is answered on the dashboard only.";
             case WorkStepAssembly.CHECKPOINT_LOST -> "The work this step continues from is lost, so the step cannot run again."
                     + " Reject the decision to stop.";
+            case WorkRetryStores.SILENT -> "The build store that has this build gives no answer, so the build cannot be tried again now."
+                    + " The decision stays open. Comment again when the store answers.";
             case "item_not_active" -> "Work on this ticket is paused or has ended. The dashboard shows how to go on.";
             default -> "The decision could not be applied (" + reason + "). The dashboard shows the state of the work item.";
         };

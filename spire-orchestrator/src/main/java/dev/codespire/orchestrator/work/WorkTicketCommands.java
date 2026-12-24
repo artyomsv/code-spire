@@ -148,6 +148,9 @@ public class WorkTicketCommands {
         WorkSourceActivity activity = comment.activity();
         WorkItemTransitions.Outcome result = transitions.answer(new ResolveGate(gate.id(), gate.version(), activity.id(), bound.approve(), null,
                 activity.actorId(), ResolveGate.Channel.TRACKER, gate.generation(), gate.artifact()), null, comment.interval());
+        // Refused for good, although it is a 503: the person comments again when the store answers. An outage lasts hours,
+        // and a comment that is tried again meanwhile is lost with its message, or keeps every later one waiting.
+        if (WorkRetryStores.SILENT.equals(result.reason())) return result.reason();
         if (result.status() >= 500) throw new ServiceUnavailableException(result.reason());
         if ("activity_interval_ended".equals(result.reason())) return null;
         // 403: the person left the allowlist while the answer was read, so they are told nothing.

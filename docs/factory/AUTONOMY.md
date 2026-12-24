@@ -349,7 +349,7 @@ active. Such a comment gets no receipt and no reply. A comment on another Jira p
 **A refused command** gets one reply on the ticket with the reason and, while a decision that a ticket can answer is open,
 the right command to copy. Reasons are a command that is not complete, a decision that is answered, expired or not of this item, another
 generation or artifact, no open decision, more than one, a comment that is not more than 30 seconds newer than the decision or that has no
-time, a protected-path decision (dashboard only), and `/fix`, `/review` or `/finding`, which work on the pull request. The
+time, a protected-path decision (dashboard only), a build store that gives no answer to Retry build, and `/fix`, `/review` or `/finding`, which work on the pull request. The
 reply never quotes the comment. The factory never replies to its own account, and never twice to one delivery.
 A comment that waits while its decision is answered, replaced or expired is sent without the commands. A tracker
 to which the factory cannot write comments gets no reply.

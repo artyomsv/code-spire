@@ -89,7 +89,7 @@ store ends no item at a check, at a delivery, at a later plan step and at Retry 
   the base. A first build that cannot start for another cause failed its item before this change too.
 - **A retry that waits although its disk is there.** The orchestrator does not know whether the disk is still there, so a silent store holds the retry back then too. The gate is
   open meanwhile and can expire. The queue on the screen does not say that a build waits for a store; the orchestrator's log has the warning.
-  An `/approve` comment on the ticket is refused once and is not tried again; nothing on the ticket says so.
+  An `/approve` comment on the ticket is refused once, with a reply, and is not tried again.
 - **The disk of a build in an `http` store.** That it goes only after the link has ended and the object has opened is tested with stand-ins for the clock and the
   store. The whole wait never ran against a real store, and nobody replaced an object there.
 - **A slow upload with somebody else's `http` link.** Not closed: an upload that began before the link ended and is still being sent after the 15 minutes
@@ -340,6 +340,8 @@ wrote, and a WireMock GitHub.
 **What would settle it.** On a test repository, for each tracker: open a plan decision, copy the command from the comment, and
 answer. Repeat with the word alone, with an old comment, with a wrong digest and with `/fix`, and count the replies. Write a plain
 comment on an item at work and on one that is `not_eligible`, and see that nothing changes.
+
+---
 
 ## Finished builds in a store, step 2: the copy on Kubernetes (2026-12-23, artyomsv/code-spire#682)
 
