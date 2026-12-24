@@ -44,40 +44,48 @@ final class GitHubRelatedFailures {
             if (run == null || attempt < 1 || !failed(job) || !head.equals(job.path("head_sha").textValue())
                     || !check.logRef().equals(id(job, "id"))
                     || !check.runRef().equals(checkId(base, job))) return RelatedFailures.INCOMPLETE;
-            return latest(base, head, check, run, attempt);
+            return latest(new Run(base, head, run, attempt), check);
         } catch (RuntimeException unavailable) {
             // Includes transport failures and cancellation. The client preserves the interrupt flag.
             return RelatedFailures.INCOMPLETE;
         }
     }
 
-    private RelatedFailures latest(String base, String head, FailedCheck check, String run, int attempt) {
-        String path = base + "/actions/runs/" + run + "/jobs?filter=latest&per_page=" + PAGE_SIZE + "&page=";
+    private record Run(String base, String head, String id, int attempt) {}
+    private record Listing(List<JsonNode> rows, JsonNode current, List<RelatedJob> related, boolean complete) {}
+
+    private RelatedFailures latest(Run run, FailedCheck check) {
+        String path = run.base() + "/actions/runs/" + run.id() + "/jobs?filter=latest&per_page=" + PAGE_SIZE + "&page=";
         List<JsonNode> rows = pages(path);
-        if (rows.isEmpty()) return RelatedFailures.INCOMPLETE;
+        Listing listing = members(run, check, rows);
+        if (listing == null) return RelatedFailures.INCOMPLETE;
+        return proof(run, listing);
+    }
+
+    private Listing members(Run run, FailedCheck check, List<JsonNode> rows) {
         Set<String> jobs = new HashSet<>();
         Set<String> checks = new HashSet<>();
         List<RelatedJob> related = new ArrayList<>();
-        boolean current = false;
+        JsonNode current = null;
         boolean complete = true;
         for (JsonNode row : rows) {
             String job = id(row, "id");
-            if (job == null || !jobs.add(job)) return RelatedFailures.INCOMPLETE;
-            if (!run.equals(id(row, "run_id")) || !head.equals(row.path("head_sha").textValue())) {
+            if (job == null || !jobs.add(job)) return null;
+            if (!run.id().equals(id(row, "run_id")) || !run.head().equals(row.path("head_sha").textValue())) {
                 complete = false;
                 continue;
             }
             int number = attempt(row);
-            if (number < 1 || number > attempt) return RelatedFailures.INCOMPLETE;
-            if (number < attempt) continue;
-            String annotation = checkId(base, row);
+            if (number < 1 || number > run.attempt()) return null;
+            if (number < run.attempt()) continue;
+            String annotation = checkId(run.base(), row);
             if (annotation == null) {
                 complete = false;
                 continue;
             }
-            if (!checks.add(annotation)) return RelatedFailures.INCOMPLETE;
+            if (!checks.add(annotation)) return null;
             if (job.equals(check.logRef())) {
-                current = annotation.equals(check.runRef()) && failed(row);
+                if (annotation.equals(check.runRef()) && failed(row)) current = row;
             } else if (failed(row)) {
                 // Run membership alone says nothing about dependencies.
                 related.add(new RelatedJob(row.path("name").asText(""), job, annotation, false));
@@ -86,7 +94,24 @@ final class GitHubRelatedFailures {
                 complete = false;
             }
         }
-        return current ? new RelatedFailures(related, complete) : RelatedFailures.INCOMPLETE;
+        return current == null ? null : new Listing(rows, current, related, complete);
+    }
+
+    private RelatedFailures proof(Run run, Listing listing) {
+        List<RelatedJob> related = listing.related();
+        if (!listing.complete() || related.isEmpty() || !listing.current().path("steps").isArray()
+                || listing.rows().stream().anyMatch(row -> attempt(row) != run.attempt()))
+            return new RelatedFailures(related, listing.complete());
+        try {
+            String definition = new GitHubRunDefinition(client, run.base(), run.head()).read(run.id(), run.attempt());
+            if (definition == null) return new RelatedFailures(related, true);
+            Set<String> causes = GitHubWorkflowSummary.causes(definition, listing.rows(), listing.current());
+            return new RelatedFailures(related.stream().map(job -> new RelatedJob(job.name(), job.logRef(),
+                    job.runRef(), causes.contains(job.logRef()))).toList(), true);
+        } catch (RuntimeException unavailable) {
+            // Membership remains valid even when the optional dependency proof cannot be obtained.
+            return new RelatedFailures(related, true);
+        }
     }
 
     /** The original must appear in a stable, fully enumerated latest listing before any job can be used. */
