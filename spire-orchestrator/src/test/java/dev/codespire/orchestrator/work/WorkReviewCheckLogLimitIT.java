@@ -6,6 +6,7 @@ import dev.codespire.orchestrator.settings.CheckLogLimit;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -40,5 +41,58 @@ class WorkReviewCheckLogLimitIT extends WorkReviewChecksFixture {
         WorkReviewChecks.Evidence large = checks.read(item, red);
         assertEquals("src/Main.ts:7 error TS9999", large.targets().getFirst().message());
         assertEquals(new CheckLogNotice(HEAD, 32, 1, 0, null), large.logs());
+    }
+
+    private static final int KIB = 1024;
+    private static final List<FailedCheck> JAVA_JOB = List.of(
+            new FailedCheck("TEST-java", "failure", "", "", List.of(), "11"));
+
+    @Test void clearingTheOldLimitRecoversTheOnlyFailureIn792Kib() throws Exception {
+        WorkItemEvent item = store.load(delivered(62));
+        stubLog(792, 420, "WorkGateChannelsIT > example FAILED\n");
+
+        limit.set(256);
+        WorkReviewChecks.Evidence small = checks.read(item, JAVA_JOB);
+        assertEquals(WorkReviewChecks.Outcome.UNLOCATED, small.outcome());
+        assertEquals(new CheckLogNotice(HEAD, 256, 1, 1, 792L * KIB), small.logs());
+
+        limit.set(null);
+        assertDefaultRead(item, "WorkGateChannelsIT FAILED");
+    }
+
+    @Test void anUnsetLimitFindsBothFailuresOverOneMibFromTheEndOf3261Kib() throws Exception {
+        WorkItemEvent item = store.load(delivered(63));
+        stubLog(3261, 1536, "WorkGateChannelsIT > example FAILED\nWorkReviewIT > another FAILED\n");
+        assertDefaultRead(item, "WorkGateChannelsIT FAILED\nWorkReviewIT FAILED");
+    }
+
+    private void assertDefaultRead(WorkItemEvent item, String facts) {
+        WorkReviewChecks.Evidence evidence = checks.read(item, JAVA_JOB);
+        assertEquals(WorkReviewChecks.Outcome.READY, evidence.outcome());
+        assertEquals(facts, evidence.targets().getFirst().message());
+        assertEquals(new CheckLogNotice(HEAD, 4096, 1, 0, null), evidence.logs());
+    }
+
+    private void stubLog(int totalKib, int distanceKib, String failures) {
+        String before = step("prepare") + "SetupTest > misleading FAILED\n" + step("./gradlew test");
+        String after = "##[error]Process completed with exit code 1.\n"
+                + step("cleanup") + "CleanupTest > misleading FAILED\n";
+        String log = before + padding((totalKib - distanceKib) * KIB - before.length())
+                + failures + padding(distanceKib * KIB - failures.length() - after.length()) + after;
+        byte[] bytes = log.getBytes(StandardCharsets.UTF_8);
+        assertEquals(totalKib * KIB, bytes.length);
+        assertEquals(distanceKib * KIB, bytes.length - log.indexOf(failures));
+        gateReads(HEAD);
+        forge.stubFor(get(urlEqualTo("/repos/" + scope + "/actions/jobs/11/logs"))
+                .willReturn(aResponse().withBody(bytes)));
+    }
+
+    private static String step(String command) {
+        return "##[group]Run " + command + "\nshell: /usr/bin/bash -e {0}\n##[endgroup]\n";
+    }
+
+    private static String padding(int bytes) {
+        String line = "TEST progress   ".repeat(8) + "\n";
+        return line.repeat((bytes - 1) / line.length()) + " ".repeat((bytes - 1) % line.length()) + "\n";
     }
 }

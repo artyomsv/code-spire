@@ -586,9 +586,16 @@ endpoint for that exact job and head and would still be quoted as untrusted data
 incomplete log read or no useful error across the whole batch cannot justify a repair. Without a useful error the
 outcome is `UNLOCATED` when every log and annotation list was read, and `INSUFFICIENT` when one was not.
 
-The log reads have a 20-second budget. At most 12 failures fit. Each gets its own log tail request when a handle exists
-(256 KiB, or the CI log limit: `GET`/`PUT /api/settings/check-log-limit`, app setting `factory.check-log-limit-kib`, 16 to 4096), and one read
-of its check run's annotations (`FailedCheck.runRef`, `DiffSource.fetchCheckAnnotations`; failures among the first 100).
+The log reads share a 20-second budget. At most 12 failures fit. Each gets one log tail request when a handle exists
+and one read of its check run's annotations (`FailedCheck.runRef`, `DiffSource.fetchCheckAnnotations`, failures among the first 100).
+
+**CI log limit** (Settings → General, admin only). Each repair reads `factory.check-log-limit-kib` afresh.
+`PUT /api/settings/check-log-limit` accepts a whole `limitKib` from 16 through 4096 or `null` to clear it.
+The default is the last 4096 KiB per failed job. Saved limits, including 256, stay in effect until changed or cleared.
+An invalid or unreadable setting also uses 4096 KiB and logs a warning. `GET` returns `limitKib: null` for an absent,
+unreadable or invalid setting and sets `invalidStoredValue` only for an invalid row. Changing the setting leaves
+earlier log notices at the limit used for that read.
+
 Of the log only the steps that failed count: from `##[group]Run ` to `##[error]Process completed with exit code`; a log
 without that mark is read whole. From the end the reader keeps up to four facts per job, and only their structure: a source position
 with the tool's error code or a known phrase (`src/Main.ts:7 error TS2322`,

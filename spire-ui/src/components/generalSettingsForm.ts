@@ -35,7 +35,6 @@ export interface GeneralForm {
   restart: AutomaticRestartValues;
   /** Only on the form as loaded: the stored row cannot be used, so any Save must replace it. */
   restartInvalid?: boolean;
-  /** The CI log limit in KiB, as text: a blank field sends null (the default, 256), never 0. */
   checkLog: string;
   /** Only on the form as loaded: the stored limit is not a valid one, so a blank Save must still clear it. */
   checkLogInvalid?: boolean;

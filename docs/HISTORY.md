@@ -4819,3 +4819,10 @@ workflow warning for unknown usage remains visible even when a subscription pric
 Run history on the detail page links each run ID and shows its kind and individual price using the
 Runs display rules. It includes earlier attempts while the Build step keeps its current dispatches.
 A work-item notice refreshes the run rows and totals together from the same detail response.
+
+### 2026-12-24 — Java failures in long CI logs
+
+The default check repair scan grew from 256 to 4096 KiB per failed job. The smaller tail missed Java failures
+420 KiB from the end of a 792 KiB log and more than 1 MiB from the end of a 3261 KiB log. Saved limits still
+apply. Clearing the field in Settings → General restores the new default on the next read. The 16 MiB download
+ceiling and failed-step filtering are unchanged.
